@@ -492,6 +492,23 @@ describe('the counter settlement', () => {
     expect(serialInput(1)).toHaveValue('ABC123');
   });
 
+  it('says the branch is frozen by an open settlement instead of reading as an outage', async () => {
+    // El congelamiento de la 035 (LC001): el servidor ahora lo publica como 409 y la
+    // pantalla tiene que decir que la sucursal está rindiendo, no que el servicio cayó.
+    const h = harness({ sale: () => json('{"error":"branch_frozen"}', 409) });
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    typeSerial();
+    completeClient();
+    fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
+    fireEvent.click(charge());
+    expect(await screen.findByRole('alert')).toHaveTextContent(salesErrorMessages.branch_frozen);
+    expect(screen.queryByText(salesErrorMessages.service_unavailable)).not.toBeInTheDocument();
+    // Nada se pierde: la venta queda en la mano del que la estaba cobrando.
+    expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+    expect(serialInput(1)).toHaveValue('ABC123');
+  });
+
   it('refuses to charge without a client name, and says why', async () => {
     const h = harness();
     await ready(h);

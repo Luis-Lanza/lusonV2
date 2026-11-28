@@ -48,7 +48,12 @@ var (
 	ErrBelowMinimum      = errors.New("sale price below the branch minimum")
 	ErrInsufficientStock = errors.New("insufficient stock for the sale")
 	ErrSerialAlreadySold = errors.New("serial number was already sold")
-	ErrUnavailable       = errors.New("sale store unavailable")
+	// ErrBranchFrozen is the refusal of a sale in a branch that is being settled: the
+	// freeze of 035 (LC001) holds the branch until its settlement is closed. It is a
+	// refusal the operator acts on, exactly as the purchase, transfer and adjustment
+	// stores publish it, never a service failure.
+	ErrBranchFrozen = errors.New("branch has a live account settlement")
+	ErrUnavailable  = errors.New("sale store unavailable")
 )
 
 // SerialAlreadySold is the refusal of a sale that repeats the serial number of a battery

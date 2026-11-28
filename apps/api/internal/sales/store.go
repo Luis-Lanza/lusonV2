@@ -901,6 +901,12 @@ func mapFailure(ctx context.Context, err error) error {
 		// active branch and only that branch's own account registers it.
 		case "LV001":
 			return ErrForbidden
+		// LC001: the freeze of 035. The branch has an open account settlement, and
+		// admit_frozen_branch_sale refuses the document before a row of it is written. The
+		// counter acts on it by closing the settlement, so it is published as the same
+		// frozen-branch refusal the purchase, transfer and adjustment stores publish.
+		case "LC001":
+			return ErrBranchFrozen
 		// LV003: the variant has no price in this branch, so it is not sellable.
 		case "LV003":
 			return &NotSellable{VariantID: variantOf(pg)}

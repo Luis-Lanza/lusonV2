@@ -424,6 +424,9 @@ func TestSaleFailureMapping(t *testing.T) {
 		{sales.ErrInvalid, 400, "invalid_request"},
 		{sales.ErrForbidden, 403, "forbidden"},
 		{sales.ErrNotFound, 404, "not_found"},
+		// The freeze of 035 is the refusal the branch acts on: it closes its settlement.
+		// As an outage the operator reads "the system is down" and cannot act at all.
+		{sales.ErrBranchFrozen, 409, "branch_frozen"},
 		{sales.ErrUnavailable, 503, "service_unavailable"},
 		{fmt.Errorf("opaque failure"), 503, "service_unavailable"},
 		{fmt.Errorf("driver: %w", errors.New(`failed to connect to host=private`)), 503, "service_unavailable"},

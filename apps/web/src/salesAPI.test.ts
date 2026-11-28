@@ -408,9 +408,19 @@ describe('the sale failures', () => {
     [409, '{"error":"below_minimum","variant_id":1}', 'below_minimum'],
     [409, '{"error":"insufficient_stock","variant_id":19}', 'insufficient_stock'],
     [409, '{"error":"serial_already_sold","serial_number":"ABC123"}', 'serial_already_sold'],
+    [409, '{"error":"branch_frozen"}', 'branch_frozen'],
     [503, '{"error":"service_unavailable"}', 'service_unavailable'],
   ])('admits the %s %s envelope', (status, body, code) => {
     expect(parseSalesError(body, status)).toMatchObject({ code });
+  });
+
+  it('never admits the freeze on another status, and never as a service failure', () => {
+    // The freeze of 035 is a 409 the operator acts on: closing the settlement. Any other
+    // status is not the house envelope of that refusal, and 503 must keep meaning outage
+    // so the counter never reads a frozen branch as a dead server.
+    expect(() => parseSalesError('{"error":"branch_frozen"}', 503)).toThrow();
+    expect(() => parseSalesError('{"error":"service_unavailable"}', 409)).toThrow();
+    expect(salesErrorMessages.branch_frozen).toContain('rendición');
   });
 
   it('names the variant a line refusal points at', () => {

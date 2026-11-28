@@ -54,6 +54,35 @@ func TestUnitRefusalNamesTheSerial(t *testing.T) {
 	}
 }
 
+// TestFrozenBranchIsARefusalNotAnOutage pins the freeze of 035 at the counter: LC001 is
+// raised by admit_frozen_branch_sale before a single row of the document is written, and
+// it names no variant and no amount. Published as an unmapped failure it reaches the
+// counter as 503 service_unavailable, which reads as "the system is down" while the real
+// answer is "the branch has an open settlement". It is the same refusal the purchase,
+// transfer and adjustment stores already publish, so it keeps that class here.
+func TestFrozenBranchIsARefusalNotAnOutage(t *testing.T) {
+	frozen := &pgconn.PgError{Code: "LC001",
+		Message: "The branch has an open account settlement and cannot operate"}
+	for name, mapped := range map[string]error{
+		"document": mapFailure(context.Background(), frozen),
+		"unit":     mapUnitFailure(context.Background(), frozen, SerialNumber("ABC123")),
+	} {
+		if !errors.Is(mapped, ErrBranchFrozen) {
+			t.Fatalf("%s: LC001 must be the frozen-branch refusal, got %v", name, mapped)
+		}
+		if errors.Is(mapped, ErrUnavailable) {
+			t.Fatalf("%s: the freeze is a refusal the branch acts on, never an outage: %v", name, mapped)
+		}
+	}
+	// A cancellation keeps its own semantics: the freeze is read only from the database's
+	// own SQLSTATE, never from the driver's mood.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if mapped := mapFailure(ctx, frozen); !errors.Is(mapped, context.Canceled) {
+		t.Fatalf("a cancelled context must stay a cancellation: %v", mapped)
+	}
+}
+
 // TestWarrantyCustomerRefusalComesFromTheDatabase pins S9's last clause: the deferred trigger
 // LV015 and the rule this domain derives before writing are one refusal, never a service
 // failure. The database names the missing fields in its detail, in its own column names, so
