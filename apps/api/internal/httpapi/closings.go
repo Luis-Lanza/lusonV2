@@ -1294,9 +1294,13 @@ func decodeClosingCorrection(r *http.Request) (closings.CorrectionOffer, string,
 	return offer, canonical, nil
 }
 
-// closingCorrectionPayload reads the four values a correction can state: the counted quantities,
-// the counted cash, the commission and the fund. A money value is canonical two-decimal text and
-// never a JSON number, and a counted sheet is the same one the count route admits.
+// closingCorrectionPayload reads the five values a correction can state: the counted quantities, the
+// corrected material sheet, the counted cash, the commission and the fund. A money value is canonical
+// two-decimal text and never a JSON number, a counted sheet is the same one the count route admits,
+// and the material sheet is the same list the material count route admits (S2): the kind, the one key
+// that kind names and the count as the canonical text of its unit. The list is canonical in its own
+// order and one line per key, which the domain's own canonicalizer refuses, so the rule is stated
+// once and a refused list is the malformed body `invalid_request` either way.
 func closingCorrectionPayload(d *json.Decoder) (closings.CorrectionOffer, error) {
 	offer := closings.CorrectionOffer{}
 	if !closingDelimiter(d, '{') {
@@ -1321,6 +1325,21 @@ func closingCorrectionPayload(d *json.Decoder) (closings.CorrectionOffer, error)
 						break
 					}
 					variants[line.VariantID] = true
+				}
+			}
+		case "material_quantities":
+			// The sheet's own lines, exactly as the material count route admits them, and one line per
+			// key: one correction moves each key once (S5). The order the list is canonical in is the
+			// domain's own rule (closings.CanonicalCorrection), so it is stated once and not twice.
+			if offer.MaterialQuantities, err = closingMaterialLines(d); err == nil {
+				keys := make(map[string]bool, len(offer.MaterialQuantities))
+				for _, line := range offer.MaterialQuantities {
+					key := string(line.Kind) + "/" + line.Model + strconv.FormatInt(line.MaterialID, 10)
+					if keys[key] {
+						err = closings.ErrInvalid
+						break
+					}
+					keys[key] = true
 				}
 			}
 		case "counted_cash":
@@ -1590,25 +1609,43 @@ type closingCorrectionLineDTO struct {
 	CountedQuantity int64 `json:"counted_quantity"`
 }
 
-// closingCorrectionPayloadDTO is the payload of one correction exactly as the warehouse offered it:
-// the counted quantities, the counted cash, the commission and the fund. A value the correction
-// does not touch stays absent instead of restating the signed one, so a client reads which numbers
-// this correction rewrote (S16).
-type closingCorrectionPayloadDTO struct {
-	CountedQuantities []closingCorrectionLineDTO `json:"counted_quantities,omitempty"`
-	CountedCash       string                     `json:"counted_cash,omitempty"`
-	CommissionAmount  string                     `json:"commission_amount,omitempty"`
-	ClosingCash       string                     `json:"closing_cash,omitempty"`
+// closingCorrectionMaterialLineDTO is one corrected line of the material sheet: the line shape the
+// material count route already publishes -- the kind, the one key that kind names and the count as the
+// canonical text of its unit -- with the key the kind does not name absent, exactly as the client
+// sends it (S2).
+type closingCorrectionMaterialLineDTO struct {
+	Kind            string  `json:"kind"`
+	Model           *string `json:"model,omitempty"`
+	MaterialID      *int64  `json:"material_id,omitempty"`
+	CountedQuantity string  `json:"counted_quantity"`
 }
 
-// closingCorrectionEffectDTO is one delta an accepted correction applied. Exactly one of the two
-// deltas is set, so an effect is never read as the wrong unit: a count carries its variant and a
-// quantity, money carries a signed amount that both directions of a correction produce.
+// closingCorrectionPayloadDTO is the payload of one correction exactly as the warehouse offered it:
+// the counted quantities, the corrected material sheet, the counted cash, the commission and the fund.
+// A value the correction does not touch stays absent instead of restating the signed one, so a client
+// reads which numbers this correction rewrote (S16).
+type closingCorrectionPayloadDTO struct {
+	CountedQuantities  []closingCorrectionLineDTO         `json:"counted_quantities,omitempty"`
+	MaterialQuantities []closingCorrectionMaterialLineDTO `json:"material_quantities,omitempty"`
+	CountedCash        string                             `json:"counted_cash,omitempty"`
+	CommissionAmount   string                             `json:"commission_amount,omitempty"`
+	ClosingCash        string                             `json:"closing_cash,omitempty"`
+}
+
+// closingCorrectionEffectDTO is one delta an accepted correction applied. Exactly one shape of delta is
+// set, so an effect is never read as the wrong unit: a count carries its variant and a quantity, money
+// carries a signed amount that both directions of a correction produce, and a material line carries the
+// unit of the sheet, the one key that unit names and its own signed quantity -- `material_quantity_delta`
+// -- which is the canonical text of the line's unit and never zero (S3).
 type closingCorrectionEffectDTO struct {
-	Kind          string  `json:"kind"`
-	VariantID     *int64  `json:"variant_id"`
-	QuantityDelta *int64  `json:"quantity_delta"`
-	AmountDelta   *string `json:"amount_delta"`
+	Kind                  string  `json:"kind"`
+	VariantID             *int64  `json:"variant_id"`
+	QuantityDelta         *int64  `json:"quantity_delta"`
+	AmountDelta           *string `json:"amount_delta"`
+	MaterialKind          *string `json:"material_kind"`
+	Model                 *string `json:"model"`
+	MaterialID            *int64  `json:"material_id"`
+	MaterialQuantityDelta *string `json:"material_quantity_delta"`
 }
 
 // closingCorrectionDTO is one correction of a closed settlement: the reason the warehouse stated,
@@ -2728,18 +2765,21 @@ func closingCorrectionRecord(correction closings.Correction) (closingCorrectionD
 		DecisionReason: correction.DecisionReason, Effects: effects}, nil
 }
 
-// closingCorrectionPayloadRecord admits the payload of one correction: at least one of the four
-// values it can state, the counted sheet one line per variant, and every amount the canonical money
-// of this vertical. An absent value is published as absent, because a correction never restates a
-// number it does not touch. The sheet of a correction has no line bound of its own either: every
-// line it names must be one the closed settlement counted -- a variant it never counted is refused
-// by the correction's own payload guard (036) -- so the settlement's sheet is what bounds it.
+// closingCorrectionPayloadRecord admits the payload of one correction: at least one of the five
+// values it can state, the counted sheet one line per variant, the corrected material sheet in the
+// sheet's own line shape and order, and every amount the canonical money of this vertical. An absent
+// value is published as absent, because a correction never restates a number it does not touch. The
+// sheets of a correction have no line bound of their own either: every line they name must be one the
+// closed settlement carries -- a variant it never counted and a material key its sheet does not carry
+// are refused by the correction's own payload guard (036, 078) -- so the settlement's own sheets are
+// what bound them.
 func closingCorrectionPayloadRecord(payload closings.CorrectionOffer) (closingCorrectionPayloadDTO, bool) {
 	if !payload.Stated() {
 		return closingCorrectionPayloadDTO{}, false
 	}
 	record := closingCorrectionPayloadDTO{
-		CountedQuantities: make([]closingCorrectionLineDTO, 0, len(payload.CountedQuantities))}
+		CountedQuantities:  make([]closingCorrectionLineDTO, 0, len(payload.CountedQuantities)),
+		MaterialQuantities: make([]closingCorrectionMaterialLineDTO, 0, len(payload.MaterialQuantities))}
 	variants := make(map[int64]bool, len(payload.CountedQuantities))
 	for _, line := range payload.CountedQuantities {
 		if line.VariantID < 1 || line.VariantID > math.MaxInt32 || variants[line.VariantID] ||
@@ -2749,6 +2789,49 @@ func closingCorrectionPayloadRecord(payload closings.CorrectionOffer) (closingCo
 		variants[line.VariantID] = true
 		record.CountedQuantities = append(record.CountedQuantities,
 			closingCorrectionLineDTO{VariantID: line.VariantID, CountedQuantity: line.Quantity})
+	}
+	// The corrected material sheet is canonical in the sheet's own order -- the used lines by model and
+	// then the scrap ones by material id, one line per key -- and every line is revalidated in the same
+	// loop: the key its kind names and the canonical quantity of that unit, so a stored list this
+	// domain never wrote is never described (S2).
+	materialKeys := make(map[string]bool, len(payload.MaterialQuantities))
+	for index, line := range payload.MaterialQuantities {
+		key := string(line.Kind) + "/" + line.Model + strconv.FormatInt(line.MaterialID, 10)
+		if materialKeys[key] {
+			return closingCorrectionPayloadDTO{}, false
+		}
+		materialKeys[key] = true
+		if index > 0 {
+			previous := payload.MaterialQuantities[index-1]
+			ordered := line.Kind == closings.MaterialKindScrap &&
+				(previous.Kind != closings.MaterialKindScrap || line.MaterialID > previous.MaterialID)
+			if line.Kind == closings.MaterialKindUsed {
+				ordered = previous.Kind != closings.MaterialKindScrap && line.Model > previous.Model
+			}
+			if !ordered {
+				return closingCorrectionPayloadDTO{}, false
+			}
+		}
+		quantity, err := closings.ParseQuantity(line.Kind, string(line.Quantity))
+		if err != nil || quantity != line.Quantity || !line.Kind.Valid() {
+			return closingCorrectionPayloadDTO{}, false
+		}
+		entry := closingCorrectionMaterialLineDTO{Kind: string(line.Kind), CountedQuantity: string(quantity)}
+		switch line.Kind {
+		case closings.MaterialKindUsed:
+			if line.MaterialID != 0 || !closings.ValidMaterialModel(line.Model) {
+				return closingCorrectionPayloadDTO{}, false
+			}
+			model := line.Model
+			entry.Model = &model
+		case closings.MaterialKindScrap:
+			if line.Model != "" || line.MaterialID < 1 || line.MaterialID > closings.MaxMaterialID {
+				return closingCorrectionPayloadDTO{}, false
+			}
+			material := line.MaterialID
+			entry.MaterialID = &material
+		}
+		record.MaterialQuantities = append(record.MaterialQuantities, entry)
 	}
 	for _, field := range []struct {
 		amount *closings.Money
@@ -2768,22 +2851,27 @@ func closingCorrectionPayloadRecord(payload closings.CorrectionOffer) (closingCo
 }
 
 // closingCorrectionEffectRecord admits one delta an accepted correction applied. The unit is the
-// kind's: a stock effect carries its variant and a non-zero quantity and no amount, and every other
-// kind carries a non-zero signed amount and neither a variant nor a quantity.
+// kind's: a stock effect carries its variant and a non-zero whole quantity and no amount, money
+// carries a non-zero signed amount and no key at all, and a material effect carries the unit of the
+// sheet, the one key that unit names and the signed quantity of that unit -- never zero, and with the
+// stock integer and the amount at null -- so an effect is never read as the wrong unit (036, 040, S3).
 func closingCorrectionEffectRecord(effect closings.CorrectionEffect) (closingCorrectionEffectDTO, bool) {
+	noMaterial := effect.MaterialKind == nil && effect.Model == nil &&
+		effect.MaterialID == nil && effect.MaterialQuantityDelta == nil
 	switch effect.Kind {
 	case closings.CorrectionKindStock:
 		if effect.VariantID == nil || *effect.VariantID < 1 || *effect.VariantID > math.MaxInt32 ||
 			effect.QuantityDelta == nil || *effect.QuantityDelta == 0 ||
 			*effect.QuantityDelta > closings.MaxCounted || *effect.QuantityDelta < -closings.MaxCounted ||
-			effect.AmountDelta != nil {
+			effect.AmountDelta != nil || !noMaterial {
 			return closingCorrectionEffectDTO{}, false
 		}
 		variant, quantity := *effect.VariantID, *effect.QuantityDelta
 		return closingCorrectionEffectDTO{Kind: effect.Kind, VariantID: &variant,
 			QuantityDelta: &quantity}, true
 	case closings.CorrectionKindCountedCash, closings.CorrectionKindCommission, closings.CorrectionKindFund:
-		if effect.VariantID != nil || effect.QuantityDelta != nil || effect.AmountDelta == nil {
+		if effect.VariantID != nil || effect.QuantityDelta != nil || effect.AmountDelta == nil ||
+			!noMaterial {
 			return closingCorrectionEffectDTO{}, false
 		}
 		amount, ok := closingSignedText(*effect.AmountDelta)
@@ -2791,6 +2879,36 @@ func closingCorrectionEffectRecord(effect closings.CorrectionEffect) (closingCor
 			return closingCorrectionEffectDTO{}, false
 		}
 		return closingCorrectionEffectDTO{Kind: effect.Kind, AmountDelta: &amount}, true
+	case closings.CorrectionKindMaterials:
+		if effect.VariantID != nil || effect.QuantityDelta != nil || effect.AmountDelta != nil ||
+			effect.MaterialKind == nil || !effect.MaterialKind.Valid() ||
+			effect.MaterialQuantityDelta == nil {
+			return closingCorrectionEffectDTO{}, false
+		}
+		delta, err := closings.ParseSignedQuantity(*effect.MaterialKind,
+			string(*effect.MaterialQuantityDelta))
+		if err != nil || delta != *effect.MaterialQuantityDelta {
+			return closingCorrectionEffectDTO{}, false
+		}
+		unit, difference := string(*effect.MaterialKind), string(delta)
+		record := closingCorrectionEffectDTO{Kind: effect.Kind, MaterialKind: &unit,
+			MaterialQuantityDelta: &difference}
+		switch *effect.MaterialKind {
+		case closings.MaterialKindUsed:
+			if effect.Model == nil || effect.MaterialID != nil || !closings.ValidMaterialModel(*effect.Model) {
+				return closingCorrectionEffectDTO{}, false
+			}
+			model := *effect.Model
+			record.Model = &model
+		case closings.MaterialKindScrap:
+			if effect.Model != nil || effect.MaterialID == nil || *effect.MaterialID < 1 ||
+				*effect.MaterialID > closings.MaxMaterialID {
+				return closingCorrectionEffectDTO{}, false
+			}
+			material := *effect.MaterialID
+			record.MaterialID = &material
+		}
+		return record, true
 	}
 	return closingCorrectionEffectDTO{}, false
 }

@@ -161,6 +161,15 @@ reads as delivered. A period that bought nothing publishes `used_units` 0, a
 delivered count of 0 and an empty `materials` list, never a null; the whole history
 publishes no material account at all.
 
+This account reports what the period **signed**, and a material correction the branch
+accepted after the closure is deliberately not folded into it (S4 of the settlement
+contract, migration 078). A closed period is history: the metrics state the act of
+that period, and the correction is a later balance movement, published beside its
+settlement as the correction that produced it and folded into what a balance reads —
+the next period's expectation, the used-battery stock and the purchases balance —
+through the view `closing_material_delivery`. Rewriting the delivered quantity of a
+signed period here would make the screen disagree with the acta it projects.
+
 ### `top_models`
 
 The five models with the most units sold in the period, **ordered by units and not
