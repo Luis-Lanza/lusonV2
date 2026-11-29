@@ -36,6 +36,8 @@ test('la sucursal acepta la corrección de un cierre y el documento queda con el
 
     await openBranchDecision(page);
     await expect(statusTag(page, 'Cerrada')).toBeVisible();
+    // La corrección vive en su propia pestaña desde que la pantalla las separó (S16).
+    await page.getByRole('tab', { name: /^Correcciones/ }).click();
 
     // La corrección que espera: qué cambiaría, en qué número y con qué motivo.
     const panel = pendingCorrectionPanel(page);
