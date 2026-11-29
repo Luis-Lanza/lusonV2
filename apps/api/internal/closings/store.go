@@ -1625,6 +1625,51 @@ func checkMaterials(ctx context.Context, q querier, lines []MaterialCounted) err
 	return nil
 }
 
+// checkCorrectionMaterials refuses a corrected material line whose key the closed settlement's own
+// sheet does not carry, exactly as CountMaterials refuses a key the period never bought: the line of
+// the sheet is the only recorded quantity a difference can be taken against, so a correction of a key
+// it does not have would invent material the branch never held (S2). It answers the same fact the
+// database's own payload guard refuses (LC021) one step earlier, while the caller still reads a
+// malformed payload instead of an outage, and it never guesses that fact: the state of the settlement
+// the refusal also has to name is read back with closingStatus, the way mapCorrectionFailure already
+// does.
+func checkCorrectionMaterials(ctx context.Context, q querier, closingID int64, lines []MaterialCounted) error {
+	for _, line := range lines {
+		var carries bool
+		var err error
+		switch line.Kind {
+		case MaterialKindUsed:
+			err = q.QueryRow(ctx, `SELECT true FROM closing_material_lines
+ WHERE closing_id=$1 AND kind='used' AND model=$2`, closingID, line.Model).Scan(&carries)
+		case MaterialKindScrap:
+			err = q.QueryRow(ctx, `SELECT true FROM closing_material_lines
+ WHERE closing_id=$1 AND kind='scrap' AND material_id=$2`, closingID,
+				int16(line.MaterialID)).Scan(&carries)
+		default:
+			return ErrInvalid
+		}
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return fail(ctx)
+		}
+		// The line is refused because of the settlement it names: a settlement this installation does
+		// not have is not found, and a live one is corrected by its own rounds (LC012).
+		status, read := closingStatus(ctx, q, closingID)
+		switch {
+		case errors.Is(read, pgx.ErrNoRows):
+			return ErrNotFound
+		case read != nil:
+			return fail(ctx)
+		case Status(status) != StatusClosed:
+			return &CorrectionNotClosed{ClosingID: closingID}
+		}
+		return ErrInvalid
+	}
+	return nil
+}
+
 // Propose is the warehouse's offer. In one transaction it freezes the period numbers from
 // the sale ledger of the branch — the sales total that is the commission base, the cash
 // amount and the card and transfer amounts — inserts the round that carries the whole offer
@@ -2043,6 +2088,11 @@ func (s *Store) Decide(ctx context.Context, actor auth.Identity, id int64, decis
 // decision of the branch, exactly like a round of a live settlement, so this only appends the
 // pending correction: nothing is applied and nothing is decided until the branch answers it.
 //
+// The material sheet is the fifth value (S1, S2): a corrected line must name a key the closed
+// settlement's own sheet carries, because that row is the only recorded quantity a difference can be
+// taken against, and a key it does not carry is refused here exactly as CountMaterials refuses a key
+// the period never bought -- before a row exists and without waiting for the database to notice.
+//
 // Only the warehouse proposes one. The answer a branch gets for a settlement of another branch is
 // the same refusal it gets for its own: a branch never proposes a correction (LC012), because a
 // correction is the warehouse's reading of the cut it performed.
@@ -2061,7 +2111,7 @@ func (s *Store) ProposeCorrection(ctx context.Context, actor auth.Identity, clos
 	if !ok {
 		return Correction{}, ErrInvalid
 	}
-	payload, err := canonicalCorrection(offer)
+	payload, err := CanonicalCorrection(offer)
 	if err != nil {
 		return Correction{}, err
 	}
@@ -2081,6 +2131,9 @@ func (s *Store) ProposeCorrection(ctx context.Context, actor auth.Identity, clos
 		_ = tx.Rollback(cleanup)
 	}()
 	if err := checkAccount(ctx, tx, actor); err != nil {
+		return Correction{}, err
+	}
+	if err := checkCorrectionMaterials(ctx, tx, closingID, payload.MaterialQuantities); err != nil {
 		return Correction{}, err
 	}
 	// The insert runs in a savepoint, so a refusal can be answered with the settlement it was
@@ -3084,10 +3137,12 @@ func loadCorrection(ctx context.Context, q querier, id int64) (Correction, error
 }
 
 // loadCorrectionEffects reads the deltas one correction applied, in the order the application
-// wrote them. The unit is the kind's: a stock delta carries its variant and a quantity, every
-// other kind carries an amount, so an effect is never read as the wrong number (036).
+// wrote them. The unit is the kind's: a stock delta carries its variant and a quantity, a material
+// delta carries the unit of the sheet, its one key and the quantity of that unit, and every other
+// kind carries an amount, so an effect is never read as the wrong number (036, 040, 078).
 func loadCorrectionEffects(ctx context.Context, q querier, id int64) ([]CorrectionEffect, error) {
-	rows, err := q.Query(ctx, `SELECT kind,variant_id,quantity_delta,amount_delta::text
+	rows, err := q.Query(ctx, `SELECT kind,variant_id,quantity_delta,amount_delta::text,
+  material_kind,material_model,material_id,material_quantity_delta::text
  FROM closing_correction_effects WHERE correction_id=$1 ORDER BY id`, id)
 	if err != nil {
 		return nil, fail(ctx)
@@ -3096,18 +3151,21 @@ func loadCorrectionEffects(ctx context.Context, q querier, id int64) ([]Correcti
 	effects := make([]CorrectionEffect, 0, 1)
 	for rows.Next() {
 		var effect CorrectionEffect
-		var amount *string
-		if rows.Scan(&effect.Kind, &effect.VariantID, &effect.QuantityDelta, &amount) != nil {
+		var amount, materialKind, model, materialDelta *string
+		if rows.Scan(&effect.Kind, &effect.VariantID, &effect.QuantityDelta, &amount,
+			&materialKind, &model, &effect.MaterialID, &materialDelta) != nil {
 			return nil, fail(ctx)
 		}
 		switch effect.Kind {
 		case CorrectionKindStock:
 			if effect.VariantID == nil || *effect.VariantID < 1 || effect.QuantityDelta == nil ||
-				*effect.QuantityDelta == 0 || amount != nil {
+				*effect.QuantityDelta == 0 || amount != nil || materialKind != nil || model != nil ||
+				effect.MaterialID != nil || materialDelta != nil {
 				return nil, ErrUnavailable
 			}
 		case CorrectionKindCountedCash, CorrectionKindCommission, CorrectionKindFund:
-			if effect.VariantID != nil || effect.QuantityDelta != nil || amount == nil {
+			if effect.VariantID != nil || effect.QuantityDelta != nil || amount == nil ||
+				materialKind != nil || model != nil || effect.MaterialID != nil || materialDelta != nil {
 				return nil, ErrUnavailable
 			}
 			// A delta is signed: a corrected drawer, commission or fund is a difference against
@@ -3117,6 +3175,45 @@ func loadCorrectionEffects(ctx context.Context, q querier, id int64) ([]Correcti
 				return nil, ErrUnavailable
 			}
 			effect.AmountDelta = &value
+		case CorrectionKindMaterials:
+			// The fifth shape (S3): the unit of the line, exactly one key of that unit and the
+			// quantity of that unit, with the stock integer and the amount at nil.
+			if effect.VariantID != nil || effect.QuantityDelta != nil || amount != nil ||
+				materialKind == nil || materialDelta == nil {
+				return nil, ErrUnavailable
+			}
+			unit := MaterialKind(*materialKind)
+			if !unit.Valid() {
+				return nil, ErrUnavailable
+			}
+			if (unit == MaterialKindUsed) != (model != nil) ||
+				(unit == MaterialKindScrap) != (effect.MaterialID != nil) {
+				return nil, ErrUnavailable
+			}
+			// The journal stores the delta as numeric(12,3), so the text the database hands back for a
+			// whole battery is '2.000' while the canonical text of a used quantity is '2'. The published
+			// delta is the canonical one of the line's unit, so it is read through its thousandths and
+			// written back canonical -- comparing the raw text would refuse every used correction.
+			magnitude := strings.TrimPrefix(*materialDelta, "-")
+			milli, ok := quantityMilli(Quantity(magnitude))
+			if !ok || milli == 0 {
+				return nil, ErrUnavailable
+			}
+			canonical, err := quantityFromMilli(milli, unit)
+			if err != nil {
+				return nil, ErrUnavailable
+			}
+			delta := SignedQuantity(canonical)
+			if magnitude != *materialDelta {
+				delta = SignedQuantity("-" + string(canonical))
+			}
+			if model != nil && (!ValidMaterialModel(*model) || *model == "") {
+				return nil, ErrUnavailable
+			}
+			if effect.MaterialID != nil && (*effect.MaterialID < 1 || *effect.MaterialID > MaxMaterialID) {
+				return nil, ErrUnavailable
+			}
+			effect.MaterialKind, effect.Model, effect.MaterialQuantityDelta = &unit, model, &delta
 		default:
 			return nil, ErrUnavailable
 		}
@@ -3136,7 +3233,7 @@ func decodeCorrectionOffer(stored string) (CorrectionOffer, error) {
 	if err := json.Unmarshal([]byte(stored), &offer); err != nil {
 		return CorrectionOffer{}, ErrUnavailable
 	}
-	canonical, err := canonicalCorrection(offer)
+	canonical, err := CanonicalCorrection(offer)
 	if err != nil {
 		return CorrectionOffer{}, ErrUnavailable
 	}
