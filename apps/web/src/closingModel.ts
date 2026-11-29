@@ -774,8 +774,19 @@ export type MaterialDraft = Readonly<Record<string, string>>;
 
 export const emptyMaterialDraft: MaterialDraft = Object.freeze({});
 
+/**
+ * The three fields that name one line of the sheet, whatever else the line carries: the model of a
+ * used line or the id of a scrap one. A published line, a corrected line and an effect all state
+ * them, so the key of a line is read from here and never re-derived (S2, S3).
+ */
+export interface ClosingMaterialKeyFields {
+  readonly kind: ClosingMaterialKind;
+  readonly model: string | null;
+  readonly material_id: number | null;
+}
+
 /** `used:NS60ZL` / `scrap:1`: the key of one line, which is also the key of its draft cell. */
-export function closingMaterialKey(line: ClosingMaterialLine): string {
+export function closingMaterialKey(line: ClosingMaterialKeyFields): string {
   return line.kind === 'used' ? `used:${line.model ?? ''}` : `scrap:${line.material_id ?? 0}`;
 }
 
@@ -801,8 +812,14 @@ export function materialDraftFrom(closing: Closing): MaterialDraft {
   return Object.freeze(draft);
 }
 
-/** One typed quantity of the sheet, in exact thousandths; `null` is a cell nobody filled. */
-function typedMaterial(unit: ClosingMaterialUnit, text: string): bigint | null {
+/**
+ * One typed quantity of the sheet, in exact thousandths; `null` is a cell nobody filled. A battery
+ * is not divisible and a weight is read at the scale of its column, so `80,2` and `80,200` are the
+ * same 80,200 kg and never two different counts (S8). The correction of the sheet reads its cells
+ * with this same reader, so a line and its correction can never disagree on what was typed (S2).
+ */
+export function closingMaterialTypedMilli(unit: ClosingMaterialUnit,
+  text: string): bigint | null {
   const raw = typeof text === 'string' ? text.trim().replace(/^0+(?=\d)/, '') : '';
   if (raw === '') return null;
   if (!typedQuantityShape.test(raw)) throw new Error(closingMaterialQuantityMessage);
@@ -810,8 +827,6 @@ function typedMaterial(unit: ClosingMaterialUnit, text: string): bigint | null {
   if (unit === 'unit' && /[,.]/.test(raw)) throw new Error(closingMaterialQuantityMessage);
   const [whole, fraction = ''] = raw.replace(',', '.').split('.');
   if (unit === 'unit') return closingMaterialMilli('unit', whole);
-  // A weight is typed with as many decimals as the warehouse writes, and is read at the scale of
-  // its column: `80,2` and `80,200` are the same 80,200 kg and never two different counts (S8).
   return closingMaterialMilli('kg', `${whole}.${(fraction + '000').slice(0, 3)}`);
 }
 
@@ -945,7 +960,7 @@ export function closingMaterialReading(lines: readonly ClosingMaterialLine[],
     try { expected_milli = closingMaterialMilli(unit, line.expected_quantity); }
     catch { problem = closingMaterialQuantityMessage; continue; }
     let counted_milli: bigint | null = null;
-    try { counted_milli = typedMaterial(unit, typed); }
+    try { counted_milli = closingMaterialTypedMilli(unit, typed); }
     catch {
       if (problem === '') problem = closingMaterialQuantityMessage;
     }
@@ -1928,8 +1943,11 @@ export const closingCorrectionStatusLabels: Readonly<Record<ClosingCorrectionSta
  */
 export const closingPendingCorrectionMarker = 'Corrección pendiente';
 
-/** The four facts one correction can restate: the sheet, the drawer, the commission and the fund. */
-export type ClosingCorrectionKind = 'stock' | 'counted_cash' | 'commission' | 'fund';
+/**
+ * The five facts one correction can restate: the stock sheet, the drawer, the commission, the fund
+ * and the material sheet (S2, S16).
+ */
+export type ClosingCorrectionKind = 'stock' | 'counted_cash' | 'commission' | 'fund' | 'materials';
 
 export const closingCorrectionKindLabels: Readonly<Record<ClosingCorrectionKind, string>> =
   Object.freeze({
@@ -1937,6 +1955,7 @@ export const closingCorrectionKindLabels: Readonly<Record<ClosingCorrectionKind,
     counted_cash: 'Caja contada',
     commission: 'Comisión',
     fund: 'Fondo que queda',
+    materials: 'Materiales',
   });
 
 /** One corrected quantity: the variant and the number the warehouse says it counted. */
@@ -1945,20 +1964,35 @@ export interface ClosingCorrectionQuantity {
   readonly counted_quantity: number;
 }
 
-/** The four values a correction can state; a value it does not touch stays absent (S16). */
+/**
+ * The five values a correction can state; a value it does not touch stays absent (S2, S16). The
+ * material ones carry the absolute count of each line, in the shape the sheet already posts.
+ */
 export interface ClosingCorrectionPayload {
   readonly counted_quantities: readonly ClosingCorrectionQuantity[];
   readonly counted_cash_cents: bigint | null;
   readonly commission_amount_cents: bigint | null;
   readonly closing_cash_cents: bigint | null;
+  readonly material_quantities: readonly MaterialCountedInput[];
 }
 
-/** One delta an accepted correction applied. Exactly one unit is stated, by the kind (036, 040). */
+/**
+ * One delta an accepted correction applied. Exactly one unit is stated, by the kind: a stock unit for
+ * `stock`, an amount for the three money kinds and a quantity of the line's own unit for `materials`
+ * (036, 040, S3).
+ */
 export interface ClosingCorrectionEffect {
   readonly kind: ClosingCorrectionKind;
   readonly variant_id: number | null;
   readonly quantity_delta: number | null;
   readonly amount_delta_cents: bigint | null;
+  /** The kind of the material line a `materials` effect moves; `null` on the other four kinds. */
+  readonly material_kind: ClosingMaterialKind | null;
+  /** Exactly one of these two is stated on a `materials` effect, exactly as the sheet states it. */
+  readonly model: string | null;
+  readonly material_id: number | null;
+  /** The delta the correction applied, in thousandths of the line's unit: never zero (S3). */
+  readonly material_quantity_milli: bigint | null;
 }
 
 /** One correction of a closed settlement: what it corrects, why, and who answered it (S16). */
@@ -2076,6 +2110,81 @@ export function closingCorrectedCounts(closing: Closing): readonly ClosingCorrec
   }));
 }
 
+/** One material delta an accepted correction journalled, with the key it names (S3). */
+interface AcceptedMaterialDelta extends ClosingMaterialKeyFields {
+  readonly milli: bigint;
+}
+
+/** The material deltas the accepted corrections applied, keyed by the line they moved (S3, S4). */
+function acceptedMaterialDeltas(closing: Closing): ReadonlyMap<string, AcceptedMaterialDelta> {
+  const deltas = new Map<string, AcceptedMaterialDelta>();
+  for (const correction of closingAcceptedCorrections(closing)) {
+    for (const effect of correction.effects) {
+      if (effect.kind !== 'materials' || effect.material_quantity_milli === null
+        || effect.material_kind === null) continue;
+      const key = closingMaterialKey({ kind: effect.material_kind, model: effect.model,
+        material_id: effect.material_id });
+      const previous = deltas.get(key);
+      deltas.set(key, Object.freeze({ kind: effect.material_kind, model: effect.model,
+        material_id: effect.material_id,
+        milli: (previous?.milli ?? 0n) + effect.material_quantity_milli }));
+    }
+  }
+  return deltas;
+}
+
+/** One line of the material sheet as the branch signed it and as it reads after the corrections. */
+export interface ClosingCorrectedMaterial {
+  readonly kind: ClosingMaterialKind;
+  readonly key: string;
+  /** The label of the line itself: the model of a used line or the name of a scrap one. */
+  readonly label: string;
+  readonly unit: ClosingMaterialUnit;
+  /** The count the acta signed, which the correction never rewrites (S1). */
+  readonly signed_milli: bigint;
+  readonly corrected_milli: bigint;
+  readonly delta_milli: bigint;
+}
+
+/** The name a material effect carries when the sheet it moves is not published by the document. */
+function materialEffectLabel(line: ClosingMaterialKeyFields): string {
+  return line.kind === 'used' ? `Modelo ${line.model ?? ''}` : `Material #${line.material_id ?? 0}`;
+}
+
+/**
+ * The material lines the accepted corrections already moved, in the order of the sheet and each one
+ * with the count it signed and the delta that moved it (S3, S4). A material delta is never summed
+ * with a money one nor with a stock unit: it is read in the unit of its own line.
+ */
+export function closingCorrectedMaterials(closing: Closing): readonly ClosingCorrectedMaterial[] {
+  const deltas = acceptedMaterialDeltas(closing);
+  if (deltas.size === 0) return Object.freeze([]);
+  const sheet = new Map(closingMaterialLines(closing)
+    .map(line => [closingMaterialKey(line), line]));
+  const ordered: string[] = [];
+  for (const line of closingMaterialLines(closing)) {
+    const key = closingMaterialKey(line);
+    if (deltas.has(key)) ordered.push(key);
+  }
+  for (const key of deltas.keys()) if (!sheet.has(key)) ordered.push(key);
+  return Object.freeze(ordered.map(key => {
+    const delta = deltas.get(key)!;
+    const line = sheet.get(key);
+    const unit = line?.unit ?? closingMaterialUnitOf(delta.kind);
+    const signed_milli = line === undefined || line.counted_quantity === null
+      ? 0n : closingMaterialMilli(unit, line.counted_quantity);
+    return Object.freeze({ kind: delta.kind, key,
+      label: line === undefined ? materialEffectLabel(delta) : closingMaterialLabel(line),
+      unit, signed_milli, corrected_milli: signed_milli + delta.milli, delta_milli: delta.milli });
+  }));
+}
+
+/** The count one material line reads today, by its key: what it signed plus the accepted deltas. */
+function materialCurrents(closing: Closing): ReadonlyMap<string, bigint> {
+  return new Map(closingCorrectedMaterials(closing)
+    .map(entry => [entry.key, entry.corrected_milli]));
+}
+
 /** The commission the settlement reads today, over the accepted deltas of its journal. */
 export function closingCorrectedCommission(closing: Closing): bigint {
   return closing.commission_amount_cents + acceptedAmountDelta(closing, 'commission');
@@ -2104,6 +2213,21 @@ export interface ClosingCorrectionCountStep {
 }
 
 /**
+ * One material line a pending correction would leave different, with the difference (S2, S3). It is
+ * read in the unit of its own line and never added to a money figure or to a stock unit: `label` is
+ * the row the branch reads it under, `line` the label of the line itself.
+ */
+export interface ClosingCorrectionMaterialStep {
+  readonly key: string;
+  readonly label: string;
+  readonly line: string;
+  readonly unit: ClosingMaterialUnit;
+  readonly current_milli: bigint;
+  readonly proposed_milli: bigint;
+  readonly delta_milli: bigint;
+}
+
+/**
  * The pending correction as the branch reads it before deciding: what it states, what it would
  * change, and the drawer it would leave. The expected cash is untouched by a correction -- it is the
  * inherited fund plus the cash facts of the period -- so the difference and what the warehouse takes
@@ -2113,6 +2237,7 @@ export interface ClosingCorrectionPreview {
   readonly correction: ClosingCorrection;
   readonly amounts: readonly ClosingCorrectionAmountStep[];
   readonly counts: readonly ClosingCorrectionCountStep[];
+  readonly materials: readonly ClosingCorrectionMaterialStep[];
   readonly expected_cents: bigint;
   readonly counted_cents: bigint | null;
   readonly difference_cents: bigint | null;
@@ -2166,10 +2291,30 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
   const difference_cents = counted_cents === null ? null : counted_cents - expected_cents;
   const taken_cents = counted_cents === null || fund_cents === null
     ? null : counted_cents + closing.contributed_cash_cents - fund_cents;
+  // The material lines the correction restates, each one read against the count the sheet reads
+  // today: a line whose current count is unknown states no delta, exactly like an uncounted stock
+  // one, because there is no count to move it from (S2, S3).
+  const currents = materialCurrents(closing);
+  const materialSheet = new Map(closingMaterialLines(closing)
+    .map(line => [closingMaterialKey(line), line]));
+  const materials: ClosingCorrectionMaterialStep[] = [];
+  for (const quantity of correction.payload.material_quantities) {
+    const key = closingMaterialKey(quantity);
+    const sheetLine = materialSheet.get(key);
+    const unit = sheetLine?.unit ?? closingMaterialUnitOf(quantity.kind);
+    const signed = sheetLine?.counted_quantity ?? null;
+    const current = currents.get(key) ?? (signed === null ? 0n : closingMaterialMilli(unit, signed));
+    const proposed = closingMaterialMilli(unit, quantity.counted_quantity);
+    if (proposed === current) continue;
+    materials.push(Object.freeze({ key, label: closingCorrectionKindLabels.materials,
+      line: sheetLine === undefined ? materialEffectLabel(quantity) : closingMaterialLabel(sheetLine),
+      unit, current_milli: current, proposed_milli: proposed, delta_milli: proposed - current }));
+  }
   return Object.freeze({
     correction,
     amounts: Object.freeze(amounts),
     counts: Object.freeze(counts),
+    materials: Object.freeze(materials),
     expected_cents,
     counted_cents,
     difference_cents,
@@ -2187,38 +2332,56 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
 export const closingCorrectionReasonMessage =
   'Escribí el motivo de la corrección: sin motivo no se puede proponer.';
 export const closingCorrectionValueMessage =
-  'La corrección tiene que cambiar al menos un valor: el conteo, la caja, la comisión o el fondo.';
+  'La corrección tiene que cambiar al menos un valor: el conteo, la caja, la comisión, el fondo o los materiales.';
+/** The list of corrected material lines is canonical, and a list that is not is refused (S2). */
+export const closingCorrectionMaterialOrderMessage =
+  'La corrección de materiales va en el orden de la planilla: primero las baterías usadas por modelo y después la chatarra por material, sin repetir ninguna línea.';
 /** A correction is one request, and a request is the only thing the transport bounds (S1, S2). */
 export const closingCorrectionLimitMessage =
   `Una corrección lleva como máximo ${closingMaxRequestLines} variantes en un solo pedido.`;
 
-/** The four correctable values as the warehouse types them, over the closed settlement. */
+/**
+ * The five correctable values as the warehouse types them, over the closed settlement: the count of
+ * one stock variant, the three money figures and the count of one material line, keyed by the key its
+ * kind names (S2).
+ */
 export interface CorrectionDraft {
   readonly reason: string;
   readonly counted: Readonly<Record<number, string>>;
   readonly counted_cash: string;
   readonly commission: string;
   readonly fund: string;
+  readonly materials: Readonly<Record<string, string>>;
 }
 
 /**
  * The draft of a correction, seeded with what the settlement reads today: a field the warehouse does
  * not touch is not restated, and the corrected numbers it already published are the ones a second
- * correction takes its difference against (036, 040).
+ * correction takes its difference against (036, 040, S5).
  */
 export function correctionDraftFrom(closing: Closing): CorrectionDraft {
   const correctedAmounts = new Map(closingCorrectedAmounts(closing)
     .map(amount => [amount.kind, amount.corrected_cents]));
   const correctedCounts = new Map(closingCorrectedCounts(closing)
     .map(count => [count.variant_id, count.corrected_quantity]));
+  const correctedMaterials = materialCurrents(closing);
   const counted: Record<number, string> = {};
   for (const line of closing.count_lines) {
     if (line.counted_quantity === null) continue;
     counted[line.variant_id] = String(correctedCounts.get(line.variant_id) ?? line.counted_quantity);
   }
+  const materials: Record<string, string> = {};
+  for (const line of closingMaterialLines(closing)) {
+    const key = closingMaterialKey(line);
+    const current = correctedMaterials.get(key)
+      ?? (line.counted_quantity === null ? null : closingMaterialMilli(line.unit, line.counted_quantity));
+    if (current === null) continue;
+    materials[key] = closingMaterialQuantityText(line.unit, current);
+  }
   return Object.freeze({
     reason: '',
     counted: Object.freeze(counted),
+    materials: Object.freeze(materials),
     counted_cash: closing.counted_cash_cents === null ? ''
       : typedMoney(correctedAmounts.get('counted_cash') ?? closing.counted_cash_cents),
     commission: typedMoney(correctedAmounts.get('commission') ?? closingCorrectedCommission(closing)),
@@ -2227,11 +2390,20 @@ export function correctionDraftFrom(closing: Closing): CorrectionDraft {
   });
 }
 
+/**
+ * One line of the `material_quantities` list, in the exact shape the material sheet already posts:
+ * the one key the kind names and the absolute count of its unit, never a difference (S2).
+ */
+export type CorrectionMaterialLine =
+  | { readonly kind: 'used'; readonly model: string; readonly counted_quantity: string }
+  | { readonly kind: 'scrap'; readonly material_id: number; readonly counted_quantity: string };
+
 /** The body of `POST /api/closings/{id}/corrections`: the reason and the values it corrects. */
 export interface CorrectionBody {
   readonly reason: string;
   readonly payload: {
     readonly counted_quantities?: readonly ClosingCorrectionQuantity[];
+    readonly material_quantities?: readonly CorrectionMaterialLine[];
     readonly counted_cash?: string;
     readonly commission_amount?: string;
     readonly closing_cash?: string;
@@ -2239,9 +2411,68 @@ export interface CorrectionBody {
 }
 
 /**
+ * Canonicalizes the list of corrected material lines: one line per key, the used ones by model
+ * ascending and then the scrap ones by material id ascending, each quantity canonical for its unit.
+ * It is the same gate the stock count already passes, applied to the fifth value (S2).
+ */
+function canonicalMaterialQuantities(value: unknown): readonly CorrectionMaterialLine[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error(closingCorrectionValueMessage);
+  const lines: CorrectionMaterialLine[] = [];
+  const seen = new Set<string>();
+  let previous: ClosingMaterialKind | null = null;
+  let previousModel = '';
+  let previousMaterial = 0;
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(closingMaterialQuantityMessage);
+    }
+    const line = entry as Record<string, unknown>;
+    const kind = line.kind;
+    if (kind !== 'used' && kind !== 'scrap') throw new Error(closingMaterialQuantityMessage);
+    const unit = closingMaterialUnitOf(kind);
+    const keys = Object.keys(line);
+    let model: string | null = null;
+    let material_id: number | null = null;
+    if (kind === 'used') {
+      const stated = typeof line.model === 'string' ? line.model : '';
+      if (keys.length !== 3 || stated === '' || stated.includes('\0') || !stated.isWellFormed()) {
+        throw new Error(closingMaterialQuantityMessage);
+      }
+      model = stated;
+    } else {
+      const stated = line.material_id;
+      if (keys.length !== 3 || !Number.isInteger(stated) || (stated as number) < 1
+        || (stated as number) > closingMaxMaterialID) {
+        throw new Error(closingMaterialQuantityMessage);
+      }
+      material_id = stated as number;
+    }
+    const counted_quantity = line.counted_quantity;
+    if (typeof counted_quantity !== 'string'
+      || !closingMaterialQuantityIsCanonical(unit, counted_quantity)) {
+      throw new Error(closingMaterialQuantityMessage);
+    }
+    const key = closingMaterialKey({ kind, model, material_id });
+    const outOfOrder = seen.has(key)
+      || (kind === 'used'
+        ? previous === 'scrap' || (previous === 'used' && (model ?? '') <= previousModel)
+        : previous === 'scrap' && (material_id ?? 0) <= previousMaterial);
+    if (outOfOrder) throw new Error(closingCorrectionMaterialOrderMessage);
+    seen.add(key);
+    previous = kind;
+    if (model !== null) previousModel = model;
+    if (material_id !== null) previousMaterial = material_id;
+    lines.push(kind === 'used'
+      ? Object.freeze({ kind, model: model!, counted_quantity })
+      : Object.freeze({ kind, material_id: material_id!, counted_quantity }));
+  }
+  return Object.freeze(lines);
+}
+
+/**
  * Canonicalizes the body of one correction: a reason that is not blank once trimmed, and at least
- * one of the four values, each in the shape that value is. It is the contract's own gate, so a
- * correction that states nothing never leaves the screen (S16, S20).
+ * one of the five values, each in the shape that value is. It is the contract's own gate, so a
+ * correction that states nothing never leaves the screen (S2, S16, S20).
  */
 export function canonicalCorrectionBody(body: CorrectionBody): CorrectionBody {
   const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
@@ -2250,13 +2481,19 @@ export function canonicalCorrectionBody(body: CorrectionBody): CorrectionBody {
     throw new Error(closingCorrectionReasonMessage);
   }
   if (!body.payload || typeof body.payload !== 'object') throw new Error(closingCorrectionValueMessage);
-  const known = ['counted_quantities', 'counted_cash', 'commission_amount', 'closing_cash'];
+  const known = ['material_quantities', 'counted_quantities', 'counted_cash', 'commission_amount',
+    'closing_cash'];
   if (Object.keys(body.payload).some(key => !known.includes(key))) {
     throw new Error(closingCorrectionValueMessage);
   }
-  const payload: { counted_quantities?: ClosingCorrectionQuantity[]; counted_cash?: string;
+  const payload: { counted_quantities?: ClosingCorrectionQuantity[];
+    material_quantities?: readonly CorrectionMaterialLine[]; counted_cash?: string;
     commission_amount?: string; closing_cash?: string } = {};
   let stated = 0;
+  if (body.payload.material_quantities !== undefined) {
+    payload.material_quantities = canonicalMaterialQuantities(body.payload.material_quantities);
+    stated += 1;
+  }
   if (body.payload.counted_quantities !== undefined) {
     const lines = body.payload.counted_quantities;
     if (!Array.isArray(lines) || lines.length === 0) throw new Error(closingCorrectionValueMessage);
@@ -2292,9 +2529,25 @@ export function canonicalCorrectionBody(body: CorrectionBody): CorrectionBody {
 }
 
 /**
+ * The order the contract freezes for the corrected lines of the sheet: the used ones by model
+ * ascending and then the scrap ones by material id ascending (S2).
+ */
+function compareMaterialLines(left: { kind: ClosingMaterialKind; model: string | null;
+  material_id: number | null }, right: { kind: ClosingMaterialKind; model: string | null;
+  material_id: number | null }): number {
+  if (left.kind !== right.kind) return left.kind === 'used' ? -1 : 1;
+  if (left.kind === 'used') {
+    const leftModel = left.model ?? '';
+    const rightModel = right.model ?? '';
+    return leftModel < rightModel ? -1 : leftModel > rightModel ? 1 : 0;
+  }
+  return (left.material_id ?? 0) - (right.material_id ?? 0);
+}
+
+/**
  * The correction the warehouse is proposing, built over the closed settlement's own numbers: only
  * the values it actually changes are stated, each money one as canonical text, so the payload the
- * branch receives is exactly what is different and nothing is restated (S16).
+ * branch receives is exactly what is different and nothing is restated (S2, S16).
  */
 export function canonicalCorrection(closing: Closing, draft: CorrectionDraft): CorrectionBody {
   const currentCounts = new Map(closingCorrectedCounts(closing)
@@ -2312,6 +2565,25 @@ export function canonicalCorrection(closing: Closing, draft: CorrectionDraft): C
     if (Number(raw) === current) continue;
     quantities.push(Object.freeze({ variant_id: line.variant_id, counted_quantity: Number(raw) }));
   }
+  // The fifth value: one absolute count per material line, canonical for its unit and stated only
+  // where it disagrees with the count the sheet reads today (S2, S5).
+  const currentMaterials = materialCurrents(closing);
+  const materialLines: { kind: ClosingMaterialKind; model: string | null;
+    material_id: number | null; unit: ClosingMaterialUnit; milli: bigint }[] = [];
+  for (const line of closingMaterialLines(closing)) {
+    const key = closingMaterialKey(line);
+    const typed = draft.materials?.[key];
+    const raw = typeof typed === 'string' ? typed.trim() : '';
+    if (raw === '') continue;
+    const milli = closingMaterialTypedMilli(line.unit, raw);
+    if (milli === null) continue;
+    const current = currentMaterials.get(key)
+      ?? (line.counted_quantity === null ? null : closingMaterialMilli(line.unit, line.counted_quantity));
+    if (current !== null && milli === current) continue;
+    materialLines.push({ kind: line.kind, model: line.model, material_id: line.material_id,
+      unit: line.unit, milli });
+  }
+  materialLines.sort(compareMaterialLines);
   const amount = (typed: string, current: bigint | null): string | null => {
     const raw = typeof typed === 'string' ? typed.trim() : '';
     if (raw === '') return null;
@@ -2320,7 +2592,15 @@ export function canonicalCorrection(closing: Closing, draft: CorrectionDraft): C
     return centsToMoney(cents);
   };
   const payload: { counted_quantities?: readonly ClosingCorrectionQuantity[];
-    counted_cash?: string; commission_amount?: string; closing_cash?: string } = {};
+    material_quantities?: readonly CorrectionMaterialLine[]; counted_cash?: string;
+    commission_amount?: string; closing_cash?: string } = {};
+  if (materialLines.length > 0) {
+    payload.material_quantities = Object.freeze(materialLines.map(line => line.kind === 'used'
+      ? Object.freeze({ kind: 'used' as const, model: line.model ?? '',
+        counted_quantity: closingMaterialWireText(line.unit, line.milli) })
+      : Object.freeze({ kind: 'scrap' as const, material_id: line.material_id ?? 0,
+        counted_quantity: closingMaterialWireText(line.unit, line.milli) })));
+  }
   if (quantities.length > 0) payload.counted_quantities = quantities;
   const countedCash = amount(draft.counted_cash, closing.counted_cash_cents);
   if (countedCash !== null) payload.counted_cash = countedCash;

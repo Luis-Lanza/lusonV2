@@ -13,6 +13,7 @@ import {
   canonicalCorrectionBody, closingCataloguePageSize, closingCents, closingCountRequestLines,
   closingDecisionPayload,
   closingEvidenceTypes, closingMaterialMilli, closingMaterialQuantityIsCanonical,
+  closingMaterialUnitOf,
   closingMaxCounted, closingMaxEvidenceBytes,
   closingMaxID, closingMaxMaterialID, closingMaxPage, closingPageSizes,
   closingRail, closingSignedCents, closingStatuses,
@@ -494,7 +495,7 @@ function round(value: unknown, want: number): ClosingRound {
 }
 
 const correctionKinds: readonly ClosingCorrectionKind[] =
-  ['stock', 'counted_cash', 'commission', 'fund'];
+  ['stock', 'counted_cash', 'commission', 'fund', 'materials'];
 
 /** One corrected quantity of a correction payload: the variant and what was counted. */
 function correctionQuantity(value: unknown, previous: number): ClosingCorrectionQuantity {
@@ -504,18 +505,80 @@ function correctionQuantity(value: unknown, previous: number): ClosingCorrection
   return Object.freeze({ variant_id, counted_quantity: counted(line.counted_quantity) });
 }
 
+/** The place of one line of the corrected material list while it is read, in the order it is stated. */
+interface CorrectionMaterialCursor {
+  kind: ClosingMaterialKind | null;
+  model: string;
+  material: number;
+  readonly seen: Set<string>;
+}
+
 /**
- * The payload of one correction: its four values, each **absent** when the correction does not touch
+ * One corrected material line of a published payload (S2): the kind, the one key it names — the other
+ * side absent, in the shape the material sheet already posts — and the absolute count of its unit,
+ * canonical for that unit. The list is canonical, so a repeated or unordered key is refused.
+ */
+function correctionMaterialLine(value: unknown, cursor: CorrectionMaterialCursor): MaterialCountedInput {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value instanceof LosslessNumber) {
+    return invalidResponse();
+  }
+  const stated = value as Record<string, unknown>;
+  const kind = stated.kind;
+  const quantity = (unit: ClosingMaterialUnit, raw: unknown): string => {
+    if (typeof raw !== 'string' || !closingMaterialQuantityIsCanonical(unit, raw)) {
+      return invalidResponse();
+    }
+    return raw;
+  };
+  if (kind === 'used') {
+    const line = fields(stated, ['kind', 'model', 'counted_quantity']);
+    const model = text(line.model);
+    const counted_quantity = quantity('unit', line.counted_quantity);
+    const key = `used:${model}`;
+    // The used lines come first, by model ascending, and never twice.
+    if (cursor.seen.has(key)
+      || (cursor.kind === 'scrap' || (cursor.kind === 'used' && model <= cursor.model))) {
+      return invalidResponse();
+    }
+    cursor.kind = 'used'; cursor.model = model; cursor.seen.add(key);
+    return Object.freeze({ kind: 'used', model, material_id: null, counted_quantity });
+  }
+  if (kind !== 'scrap') return invalidResponse();
+  const line = fields(stated, ['kind', 'material_id', 'counted_quantity']);
+  const material_id = integer(line.material_id, 1, closingMaxMaterialID);
+  const counted_quantity = quantity('kg', line.counted_quantity);
+  const key = `scrap:${material_id}`;
+  // The scrap lines follow the used ones, by material id ascending, and never twice.
+  if (cursor.seen.has(key) || (cursor.kind === 'scrap' && material_id <= cursor.material)) {
+    return invalidResponse();
+  }
+  cursor.kind = 'scrap'; cursor.material = material_id; cursor.seen.add(key);
+  return Object.freeze({ kind: 'scrap', model: null, material_id, counted_quantity });
+}
+
+/**
+ * The payload of one correction: its five values, each **absent** when the correction does not touch
  * it, and at least one of them stated. A value a correction does not restate is never sent as a
- * zero, and a money value is canonical two-decimal text (S16, S20).
+ * zero, a money value is canonical two-decimal text and the material list is the canonical one of
+ * the sheet — ordered, one line per key, and never empty (S2, S16, S20).
  */
 function correctionPayload(value: unknown): ClosingCorrectionPayload {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value instanceof LosslessNumber) {
     return invalidResponse();
   }
   const record = value as Record<string, unknown>;
-  const known = ['counted_quantities', 'counted_cash', 'commission_amount', 'closing_cash'];
+  const known = ['material_quantities', 'counted_quantities', 'counted_cash', 'commission_amount',
+    'closing_cash'];
   if (Object.keys(record).some(key => !known.includes(key))) return invalidResponse();
+  let materials: readonly MaterialCountedInput[] = Object.freeze([]);
+  if (Object.hasOwn(record, 'material_quantities')) {
+    if (!Array.isArray(record.material_quantities) || record.material_quantities.length < 1) {
+      return invalidResponse();
+    }
+    const cursor: CorrectionMaterialCursor = { kind: null, model: '', material: 0, seen: new Set() };
+    materials = Object.freeze(record.material_quantities.map(entry =>
+      correctionMaterialLine(entry, cursor)));
+  }
   let quantities: readonly ClosingCorrectionQuantity[] = Object.freeze([]);
   if (Object.hasOwn(record, 'counted_quantities')) {
     // A correction states one entry per corrected variant, and it is the closed settlement's own sheet —
@@ -535,23 +598,70 @@ function correctionPayload(value: unknown): ClosingCorrectionPayload {
   const counted_cash = optional('counted_cash');
   const commission_amount = optional('commission_amount');
   const closing_cash = optional('closing_cash');
-  // A correction states at least one of its four values: a decision about nothing is not a
-  // correction, and the database refuses the same empty payload (LC021).
-  if (quantities.length === 0 && counted_cash === null && commission_amount === null
-    && closing_cash === null) {
+  // A correction states at least one of its five values: a decision about nothing is not a
+  // correction, and the database refuses the same empty payload (LC021, S2).
+  if (quantities.length === 0 && materials.length === 0 && counted_cash === null
+    && commission_amount === null && closing_cash === null) {
     return invalidResponse();
   }
   return Object.freeze({ counted_quantities: quantities, counted_cash_cents: counted_cash,
-    commission_amount_cents: commission_amount, closing_cash_cents: closing_cash });
+    commission_amount_cents: commission_amount, closing_cash_cents: closing_cash,
+    material_quantities: materials });
 }
 
-/** One delta an accepted correction applied, in the unit its kind owns and never in the other. */
+/**
+ * One delta an accepted correction applied, in the unit its kind owns and never in the other. A
+ * `materials` effect names the line it moved — its kind and exactly one of its two keys — states no
+ * stock unit and no amount, and carries a quantity delta that is never zero (S3).
+ */
+/**
+ * The eight keys a published effect carries, always: `kind` plus the shape of every kind, with the
+ * ones this effect does not name published as JSON `null` (S3, the contract's own words). The client
+ * admits exactly this envelope, so an effect that silently stopped publishing the key of another
+ * shape would be read as an answer the server does not write.
+ */
+const effectKeys = ['kind', 'variant_id', 'quantity_delta', 'amount_delta',
+  'material_kind', 'model', 'material_id', 'material_quantity_delta'] as const;
+
 function correctionEffect(value: unknown): ClosingCorrectionEffect {
-  const record = fields(value, ['kind', 'variant_id', 'quantity_delta', 'amount_delta']);
-  const kind = record.kind;
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value instanceof LosslessNumber) {
+    return invalidResponse();
+  }
+  const stated = value as Record<string, unknown>;
+  const kind = stated.kind;
   if (typeof kind !== 'string' || !correctionKinds.includes(kind as ClosingCorrectionKind)) {
     return invalidResponse();
   }
+  if (kind === 'materials') {
+    const record = fields(stated, effectKeys);
+    const material_kind = record.material_kind;
+    if (material_kind !== 'used' && material_kind !== 'scrap') return invalidResponse();
+    const unit = closingMaterialUnitOf(material_kind);
+    const model = record.model === null ? null : text(record.model);
+    const material_id = optionalInteger(record.material_id, 1, closingMaxMaterialID);
+    // Exactly one of the two keys is stated, exactly as the sheet's own lines already do.
+    if (material_kind === 'used') {
+      if (model === null || material_id !== null) return invalidResponse();
+    } else if (model !== null || material_id === null) {
+      return invalidResponse();
+    }
+    // `variant_id` stays the stock line and `quantity_delta` the stock integer, and `amount_delta`
+    // the money one: a material correction is neither, so all three are published null.
+    if (record.variant_id !== null || record.quantity_delta !== null
+      || record.amount_delta !== null) return invalidResponse();
+    if (typeof record.material_quantity_delta !== 'string') return invalidResponse();
+    let material_quantity_milli: bigint;
+    try { material_quantity_milli = closingMaterialMilli(unit, record.material_quantity_delta); }
+    catch { return invalidResponse(); }
+    if (material_quantity_milli === 0n) return invalidResponse();
+    return Object.freeze({ kind: 'materials', variant_id: null, quantity_delta: null,
+      amount_delta_cents: null, material_kind, model, material_id, material_quantity_milli });
+  }
+  const record = fields(stated, effectKeys);
+  // Every key the shape of the other kinds names is published as JSON null, exactly as the
+  // document states it: the effect of a stock or money correction names no material at all.
+  if (record.material_kind !== null || record.model !== null || record.material_id !== null
+    || record.material_quantity_delta !== null) return invalidResponse();
   const variant_id = optionalInteger(record.variant_id, 1, closingMaxID);
   const quantity_delta = record.quantity_delta === null ? null
     : signedInteger(record.quantity_delta, -closingMaxCounted, closingMaxCounted);
@@ -566,7 +676,8 @@ function correctionEffect(value: unknown): ClosingCorrectionEffect {
     return invalidResponse();
   }
   return Object.freeze({ kind: kind as ClosingCorrectionKind, variant_id, quantity_delta,
-    amount_delta_cents });
+    amount_delta_cents, material_kind: null, model: null, material_id: null,
+    material_quantity_milli: null });
 }
 
 /**

@@ -366,6 +366,15 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 .closing-corrected, .closing-correction-preview { margin-top: 4px; }
 .closing-correction-form .closing-field input { text-align: right; }
 .closing-correction-form .closing-table { margin-top: 12px; }
+/* The corrected material lines: one cell per line of the sheet, in a column of its own so a sheet of
+   many models and materials is read without scrolling one field at a time (S2, S6). */
+.closing-materials-correction { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.closing-materials-correction h3 { margin: 0; font-size: 13px; font-weight: 700; }
+.closing-material-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0 16px;
+}
 .closing-correction-submit { padding: 12px 18px 16px; border-top: 1px solid var(--border); }
 .closing-correction-submit small { flex-basis: 100%; color: var(--muted); font-size: 12px; line-height: 16px; }
 .closing-correction .closing-decision-actions { padding: 12px 18px 0; }

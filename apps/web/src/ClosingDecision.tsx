@@ -3,13 +3,15 @@ import type { KeyboardEvent } from 'react';
 import {
   closingAcceptance, closingAccountLabel, closingAcceptedCorrections, closingBalanceStrip,
   closingBalancesLabel, closingCorrectedAmounts,
-  closingCorrectedCounts, closingCorrectionDeltaText, closingCorrectionPreview,
+  closingCorrectedCounts, closingCorrectedMaterials, closingCorrectionDeltaText,
+  closingCorrectionPreview,
   closingCorrectionQuantityDeltaText, closingCorrectionStatusLabels, closingDecisionPayload,
   closingDecisionReadiness, closingDifferenceName, closingEnvelope, closingEnvelopeAcceptanceHelp,
   closingEnvelopeApartHelp, closingIsLive, closingMaterialDeliveryHelp, closingMaterialEmptySheet,
   closingEvidencePath, closingEvidenceText,
   closingExpenseEffect, closingExpenseMotive, closingExpenseNote,
-  closingMaterialLines, closingMaterialQuantityLabel, closingMaterialQuantityText,
+  closingMaterialLines, closingMaterialDifferenceText, closingMaterialQuantityLabel,
+  closingMaterialQuantityText,
   closingMaterialReading, closingMaterialShelfHelp, closingMaterialSignedText,
   closingMaterialWireText, closingMoneyText,
   closingMomentText, closingPendingCorrection, closingPeriod, closingPeriodLabel, closingRail,
@@ -18,7 +20,7 @@ import {
   closingTabLabels, closingTabMarker, closingTabsLabel,
   emptyMaterialDraft,
   type Closing, type ClosingAcceptance, type ClosingRail, type ClosingStockChange,
-  type ClosingTab,
+  type ClosingMaterialUnit, type ClosingTab,
 } from './closingModel';
 import {
   ClosingAPIError, closingDocumentUnavailable, closingErrorMessages, closingRefusalMessage,
@@ -53,6 +55,11 @@ function acceptanceOf(closing: Closing): ClosingAcceptance | null {
 function stockDifferenceClass(change: ClosingStockChange): string {
   if (change.difference === 0) return 'zero';
   return change.difference < 0 ? 'neg' : 'pos';
+}
+
+/** One quantity of the material sheet in a table cell: `12` units and `80,200 kg` (S3, S8). */
+function materialQuantityText(unit: ClosingMaterialUnit, milli: bigint): string {
+  return closingMaterialQuantityLabel(unit, closingMaterialWireText(unit, milli));
 }
 
 /**
@@ -241,6 +248,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
   const activeTab: ClosingTab = offeredTabs.includes(tab) ? tab : 'caja';
   const correctedAmounts = closing === null ? [] : closingCorrectedAmounts(closing);
   const correctedCounts = closing === null ? [] : closingCorrectedCounts(closing);
+  const correctedMaterials = closing === null ? [] : closingCorrectedMaterials(closing);
   const canRejectCorrection = !busy && correctionMotive.trim() !== '';
   const acceptance = closing === null ? null : acceptanceOf(closing);
   // The envelope the branch is accepting: the offer's own frozen count and new amount (S5, S6).
@@ -394,6 +402,18 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
                     <td className={`num ${step.delta < 0 ? 'neg' : 'pos'}`}>
                       {closingCorrectionQuantityDeltaText(step.delta)}</td>
                   </tr>)}
+                  {/* The corrected lines of the material sheet, under the row label `Materiales` and
+                      each one in the unit of its own line: a kilogram is never added to a unit nor to
+                      a peso (S2, S3, S6). */}
+                  {correctionPreview.materials.map(step => <tr key={`material-${step.key}`}
+                    data-material-key={step.key}>
+                    <td><span>{step.label}</span>{' '}
+                      <small className="closing-muted">{step.line}</small></td>
+                    <td className="num">{materialQuantityText(step.unit, step.current_milli)}</td>
+                    <td className="num">{materialQuantityText(step.unit, step.proposed_milli)}</td>
+                    <td className={`num ${step.delta_milli < 0n ? 'neg' : 'pos'}`}>
+                      {closingMaterialDifferenceText(step.unit, step.delta_milli)}</td>
+                  </tr>)}
                 </tbody>
               </table>
             </div>
@@ -454,7 +474,8 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
             </span>
             <small className="closing-muted">Los números corregidos no son los que firmaste: cada uno lleva su delta.</small>
           </header>
-          {(correctedAmounts.length > 0 || correctedCounts.length > 0) && <div className="closing-table-wrap">
+          {(correctedAmounts.length > 0 || correctedCounts.length > 0
+            || correctedMaterials.length > 0) && <div className="closing-table-wrap">
             <table className="closing-table closing-corrected">
               <caption className="sr-only">Números corregidos del cierre</caption>
               <thead>
@@ -483,6 +504,17 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
                     <span className="closing-pending">Corregido</span></td>
                   <td className={`num ${count.delta < 0 ? 'neg' : 'pos'}`}>
                     {closingCorrectionQuantityDeltaText(count.delta)}</td>
+                </tr>)}
+                {/* The material lines the accepted corrections moved: the count the acta signed and
+                    the one it reads today, each in the unit of its own line (S1, S3). */}
+                {correctedMaterials.map(entry => <tr key={`material-${entry.key}`}
+                  className="closing-correction-value" data-material-key={entry.key}>
+                  <td>{entry.label}</td>
+                  <td className="num">{materialQuantityText(entry.unit, entry.signed_milli)}</td>
+                  <td className="num corrected">{materialQuantityText(entry.unit, entry.corrected_milli)}
+                    <span className="closing-pending">Corregido</span></td>
+                  <td className={`num ${entry.delta_milli < 0n ? 'neg' : 'pos'}`}>
+                    {closingMaterialDifferenceText(entry.unit, entry.delta_milli)}</td>
                 </tr>)}
               </tbody>
             </table>

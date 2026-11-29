@@ -1459,7 +1459,8 @@ describe('corrections of a closed settlement (S16)', () => {
     proposed_by_account_id: 1, proposed_at: '2026-09-12T19:00:00Z',
     decided_by_account_id: 2, decided_at: '2026-09-12T19:10:00Z',
     decision_reason: '',
-    effects: [{ kind: 'counted_cash', variant_id: null, quantity_delta: null, amount_delta: '-30.00' }],
+    effects: [{ kind: 'counted_cash', variant_id: null, quantity_delta: null, amount_delta: '-30.00',
+      material_kind: null, model: null, material_id: null, material_quantity_delta: null }],
   });
 
   const pendingDrawer = () => ({
@@ -1571,6 +1572,83 @@ describe('corrections of a closed settlement (S16)', () => {
     // The drawer still reads the signed amount: it is the cash tab that carries the rail.
     openCashTab();
     expect(within(rail()).getByText('Caja contada').parentElement).toHaveTextContent('Bs 6.980,00');
+    expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
+  });
+});
+
+// The fifth book the closure signs: the material sheet is corrected from the Almacén screen's own
+// corrections panel, with one absolute count per line, exactly like the stock sheet (S2, S6).
+describe('the material correction of a closed settlement (S2, S6)', () => {
+  const corrections = () => screen.getByRole('region', { name: 'Correcciones del cierre' });
+  const materialForm = () => within(corrections())
+    .getByRole('region', { name: 'Corrección de la planilla de materiales' });
+  const proposeCorrection = () => within(corrections())
+    .getByRole('button', { name: 'Proponer corrección' });
+  const reason = () => within(corrections()).getByLabelText('Motivo de la corrección');
+
+  it('writes one input per line, labelled with the line and seeded with its count (S6)', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    await openCorrectionsTab();
+    const form = materialForm();
+    expect(within(form).getByRole('heading',
+      { name: 'Corrección de la planilla de materiales' })).toBeInTheDocument();
+    // The model of a used line and the name of a scrap one, each starting from the count the sheet
+    // already carries: the correction is absolute, as the stock one already is (S2).
+    expect(within(form).getByLabelText('24F-45')).toHaveValue('6');
+    expect(within(form).getByLabelText('31-100')).toHaveValue('8');
+    expect(within(form).getByLabelText('Plomo')).toHaveValue('80,200');
+    expect(within(form).getAllByRole('textbox')).toHaveLength(7);
+    // Nothing was typed, so there is no correction to propose yet.
+    expect(proposeCorrection()).toBeDisabled();
+    expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
+  });
+
+  it('posts the corrected lines beside the drawer values and nothing that did not change', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    await openCorrectionsTab();
+    fireEvent.change(within(materialForm()).getByLabelText('31-100'),
+      { target: { value: '7' } });
+    fireEvent.change(within(materialForm()).getByLabelText('Plomo'),
+      { target: { value: '82,5' } });
+    fireEvent.change(within(corrections()).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.900,00' } });
+    fireEvent.change(reason(), { target: { value: '  se pesó mal la chatarra  ' } });
+    expect(proposeCorrection()).toBeEnabled();
+    fireEvent.click(proposeCorrection());
+    await waitFor(() => expect(h.posts('/api/closings/1/corrections')).toHaveLength(1));
+    // The two material lines in the sheet's own shape and order, canonical for their unit, beside the
+    // drawer value that changed; the commission and the fund are absent because nobody touched them.
+    expect(JSON.parse(String(h.posts('/api/closings/1/corrections')[0].init.body))).toEqual({
+      reason: 'se pesó mal la chatarra',
+      payload: { counted_cash: '6900.00', material_quantities: [
+        { kind: 'used', model: '31-100', counted_quantity: '7' },
+        { kind: 'scrap', material_id: 3, counted_quantity: '82.500' }] },
+    });
+    // The settlement is read again, so the panel publishes the correction the server holds: the
+    // corrected line under its own row label with the delta it would apply (S3, S6).
+    expect(await screen.findByText(/Corrección propuesta a la sucursal/)).toBeInTheDocument();
+    // One row per corrected line, all of them under the row label the branch reads them by (S6).
+    expect(within(corrections()).getAllByText('Materiales')).toHaveLength(2);
+    expect(within(corrections()).getByText('− 1 unidad')).toBeInTheDocument();
+    expect(within(corrections()).getByText('+ 2,300 kg')).toBeInTheDocument();
+  });
+
+  it('will not propose a correction that changes no value, nor take a fraction of a unit', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    await openCorrectionsTab();
+    const form = materialForm();
+    // A battery is not divisible: the cell refuses the keystroke instead of rounding the count.
+    fireEvent.change(within(form).getByLabelText('31-100'), { target: { value: '7,5' } });
+    expect(within(form).getByLabelText('31-100')).toHaveValue('8');
+    // Restating the count the sheet carries is not a correction of it, and the reason alone is not
+    // a value either: the button of the screen waits for a real change (S2).
+    fireEvent.change(within(form).getByLabelText('Plomo'), { target: { value: '80,2' } });
+    fireEvent.change(reason(), { target: { value: 'revisé la planilla y estaba bien' } });
+    expect(proposeCorrection()).toBeDisabled();
+    expect(proposeCorrection()).toHaveAccessibleDescription(/al menos un valor/);
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 });
