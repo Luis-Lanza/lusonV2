@@ -644,6 +644,12 @@ reference is published on every row, `null` on a pay-out and the corrected movem
 correction, which is the same shape rule the database enforces; a row of any other shape is refused
 instead of described.
 
+The list states no row bound of its own, exactly like the material sheet of the third account: what
+bounds it is the ledger of the window, which is published whole and takes no limit, so the settlement
+a period with many pay-outs produces is the settlement it publishes. A reader that carried a number of
+its own would refuse an acta this contract wrote — which is what the 190 rows the web reader used to
+state did, and it left a period with more expenses than that without a screen.
+
 Each row also publishes the motive the expense was recorded with — `category_id` and
 `category_label`, the reference and the copy of the label that motive had when the row was written —
 and both are JSON `null` on the correction, which names none, and on every row recorded before the

@@ -290,6 +290,20 @@ describe('the settlement document', () => {
     expect(closing.expenses[0]).toMatchObject({ motive: 'Limpieza', note: '' });
   });
 
+  it('reads the whole expense list of a window the branch filled past 190 rows (S13)', () => {
+    // The list is the branch's own ledger of the window and the server publishes it whole: what bounds
+    // a settlement is the ledger of its period, never a number copied into this reader. A branch that
+    // paid out more than 190 expenses in a period still reads its acta instead of losing the screen.
+    const expenses = Array.from({ length: 191 },
+      (_, index) => expense({ id: index + 1, description: `Flete ${index + 1}` }));
+    const closing = parseClosing(JSON.stringify(document({ expenses })));
+    expect(closing.expenses).toHaveLength(191);
+    expect(closing.expenses[190]).toMatchObject({ id: 191, note: 'Flete 191' });
+    // The list is still the ledger it was: every row keeps its shape and the whole list is frozen.
+    expect(closing.expenses[0]).toMatchObject({ id: 1, kind: 'gasto', amount_cents: 10000n });
+    expect(Object.isFrozen(closing.expenses)).toBe(true);
+  });
+
   it('refuses an expense list that is not the ledger this contract publishes (S13)', () => {
     const refused = (expenses: unknown) => expect(() =>
       parseClosing(JSON.stringify(document({ expenses })))).toThrow();
