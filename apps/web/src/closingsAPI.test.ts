@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { closingRail } from './closingModel';
+import { closingRail, closingCorrectedAmounts, closingCorrectedCommission,
+  closingCorrectedCounts, closingCorrectedMaterials } from './closingModel';
 import {
   ClosingAPIError, closingCashPath, closingCorrectionDecisionPath, closingCorrectionPath,
   closingCountPath, closingDecisionPath, closingDetailPath,
@@ -793,7 +794,8 @@ const acceptedCorrection = (overrides: Record<string, unknown> = {}) => ({
   payload: { counted_cash: '6950.00' },
   proposed_by_account_id: 1, proposed_at: '2026-09-12T19:00:00Z',
   decided_by_account_id: 2, decided_at: '2026-09-12T19:10:00Z', decision_reason: '',
-  effects: [{ kind: 'counted_cash', variant_id: null, quantity_delta: null, amount_delta: '-30.00' }],
+  effects: [{ kind: 'counted_cash', variant_id: null, quantity_delta: null, amount_delta: '-30.00',
+    material_kind: null, model: null, material_id: null, material_quantity_delta: null }],
   ...overrides,
 });
 
@@ -847,7 +849,8 @@ describe('the corrections a closed settlement publishes (S16)', () => {
       corrections: [pendingCorrection({ decided_at: '2026-09-12T21:00:00Z' })] })))).toThrow();
     expect(() => parseClosing(JSON.stringify(document({
       corrections: [pendingCorrection({
-        effects: [{ kind: 'fund', variant_id: null, quantity_delta: null, amount_delta: '10.00' }] })] }))))
+        effects: [{ kind: 'fund', variant_id: null, quantity_delta: null, amount_delta: '10.00',
+          material_kind: null, model: null, material_id: null, material_quantity_delta: null }] })] }))))
       .toThrow();
     // A correction of another settlement is never described in this document.
     expect(() => parseClosing(JSON.stringify(document({
@@ -855,7 +858,8 @@ describe('the corrections a closed settlement publishes (S16)', () => {
     // An effect carries the unit of its kind, never the other one.
     expect(() => parseClosing(JSON.stringify(document({
       corrections: [acceptedCorrection({
-        effects: [{ kind: 'stock', variant_id: 2, quantity_delta: -1, amount_delta: '-1.00' }] })] }))))
+        effects: [{ kind: 'stock', variant_id: 2, quantity_delta: -1, amount_delta: '-1.00',
+          material_kind: null, model: null, material_id: null, material_quantity_delta: null }] })] }))))
       .toThrow();
     // A live settlement carries no corrections: it is corrected by its own rounds.
     expect(() => parseClosing(JSON.stringify(openDocument({
@@ -942,7 +946,8 @@ describe('the corrections a closed settlement publishes (S16)', () => {
     const quantities = Array.from({ length: 235 }, (_, index) =>
       ({ variant_id: index + 1, counted_quantity: index % 5 }));
     const effects = quantities.map(line => ({ kind: 'stock', variant_id: line.variant_id,
-      quantity_delta: 1, amount_delta: null }));
+      quantity_delta: 1, amount_delta: null, material_kind: null, model: null, material_id: null,
+      material_quantity_delta: null }));
     const closing = parseClosing(JSON.stringify(document({ corrections: [acceptedCorrection({
       payload: { counted_quantities: quantities }, effects })] })));
     expect(closing.corrections[0].payload.counted_quantities).toHaveLength(235);
@@ -966,6 +971,114 @@ describe('the corrections a closed settlement publishes (S16)', () => {
     expect(correction.closing_id).toBe(1);
     expect(correction.status).toBe('proposed');
     expect(correction.payload.counted_quantities).toHaveLength(1);
+  });
+});
+
+/**
+ * The accepted correction that moved the material sheet (S2, S3): the used model was 11 units and the
+ * scrap one 82,500 kg, and each line publishes its own effect with the delta it applied.
+ */
+const acceptedMaterialCorrection = (overrides: Record<string, unknown> = {}) => ({
+  id: 5, closing_id: 1, status: 'accepted', reason: 'La chatarra se pesó mal en el corte',
+  payload: { material_quantities: [
+    { kind: 'used', model: '31-100', counted_quantity: '11' },
+    { kind: 'scrap', material_id: 3, counted_quantity: '82.500' }] },
+  proposed_by_account_id: 1, proposed_at: '2026-09-12T19:00:00Z',
+  decided_by_account_id: 2, decided_at: '2026-09-12T19:10:00Z', decision_reason: '',
+  effects: [
+    { kind: 'materials', variant_id: null, material_kind: 'used', model: '31-100', material_id: null,
+      quantity_delta: null, material_quantity_delta: '3', amount_delta: null },
+    { kind: 'materials', variant_id: null, material_kind: 'scrap', model: null, material_id: 3,
+      quantity_delta: null, material_quantity_delta: '2.300', amount_delta: null }],
+  ...overrides,
+});
+
+describe('the material sheet a closed settlement corrects (S2, S3)', () => {
+  it('carries the corrected lines in the exact wire shape the sheet already posts (S2)', async () => {
+    const h = harness(() => json(pendingCorrection({ payload: { material_quantities: [
+      { kind: 'used', model: '12N5_3B', counted_quantity: '12' },
+      { kind: 'scrap', material_id: 7, counted_quantity: '2.500' }] } }), 201));
+    await h.api.correction(1, { reason: 'La chatarra se pesó mal en el corte', payload: {
+      material_quantities: [
+        { kind: 'used', model: '12N5_3B', counted_quantity: '12' },
+        { kind: 'scrap', material_id: 7, counted_quantity: '2.500' }] } }, csrf);
+    expect(h.calls[0].url).toBe('/api/closings/1/corrections');
+    // The line shape is the one `POST /api/closings/{id}/materials` already posts: the one key the
+    // kind names and the absolute count of its unit, never a difference (S2).
+    expect(h.calls[0].init.body).toBe('{"reason":"La chatarra se pesó mal en el corte",'
+      + '"payload":{"material_quantities":[{"kind":"used","model":"12N5_3B",'
+      + '"counted_quantity":"12"},{"kind":"scrap","material_id":7,'
+      + '"counted_quantity":"2.500"}]}}');
+  });
+
+  it('reads the materials effect with its own keys and its own delta (S3)', () => {
+    const closing = parseClosing(JSON.stringify(document({ material_lines: materialLines(),
+      corrections: [acceptedMaterialCorrection()] })));
+    const [used, scrap] = closing.corrections[0].effects;
+    // `quantity_delta` stays the stock-only integer and `amount_delta` the money-only one: a material
+    // effect states neither of them and carries its own quantity, never zero.
+    expect(used).toEqual({ kind: 'materials', variant_id: null, quantity_delta: null,
+      amount_delta_cents: null, material_kind: 'used', model: '31-100', material_id: null,
+      material_quantity_milli: 3000n });
+    expect(scrap).toEqual({ kind: 'materials', variant_id: null, quantity_delta: null,
+      amount_delta_cents: null, material_kind: 'scrap', model: null, material_id: 3,
+      material_quantity_milli: 2300n });
+    // The payload the warehouse sent is published as it was sent: one absolute count per key.
+    expect(closing.corrections[0].payload.material_quantities).toEqual([
+      { kind: 'used', model: '31-100', material_id: null, counted_quantity: '11' },
+      { kind: 'scrap', model: null, material_id: 3, counted_quantity: '82.500' }]);
+  });
+
+  it('never counts a material effect as money nor as a stock quantity (S3)', () => {
+    const closing = parseClosing(JSON.stringify(document({ material_lines: materialLines(),
+      corrections: [acceptedMaterialCorrection()] })));
+    expect(closingCorrectedAmounts(closing)).toEqual([]);
+    expect(closingCorrectedCounts(closing)).toEqual([]);
+    expect(closingCorrectedCommission(closing)).toBe(146160n);
+    // The corrected lines of the sheet are the ones its own journal moved, in their own unit.
+    expect(closingCorrectedMaterials(closing).map(entry => [entry.key, entry.corrected_milli]))
+      .toEqual([['used:31-100', 11000n], ['scrap:3', 82500n]]);
+  });
+
+  it('degrades a material reply it cannot read to invalid_response, never to a zero (S3)', async () => {
+    const effects = (effect: Record<string, unknown>) =>
+      acceptedMaterialCorrection({ effects: [effect] });
+    const materialEffect = { kind: 'materials', variant_id: null, material_kind: 'used',
+      model: '31-100', material_id: null, quantity_delta: null, material_quantity_delta: '3',
+      amount_delta: null };
+    const refused = [
+      // A material effect states neither a stock unit nor an amount.
+      { ...materialEffect, quantity_delta: 3 },
+      { ...materialEffect, amount_delta: '3.00' },
+      // Neither side of the key at once, and exactly one of them.
+      { ...materialEffect, material_id: 3 },
+      { ...materialEffect, model: null },
+      // A kind this contract does not publish.
+      { ...materialEffect, material_kind: 'other' },
+      // The scale belongs to the unit, and a delta of zero is not a delta.
+      { ...materialEffect, material_quantity_delta: '3.000' },
+      { ...materialEffect, material_quantity_delta: '0' },
+      { ...materialEffect, material_quantity_delta: '-0' },
+    ];
+    for (const effect of refused) {
+      expect(() => parseClosing(JSON.stringify(document({ material_lines: materialLines(),
+        corrections: [effects(effect)] })))).toThrow();
+    }
+    // A published payload is the canonical list of the sheet: ordered, one line per key.
+    for (const payload of [
+      { material_quantities: [
+        { kind: 'scrap', material_id: 3, counted_quantity: '82.500' },
+        { kind: 'used', model: '31-100', counted_quantity: '11' }] },
+      { material_quantities: [{ kind: 'used', model: '31-100', counted_quantity: '11.5' }] },
+      { material_quantities: [] },
+    ]) {
+      expect(() => parseClosing(JSON.stringify(document({ material_lines: materialLines(),
+        corrections: [acceptedMaterialCorrection({ payload })] })))).toThrow();
+    }
+    // And the transport reports it as a response it cannot read, never as a zero it could publish.
+    const h = harness(() => json(effects({ ...materialEffect, amount_delta: '3.00' })));
+    expect((await refusalOf(h.api.correctionDecision(5, { decision: 'accepted' }, csrf))).code)
+      .toBe('invalid_response');
   });
 });
 

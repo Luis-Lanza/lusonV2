@@ -7,14 +7,16 @@ import {
   closingBlockReason, closingBlockers,
   closingCatalogueEmpty, closingCatalogueHelp, closingCatalogueHeldTag, closingCatalogueListedTag,
   closingCatalogueOptions, closingCatalogueUnavailable,
-  closingCorrectedAmounts, closingCorrectedCounts, closingCorrectionDeltaText,
+  closingCorrectedAmounts, closingCorrectedCounts, closingCorrectedMaterials,
+  closingCorrectionDeltaText,
   closingCorrectionKindLabels, closingCorrectionPreview, closingCorrectionQuantityDeltaText,
   closingCorrectionReasonMessage, closingCorrectionStatusLabels, closingCorrectionValueMessage,
   closingCountChanges, closingDifferenceName, closingEnvelopeApartHelp, closingEnvelopeNewHelp,
   closingIsBatteryLine, closingIsEditable, closingIsLive, closingLineDifference,
   closingLineIsOutsideSystem, closingLineLabel,
   closingCountBatches, closingMaterialClearedMessage, closingMaterialDeliveryHelp,
-  closingMaterialEmptySheet, closingMaterialLines, closingMaterialQuantityLabel,
+  closingMaterialDifferenceText, closingMaterialEmptySheet, closingMaterialKey,
+  closingMaterialLabel, closingMaterialLines, closingMaterialQuantityLabel,
   closingMaterialQuantityText, closingMaterialReading, closingMaterialSeed,
   closingMaterialShelfHelp, closingMaterialSignedText, closingMaterialWireText,
   closingMoneyText, closingMomentText, closingObservationMessage,
@@ -33,7 +35,7 @@ import {
   emptyDrawerDraft, emptyMaterialDraft, emptyPurchaseFundDraft, filterCountLines, filterMaterialRows,
   materialDraftFrom, purchaseFundDraftFrom, purchaseFundView,
   type Closing, type ClosingCatalogueVariant, type ClosingCountLine, type ClosingMaterialRow,
-  type ClosingRail, type ClosingTab,
+  type ClosingMaterialUnit, type ClosingRail, type ClosingTab,
   type CorrectionDraft, type CorrectionBody,
   type DrawerDraft, type MaterialDraft, type PurchaseFundDraft,
 } from './closingModel';
@@ -75,6 +77,20 @@ function sameDrawer(left: DrawerDraft, right: DrawerDraft, leftEnvelope: Purchas
     && left.fund === right.fund && left.observation === right.observation
     && leftEnvelope.counted === rightEnvelope.counted
     && leftEnvelope.cash === rightEnvelope.cash;
+}
+
+/**
+ * The characters one material cell admits: whole units or kilograms with up to three decimals, with
+ * the comma of the screen. The sheet of the closure and the correction of the closed settlement read
+ * their cells with this same rule, so a quantity is never rounded into either one (S2, S8).
+ */
+function typedMaterialCell(unit: ClosingMaterialUnit, value: string): boolean {
+  return (unit === 'kg' ? /^\d{0,9}(,\d{0,3})?$/ : /^\d{0,9}$/).test(value);
+}
+
+/** One quantity of the material sheet in a table cell: `12` units and `80,200 kg` (S8, S3). */
+function materialQuantityText(unit: ClosingMaterialUnit, milli: bigint): string {
+  return closingMaterialQuantityLabel(unit, closingMaterialWireText(unit, milli));
 }
 
 /** The difference of a row over what is typed, so the running difference is never a step behind. */
@@ -431,8 +447,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
    * it is, so the difference on screen never disagrees with what would be saved (S8, S9).
    */
   function setMaterialValue(row: ClosingMaterialRow, value: string) {
-    const shape = row.unit === 'kg' ? /^\d{0,9}(,\d{0,3})?$/ : /^\d{0,9}$/;
-    if (!shape.test(value)) return;
+    if (!typedMaterialCell(row.unit, value)) return;
     if (value.trim() === '' && closingMaterialSeed(row.line) !== '') {
       setProblem(closingMaterialClearedMessage);
       return;
@@ -533,6 +548,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const activeTab: ClosingTab = offeredTabs.includes(tab) ? tab : 'caja';
   const correctedAmounts = closing === null ? [] : closingCorrectedAmounts(closing);
   const correctedCounts = closing === null ? [] : closingCorrectedCounts(closing);
+  const correctedMaterials = closing === null ? [] : closingCorrectedMaterials(closing);
   const preview = closing === null ? null : closingCorrectionPreview(closing);
   const correctionIssue: { body: CorrectionBody | null; problem: string } = (() => {
     if (closing === null || correction === null) {
@@ -1063,7 +1079,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           && <p className="closing-help">El cierre no tiene correcciones: los números de arriba son los que
             la sucursal firmó y ninguno está corregido.</p>}
 
-        {(correctedAmounts.length > 0 || correctedCounts.length > 0) && <div className="closing-table-wrap">
+        {(correctedAmounts.length > 0 || correctedCounts.length > 0
+          || correctedMaterials.length > 0) && <div className="closing-table-wrap">
           <table className="closing-table closing-corrected">
             <caption className="sr-only">Números corregidos del cierre</caption>
             <thead>
@@ -1092,6 +1109,17 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                   <span className="closing-pending">Corregido</span></td>
                 <td className={`num ${count.delta < 0 ? 'neg' : 'pos'}`}>
                   {closingCorrectionQuantityDeltaText(count.delta)}</td>
+              </tr>)}
+              {/* The corrected lines of the material sheet: the count the acta signed and the one
+                  the accepted correction left, each in the unit of its own line (S1, S3). */}
+              {correctedMaterials.map(entry => <tr key={`material-${entry.key}`}
+                className="closing-correction-value" data-material-key={entry.key}>
+                <td>{entry.label}</td>
+                <td className="num">{materialQuantityText(entry.unit, entry.signed_milli)}</td>
+                <td className="num corrected">{materialQuantityText(entry.unit, entry.corrected_milli)}
+                  <span className="closing-pending">Corregido</span></td>
+                <td className={`num ${entry.delta_milli < 0n ? 'neg' : 'pos'}`}>
+                  {closingMaterialDifferenceText(entry.unit, entry.delta_milli)}</td>
               </tr>)}
             </tbody>
           </table>
@@ -1144,6 +1172,17 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                   <td className="num">{step.proposed_quantity}</td>
                   <td className={`num ${step.delta < 0 ? 'neg' : 'pos'}`}>
                     {closingCorrectionQuantityDeltaText(step.delta)}</td>
+                </tr>)}
+                {/* The corrected material lines, under the row label the branch reads them by and
+                    each one in its own unit, never added to a money figure (S2, S3, S6). */}
+                {preview.materials.map(step => <tr key={`material-${step.key}`}
+                  data-material-key={step.key}>
+                  <td><span>{step.label}</span>{' '}
+                    <small className="closing-muted">{step.line}</small></td>
+                  <td className="num">{materialQuantityText(step.unit, step.current_milli)}</td>
+                  <td className="num">{materialQuantityText(step.unit, step.proposed_milli)}</td>
+                  <td className={`num ${step.delta_milli < 0n ? 'neg' : 'pos'}`}>
+                    {closingMaterialDifferenceText(step.unit, step.delta_milli)}</td>
                 </tr>)}
               </tbody>
             </table>
@@ -1209,6 +1248,34 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
               </tr>)}</tbody>
             </table>
           </div>
+          {/* The fifth book the closure signs: the material sheet is corrected from this same panel,
+              with one absolute count per line — what the count should have been — exactly like the
+              stock sheet above it. The signed acta is never rewritten: the correction is a delta the
+              branch approves or rejects (S1, S2, S6). */}
+          {closingMaterialLines(closing).length > 0 && <section className="closing-materials-correction"
+            aria-labelledby="closing-correction-materials-title">
+            <h3 id="closing-correction-materials-title">Corrección de la planilla de materiales</h3>
+            <p className="closing-help">Cada línea arranca con lo que la planilla contó: escribí lo que
+              debió contar. La cantidad es absoluta, como el conteo de stock, y la sucursal la aprueba
+              o la rechaza sin que el acta firmada se reescriba.</p>
+            <div className="closing-material-fields">
+              {closingMaterialLines(closing).map(line => {
+                const key = closingMaterialKey(line);
+                const field = `closing-correction-material-${key.replace(':', '-')}`;
+                return <div className="closing-field" key={key} data-material-key={key}>
+                  <label htmlFor={field}>{closingMaterialLabel(line)}</label>
+                  <input id={field} inputMode={line.unit === 'kg' ? 'decimal' : 'numeric'}
+                    value={correction.materials[key] ?? ''}
+                    onChange={event => {
+                      const value = event.target.value;
+                      if (!typedMaterialCell(line.unit, value)) return;
+                      setCorrection(current => current === null ? current
+                        : { ...current, materials: { ...current.materials, [key]: value } });
+                    }} />
+                </div>;
+              })}
+            </div>
+          </section>}
           <div className="closing-bar-action closing-correction-submit">
             <button type="button" className="primary" disabled={busy || correctionIssue.body === null}
               aria-describedby="closing-correction-issue" onClick={() => void proposeCorrection()}>

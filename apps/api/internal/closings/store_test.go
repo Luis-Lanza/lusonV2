@@ -3943,6 +3943,199 @@ func TestMaterialSheetIsTheThirdAccountOfTheDocument(t *testing.T) {
 	}
 }
 
+// materialJournalOf is the material journal of one settlement as one value -- the unit, the key and
+// the delta -- so a test states exactly which lines an acceptance moved.
+func (e *env) materialJournalOf(t *testing.T, closing int64) string {
+	t.Helper()
+	return e.text(t, `SELECT coalesce(string_agg(material_kind||':'||coalesce(material_model,
+ material_id::text)||':'||material_quantity_delta::text,',' ORDER BY id),'')
+ FROM closing_correction_effects WHERE closing_id=$1 AND kind='materials'`, closing)
+}
+
+// deliveredOf is the delivered quantity of every line of one settlement as the view folds it: the
+// count the branch signed plus every material delta its accepted corrections applied (S4).
+func (e *env) deliveredOf(t *testing.T, closing int64) string {
+	t.Helper()
+	return e.text(t, `SELECT coalesce(string_agg(kind||':'||coalesce(model,material_id::text)||':'
+ ||coalesce(delivered_quantity::text,'-'),',' ORDER BY (kind<>'used'),model,material_id),'')
+ FROM closing_material_delivery WHERE closing_id=$1`, closing)
+}
+
+// TestCorrectionOfTheMaterialSheetMovesTheDelivery pins S1-S5 at the store: a closed settlement's
+// material sheet admits a correction that the warehouse proposes and the branch decides, the counted
+// quantity of the acta never moves, the delivered quantity every balance reads folds the delta, a
+// second correction adds up, and the refusals of the flow keep their own sentinels.
+func TestCorrectionOfTheMaterialSheetMovesTheDelivery(t *testing.T) {
+	e := fixture(t)
+	e.closeFirstSettlement(t, "500.00")
+	e.fundLoad(t, 2, "200.00", "Carga de fondo para las correcciones del período")
+	e.purchaseLines(t, "closings-materials-correction-01", "60.00",
+		[]purchases.UsedLineInput{{Model: "NS60ZL", Quantity: 6, UnitPrice: "10.00"}}, nil)
+	e.purchaseLines(t, "closings-materials-correction-02", "25.00", nil,
+		[]purchases.ScrapLineInput{{MaterialID: 1, Kg: "12.500", PricePerKg: "2.00"}})
+	opened, err := e.store.Open(e.ctx, warehouse(), 2)
+	if err != nil {
+		t.Fatalf("the settlement could not be opened: %v", err)
+	}
+	e.countAll(t, opened.ID)
+	if _, err := e.store.CountMaterials(e.ctx, warehouse(), opened.ID, []closings.MaterialCounted{
+		{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "4"},
+		{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "10.000"},
+	}); err != nil {
+		t.Fatalf("the material sheet could not be counted: %v", err)
+	}
+	if _, err := e.store.SaveCash(e.ctx, warehouse(), opened.ID,
+		draft("500.00", "0.00", "100.00")); err != nil {
+		t.Fatalf("the drawer draft could not be saved: %v", err)
+	}
+	if _, err := e.store.Propose(e.ctx, warehouse(), opened.ID); err != nil {
+		t.Fatalf("the settlement could not be proposed: %v", err)
+	}
+	closed, err := e.store.Decide(e.ctx, identity(2), opened.ID, closings.DecisionAccepted, "")
+	if err != nil || closed.Status != closings.StatusClosed {
+		t.Fatalf("the branch must accept the settlement: %+v %v", closed, err)
+	}
+	// The acta the branch signed: four of the six batteries and ten of the twelve and a half kilos,
+	// and the delivery is exactly that count.
+	signed := []string{
+		"used:NS60ZL:unit:6:4:-2:4",
+		"scrap:1/Cobre:kg:12.500:10.000:-2.500:10.000",
+	}
+	if got := materialSheet(t, closed); strings.Join(got, ",") != strings.Join(signed, ",") {
+		t.Fatalf("the fixture must start from the signed sheet, got %v", got)
+	}
+	if got := e.deliveredOf(t, closed.ID); got != "used:NS60ZL:4.000,scrap:1:10.000" {
+		t.Fatalf("an uncorrected line delivers what it counted, got %q", got)
+	}
+	stock, ledger := e.balanceText(t), e.ledgerOf(t)
+
+	// Only the warehouse proposes a material correction, and only of a closed settlement.
+	materials := closings.CorrectionOffer{MaterialQuantities: []closings.MaterialCounted{
+		{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "6"},
+		{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "12.500"},
+	}}
+	refused(t, func() error {
+		_, err := e.store.ProposeCorrection(e.ctx, identity(2), closed.ID, materials, "conté mal")
+		return err
+	}(), closings.ErrForbidden)
+	refused(t, func() error {
+		_, err := e.store.ProposeCorrection(e.ctx, warehouse(), closed.ID+1000, materials, "otro cierre")
+		return err
+	}(), closings.ErrNotFound)
+	// The payload is the sheet's own list: one line per key, the canonical quantity of its unit and
+	// the sheet's own order. A key the sheet does not carry has no recorded quantity to correct.
+	for name, offer := range map[string]closings.CorrectionOffer{
+		"key_not_on_sheet": {MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindUsed, Model: "NS40ZL", Quantity: "2"}}},
+		"same_key_twice": {MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "12.500"},
+			{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "13.000"}}},
+		"unordered": {MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "12.500"},
+			{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "6"}}},
+		"fractional_unit": {MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "5.5"}}},
+	} {
+		refused(t, func() error {
+			_, err := e.store.ProposeCorrection(e.ctx, warehouse(), closed.ID, offer, "no corresponde")
+			return err
+		}(), closings.ErrInvalid)
+		if name == "" {
+			t.Fatal("unreachable")
+		}
+	}
+	if journal := e.materialJournalOf(t, closed.ID); journal != "" {
+		t.Fatalf("a refused proposal must apply nothing, got %q", journal)
+	}
+
+	// The warehouse proposes the corrected sheet with its reason and nothing is applied yet.
+	pending, err := e.store.ProposeCorrection(e.ctx, warehouse(), closed.ID, materials,
+		"la chatarra se pesó mal en el corte")
+	if err != nil {
+		t.Fatalf("the warehouse must propose the material correction: %v", err)
+	}
+	if len(pending.Payload.MaterialQuantities) != 2 || len(pending.Effects) != 0 {
+		t.Fatalf("the pending correction must state the sheet it corrects: %+v", pending)
+	}
+	if journal := e.materialJournalOf(t, closed.ID); journal != "" {
+		t.Fatalf("a proposed correction applies nothing, got %q", journal)
+	}
+	// The branch accepts it: one effect per corrected line, in the canonical form of its unit.
+	accepted, err := e.store.DecideCorrection(e.ctx, identity(2), pending.ID, closings.DecisionAccepted, "")
+	if err != nil {
+		t.Fatalf("the branch must accept the material correction: %+v %v", accepted, err)
+	}
+	if len(accepted.Effects) != 2 {
+		t.Fatalf("the acceptance must publish one effect per corrected line: %+v", accepted.Effects)
+	}
+	if effect := accepted.Effects[0]; effect.Kind != closings.CorrectionKindMaterials ||
+		effect.MaterialKind == nil || *effect.MaterialKind != closings.MaterialKindUsed ||
+		effect.Model == nil || *effect.Model != "NS60ZL" || effect.MaterialID != nil ||
+		effect.MaterialQuantityDelta == nil || *effect.MaterialQuantityDelta != "2" ||
+		effect.VariantID != nil || effect.QuantityDelta != nil || effect.AmountDelta != nil {
+		t.Fatalf("the used delta must be the difference against the signed count: %+v", effect)
+	}
+	if effect := accepted.Effects[1]; effect.MaterialKind == nil ||
+		*effect.MaterialKind != closings.MaterialKindScrap || effect.MaterialID == nil ||
+		*effect.MaterialID != 1 || effect.Model != nil ||
+		*effect.MaterialQuantityDelta != "2.500" {
+		t.Fatalf("the scrap delta must be the difference against the signed weight: %+v", effect)
+	}
+	if journal := e.materialJournalOf(t, closed.ID); journal != "used:NS60ZL:2.000,scrap:1:2.500" {
+		t.Fatalf("the material delta must be journalled once per line, got %q", journal)
+	}
+	// The acta is history: its sheet keeps the count it signed, its delivery is derived from the
+	// view, and no stock or money of the branch moved.
+	document, err := e.store.Read(e.ctx, warehouse(), closed.ID)
+	if err != nil || strings.Join(materialSheet(t, document), ",") != strings.Join(signed, ",") {
+		t.Fatalf("the counted quantity of the acta never moves: %v %v", materialSheet(t, document), err)
+	}
+	if got := e.deliveredOf(t, closed.ID); got != "used:NS60ZL:6.000,scrap:1:12.500" {
+		t.Fatalf("the delivered quantity folds the accepted delta, got %q", got)
+	}
+	if after := e.balanceText(t); after != stock {
+		t.Fatalf("a material correction moves no stock: %q before %q", after, stock)
+	}
+	if after := e.ledgerOf(t); after != ledger {
+		t.Fatalf("a material correction moves no money: %q before %q", after, ledger)
+	}
+	// The document publishes the correction beside the deltas that answer applied it.
+	if len(document.Corrections) != 1 || document.Corrections[0].Status != closings.CorrectionAccepted ||
+		document.Corrections[0].Reason != "la chatarra se pesó mal en el corte" {
+		t.Fatalf("the accepted correction must be published with the document: %+v", document.Corrections)
+	}
+	// A second correction states the quantity against the delivery the sheet has now, so its delta
+	// is added to the first one's (S5).
+	second, err := e.store.ProposeCorrection(e.ctx, warehouse(), closed.ID,
+		closings.CorrectionOffer{MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "6"}}}, "la batería estaba bien")
+	if err != nil {
+		t.Fatalf("the warehouse must propose the second correction: %v", err)
+	}
+	if _, err := e.store.DecideCorrection(e.ctx, identity(2), second.ID, closings.DecisionAccepted, ""); err != nil {
+		t.Fatalf("the branch must accept the second correction: %v", err)
+	}
+	if journal := e.materialJournalOf(t, closed.ID); journal != "used:NS60ZL:2.000,scrap:1:2.500" {
+		t.Fatalf("a correction that states the delivered quantity applies no delta, got %q", journal)
+	}
+	third, err := e.store.ProposeCorrection(e.ctx, warehouse(), closed.ID,
+		closings.CorrectionOffer{MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "5"}}}, "eran cinco")
+	if err != nil {
+		t.Fatalf("the warehouse must propose the third correction: %v", err)
+	}
+	if _, err := e.store.DecideCorrection(e.ctx, identity(2), third.ID, closings.DecisionAccepted, ""); err != nil {
+		t.Fatalf("the branch must accept the third correction: %v", err)
+	}
+	if journal := e.materialJournalOf(t, closed.ID); journal !=
+		"used:NS60ZL:2.000,scrap:1:2.500,used:NS60ZL:-1.000" {
+		t.Fatalf("a correction downwards is its own signed delta, got %q", journal)
+	}
+	if got := e.deliveredOf(t, closed.ID); got != "used:NS60ZL:5.000,scrap:1:12.500" {
+		t.Fatalf("successive corrections converge on the stated quantity, got %q", got)
+	}
+}
+
 // TestMaterialDraftIsValidatedLikeTheCountSheet pins the shape half of S8 at the store: the request
 // states the key of each line and its count and nothing else, every line is the canonical quantity of
 // its unit, a material outside the reference table is refused, and the sheet of a settlement is

@@ -585,6 +585,11 @@ func chosenPeriod(periods []Period, selection PeriodSelection) (Period, bool) {
 // A counter-document subtracts by construction, because its quantity and weight are stored
 // negated; a row whose net bought and delivered are both zero is not a position of the
 // branch and is omitted instead of being published as a zero nobody can act on.
+//
+// The delivered quantity is read from `closing_material_delivery`, the one view that folds what a
+// closed settlement counted with the material corrections its branch accepted (migration 078, S4):
+// a corrected delivery is what the warehouse holds, so it is what this balance subtracts -- bigger
+// or smaller, with no sign of its own. The sum of the deltas is never restated here.
 func loadBalance(ctx context.Context, q querier, branch int16) (Balance, error) {
 	result := Balance{Used: []BalanceUsed{}, Scrap: []BalanceScrap{}}
 	rows, err := q.Query(ctx, `SELECT coalesce(bought.model,delivered.model),
@@ -597,11 +602,11 @@ func loadBalance(ctx context.Context, q querier, branch int16) (Balance, error) 
   GROUP BY line.model
  ) bought
  FULL OUTER JOIN (
-  SELECT sheet.model AS model,sum(sheet.counted_quantity) AS units
-  FROM closing_material_lines sheet
+  SELECT sheet.model AS model,sum(sheet.delivered_quantity) AS units
+  FROM closing_material_delivery sheet
   JOIN branch_closings closing ON closing.id=sheet.closing_id
   WHERE closing.branch_location_id=$1 AND closing.status='closed'
-    AND sheet.kind='used' AND sheet.counted_quantity IS NOT NULL
+    AND sheet.kind='used' AND sheet.delivered_quantity IS NOT NULL
   GROUP BY sheet.model
  ) delivered ON delivered.model=bought.model
  ORDER BY coalesce(bought.model,delivered.model) COLLATE "C"`, branch)
@@ -645,11 +650,11 @@ func loadBalance(ctx context.Context, q querier, branch int16) (Balance, error) 
   GROUP BY line.material_id
  ) bought
  FULL OUTER JOIN (
-  SELECT sheet.material_id AS material_id,sum(sheet.counted_quantity) AS kg
-  FROM closing_material_lines sheet
+  SELECT sheet.material_id AS material_id,sum(sheet.delivered_quantity) AS kg
+  FROM closing_material_delivery sheet
   JOIN branch_closings closing ON closing.id=sheet.closing_id
   WHERE closing.branch_location_id=$1 AND closing.status='closed'
-    AND sheet.kind='scrap' AND sheet.counted_quantity IS NOT NULL
+    AND sheet.kind='scrap' AND sheet.delivered_quantity IS NOT NULL
   GROUP BY sheet.material_id
  ) delivered ON delivered.material_id=bought.material_id
  ORDER BY 1`, branch)
@@ -705,9 +710,10 @@ func netUnits(text *string) (int64, bool) {
 	return value, true
 }
 
-// deliveredUnits reads one counted quantity of a closed settlement as whole units: the sheet
-// stores three decimals, and a used line is a whole number of batteries by the table's own
-// rule, so a fraction is not a count this domain wrote.
+// deliveredUnits reads one delivered quantity of a closed settlement as whole units: the view stores
+// three decimals and a used line is a whole number of batteries by the table's own rule -- the sheet
+// forbids a fraction and so does the material delta of 078 -- so a fraction is not a delivery this
+// domain wrote.
 func deliveredUnits(text *string) (int64, bool) {
 	if text == nil {
 		return 0, true

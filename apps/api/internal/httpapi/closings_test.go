@@ -914,6 +914,165 @@ func TestClosingRecord(t *testing.T) {
 	}
 }
 
+// TestClosingRecordPublishesTheMaterialCorrection pins S2 and S3 in the published shape: a closed
+// settlement's correction states its corrected material sheet in the sheet's own line shape -- the
+// kind, the one key that kind names and the count as the canonical text of its unit -- and every
+// accepted material line publishes one effect of kind `materials` with its unit, its key and its own
+// signed quantity, while the stock integer and the amount of money stay at JSON null. A shape this
+// domain never wrote is answered as an outage instead of being described.
+func TestClosingRecordPublishesTheMaterialCorrection(t *testing.T) {
+	corrected := closingValue()
+	decidedBy := int64(3)
+	decided := corrected.CutAt.Add(time.Hour)
+	proposed := corrected.CutAt.Add(30 * time.Minute)
+	usedDelta, scrapDelta := closings.SignedQuantity("2"), closings.SignedQuantity("-1.250")
+	usedModel, usedUnit, scrapUnit := "NS60ZL", closings.MaterialKindUsed, closings.MaterialKindScrap
+	scrapMaterial := int64(1)
+	corrected.Corrections = []closings.Correction{{ID: 5, ClosingID: 1,
+		Status: closings.CorrectionAccepted, Reason: "la planilla se contó mal",
+		Payload: closings.CorrectionOffer{MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "6"},
+			{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "2.500"}}},
+		ProposedByAccountID: 1, ProposedAt: proposed,
+		DecidedByAccountID: &decidedBy, DecidedAt: &decided,
+		Effects: []closings.CorrectionEffect{
+			{Kind: closings.CorrectionKindMaterials, MaterialKind: &usedUnit, Model: &usedModel,
+				MaterialQuantityDelta: &usedDelta},
+			{Kind: closings.CorrectionKindMaterials, MaterialKind: &scrapUnit,
+				MaterialID: &scrapMaterial, MaterialQuantityDelta: &scrapDelta}}}}
+	record, err := closingRecord(corrected)
+	if err != nil || len(record.Corrections) != 1 {
+		t.Fatalf("a materially corrected settlement must be described: %+v %v", record, err)
+	}
+	published := record.Corrections[0]
+	if len(published.Payload.MaterialQuantities) != 2 {
+		t.Fatalf("the payload must publish the corrected sheet: %+v", published.Payload)
+	}
+	// The key a kind does not name is absent from the line, exactly as the client sends it.
+	if line := published.Payload.MaterialQuantities[0]; line.Kind != "used" || line.Model == nil ||
+		*line.Model != "NS60ZL" || line.MaterialID != nil || line.CountedQuantity != "6" {
+		t.Fatalf("a corrected used line states its model and its count: %+v", line)
+	}
+	if line := published.Payload.MaterialQuantities[1]; line.Kind != "scrap" || line.Model != nil ||
+		line.MaterialID == nil || *line.MaterialID != 1 || line.CountedQuantity != "2.500" {
+		t.Fatalf("a corrected scrap line states its material and its weight: %+v", line)
+	}
+	if effect := published.Effects[0]; effect.MaterialKind == nil || *effect.MaterialKind != "used" ||
+		effect.Model == nil || *effect.Model != "NS60ZL" || effect.MaterialID != nil ||
+		effect.MaterialQuantityDelta == nil || *effect.MaterialQuantityDelta != "2" ||
+		effect.VariantID != nil || effect.QuantityDelta != nil || effect.AmountDelta != nil {
+		t.Fatalf("a material effect states its unit, its key and its own delta: %+v", effect)
+	}
+	if effect := published.Effects[1]; effect.MaterialKind == nil || *effect.MaterialKind != "scrap" ||
+		effect.MaterialID == nil || *effect.MaterialID != 1 || effect.Model != nil ||
+		*effect.MaterialQuantityDelta != "-1.250" {
+		t.Fatalf("a material effect may move the delivery downwards: %+v", effect)
+	}
+	// The wire shape is the frozen one: the eight keys of an effect, with the four of the shapes this
+	// effect does not move at null, and the line shape of the material body.
+	encoded, marshalErr := json.Marshal(record)
+	if marshalErr != nil {
+		t.Fatalf("the published settlement must be encodable: %v", marshalErr)
+	}
+	var wire struct {
+		Corrections []struct {
+			Payload struct {
+				MaterialQuantities []map[string]json.RawMessage `json:"material_quantities"`
+			} `json:"payload"`
+			Effects []map[string]json.RawMessage `json:"effects"`
+		} `json:"corrections"`
+	}
+	if json.Unmarshal(encoded, &wire) != nil || len(wire.Corrections) != 1 {
+		t.Fatalf("the published settlement must be the contract's own JSON: %s", encoded)
+	}
+	for _, key := range closingCorrectionEffectWireKeys {
+		if _, ok := wire.Corrections[0].Effects[0][key]; !ok {
+			t.Fatalf("the material effect must publish its key %q: %s", key, encoded)
+		}
+	}
+	if got := string(wire.Corrections[0].Effects[0]["quantity_delta"]); got != "null" {
+		t.Fatalf("a material effect states no stock quantity, got %s", got)
+	}
+	if got := string(wire.Corrections[0].Effects[0]["amount_delta"]); got != "null" {
+		t.Fatalf("a material effect states no amount, got %s", got)
+	}
+	if got := len(wire.Corrections[0].Payload.MaterialQuantities[0]); got != 3 {
+		t.Fatalf("a corrected used line states exactly three keys, got %d", got)
+	}
+	if got := len(wire.Corrections[0].Payload.MaterialQuantities[1]); got != 3 {
+		t.Fatalf("a corrected scrap line states exactly three keys, got %d", got)
+	}
+
+	// A material shape this domain never wrote is never described. The delta of a line is the
+	// canonical quantity of its unit and never zero, the key is exactly one of the two the kind names,
+	// and the corrected list is the sheet's own order with one line per key (S2, S3).
+	for name, mutate := range map[string]func(*closings.Closing){
+		"delta_zero": func(c *closings.Closing) {
+			zero := closings.SignedQuantity("0")
+			c.Corrections[0].Effects[0].MaterialQuantityDelta = &zero
+		},
+		"delta_fraction": func(c *closings.Closing) {
+			fraction := closings.SignedQuantity("2.5")
+			c.Corrections[0].Effects[0].MaterialQuantityDelta = &fraction
+		},
+		"delta_scale": func(c *closings.Closing) {
+			scale := closings.SignedQuantity("2.50")
+			c.Corrections[0].Effects[1].MaterialQuantityDelta = &scale
+		},
+		"delta_unsigned_scale": func(c *closings.Closing) {
+			whole := closings.SignedQuantity("3")
+			c.Corrections[0].Effects[1].MaterialQuantityDelta = &whole
+		},
+		"effect_both_keys": func(c *closings.Closing) {
+			c.Corrections[0].Effects[0].MaterialID = &scrapMaterial
+		},
+		"effect_no_key": func(c *closings.Closing) {
+			c.Corrections[0].Effects[0].Model = nil
+		},
+		"effect_unknown_unit": func(c *closings.Closing) {
+			battery := closings.MaterialKind("battery")
+			c.Corrections[0].Effects[0].MaterialKind = &battery
+		},
+		"effect_with_money": func(c *closings.Closing) {
+			amount := closings.Signed("1.00")
+			c.Corrections[0].Effects[0].AmountDelta = &amount
+		},
+		"stock_with_material": func(c *closings.Closing) {
+			variant, quantity := int64(3), int64(-1)
+			c.Corrections[0].Effects = append(c.Corrections[0].Effects,
+				closings.CorrectionEffect{Kind: closings.CorrectionKindStock, VariantID: &variant,
+					QuantityDelta: &quantity, Model: &usedModel})
+		},
+		"payload_both_keys": func(c *closings.Closing) {
+			c.Corrections[0].Payload.MaterialQuantities[0].MaterialID = 1
+		},
+		"payload_fractional": func(c *closings.Closing) {
+			c.Corrections[0].Payload.MaterialQuantities[0].Quantity = "6.5"
+		},
+		"payload_two_decimals": func(c *closings.Closing) {
+			c.Corrections[0].Payload.MaterialQuantities[1].Quantity = "2.50"
+		},
+		"payload_unordered": func(c *closings.Closing) {
+			c.Corrections[0].Payload.MaterialQuantities = []closings.MaterialCounted{
+				{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "2.500"},
+				{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "6"}}
+		},
+		"payload_same_key_twice": func(c *closings.Closing) {
+			c.Corrections[0].Payload.MaterialQuantities[1].MaterialID = 1
+			c.Corrections[0].Payload.MaterialQuantities = append(
+				c.Corrections[0].Payload.MaterialQuantities,
+				closings.MaterialCounted{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "3.000"})
+		},
+	} {
+		value := corrected
+		value.Corrections = []closings.Correction{corrected.Corrections[0]}
+		mutate(&value)
+		if _, err := closingRecord(value); !errors.Is(err, closings.ErrUnavailable) {
+			t.Fatalf("%s must fail closed", name)
+		}
+	}
+}
+
 // TestClosingFailureMapping pins the one status and one stable code of every refusal the store can
 // hand this layer, so a domain refusal never degrades into a generic request error and never
 // changes code by accident. The four refusals an operator acts on are tested with the fact they
@@ -1468,13 +1627,28 @@ var closingMaterialLineWireKeys = []string{"kind", "model", "material_id", "mate
 	"expected_quantity", "counted_quantity", "difference", "delivered_quantity"}
 
 // closingCorrectionEffectWireRecord is one delta an accepted correction applied, exactly as the
-// contract publishes it: the unit it moves and the exact difference, with the other unit's keys at
-// JSON null.
+// contract publishes it: the shape of the unit it moves and the exact difference, with the keys of
+// every other shape at JSON null -- the variant and the whole quantity of the stock, the signed
+// amount of money, and the unit, the key and the own quantity of a material line (S3).
 type closingCorrectionEffectWireRecord struct {
-	Kind          string  `json:"kind"`
-	VariantID     *int64  `json:"variant_id"`
-	QuantityDelta *int64  `json:"quantity_delta"`
-	AmountDelta   *string `json:"amount_delta"`
+	Kind                  string  `json:"kind"`
+	VariantID             *int64  `json:"variant_id"`
+	QuantityDelta         *int64  `json:"quantity_delta"`
+	AmountDelta           *string `json:"amount_delta"`
+	MaterialKind          *string `json:"material_kind"`
+	Model                 *string `json:"model"`
+	MaterialID            *int64  `json:"material_id"`
+	MaterialQuantityDelta *string `json:"material_quantity_delta"`
+}
+
+// closingCorrectionMaterialLineWireRecord is one corrected line of the material sheet as the proposal
+// publishes it: the line shape of the material count route, with the key the kind does not name
+// absent instead of null (S2).
+type closingCorrectionMaterialLineWireRecord struct {
+	Kind            string  `json:"kind"`
+	Model           *string `json:"model"`
+	MaterialID      *int64  `json:"material_id"`
+	CountedQuantity string  `json:"counted_quantity"`
 }
 
 // closingCorrectionWireRecord is one correction exactly as this contract publishes it: the payload
@@ -1494,12 +1668,18 @@ type closingCorrectionWireRecord struct {
 			VariantID       int64 `json:"variant_id"`
 			CountedQuantity int64 `json:"counted_quantity"`
 		} `json:"counted_quantities"`
-		CountedCash      string `json:"counted_cash"`
-		CommissionAmount string `json:"commission_amount"`
-		ClosingCash      string `json:"closing_cash"`
+		MaterialQuantities []closingCorrectionMaterialLineWireRecord `json:"material_quantities"`
+		CountedCash        string                                    `json:"counted_cash"`
+		CommissionAmount   string                                    `json:"commission_amount"`
+		ClosingCash        string                                    `json:"closing_cash"`
 	} `json:"payload"`
 	Effects []closingCorrectionEffectWireRecord `json:"effects"`
 }
+
+// closingCorrectionEffectWireKeys is the frozen key set of one delta of an accepted correction: the
+// four keys of the stock and of money, and the four of the material shape S3 states.
+var closingCorrectionEffectWireKeys = []string{"kind", "variant_id", "quantity_delta", "amount_delta",
+	"material_kind", "model", "material_id", "material_quantity_delta"}
 
 var closingCorrectionWireKeys = []string{"id", "closing_id", "status", "reason", "payload",
 	"proposed_by_account_id", "proposed_at", "decided_by_account_id", "decided_at",
@@ -1528,8 +1708,13 @@ func closingCorrectionWire(t *testing.T, w *httptest.ResponseRecorder,
 		t.Fatalf("correction effects are not decodable: %s", w.Body.String())
 	}
 	for _, effect := range effects {
-		if len(effect) != 4 {
+		if len(effect) != len(closingCorrectionEffectWireKeys) {
 			t.Fatalf("correction effect whitelist changed: %s", w.Body.String())
+		}
+		for _, key := range closingCorrectionEffectWireKeys {
+			if _, ok := effect[key]; !ok {
+				t.Fatalf("correction effect key %q missing: %s", key, w.Body.String())
+			}
 		}
 	}
 	var record closingCorrectionWireRecord
@@ -2588,7 +2773,7 @@ func TestClosingsCorrectionOfAClosedSettlement(t *testing.T) {
 	f.refused(t, f.request(1, "POST", corrections,
 		`{"reason":"me equivoqué","payload":{"counted_quantities":[{"variant_id":9999,"counted_quantity":1}]}}`),
 		409, `{"error":"correction_payload"}`)
-	// A correction states a reason and at least one of its four values, each in the shape of that
+	// A correction states a reason and at least one of its five values, each in the shape of that
 	// value: a number where money is canonical text, an amount the drawer is restated with as null,
 	// an empty sheet and an unknown key are all malformed bodies.
 	for _, body := range []string{
@@ -2752,6 +2937,131 @@ func closingCorrectionBody(t *testing.T, body string) *http.Request {
 	return r
 }
 
+// TestClosingsMaterialCorrectionOfAClosedSettlement pins S1-S5 over HTTP end to end: the material
+// sheet of a closed settlement admits a correction the warehouse proposes and the branch decides, the
+// proposal answers 201 with the sheet it corrects, the acceptance answers 200 with one `materials`
+// effect per corrected line and its own keys, and the signed acta keeps in the document exactly the
+// count it signed while a second correction adds up on the delivery every balance reads.
+func TestClosingsMaterialCorrectionOfAClosedSettlement(t *testing.T) {
+	f := closingFixture(t)
+	// The bootstrap settlement of branch 2 closes, so the purchases that follow fall inside the window
+	// of the next period.
+	f.closeSettlement(t, 2, `{"counted_cash":"0.00","contributed_cash":"500.00",`+
+		`"closing_cash":"500.00","observation":"arranque de la sucursal"}`)
+	f.buyUsed(t, "closings-material-correction-http-used-01", "NS60ZL", 6, "60.00")
+	f.buyScrap(t, "closings-material-correction-http-scrap-01", 1, "12.500", "25.00")
+	id := f.open(t, 2)
+	// The warehouse counts four of the six batteries and ten of the twelve and a half kilograms.
+	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/materials", id),
+		`{"lines":[{"kind":"used","model":"NS60ZL","counted_quantity":"4"},`+
+			`{"kind":"scrap","material_id":1,"counted_quantity":"10.000"}]}`)); w.Code != 200 {
+		t.Fatalf("the material sheet must be counted: %d %s", w.Code, w.Body.String())
+	}
+	f.countAll(t, id)
+	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/cash", id),
+		`{"counted_cash":"500.00","contributed_cash":"0.00","closing_cash":"100.00",`+
+			`"observation":"contado en persona"}`)); w.Code != 200 {
+		t.Fatalf("the drawer must be drafted: %d %s", w.Code, w.Body.String())
+	}
+	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/propose", id), "")); w.Code != 200 {
+		t.Fatalf("the settlement must be proposed: %d %s", w.Code, w.Body.String())
+	}
+	closed := closingWire(t, f.serve(t, f.request(2, "POST",
+		fmt.Sprintf("/api/closings/%d/decision", id), `{"decision":"accepted"}`)), 200)
+	if closed.Status != "closed" {
+		t.Fatalf("the settlement must close: %+v", closed)
+	}
+	signedUsed := materialLineOf(t, closed, "NS60ZL")
+	if signedUsed.Counted == nil || *signedUsed.Counted != "4" ||
+		signedUsed.Delivered == nil || *signedUsed.Delivered != "4" {
+		t.Fatalf("the acta must publish the count it signed: %+v", signedUsed)
+	}
+	corrections := fmt.Sprintf("/api/closings/%d/corrections", closed.ID)
+	// A payload the decoder does not admit is a malformed body, and the corrected sheet is the sheet's
+	// own list: one line per key, the canonical quantity of its unit and the sheet's own order (S2, S5).
+	for _, body := range []string{
+		`{"reason":"la planilla se contó mal","payload":{"material_quantities":[]}}`,
+		`{"reason":"la planilla se contó mal","payload":{"material_quantities":[` +
+			`{"kind":"used","model":"NS40ZL","counted_quantity":"2"}]}}`,
+		`{"reason":"la planilla se contó mal","payload":{"material_quantities":[` +
+			`{"kind":"used","model":"NS60ZL","counted_quantity":"6"},` +
+			`{"kind":"used","model":"NS60ZL","counted_quantity":"5"}]}}`,
+		`{"reason":"la planilla se contó mal","payload":{"material_quantities":[` +
+			`{"kind":"scrap","material_id":1,"counted_quantity":"12.500"},` +
+			`{"kind":"used","model":"NS60ZL","counted_quantity":"6"}]}}`,
+		`{"reason":"la planilla se contó mal","payload":{"material_quantities":[` +
+			`{"kind":"used","model":"NS60ZL","counted_quantity":"6.5"}]}}`,
+		`{"reason":"la planilla se contó mal","payload":{"material_quantities":[` +
+			`{"kind":"scrap","material_id":1,"counted_quantity":"12.50"}]}}`,
+	} {
+		f.refused(t, f.request(1, "POST", corrections, body), 400, `{"error":"invalid_request"}`)
+	}
+	// The warehouse proposes the corrected sheet and the proposal publishes exactly the lines it stated.
+	offered := `{"reason":"la planilla se contó mal en el corte","payload":{"material_quantities":[` +
+		`{"kind":"used","model":"NS60ZL","counted_quantity":"6"},` +
+		`{"kind":"scrap","material_id":1,"counted_quantity":"12.500"}]}}`
+	proposed := closingCorrectionWire(t, f.serve(t, f.request(1, "POST", corrections, offered)), 201)
+	if proposed.Status != "proposed" || proposed.ClosingID != closed.ID ||
+		proposed.Reason != "la planilla se contó mal en el corte" || len(proposed.Effects) != 0 ||
+		len(proposed.Payload.MaterialQuantities) != 2 {
+		t.Fatalf("the proposal must publish the sheet it corrects: %+v", proposed)
+	}
+	if line := proposed.Payload.MaterialQuantities[0]; line.Kind != "used" || line.Model == nil ||
+		*line.Model != "NS60ZL" || line.MaterialID != nil || line.CountedQuantity != "6" {
+		t.Fatalf("a corrected used line states its model and its count: %+v", line)
+	}
+	if line := proposed.Payload.MaterialQuantities[1]; line.Kind != "scrap" || line.Model != nil ||
+		line.MaterialID == nil || *line.MaterialID != 1 || line.CountedQuantity != "12.500" {
+		t.Fatalf("a corrected scrap line states its material and its weight: %+v", line)
+	}
+	// One correction waits at a time, and only the branch decides it.
+	f.refused(t, f.request(1, "POST", corrections,
+		`{"reason":"otra vez","payload":{"material_quantities":[{"kind":"used","model":"NS60ZL",`+
+			`"counted_quantity":"5"}]}}`), 409, `{"error":"correction_pending"}`)
+	decision := fmt.Sprintf("/api/closings/corrections/%d/decision", proposed.ID)
+	f.refused(t, f.request(1, "POST", decision, `{"decision":"accepted"}`), 403, `{"error":"forbidden"}`)
+	accepted := closingCorrectionWire(t, f.serve(t, f.request(2, "POST", decision,
+		`{"decision":"accepted"}`)), 200)
+	if accepted.Status != "accepted" || len(accepted.Effects) != 2 {
+		t.Fatalf("the acceptance must publish one effect per corrected line: %+v", accepted)
+	}
+	used := accepted.Effects[0]
+	if used.Kind != "materials" || used.MaterialKind == nil || *used.MaterialKind != "used" ||
+		used.Model == nil || *used.Model != "NS60ZL" || used.MaterialID != nil ||
+		used.MaterialQuantityDelta == nil || *used.MaterialQuantityDelta != "2" ||
+		used.VariantID != nil || used.QuantityDelta != nil || used.AmountDelta != nil {
+		t.Fatalf("the used delta must be the difference against the signed count: %+v", used)
+	}
+	scrap := accepted.Effects[1]
+	if scrap.Kind != "materials" || scrap.MaterialKind == nil || *scrap.MaterialKind != "scrap" ||
+		scrap.MaterialID == nil || *scrap.MaterialID != 1 || scrap.Model != nil ||
+		scrap.MaterialQuantityDelta == nil || *scrap.MaterialQuantityDelta != "2.500" {
+		t.Fatalf("the scrap delta must be the difference against the signed weight: %+v", scrap)
+	}
+	// The acta is history: the document keeps the count it signed and publishes the correction beside
+	// the delta that produced the corrected delivery every balance reads (S1, S4).
+	document := closingWire(t, f.serve(t, f.request(1, "GET", fmt.Sprintf("/api/closings/%d", closed.ID), "")), 200)
+	if again := materialLineOf(t, document, "NS60ZL"); again.Counted == nil || *again.Counted != "4" ||
+		again.Delivered == nil || *again.Delivered != "4" {
+		t.Fatalf("the counted quantity of the acta never moves: %+v", again)
+	}
+	if len(document.Corrections) != 1 || document.Corrections[0].Status != "accepted" ||
+		len(document.Corrections[0].Effects) != 2 {
+		t.Fatalf("the accepted correction must be published with the document: %+v", document.Corrections)
+	}
+	// A second correction states the quantity against the delivery the sheet has now, so its delta is
+	// added to the first one's instead of applying the same difference twice (S5).
+	second := closingCorrectionWire(t, f.serve(t, f.request(1, "POST", corrections,
+		`{"reason":"eran siete baterías","payload":{"material_quantities":[`+
+			`{"kind":"used","model":"NS60ZL","counted_quantity":"7"}]}}`)), 201)
+	raised := closingCorrectionWire(t, f.serve(t, f.request(2, "POST",
+		fmt.Sprintf("/api/closings/corrections/%d/decision", second.ID), `{"decision":"accepted"}`)), 200)
+	if len(raised.Effects) != 1 || raised.Effects[0].MaterialQuantityDelta == nil ||
+		*raised.Effects[0].MaterialQuantityDelta != "1" {
+		t.Fatalf("a successive correction adds its own delta: %+v", raised.Effects)
+	}
+}
+
 // ptrMoney is one stated amount of a correction payload.
 func ptrMoney(text string) *closings.Money {
 	amount := closings.Money(text)
@@ -2778,6 +3088,28 @@ func TestClosingCorrectionDecoders(t *testing.T) {
 		offer.ClosingCash == nil || string(*offer.ClosingCash) != "60.00" || offer.CountedCash != nil {
 		t.Fatalf("a correction of several values must be read whole: %+v %v", offer, err)
 	}
+	// The fifth value is the material sheet's own list: the kind, the one key that kind names and the
+	// count as the canonical text of its unit (S2).
+	offer, _, err = decodeClosingCorrection(closingCorrectionBody(t,
+		`{"reason":"la planilla se contó mal","payload":{"material_quantities":[`+
+			`{"kind":"used","model":"NS60ZL","counted_quantity":"6"},`+
+			`{"kind":"scrap","material_id":1,"counted_quantity":"12.500"}]}}`))
+	if err != nil || len(offer.MaterialQuantities) != 2 || offer.CountedQuantities != nil ||
+		offer.MaterialQuantities[0].Kind != closings.MaterialKindUsed ||
+		offer.MaterialQuantities[0].Model != "NS60ZL" ||
+		offer.MaterialQuantities[0].Quantity != "6" ||
+		offer.MaterialQuantities[1].Kind != closings.MaterialKindScrap ||
+		offer.MaterialQuantities[1].MaterialID != 1 ||
+		offer.MaterialQuantities[1].Quantity != "12.500" || !offer.Stated() {
+		t.Fatalf("a correction of the material sheet must be read whole: %+v %q %v", offer, "", err)
+	}
+	// The material list travels beside the four values of 036 and 040 in one payload.
+	offer, _, err = decodeClosingCorrection(closingCorrectionBody(t,
+		`{"reason":"todo el cierre","payload":{"counted_cash":"150.00",`+
+			`"material_quantities":[{"kind":"used","model":"NS60ZL","counted_quantity":"6"}]}}`))
+	if err != nil || offer.CountedCash == nil || len(offer.MaterialQuantities) != 1 {
+		t.Fatalf("the material list must travel beside the other values: %+v %v", offer, err)
+	}
 	for name, body := range map[string]string{
 		"no payload":        `{"reason":"conté mal"}`,
 		"no reason":         `{"payload":{"counted_cash":"1.00"}}`,
@@ -2801,6 +3133,25 @@ func TestClosingCorrectionDecoders(t *testing.T) {
 		"not an object":     `[]`,
 		"no body":           ``,
 		"trailing token":    `{"reason":"conté mal","payload":{"counted_cash":"1.00"}} extra`,
+		// The fifth value is the sheet's own line shape or it is not a correction this domain reads.
+		"materials_empty":  `{"reason":"conté mal","payload":{"material_quantities":[]}}`,
+		"materials_object": `{"reason":"conté mal","payload":{"material_quantities":{}}}`,
+		"materials_scalar": `{"reason":"conté mal","payload":{"material_quantities":[3]}}`,
+		"materials_unknown_kind": `{"reason":"conté mal","payload":{"material_quantities":[` +
+			`{"kind":"battery","model":"NS60ZL","counted_quantity":"6"}]}}`,
+		"materials_wrong_key": `{"reason":"conté mal","payload":{"material_quantities":[` +
+			`{"kind":"used","material_id":1,"counted_quantity":"6"}]}}`,
+		"materials_fractional": `{"reason":"conté mal","payload":{"material_quantities":[` +
+			`{"kind":"used","model":"NS60ZL","counted_quantity":"6.5"}]}}`,
+		"materials_two_decimals": `{"reason":"conté mal","payload":{"material_quantities":[` +
+			`{"kind":"scrap","material_id":1,"counted_quantity":"12.50"}]}}`,
+		"materials_number": `{"reason":"conté mal","payload":{"material_quantities":[` +
+			`{"kind":"used","model":"NS60ZL","counted_quantity":6}]}}`,
+		"materials_extra_key": `{"reason":"conté mal","payload":{"material_quantities":[` +
+			`{"kind":"used","model":"NS60ZL","counted_quantity":"6","expected_quantity":"6"}]}}`,
+		"materials_same_key": `{"reason":"conté mal","payload":{"material_quantities":[` +
+			`{"kind":"scrap","material_id":1,"counted_quantity":"12.500"},` +
+			`{"kind":"scrap","material_id":1,"counted_quantity":"13.000"}]}}`,
 	} {
 		if _, _, err := decodeClosingCorrection(closingCorrectionBody(t, body)); !errors.Is(err, closings.ErrInvalid) {
 			t.Fatalf("%s must be refused as an invalid correction: %v", name, err)

@@ -1174,6 +1174,92 @@ func TestStorePurchaseBalanceCountsClosedSettlementsOnly(t *testing.T) {
 	}
 }
 
+// TestStorePurchaseBalanceFoldsTheMaterialCorrection proves S4 for the third of its readers: the
+// balance of the branch subtracts the delivered quantity, and a material correction the branch
+// accepted changes that delivery -- bigger or smaller -- without a second sum over the journal and
+// without touching the documents.
+func TestStorePurchaseBalanceFoldsTheMaterialCorrection(t *testing.T) {
+	f := newPurchaseFixture(t)
+	f.closeSettlement(t, 2, f.branch, nil)
+	first := document("store-balance-correction-01")
+	first.UsedLines = []purchases.UsedLineInput{{Model: "NS60ZL", Quantity: 2, UnitPrice: "10000.00"}}
+	first.ScrapLines = []purchases.ScrapLineInput{{MaterialID: 1, Kg: "12.400", PricePerKg: "1000.00"}}
+	first.PaidCash, first.PaidTransfer = "32400.00", "0.00"
+	if _, err := f.store.Create(f.ctx, f.branch, first); err != nil {
+		t.Fatalf("the purchase must be admitted: %v", err)
+	}
+	// The period delivers one battery of the two it bought and ten of the twelve and a half kilos.
+	closedID := f.closeSettlement(t, 2, f.branch, []closings.MaterialCounted{
+		{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "1"},
+		{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "10.000"},
+	})
+	pending, err := f.store.List(f.ctx, f.branch, 1, 25,
+		purchases.PeriodSelection{Kind: purchases.PeriodPending})
+	if err != nil || pending.Balance == nil {
+		t.Fatalf("the pending period must be readable: %+v %v", pending, err)
+	}
+	if len(pending.Balance.Used) != 1 ||
+		pending.Balance.Used[0] != (purchases.BalanceUsed{Model: "NS60ZL", Bought: 2, Delivered: 1, Balance: 1}) {
+		t.Fatalf("the balance must subtract what the settlement delivered: %+v", pending.Balance.Used)
+	}
+	if len(pending.Balance.Scrap) != 1 || pending.Balance.Scrap[0] != (purchases.BalanceScrap{
+		MaterialID: 1, Bought: "12.400", Delivered: "10.000", Balance: "2.400"}) {
+		t.Fatalf("the copper balance must subtract the delivered weight: %+v", pending.Balance.Scrap)
+	}
+
+	// The warehouse corrects the two lines of the closed settlement and the branch accepts the
+	// correction: the delivered quantity of the sheet is what every balance reads (S4).
+	correction, err := f.settlements.ProposeCorrection(f.ctx, f.warehouse, closedID,
+		closings.CorrectionOffer{MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "2"},
+			{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "12.400"},
+		}}, "el pesaje del corte estaba mal")
+	if err != nil {
+		t.Fatalf("the warehouse must propose a material correction: %v", err)
+	}
+	accepted, err := f.settlements.DecideCorrection(f.ctx, f.branch, correction.ID,
+		closings.DecisionAccepted, "")
+	if err != nil || len(accepted.Effects) != 2 {
+		t.Fatalf("the branch must accept the material correction: %+v %v", accepted, err)
+	}
+	corrected, err := f.store.List(f.ctx, f.branch, 1, 25,
+		purchases.PeriodSelection{Kind: purchases.PeriodPending})
+	if err != nil || corrected.Balance == nil {
+		t.Fatalf("the pending period must stay readable: %+v %v", corrected, err)
+	}
+	if len(corrected.Balance.Used) != 1 ||
+		corrected.Balance.Used[0] != (purchases.BalanceUsed{Model: "NS60ZL", Bought: 2, Delivered: 2}) {
+		t.Fatalf("a corrected delivery must be the balance's own delivery: %+v", corrected.Balance.Used)
+	}
+	if len(corrected.Balance.Scrap) != 1 || corrected.Balance.Scrap[0] != (purchases.BalanceScrap{
+		MaterialID: 1, Bought: "12.400", Delivered: "12.400", Balance: "0.000"}) {
+		t.Fatalf("a corrected weight must reach the balance: %+v", corrected.Balance.Scrap)
+	}
+	if corrected.Totals != (purchases.Totals{UsedUnits: 0, ScrapKg: "0.000"}) {
+		t.Fatalf("the totals of the balance must follow the corrected delivery: %+v", corrected.Totals)
+	}
+	// A correction downwards moves the same number the other way and flips no sign.
+	down, err := f.settlements.ProposeCorrection(f.ctx, f.warehouse, closedID,
+		closings.CorrectionOffer{MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindScrap, MaterialID: 1, Quantity: "11.000"},
+		}}, "me pasé con el cobre")
+	if err != nil {
+		t.Fatalf("the warehouse must propose the second correction: %v", err)
+	}
+	if _, err := f.settlements.DecideCorrection(f.ctx, f.branch, down.ID,
+		closings.DecisionAccepted, ""); err != nil {
+		t.Fatalf("the branch must accept the second correction: %v", err)
+	}
+	lowered, err := f.store.List(f.ctx, f.branch, 1, 25,
+		purchases.PeriodSelection{Kind: purchases.PeriodPending})
+	if err != nil || lowered.Balance == nil || len(lowered.Balance.Scrap) != 1 ||
+		lowered.Balance.Scrap[0].Delivered != "11.000" ||
+		lowered.Balance.Scrap[0].Balance != "1.400" {
+		t.Fatalf("a correction downwards moves the delivered weight the other way: %+v %v",
+			lowered.Balance, err)
+	}
+}
+
 // TestStorePurchaseSelectionRefusals pins the selector's own refusals: a period the branch does
 // not have is an invalid request, never an empty list, and a period shape this contract does not
 // admit never reaches the database.

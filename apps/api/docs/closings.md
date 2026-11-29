@@ -446,7 +446,7 @@ kilograms — and at the cut the warehouse counts both against what the period b
 | `expected_quantity` | What the period is expected to hold. A `scrap` line is what the period bought: the `sum(kg)` per material of the branch purchases inside `[period_start, cut_at)`. A `used` line is the pool of the branch, and it is signed, every term read before the cut like the purchases: what the branch bought per model, minus what its closed settlements already delivered, minus the used batteries lent on warranty cases, plus the batteries it got back from a loan returned before the cut. A loan the customer kept, that failed or was lost never comes back and stays subtracted. A factory return is **not** a term of this sheet (S27 of the warranty vertical, `071`): the factory sends the battery back to the Warehouse that shipped it, which is the one who receives it, so the unit is the Warehouse's stock and never the branch's. Only a positive sum becomes a line. Counter-documents are stored with negative quantities and kilograms, so a reversal inside the period subtracts by itself (S11) and no document is filtered out. No document yet turns a used battery into scrap or sells scrap, so that conversion is not a term and stays a known gap; the count sheet's difference absorbs it. The signed sum of these terms is exactly the branch's available stock of the model, which `GET /api/warranty-cases/used-stock` publishes (`internal/warrantycase`); the two numbers are the same expression, not two rules |
 | `counted_quantity` | What the warehouse counted at the cut: the column, `null` while it has not counted the line |
 | `difference` | `counted_quantity - expected_quantity` with its sign, at the scale of the unit: `-1` is a battery the period bought and nobody found, `-1.250` a kilogram and a quarter of scrap. `null` while the line is uncounted |
-| `delivered_quantity` | Everything that was counted, because the warehouse takes it all and the branch keeps nothing (S9). Derived on every read and never stored: there is no remnant field and no column, and an uncounted line delivers `null` |
+| `delivered_quantity` | Everything that was counted, because the warehouse takes it all and the branch keeps nothing (S9). Derived on every read and never stored: there is no remnant field and no column, and an uncounted line delivers `null`. The document of a closed settlement publishes the quantity it **signed**; the delivery a balance folds adds the accepted corrections of the line, which is the one view `closing_material_delivery` states (migration 078, S4) — a corrected delivery is legible beside the settlement's own `corrections`, never as a rewritten line |
 
 The expected quantity is a **fact of the opening**, not something the warehouse types. The previous
 closure took every battery and every kilogram to the warehouse, so the shelf starts at zero by
@@ -496,7 +496,11 @@ POST /api/closings/1/materials
   period did not buy are both published with their sign and neither refuses anything.
 * The closure **keeps the counts** the branch signed and publishes the delivery of every counted
   line, which is the whole count because the warehouse takes everything (S9). After the closure
-  the sheet is history: no route moves it and no correction touches it.
+  the sheet is history: no route moves it, its `counted_quantity` keeps its value and its guard
+  (045, `LC025`), and a miscounted line is corrected by an **appended correction** of the fifth kind
+  — see [corrections of a closed settlement](#corrections-of-a-closed-settlement) — never by
+  rewriting the acta. What a correction moves is the *delivered* quantity a balance reads:
+  `counted_quantity` plus the deltas of the accepted corrections of that key.
 * None of this is money. The used units and the kilograms enter no identity of the drawer, no part
   of the commission and none of the envelope of the purchase fund (S12): they are the register of
   what the money of that envelope bought, published beside it.
@@ -1036,13 +1040,23 @@ A closed settlement is never reopened, edited or deleted. An error is corrected 
 it. Nothing is applied until an acceptance, and an acceptance never rewrites the closed
 document: it records the deltas of the corrected values as compensating effects, applies the
 stock delta to the branch inventory in both directions, folds a fund delta into the opening
-cash of the next period exactly once, and leaves the commission as reported money that moves
-no till (S16).
+cash of the next period exactly once, adds the material delta of the fifth kind to the delivery
+every balance reads, and leaves the commission as reported money that moves no till (S16).
+
+The five values a correction can state are the four books a settlement signs and the sheet it
+delivers: the counted stock, the **material sheet** (the used batteries and the scrap), the
+counted cash, the commission and the fund. The material sheet is the fifth (migration 078,
+S1-S5): until then a miscounted line of it stayed signed forever, and it is the one book whose
+correction is expressed as a delta over the acta instead of an update of it, because the guard of
+045 forbids rewriting a closed sheet and the three readers of its delivery derive every balance
+from it.
 
 ```
 POST /api/closings/1/corrections
-{"reason":"conté mal el cajón y faltaba una batería",
+{"reason":"la planilla de materiales se contó mal en el corte",
  "payload":{"counted_quantities":[{"variant_id":3,"counted_quantity":8}],
+            "material_quantities":[{"kind":"used","model":"12N5_3B","counted_quantity":"12"},
+                                   {"kind":"scrap","material_id":7,"counted_quantity":"2.500"}],
             "counted_cash":"150.00",
             "commission_amount":"516.27",
             "closing_cash":"60.00"}}
@@ -1060,7 +1074,7 @@ POST /api/closings/1/corrections
   reason is valid UTF-8 without NUL, at most 1000 characters and never blank once trimmed, and
   it is published exactly as it is stored, so a padded `" conté mal "` is `400 invalid_request`.
   It is the warehouse's motive, not the branch's.
-* `payload` states **at least one** of four values, and every one of them is optional: the
+* `payload` states **at least one** of the five values, and every one of them is optional: the
   values a correction does not touch stay **absent** instead of being restated, so a client can
   read which numbers this correction rewrote.
   * `counted_quantities` is the same array the count sheet admits (one entry per variant, unique
@@ -1068,6 +1082,20 @@ POST /api/closings/1/corrections
     settlement's own sheet: a variant it never counted has no recorded quantity to take a
     difference against, and is `409 {"error":"correction_payload"}`. The settlement's own sheet
     is what bounds it, one line per variant and never a line count.
+  * `material_quantities` is the corrected material sheet, in the **same line shape the material
+    count route admits**: the `kind`, the one key that kind names (`model` for a used line,
+    `material_id` for a scrap one, and never both) and a `counted_quantity` that is the canonical
+    text of that unit — whole units for a battery and kilograms with exactly three decimals for
+    scrap. The corrected number is **absolute**, exactly like `counted_quantities`: the operator
+    states what the count should have been, and the delta is derived against the delivered
+    quantity the sheet has now (its count plus every delta already accepted for that key), so
+    successive corrections converge on the stated number instead of applying the same difference
+    twice. The list is canonical: one line per key, the `used` lines by model ascending and then
+    the `scrap` ones by material id ascending, exactly the order the sheet publishes; a repeated
+    key, an unordered list, a fractional unit or a weight without its three decimals is `400
+    invalid_request`. A key the closed settlement's sheet does not carry has no recorded quantity
+    to take a difference against and is `400 invalid_request`, exactly as counting a material the
+    period never bought is. The settlement's own sheet bounds the list.
   * `counted_cash` is the corrected cash the branch counted at the cut.
   * `commission_amount` is the corrected commission of the period. It is informational money
     settled outside the system, so it moves no till and no balance.
@@ -1101,8 +1129,9 @@ POST /api/closings/corrections/2/decision
 
 * `accepted` is the only answer that applies anything: the deltas of the corrected values are
   recorded as effects of that correction, the stock of every corrected variant moves by its
-  difference (in both directions, never under its reserved stock), and a corrected fund becomes
-  the opening cash of the next period. The corrected drawer and the corrected fund are what the
+  difference (in both directions, never under its reserved stock), a corrected fund becomes
+  the opening cash of the next period, and every corrected material line journals its own
+  `materials` effect. The corrected drawer and the corrected fund are what the
   document publishes, while a corrected commission is published as the delta of its effect beside
   the reported `commission_amount` of the period: the commission is reported money that enters no
   cash identity (S9), so it is not folded into any other number.
@@ -1117,6 +1146,30 @@ POST /api/closings/corrections/2/decision
   settlement already exists: that period inherited its opening cash from the recorded fund and
   there is no coherent place left to apply the delta, so it is named instead of silently leaving
   a drawer wrong. The correction is proposed normally and refused when it is accepted.
+
+**Who folds the material delta (S4).** The delivered quantity of one line of the material sheet is
+
+```
+counted_quantity + the sum of the material_quantity_delta of every accepted correction of that key
+```
+
+and that arithmetic is stated once, in the view `closing_material_delivery` (migration 078). The
+three readers that read the delivery of a settlement select from it and add nothing themselves: the
+expectation of the **next period** — the used pool and the scrap of the sheet the opener seeds — the
+**used-battery stock** of the warehouse and of every branch (`GET /api/warranty-cases/used-stock`,
+`used_battery_stock()`) and the **purchases balance** (`internal/purchases`, the pending balance of a
+branch). A delta flips no sign: each of them folds the delivered quantity, bigger or smaller, and a
+correction downwards moves the same number the other way. That is why a correction never rewrites the
+acta: the acta publishes the count it signed, and the correction is what makes a later balance read a
+different delivery.
+
+**The period metrics are deliberately not rewired (S4).** `internal/closings/metrics.go` reports what
+a period signed — its collection, its units, its drawer and its material sheet — because a closed
+period is history and its metrics are the history of that act. A material correction is a later
+balance movement: it changes what the warehouse holds and what the next period is expected to hold,
+and it is published beside the settlement as the correction that produced it. Folding it into the
+metrics of the signed period would rewrite the history the screen states, so the metrics keep reading
+the acta and this non-goal is decided here instead of being forgotten.
 
 ## The settlement document
 
@@ -1161,7 +1214,11 @@ Each `material_lines` entry carries `kind`, its key — `model`, or `material_id
 `unit`, `expected_quantity`, `counted_quantity`, `difference` and `delivered_quantity`, every
 quantity as decimal text: whole units for a used line and kilograms with exactly three decimals for
 a scrap one, which is what its `unit` states. The counted quantity, the difference and the delivery
-are `null` together, and only while the line is uncounted. Each `expenses` entry carries `id`,
+are `null` together, and only while the line is uncounted. A closed settlement publishes the count it
+**signed**: a material correction of the sheet never rewrites a line, it is published in
+`corrections` with the delta it applied, and the delivered quantity every balance reads (the next
+expectation, the used-battery stock and the purchases balance) folds that delta. Each `expenses`
+entry carries `id`,
 `branch_location_id`, `kind`, `amount`, `description`, `occurred_at`, `created_by_account_id`,
 `corrects_id`, `category_id` and `category_label`, which is exactly the shape the recording route
 answers, so the branch reads its own expense the same way in both places; `kind` is `gasto` or
@@ -1178,13 +1235,20 @@ absent from an offer made before the envelope existed.
 Each `corrections` entry carries `id`, `closing_id`, `status` (`accepted`, or `proposed` for the
 one correction that still waits for the branch's decision — a rejected one applied nothing and is
 never published),
-`reason` (the warehouse's), `payload` (the four values it stated, each **absent** when the
-correction did not touch it), `proposed_by_account_id`, `proposed_at`,
+`reason` (the warehouse's), `payload` (the five values it stated, each **absent** when the
+correction did not touch it; `material_quantities` publishes the sheet's own line shape, with the
+key the kind does not name **absent**), `proposed_by_account_id`, `proposed_at`,
 `decided_by_account_id` (`null` while pending), `decided_at` (`null` while pending), `decision_reason` (always empty for an acceptance) and
-`effects` (`[]` while pending, because nothing is applied before the acceptance). Each effect is `kind` plus exactly the unit of that kind: `stock` carries
-`variant_id` and `quantity_delta` (a whole quantity, either direction) and a `null`
-`amount_delta`; `counted_cash`, `commission` and `fund` carry a signed `amount_delta` and a
-`null` `variant_id` and `quantity_delta`. A document of a closed settlement whose `counted_cash`,
+`effects` (`[]` while pending, because nothing is applied before the acceptance). Each effect is `kind` plus exactly the shape of that kind, and every key the other shapes name is
+published as JSON `null`: `stock` carries `variant_id` and `quantity_delta` (a whole quantity,
+either direction) with a `null` `amount_delta`; `counted_cash`, `commission` and `fund` carry a
+signed `amount_delta` with a `null` `variant_id` and `quantity_delta`; and `materials` carries
+`material_kind` (`used` or `scrap`), exactly one of `model` and `material_id` — the other is
+`null`, as the sheet's own lines already do — and `material_quantity_delta`, the difference the
+correction applied in the canonical form of the line's unit (whole units for a battery, three
+decimals for a kilogram), signed, never zero and negative when the correction took material away.
+A `materials` effect states a `null` `quantity_delta`, so the stock-only whole quantity of the
+branch inventory is never read as a weight. A document of a closed settlement whose `counted_cash`,
 `cash_difference` or `taken_cash` is the result of a correction therefore states both the
 corrected number and the delta that produced it, so a client never needs a second request to
 tell a corrected number from the signed one and the signed one is `corrected - delta`.
@@ -1257,7 +1321,7 @@ about instead of a generic code.
 
 | Status | Code | Companion key | Meaning |
 |---|---|---|---|
-| 400 | `invalid_request` | — | Malformed body or framing, a body that did not arrive complete, an unknown or duplicate key, an empty, padded or non-canonical motive label, a non-canonical amount, percentage, id, branch, page or instant, an inadmissible query, a query string outside the history and the book of the drawer, a window that ends before it starts, or a body above 32 KiB |
+| 400 | `invalid_request` | — | Malformed body or framing, a body that did not arrive complete, an unknown or duplicate key, an empty, padded or non-canonical motive label, a non-canonical amount, percentage, id, branch, page or instant, an inadmissible query, a query string outside the history and the book of the drawer, a window that ends before it starts, a body above 32 KiB, or a corrected material sheet that is not the sheet's own list: a repeated key, an order the sheet never states, a quantity of the wrong scale, or a key the closed settlement's sheet does not carry (migration 078, S2, S5) |
 | 400 | `correction_target_invalid` | — | A correction of the drawer names a movement it may not answer: an unknown one, one of another branch, another correction, the transfer of a settlement or a movement of a period a closure already signed (LC030) |
 | 400 | `category_required` | — | An expense states no motive, and the motive is mandatory (LC033) |
 | 400 | `category_unknown` | — | The motive of an expense is not one the closed list offers, or it is archived (LC033) |
@@ -1337,7 +1401,7 @@ stable SQLSTATEs:
 | `LC012` | Only a closed settlement is corrected | 409 `correction_not_closed` with `closing_id` |
 | `LC013` | A decided correction is final, and a correction states what the warehouse offered, unchanged | 409 `correction_decided` |
 | `LC014` | Only an enabled account of the branch decides a correction | 403 `forbidden` |
-| `LC021` | The payload is not a correction this domain applies | 409 `correction_payload` |
+| `LC021` | The payload is not a correction this domain applies, including a material line whose key the settlement's sheet does not carry | 409 `correction_payload`; the material sheet of the fifth kind is refused one step earlier, as `400 invalid_request`, exactly as counting a key the period never bought is (078) |
 | `LC022` | The fund of a settlement is corrected before the next period starts | 409 `correction_fund_started` |
 | `LC023` | A correction effect is written by the acceptance of its own correction | 409 `correction_journal` |
 | `LC030` | A correction of the drawer names a movement it may not answer: an unknown one, one of another branch, another correction, the transfer of a settlement, or a movement of a period a closure already signed | 400 `correction_target_invalid` |
@@ -1370,9 +1434,17 @@ same settlement.
 
 An accepted correction writes nothing the branch signed: it appends the deltas of the corrected
 values to `closing_correction_effects`, moves the corrected variants' stock by their difference in
-both directions, and folds a fund delta into the next opening cash exactly once. A correction whose
-acceptance fails leaves neither a delta nor an answer behind, and no correction ever reopens,
-rewrites or refreezes anything.
+both directions, records the corrected material lines of the fifth kind in the same journal (the
+unit, the key and the quantity of the line, and never the stock integer or money), and folds a fund
+delta into the next opening cash exactly once. A correction whose acceptance fails leaves neither a
+delta nor an answer behind, and no correction ever reopens, rewrites or refreezes anything.
+
+The delivery a balance reads is one view and never a stored column: `closing_material_delivery`
+publishes every line of every sheet with `counted_quantity` and the `delivered_quantity` its
+accepted corrections folded, and the three readers of the delivery — the seed of the next period,
+`used_battery_stock()` and the purchases balance — select from it. A line nobody counted and nobody
+corrected delivers `null`, and a correction that never changes the delivered quantity writes no
+delta at all.
 
 ## Not served yet
 

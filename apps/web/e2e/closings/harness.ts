@@ -1,5 +1,5 @@
 import type { APIResponse, Locator, Page } from '@playwright/test';
-import { branchB, expect, test, warehouseRole, type Session } from '../warranty/harness';
+import { branchB, expect, test, usedStock, warehouseRole, type Session } from '../warranty/harness';
 
 /**
  * El arnés de las rendiciones (S2, T6): las dos pantallas del cierre —la del Almacén, `#/rendiciones`,
@@ -176,11 +176,29 @@ export interface ClosingExpense {
   readonly category_label: string | null;
 }
 
+/**
+ * Una línea de la planilla de materiales contada o corregida: la forma que el documento ya usa para
+ * contarla —el tipo, la única clave que ese tipo nombra y la cantidad en la unidad de la línea—, y la
+ * quinta clave del payload de una corrección (S2, S8).
+ */
+export type ClosingMaterialQuantity =
+  | { readonly kind: 'used'; readonly model: string; readonly counted_quantity: string }
+  | { readonly kind: 'scrap'; readonly material_id: number; readonly counted_quantity: string };
+
+/**
+ * El delta de un efecto de corrección. Una corrección mueve exactamente una unidad: la de stock es su
+ * variante y su entero de unidades, la del dinero su monto, y la de materiales el tipo de la línea, su
+ * clave y su cantidad en la unidad de la línea, con los otros dos en `null` (S3).
+ */
 export interface ClosingCorrectionEffect {
-  readonly kind: 'stock' | 'counted_cash' | 'commission' | 'fund';
+  readonly kind: 'stock' | 'counted_cash' | 'commission' | 'fund' | 'materials';
   readonly variant_id: number | null;
   readonly quantity_delta: number | null;
   readonly amount_delta: string | null;
+  readonly material_kind: 'used' | 'scrap' | null;
+  readonly model: string | null;
+  readonly material_id: number | null;
+  readonly material_quantity_delta: string | null;
 }
 
 export interface ClosingCorrection {
@@ -190,6 +208,7 @@ export interface ClosingCorrection {
   readonly reason: string;
   readonly payload: {
     readonly counted_quantities?: readonly { readonly variant_id: number; readonly counted_quantity: number }[];
+    readonly material_quantities?: readonly ClosingMaterialQuantity[];
     readonly counted_cash?: string;
     readonly commission_amount?: string;
     readonly closing_cash?: string;
@@ -395,6 +414,16 @@ export async function saveCashDraft(warehouse: Session, id: number,
   return withFund(await send<RawDocument>(warehouse, 'post', `/api/closings/${id}/cash`, draft, 200));
 }
 
+/**
+ * El conteo de la planilla de materiales, en la ruta que lo escribe: lo contado del corte, línea por
+ * línea, y nada más —lo esperado y lo entregado se derivan de la planilla (S8).
+ */
+export async function countMaterials(warehouse: Session, id: number,
+  lines: readonly ClosingMaterialQuantity[]): Promise<ClosingDocument> {
+  return withFund(await send<RawDocument>(warehouse, 'post', `/api/closings/${id}/materials`,
+    { lines }, 200));
+}
+
 /** Propone el cierre a la sucursal: congela la tasa, los totales del período y la oferta. */
 export async function proposeClosing(warehouse: Session, id: number): Promise<ClosingDocument> {
   return withFund(await sendEmpty<RawDocument>(warehouse, `/api/closings/${id}/propose`, 200));
@@ -592,6 +621,19 @@ export async function fundBalance(warehouse: Session, branch: number): Promise<s
   const row = answer.find(entry => entry.branch_id === branch);
   if (row === undefined) throw new Error(`la sucursal ${branch} no publica su saldo`);
   return row.fund_balance;
+}
+
+/**
+ * El stock derivado de usadas de una ubicación para un modelo, que es el saldo que una entrega mueve:
+ * el Almacén lo recibe y la sucursal lo entrega, y el término que los dos leen es la cantidad
+ * entregada de la planilla más los deltas de sus correcciones aceptadas (S4, S8).
+ */
+export async function usedBatteryStock(session: Session, location: number,
+  model: string): Promise<number> {
+  const rows = await usedStock(session);
+  const row = rows.find(entry => entry.location_id === location && entry.model === model);
+  // Una ubicación sin hecho de un modelo no tiene fila: el contrato nunca inventa un cero (S24).
+  return row === undefined ? 0 : row.available;
 }
 
 /**

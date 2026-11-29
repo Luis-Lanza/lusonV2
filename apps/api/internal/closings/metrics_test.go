@@ -2,6 +2,7 @@ package closings_test
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -558,6 +559,69 @@ func TestMetricsPublishesACountedQuantityAboveTheSheet(t *testing.T) {
 	if metrics.Materials.UsedDelivered == nil || *metrics.Materials.UsedDelivered != 3 {
 		t.Fatalf("the delivery publishes what the warehouse counted, excess included: %+v",
 			metrics.Materials)
+	}
+}
+
+// TestCorrectionLeavesThePeriodMetricsSigned pins the non-goal of S4 at the read: the metrics of a
+// period report what that period signed, which is history, so an accepted material correction moves
+// the delivery -- the journal and the view -- and rewrites none of the numbers the acta published.
+func TestCorrectionLeavesThePeriodMetricsSigned(t *testing.T) {
+	e := fixture(t)
+	e.closeFirstSettlement(t, "500.00")
+	e.fundLoad(t, 2, "10.00", "Carga de fondo del período")
+	// Two used batteries of NS60ZL are bought inside the window and both are delivered at the cut.
+	e.purchaseLines(t, "metrics-signed-material-01", "10.00",
+		[]purchases.UsedLineInput{{Model: "NS60ZL", Quantity: 2, UnitPrice: "5.00"}}, nil)
+	opened, err := e.store.Open(e.ctx, warehouse(), 2)
+	if err != nil {
+		t.Fatalf("the period could not be opened: %v", err)
+	}
+	e.countAll(t, opened.ID)
+	if _, err := e.store.CountMaterials(e.ctx, warehouse(), opened.ID, []closings.MaterialCounted{
+		{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "2"}}); err != nil {
+		t.Fatalf("the material sheet could not be counted: %v", err)
+	}
+	if _, err := e.store.SaveCash(e.ctx, warehouse(), opened.ID, drawerOf("500.00")); err != nil {
+		t.Fatalf("the cash draft could not be saved: %v", err)
+	}
+	if _, err := e.store.Propose(e.ctx, warehouse(), opened.ID); err != nil {
+		t.Fatalf("the settlement could not be proposed: %v", err)
+	}
+	if _, err := e.store.Decide(e.ctx, identity(2), opened.ID, closings.DecisionAccepted, ""); err != nil {
+		t.Fatalf("the branch must accept the settlement: %v", err)
+	}
+
+	// The period signed two units bought and two delivered, and that is what it publishes.
+	signed := metricsOf(t, e, opened.ID)
+	if signed.Materials == nil || signed.Materials.Used != 2 ||
+		signed.Materials.UsedDelivered == nil || *signed.Materials.UsedDelivered != 2 {
+		t.Fatalf("the period must publish the sheet it signed: %+v", signed.Materials)
+	}
+	// The warehouse corrects the sheet to a single unit and the branch accepts it: the sheet is
+	// history, so the metrics of the period keep publishing the two it signed.
+	pending, err := e.store.ProposeCorrection(e.ctx, warehouse(), opened.ID,
+		closings.CorrectionOffer{MaterialQuantities: []closings.MaterialCounted{
+			{Kind: closings.MaterialKindUsed, Model: "NS60ZL", Quantity: "1"}}}, "conté una de más")
+	if err != nil {
+		t.Fatalf("the warehouse must propose the material correction: %v", err)
+	}
+	if _, err := e.store.DecideCorrection(e.ctx, identity(2), pending.ID,
+		closings.DecisionAccepted, ""); err != nil {
+		t.Fatalf("the branch must accept the material correction: %v", err)
+	}
+	// The delivery did move: the journal holds the signed delta and the view folds it into a single
+	// unit, which is the number the balances read after the correction (S4).
+	if journal := e.materialJournalOf(t, opened.ID); journal != "used:NS60ZL:-1.000" {
+		t.Fatalf("the accepted correction must journal its delta, got %q", journal)
+	}
+	if delivered := e.deliveredOf(t, opened.ID); delivered != "used:NS60ZL:1.000" {
+		t.Fatalf("the delivered sheet must fold the accepted delta, got %q", delivered)
+	}
+	// And the metrics of the period are identical: a correction is a later balance movement, never a
+	// second reading of the acta.
+	if after := metricsOf(t, e, opened.ID); !reflect.DeepEqual(after, signed) {
+		t.Fatalf("a material correction must leave the metrics of the period untouched:\n got %+v\nwant %+v",
+			after, signed)
 	}
 }
 

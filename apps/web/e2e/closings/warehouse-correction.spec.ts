@@ -33,6 +33,8 @@ test('el Almacén corrige un cierre decidido y la corrección espera a la sucurs
 
     await openWarehouseSettlement(page);
     await expect(statusTag(page, 'Cerrada')).toBeVisible();
+    // La corrección vive en su propia pestaña desde que la pantalla las separó (S16).
+    await page.getByRole('tab', { name: /^Correcciones/ }).click();
     const corrections = page.locator('section[aria-labelledby="closing-corrections-title"]');
     await expect(corrections).toBeVisible();
     await expect(corrections).toContainText('El cierre no tiene correcciones');

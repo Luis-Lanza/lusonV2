@@ -13,7 +13,8 @@ import {
   closingSignedText, drawerDraftFrom, drawerView, emptyDrawerDraft, filterCountLines,
   filterMaterialRows,
   canonicalCorrection, canonicalCorrectionBody, closingAcceptedCorrections, closingCorrectedAmounts,
-  closingCorrectedCommission, closingCorrectedCounts, closingCorrectionPreview,
+  closingCorrectedCommission, closingCorrectedCounts, closingCorrectedMaterials,
+  closingCorrectionPreview,
   closingCorrectionReadiness, closingPendingCorrection, correctionDraftFrom,
   closingAddLine, closingCatalogueOptions, closingCountChanges, closingLineIsOutsideSystem,
   closingSheetRows, closingSheetVariantIDs,
@@ -28,6 +29,7 @@ import {
   type Closing, type ClosingCatalogueVariant, type ClosingBatteryLine, type ClosingCountLine,
   type ClosingCorrection, type ClosingProductLine,
   type ClosingMaterialLine, type ClosingOffer, type ClosingPurchaseFund, type ClosingRound,
+  type MaterialCountedInput,
   type CorrectionDraft, type DrawerDraft, type PurchaseFundDraft,
 } from './closingModel';
 
@@ -1148,25 +1150,28 @@ const settled = (overrides: Partial<Closing> = {}): Closing => closing({
 const accepted = (overrides: Partial<ClosingCorrection> = {}): ClosingCorrection => Object.freeze({
   id: 3, closing_id: 1, status: 'accepted', reason: 'conté mal el cajón',
   payload: Object.freeze({ counted_quantities: Object.freeze([]), counted_cash_cents: 695000n,
-    commission_amount_cents: null, closing_cash_cents: null }),
+    commission_amount_cents: null, closing_cash_cents: null,
+    material_quantities: Object.freeze([]) }),
   proposed_by_account_id: 1, proposed_at: '2026-09-12T19:00:00Z',
   decided_by_account_id: 2, decided_at: '2026-09-12T19:10:00Z', decision_reason: '',
   effects: Object.freeze([Object.freeze({ kind: 'counted_cash' as const, variant_id: null,
-    quantity_delta: null, amount_delta_cents: -3000n })]),
+    quantity_delta: null, amount_delta_cents: -3000n, material_kind: null, model: null,
+    material_id: null, material_quantity_milli: null })]),
   ...overrides,
 });
 
 const pending = (overrides: Partial<ClosingCorrection> = {}): ClosingCorrection => Object.freeze({
   id: 4, closing_id: 1, status: 'proposed', reason: 'la caja estaba mal y una batería',
   payload: Object.freeze({ counted_quantities: Object.freeze([{ variant_id: 2, counted_quantity: 7 }]),
-    counted_cash_cents: 710000n, commission_amount_cents: null, closing_cash_cents: null }),
+    counted_cash_cents: 710000n, commission_amount_cents: null, closing_cash_cents: null,
+    material_quantities: Object.freeze([]) }),
   proposed_by_account_id: 1, proposed_at: '2026-09-12T20:00:00Z',
   decided_by_account_id: null, decided_at: null, decision_reason: '', effects: Object.freeze([]),
   ...overrides,
 });
 
 const draft = (overrides: Partial<CorrectionDraft> = {}): CorrectionDraft => Object.freeze({
-  reason: 'conté mal el cajón', counted: Object.freeze({}),
+  reason: 'conté mal el cajón', counted: Object.freeze({}), materials: Object.freeze({}),
   counted_cash: '6.980,00', commission: '1.461,60', fund: '900,00', ...overrides,
 });
 
@@ -1186,9 +1191,11 @@ describe('S16 what the accepted corrections already changed', () => {
   it('recovers the signed commission from the published one plus its delta', () => {
     const document = settled({ corrections: [accepted({
       payload: Object.freeze({ counted_quantities: Object.freeze([]), counted_cash_cents: null,
-        commission_amount_cents: 200000n, closing_cash_cents: null }),
+        commission_amount_cents: 200000n, closing_cash_cents: null,
+        material_quantities: Object.freeze([]) }),
       effects: Object.freeze([Object.freeze({ kind: 'commission' as const, variant_id: null,
-        quantity_delta: null, amount_delta_cents: 200000n - 146160n })]) })] });
+        quantity_delta: null, amount_delta_cents: 200000n - 146160n, material_kind: null,
+        model: null, material_id: null, material_quantity_milli: null })]) })] });
     // The document publishes the commission the period was signed with; the corrected one is derived.
     expect(closingCorrectedCommission(document)).toBe(200000n);
     const commission = closingCorrectedAmounts(document)
@@ -1201,9 +1208,11 @@ describe('S16 what the accepted corrections already changed', () => {
   it('shows a corrected quantity with the signed one and the delta of the journal', () => {
     const document = settled({ corrections: [accepted({
       payload: Object.freeze({ counted_quantities: Object.freeze([{ variant_id: 2, counted_quantity: 7 }]),
-        counted_cash_cents: null, commission_amount_cents: null, closing_cash_cents: null }),
+        counted_cash_cents: null, commission_amount_cents: null, closing_cash_cents: null,
+        material_quantities: Object.freeze([]) }),
       effects: Object.freeze([Object.freeze({ kind: 'stock' as const, variant_id: 2,
-        quantity_delta: -1, amount_delta_cents: null })]) })] });
+        quantity_delta: -1, amount_delta_cents: null, material_kind: null, model: null,
+        material_id: null, material_quantity_milli: null })]) })] });
     const counts = closingCorrectedCounts(document);
     expect(counts).toHaveLength(1);
     expect(counts[0]).toMatchObject({ variant_id: 2, signed_quantity: 8,
@@ -1332,6 +1341,208 @@ describe('S16 the correction the warehouse proposes', () => {
     // A key the contract does not take is never sent.
     expect(() => canonicalCorrectionBody({ reason: 'un motivo',
       payload: { fund: '1.00' } } as never)).toThrow(/al menos un valor/);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// The fifth book a closed settlement signs: the material sheet, corrected by the absolute count of
+// one of its own lines, exactly as `counted_quantities` corrects the stock sheet (S2, S3, S6).
+
+/** The sheet of the closed settlement, in the order the contract freezes (S2). */
+const materialSheet = (): readonly ClosingMaterialLine[] => Object.freeze([
+  Object.freeze({ kind: 'used', model: '12N5_3B', material_id: null, material: null, unit: 'unit',
+    expected_quantity: '12', counted_quantity: '9', difference: '-3', delivered_quantity: '9' }),
+  Object.freeze({ kind: 'used', model: '24F-45', material_id: null, material: null, unit: 'unit',
+    expected_quantity: '6', counted_quantity: '6', difference: '0', delivered_quantity: '6' }),
+  Object.freeze({ kind: 'scrap', model: null, material_id: 7, material: 'Plomo', unit: 'kg',
+    expected_quantity: '84.500', counted_quantity: '80.200', difference: '-4.300',
+    delivered_quantity: '80.200' }),
+]);
+
+const settlement = (overrides: Partial<Closing> = {}): Closing =>
+  settled({ material_lines: materialSheet(), ...overrides });
+
+/** The material lines a correction states, in the shape the sheet already posts (S2). */
+const correctedMaterials = (...lines: readonly MaterialCountedInput[]) =>
+  Object.freeze([...lines]);
+
+const correctedUsed = (model: string, counted_quantity: string): MaterialCountedInput =>
+  Object.freeze({ kind: 'used', model, material_id: null, counted_quantity });
+
+const correctedScrap = (material_id: number, counted_quantity: string): MaterialCountedInput =>
+  Object.freeze({ kind: 'scrap', model: null, material_id, counted_quantity });
+
+/** The delta one accepted material effect journalled, in thousandths of its own unit (S3). */
+const materialEffect = (kind: 'used' | 'scrap', model: string | null, material_id: number | null,
+  milli: bigint) => Object.freeze({ kind: 'materials' as const, variant_id: null,
+  quantity_delta: null, amount_delta_cents: null, material_kind: kind, model, material_id,
+  material_quantity_milli: milli });
+
+/** One accepted correction of the sheet: the used model signed 9 units and a scrap line moved 2 kg. */
+const acceptedMaterial = (overrides: Partial<ClosingCorrection> = {}): ClosingCorrection =>
+  accepted({
+    payload: Object.freeze({ counted_quantities: Object.freeze([]), counted_cash_cents: null,
+      commission_amount_cents: null, closing_cash_cents: null,
+      material_quantities: correctedMaterials(correctedUsed('12N5_3B', '12'),
+        correctedScrap(7, '78.200')) }),
+    effects: Object.freeze([materialEffect('used', '12N5_3B', null, 3000n),
+      materialEffect('scrap', null, 7, -2000n)]),
+    ...overrides,
+  });
+
+/** The correction that waits for the branch: the same used line restated as 12 units. */
+const pendingMaterial = (overrides: Partial<ClosingCorrection> = {}): ClosingCorrection =>
+  pending({
+    payload: Object.freeze({ counted_quantities: Object.freeze([]), counted_cash_cents: null,
+      commission_amount_cents: null, closing_cash_cents: null,
+      material_quantities: correctedMaterials(correctedUsed('12N5_3B', '12')) }),
+    ...overrides,
+  });
+
+describe('S2, S3, S6 the correction of the material sheet', () => {
+  it('seeds the draft from the counts the sheet carries', () => {
+    const seeded = correctionDraftFrom(settlement());
+    // One cell per line, written the way its own unit is written: units whole and kilograms with
+    // three decimals and the comma of the screen (S2, S6).
+    expect(seeded.materials).toEqual({ 'used:12N5_3B': '9', 'used:24F-45': '6',
+      'scrap:7': '80,200' });
+    expect(seeded.reason).toBe('');
+    // The four values of the other books are seeded as they were: nothing is restated.
+    expect(seeded.counted_cash).toBe('6.980,00');
+  });
+
+  it('takes the difference against what the sheet reads today, not against the signed count (S4)', () => {
+    const seeded = correctionDraftFrom(settlement({ corrections: [acceptedMaterial()] }));
+    // The accepted correction moved the used line to 12 units and the scrap one to 78,200 kg.
+    expect(seeded.materials['used:12N5_3B']).toBe('12');
+    expect(seeded.materials['scrap:7']).toBe('78,200');
+  });
+
+  it('states only the material lines that really changed, canonical and ordered', () => {
+    const body = canonicalCorrection(settlement(), draft({ materials: Object.freeze({
+      'used:24F-45': '7', 'used:12N5_3B': '12', 'scrap:7': '82,5' }) }));
+    // The used lines by model ascending and then the scrap ones by material id, one line per key,
+    // each quantity canonical for its unit (S2).
+    expect(body.payload.material_quantities).toEqual([
+      { kind: 'used', model: '12N5_3B', counted_quantity: '12' },
+      { kind: 'used', model: '24F-45', counted_quantity: '7' },
+      { kind: 'scrap', material_id: 7, counted_quantity: '82.500' },
+    ]);
+    // The other books are not restated: a value the warehouse did not touch is absent.
+    expect(body.payload.counted_quantities).toBeUndefined();
+    expect(body.payload.counted_cash).toBeUndefined();
+    expect(body.reason).toBe('conté mal el cajón');
+  });
+
+  it('states nothing for a sheet nobody touched', () => {
+    // A correction with no value at all is refused, as it already is for the other four books.
+    expect(() => canonicalCorrection(settlement(), draft({ reason: 'motivo' })))
+      .toThrow(/al menos un valor/);
+    // Restating the count the sheet carries is not a correction of it, in either unit.
+    expect(() => canonicalCorrection(settlement(), draft({ reason: 'motivo',
+      materials: Object.freeze({ 'used:12N5_3B': '9', 'scrap:7': '80,2' }) })))
+      .toThrow(/al menos un valor/);
+  });
+
+  it('refuses a duplicate, an unordered key and a quantity no unit takes (S2)', () => {
+    const used = (model: string, counted_quantity: string) => ({ kind: 'used' as const, model,
+      counted_quantity });
+    const scrap = (material_id: number, counted_quantity: string) => ({ kind: 'scrap' as const,
+      material_id, counted_quantity });
+    const body = (lines: readonly unknown[]) => ({ reason: 'un motivo',
+      payload: { material_quantities: lines as never } });
+    // One line per key and the order the contract freezes, exactly like the stock count.
+    expect(() => canonicalCorrectionBody(body([used('24F-45', '7'), used('24F-45', '7')])))
+      .toThrow(model.closingCorrectionMaterialOrderMessage);
+    expect(() => canonicalCorrectionBody(body([used('24F-45', '7'), used('12N5_3B', '12')])))
+      .toThrow(model.closingCorrectionMaterialOrderMessage);
+    expect(() => canonicalCorrectionBody(body([scrap(7, '82.500'), used('12N5_3B', '12')])))
+      .toThrow(model.closingCorrectionMaterialOrderMessage);
+    expect(() => canonicalCorrectionBody(body([scrap(7, '82.500'), scrap(3, '1.000')])))
+      .toThrow(model.closingCorrectionMaterialOrderMessage);
+    // A battery is not divisible and a weight is written with its three decimals.
+    expect(() => canonicalCorrectionBody(body([used('12N5_3B', '12.5')])))
+      .toThrow(model.closingMaterialQuantityMessage);
+    expect(() => canonicalCorrectionBody(body([scrap(7, '82.5')])))
+      .toThrow(model.closingMaterialQuantityMessage);
+    // The canonical list is taken whole, which is the example of the contract itself.
+    expect(canonicalCorrectionBody(body([used('12N5_3B', '12'), scrap(7, '2.500')]))
+      .payload.material_quantities).toEqual([
+      { kind: 'used', model: '12N5_3B', counted_quantity: '12' },
+      { kind: 'scrap', material_id: 7, counted_quantity: '2.500' },
+    ]);
+  });
+
+  it('reads the corrected material lines with the delta the journal applied (S3)', () => {
+    const document = settlement({ corrections: [acceptedMaterial()] });
+    expect(closingCorrectedMaterials(document)).toEqual([
+      { kind: 'used', key: 'used:12N5_3B', label: '12N5_3B', unit: 'unit',
+        signed_milli: 9000n, corrected_milli: 12000n, delta_milli: 3000n },
+      { kind: 'scrap', key: 'scrap:7', label: 'Plomo', unit: 'kg',
+        signed_milli: 80200n, corrected_milli: 78200n, delta_milli: -2000n },
+    ]);
+    // A material delta is neither money nor a stock unit: it enters no other corrected figure.
+    expect(closingCorrectedAmounts(document)).toEqual([]);
+    expect(closingCorrectedCounts(document)).toEqual([]);
+    expect(closingCorrectedCommission(document)).toBe(146160n);
+    expect(closingCorrectedMaterials(settlement())).toEqual([]);
+  });
+
+  it('previews the corrected line under the row label Materiales, with its delta (S6)', () => {
+    const preview = closingCorrectionPreview(settlement({ corrections: [pendingMaterial()] }))!;
+    expect(preview.materials).toEqual([{ key: 'used:12N5_3B',
+      label: model.closingCorrectionKindLabels.materials, line: '12N5_3B', unit: 'unit',
+      current_milli: 9000n, proposed_milli: 12000n, delta_milli: 3000n }]);
+    expect(model.closingCorrectionKindLabels.materials).toBe('Materiales');
+    // None of the four rows of the money and of the stock sheet is invented for it.
+    expect(preview.amounts).toEqual([]);
+    expect(preview.counts).toEqual([]);
+    expect(preview.counted_cents).toBe(698000n);
+    expect(preview.taken_cents).toBe(608000n);
+  });
+
+  // S6: the correction of a line the sheet never counted. An unknown current count is a count of
+  // nothing and never a line with no movement to state, so the line is published with a current count
+  // of zero and the whole proposed count as its delta: the branch decides a movement it can see.
+  it('previews the correction of a line the sheet never counted (S6)', () => {
+    const uncounted = (): readonly ClosingMaterialLine[] => Object.freeze([
+      Object.freeze({ kind: 'used', model: '12N5_3B', material_id: null, material: null,
+        unit: 'unit', expected_quantity: '12', counted_quantity: null, difference: null,
+        delivered_quantity: null }),
+      Object.freeze({ kind: 'scrap', model: null, material_id: 7, material: 'Plomo', unit: 'kg',
+        expected_quantity: '84.500', counted_quantity: null, difference: null,
+        delivered_quantity: null }),
+    ]);
+    const document = settlement({ material_lines: uncounted(), corrections: [pendingMaterial({
+      payload: Object.freeze({ counted_quantities: Object.freeze([]), counted_cash_cents: null,
+        commission_amount_cents: null, closing_cash_cents: null,
+        material_quantities: correctedMaterials(correctedUsed('12N5_3B', '2'),
+          correctedScrap(7, '80.200')) }) })] });
+    const preview = closingCorrectionPreview(document)!;
+    // Neither line is dropped, and each one states the whole proposed count as its delta, in the
+    // unit of its own line and against the zero the sheet counts today.
+    expect(preview.materials).toEqual([
+      { key: 'used:12N5_3B', label: model.closingCorrectionKindLabels.materials, line: '12N5_3B',
+        unit: 'unit', current_milli: 0n, proposed_milli: 2000n, delta_milli: 2000n },
+      { key: 'scrap:7', label: model.closingCorrectionKindLabels.materials, line: 'Plomo',
+        unit: 'kg', current_milli: 0n, proposed_milli: 80200n, delta_milli: 80200n },
+    ]);
+    // None of the four rows of the money and of the stock sheet is invented for them.
+    expect(preview.amounts).toEqual([]);
+    expect(preview.counts).toEqual([]);
+  });
+
+  it('adds a second correction of the same line to the first one (S5)', () => {
+    const document = settlement({ corrections: [acceptedMaterial(), pendingMaterial({
+      id: 5, payload: Object.freeze({ counted_quantities: Object.freeze([]), counted_cash_cents: null,
+        commission_amount_cents: null, closing_cash_cents: null,
+        material_quantities: correctedMaterials(correctedUsed('12N5_3B', '14')) }) })] });
+    const preview = closingCorrectionPreview(document)!;
+    // The line reads 12 today, so the second correction moves it by what is left of it.
+    expect(preview.materials).toEqual([{ key: 'used:12N5_3B',
+      label: model.closingCorrectionKindLabels.materials, line: '12N5_3B', unit: 'unit',
+      current_milli: 12000n, proposed_milli: 14000n, delta_milli: 2000n }]);
+    expect(correctionDraftFrom(document).materials['used:12N5_3B']).toBe('12');
   });
 });
 

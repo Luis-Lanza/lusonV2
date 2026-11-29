@@ -90,8 +90,8 @@ var (
 	// one pending: the warehouse waits for its decision, one correction at a time (034).
 	ErrCorrectionPending = errors.New("the settlement already has a correction waiting for the branch")
 	// ErrCorrectionPayload is the refusal of a correction this domain does not apply (LC021):
-	// one of its four values, each as the shape that value is, and a variant the closed
-	// settlement actually counted.
+	// one of its five values, each as the shape that value is, a variant the closed settlement
+	// actually counted and a material key its sheet actually carries.
 	ErrCorrectionPayload = errors.New("the correction is not one this domain applies")
 	// ErrCorrectionFundStarted is the refusal of a fund correction once a later settlement
 	// exists (LC022): that period already inherited its opening cash from the recorded fund, so
@@ -583,11 +583,16 @@ func ValidMaterialModel(model string) bool { return materialModelPattern.MatchSt
 // battery or the material of a scrap line -- and what was found. The expected quantity is the
 // database's own fact of the opening, so it is not part of this request at all (S7), and the
 // difference and the delivery are derived from it on read.
+//
+// The names are the payload's own, because the same line is a body of the material sheet and a line
+// of the fifth value a correction states: the key a kind does not name is absent from the row
+// instead of being written as an empty string or a zero, exactly like the client's own line
+// (S2, S8).
 type MaterialCounted struct {
-	Kind       MaterialKind
-	Model      string
-	MaterialID int64
-	Quantity   Quantity
+	Kind       MaterialKind `json:"kind"`
+	Model      string       `json:"model,omitempty"`
+	MaterialID int64        `json:"material_id,omitempty"`
+	Quantity   Quantity     `json:"counted_quantity"`
 }
 
 // MaterialLine is one row of the material sheet (S8): what the period bought of one model or
@@ -670,11 +675,16 @@ func (s CorrectionStatus) Valid() bool {
 // journal holds one row per fact, so a reader never has to parse a payload to know what moved;
 // the drawer and the fund are money, the count sheet is a quantity, and the commission is money
 // that moves nothing (036, 040).
+//
+// The material sheet is the fifth kind (S1-S3): a used line and a scrap line move a quantity of
+// their own unit -- whole units and kilograms -- so their delta is kept in its own column and the
+// stock-only whole-unit integer of 036 keeps meaning the branch inventory and nothing else.
 const (
 	CorrectionKindStock       = "stock"
 	CorrectionKindCountedCash = "counted_cash"
 	CorrectionKindCommission  = "commission"
 	CorrectionKindFund        = "fund"
+	CorrectionKindMaterials   = "materials"
 )
 
 // CorrectionOffer is the whole payload of one correction: every value it corrects, all of them
@@ -683,15 +693,20 @@ const (
 // a value a correction does not touch stays absent instead of being restated (S16, L6).
 type CorrectionOffer struct {
 	CountedQuantities []Counted `json:"counted_quantities,omitempty"`
-	CountedCash       *Money    `json:"counted_cash,omitempty"`
-	CommissionAmount  *Money    `json:"commission_amount,omitempty"`
-	ClosingCash       *Money    `json:"closing_cash,omitempty"`
+	// MaterialQuantities is the corrected material sheet (S2): the lines of the used and scrap
+	// sheet with the quantity each one should have been counted with, stated as the absolute
+	// number and never as a difference, exactly like the corrected stock count. It is the sheet's
+	// own line shape and its own order, one line per key.
+	MaterialQuantities []MaterialCounted `json:"material_quantities,omitempty"`
+	CountedCash        *Money            `json:"counted_cash,omitempty"`
+	CommissionAmount   *Money            `json:"commission_amount,omitempty"`
+	ClosingCash        *Money            `json:"closing_cash,omitempty"`
 }
 
 // Stated reports whether the offer corrects anything at all, which is the minimum the journal
 // and its guard require: a correction that states no value would be a decision about nothing.
 func (o CorrectionOffer) Stated() bool {
-	return len(o.CountedQuantities) > 0 || o.CountedCash != nil ||
+	return len(o.CountedQuantities) > 0 || len(o.MaterialQuantities) > 0 || o.CountedCash != nil ||
 		o.CommissionAmount != nil || o.ClosingCash != nil
 }
 
@@ -700,11 +715,24 @@ func (o CorrectionOffer) Stated() bool {
 // effect is never read as the wrong quantity -- a count is never money and money is never a
 // count (036). An amount delta is signed: a corrected drawer or fund is a difference against what
 // the branch signed, and both directions are legitimate.
+//
+// A material effect (S3) moves a quantity of the sheet's own unit and names its key the way the
+// sheet does: MaterialKind is `used` or `scrap`, exactly one of Model and MaterialID is stated, and
+// MaterialQuantityDelta is the difference in the canonical form of that unit, signed and never
+// zero. The stock-only VariantID, QuantityDelta and AmountDelta are nil on it, so the whole-unit
+// integer of the branch inventory is never read as a weight and the weight is never read as money.
 type CorrectionEffect struct {
 	Kind          string  `json:"kind"`
 	VariantID     *int64  `json:"variant_id"`
 	QuantityDelta *int64  `json:"quantity_delta"`
 	AmountDelta   *Signed `json:"amount_delta"`
+	// MaterialKind, Model and MaterialID are the key of a material effect, and nil on every other
+	// kind. MaterialQuantityDelta is the difference that effect applied, in the canonical form of
+	// the line's unit: whole units for a `used` line and three decimals for a `scrap` one.
+	MaterialKind          *MaterialKind   `json:"material_kind"`
+	Model                 *string         `json:"model"`
+	MaterialID            *int64          `json:"material_id"`
+	MaterialQuantityDelta *SignedQuantity `json:"material_quantity_delta"`
 }
 
 // Correction is one correction of a closed settlement with the deltas it applied. The reason is
@@ -1061,12 +1089,12 @@ func digits(value int64) string {
 	return string(buffer[index:])
 }
 
-// canonicalCorrection admits the payload of one correction before the database sees it: at
-// least one of the four values it can correct, canonical money for the three amounts, and a
-// counted sheet inside the database's own bounds. It returns the payload exactly as it is
-// stored, so what the warehouse proposed is what the branch decides and what the journal
-// applies (S16, S20).
-func canonicalCorrection(offer CorrectionOffer) (CorrectionOffer, error) {
+// CanonicalCorrection admits the payload of one correction before the database sees it: at
+// least one of the five values it can correct, canonical money for the three amounts, and a
+// counted sheet and a material sheet inside the database's own bounds. It returns the payload
+// exactly as it is stored, so what the warehouse proposed is what the branch decides and what the
+// journal applies (S16, S20).
+func CanonicalCorrection(offer CorrectionOffer) (CorrectionOffer, error) {
 	canonical := CorrectionOffer{}
 	if len(offer.CountedQuantities) > 0 {
 		lines, err := canonicalCount(offer.CountedQuantities)
@@ -1074,6 +1102,13 @@ func canonicalCorrection(offer CorrectionOffer) (CorrectionOffer, error) {
 			return CorrectionOffer{}, err
 		}
 		canonical.CountedQuantities = lines
+	}
+	if len(offer.MaterialQuantities) > 0 {
+		lines, err := canonicalCorrectionMaterials(offer.MaterialQuantities)
+		if err != nil {
+			return CorrectionOffer{}, err
+		}
+		canonical.MaterialQuantities = lines
 	}
 	countedCash, err := canonicalOptionalAmount(offer.CountedCash)
 	if err != nil {
@@ -1095,6 +1130,57 @@ func canonicalCorrection(offer CorrectionOffer) (CorrectionOffer, error) {
 		return CorrectionOffer{}, ErrInvalid
 	}
 	return canonical, nil
+}
+
+// ParseSignedQuantity admits the delta of one material effect (S3): the canonical quantity of the
+// line's own unit with its sign -- whole units for a used line and three decimals for a scrap one --
+// and never zero, because a difference that moved nothing is not a delta and would be published as
+// a correction that corrected nothing. A padded, fractional-unit, over-precision or unsigned value
+// is refused instead of normalized, exactly like the counted quantity it was derived from.
+func ParseSignedQuantity(kind MaterialKind, text string) (SignedQuantity, error) {
+	magnitude := strings.TrimPrefix(text, "-")
+	quantity, err := ParseQuantity(kind, magnitude)
+	if err != nil {
+		return "", ErrInvalid
+	}
+	if milli, ok := quantityMilli(quantity); !ok || milli == 0 {
+		return "", ErrInvalid
+	}
+	if magnitude != text {
+		return SignedQuantity("-" + string(quantity)), nil
+	}
+	return SignedQuantity(quantity), nil
+}
+
+// canonicalCorrectionMaterials admits the corrected material sheet of one correction (S2): the
+// sheet's own line shape -- the one key its kind names and the canonical quantity of that kind's
+// unit, one line per key -- and the sheet's own order, the used lines by model and then the scrap
+// ones by material id. The order is part of the contract because the same list is published back
+// beside the sheet it corrects, and a list the sheet never states would be a second order to read.
+// What bounds the list is the sheet itself: a key the closed settlement does not carry is refused
+// by the caller that can read it (the store's proposal, exactly as CountMaterials refuses a key the
+// period never bought), so this function states no line bound of its own.
+func canonicalCorrectionMaterials(counted []MaterialCounted) ([]MaterialCounted, error) {
+	lines, err := canonicalMaterials(counted)
+	if err != nil {
+		return nil, err
+	}
+	for index := 1; index < len(lines); index++ {
+		if !materialCountedAfter(lines[index-1], lines[index]) {
+			return nil, ErrInvalid
+		}
+	}
+	return lines, nil
+}
+
+// materialCountedAfter reports whether the key of one corrected material line sorts after another's,
+// which is the order the sheet publishes: the used lines by model and then the scrap ones by material
+// id, each strictly ascending inside its kind and never mixed.
+func materialCountedAfter(previous, line MaterialCounted) bool {
+	if line.Kind == MaterialKindScrap {
+		return previous.Kind != MaterialKindScrap || line.MaterialID > previous.MaterialID
+	}
+	return previous.Kind == MaterialKindUsed && line.Model > previous.Model
 }
 
 // canonicalOptionalAmount canonicalizes one optional amount of a correction: an absent value

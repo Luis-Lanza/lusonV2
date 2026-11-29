@@ -108,9 +108,11 @@ const summary = (document: Record<string, unknown>) => ({ ...document, count_lin
 /**
  * The server of these tests holds one settlement of Sopocachi and answers the branch's two
  * operations, so a decision is the real conversation and not a stub: the document it returns is
- * the one the screen has to describe afterwards.
+ * the one the screen has to describe afterwards. `answer` states what accepting the waiting
+ * correction does to the document, for a correction that moves the material sheet (S3, S6).
  */
-function server(initial: Record<string, unknown> = proposed()) {
+function server(initial: Record<string, unknown> = proposed(),
+  answer: { effects?: unknown[], closing?: Record<string, unknown> } = {}) {
   const state = {
     closing: initial,
     listed: [summary(initial)] as Record<string, unknown>[],
@@ -151,12 +153,15 @@ function server(initial: Record<string, unknown> = proposed()) {
         decided_by_account_id: 2, decided_at: '2026-09-13T10:00:00Z',
         decision_reason: accepted ? '' : (body.reason ?? ''),
         effects: accepted
-          ? [{ kind: 'counted_cash', variant_id: null, quantity_delta: null, amount_delta: '120.00' }]
+          ? answer.effects ?? [{ kind: 'counted_cash', variant_id: null, quantity_delta: null,
+            amount_delta: '120.00', material_kind: null, model: null, material_id: null,
+            material_quantity_delta: null }]
           : [] };
       // An acceptance applies the delta; a rejection applies nothing and is never published.
       state.closing = accepted
-        ? { ...state.closing, counted_cash: '7100.00', cash_difference: '85.00',
-          taken_cash: '6200.00', corrections: [decided] }
+        ? { ...state.closing,
+          ...(answer.closing ?? { counted_cash: '7100.00', cash_difference: '85.00',
+            taken_cash: '6200.00' }), corrections: [decided] }
         : { ...state.closing, corrections: [] };
       return json(decided);
     }
@@ -742,6 +747,78 @@ const correction = (overrides: Record<string, unknown> = {}) => ({
 
 const awaitingCorrection = (overrides: Record<string, unknown> = {}) => closed({
   corrections: [correction()], ...overrides });
+
+/**
+ * The correction that waits for the branch and moves the material sheet (S2, S3, S6): the used model
+ * was 7 units and the scrap weight 82,500 kg, each stated as the absolute count it should have been.
+ */
+const materialCorrection = (overrides: Record<string, unknown> = {}) => correction({
+  reason: 'se pesó mal la chatarra',
+  payload: { material_quantities: [
+    { kind: 'used', model: '31-100', counted_quantity: '7' },
+    { kind: 'scrap', material_id: 3, counted_quantity: '82.500' }] },
+  ...overrides });
+
+const awaitingMaterial = (overrides: Record<string, unknown> = {}) => closed({
+  corrections: [materialCorrection()], ...overrides });
+
+/** The two effects one acceptance of that correction journals: one per corrected line (S3). */
+const materialEffects = [
+  { kind: 'materials', variant_id: null, material_kind: 'used', model: '31-100', material_id: null,
+    quantity_delta: null, material_quantity_delta: '-1', amount_delta: null },
+  { kind: 'materials', variant_id: null, material_kind: 'scrap', model: null, material_id: 3,
+    quantity_delta: null, material_quantity_delta: '2.300', amount_delta: null },
+];
+
+describe('the material correction that waits for the branch (S2, S3, S6)', () => {
+  it('previews the corrected line under the row label Materiales, with its delta', async () => {
+    const h = server(awaitingMaterial());
+    await ready(h);
+    await openCorrectionsTab();
+    const panel = await screen.findByRole('region', { name: 'Corrección pendiente' });
+    // The used line, read against the count the sheet carries and the delta acceptance would apply.
+    const used = within(panel).getAllByText('Materiales')[0].closest('tr')!;
+    expect(within(used).getByText('31-100')).toBeInTheDocument();
+    expect(within(used).getByText('8')).toBeInTheDocument();
+    expect(within(used).getByText('7')).toBeInTheDocument();
+    expect(within(used).getByText('− 1 unidad')).toBeInTheDocument();
+    // The scrap line is stated in its own unit and never added to the one above (S3).
+    const scrap = within(panel).getAllByText('Materiales')[1].closest('tr')!;
+    expect(within(scrap).getByText('Plomo')).toBeInTheDocument();
+    expect(within(scrap).getByText('80,200 kg')).toBeInTheDocument();
+    expect(within(scrap).getByText('82,500 kg')).toBeInTheDocument();
+    expect(within(scrap).getByText('+ 2,300 kg')).toBeInTheDocument();
+    // A material correction is no money row: nothing of the drawer is restated for it.
+    expect(within(panel).queryByText('Caja contada')).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/corrections/1/decision')).toHaveLength(0);
+  });
+
+  it('accepts it, and the corrected lines state what changed beside the signed count', async () => {
+    const h = server(awaitingMaterial(), { effects: materialEffects, closing: {} });
+    await ready(h);
+    await openCorrectionsTab();
+    await screen.findByRole('region', { name: 'Corrección pendiente' });
+    fireEvent.click(within(screen.getByRole('region', { name: 'Corrección pendiente' }))
+      .getByRole('button', { name: 'Aceptar la corrección' }));
+    await waitFor(() => expect(h.posts('/api/closings/corrections/1/decision')).toHaveLength(1));
+    expect(h.posts('/api/closings/corrections/1/decision')[0].init.body)
+      .toBe('{"decision":"accepted"}');
+    expect(await screen.findByText(/Corrección aceptada/)).toBeInTheDocument();
+    // The signed acta is not rewritten: the accepted panel publishes the count it signed and the one
+    // the correction left, with the delta that produced it (S1, S3).
+    const accepted = await screen.findByRole('region', { name: 'Correcciones aceptadas' });
+    const used = within(accepted).getByText('31-100').closest('tr')!;
+    expect(within(used).getByText('8')).toBeInTheDocument();
+    expect(within(used).getByText('7')).toBeInTheDocument();
+    expect(within(used).getByText('− 1 unidad')).toBeInTheDocument();
+    const scrap = within(accepted).getByText('Plomo').closest('tr')!;
+    expect(within(scrap).getByText('80,200 kg')).toBeInTheDocument();
+    expect(within(scrap).getByText('82,500 kg')).toBeInTheDocument();
+    expect(within(scrap).getByText('+ 2,300 kg')).toBeInTheDocument();
+    // The reason of the correction is legible beside the numbers it moved.
+    expect(within(accepted).getByText('se pesó mal la chatarra')).toBeInTheDocument();
+  });
+});
 
 describe('the correction that waits for the branch (S16)', () => {
   const pendingPanel = () => screen.findByRole('region', { name: 'Corrección pendiente' });
