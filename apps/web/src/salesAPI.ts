@@ -16,7 +16,7 @@ import {
 
 export type SalesErrorCode =
   | 'invalid_request' | 'payments_mismatch' | 'warranty_customer_incomplete' | 'variant_not_sellable'
-  | 'below_minimum' | 'insufficient_stock' | 'serial_already_sold' | 'unauthenticated' | 'forbidden'
+  | 'below_minimum' | 'insufficient_stock' | 'serial_already_sold' | 'branch_frozen' | 'unauthenticated' | 'forbidden'
   | 'not_found' | 'method_not_allowed' | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';
 
 /** The side of the total a settlement failed on, with the canonical amount. */
@@ -29,7 +29,7 @@ export const salesAdmittedErrors: ReadonlyMap<number, readonly SalesErrorCode[]>
   [403, ['forbidden']],
   [404, ['not_found']],
   [405, ['method_not_allowed']],
-  [409, ['variant_not_sellable', 'below_minimum', 'insufficient_stock', 'serial_already_sold']],
+  [409, ['variant_not_sellable', 'below_minimum', 'insufficient_stock', 'serial_already_sold', 'branch_frozen']],
   [503, ['service_unavailable']],
 ]);
 
@@ -45,6 +45,7 @@ export const salesErrorMessages: Record<SalesErrorCode, string> = {
   below_minimum: 'Una línea cobra menos que el precio mínimo de la sucursal. No se registró nada.',
   insufficient_stock: 'La sucursal no tiene stock suficiente para una línea. No se registró nada.',
   serial_already_sold: 'Ese número de serie ya se vendió: cada batería se vende una sola vez. No se registró nada.',
+  branch_frozen: 'La sucursal está congelada por una rendición abierta: no se vende hasta que la rendición se cierre. No se registró nada.',
   unauthenticated: 'La sesión no está activa. Volvé a iniciar sesión: no se registró nada.',
   forbidden: 'No podés vender desde esta cuenta: el punto de venta es de la sucursal. No se registró nada.',
   not_found: 'El documento no existe o no es de esta sucursal.',

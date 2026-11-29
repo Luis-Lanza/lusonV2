@@ -717,13 +717,6 @@ const expenseMaxDescription = 500;
 /** The bound of the label of one motive of the closed list an expense is recorded with (061, S2). */
 const expenseMaxLabel = 500;
 
-/**
- * How many rows of the acta's own list this document keeps. It is the expenses of the window, not the
- * settlement's count sheet: the sheet has no bound of its own (S1), so this ceiling says nothing about
- * the size of a settlement and only keeps a hostile list out of the acta.
- */
-const expenseMaxRows = 190;
-
 /** The digest the acta publishes for one photo: 32 bytes of lowercase hexadecimal. */
 const evidenceDigest = /^[0-9a-f]{64}$/;
 
@@ -773,9 +766,15 @@ function motive(value: unknown): string {
  * had — stated by an expense only and never one without the other (S8), and the receipt of the pay-out is
  * the metadata the book publishes beside it, null on a correction and on a pay-out with no photo (S1, S7).
  * The rows are the order the branch recorded them in, so a list that does not advance in id is refused.
+ *
+ * The list states no row bound of its own, for the same reason the material sheet states none: what
+ * bounds it is the ledger of the window the server publishes whole (`loadExpenses` reads every row of
+ * the period and takes no limit), so a copy of a number here would refuse an acta the server wrote and
+ * the branch could not read. The 190 this reader carried was exactly that copy, and a period with more
+ * expenses than it could never open its settlement. What remains is the shape of every row below.
  */
 function expensesOf(value: unknown): readonly ClosingExpense[] {
-  if (!Array.isArray(value) || value.length > expenseMaxRows) return invalidResponse();
+  if (!Array.isArray(value)) return invalidResponse();
   const expenses: ClosingExpense[] = [];
   let previous = 0;
   for (const entry of value) {

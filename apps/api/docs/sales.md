@@ -443,6 +443,7 @@ keys it always had and never publishes `identity`.
 | 409 | `below_minimum` | The line charges less than the branch minimum |
 | 409 | `insufficient_stock` | The branch cannot cover the line (existing stock would fall below zero or below `reserved`) |
 | 409 | `serial_already_sold` | One of the serials of the document was already sold; the refusal names the serial |
+| 409 | `branch_frozen` | The branch has an open account settlement: it does not sell until the settlement is closed (LC001, the freeze of 035) |
 | 503 | `service_unavailable` | Pool, database, or any unmapped failure |
 
 The three line refusals name the offending variant beside the error code, because the

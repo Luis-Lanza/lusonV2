@@ -164,6 +164,11 @@ func saleFailure(w http.ResponseWriter, err error) {
 		failure(w, 403, "forbidden")
 	case errors.Is(err, sales.ErrNotFound):
 		failure(w, 404, "not_found")
+	// The branch is held by a live settlement (LC001, the freeze of 035). The branch acts
+	// on it by closing its settlement, so it is published as the same refusal every other
+	// movement of the branch publishes, never as a service failure.
+	case errors.Is(err, sales.ErrBranchFrozen):
+		failure(w, 409, "branch_frozen")
 	default:
 		failure(w, 503, "service_unavailable")
 	}
