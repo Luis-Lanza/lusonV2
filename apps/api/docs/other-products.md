@@ -126,7 +126,11 @@ All of them are enforced by the server; the form is never the authority.
   `numeric(18,6)`; zero and negative values are values, so this is deliberately
   not the positive-only battery capacity grammar. `unit` is optional and 1-8
   bytes.
-- `text`: the `text` value is required, 1-200 bytes; no unit.
+- `text`: the `text` value is required, 1-200 bytes; no unit. The length is the
+  column's own since migration 079 (`catalog_entry_fields_text_bound`,
+  `octet_length`), so a writer outside the API is refused the same length the API
+  refuses; the other rules of this list stay the server's, e.g. a control
+  character is refused by the route and admitted by the column.
 
 ## Errors
 

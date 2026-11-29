@@ -205,8 +205,11 @@ leak test missed, and it was found by reproduction, not by reading:
   runes; the server now counts runes at the same 128 limit
   (`TestOtherProductsSearchBoundIsRunes`).
 
-Gaps recorded rather than closed: the schema does not bound `text_value` length (the
-server does; tightening it needs a new migration, because an applied version cannot
-change its checksum), identifier validations reached only by crafted ids in
-adjustments, closings and the price entry probe carry no kind predicate, and
-`catalog_product_has_pending` is still proven at the mapping layer only.
+Gaps recorded rather than closed: identifier validations reached only by crafted
+ids in adjustments, closings and the price entry probe carry no kind predicate,
+and `catalog_product_has_pending` is still proven at the mapping layer only.
+
+Closed after this unit: the schema now bounds the text field's value at the same
+1-200 bytes the server enforces (`079_other_product_field_text_bound.sql`,
+`octet_length`), so 055 kept its checksum and a writer outside the API cannot
+store a value no reader expects.

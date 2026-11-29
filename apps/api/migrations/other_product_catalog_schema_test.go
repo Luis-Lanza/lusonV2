@@ -259,6 +259,48 @@ func TestOtherProductCatalog(t *testing.T) {
 			VALUES($1,'raro','boolean','x')`, entry)
 	})
 
+	t.Run("a_field_text_has_the_server_bound_in_the_schema", func(t *testing.T) {
+		entry, _ := createOther(t, "Con cota")
+		// The route admits 1-200 bytes and preserves the value exactly
+		// (otherproducts maxText, counted in bytes). The bound belongs to the
+		// column too, or a second writer -- a repair, an import, a future route --
+		// can store a value no reader expects.
+		exec(t, `INSERT INTO catalog_entry_fields(catalog_entry_id,name,kind,text_value)
+			VALUES($1,'cota exacta','text',repeat('á',100))`, entry)
+		if got := scalar(t, `SELECT count(*) FROM catalog_entry_fields
+			WHERE catalog_entry_id=$1 AND name='cota exacta'
+			AND octet_length(text_value)=200 AND char_length(text_value)=100`, entry); got != 1 {
+			t.Fatal("a 200-byte text value must be admissible")
+		}
+		// Bytes and characters disagree here on purpose: 150 two-byte characters
+		// are 300 bytes, so a bound counted in characters would admit this value
+		// while the server refuses it. This is the case that tells the two apart.
+		refused(t, "23514", "catalog_entry_fields_text_bound",
+			`INSERT INTO catalog_entry_fields(catalog_entry_id,name,kind,text_value)
+			VALUES($1,'trescientos bytes','text',repeat('á',150))`, entry)
+		refused(t, "23514", "catalog_entry_fields_text_bound",
+			`INSERT INTO catalog_entry_fields(catalog_entry_id,name,kind,text_value)
+			VALUES($1,'un byte de más','text',repeat('á',100)||'a')`, entry)
+		exec(t, `INSERT INTO catalog_entry_fields(catalog_entry_id,name,kind,text_value)
+			VALUES($1,'doscientos ascii','text',repeat('a',200))`, entry)
+		exec(t, `INSERT INTO catalog_entry_fields(catalog_entry_id,name,kind,text_value)
+			VALUES($1,'un byte','text','x')`, entry)
+		// An update cannot carry a stored value past the bound either, and a
+		// refused update leaves the stored bytes exactly as they were.
+		refused(t, "23514", "catalog_entry_fields_text_bound",
+			`UPDATE catalog_entry_fields SET text_value=repeat('á',150)
+			WHERE catalog_entry_id=$1 AND name='cota exacta'`, entry)
+		if got := scalar(t, `SELECT count(*) FROM catalog_entry_fields
+			WHERE catalog_entry_id=$1 AND name='cota exacta'
+			AND octet_length(text_value)=200`, entry); got != 1 {
+			t.Fatal("a refused update must leave the stored value untouched")
+		}
+		if got := scalar(t, `SELECT count(*) FROM pg_constraint
+			WHERE conname='catalog_entry_fields_text_bound' AND convalidated`); got != 1 {
+			t.Fatal("the bound must be validated, not merely declared")
+		}
+	})
+
 	t.Run("a_field_name_is_unique_inside_its_product", func(t *testing.T) {
 		entry, _ := createOther(t, "Con repetidos")
 		exec(t, `INSERT INTO catalog_entry_fields(catalog_entry_id,name,kind,text_value)
