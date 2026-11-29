@@ -133,13 +133,23 @@ When the variable is set the check is strict: a missing or malformed capture
 fails instead of falling back to a copied fixture. When it is unset the suite
 reports as skipped, never as passed.
 
+`make test-pg-seam` runs the same pair as one command: one fixture cycle that
+runs only the export and writes the capture to `$(SEAM_CAPTURE)`, which defaults
+to `$TMPDIR/luson-unified-seam.out`. A failed export deletes the file instead of
+leaving a partial one, so a truncated capture is never read as a passing one.
+`.github/workflows/verify.yml` runs that target and then the spec itself in the
+`go-postgresql` job, where the fixture lives, so CI checks the pair without
+making the frontend job wait for the whole database suite.
+
 ## Continuous integration
 
 `.github/workflows/verify.yml` runs on every push to `master` and every pull
-request, in two jobs. The frontend job installs from the lockfile with `npm ci`
+request, in three jobs. The frontend job installs from the lockfile with `npm ci`
 and runs lint, typecheck, the Vitest suite, the R05 ownership and isolation
 suites, and the production build. The Go job runs `gofmt`, `go vet ./...` and
-`go build ./...`.
+`go build ./...`. The database job runs `make test-pg` against the audited
+fixture and then, in one more fixture cycle, the Go to TypeScript seam pair:
+the export, and the Vitest spec that reads it strictly.
 
 `go test ./...` is deliberately **not** part of it. Every PostgreSQL-backed test
 requires `LUSON_TEST_PG_MANIFEST` to name a parent-owned fixture whose root path
@@ -148,9 +158,10 @@ red on every run. The Go suite runs where its fixture lives, not in this
 workflow. Adding it without providing the fixture would trade a real signal for
 permanent noise.
 
-The seam check reports as skipped in CI for the same reason: it needs a capture
-produced by a Go test against that fixture. Skipped is reported as skipped,
-never as passed, and it is strict whenever the capture is supplied.
+The seam check needs a capture produced by a Go test against that fixture, so it
+runs in the database job: `make test-pg-seam` exports the capture and the Vitest
+spec reads it through `LUSON_UNIFIED_SEAM_STDOUT`, strictly. In the frontend job,
+which holds no capture, that spec reports as skipped, never as passed.
 
 ### Nightly browser suite
 

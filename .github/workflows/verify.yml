@@ -36,10 +36,11 @@ jobs:
 
       - run: npm run typecheck
 
-      # The Go to TypeScript seam check reports as skipped here on purpose: it
-      # needs a capture produced by a Go test against the isolated PostgreSQL
-      # fixture, which this workflow cannot provide. See the README section
-      # "Opt-in Go to TypeScript seam check".
+      # The Go to TypeScript seam spec skips here: its capture is produced by a
+      # Go test against the isolated PostgreSQL fixture, which this job does not
+      # have. The pair runs in go-postgresql, where the fixture lives; see the
+      # README section "Opt-in Go to TypeScript seam check". Unset, the spec
+      # reports as skipped, never as passed.
       - run: npm test
 
       - run: npm run build
@@ -103,9 +104,11 @@ jobs:
   # runs as uid 1001, so this job creates a real uid-1000 account whose home is
   # /home/luis and adds it to the docker group. Nothing relaxes the admission and
   # no fixture path is re-owned to fake that identity: the fixture creates its
-  # own private directory and files as uid 1000. The frontend job's Go to
-  # TypeScript seam check still reports as skipped, because the capture it wants
-  # would have to be transported out of this job as an artifact.
+  # own private directory and files as uid 1000. The Go to TypeScript seam pair
+  # runs here too, after the suite: the capture is one test's stdout against a
+  # second cycle of the same audited fixture, and the frontend spec that reads it
+  # runs in this job instead of being transported out as an artifact, which would
+  # have made the frontend job wait for the whole database suite.
   go-postgresql:
     name: go-postgresql
     runs-on: ubuntu-latest
@@ -188,6 +191,54 @@ jobs:
             GOPATH="${CI_UID1000_HOME}/go" \
             bash -c 'cd "${HOME}/work" && exec make test-pg'
 
+      # The opt-in Go to TypeScript capture, for real. One fixture cycle of its
+      # own, because the capture is a single test's stdout rather than the
+      # suite's. `test-pg-seam` itself refuses to report success over a capture
+      # that carries no export line, which is what a silently skipped Go half
+      # leaves behind. It writes under /tmp because a path inside that identity's
+      # 0700 home would not be readable by the runner user afterwards: the file's
+      # mode is set by the identity that owns it, never by root, so a symlink
+      # planted at that predictable path gains nothing.
+      - name: export the Go to TypeScript capture
+        env:
+          SEAM_CAPTURE: /tmp/luson-unified-seam.out
+        run: |
+          set -euo pipefail
+          sudo -u "${CI_UID1000_USER}" -- env \
+            HOME="${CI_UID1000_HOME}" \
+            PATH="${PATH}" \
+            GOCACHE="${CI_UID1000_HOME}/.cache/go-build" \
+            GOPATH="${CI_UID1000_HOME}/go" \
+            SEAM_CAPTURE="${SEAM_CAPTURE}" \
+            bash -c 'cd "${HOME}/work" && make test-pg-seam && chmod 0644 "${SEAM_CAPTURE}"'
+          test -s "${SEAM_CAPTURE}"
+          exports=$(grep -c '^LUSON_UNIFIED_SEAM=' "${SEAM_CAPTURE}" || true)
+          if [ "${exports}" -lt 1 ]; then
+            echo "::error::the export produced no LUSON_UNIFIED_SEAM= line, so the seam spec would fail on it"
+            exit 1
+          fi
+          echo "export lines: ${exports}"
+
+      # The TypeScript half reads that file through the same variable a
+      # developer sets. It is strict on purpose: set, the spec fails on a
+      # missing or malformed capture instead of skipping, and a silent skip of
+      # the Go half leaves an empty file, which fails too. This step therefore
+      # cannot be green without having read a real capture.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: install the web dependencies the seam spec needs
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Go to TypeScript seam check
+        working-directory: apps/web
+        env:
+          LUSON_UNIFIED_SEAM_STDOUT: /tmp/luson-unified-seam.out
+        run: npm test -- src/transferUnifiedReconciliationSeam.test.ts
 
       # `run` already tears the fixture down on success, on failure and on
       # SIGTERM. This second pass also runs after a cancellation, and `down`

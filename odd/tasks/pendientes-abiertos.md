@@ -77,16 +77,31 @@ map's own wording; one line each: verdict, the measured reason, and the evidence
    nit — `boolean` instead of `value is string` on three exported validators — with no observable
    effect; changing the signatures with nothing to assert would be a refactor with no test behind it.
 
-4. **`text_value` has no bound in the schema (needs a migration)** — still true, waits: the decision is
-   the human's, and it can only be enforced by a migration. Measured: the column is plain `text`
-   (`apps/api/migrations/055_other_product_catalog.sql:124`) and its CHECK requires only a non-empty
-   value (`:132-135`, inside the shape constraint at `:126-136`), while every neighbour of that table is
-   bounded in the schema itself — `name` 1..40 (`:129`), `unit` 1..8 (`:137-139`), and
-   `number_value numeric(18,6)` (`:123`). The 200-byte bound lives only in the application
-   (`apps/api/internal/otherproducts/otherproducts.go:53`, enforced at `:239`), so a writer outside the
-   API could store an unbounded value, but no reachable client path exceeds it today: there is no crash
-   to fix here, only a missing schema rule. The maximum length of a stored value is a product rule, and a
-   bound on a table that is already applied is a migration of its own, which this unit forbids.
+4. **`text_value` has no bound in the schema** — RESOLVED
+   (`apps/api/migrations/079_other_product_field_text_bound.sql`). Measured before: the column was
+   plain `text` (`apps/api/migrations/055_other_product_catalog.sql:124`) and its CHECK required only a
+   non-empty value (`:132-135`), while every neighbour of that table was bounded in the schema itself —
+   `name` 1..40 (`:129`), `unit` 1..8 (`:137-139`), `number_value numeric(18,6)` (`:123`) — and the
+   200-byte bound lived only in the application (`apps/api/internal/otherproducts/otherproducts.go:53`,
+   enforced at `:239`). The bound the schema states now is the product rule the documents already
+   published (`apps/api/docs/other-products.md`: "1-200 bytes"), counted in bytes exactly as the server
+   counts them: constraint `catalog_entry_fields_text_bound`,
+   `octet_length(text_value) BETWEEN 1 AND 200`, added `NOT VALID` and then validated, so 055 keeps its
+   checksum and an applied version is never rewritten. Evidence:
+   `TestOtherProductCatalog/a_field_text_has_the_server_bound_in_the_schema` admits 200 bytes as 100
+   two-byte characters, refuses 300 bytes written as 150 two-byte characters — the case that tells a
+   byte bound from a character bound — refuses 201 bytes and a stored 200-byte row updated to 300, leaves
+   the bytes untouched after the refused update, and asserts the constraint is `convalidated`; RED was
+   observed before the migration and GREEN after. The only database holds 103 text values, the longest
+   19 bytes, so the validation scans nothing out of bounds, and 079 applied and validated on a fresh
+   `CREATE DATABASE … TEMPLATE` copy of it.
+
+   The independent verifier found three things worth keeping. First, the original version of that test
+   could not tell bytes from characters: its admitted case was exactly 200 bytes *and* 100 characters,
+   so a `char_length` bound would have passed it; the 300-byte case exists for that. Second, `NOT VALID`
+   before `VALIDATE` buys the loud failure and the full rollback, not a shorter lock: `db.Apply` wraps
+   the pending migration in one transaction, so the lock is held through the scan. Third, the docs may
+   claim only the length: the route also refuses control characters, which the column admits.
 
 5. **the `043` backfill has no advisory lock per branch** — moot: it has already run everywhere and it
    never runs again. Measured: the backfill is one plain `UPDATE` with no advisory lock
@@ -152,12 +167,19 @@ set under `pg_advisory_xact_lock` (`db.go:18-36`, `:67-95`) before the server se
 run on every database at head `078`, and its checksum freezes it. "the purchases screen cut (`dae74ce`)
 was merged without its own native review" has no outstanding defect: the three defects a review would
 have caught were found and fixed later on the same files (`1a50be6`, `0f1a3ad`, `4cb3228`), and a review
-of a merge that already happened is the parent's call, not a code change. Two stay exactly as the map
-wrote them and wait: "the Go→TypeScript seam check is opt-in and never runs in `verify.yml`" — its
-wiring is a `.github/` artifact hand-off, a delivery decision the human owns — and "`text_value` has no
-bound in the schema (needs a migration)", where the maximum length of a stored value is a product rule
-and a bound on an applied table is a migration of its own; no reachable client path exceeds the 200
-bytes the API already enforces, so there is no crash to fix. "`legacy_writer_test.go` is alive in
+of a merge that already happened is the parent's call, not a code change. Two items that waited on the human are now closed, both in the request that produced the ends of this
+file. "the Go→TypeScript seam check is opt-in and never runs in `verify.yml`" is RESOLVED:
+`make test-pg-seam` exports the capture in one fixture cycle, and `verify.yml` runs that export plus
+`apps/web/src/transferUnifiedReconciliationSeam.test.ts` in the `go-postgresql` job, where the fixture
+lives, instead of handing an artifact to the frontend job and making it wait for the database suite.
+Measured on the exact CI command: capture present exits 0, capture missing exits 1 (the spec is strict,
+never a silent skip), capture unset exits 0 with the spec reported as skipped. The independent verifier
+found two holes and both are closed: `make test-pg-seam` used to report success over a capture with no
+`LUSON_UNIFIED_SEAM=` line (a silently skipped Go half exits 0), so the target now asserts the line and
+delets the file otherwise; and the workflow set the capture's mode with `sudo chmod`, which
+dereferences a symlink at a predictable path, so the mode is now set by the uid-1000 identity that owns
+the file and no root `chmod` remains. "`text_value` has no bound in the schema (needs a migration)" is RESOLVED by 079, item 4 above: the schema now refuses what
+the server refuses, in bytes, and 055 keeps its checksum. "`legacy_writer_test.go` is alive in
 transfers, and 151 test setups do not re-seed" is still true (151 call sites in 19 test files, counted
 today) and waits: test-only, a 19-file refactor with no behavior to prove. "identifier validations
 without a type predicate in the other-products catalogue" has no runtime effect: every validator
