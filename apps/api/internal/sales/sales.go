@@ -54,6 +54,48 @@ var (
 	// stores publish it, never a service failure.
 	ErrBranchFrozen = errors.New("branch has a live account settlement")
 	ErrUnavailable  = errors.New("sale store unavailable")
+
+	// The refusals of a sale return (S1-S19). Each door of 080/081 states its own reason and
+	// every SQLSTATE keeps its own error, so a caller that only knows the classes still
+	// recognises them and the boundary publishes the exact code the branch acts on. Two
+	// refusals are never collapsed into one class: a window that closed and a quantity that
+	// exceeds what is left read differently at the counter.
+	//
+	// ErrReturnWindow is the month of 080 (LV024): thirty running days from the sale, and the
+	// month is the server's own.
+	ErrReturnWindow = errors.New("sale return outside the month of its sale")
+	// ErrReturnExceeds is the remainder of 080 (LV025): a line asks for more units than the
+	// sale still holds.
+	ErrReturnExceeds = errors.New("sale return exceeds what the sale still holds")
+	// ErrReturnPrice is S14 (LV028): a return states the price the sale was sold for, never
+	// today's price, and never a price of the caller.
+	ErrReturnPrice = errors.New("sale return states a price that is not the price of the sale")
+	// ErrReturnTotal is the deferred money of 080 (LV030): the document's amount is the money
+	// of its lines, compared at the statement of the whole document.
+	ErrReturnTotal = errors.New("sale return does not state the money of its lines")
+	// ErrReturnUnits is the deferred unit rule of 080 (LV031): a battery line brings back one
+	// unit per battery and a product line brings back none.
+	ErrReturnUnits = errors.New("sale return does not state one unit per battery and none per product")
+	// ErrUnitClaimed is S7 (LV026): a battery in custody for an open warranty claim is not
+	// bought back, and the refusal names the serial that owns the claim.
+	ErrUnitClaimed = errors.New("unit is under an open warranty claim")
+	// ErrUnitAlreadyReturned is S6 (LV032): one physical unit comes back once, ever.
+	ErrUnitAlreadyReturned = errors.New("unit came back once already")
+	// ErrCancellationOnly is S1 (LV023): a cancellation is the whole sale coming back at once,
+	// so it is the sale's first and only return.
+	ErrCancellationOnly = errors.New("a cancellation is the only return of its sale")
+	// ErrPreUnitsSale is S11 (LV027): a sale issued before the sold units have no unit to put
+	// back on a shelf, so it is not returnable and no unit is invented for it.
+	ErrPreUnitsSale = errors.New("sale was issued before the sold units")
+	// ErrOtherBranch is S4 (LV021): only the branch that sold returns, and only its own
+	// cashier signs the document.
+	ErrOtherBranch = errors.New("sale belongs to another branch")
+	// ErrDrawerInsufficient is S19 (LC032): the money of a return leaves the drawer of the
+	// open period, and the till never pays what it does not hold.
+	ErrDrawerInsufficient = errors.New("the branch's till does not hold the money of this return")
+	// ErrRetryConflict is S16: an operation key states one document, so the same key with a
+	// different target, motive or lines is a conflict and never a second document.
+	ErrRetryConflict = errors.New("operation key already states another document")
 )
 
 // SerialAlreadySold is the refusal of a sale that repeats the serial number of a battery
@@ -139,6 +181,53 @@ func (e *ProductLineWithUnits) Error() string {
 
 // Unwrap keeps errors.Is(err, ErrInvalid) true.
 func (e *ProductLineWithUnits) Unwrap() error { return ErrInvalid }
+
+// ReturnExceeds is the refusal of a line that asks for more units than the sale still holds
+// (S15, LV025). The variant is named when the store knows which line it was writing, so the
+// counter points at the row whose remainder it exceeded instead of guessing.
+type ReturnExceeds struct{ VariantID int64 }
+
+func (e *ReturnExceeds) Error() string {
+	if e.VariantID < 1 {
+		return "the return exceeds what the sale still holds"
+	}
+	return "variant " + digits(e.VariantID) + " is returned above what the sale still holds"
+}
+
+// Unwrap keeps errors.Is(err, ErrReturnExceeds) true.
+func (e *ReturnExceeds) Unwrap() error { return ErrReturnExceeds }
+
+// UnitClaimed is the refusal of a returned battery that is in custody for an open warranty
+// claim (S7, LV026). The claim and the return of money are two different conversations with
+// the same client, so the branch closes the claim first. Serial is the serial the database
+// named in its own detail; a refusal that could not read it keeps the empty text.
+type UnitClaimed struct{ Serial SerialNumber }
+
+func (e *UnitClaimed) Error() string {
+	if e.Serial == "" {
+		return ErrUnitClaimed.Error()
+	}
+	return "serial number " + string(e.Serial) + " is under an open warranty claim"
+}
+
+// Unwrap keeps errors.Is(err, ErrUnitClaimed) true.
+func (e *UnitClaimed) Unwrap() error { return ErrUnitClaimed }
+
+// UnitAlreadyReturned is the refusal of a battery that already came back (S6, LV032). The
+// serial is named when the store knows which unit it was writing, because the guard itself
+// states no serial: the unit is the identity of this rule and the ordinal is not legible at
+// the counter.
+type UnitAlreadyReturned struct{ Serial SerialNumber }
+
+func (e *UnitAlreadyReturned) Error() string {
+	if e.Serial == "" {
+		return ErrUnitAlreadyReturned.Error()
+	}
+	return "serial number " + string(e.Serial) + " came back once already"
+}
+
+// Unwrap keeps errors.Is(err, ErrUnitAlreadyReturned) true.
+func (e *UnitAlreadyReturned) Unwrap() error { return ErrUnitAlreadyReturned }
 
 // The three client data a warranty prints, named as the database names them. A sale that
 // issues a warranty carries all three; the order below is the order the printed paper names
