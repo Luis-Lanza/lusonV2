@@ -3,8 +3,9 @@ import TransferDate from './shared/TransferDate';
 import { customerLabel, formatMoney, moneyCents, paymentLabel, warrantyLabel, type SaleCustomer } from './pointOfSaleModel';
 import {
   SalesAPIError, createSalesAPI, saleDetailUnavailable, salesDefaultPageSize, salesErrorMessages,
-  salesHistoryUnavailable, salesPageSizes, warrantyPath, type SaleDetail, type SalesPage, type SaleSummary,
-  type SalesErrorCode, type SaleReturnKind, type SaleReturnLineInput, type SaleReturnStatus,
+  salesHistoryUnavailable, salesPageSizes, warrantyPath, type SaleDetail, type SaleDetailLine,
+  type SalesPage, type SaleSummary, type SalesErrorCode, type SaleReturnKind, type SaleReturnLineInput,
+  type SaleReturnStatus,
 } from './salesAPI';
 import {
   canonicalReturnReason, chosenReturnLines, returnAmountCents, saleReturnAttempt,
@@ -52,8 +53,13 @@ export interface SalesHistoryProps {
  * sale with no unit at all was issued before the counter registered the series and the term
  * of each battery, so nothing was ever recorded for it: naming it "Sin garantía" would claim
  * an absent warranty nobody stated (S5, T12).
+ *
+ * A sale that came back whole is the third case and says its own reason: every unit it sold is
+ * back in stock and its warranty was cancelled (S6, S12), so its warranted count reads zero even
+ * though the sale was sold with a warranty. `returnedWhole` is the state the sale publishes (S15).
  */
-export function warrantyPosition(sale: SaleSummary): string {
+export function warrantyPosition(sale: SaleSummary, returnedWhole: boolean): string {
+  if (returnedWhole) return 'Devuelta entera: garantía anulada';
   if (sale.units_total === 0) return 'Sin series registradas';
   if (sale.units_with_warranty === 0) return 'Sin garantía';
   if (sale.units_with_warranty === sale.units_total) {
@@ -64,6 +70,36 @@ export function warrantyPosition(sale: SaleSummary): string {
 
 /** The one sentence that names a document issued before per-unit series and warranty. */
 const preVerticalNote = 'Venta emitida antes de que el punto de venta registrara la serie y la garantía de cada batería: este documento no tiene series registradas.';
+
+/** The one word of a battery that already came back: its warranty went with it (S6, S12), so the row
+ * states the return instead of a term that no longer covers the piece. */
+const returnedUnitLabel = 'Devuelta: la garantía se anuló';
+
+/** The identity of one battery inside its sale: the variant of its line and the ordinal the sale gave it. */
+const unitKey = (variantID: number, ordinal: number): string => `${variantID}:${ordinal}`;
+
+/**
+ * The batteries of one document that already came back, by that identity, read from the `returns` block
+ * the detail publishes and never counted here (S15). The unit that came back is the one whose ordinal is
+ * gone from what is left, so its row stops stating a warranty as if it were alive.
+ */
+function returnedUnitKeys(detail: SaleDetail | null): ReadonlySet<string> {
+  const units = detail?.returns?.units ?? [];
+  return new Set(units.filter(unit => unit.returned)
+    .map(unit => unitKey(unit.variant_id, unit.ordinal)));
+}
+
+/** One line's batteries: the serial of each piece, and its term or the return that ended it (S12). */
+function SaleUnits({ line, returned }: {
+  line: SaleDetailLine; returned: ReadonlySet<string>;
+}) {
+  return <ul className="sales-detail-units">{line.units.map((unit, index) =>
+    <li key={unit.serial_number}>
+      <span className="pos-doc">{unit.serial_number}</span>
+      <small>{returned.has(unitKey(line.variant_id, index + 1))
+        ? returnedUnitLabel : warrantyLabel(unit.warranty_months)}</small>
+    </li>)}</ul>;
+}
 
 /** The client the warranty names: the address the seller wrote, then the two contacts. */
 const customerLine = (customer: SaleCustomer): string =>
@@ -312,6 +348,9 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
             // not link to a document that answers 410. A partly returned sale keeps it: that PDF
             // prints only the units still sold.
             const returnedWhole = rowState !== null && rowState.fully_returned;
+            // What each battery of the unfolded document already returned: the detail's own block, so
+            // the unit that came back is read from the wire and not from a count of this screen (S15).
+            const backUnits = returnedUnitKeys(unfolded && open?.phase === 'ready' ? open.detail : null);
             return [
               <tr key={`row-${sale.id}`} className="sales-row" id={`sales-row-${sale.id}`} aria-expanded={unfolded}
                 aria-controls={detailID}>
@@ -321,7 +360,7 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
                 <td data-label="Cliente">{customerLabel(sale.customer_name)}</td>
                 <td data-label="Forma de pago"><span className={`pos-tag ${sale.payment_method}`}>{paymentLabel(sale.payment_method)}</span></td>
                 <td data-label="Líneas" className="num">{sale.lines}</td>
-                <td data-label="Garantías">{warrantyPosition(sale)}</td>
+                <td data-label="Garantías">{warrantyPosition(sale, returnedWhole)}</td>
                 <td data-label="Total" className="num">{formatMoney(moneyCents(sale.total))}</td>
                 <td data-label="Acciones"><div className="sales-actions">
                   {position !== null && <span className="pos-tag">{position}</span>}
@@ -372,11 +411,7 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
                                 ? <small>Sin serie: alcanza la cantidad</small>
                                 : line.units.length === 0
                                   ? <small>Sin series registradas</small>
-                                  : <ul className="sales-detail-units">{line.units.map(unit =>
-                                    <li key={unit.serial_number}>
-                                      <span className="pos-doc">{unit.serial_number}</span>
-                                      <small>{warrantyLabel(unit.warranty_months)}</small>
-                                    </li>)}</ul>}
+                                  : <SaleUnits line={line} returned={backUnits} />}
                             </td>
                             <td data-label="Subtotal" className="num">{formatMoney(moneyCents(line.subtotal))}</td>
                           </tr>)}</tbody>

@@ -184,3 +184,27 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   `080` con su documento, (2) las correcciones de guardas `081` con sus pruebas, que es el que necesita revisión
   real y merece leerse solo, (3) el resto: store, HTTP, contrato, pantalla y e2e. La rama es `feat/sale-returns`
   y nada se pusheó: el push, los PRs y el merge son del humano.
+- **L20** Verificación independiente de cierre: **siete hallazgos, cuatro de ellos defectos reales**. (F1) la
+  tarjeta de métricas rechazaba toda rendición que pagó una devolución: publicaba `esperado = apertura + ventas +
+  efecto` y el cliente validaba `apertura + ventas − gastos`, con `gastos` siendo sólo la clase `gasto`; y **dos
+  tests fijaban la identidad equivocada**. (F2) el PDF de garantía de una venta devuelta en parte decía el total
+  congelado sobre filas ya filtradas. (F3) el movimiento de caja de una devolución se podía «corregir», devolviendo
+  la plata al cajón sin un segundo documento. (F4) el resumen de caja no contaba la devolución que listaba. (F5)
+  las líneas del acta ya no reconciliaban con su propio número. (F6) el historial contaba unidades devueltas como
+  con garantía. (F7) la autoridad del serial decide con lecturas de snapshot.
+- **L21** Los seis primeros quedaron corregidos: la identidad se publica en vez de re-derivarse y el handler la
+  revalida con la misma función del guard del cajón; el acta imprime un término por clase presente —no sólo
+  devoluciones, porque un `aporte` en la misma ventana habría dejado la reconciliación rota igual— y el test lo
+  fija con una ventana que tiene las cuatro clases a la vez; y `082` rechaza con `LC030` la corrección de un
+  movimiento de devolución.
+- **L22** **Queda abierto y es una decisión del humano**: F7. La autoridad del serial ahora decide con lecturas de
+  snapshot, así que un escritor en `REPEATABLE READ`/`SERIALIZABLE` podría pasar los dos portones y dejar dos filas
+  vivas del mismo serial; el índice único que retiramos no tenía esa debilidad. La aplicación sólo escribe en
+  `ReadCommitted`, así que ningún camino real lo alcanza hoy. La pregunta es si la unicidad del serial tiene que ser
+  una garantía **de la base** —y entonces hace falta una tabla de proyección que mantenga la liveness, con su
+  propio riesgo de deriva— o **de la aplicación**, aceptando que sólo el camino de escritura la sostiene. No se
+  decide en esta vertical.
+- **L23** Pendiente con la spec en la mano: S5 dice que el botón no se ofrece pasado el mes, y hoy la fila no
+  conoce el vencimiento —la página publica el estado de devolución sin el plazo—, así que el botón se ofrece y es el
+  modal el que rechaza. El servidor nunca acepta una devolución vencida, así que es una discrepancia de pantalla,
+  no de regla.

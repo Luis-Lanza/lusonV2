@@ -583,6 +583,31 @@ describe('the return of a sale', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('reads a returned battery as returned instead of with its term still running', async () => {
+    // S12: the warranty of a returned unit is cancelled, so the document does not print the months it no
+    // longer covers. The wire states which unit came back, and the row says that instead.
+    const h = harness({
+      detail: () => json(detailWithReturns(openReturns({
+        returned_amount: '96000.00',
+        lines: [{ variant_id: 1, sold: 1, returned: 1, remaining: 0 },
+          { variant_id: 3, sold: 2, returned: 0, remaining: 2 }],
+        units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: true },
+          { variant_id: 3, ordinal: 1, serial_number: 'TOYO-9', returned: false },
+          { variant_id: 3, ordinal: 2, serial_number: 'TOYO-10', returned: false }],
+      }))),
+    });
+    await ready(h);
+    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
+    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const cameBack = within(detail).getByText('ABC123').closest('li')!;
+    expect(within(cameBack).getByText('Devuelta: la garantía se anuló')).toBeInTheDocument();
+    expect(within(cameBack).queryByText('12 meses')).not.toBeInTheDocument();
+    // The two units that stayed keep the term frozen in the sale, alive and written as it always was.
+    const stayed = within(detail).getByText('TOYO-10').closest('li')!;
+    expect(within(stayed).getByText('24 meses')).toBeInTheDocument();
+    expect(within(stayed).queryByText('Devuelta: la garantía se anuló')).not.toBeInTheDocument();
+  });
+
   it('explains that the month of the sale is over instead of offering the return', async () => {
     // S5: the deadline is the server's answer and the screen never decides it.
     const h = harness({ detail: () => json(detailWithReturns(openReturns({ expired: true }))) });
@@ -692,6 +717,21 @@ describe('the row read from the page it came from', () => {
     expect(within(rowOf(126)).queryByRole('link', { name: 'Descargar la garantía 2-000126' }))
       .not.toBeInTheDocument();
     expect(h.posts()).toHaveLength(0);
+  });
+
+  it('says a sale that came back whole returned, instead of reading like one sold without warranty', async () => {
+    // S15: the warranted count of a sale that returned everything is zero, and "Sin garantía" would claim
+    // it was sold that way. It came back, and its warranty is dead for that reason and no other (S6, S12).
+    const h = harness({ page: () => json(pageBody([
+      wholeRow({ units_total: 3, units_with_warranty: 0 }), summary(secondSale),
+    ])) });
+    await ready(h);
+    const row = rowOf(126);
+    expect(within(row).getByText('Devuelta entera: garantía anulada')).toBeInTheDocument();
+    expect(within(row).queryByText('Sin garantía')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Sin series registradas')).not.toBeInTheDocument();
+    // The sale that simply carried no warranty keeps reading exactly as it always did.
+    expect(within(rowOf(125)).getByText('Sin garantía')).toBeInTheDocument();
   });
 
   it('keeps the warranty of a sale returned in part, because the document covers what stayed', async () => {
