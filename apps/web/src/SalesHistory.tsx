@@ -7,9 +7,10 @@ import {
   type SalesErrorCode, type SaleReturnKind, type SaleReturnLineInput, type SaleReturnStatus,
 } from './salesAPI';
 import {
-  canonicalReturnReason, chosenReturnLines, returnAmountCents, returnsAfter, saleReturnAttempt,
+  canonicalReturnReason, chosenReturnLines, returnAmountCents, saleReturnAttempt,
   saleReturnEmptySelectionMessage, saleReturnFailureIsFinal, saleReturnKeyMessage, saleReturnLineLabel,
-  saleReturnMaxReason, saleReturnOffer, saleReturnReasonMessage, saleReturnRefusal, saleReturnSelectionMessage,
+  saleReturnMaxReason, saleReturnOffer, saleReturnReasonMessage, saleReturnRefusal,
+  saleReturnRowOffer, saleReturnRowPosition, saleReturnRowState, saleReturnSelectionMessage,
   saleReturnSessionMessage, wholeReturnCents,
   type SaleReturnAttempt, type SaleReturnOffer,
 } from './saleReturnModel';
@@ -67,17 +68,6 @@ const preVerticalNote = 'Venta emitida antes de que el punto de venta registrara
 /** The client the warranty names: the address the seller wrote, then the two contacts. */
 const customerLine = (customer: SaleCustomer): string =>
   [customer.address.trim(), customer.phone, customer.document].filter(part => part !== '').join(' · ');
-
-/**
- * How the return of one sale stands, from the block its detail published: the sale came back
- * whole, the month of the sale is over, a part already came back, or nothing did (S5, S15).
- */
-function returnPosition(status: SaleReturnStatus): string | null {
-  if (status.fully_returned) return 'Devuelta';
-  if (status.expired) return 'Fuera de plazo';
-  if (moneyCents(status.returned_amount) > 0n) return 'Devolución parcial';
-  return null;
-}
 
 export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
   fetcher = globalThis.fetch }: SalesHistoryProps) {
@@ -204,8 +194,8 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
   async function confirmReturn() {
     const modal = returnModal;
     const detail = modal?.detail ?? null;
-    const status = detail === null ? null : returns[detail.id] ?? detail.returns;
-    if (modal === null || detail === null || status === null || returnBusy || returnPending.current) return;
+    if (modal === null || detail === null || detail.returns === null || returnBusy ||
+      returnPending.current) return;
     let reason: string;
     try { reason = canonicalReturnReason(returnReason); }
     catch { setReturnProblem(saleReturnReasonMessage); return; }
@@ -227,9 +217,15 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
       }, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       attempt.current = null;
-      // The sale now holds what its own answer and the persisted document say; the row reads the
-      // result instead of counting quantities a second time (S15).
-      setReturns(all => ({ ...all, [detail.id]: returnsAfter(document, status) }));
+      // The sale now holds what its own answer and the persisted document say, and the row reads it
+      // from the page itself: the history is read again, so the state of the row is the server's and
+      // not a quantity this screen counted (S15).
+      setReturns(all => {
+        const next = { ...all };
+        delete next[detail.id];
+        return next;
+      });
+      setRevision(value => value + 1);
       setReturnModal(null); setReturnReason(''); setReturnQuantities({}); setReturnProblem('');
       setIssued(`Devolución registrada: documento #${document.id} · ${formatMoney(moneyCents(document.amount))}`
         + `${document.kind === 'cancelacion' ? ' · la venta quedó devuelta entera' : ''}.`);
@@ -250,7 +246,7 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
   }
 
   const modalDetail = returnModal !== null && returnModal.phase === 'ready' ? returnModal.detail : null;
-  const modalStatus = modalDetail === null ? null : returns[modalDetail.id] ?? modalDetail.returns;
+  const modalStatus = modalDetail === null ? null : modalDetail.returns;
   const modalOffer: SaleReturnOffer = returnModal === null ? { kind: 'none', reason: '' } : saleReturnOffer(modalStatus);
   const modalReason = modalOffer.kind === 'none' ? modalOffer.reason : '';
   // The money on screen before anything is sent: the price of the sale of those quantities (S14).
@@ -304,11 +300,18 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
           <tbody>{sales.map(sale => {
             const unfolded = open?.id === sale.id;
             const detailID = `sales-detail-${sale.id}`;
-            // What the sale already returned, once its detail answered it: the row reads as
-            // returned from the server's own block and stops offering what it no longer holds.
+            // What the sale already returned, read from the page it came from (S15): the row reads
+            // itself as returned after a reload or a change of section, and stops offering what the
+            // sale no longer holds. The detail, once unfolded, only adds the month of the sale.
             const known = returns[sale.id] ?? null;
-            const rowOffer = known === null ? null : saleReturnOffer(known);
-            const position = known === null ? null : returnPosition(known);
+            const rowState = saleReturnRowState(sale.returns, known);
+            const expired = known?.expired === true;
+            const rowOffer = saleReturnRowOffer(rowState, expired);
+            const position = saleReturnRowPosition(rowState, expired);
+            // D2/S12: the warranty of a sale that came back whole died with its units, so the row does
+            // not link to a document that answers 410. A partly returned sale keeps it: that PDF
+            // prints only the units still sold.
+            const returnedWhole = rowState !== null && rowState.fully_returned;
             return [
               <tr key={`row-${sale.id}`} className="sales-row" id={`sales-row-${sale.id}`} aria-expanded={unfolded}
                 aria-controls={detailID}>
@@ -325,8 +328,8 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
                   <button type="button" className="pos-quiet" aria-label={`Ver la venta ${sale.branch_sequence}`}
                     aria-expanded={unfolded} aria-controls={detailID}
                     onClick={() => void unfold(sale.id)}>{unfolded ? 'Cerrar' : 'Ver'}</button>
-                  <a className="pos-quiet" href={warrantyPath(sale.id)} download
-                    aria-label={`Descargar la garantía ${sale.warranty_number}`}>PDF</a>
+                  {!returnedWhole && <a className="pos-quiet" href={warrantyPath(sale.id)} download
+                    aria-label={`Descargar la garantía ${sale.warranty_number}`}>PDF</a>}
                   {(rowOffer === null || rowOffer.kind !== 'none') &&
                     <button type="button" className="pos-quiet"
                       aria-label={`Devolver la venta ${sale.branch_sequence}`}

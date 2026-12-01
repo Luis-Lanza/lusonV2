@@ -162,6 +162,12 @@ export interface SaleSummary {
   /** The physical batteries of the sale, so the list can state its warranty position. */
   readonly units_total: number;
   readonly units_with_warranty: number;
+  /**
+   * What the sale already gave back, so the row reads itself as returned without being unfolded
+   * (S15). The key is additive: a page published before it answers `null`, and the row then keeps
+   * offering the modal, which reads the sale and refuses what it no longer holds.
+   */
+  readonly returns: SaleReturnRowState | null;
 }
 export interface SalesPage {
   readonly page: number;
@@ -216,11 +222,19 @@ export interface SaleReturnStatusUnit {
   readonly returned: boolean;
 }
 
-/** What one sale already returned and what is left, with the month the return lives in (S5, S15). */
-export interface SaleReturnStatus {
+/**
+ * What one sale already gave back, as the history row publishes it: the money that came back at the
+ * price of the sale and whether nothing is left to return (S15). It is the least a row needs to read
+ * itself, and the two facts the detail publishes whole.
+ */
+export interface SaleReturnRowState {
   /** The money the sale already returned, canonical; the canonical zero while nothing came back. */
   readonly returned_amount: string;
   readonly fully_returned: boolean;
+}
+
+/** What one sale already returned and what is left, with the month the return lives in (S5, S15). */
+export interface SaleReturnStatus extends SaleReturnRowState {
   /** Thirty running days from the sale, computed by the server: the screen never decides it. */
   readonly deadline: string;
   readonly expired: boolean;
@@ -737,6 +751,26 @@ export function parseCreatedSale(raw: string): SaleDocument {
   });
 }
 
+/** The header of a history row, unchanged by the additive key of its returns (S15). */
+const saleSummaryKeys = ['id', 'branch_sequence', 'warranty_number', 'payment_method', 'customer_name',
+  'total', 'created_at', 'lines', 'units_total', 'units_with_warranty'] as const;
+
+/**
+ * What one row of the history already returned, admitted whole or not at all: canonical money, never
+ * above the total the sale was charged, and a sale with nothing left returned the whole of it (S15).
+ * The block is the row's own answer, so it never contradicts its own total.
+ */
+function saleReturnRowState(value: unknown, total: string): SaleReturnRowState {
+  const record = fields(value, ['returned_amount', 'fully_returned']);
+  const returned_amount = positiveMoney(record.returned_amount);
+  if (typeof record.fully_returned !== 'boolean') return invalidResponse();
+  const back = moneyCents(returned_amount);
+  if (back > moneyCents(total) || record.fully_returned !== (back === moneyCents(total))) {
+    return invalidResponse();
+  }
+  return Object.freeze({ returned_amount, fully_returned: record.fully_returned });
+}
+
 /** Parses one page of the branch history: the document header, its lines and its units. */
 export function parseSalePage(raw: string): SalesPage {
   const record = fields(decode(raw), ['page', 'page_size', 'total_sales', 'sales']);
@@ -746,8 +780,8 @@ export function parseSalePage(raw: string): SalesPage {
   fitsPage(record.sales.length, page, page_size, total_sales);
   let previous = Number.MAX_SAFE_INTEGER;
   const sales = record.sales.map(value => {
-    const row = fields(value, ['id', 'branch_sequence', 'warranty_number', 'payment_method', 'customer_name',
-      'total', 'created_at', 'lines', 'units_total', 'units_with_warranty']);
+    const row = fields(value, [...saleSummaryKeys, 'returns'], false);
+    if (saleSummaryKeys.some(key => !Object.hasOwn(row, key))) return invalidResponse();
     const id = integer(row.id, 1, Number.MAX_SAFE_INTEGER);
     if (id >= previous) return invalidResponse();
     previous = id;
@@ -760,11 +794,15 @@ export function parseSalePage(raw: string): SalesPage {
     const units_total = integer(row.units_total, 0, maxSaleUnits);
     const units_with_warranty = integer(row.units_with_warranty, 0, maxSaleUnits);
     if (units_with_warranty > units_total) return invalidResponse();
+    const total = wireMoney(row.total);
+    // The returns key is additive: a page published before it answers the row it always did and
+    // nothing about the returns of the sale, so no return is invented here (S15).
+    const returns = Object.hasOwn(row, 'returns') ? saleReturnRowState(row.returns, total) : null;
     return Object.freeze({
       id, branch_sequence: integer(row.branch_sequence, 1, 999_999_999),
       warranty_number: warrantyNumber(row.warranty_number), payment_method: row.payment_method,
-      customer_name: customerName(row.customer_name), total: wireMoney(row.total),
-      created_at: timestamp(row.created_at), lines, units_total, units_with_warranty,
+      customer_name: customerName(row.customer_name), total,
+      created_at: timestamp(row.created_at), lines, units_total, units_with_warranty, returns,
     }) as SaleSummary;
   });
   return Object.freeze({ page, page_size, total_sales, sales: Object.freeze(sales) });

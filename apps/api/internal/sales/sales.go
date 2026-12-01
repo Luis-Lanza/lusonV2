@@ -632,6 +632,12 @@ type Detail struct {
 // battery sold without warranty is legible from the history itself. BatteryUnits is the
 // number of pieces sold on battery lines: the units of the document are exactly those
 // pieces, because a product line carries none, so a mixed sale is a legible row.
+//
+// ReturnedAmount and FullyReturned are what the sale already returned, read by the same page
+// statement: the money that came back at the price of the sale, and whether nothing is left to
+// return (S15). They are the least a row needs to read itself as returned -- so the tag and the
+// offer of a row survive a reload or a change of section -- and never the detail's block of
+// lines and units, which the modal of the return reads when it states the next document.
 type Summary struct {
 	ID                int64
 	BranchSequence    int64
@@ -644,6 +650,8 @@ type Summary struct {
 	UnitsTotal        int
 	UnitsWithWarranty int
 	BatteryUnits      int
+	ReturnedAmount    Money
+	FullyReturned     bool
 }
 
 // ListQuery is the frozen history filter: a literal search over the warranty number
@@ -744,6 +752,16 @@ func centsOf(amount Money) (int64, bool) {
 		value = value*10 + int64(ch-'0')
 	}
 	return value, true
+}
+
+// returnedCents reads the money a sale already returned as integer cents. It is money that came back
+// and not a price, so the canonical zero -- nothing returned yet -- is the one value admitted beside a
+// canonical amount, exactly as the read model of the returns states it.
+func returnedCents(amount Money) (int64, bool) {
+	if amount == zeroAmount {
+		return 0, true
+	}
+	return centsOf(amount)
 }
 
 // moneyFromCents renders integer cents as the canonical amount, refusing anything

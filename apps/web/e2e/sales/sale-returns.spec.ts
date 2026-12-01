@@ -165,6 +165,18 @@ test('la cancelación devuelve stock, plata y la garantía de la venta, y el ser
     await expect(row.getByText('Devuelta')).toBeVisible();
     await expect(returnButton(page, sale.sequence)).toHaveCount(0);
 
+    // D1: la fila se lee desde la página del historial y no de la memoria de la pantalla, así que el
+    // cajero puede irse a otra sección y volver: la venta sigue leyéndose devuelta, ya no ofrece
+    // devolverla y —D2— tampoco ofrece la garantía, que murió con sus unidades (S12).
+    await openCounter(page);
+    await openHistory(page);
+    await page.getByLabel('Buscar venta').fill(sale.warrantyNumber);
+    const reread = historyRow(page, sale.sequence);
+    await expect(reread.getByText('Devuelta')).toBeVisible();
+    await expect(returnButton(page, sale.sequence)).toHaveCount(0);
+    await expect(reread.getByRole('link', { name: `Descargar la garantía ${sale.warrantyNumber}` }))
+      .toHaveCount(0);
+
     // La unidad volvió a la sucursal: el inventario publica el mismo número que antes de vender (S6).
     await expectBranchStock(page, battery, stockBefore);
 
@@ -252,6 +264,17 @@ test('la devolución parcial devuelve una unidad por vez con la plata de lo devu
     // La fila se lee como devolución parcial y sigue ofreciendo el resto de lo que quedó (S15).
     await expect(row.getByText('Devolución parcial')).toBeVisible();
     await expect(returnButton(page, sale.sequence)).toBeVisible();
+
+    // D1: la fila se lee desde la página, así que salir del historial y volver la deja igual —parcial,
+    // todavía ofreciendo el resto— y D2: la garantía sí se sigue ofreciendo, porque el PDF cubre las
+    // unidades que quedaron en la venta (S12).
+    await openCounter(page);
+    await openHistory(page);
+    await page.getByLabel('Buscar venta').fill(sale.warrantyNumber);
+    await expect(historyRow(page, sale.sequence).getByText('Devolución parcial')).toBeVisible();
+    await expect(returnButton(page, sale.sequence)).toBeVisible();
+    await expect(historyRow(page, sale.sequence)
+      .getByRole('link', { name: `Descargar la garantía ${sale.warrantyNumber}` })).toBeVisible();
 
     // El modal, en la misma visita, ofrece las dos que quedan y publica lo ya devuelto.
     dialog = await openReturn(page, sale.sequence);
