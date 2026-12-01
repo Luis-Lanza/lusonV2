@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import SalesHistory from './SalesHistory';
 import { anonymousCustomerLabel } from './pointOfSaleModel';
 import { salesHistoryUnavailable } from './salesAPI';
+import {
+  saleReturnCompleteReason, saleReturnReasonMessage, saleReturnSessionMessage, saleReturnUnknownReason,
+} from './saleReturnModel';
+
+const csrf = 'c'.repeat(43);
 
 const json = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -40,22 +45,55 @@ const detailBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   ...overrides,
 });
 
-function harness(options: { page?: () => Response | Promise<Response>; detail?: () => Response | Promise<Response> } = {}) {
+/** The returns block the detail publishes: nothing came back yet and the month is open (S15). */
+const openReturns = (overrides: Record<string, unknown> = {}) => ({
+  returned_amount: '0.00', fully_returned: false, deadline: '2026-12-04T23:35:02Z', expired: false,
+  lines: [{ variant_id: 1, sold: 1, returned: 0, remaining: 1 },
+    { variant_id: 3, sold: 2, returned: 0, remaining: 2 }],
+  units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: false },
+    { variant_id: 3, ordinal: 1, serial_number: 'TOYO-9', returned: false },
+    { variant_id: 3, ordinal: 2, serial_number: 'TOYO-10', returned: false }],
+  ...overrides,
+});
+const detailWithReturns = (returns: Record<string, unknown> = openReturns()) => detailBody({ returns });
+/** One persisted return document, as the route answers it: the whole sale coming back. */
+const returnReply = (overrides: Record<string, unknown> = {}) => JSON.stringify({ return: {
+  id: 4, sale_id: 2, branch_location_id: 2, kind: 'cancelacion', amount: '320000.00',
+  reason: 'Cliente devuelve todo', created_by_account_id: 2, created_at: '2026-11-05T15:10:00Z',
+  lines: [
+    { variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00',
+      units: [{ ordinal: 1, serial_number: 'ABC123' }] },
+    { variant_id: 3, quantity: 2, unit_price: '112000.00', subtotal: '224000.00',
+      units: [{ ordinal: 1, serial_number: 'TOYO-9' }, { ordinal: 2, serial_number: 'TOYO-10' }] },
+  ],
+  ...overrides,
+} });
+const posted = (init: RequestInit) => JSON.parse(String(init.body)) as Record<string, unknown>;
+
+function harness(options: {
+  page?: () => Response | Promise<Response>;
+  detail?: () => Response | Promise<Response>;
+  returns?: (url: string, body: string) => Response | Promise<Response>;
+} = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
     const url = String(input);
     calls.push({ url, init });
+    if (/^\/api\/sales\/[1-9]\d*\/returns$/.test(url)) {
+      return options.returns?.(url, String(init.body ?? '')) ?? json(returnReply(), 201);
+    }
     if (/^\/api\/sales\/[1-9]\d*$/.test(url)) return options.detail?.() ?? json(detailBody());
     if (url.startsWith('/api/sales?')) return options.page?.() ?? json(pageBody());
     throw new Error('Unexpected mocked URL: ' + url);
   });
   return { fetcher, calls,
     reads: () => calls.filter(call => call.url.startsWith('/api/sales?')),
-    details: () => calls.filter(call => /^\/api\/sales\/[1-9]\d*$/.test(call.url)) };
+    details: () => calls.filter(call => /^\/api\/sales\/[1-9]\d*$/.test(call.url)),
+    posts: () => calls.filter(call => call.init?.method === 'POST') };
 }
 const rowOf = (sequence: number) => screen.getByText(`#${sequence}`).closest('tr')!;
 async function ready(h: ReturnType<typeof harness>) {
-  render(<SalesHistory branch="Sucursal A" fetcher={h.fetcher} />);
+  render(<SalesHistory branch="Sucursal A" csrf={csrf} fetcher={h.fetcher} />);
   await screen.findByRole('table');
 }
 
@@ -337,5 +375,265 @@ describe('a sale that names nobody', () => {
     expect(within(detail).queryByText(/Marta Giménez/)).not.toBeInTheDocument();
     // The document is still its own: the product line reads by its identity.
     expect(within(detail).getByText('Agua acidulada')).toBeInTheDocument();
+  });
+});
+
+// T4/S13: every row of the history offers the return, and the modal is the one door of it.
+// S5 and S15 are the server's answers: the screen neither computes the month nor decides how
+// much is left, it only stops offering what the server no longer admits.
+describe('the return of a sale', () => {
+  const returnButton = () => screen.getByRole('button', { name: 'Devolver la venta 126' });
+  const dialog = () => screen.findByRole('dialog', { name: 'Devolver la venta #126' });
+
+  it('offers Devolver on every row and cancels the whole sale with no lines at all', async () => {
+    const h = harness({
+      detail: () => json(detailWithReturns()),
+      returns: () => json(returnReply(), 201),
+    });
+    await ready(h);
+    expect(within(rowOf(126)).getByRole('button', { name: 'Devolver la venta 126' })).toBeInTheDocument();
+    expect(within(rowOf(125)).getByRole('button', { name: 'Devolver la venta 125' })).toBeInTheDocument();
+
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    // S14: the money that comes back is the money of the sale, never the price of today.
+    expect(within(modal).getByText('Bs 320.000,00')).toBeInTheDocument();
+    expect(within(modal).getByRole('radio', { name: 'Devolución total (cancelación)' })).toBeChecked();
+
+    // S16: the motive is mandatory.
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver la venta entera' }));
+    expect(within(modal).getByRole('alert')).toHaveTextContent(saleReturnReasonMessage);
+    expect(h.posts()).toHaveLength(0);
+
+    fireEvent.change(within(modal).getByLabelText('Motivo de la devolución'),
+      { target: { value: '  Cliente devuelve todo  ' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver la venta entera' }));
+    await waitFor(() => expect(h.posts()).toHaveLength(1));
+    const post = h.posts()[0];
+    expect(post.url).toBe('/api/sales/2/returns');
+    expect(post.init).toMatchObject({
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    });
+    const body = posted(post.init);
+    expect(body).toEqual({
+      kind: 'cancelacion',
+      operation_key: expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/),
+      reason: 'Cliente devuelve todo',
+    });
+    expect(body).not.toHaveProperty('lines');
+
+    // S15: nothing is left, so the row reads as returned and no longer offers returning.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(rowOf(126)).getByText('Devuelta')).toBeInTheDocument();
+    expect(within(rowOf(126)).queryByRole('button', { name: 'Devolver la venta 126' })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Devolución registrada: documento #4 · Bs 320.000,00');
+  });
+
+  it('posts the quantities of a partial return and shows the money of those quantities', async () => {
+    const h = harness({
+      detail: () => json(detailWithReturns()),
+      returns: () => json(returnReply({
+        kind: 'devolucion', amount: '96000.00', reason: 'Cliente devuelve una batería',
+        lines: [{ variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00',
+          units: [{ ordinal: 1, serial_number: 'ABC123' }] }],
+      }), 201),
+    });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    fireEvent.click(within(modal).getByRole('radio', { name: 'Devolución parcial' }));
+    fireEvent.change(within(modal).getByLabelText('Unidades de CAR NS40ZL'), { target: { value: '1' } });
+    // The money of one battery of the sale, at the price it was sold for.
+    expect(within(modal).getByText('Bs 96.000,00')).toBeInTheDocument();
+    fireEvent.change(within(modal).getByLabelText('Motivo de la devolución'),
+      { target: { value: 'Cliente devuelve una batería' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver las unidades elegidas' }));
+    await waitFor(() => expect(h.posts()).toHaveLength(1));
+    expect(posted(h.posts()[0].init)).toMatchObject({
+      kind: 'devolucion', reason: 'Cliente devuelve una batería', lines: [{ variant_id: 1, quantity: 1 }],
+    });
+    // Two units of the other line are still in the sale: the row keeps offering the rest.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(within(rowOf(126)).getByText('Devolución parcial')).toBeInTheDocument();
+    expect(within(rowOf(126)).getByRole('button', { name: 'Devolver la venta 126' })).toBeInTheDocument();
+  });
+
+  it('offers only the rest once a partial return exists', async () => {
+    // S1: a cancellation is the only return of its sale, so the modal no longer offers it.
+    const h = harness({
+      detail: () => json(detailWithReturns(openReturns({
+        returned_amount: '96000.00',
+        lines: [{ variant_id: 1, sold: 1, returned: 1, remaining: 0 },
+          { variant_id: 3, sold: 2, returned: 0, remaining: 2 }],
+        units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: true },
+          { variant_id: 3, ordinal: 1, serial_number: 'TOYO-9', returned: false },
+          { variant_id: 3, ordinal: 2, serial_number: 'TOYO-10', returned: false }],
+      }))),
+      returns: () => json(returnReply({
+        kind: 'devolucion', amount: '112000.00', reason: 'Cliente devuelve una batería',
+        lines: [{ variant_id: 3, quantity: 1, unit_price: '112000.00', subtotal: '112000.00',
+          units: [{ ordinal: 1, serial_number: 'TOYO-9' }] }],
+      }), 201),
+    });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    expect(within(modal).queryByRole('radio', { name: 'Devolución total (cancelación)' })).not.toBeInTheDocument();
+    expect(within(modal).getByRole('radio', { name: 'Devolución parcial' })).toBeChecked();
+    // The line that already came back is not offered again, and it reads as returned.
+    expect(within(modal).getByLabelText('Unidades de CAR NS40ZL')).toBeDisabled();
+    expect(within(modal).getByText('Ya volvió entera')).toBeInTheDocument();
+    fireEvent.change(within(modal).getByLabelText('Unidades de TOYO NS60L'), { target: { value: '1' } });
+    expect(within(modal).getByText('Bs 112.000,00')).toBeInTheDocument();
+    fireEvent.change(within(modal).getByLabelText('Motivo de la devolución'),
+      { target: { value: 'Cliente devuelve una batería' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver las unidades elegidas' }));
+    await waitFor(() => expect(h.posts()).toHaveLength(1));
+    expect(posted(h.posts()[0].init)).toMatchObject({
+      kind: 'devolucion', lines: [{ variant_id: 3, quantity: 1 }],
+    });
+  });
+
+  it('names the battery a refusal points at, by its serial', async () => {
+    const h = harness({
+      detail: () => json(detailWithReturns()),
+      returns: () => json('{"error":"unit_under_claim","serial_number":"ABC123"}', 409),
+    });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    fireEvent.change(within(modal).getByLabelText('Motivo de la devolución'),
+      { target: { value: 'Cliente devuelve una batería' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver la venta entera' }));
+    const alert = await within(modal).findByRole('alert');
+    expect(alert).toHaveTextContent('ABC123');
+    expect(alert).toHaveTextContent('reclamo de garantía abierto');
+    // The modal stays open: the counter has to tell the client which battery it is.
+    expect(screen.getByRole('dialog', { name: 'Devolver la venta #126' })).toBeInTheDocument();
+  });
+
+  it('says which battery came back already when the server refuses a repeated unit', async () => {
+    const h = harness({
+      detail: () => json(detailWithReturns()),
+      returns: () => json('{"error":"unit_already_returned","serial_number":"ABC124"}', 409),
+    });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    fireEvent.change(within(modal).getByLabelText('Motivo de la devolución'),
+      { target: { value: 'Cliente devuelve una batería' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver la venta entera' }));
+    const alert = await within(modal).findByRole('alert');
+    expect(alert).toHaveTextContent('ABC124');
+    expect(alert).toHaveTextContent('una sola vez');
+  });
+
+  it('reuses the key of an uncertain attempt and mints a new one for a fresh intent', async () => {
+    let attempts = 0;
+    const h = harness({
+      detail: () => json(detailWithReturns()),
+      returns: (_, body) => {
+        attempts += 1;
+        return attempts < 3
+          ? json('{"error":"service_unavailable"}', 503)
+          // The persisted document echoes the motive it was stated with.
+          : json(returnReply({ reason: (JSON.parse(body) as { reason: string }).reason }), 201);
+      },
+    });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    fireEvent.change(within(modal).getByLabelText('Motivo de la devolución'),
+      { target: { value: 'Cliente devuelve todo' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver la venta entera' }));
+    await within(modal).findByRole('alert');
+    // The same intent stated again is the same attempt: the retry replays the document (S16).
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver la venta entera' }));
+    await waitFor(() => expect(h.posts()).toHaveLength(2));
+    expect(posted(h.posts()[1].init).operation_key).toBe(posted(h.posts()[0].init).operation_key);
+    // Another motive is another intent, and it mints its own key.
+    fireEvent.change(within(modal).getByLabelText('Motivo de la devolución'),
+      { target: { value: 'Cliente cambió de opinión' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver la venta entera' }));
+    await waitFor(() => expect(h.posts()).toHaveLength(3));
+    expect(posted(h.posts()[2].init).operation_key).not.toBe(posted(h.posts()[0].init).operation_key);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('explains that the month of the sale is over instead of offering the return', async () => {
+    // S5: the deadline is the server's answer and the screen never decides it.
+    const h = harness({ detail: () => json(detailWithReturns(openReturns({ expired: true }))) });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    expect(within(modal).getByText(/Pasó el mes desde la venta/)).toBeInTheDocument();
+    expect(within(modal).queryByRole('radio')).not.toBeInTheDocument();
+    expect(within(modal).queryByRole('button', { name: 'Devolver la venta entera' })).not.toBeInTheDocument();
+    expect(within(rowOf(126)).getByText('Fuera de plazo')).toBeInTheDocument();
+    expect(within(rowOf(126)).queryByRole('button', { name: 'Devolver la venta 126' })).not.toBeInTheDocument();
+  });
+
+  it('reads a sale that came back whole as returned and offers nothing', async () => {
+    const h = harness({
+      detail: () => json(detailWithReturns(openReturns({
+        returned_amount: '320000.00', fully_returned: true,
+        lines: [{ variant_id: 1, sold: 1, returned: 1, remaining: 0 },
+          { variant_id: 3, sold: 2, returned: 2, remaining: 0 }],
+        units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: true },
+          { variant_id: 3, ordinal: 1, serial_number: 'TOYO-9', returned: true },
+          { variant_id: 3, ordinal: 2, serial_number: 'TOYO-10', returned: true }],
+      }))),
+    });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    expect(within(modal).getByText(saleReturnCompleteReason)).toBeInTheDocument();
+    expect(within(modal).queryByRole('button', { name: 'Devolver la venta entera' })).not.toBeInTheDocument();
+    expect(within(rowOf(126)).getByText('Devuelta')).toBeInTheDocument();
+    expect(within(rowOf(126)).queryByRole('button', { name: 'Devolver la venta 126' })).not.toBeInTheDocument();
+  });
+
+  it('offers nothing when the server published no return status for the sale', async () => {
+    // The key is additive: a detail published before it carries no deadline and no expiration,
+    // so this screen does not guess that the month is open (S5).
+    const h = harness();
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    expect(within(modal).getByText(saleReturnUnknownReason)).toBeInTheDocument();
+    expect(within(modal).queryByRole('button', { name: 'Devolver la venta entera' })).not.toBeInTheDocument();
+  });
+
+  it('does not offer to sign a return without the token of the session', async () => {
+    // The mutation guard of the collection requires the token: a screen without it never offers
+    // the act instead of sending a body the server will refuse.
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    render(<SalesHistory branch="Sucursal A" fetcher={h.fetcher} />);
+    await screen.findByRole('table');
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    expect(within(modal).getByRole('alert')).toHaveTextContent(saleReturnSessionMessage);
+    expect(within(modal).queryByRole('button', { name: 'Devolver la venta entera' })).not.toBeInTheDocument();
+    expect(within(modal).queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('refuses to state a partial return without a single unit chosen', async () => {
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    fireEvent.click(within(modal).getByRole('radio', { name: 'Devolución parcial' }));
+    fireEvent.change(within(modal).getByLabelText('Motivo de la devolución'),
+      { target: { value: 'Cliente devuelve una batería' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver las unidades elegidas' }));
+    expect(within(modal).getByRole('alert')).toHaveTextContent('Elegí al menos una unidad para devolver.');
+    expect(h.posts()).toHaveLength(0);
+    // The quantity the sale no longer holds is refused before it leaves the counter.
+    fireEvent.change(within(modal).getByLabelText('Unidades de TOYO NS60L'), { target: { value: '3' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Devolver las unidades elegidas' }));
+    expect(within(modal).getByRole('alert'))
+      .toHaveTextContent('Revisá las cantidades: cada línea lleva entre 0 y lo que queda por devolver.');
+    expect(h.posts()).toHaveLength(0);
   });
 });

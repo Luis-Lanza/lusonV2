@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  SalesAPIError, createSalesAPI, matchesCreateSale, parseCreatedSale, parseSaleDetail, parseSalePage,
-  parseSalesError, parseSellablePage, saleDetailPath, salesErrorMessages, salesHistoryPath, sellablePath,
-  validSalesQuery, validSellableQuery, warrantyPath,
+  SalesAPIError, canonicalReturnInput, createSalesAPI, matchesCreateSale, matchesReturn, parseCreatedSale,
+  parseSaleDetail, parseSalePage, parseSaleReturnDocument, parseSalesError, parseSellablePage, saleDetailPath,
+  saleReturnPath, salesErrorMessages, salesHistoryPath, sellablePath, validSalesQuery, validSellableQuery,
+  warrantyPath, type SaleReturnInput,
 } from './salesAPI';
 import { moneyCents, type CreateSaleInput } from './pointOfSaleModel';
 
@@ -65,6 +66,37 @@ const detailBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     units: [{ serial_number: 'ABC123', warranty_months: 12 }, { serial_number: 'ABC124', warranty_months: null }],
   }],
   ...overrides,
+});
+/** One detail body with a `returns` block, the additive key of the same document (T3, S15). */
+const withReturns = (body: string, returns: unknown): string => {
+  const parsed = JSON.parse(body) as Record<string, unknown>;
+  parsed.returns = returns;
+  return JSON.stringify(parsed);
+};
+/** The returns of the detail fixture: nothing came back yet and the month is open. */
+const openReturns = (overrides: Record<string, unknown> = {}) => ({
+  returned_amount: '0.00', fully_returned: false, deadline: '2026-12-04T23:35:02Z', expired: false,
+  lines: [{ variant_id: 1, sold: 2, returned: 0, remaining: 2 }],
+  units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: false },
+    { variant_id: 1, ordinal: 2, serial_number: 'ABC124', returned: false }],
+  ...overrides,
+});
+const detailWithReturns = (overrides: Record<string, unknown> = {}, returns: unknown = openReturns()): string =>
+  withReturns(detailBody(overrides), returns);
+/** One persisted return document, under the `return` key the route answers (T3, S16). */
+const returnDocument = (overrides: Record<string, unknown> = {}) => ({
+  id: 4, sale_id: 1, branch_location_id: 2, kind: 'devolucion', amount: '96000.00',
+  reason: 'Cliente devuelve una batería', created_by_account_id: 2, created_at: '2026-11-05T15:10:00Z',
+  lines: [{ variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00',
+    units: [{ ordinal: 1, serial_number: 'ABC123' }] }],
+  ...overrides,
+});
+const returnReply = (overrides: Record<string, unknown> = {}) =>
+  JSON.stringify({ return: returnDocument(overrides) });
+const returnKey = 'c'.repeat(32);
+const returnInput = (overrides: Partial<SaleReturnInput> = {}): SaleReturnInput => ({
+  kind: 'devolucion', operation_key: returnKey, reason: 'Cliente devuelve una batería',
+  lines: [{ variant_id: 1, quantity: 1 }], ...overrides,
 });
 const input = (): CreateSaleInput => ({
   payments: [{ method: 'cash', amount: '200000.00' }, { method: 'transfer', amount: '104000.00' }],
@@ -793,5 +825,276 @@ describe('the two kinds of the sales wire', () => {
           unit_price: '1900.00', min_price: '1500.00', units: [], subtotal: '5700.00' }] })],
   ])('refuses %s', (_, body) => {
     expect(() => parseSaleDetail(body)).toThrow();
+  });
+});
+
+// T4: the detail publishes what the sale already returned and what is left, and one route
+// states the return. The block is additive: a document stored before it keeps reading as a
+// sale with nothing returned, and every refusal of the return keeps its own code (S15, S16).
+describe('the returns of a sale', () => {
+  it('reads what the sale already returned, line by line and unit by unit', () => {
+    const detail = parseSaleDetail(detailWithReturns({}, openReturns({
+      returned_amount: '96000.00',
+      lines: [{ variant_id: 1, sold: 2, returned: 1, remaining: 1 }],
+      units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: true },
+        { variant_id: 1, ordinal: 2, serial_number: 'ABC124', returned: false }],
+    })));
+    expect(detail.returns).toEqual({
+      returned_amount: '96000.00', fully_returned: false, deadline: '2026-12-04T23:35:02Z', expired: false,
+      lines: [{ variant_id: 1, sold: 2, returned: 1, remaining: 1 }],
+      units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: true },
+        { variant_id: 1, ordinal: 2, serial_number: 'ABC124', returned: false }],
+    });
+  });
+
+  it('reads a detail published before the returns key as a sale with nothing returned', () => {
+    // The key is additive, so a read that predates it publishes the document it always did. It
+    // is recoverable history and never a refusal: the block is absent, which is not the same as
+    // an empty one, and the screen decides its offer from the server's answer alone (S5).
+    const detail = parseSaleDetail(detailBody());
+    expect(detail.returns).toBeNull();
+    expect(detail.total).toBe('192000.00');
+    expect(detail.lines[0].quantity).toBe(2);
+  });
+
+  it.each([
+    ['an unknown key', openReturns({ extra: true })],
+    ['a block without its money', openReturns({ returned_amount: undefined })],
+    ['a block without its deadline', openReturns({ deadline: undefined })],
+    ['a money that is not canonical', openReturns({ returned_amount: '0' })],
+    ['a money with three decimals', openReturns({ returned_amount: '0.000' })],
+    ['a deadline that is not a timestamp', openReturns({ deadline: '2026-12-04' })],
+    ['a flag that is not a boolean', openReturns({ expired: 'no' })],
+    ['a block with no line at all', openReturns({ lines: [] })],
+    ['a line the sale does not have', openReturns({
+      lines: [{ variant_id: 9, sold: 1, returned: 0, remaining: 1 }], units: [] })],
+    ['a sold count that contradicts the line', openReturns({
+      lines: [{ variant_id: 1, sold: 3, returned: 0, remaining: 3 }] })],
+    ['a returned count above the sold one', openReturns({
+      lines: [{ variant_id: 1, sold: 2, returned: 3, remaining: 0 }] })],
+    ['a remaining that is not sold minus returned', openReturns({
+      lines: [{ variant_id: 1, sold: 2, returned: 1, remaining: 2 }] })],
+    ['a fully-returned flag that contradicts the lines', openReturns({ fully_returned: true })],
+    ['a returned money that is not the money of the returned lines', openReturns({
+      returned_amount: '96000.00' })],
+    ['units of a line the sale does not have', openReturns({
+      units: [{ variant_id: 9, ordinal: 1, serial_number: 'ABC123', returned: false }] })],
+    ['a unit without its ordinal', openReturns({
+      units: [{ variant_id: 1, serial_number: 'ABC123', returned: false }] })],
+    ['a unit under ordinal zero', openReturns({
+      units: [{ variant_id: 1, ordinal: 0, serial_number: 'ABC123', returned: false }] })],
+    ['units out of their ordinal order', openReturns({
+      units: [{ variant_id: 1, ordinal: 2, serial_number: 'ABC124', returned: false },
+        { variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: false }] })],
+    ['a unit past the sold units of its line', openReturns({
+      units: [{ variant_id: 1, ordinal: 3, serial_number: 'ABC123', returned: false }] })],
+    ['a padded serial', openReturns({
+      units: [{ variant_id: 1, ordinal: 1, serial_number: ' ABC123 ', returned: false }] })],
+    ['the same serial twice', openReturns({
+      units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: false },
+        { variant_id: 1, ordinal: 2, serial_number: 'abc123', returned: false }] })],
+    ['a unit of another shape', openReturns({
+      units: [{ variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: false, serial: 'ABC123' }] })],
+  ])('refuses a returns block with %s', (_, returns) => {
+    expect(() => parseSaleDetail(detailWithReturns({}, returns))).toThrow();
+  });
+
+  it.each([
+    ['a list', []],
+    ['the JSON null', null],
+    ['a text', 'nada'],
+  ])('refuses a returns block that is %s', (_, returns) => {
+    expect(() => parseSaleDetail(detailWithReturns({}, returns))).toThrow();
+  });
+
+  it('addresses the return of one sale, apart from its detail', () => {
+    expect(saleReturnPath(7)).toBe('/api/sales/7/returns');
+    expect(saleReturnPath(7)).not.toBe(saleDetailPath(7));
+    expect(() => saleReturnPath(0)).toThrow();
+    expect(() => saleReturnPath(1.5)).toThrow();
+  });
+});
+
+describe('the return payload the counter freezes', () => {
+  it('sends a cancellation with no lines at all and the canonical motive', () => {
+    const input = canonicalReturnInput({ kind: 'cancelacion', operation_key: returnKey,
+      reason: '  Cliente cambió de opinión  ' });
+    expect(input).toEqual({ kind: 'cancelacion', operation_key: returnKey, reason: 'Cliente cambió de opinión' });
+    expect(input).not.toHaveProperty('lines');
+  });
+
+  it('sends a partial return with one entry per chosen line, ascending by variant', () => {
+    const input = canonicalReturnInput({
+      kind: 'devolucion', operation_key: returnKey, reason: 'Cliente devuelve una batería',
+      lines: [{ variant_id: 3, quantity: 2 }, { variant_id: 1, quantity: 1 }],
+    });
+    expect(input.lines).toEqual([{ variant_id: 1, quantity: 1 }, { variant_id: 3, quantity: 2 }]);
+  });
+
+  it('refuses a partial return that carries no lines key at all', () => {
+    expect(() => canonicalReturnInput({ kind: 'devolucion', operation_key: returnKey,
+      reason: 'Cliente devuelve una batería' })).toThrow();
+  });
+
+  it.each([
+    ['a cancellation that names lines', { kind: 'cancelacion', lines: [{ variant_id: 1, quantity: 1 }] }],
+    ['a cancellation with an empty list of lines', { kind: 'cancelacion', lines: [] }],
+    ['a partial return whose lines are not a list', { lines: 'una' }],
+    ['a partial return with an empty list', { kind: 'devolucion', lines: [] }],
+    ['an unadmitted kind', { kind: 'nota_credito' }],
+    ['a blank motive', { reason: '   ' }],
+    ['a motive past five hundred characters', { reason: 'x'.repeat(501) }],
+    ['a key that is too short', { operation_key: 'corta' }],
+    ['a key with a forbidden character', { operation_key: 'c'.repeat(15) + '!' }],
+    ['a key past a hundred and twenty-eight characters', { operation_key: 'c'.repeat(129) }],
+    ['a repeated variant', { lines: [{ variant_id: 1, quantity: 1 }, { variant_id: 1, quantity: 2 }] }],
+    ['a zero quantity', { lines: [{ variant_id: 1, quantity: 0 }] }],
+    ['a quantity past its bound', { lines: [{ variant_id: 1, quantity: 1_000_001 }] }],
+    ['a line with an unknown key', { lines: [{ variant_id: 1, quantity: 1, unit_price: '96000.00' }] }],
+    ['a line that is not a variant', { lines: [{ variant_id: 0, quantity: 1 }] }],
+    ['an unknown top-level key', { total: '96000.00' }],
+  ])('refuses %s before a single byte is sent', (_, overrides) => {
+    expect(() => canonicalReturnInput({ ...returnInput(), ...overrides } as never)).toThrow();
+  });
+});
+
+describe('the returned document read', () => {
+  it('reads the document with its lines, its money and the units that came back', () => {
+    const document = parseSaleReturnDocument(returnReply());
+    expect(document).toMatchObject({
+      id: 4, sale_id: 1, branch_location_id: 2, kind: 'devolucion', amount: '96000.00',
+      reason: 'Cliente devuelve una batería', created_by_account_id: 2, created_at: '2026-11-05T15:10:00Z',
+    });
+    expect(document.lines[0].units).toEqual([{ ordinal: 1, serial_number: 'ABC123' }]);
+  });
+
+  it('reads a cancellation that brings back every line of the sale', () => {
+    const document = parseSaleReturnDocument(returnReply({
+      kind: 'cancelacion', amount: '192000.00', reason: 'Cliente devuelve todo',
+      lines: [{ variant_id: 1, quantity: 2, unit_price: '96000.00', subtotal: '192000.00',
+        units: [{ ordinal: 1, serial_number: 'ABC123' }, { ordinal: 2, serial_number: 'ABC124' }] }],
+    }));
+    expect(document.kind).toBe('cancelacion');
+    expect(document.lines[0].quantity).toBe(2);
+  });
+
+  it.each([
+    ['another key of the envelope', JSON.stringify({ sale: returnDocument() })],
+    ['an unknown document key', JSON.stringify({ return: { ...returnDocument(), total: '96000.00' } })],
+    ['an unadmitted kind', returnReply({ kind: 'nota_credito' })],
+    ['a money that is not canonical', returnReply({ amount: '96000' })],
+    ['a reason that is not trimmed', returnReply({ reason: ' Cliente  ' })],
+    ['a blank reason', returnReply({ reason: '   ' })],
+    ['a created_at that is not a timestamp', returnReply({ created_at: '2026-11-05' })],
+    ['a document without lines', returnReply({ lines: [] })],
+    ['lines out of their variant order', returnReply({
+      amount: '192000.00',
+      lines: [{ variant_id: 3, quantity: 1, unit_price: '96000.00', subtotal: '96000.00', units: [] },
+        { variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00', units: [] }] })],
+    ['a money that is not the money of the lines', returnReply({ amount: '98000.00' })],
+    ['a subtotal that is not quantity times price', returnReply({ amount: '96000.00',
+      lines: [{ variant_id: 1, quantity: 2, unit_price: '96000.00', subtotal: '96000.00',
+        units: [{ ordinal: 1, serial_number: 'ABC123' }, { ordinal: 2, serial_number: 'ABC124' }] }] })],
+    ['more units than the returned quantity', returnReply({
+      lines: [{ variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00',
+        units: [{ ordinal: 1, serial_number: 'ABC123' }, { ordinal: 2, serial_number: 'ABC124' }] }] })],
+    ['units out of their ordinal order', returnReply({
+      lines: [{ variant_id: 1, quantity: 2, unit_price: '96000.00', subtotal: '192000.00',
+        units: [{ ordinal: 2, serial_number: 'ABC124' }, { ordinal: 1, serial_number: 'ABC123' }] }],
+      amount: '192000.00' })],
+    ['the same serial twice', returnReply({
+      lines: [{ variant_id: 1, quantity: 2, unit_price: '96000.00', subtotal: '192000.00',
+        units: [{ ordinal: 1, serial_number: 'ABC123' }, { ordinal: 2, serial_number: 'abc123' }] }],
+      amount: '192000.00' })],
+  ])('refuses a document that reports %s', (_, body) => {
+    expect(() => parseSaleReturnDocument(body)).toThrow();
+  });
+
+  it('accepts the document only when it repeats the intent that was sent', () => {
+    const sent = canonicalReturnInput(returnInput());
+    expect(matchesReturn(sent, parseSaleReturnDocument(returnReply()))).toBe(true);
+    // Another kind, another motive or another set of lines is another document.
+    expect(matchesReturn(sent, parseSaleReturnDocument(returnReply({ kind: 'cancelacion' })))).toBe(false);
+    expect(matchesReturn(sent, parseSaleReturnDocument(returnReply({ reason: 'Otro motivo' })))).toBe(false);
+    expect(matchesReturn(sent, parseSaleReturnDocument(returnReply({
+      amount: '192000.00',
+      lines: [{ variant_id: 1, quantity: 2, unit_price: '96000.00', subtotal: '192000.00',
+        units: [{ ordinal: 1, serial_number: 'ABC123' }, { ordinal: 2, serial_number: 'ABC124' }] }],
+    })))).toBe(false);
+  });
+});
+
+describe('the return transport', () => {
+  it('states the return of the sale with the session CSRF header', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(returnReply(), 201));
+    const document = await createSalesAPI(fetch).returnSale(1, returnInput(), csrf);
+    expect(document.id).toBe(4);
+    expect(fetch.mock.calls[0]).toEqual(['/api/sales/1/returns', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: undefined,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ kind: 'devolucion', operation_key: returnKey,
+        reason: 'Cliente devuelve una batería', lines: [{ variant_id: 1, quantity: 1 }] }),
+    }]);
+  });
+
+  it('states a cancellation with no lines key at all', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(returnReply({
+      kind: 'cancelacion', amount: '192000.00', reason: 'Cliente devuelve todo',
+      lines: [{ variant_id: 1, quantity: 2, unit_price: '96000.00', subtotal: '192000.00',
+        units: [{ ordinal: 1, serial_number: 'ABC123' }, { ordinal: 2, serial_number: 'ABC124' }] }],
+    }), 201));
+    await createSalesAPI(fetch).returnSale(1, { kind: 'cancelacion', operation_key: returnKey,
+      reason: '  Cliente devuelve todo  ' }, csrf);
+    const body = String(fetch.mock.calls[0][1]?.body);
+    expect(JSON.parse(body)).toEqual({ kind: 'cancelacion', operation_key: returnKey,
+      reason: 'Cliente devuelve todo' });
+    expect(body).not.toContain('"lines"');
+  });
+
+  it('carries the refusal of a return with its own code and the battery it names', async () => {
+    const claimed = mockFetch().mockResolvedValue(
+      json('{"error":"unit_under_claim","serial_number":"ABC123"}', 409));
+    await expect(createSalesAPI(claimed).returnSale(1, returnInput(), csrf)).rejects.toMatchObject({
+      code: 'unit_under_claim', status: 409, serialNumber: 'ABC123',
+    });
+    const returned = mockFetch().mockResolvedValue(
+      json('{"error":"unit_already_returned","serial_number":"ABC124"}', 409));
+    await expect(createSalesAPI(returned).returnSale(1, returnInput(), csrf)).rejects.toMatchObject({
+      code: 'unit_already_returned', status: 409, serialNumber: 'ABC124',
+    });
+    const exceeds = mockFetch().mockResolvedValue(
+      json('{"error":"return_exceeds_remaining","variant_id":3}', 409));
+    await expect(createSalesAPI(exceeds).returnSale(1, returnInput(), csrf)).rejects.toMatchObject({
+      code: 'return_exceeds_remaining', status: 409, variantId: 3,
+    });
+    const closed = mockFetch().mockResolvedValue(json('{"error":"return_window_closed"}', 409));
+    await expect(createSalesAPI(closed).returnSale(1, returnInput(), csrf)).rejects.toMatchObject({
+      code: 'return_window_closed', status: 409,
+    });
+  });
+
+  it.each([
+    ['another status', new Response(returnReply(), { status: 200, headers: { 'Content-Type': 'application/json' } })],
+    ['another document of another sale', json(returnReply({ sale_id: 2 }), 201)],
+    ['another kind', json(returnReply({ kind: 'cancelacion' }), 201)],
+    ['another motive', json(returnReply({ reason: 'Otro motivo' }), 201)],
+    ['a document that does not repeat the lines', json(returnReply({ amount: '192000.00',
+      lines: [{ variant_id: 1, quantity: 2, unit_price: '96000.00', subtotal: '192000.00',
+        units: [{ ordinal: 1, serial_number: 'ABC123' }, { ordinal: 2, serial_number: 'ABC124' }] }] }), 201)],
+  ])('refuses to interpret a reply with %s', async (_, reply) => {
+    const fetch = mockFetch().mockResolvedValue(reply);
+    await expect(createSalesAPI(fetch).returnSale(1, returnInput(), csrf))
+      .rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  it('fails closed on a payload it cannot send, without any network call', async () => {
+    const fetch = mockFetch();
+    await expect(createSalesAPI(fetch).returnSale(1, { ...returnInput(), reason: ' ' }, csrf))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    await expect(createSalesAPI(fetch).returnSale(1, returnInput(), 'not a token'))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    await expect(createSalesAPI(fetch).returnSale(0, returnInput(), csrf))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
