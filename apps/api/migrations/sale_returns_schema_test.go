@@ -2,12 +2,14 @@ package migrations_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"luson/api/internal/testpg"
 	"luson/api/migrations"
@@ -17,6 +19,11 @@ import (
 // without editing it, and the migration that stops the serial index from being the last authority
 // on a battery being sellable.
 const migration080 = "080_sale_returns.sql"
+
+// migration081 states the corrections of 080: the statement-level serial authority a BEFORE ROW
+// trigger cannot be, the index those reads need, the claim bound to the unit and to the live sale
+// instead of to the sale that came back, and the provenance of the movement that pays a return.
+const migration081 = "081_sale_return_guards.sql"
 
 // The document's shape, asserted on the file PostgreSQL receives: the three tables, the key that
 // makes an uncertain retry replay, the guards of the three tables, the doors that move stock and
@@ -95,6 +102,67 @@ func TestSaleReturnSchemaStructure(t *testing.T) {
 	}
 }
 
+// The shape of the corrections, asserted on the file PostgreSQL receives: the statement-level
+// authority over a serial, the index the row door reads through, the claim that follows the unit, the
+// claim lookup that answers the live sale, and the movement of the till that no bare insert writes.
+func TestSaleReturnSchemaStructureOfTheGuards(t *testing.T) {
+	b, err := migrations.Files.ReadFile(migration081)
+	if err != nil {
+		t.Fatal("the sale return guard corrections must be embedded", err)
+	}
+	sql := statements(string(b))
+	for _, required := range []string{
+		// A1: the rows of one statement are visible to a statement-level trigger and nowhere
+		// else, so the serial gets a second authority at that level.
+		"REFERENCING NEW TABLE AS inserted",
+		"AFTER INSERT ON sale_units",
+		"FOR EACH STATEMENT EXECUTE FUNCTION refuse_repeated_live_serial()",
+		"HAVING count(*) > 1",
+		// A2: the expression the row door compares on is indexed again, and uniquely nowhere.
+		"CREATE INDEX sale_units_serial_live ON sale_units (upper(btrim(serial_number)))",
+		// B3: the document's door is restated without the sale-wide claim, and the claim follows
+		// the unit that is being returned, naming the serial it refuses.
+		"CREATE OR REPLACE FUNCTION admit_sale_return() RETURNS trigger LANGUAGE plpgsql AS $$",
+		"CREATE OR REPLACE FUNCTION admit_sale_return_unit() RETURNS trigger LANGUAGE plpgsql AS $$",
+		"MESSAGE='A unit under an open warranty claim is not returned'",
+		"DETAIL=returned_serial",
+		// B2: the claim resolves the unit no return names, so a resold serial binds to its live sale.
+		"CREATE OR REPLACE FUNCTION admit_warranty_case() RETURNS trigger LANGUAGE plpgsql AS $$",
+		"WHERE upper(btrim(unit.serial_number))=upper(btrim(NEW.serial_number))",
+		"AND NOT EXISTS (\n                  SELECT 1 FROM sale_return_units returned",
+		// A4: the movement that pays a return is written by the document that states it.
+		"CREATE OR REPLACE FUNCTION admit_branch_cash_movement() RETURNS trigger LANGUAGE plpgsql AS $$",
+		"current_setting('luson.sale_return', true)",
+		"MESSAGE='A sale return is written by the document that states it'",
+	} {
+		if !strings.Contains(sql, required) {
+			t.Errorf("missing %s", required)
+		}
+	}
+	// Every refusal of the restated functions keeps its SQLSTATE, and the two corrections add theirs.
+	for _, code := range []string{"LV009", "LV020", "LV021", "LV022", "LV023", "LV024", "LV026",
+		"LV027", "LV032", "LV033", "LW001", "LW002", "LW003", "LW004", "LW005", "LW009", "LW010",
+		"LW013"} {
+		if !strings.Contains(sql, "ERRCODE='"+code+"'") {
+			t.Errorf("missing SQLSTATE %s", code)
+		}
+	}
+	// The claim is no longer the sale's: a sale of one claimed battery and one clean battery returns
+	// the clean one, so the header's door cannot carry the check that refused the whole sale.
+	if strings.Contains(sql, "JOIN warranty_cases claim") {
+		t.Error("the claim of a unit must not refuse the whole sale")
+	}
+	// Nothing of the sale is edited by the corrections either: the immutable document stays immutable.
+	for _, forbidden := range []string{
+		"UPDATE sales", "DELETE FROM sales", "UPDATE sale_lines", "DELETE FROM sale_lines",
+		"UPDATE sale_units", "DELETE FROM sale_units", "ALTER TABLE sales ",
+	} {
+		if strings.Contains(sql, forbidden) {
+			t.Errorf("a sale return must never write %s", forbidden)
+		}
+	}
+}
+
 // TestSaleReturnGuards proves the document on a live database: what it moves and what it refuses.
 // The refusals are the database's, each with its own SQLSTATE, because the store maps that code and
 // nothing else.
@@ -102,7 +170,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	t.Cleanup(cancel)
 	p := testpg.Open(t)
-	applyMigrationRange(t, ctx, p, 80)
+	applyMigrationRange(t, ctx, p, 81)
 	seedPrefixCatalog(t, ctx, p)
 	if _, err := p.Exec(ctx, `INSERT INTO auth_accounts(location_id,username,password_hash)
  VALUES(1,'almacen','x'),(2,'sucursal_a','x')`); err != nil {
@@ -115,6 +183,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	seedBranchStock(t, ctx, p, 200, 1)
 
 	t.Run("a partial return puts the unit back and pays the drawer", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET001", "RET002", "RET003")
 		stockBefore, drawerBefore := stockExisting(t, ctx, p, 1), drawerExpected(t, ctx, p, 2)
 		tx, id := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
@@ -149,6 +218,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a live serial is still refused with LV009", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		saleWithUnits(t, ctx, p, "RET010")
 		tx, other := openWarrantySale(t, ctx, p, 1)
 		_, err := tx.Exec(ctx, `INSERT INTO sale_units(sale_id,variant_id,unit_ordinal,serial_number,warranty_months)
@@ -158,6 +228,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a unit comes back once", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET020", "RET021")
 		tx, id := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
 		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
@@ -174,6 +245,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a return never exceeds what the sale still holds", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET030")
 		tx, id := openReturn(t, ctx, p, sale, "devolucion", "4000.00", 0)
 		_, err := tx.Exec(ctx, `INSERT INTO sale_return_lines(return_id,sale_id,variant_id,quantity,unit_price)
@@ -183,6 +255,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a sale is returned for what it was sold for", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET040")
 		tx, id := openReturn(t, ctx, p, sale, "devolucion", "2500.00", 0)
 		_, err := tx.Exec(ctx, `INSERT INTO sale_return_lines(return_id,sale_id,variant_id,quantity,unit_price)
@@ -192,6 +265,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a return states the money of its lines", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET050")
 		tx, id := openReturn(t, ctx, p, sale, "devolucion", "1500.00", 0)
 		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
@@ -200,6 +274,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a battery comes back with its unit", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET060")
 		tx, id := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
 		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
@@ -207,6 +282,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a cancellation returns the sale whole", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET070", "RET071")
 		tx, id := openReturn(t, ctx, p, sale, "cancelacion", "2000.00", 0)
 		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
@@ -215,6 +291,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a cancellation is the only return of its sale", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET080", "RET081")
 		tx, id := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
 		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
@@ -226,8 +303,160 @@ func TestSaleReturnGuards(t *testing.T) {
 	})
 
 	t.Run("a sale is returned inside its month", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
 		sale := saleWithUnits(t, ctx, p, "RET090")
 		openReturnRefused(t, ctx, p, sale, "devolucion", "2000.00", 31*24*time.Hour, "LV024")
+	})
+
+	// S7 is a rule of the unit and not of the sale: a battery in custody for repair is not bought
+	// back, and the clean battery sold beside it still is. The refusal names the serial it refuses.
+	t.Run("a claimed unit is refused and its clean sibling is not", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		sale := saleWithUnits(t, ctx, p, "CLM01", "CLM02")
+		openClaim(t, ctx, p, "CLM02")
+		tx, id := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
+		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
+		returnUnit(t, ctx, tx, id, sale, 1)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("the clean unit of a claimed sale must come back: %v", err)
+		}
+		tx2, id2 := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
+		returnLine(t, ctx, tx2, id2, sale, 1, "2000.00")
+		_, err := tx2.Exec(ctx, `INSERT INTO sale_return_units(return_id,sale_id,variant_id,unit_ordinal)
+ VALUES($1,$2,1,2)`, id2, sale)
+		execRefusalMessage(t, err, "LV026", "warranty claim")
+		execRefusalDetail(t, err, "LV026", "CLM02")
+		_ = tx2.Rollback(ctx)
+	})
+
+	// S11: a sale of the vertical before the serials has no unit to put back on a shelf, so the
+	// document that answers it is refused instead of inventing a battery that was never recorded.
+	t.Run("a sale issued before the sold units is not returned", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		tx, err := p.Begin(ctx)
+		if err != nil {
+			t.Fatal("the old sale transaction could not start")
+		}
+		var sale int64
+		if err := tx.QueryRow(ctx, `INSERT INTO sales(branch_location_id,cash_amount,customer_name,
+ customer_phone,customer_document,total,created_by_account_id)
+ VALUES(2,2000.00,'Cliente','3704123456','30111222',2000.00,2) RETURNING id`).Scan(&sale); err != nil {
+			t.Fatalf("the old sale header could not be stored: %v", err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO sale_lines(sale_id,variant_id,quantity,unit_price)
+ VALUES($1,1,1,2000.00)`, sale); err != nil {
+			t.Fatalf("the old sale line could not be stored: %v", err)
+		}
+		// The deferred guard of 031 refuses this sale at commit, so it never leaves this
+		// transaction: the document is refused while the sale it answers is still uncommitted.
+		_, err = tx.Exec(ctx, insertReturnSQL, operationKey(), sale, "devolucion", "2000.00", 0)
+		execRefusal(t, err, "LV027")
+		_ = tx.Rollback(ctx)
+	})
+
+	// A1: two rows of one statement are one serial. A BEFORE ROW trigger cannot see them, and the
+	// serial's own lock is re-entrant inside one transaction, so the statement's end is the earliest
+	// instant the whole of a batch is a fact.
+	t.Run("two rows of one statement are one serial", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		tx, sale := openWarrantySale(t, ctx, p, 2)
+		_, err := tx.Exec(ctx, `INSERT INTO sale_units(sale_id,variant_id,unit_ordinal,serial_number,warranty_months)
+ VALUES($1,1,1,'DUP01',12),($1,1,2,'DUP01',12)`, sale)
+		execRefusalMessage(t, err, "LV009", "already sold")
+		execRefusalDetail(t, err, "LV009", "DUP01")
+		_ = tx.Rollback(ctx)
+	})
+
+	// The same statement that refuses a repeated serial admits a batch of distinct ones, and a serial
+	// that came back is live once: the second authority of the serial refuses the duplicate and
+	// nothing else.
+	t.Run("two distinct serials of one statement are two sales", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		tx, sale := openWarrantySale(t, ctx, p, 2)
+		if _, err := tx.Exec(ctx, `INSERT INTO sale_units(sale_id,variant_id,unit_ordinal,serial_number,warranty_months)
+ VALUES($1,1,1,'TWO01',12),($1,1,2,'TWO02',12)`, sale); err != nil {
+			t.Fatalf("a statement of two distinct serials must be admitted: %v", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("the sale of two distinct serials must commit: %v", err)
+		}
+	})
+
+	// B2: the claim answers the battery the client holds, and the battery the client holds is the live
+	// sold unit -- not the sale the serial came back from.
+	t.Run("a claim binds to the live sale of its serial", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		first := saleWithUnits(t, ctx, p, "RSL01")
+		tx, id := openReturn(t, ctx, p, first, "cancelacion", "2000.00", 0)
+		returnLine(t, ctx, tx, id, first, 1, "2000.00")
+		returnUnit(t, ctx, tx, id, first, 1)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("the cancellation must commit: %v", err)
+		}
+		second := saleWithUnits(t, ctx, p, "RSL01")
+		claim := openClaim(t, ctx, p, "RSL01")
+		var bound int64
+		if err := p.QueryRow(ctx, `SELECT sale_id FROM warranty_cases WHERE id=$1`, claim).Scan(&bound); err != nil {
+			t.Fatalf("the sale the claim answers could not be read: %v", err)
+		}
+		if bound != second {
+			t.Fatalf("the claim must answer the live sale %d, it answers %d", second, bound)
+		}
+	})
+
+	// A serial that came back and nobody rebought is not a sold unit at all, and the claim keeps the
+	// answer it gives when a serial was never sold.
+	t.Run("a returned serial nobody rebought answers like one never sold", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		sale := saleWithUnits(t, ctx, p, "RSL02")
+		tx, id := openReturn(t, ctx, p, sale, "cancelacion", "2000.00", 0)
+		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
+		returnUnit(t, ctx, tx, id, sale, 1)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("the cancellation must commit: %v", err)
+		}
+		_, err := p.Exec(ctx, `INSERT INTO warranty_cases(branch_location_id,origin,serial_number,
+ declared_failure,created_by_account_id)
+ VALUES(2,'warranty_claim','RSL02','No arranca el motor',2)`)
+		execRefusal(t, err, "LW002")
+	})
+
+	// S15: a sale comes back in parts until nothing is left, each unit credited exactly once, and the
+	// unit that already came back is not returned a second time.
+	t.Run("a sale is returned in parts until nothing is left", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		sale := saleWithUnits(t, ctx, p, "PRT01", "PRT02", "PRT03")
+		stockBefore, drawerBefore := stockExisting(t, ctx, p, 1), drawerExpected(t, ctx, p, 2)
+		for _, ordinal := range []int{1, 2} {
+			tx, id := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
+			returnLine(t, ctx, tx, id, sale, 1, "2000.00")
+			returnUnit(t, ctx, tx, id, sale, ordinal)
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatalf("the partial return of unit %d must commit: %v", ordinal, err)
+			}
+		}
+		if got := stockExisting(t, ctx, p, 1); got != stockBefore+2 {
+			t.Fatalf("each returned unit must be credited once: stock %d, want %d", got, stockBefore+2)
+		}
+		if got := drawerExpected(t, ctx, p, 2); got != drawerBefore-400000 {
+			t.Fatalf("each return must pay once: %d cents, want %d", got, drawerBefore-400000)
+		}
+		tx, id := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
+		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
+		_, err := tx.Exec(ctx, `INSERT INTO sale_return_units(return_id,sale_id,variant_id,unit_ordinal)
+ VALUES($1,$2,1,1)`, id, sale)
+		execRefusal(t, err, "LV032")
+		_ = tx.Rollback(ctx)
+	})
+
+	// A4: the money of a return leaves the till because a document states it, never because someone
+	// typed the kind of the movement by hand.
+	t.Run("a bare movement of a return is refused", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		_, err := p.Exec(ctx, `INSERT INTO branch_cash_movements(
+        branch_location_id,kind,amount,description,created_by_account_id)
+ VALUES(2,'devolucion',1000.00,'Devolución sin documento',2)`)
+		execRefusalMessage(t, err, "LV033", "document that states it")
 	})
 }
 
@@ -241,6 +470,10 @@ func openReturn(t *testing.T, ctx context.Context, p *pgxpool.Pool, sale int64, 
 	if err != nil {
 		t.Fatal("the return transaction could not start")
 	}
+	// A subtest that fails between the header and the commit must not keep the connection: the
+	// fixture's pool waits for it forever and the whole file ends in a timeout instead of a
+	// failure. Rolling back a committed transaction is a no-op.
+	t.Cleanup(func() { _ = tx.Rollback(ctx) })
 	var id int64
 	if err := tx.QueryRow(ctx, insertReturnSQL, operationKey(), sale, kind, amount,
 		int(offset.Seconds())).Scan(&id); err != nil {
@@ -260,6 +493,43 @@ func openReturnRefused(t *testing.T, ctx context.Context, p *pgxpool.Pool, sale 
 	_, err = tx.Exec(ctx, insertReturnSQL, operationKey(), sale, kind, amount, int(offset.Seconds()))
 	execRefusal(t, err, code)
 	_ = tx.Rollback(ctx)
+}
+
+// fundDrawer gives the drawer its own fund before a subtest spends cash, so the subtest passes on its
+// own instead of depending on the money an earlier one banked: every subtest is a fresh till.
+func fundDrawer(t *testing.T, ctx context.Context, p *pgxpool.Pool) {
+	t.Helper()
+	if _, err := p.Exec(ctx, `INSERT INTO branch_cash_movements(
+        branch_location_id,kind,amount,description,created_by_account_id)
+ VALUES(2,'aporte',100000.00,'Fondo de la caja de la prueba',2)`); err != nil {
+		t.Fatalf("the drawer fund of the subtest must be admitted: %v", err)
+	}
+}
+
+// openClaim opens a warranty claim on one sold serial, in the shape 065 admits: the branch states the
+// serial and the failure, and the database resolves the sale and the variant from it.
+func openClaim(t *testing.T, ctx context.Context, p *pgxpool.Pool, serial string) int64 {
+	t.Helper()
+	var id int64
+	if err := p.QueryRow(ctx, `INSERT INTO warranty_cases(branch_location_id,origin,serial_number,
+ declared_failure,created_by_account_id)
+ VALUES(2,'warranty_claim',$1,'No arranca el motor',2) RETURNING id`, serial).Scan(&id); err != nil {
+		t.Fatalf("the claim on %s must be opened: %v", serial, err)
+	}
+	return id
+}
+
+// execRefusalDetail asserts a refusal carries its own SQLSTATE and names the fact in its DETAIL, which
+// is where the domain states the serial of the unit it refuses.
+func execRefusalDetail(t *testing.T, err error, code, contains string) {
+	t.Helper()
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != code {
+		t.Fatalf("expected SQLSTATE %s, got %v", code, err)
+	}
+	if !strings.Contains(pg.Detail, contains) {
+		t.Fatalf("the refusal must name %q in its detail, got %q", contains, pg.Detail)
+	}
 }
 
 // The header of a return, as the counter states it: the branch of the session, the account that

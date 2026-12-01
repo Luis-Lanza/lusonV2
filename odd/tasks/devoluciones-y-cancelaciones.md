@@ -130,3 +130,20 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   prueba son un solo hecho indivisible: separarlos dejaría el esquema sin prueba en su propio corte. La forma de
   entrega (un PR o una cadena) se decide al publicar. `go build ./...` en verde y el paquete `migrations` entero
   en verde contra PostgreSQL (75s), incluidos los tests de esquema previos al 080.
+- **L10** Verificación independiente de T1: **tres bloqueantes**. (B1) los lectores Go y HTTP de caja y métricas
+  enumeraban las cuatro clases y fallaban cerrado: una devolución dejaba el libro y la tarjeta en **503
+  permanente**. (B2) `065` resolvía el reclamo por serial con un `SELECT INTO` sin orden, así que una unidad
+  devuelta y revendida hacía que el reclamo se atara a la **venta muerta** (fecha vencida, garantía equivocada).
+  (B3) el bloqueo por reclamo estaba a nivel de venta, no de unidad, y no nombraba el serial.
+- **L11** Corrección en `081_sale_return_guards.sql`: las cinco correcciones (A1 autoridad a nivel de sentencia,
+  A2 índice de la expresión del serial, B3 reclamo por unidad con el serial en el `DETAIL`, B2 `admit_warranty_case`
+  restateado para atar el reclamo a la unidad **viva**, A4 la procedencia del egreso se lee de verdad con
+  `LV033`) y los lectores de `internal/closings` aceptando la quinta clase. Evidencia: RED por cada defecto en una
+  copia del árbol con sólo el 080, y el paquete `migrations` entero en verde (79s). La prueba de A1 **no se pudo
+  reproducir** en PostgreSQL 17.9: el trigger de fila ve su propia sentencia porque `pg_advisory_xact_lock` avanza
+  el contador de comandos — un accidente de implementación. El trigger a nivel de sentencia se queda como la
+  autoridad que no depende de eso, y queda escrito en el encabezado de 081.
+- **L12** El mensaje de rechazo de S7 pasó a hablar de la unidad y no de la venta («A unit under an open warranty
+  claim is not returned», con el serial en el `DETAIL`), porque el alcance quedó por unidad en L4(c).
+  Pendiente conocido: el encabezado del 080 numera sus specs S1-S10 y este documento las nombra S1-S11 y S14-S17;
+  no se edita una migración ya commiteada por un comentario.
