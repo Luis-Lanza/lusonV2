@@ -53,13 +53,20 @@ type MetricsSales struct {
 }
 
 // MetricsCash is the operational drawer of the period: what it opened with, the cash the sales
-// collected, the expenses paid out of it and the expectation they produce, with the counted
-// amount and the difference when the branch counted. A count and a difference are null while the
-// period is live, because a difference of zero would be a count nobody made.
+// collected, the net expense the branch paid, the signed effect of every movement of the same window and
+// the expectation they produce, with the counted amount and the difference when the branch counted. A
+// count and a difference are null while the period is live, because a difference of zero would be a
+// count nobody made.
+//
+// Effective is the third term of the drawer's ONE rule -- opening + sales + effective = expected -- and it
+// is published instead of left to the reader: the expenses are only the `gasto` rows of the window, so a
+// period that paid anything that is not an expense of the branch -- the return of a sale, an aporte, a
+// recaudacion, a correction of them -- cannot be closed on `opening + sales - expenses` (S17).
 type MetricsCash struct {
 	Opening    Money
 	Sales      Money
 	Expenses   Money
+	Effective  Signed
 	Expected   Signed
 	Counted    *Money
 	Difference *Signed
@@ -332,6 +339,7 @@ func (s *Store) periodMetrics(ctx context.Context, closing Closing) (Metrics, er
 			Opening:    closing.OpeningCash,
 			Sales:      closing.CashSales,
 			Expenses:   closing.CashExpenses,
+			Effective:  closing.CashEffective,
 			Expected:   closing.ExpectedCash,
 			Counted:    closing.CountedCash,
 			Difference: closing.CashDifference,

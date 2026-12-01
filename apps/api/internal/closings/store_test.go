@@ -4612,6 +4612,123 @@ func TestCashLedgerLeavesTheSettlementsTransfersOutOfTheBook(t *testing.T) {
 	}
 }
 
+// TestClosingPublishesTheMovementTotalsOfItsWindow pins S17 on the document: the acta publishes the money
+// of its window by the kind of movement the branch wrote, one entry per kind present and none for a kind
+// nobody wrote, so the lines it prints beside its net expense are the terms its expectation was computed
+// from. The window below holds every kind at once: a cash sale of 100.00, an aporte of 200.00, a gasto of
+// 30.00, a recaudacion of 100.00 and the return of a battery sold by card for 25.00. The effect is
+// +200.00 - 30.00 - 100.00 - 25.00 = +45.00, the expectation is 500.00 + 100.00 + 45.00 = 645.00, and the
+// terms the acta prints add up to it: the expense net of its corrections, the contribution, the collection
+// and the return, each with the sign its kind carries.
+func TestClosingPublishesTheMovementTotalsOfItsWindow(t *testing.T) {
+	e := fixture(t)
+	e.closeFirstSettlement(t, "500.00")
+	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
+	e.book(t, 2, "aporte", "200.00", "Cambio para el cajón", nil)
+	e.expense(t, 2, "30.00", "Flete del período")
+	e.book(t, 2, "recaudacion", "100.00", "Retiro del Almacén", nil)
+	e.saleReturn(t, 1, "25.00")
+	id := e.closeWindow(t, drawerOf("645.00"))
+
+	closing, err := e.store.Read(e.ctx, identity(2), id)
+	if err != nil {
+		t.Fatalf("the acta of the period must be readable: %v", err)
+	}
+	// The four kinds of the window, in the order the document publishes them: the contribution first, then
+	// the two directions money leaves the drawer with. The expense is the net fact the document already
+	// states as `cash_expenses`, so it is not repeated in this list.
+	if len(closing.CashMovementTotals) != 3 {
+		t.Fatalf("the acta must publish one entry per kind present: %+v", closing.CashMovementTotals)
+	}
+	want := []struct {
+		kind      string
+		effective closings.Signed
+	}{
+		{"aporte", "200.00"},
+		{"recaudacion", "-100.00"},
+		{"devolucion", "-25.00"},
+	}
+	for index, line := range want {
+		got := closing.CashMovementTotals[index]
+		if got.Kind != line.kind || got.Effective != line.effective {
+			t.Fatalf("entry %d of the window must be %s %s, got %+v", index, line.kind,
+				line.effective, got)
+		}
+	}
+	// The money of the document is the money of those rows: the net expense is the gasto alone and the effect
+	// is the sum of every kind, the return included.
+	if closing.CashExpenses != "30.00" || closing.CashEffective != closings.Signed("45.00") {
+		t.Fatalf("the acta must publish the net expense and the effect of its window: %+v", closing)
+	}
+	// The terms the acta prints close on the effect it publishes: minus the net expense of the window and
+	// plus the signed effect of every other kind of movement it lists.
+	other := int64(0)
+	for _, line := range closing.CashMovementTotals {
+		cents, ok := line.Effective.Cents()
+		if !ok {
+			t.Fatalf("the effect of %q must be signed money: %+v", line.Kind, line)
+		}
+		other += cents
+	}
+	effect, ok := closing.CashEffective.Cents()
+	if !ok {
+		t.Fatalf("the effect must be signed money: %q", closing.CashEffective)
+	}
+	expense, ok := closings.Signed(closing.CashExpenses).Cents()
+	if !ok {
+		t.Fatalf("the expense must be money: %q", closing.CashExpenses)
+	}
+	if effect != other-expense {
+		t.Fatalf("the published effect %q must be the printed terms: %d cents of other kinds, %d of expense",
+			closing.CashEffective, other, expense)
+	}
+	// And the expectation is the drawer's own rule over those terms: 500.00 + 100.00 + 45.00 = 645.00, which
+	// is the same 500.00 + 100.00 - 30.00 + 200.00 - 100.00 - 25.00 a reader prints.
+	expected, err := closings.DrawerExpected(closing.OpeningCash, closing.CashSales, closing.CashEffective)
+	if err != nil || expected != closing.ExpectedCash {
+		t.Fatalf("the expectation must be opening + cash sales + effect: %q %v", expected, err)
+	}
+	if expected != "645.00" {
+		t.Fatalf("the expectation of this window must be 645.00, got %q", expected)
+	}
+}
+
+// TestClosingPublishesNoTotalForAKindItsWindowNeverWrote pins the other side of the same rule: an acta
+// never prints a zero for a movement nobody made, so a window that paid only an expense states no list at
+// all and a window that paid only a return states that one entry.
+func TestClosingPublishesNoTotalForAKindItsWindowNeverWrote(t *testing.T) {
+	e := fixture(t)
+	e.closeFirstSettlement(t, "500.00")
+	e.expense(t, 2, "30.00", "Flete del período")
+	plain := e.closeWindow(t, drawerOf("470.00"))
+	expensesOnly, err := e.store.Read(e.ctx, identity(2), plain)
+	if err != nil {
+		t.Fatalf("the acta must be readable: %v", err)
+	}
+	if len(expensesOnly.CashMovementTotals) != 0 {
+		t.Fatalf("a window of gastos alone publishes no other kind: %+v",
+			expensesOnly.CashMovementTotals)
+	}
+
+	e2 := fixture(t)
+	e2.closeFirstSettlement(t, "500.00")
+	e2.saleReturn(t, 1, "25.00")
+	returned := e2.closeWindow(t, drawerOf("475.00"))
+	one, err := e2.store.Read(e2.ctx, identity(2), returned)
+	if err != nil {
+		t.Fatalf("the acta of the returned window must be readable: %v", err)
+	}
+	if len(one.CashMovementTotals) != 1 || one.CashMovementTotals[0].Kind != "devolucion" ||
+		one.CashMovementTotals[0].Effective != closings.Signed("-25.00") {
+		t.Fatalf("a window that paid a return publishes exactly that one kind: %+v",
+			one.CashMovementTotals)
+	}
+	if one.CashExpenses != "0.00" || one.CashEffective != closings.Signed("-25.00") ||
+		one.ExpectedCash != "475.00" {
+		t.Fatalf("the period states its own expense and effect: %+v", one)
+	}
+}
+
 // TestCashLedgerIsTheBranchOwn pins S12 on the book: the drawer is the one the session works, so the
 // warehouse has no drawer to read here, an identity the provisioned accounts do not hold is refused,
 // a session still forced to change its password does not read the branch's money, and a window that

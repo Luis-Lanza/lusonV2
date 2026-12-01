@@ -29,7 +29,7 @@ import (
 var (
 	metricsWireKeys          = []string{"periods", "period", "source", "sales", "cash", "fund", "materials", "top_models", "stock", "today", "fund_today"}
 	metricsSalesWireKeys     = []string{"total", "batteries", "cash", "card", "transfer", "qr", "commission", "sales", "units"}
-	metricsCashWireKeys      = []string{"opening", "sales", "expenses", "expected", "counted", "difference"}
+	metricsCashWireKeys      = []string{"opening", "sales", "expenses", "effective", "expected", "counted", "difference"}
 	metricsFundWireKeys      = []string{"opening", "purchases", "expected", "counted", "difference", "replacement"}
 	metricsMaterialsWireKeys = []string{"used_units", "used_delivered_units", "scrap_milli", "scrap_delivered_milli", "materials"}
 	metricsMaterialWireKeys  = []string{"material_id", "material", "bought_milli", "delivered_milli"}
@@ -147,9 +147,12 @@ type metricsAnswerWire struct {
 		Units      int64  `json:"units"`
 	} `json:"sales"`
 	Cash *struct {
-		Opening    string  `json:"opening"`
-		Sales      string  `json:"sales"`
-		Expenses   string  `json:"expenses"`
+		Opening  string `json:"opening"`
+		Sales    string `json:"sales"`
+		Expenses string `json:"expenses"`
+		// Effective is the signed effect of every movement of the window that belongs to no settlement: the
+		// third term of the drawer's own identity, opening + sales + effective = expected (S17).
+		Effective  string  `json:"effective"`
 		Expected   string  `json:"expected"`
 		Counted    *string `json:"counted"`
 		Difference *string `json:"difference"`
@@ -283,7 +286,7 @@ func metricsAnswer(t *testing.T, w *httptest.ResponseRecorder, status int) metri
 	}
 	if answer.Cash != nil {
 		for _, money := range []string{answer.Cash.Opening, answer.Cash.Sales, answer.Cash.Expenses,
-			answer.Cash.Expected} {
+			answer.Cash.Effective, answer.Cash.Expected} {
 			if !metricsMoneyWire.MatchString(money) {
 				t.Fatalf("cash money %q is not canonical: %s", money, w.Body.String())
 			}
@@ -489,6 +492,56 @@ func (f *metricsHTTPFixture) metricsProduct(t *testing.T, branch int64, name str
 	return entry, variant
 }
 
+// TestMetricsHTTPPublishesTheSignedEffectOfTheDrawer pins S17 over the route: the drawer of a period states
+// the signed effect of every movement of its window as its own term, so a period that paid a sale return is a
+// card that parses instead of an error. The reproduced case is a till that inherited 100.00, received a float
+// of 100000.00, paid 45.50 of gastos and handed back a battery sold by card for 96000.00: the expense stays
+// 45.50 — a return is no gasto — the effect is 3954.50 and the expectation is 4054.50, which is neither the
+// 54.50 of the old `opening + sales − expenses` nor a drawer anybody counted.
+func TestMetricsHTTPPublishesTheSignedEffectOfTheDrawer(t *testing.T) {
+	f := metricsFixture(t)
+	f.closeSettlement(t, 2,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"fondo"}`)
+	f.contribute(t, 2, "100000.00", "Cambio para devolver una venta")
+	if w := f.serve(t, f.request(2, "POST", "/api/closings/cash-movements",
+		`{"kind":"gasto","amount":"45.50","description":"Detergente","category_id":1}`)); w.Code != 201 {
+		t.Fatalf("the expense of the period must be recorded: %d %s", w.Code, w.Body.String())
+	}
+	sale := f.sellBattery(t, 2, 1, "96000.00")
+	f.saleReturnOf(t, 2, sale, 1, "96000.00")
+	closed := f.closeSettlement(t, 2,
+		`{"counted_cash":"4054.50","contributed_cash":"0.00","closing_cash":"4054.50","observation":"con devolución"}`)
+
+	answer := metricsAnswer(t, f.serve(t, f.request(2, "GET",
+		fmt.Sprintf("/api/metrics?period=%d", closed.ID), "")), 200)
+	if answer.Cash == nil {
+		t.Fatalf("a closed period states its drawer: %+v", answer)
+	}
+	// The sale that came back was collected by card, so it added no cash of its own to the window.
+	if answer.Cash.Opening != "100.00" || answer.Cash.Sales != "0.00" {
+		t.Fatalf("the drawer states what it inherited and what its sales collected: %+v", answer.Cash)
+	}
+	// The expense is the gasto the branch paid: the return is money out and it never inflates it.
+	if answer.Cash.Expenses != "45.50" {
+		t.Fatalf("the period paid 45.50 of gastos and no return as an expense: %+v", answer.Cash)
+	}
+	// The effect is the signed sum of the three movements: +100000.00 − 45.50 − 96000.00.
+	if answer.Cash.Effective != "3954.50" {
+		t.Fatalf("the drawer must publish the signed effect of its window: %+v", answer.Cash)
+	}
+	if answer.Cash.Expected != "4054.50" {
+		t.Fatalf("the expectation must follow opening + sales + effect: %+v", answer.Cash)
+	}
+	// And the old identity is the one that does not hold: it would state the drawer 54.50 short of itself.
+	if answer.Cash.Expected == "54.50" {
+		t.Fatalf("the drawer must not be derived from the net expense alone: %+v", answer.Cash)
+	}
+	if answer.Cash.Counted == nil || *answer.Cash.Counted != "4054.50" ||
+		answer.Cash.Difference == nil || *answer.Cash.Difference != "0.00" {
+		t.Fatalf("the acta counted the drawer the return leaves: %+v", answer.Cash)
+	}
+}
+
 // TestMetricsHTTPPublishesAProductPeriod pins S6 over the route: a period that sold an other product
 // answers 200 with its row published by name and no capacity, and the volume of the period keeps
 // summing both kinds (S7).
@@ -674,7 +727,7 @@ func validMetrics() closings.Metrics {
 		Sales: closings.MetricsSales{Total: "10.00", Batteries: "10.00", Cash: "10.00", Card: "0.00",
 			Transfer: "0.00", QR: "0.00", Commission: "1.00", Sales: 1, Units: 2},
 		Cash: &closings.MetricsCash{Opening: "0.00", Sales: "10.00", Expenses: "0.00",
-			Expected: expected, Counted: &counted, Difference: &expected},
+			Effective: "0.00", Expected: expected, Counted: &counted, Difference: &expected},
 		Fund: &closings.MetricsFund{Opening: "0.00", Purchases: "0.00", Expected: expected,
 			Replacement: &replacement},
 		Materials: &closings.MetricsMaterials{Used: 2, UsedDelivered: &usedDelivered, Scrap: 1000,
@@ -943,6 +996,12 @@ func TestMetricsRecordsRefuseAShapeTheServerNeverWrote(t *testing.T) {
 		"drawer count is integer":  func(m *closings.Metrics) { m.Cash.Counted = ptrMoney("10") },
 		"drawer difference signed": func(m *closings.Metrics) { m.Cash.Difference = ptrSigned("10.0") },
 		"drawer opening not money": func(m *closings.Metrics) { m.Cash.Opening = "" },
+		"drawer effect is not signed": func(m *closings.Metrics) { m.Cash.Effective = "0" },
+		// The effect is the drawer's third term, so one that does not produce the published expectation is a
+		// number this read could not have written: 0.00 + 10.00 + (-2.00) states 8.00, not 10.00.
+		"drawer effect does not produce the expectation": func(m *closings.Metrics) {
+			m.Cash.Effective = "-2.00"
+		},
 		"fund expectation not money": func(m *closings.Metrics) {
 			m.Fund.Expected = "-"
 		},

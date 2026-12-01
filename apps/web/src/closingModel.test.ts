@@ -10,7 +10,8 @@ import {
   closingRail, closingMoneyText, closingRoundStateLabel, closingSheetChanges, closingSignedCents,
   closingExpenseEffect, closingExpenseMotive, closingExpenseNote,
   closingEvidencePath, closingEvidenceSizeText, closingEvidenceText,
-  closingSignedText, drawerDraftFrom, drawerView, emptyDrawerDraft, filterCountLines,
+  closingSignedText, closingMovementTotalLabel, drawerDraftFrom, drawerView, emptyDrawerDraft,
+  filterCountLines,
   filterMaterialRows,
   canonicalCorrection, canonicalCorrectionBody, closingAcceptedCorrections, closingCorrectedAmounts,
   closingCorrectedCommission, closingCorrectedCounts, closingCorrectedMaterials,
@@ -77,7 +78,7 @@ const closing = (overrides: Partial<Closing> = {}): Closing => Object.freeze({
   sales_total_cents: 3248000n, commission_amount_cents: 146160n,
   card_total_cents: 324000n, transfer_total_cents: 118000n, qr_total_cents: 276000n,
   observation: '', opened_by_account_id: 1, count_lines: lines, rounds: [], corrections: [],
-  expenses: [],
+  expenses: [], cash_movement_totals: [],
   material_lines: null,
   purchase_fund: purchaseFund(),
   ...overrides,
@@ -205,6 +206,62 @@ describe('S9 the commission is reported beside the drawer and inside no cash ide
       - rail.cash_expenses_cents);
     // The expense the screen reports is still what the branch paid, not the net of the whole window.
     expect(rail.cash_expenses_cents).toBe(4550n);
+  });
+});
+
+describe('S17 the acta prints the terms of the effect it publishes', () => {
+  // The reproduced window: 500.00 inherited, 100.00 collected in cash, 30.00 of gastos, an aporte of
+  // 200.00, a recaudación of 100.00 and the 25.00 of a sale that came back. The effect is
+  // +200.00 − 30.00 − 100.00 − 25.00 = +45.00 and the expectation is 500.00 + 100.00 + 45.00 = 645.00.
+  const everyKind = () => closing({
+    opening_cash_cents: 50000n, cash_sales_cents: 10000n, cash_expenses_cents: 3000n,
+    cash_effective_cents: 4500n,
+    cash_movement_totals: [
+      { kind: 'aporte', effective_cents: 20000n },
+      { kind: 'recaudacion', effective_cents: -10000n },
+      { kind: 'devolucion', effective_cents: -2500n },
+    ],
+  });
+
+  it('prints a line per kind of the window and they add up to the expectation it prints', () => {
+    const rail = closingRail(everyKind());
+    expect(rail.movement_totals.map(line => line.kind)).toEqual(['aporte', 'recaudacion', 'devolucion']);
+    expect(rail.movement_totals.map(line => line.effective_cents)).toEqual([20000n, -10000n, -2500n]);
+    // The terms a reader prints: the fund it inherited, the cash of its sales, minus the net expense and
+    // plus the signed effect of every other kind.
+    const printed = rail.opening_cents + rail.cash_sales_cents - rail.cash_expenses_cents
+      + rail.movement_totals.reduce((sum, line) => sum + line.effective_cents, 0n);
+    expect(printed).toBe(rail.expected_cents);
+    expect(printed).toBe(64500n);
+    // And it is the server's own identity, never a second arithmetic: the expense is already one term of
+    // the effect, so subtracting it twice would state another drawer.
+    expect(rail.expected_cents).toBe(rail.opening_cents + rail.cash_sales_cents
+      + rail.cash_effective_cents);
+    expect(rail.expected_cents).not.toBe(rail.opening_cents + rail.cash_sales_cents
+      - rail.cash_expenses_cents);
+  });
+
+  it('prints no line for a kind the window never moved, and still adds up', () => {
+    // A period that paid only gastos: the list is empty and the printed terms are the four the acta always
+    // printed, which is the number it always showed.
+    const rail = closingRail(closing());
+    expect(rail.movement_totals).toEqual([]);
+    expect(rail.opening_cents + rail.cash_sales_cents - rail.cash_expenses_cents)
+      .toBe(rail.expected_cents);
+    // A window that moved only a return prints that one term and nothing else.
+    const returned = closingRail(closing({ opening_cash_cents: 50000n, cash_sales_cents: 0n,
+      cash_expenses_cents: 0n, cash_effective_cents: -2500n,
+      cash_movement_totals: [{ kind: 'devolucion', effective_cents: -2500n }] }));
+    expect(returned.movement_totals).toHaveLength(1);
+    expect(returned.opening_cents + returned.cash_sales_cents
+      + returned.movement_totals[0].effective_cents).toBe(returned.expected_cents);
+    expect(returned.expected_cents).toBe(47500n);
+  });
+
+  it('names every kind the book writes in Spanish', () => {
+    expect(closingMovementTotalLabel('aporte')).toBe('Aportes del período');
+    expect(closingMovementTotalLabel('recaudacion')).toBe('Recaudaciones del período');
+    expect(closingMovementTotalLabel('devolucion')).toBe('Devoluciones del período');
   });
 });
 
