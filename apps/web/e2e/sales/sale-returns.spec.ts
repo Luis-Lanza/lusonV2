@@ -162,7 +162,7 @@ test('la cancelación devuelve stock, plata y la garantía de la venta, y el ser
     // El historial publica la devolución registrada y la fila deja de ofrecer lo que ya no tiene (S15).
     await expect(returnNotice(page)).toContainText('la venta quedó devuelta entera');
     await expect(dialog).toBeHidden();
-    await expect(row.getByText('Devuelta')).toBeVisible();
+    await expect(row.getByText('Devuelta', { exact: true })).toBeVisible();
     await expect(returnButton(page, sale.sequence)).toHaveCount(0);
 
     // D1: la fila se lee desde la página del historial y no de la memoria de la pantalla, así que el
@@ -172,7 +172,7 @@ test('la cancelación devuelve stock, plata y la garantía de la venta, y el ser
     await openHistory(page);
     await page.getByLabel('Buscar venta').fill(sale.warrantyNumber);
     const reread = historyRow(page, sale.sequence);
-    await expect(reread.getByText('Devuelta')).toBeVisible();
+    await expect(reread.getByText('Devuelta', { exact: true })).toBeVisible();
     await expect(returnButton(page, sale.sequence)).toHaveCount(0);
     await expect(reread.getByRole('link', { name: `Descargar la garantía ${sale.warrantyNumber}` }))
       .toHaveCount(0);
