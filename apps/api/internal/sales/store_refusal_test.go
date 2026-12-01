@@ -12,12 +12,15 @@ import (
 // unit guard raises LV009 with the serial in its detail, so the published refusal names the
 // battery the database refused instead of guessing.
 //
-// The second producer this test used to pin is gone. 080 retired the unique index on the stored
-// serial, because a returned unit is sellable again and liveness is not a fact of `sale_units`;
-// 081 made an AFTER STATEMENT trigger the authority that refuses a repeated live serial, and it
-// answers LV009 like every other door of the domain. A 23505 is therefore never a serial, so the
-// mapping that published one is retired too -- and the retired index's name must now fail closed
-// like any constraint this domain does not know, which is what this test holds.
+// The second producer this test used to pin was gone and is back. 080 retired the unique index on
+// the stored serial, because a returned unit is sellable again and liveness is not a fact of
+// `sale_units`; 081 made an AFTER STATEMENT trigger the authority that refuses a repeated live
+// serial, and with no key to collide with, a 23505 was never a serial, so the mapping that
+// published one was retired with the index (01d2d0e). 083 states the rule as a key again -- on a
+// projection keyed by the sold unit, whose `serial_key` is unique -- so the engine's own 23505 is
+// the already-sold refusal once more, and it names the serial the insertion was writing because
+// the engine's error carries no key at all. Every other unique violation still fails closed, and
+// this test holds both halves: the live serial key publishes, the retired serial index does not.
 func TestUnitRefusalNamesTheSerial(t *testing.T) {
 	serial := SerialNumber("ABC123")
 	var already *SerialAlreadySold
@@ -52,6 +55,28 @@ func TestUnitRefusalNamesTheSerial(t *testing.T) {
 		Code: "23505", ConstraintName: "sale_units_serial_number",
 	}, serial); !errors.Is(mapped, ErrUnavailable) {
 		t.Fatalf("the retired serial index must fail closed, not publish a serial: %v", mapped)
+	}
+	// The projection of the live serials (083) states the rule as a key again, so a collision of
+	// that key is this domain's refusal and not an accident: the engine is saying the battery is
+	// already live, and the insertion names the serial it was writing because the engine's error
+	// carries no key at all.
+	projected := mapUnitFailure(context.Background(), &pgconn.PgError{
+		Code: "23505", ConstraintName: liveSerialKey,
+	}, serial)
+	if !errors.As(projected, &already) || !errors.Is(projected, ErrSerialAlreadySold) {
+		t.Fatalf("a collision of the live serial key must be the already-sold refusal: %v", projected)
+	}
+	if already.Serial != serial {
+		t.Fatalf("the refusal must name the serial the insertion was writing: %v", projected)
+	}
+	if errors.Is(projected, ErrUnavailable) {
+		t.Fatalf("a refused battery is a refusal the counter acts on, never an outage: %v", projected)
+	}
+	// A unique key of another domain is still not a serial, even with the same SQLSTATE.
+	if mapped := mapUnitFailure(context.Background(), &pgconn.PgError{
+		Code: "23505", ConstraintName: "sale_returns_operation_key_key",
+	}, serial); !errors.Is(mapped, ErrUnavailable) {
+		t.Fatalf("another domain's unique key must fail closed: %v", mapped)
 	}
 }
 
