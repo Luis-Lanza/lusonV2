@@ -23,10 +23,12 @@ const sales = {
   total: '4286400.00', batteries: '2100000.00', cash: '1842300.00', card: '1486900.00',
   transfer: '612200.00', qr: '345000.00', commission: '192888.00', sales: 63, units: 78,
 };
-// The drawer closes: 120000 + 1842300 − 84500 = 1877800.
+// The drawer closes on the server's own rule — opening + sales + the signed effect of the movements of
+// the window — and never on `opening + sales − expenses`: this window paid 84500.00 of gastos and no
+// return, so its effect is −84500.00 and 120000 + 1842300 + (−84500) = 1877800 (S17).
 const cash = {
-  opening: '120000.00', sales: '1842300.00', expenses: '84500.00', expected: '1877800.00',
-  counted: '1877800.00', difference: '0.00',
+  opening: '120000.00', sales: '1842300.00', expenses: '84500.00', effective: '-84500.00',
+  expected: '1877800.00', counted: '1877800.00', difference: '0.00',
 };
 // The envelope closes too: 480000 − 312000 = 168000, and the warehouse left 200000 in it as the
 // opening of the next period.
@@ -130,7 +132,8 @@ describe('metrics wire contract', () => {
     });
     expect(answer.cash).toEqual({
       opening_cents: 12000000n, sales_cents: 184230000n, expenses_cents: 8450000n,
-      expected_cents: 187780000n, counted_cents: 187780000n, difference_cents: 0n,
+      effective_cents: -8450000n, expected_cents: 187780000n, counted_cents: 187780000n,
+      difference_cents: 0n,
     });
     expect(answer.fund).toEqual({
       opening_cents: 48000000n, purchases_cents: 31200000n, expected_cents: 16800000n,
@@ -155,6 +158,51 @@ describe('metrics wire contract', () => {
     expect(answer.stock).toEqual({ units: 214 });
   });
 
+  it('parses a settlement whose window paid a sale return (S17)', () => {
+    // opening 120000 + cash sales 1842300 − gastos 84500 − the returned 2500 = 1875300.
+    const answer = parseMetricsAnswer(settlementBody({ cash: {
+      opening: '120000.00', sales: '1842300.00', expenses: '84500.00', effective: '-87000.00',
+      expected: '1875300.00', counted: null, difference: null } }));
+    expect(answer.cash?.expected_cents).toBe(187530000n);
+    expect(answer.cash?.expenses_cents).toBe(8450000n);
+    // The return is money out of the drawer and no expense of the branch: the effect carries it and the
+    // expense keeps stating only what the branch paid as gastos, so the two facts never collapse into one.
+    const block = answer.cash;
+    if (block === null) throw new Error('the settlement must state its drawer');
+    expect(block.effective_cents).toBe(-8700000n);
+    expect(block.opening_cents).toBe(12000000n);
+    expect(block.sales_cents).toBe(184230000n);
+    expect(block.expected_cents).toBe(block.opening_cents + block.sales_cents + block.effective_cents);
+  });
+
+  it('parses a settlement whose only movement is a return', () => {
+    // A window that handed back 2500.00 and paid nothing else: the expense is the zero of a period with no
+    // gasto and the expectation still subtracts the return once (S17).
+    const answer = parseMetricsAnswer(settlementBody({ cash: {
+      opening: '120000.00', sales: '0.00', expenses: '0.00', effective: '-2500.00',
+      expected: '117500.00', counted: '117500.00', difference: '0.00' } }));
+    expect(answer.cash?.expenses_cents).toBe(0n);
+    expect(answer.cash?.effective_cents).toBe(-250000n);
+    expect(answer.cash?.expected_cents).toBe(11750000n);
+  });
+
+  it('admits a drawer an older server published without its effect', () => {
+    // The effect is the term the expectation always carried, so a payload that states none is read from the
+    // identity the server did publish instead of subtracting the net expense a second time: 120000 +
+    // 1842300 − 84500 = 1877800, the three numbers of an acta whose window held only gastos.
+    const older = JSON.parse(settlementBody()) as Record<string, unknown>;
+    const block = older.cash as Record<string, unknown>;
+    delete block.effective;
+    const answer = parseMetricsAnswer(JSON.stringify(older));
+    expect(answer.cash?.effective_cents).toBe(-8450000n);
+    expect(answer.cash?.expenses_cents).toBe(8450000n);
+    expect(answer.cash?.expected_cents).toBe(187780000n);
+    // The absence is the only shape an older server states: a payload that publishes the effect as null is
+    // not one of those, so it is refused instead of read as a zero nobody wrote.
+    expect(() => parseMetricsAnswer(settlementBody({ cash: { ...cash, effective: null } })))
+      .toThrow(metricsInvalidResponseMessage);
+  });
+
   it('keeps every absent account a null and never a zero', () => {
     const history = parseMetricsAnswer(historyBody());
     expect(history.source).toBe('history');
@@ -169,7 +217,8 @@ describe('metrics wire contract', () => {
     expect(open.source).toBe('live');
     expect(open.cash).toEqual({
       opening_cents: 12000000n, sales_cents: 184230000n, expenses_cents: 8450000n,
-      expected_cents: 187780000n, counted_cents: null, difference_cents: null,
+      effective_cents: -8450000n, expected_cents: 187780000n, counted_cents: null,
+      difference_cents: null,
     });
     expect(open.fund).toEqual({
       opening_cents: 48000000n, purchases_cents: 51200000n, expected_cents: -3200000n,
@@ -495,6 +544,14 @@ describe('metrics wire contract', () => {
     ['non-canonical money', settlementBody({ sales: { ...sales, total: '4286400.0' } })],
     ['money with a thousands separator', settlementBody({ sales: { ...sales, cash: '1.842.300,00' } })],
     ['a drawer that does not close', settlementBody({ cash: { ...cash, expected: '1877850.00' } })],
+    // The effect is the drawer's third term, so one that does not produce the published expectation is a
+    // number this server could not have written: −80000.00 + the two others states 1876300.00, not 1877800.
+    ['a drawer whose effect does not produce its expectation', settlementBody({
+      cash: { ...cash, effective: '-80000.00' },
+    })],
+    ['a drawer whose effect is not signed canonical money', settlementBody({
+      cash: { ...cash, effective: '-84500.0' },
+    })],
     ['a counted amount without its difference', settlementBody({ cash: { ...cash, difference: null } })],
     ['a battery money that exceeds the total of the period', settlementBody({
       sales: { ...sales, batteries: '4286400.01' },

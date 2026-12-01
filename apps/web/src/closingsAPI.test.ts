@@ -514,6 +514,62 @@ describe('the purchase fund of the document', () => {
     expect(() => parseClosing(JSON.stringify(withoutEffect))).toThrow();
   });
 
+  it('reads the movement totals of the window and refuses ones that do not produce its effect (S17)', () => {
+    // The acta publishes one entry per kind of movement the branch wrote in the window, each with the sign
+    // its kind carries: +200.00 of aporte, −100.00 of recaudación and −25.00 of the sale that came back. The
+    // net expense of 30.00 is the `gasto` kind and is published beside them, so the terms add up to the
+    // effect of the document: −30.00 + 200.00 − 100.00 − 25.00 = +45.00, and the expectation is
+    // 500.00 + 100.00 + 45.00 = 645.00.
+    const settled = parseClosing(JSON.stringify(document({
+      opening_cash: '500.00', cash_sales: '100.00', cash_expenses: '30.00',
+      cash_effective: '45.00', expected_cash: '645.00',
+      counted_cash: '645.00', cash_difference: '0.00', closing_cash: '645.00', taken_cash: '0.00',
+      sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00', card_total: '0.00',
+      transfer_total: '0.00', qr_total: '0.00',
+      cash_movement_totals: [
+        { kind: 'aporte', effective: '200.00' },
+        { kind: 'recaudacion', effective: '-100.00' },
+        { kind: 'devolucion', effective: '-25.00' },
+      ],
+    })));
+    expect(settled.cash_movement_totals.map(line => [line.kind, line.effective_cents])).toEqual([
+      ['aporte', 20000n], ['recaudacion', -10000n], ['devolucion', -2500n],
+    ]);
+    const rail = closingRail(settled);
+    const printed = rail.opening_cents + rail.cash_sales_cents - rail.cash_expenses_cents
+      + rail.movement_totals.reduce((sum, line) => sum + line.effective_cents, 0n);
+    expect(printed).toBe(rail.expected_cents);
+    expect(rail.expected_cents).toBe(64500n);
+    // An older document states none: the acta prints the four terms it always printed and the tolerance is
+    // the absence of the field, never a list that disagrees with the money beside it.
+    expect(parseClosing(JSON.stringify(document())).cash_movement_totals).toEqual([]);
+    // A list that does not produce the published effect is a document this read never wrote: the sums are
+    // the acta's own identity, so one off by a cent is refused instead of printed.
+    const off = (totals: unknown) => expect(() =>
+      parseClosing(JSON.stringify(document({
+        opening_cash: '500.00', cash_sales: '100.00', cash_expenses: '30.00',
+        cash_effective: '45.00', expected_cash: '645.00',
+        counted_cash: '645.00', cash_difference: '0.00', closing_cash: '645.00', taken_cash: '0.00',
+        sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00', card_total: '0.00',
+        transfer_total: '0.00', qr_total: '0.00', cash_movement_totals: totals,
+      })))).toThrow();
+    off([{ kind: 'aporte', effective: '200.01' }, { kind: 'recaudacion', effective: '-100.00' },
+      { kind: 'devolucion', effective: '-25.00' }]);
+    // The sign is the one the kind states: an aporte never takes money out of the drawer.
+    off([{ kind: 'aporte', effective: '-200.00' }, { kind: 'recaudacion', effective: '-100.00' },
+      { kind: 'devolucion', effective: '245.00' }]);
+    // A kind this book does not print, a kind named twice, a zero term and a list out of the document's
+    // order are shapes it never wrote either.
+    off([{ kind: 'gasto', effective: '45.00' }]);
+    off([{ kind: 'aporte', effective: '45.00' }, { kind: 'aporte', effective: '0.00' }]);
+    off([{ kind: 'aporte', effective: '45.00' }, { kind: 'devolucion', effective: '0.00' }]);
+    off([{ kind: 'recaudacion', effective: '-100.00' }, { kind: 'aporte', effective: '200.00' },
+      { kind: 'devolucion', effective: '-25.00' }]);
+    // And a row of another shape, or a list that is not a list, is not a reading of this contract.
+    off([{ kind: 'aporte', amount: '200.00', effective: '200.00' }]);
+    off({ aporte: '200.00' });
+  });
+
   it('refuses an envelope that disagrees with its own identities', () => {
     // The expectation is the opening minus the cash of the purchases, whatever their sign.
     expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_expected: '179.50' }))))

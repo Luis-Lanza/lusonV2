@@ -77,7 +77,15 @@ export interface MetricsSales {
 export interface MetricsCash {
   readonly opening_cents: bigint;
   readonly sales_cents: bigint;
+  /** The NET expense of the window: the gasto rows of the period net of the corrections that answer them. */
   readonly expenses_cents: bigint;
+  /**
+   * The signed effect of every movement of the window that belongs to no settlement — an aporte adds, a
+   * gasto, a recaudación and the devolución of a sale subtract — as the server publishes it (S17). It is
+   * the third term of the expectation and it is never rederived from `expenses_cents`, which states only
+   * what the branch paid as gastos.
+   */
+  readonly effective_cents: bigint;
   readonly expected_cents: bigint;
   readonly counted_cents: bigint | null;
   readonly difference_cents: bigint | null;
@@ -256,12 +264,21 @@ function decode(raw: string): unknown {
   } catch { return invalidResponse(); }
 }
 
-function fields(value: unknown, keys: readonly string[]): Record<string, unknown> {
+/**
+ * The keys of one object: every key of `required` and nothing outside `required` plus `optional`. A key a
+ * payload may omit is still the only set the contract publishes, so an unknown key is never tolerated: the
+ * optional ones are exactly the amounts an older server of this contract does not publish.
+ */
+function fields(value: unknown, keys: readonly string[],
+  optional: readonly string[] = []): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || value instanceof LosslessNumber) {
     return invalidResponse();
   }
   const record = value as Record<string, unknown>;
-  if (Object.keys(record).length !== keys.length || keys.some(key => !Object.hasOwn(record, key))) {
+  const published = Object.keys(record);
+  if (published.length < keys.length || published.length > keys.length + optional.length
+    || keys.some(key => !Object.hasOwn(record, key))
+    || published.some(key => !keys.includes(key) && !optional.includes(key))) {
     return invalidResponse();
   }
   return record;
@@ -511,18 +528,31 @@ function countedValue(record: Record<string, unknown>, expected: bigint,
 }
 
 /**
- * The drawer closes: the opening plus the cash of the period minus its expenses is the expectation,
- * and the count completes it. The commission is inside none of these identities.
+ * The drawer of the period. Its expectation is the drawer's ONE rule over every term of the window — what it
+ * inherited, the cash its sales collected and the signed effect of its movements — which is the number the
+ * server already computed and publishes: an aporte adds, a gasto, a recaudación and the devolución of a sale
+ * subtract. `expenses` is the net of the gasto rows ALONE and is never a term of this identity, so a period
+ * that paid a return is a drawer that closes (S17).
+ *
+ * The effect is published by every server that knows a return exists. A payload that states none is one an
+ * older server wrote: its expectation still carries that term, so it is read from the identity the payload
+ * does publish instead of subtracting the net expense a second time — the reading that used to refuse the
+ * whole card of a period whose window paid something that is not a gasto.
  */
 function cashValue(value: unknown): MetricsCash {
-  const record = fields(value, ['opening', 'sales', 'expenses', 'expected', 'counted', 'difference']);
+  const record = fields(value, ['opening', 'sales', 'expenses', 'expected', 'counted', 'difference'],
+    ['effective']);
   const opening_cents = wireMoney(record.opening, false);
   const sales_cents = wireMoney(record.sales, false);
   const expenses_cents = wireMoney(record.expenses, false);
   const expected_cents = wireMoney(record.expected, true);
-  if (expected_cents !== opening_cents + sales_cents - expenses_cents) return invalidResponse();
+  const effective_cents = Object.hasOwn(record, 'effective')
+    ? wireMoney(record.effective, true)
+    : expected_cents - opening_cents - sales_cents;
+  if (expected_cents !== opening_cents + sales_cents + effective_cents) return invalidResponse();
   const counted = countedValue(record, expected_cents, ['counted', 'difference']);
-  return Object.freeze({ opening_cents, sales_cents, expenses_cents, expected_cents, ...counted });
+  return Object.freeze({ opening_cents, sales_cents, expenses_cents, effective_cents, expected_cents,
+    ...counted });
 }
 
 /** The envelope closes the same way: what it inherited minus the cash its purchases spent. */

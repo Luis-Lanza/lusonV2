@@ -106,7 +106,11 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   // The expenses of the window as the document publishes them: each one with the motive it was
   // recorded with and the note beside it (S8, S13).
   expenses?: unknown[],
-  corrections?: unknown[] } = {}) {
+  corrections?: unknown[],
+  // The money the window moved by kind, and the signed effect those terms produce: the acta prints one
+  // line per kind present and its expectation is the one rule over them (S17).
+  movementTotals?: unknown[],
+  effective?: string } = {}) {
   const seeded: readonly (readonly [number, number])[] = options.product
     ? [[1, 12], [2, 9], [3, 14], [40, 5]] : [[1, 12], [2, 9], [3, 14]];
   const state = {
@@ -158,7 +162,14 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
     const bootstrap = state.bootstrap;
     // An open settlement publishes the period's totals as zero: they are recorded at the proposal.
     const opening = bootstrap ? '0.00' : '800.00';
-    const expected = bootstrap ? '0.00' : opened ? '7015.00' : '800.00';
+    const cashSales = !bootstrap && opened ? '6430.00' : '0.00';
+    const cashExpenses = !bootstrap && opened ? '215.00' : '0.00';
+    // The effect is the term the expectation is built from, so the stub derives the expectation from the
+    // terms it publishes instead of restating one of them (S4, S17).
+    const cashEffective = options.effective ?? (!bootstrap && opened ? '-215.00' : '0.00');
+    const expected = (Math.round(Number(opening) * 100) + Math.round(Number(cashSales) * 100)
+      + Math.round(Number(cashEffective) * 100)) / 100;
+    const expectedText = expected.toFixed(2);
     const countedCash = state.countedCash;
     const contributedCash = state.contributedCash;
     const fund = state.fund;
@@ -183,10 +194,11 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       closed_at: state.closed ? '2026-09-12T18:31:00Z' : null,
       commission_rate_percent: opened ? '4.50' : null,
       opening_cash: opening,
-      cash_sales: !bootstrap && opened ? '6430.00' : '0.00',
-      cash_expenses: !bootstrap && opened ? '215.00' : '0.00',
-      cash_effective: !bootstrap && opened ? '-215.00' : '0.00',
-      expected_cash: expected,
+      cash_sales: cashSales,
+      cash_expenses: cashExpenses,
+      cash_effective: cashEffective,
+      expected_cash: expectedText,
+      cash_movement_totals: options.movementTotals ?? [],
       counted_cash: countedCash,
       cash_difference: signed,
       contributed_cash: contributedCash,
@@ -662,6 +674,44 @@ describe('the numbers rail (S8, S9, S13)', () => {
     expect(within(rail()).getByText('+ Bs 10,00')).toBeInTheDocument();
     expect(within(rail()).getByText('Sobrante')).toBeInTheDocument();
     expect(within(rail()).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 800,00');
+  });
+
+  it('prints every kind the window moved and the terms add up to the expected drawer (S17)', async () => {
+    // The window of the reproduced defect: 800.00 inherited, 6.430.00 collected in cash, 215.00 of gastos,
+    // an aporte of 200.00, a recaudación of 100.00 and the 25.00 of a sale that came back. The effect is
+    // −215.00 + 200.00 − 100.00 − 25.00 = −140.00 and the expectation is 800.00 + 6.430.00 − 140.00 = 7.090,00.
+    const h = server({ status: 'proposed', effective: '-140.00', movementTotals: [
+      { kind: 'aporte', effective: '200.00' },
+      { kind: 'recaudacion', effective: '-100.00' },
+      { kind: 'devolucion', effective: '-25.00' },
+    ] });
+    await ready(h);
+    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    const aside = rail();
+    // One line per kind present, each with the label it is written with and its own sign.
+    expect(within(aside).getByText('Aportes del período').parentElement).toHaveTextContent('+ Bs 200,00');
+    expect(within(aside).getByText('Recaudaciones del período').parentElement)
+      .toHaveTextContent('− Bs 100,00');
+    expect(within(aside).getByText('Devoluciones del período').parentElement)
+      .toHaveTextContent('− Bs 25,00');
+    // The terms the acta prints produce the drawer it prints: no line is missing and none is counted twice.
+    expect(within(aside).getByText('Fondo heredado').parentElement).toHaveTextContent('Bs 800,00');
+    expect(within(aside).getByText('Ventas en efectivo').parentElement).toHaveTextContent('Bs 6.430,00');
+    expect(within(aside).getByText('Gastos del período').parentElement).toHaveTextContent('− Bs 215,00');
+    expect(within(aside).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 7.090,00');
+  });
+
+  it('prints no line for a kind the window never moved (S17)', async () => {
+    // A period that paid only gastos: the acta prints the four terms it always printed and no zero for a
+    // movement nobody made.
+    const h = server({ status: 'proposed' });
+    await ready(h);
+    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    const aside = rail();
+    expect(within(aside).queryByText('Aportes del período')).not.toBeInTheDocument();
+    expect(within(aside).queryByText('Recaudaciones del período')).not.toBeInTheDocument();
+    expect(within(aside).queryByText('Devoluciones del período')).not.toBeInTheDocument();
+    expect(within(aside).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 7.015,00');
   });
 
   it('names the motive of every expense of the window, with the note under it (S8)', async () => {

@@ -28,6 +28,7 @@ import {
   closingChangedTag, closingCountDifferenceText, closingCountMatchTag, closingCountReading,
   closingEvidencePath, closingEvidenceText,
   closingExpenseEffect, closingExpenseMotive, closingExpenseNote,
+  closingMovementTotalLabel,
   closingSeedQuantity, closingOfferedTabs, closingTabAfter, closingTabLabels, closingTabMarker,
   closingTabsLabel,
   correctionDraftFrom, drawerDraftFrom,
@@ -787,6 +788,13 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                 <div><dt>Ventas en efectivo</dt><dd>{closingMoneyText(rail.cash_sales_cents)}</dd></div>
                 <div><dt>Gastos del período</dt>
                   <dd>{rail.cash_expenses_cents === 0n ? closingMoneyText(0n) : `− ${closingMoneyText(rail.cash_expenses_cents)}`}</dd></div>
+                {/* The rest of the drawer's effect, one line per kind the window moved: the expense above is the
+                    `gasto` kind alone, so a period that received an aporte or paid a recaudación or the return of
+                    a sale states those terms here, each with its own sign. A kind the window never moved prints
+                    no line: an acta never states a zero for a movement nobody made (S17). */}
+                {rail.movement_totals.map(line => <div key={line.kind} data-movement-kind={line.kind}>
+                  <dt>{closingMovementTotalLabel(line.kind)}</dt>
+                  <dd>{closingSignedText(line.effective_cents)}</dd></div>)}
                 <div className="total"><dt>Caja esperada</dt><dd>{closingMoneyText(view.expected_cents)}</dd></div>
               </dl>
               {/* The expenses the total above is made of, each one with the motive it was recorded with

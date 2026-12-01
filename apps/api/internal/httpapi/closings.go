@@ -1717,6 +1717,14 @@ type closingRoundDTO struct {
 	DecidedAt           *string         `json:"decided_at"`
 }
 
+// closingMovementTotalDTO is one entry of the acta's movement totals (S17): the kind of movement the window
+// wrote and the signed effect it adds to the drawer's expectation. It is the term the acta prints beside its
+// net expense, so the lines a reader adds are the lines the expectation was computed from.
+type closingMovementTotalDTO struct {
+	Kind      string `json:"kind"`
+	Effective string `json:"effective"`
+}
+
 // closingDTO is one settlement exactly as this contract publishes it. The derived numbers are the
 // drawer's and are computed on read: `cash_effective` is the signed effect of every movement the branch
 // wrote inside the window, `expected_cash` is the inherited fund plus the cash sales plus that effect --
@@ -1789,7 +1797,14 @@ type closingDTO struct {
 	// recorded them (S12). They are the facts its cash_expenses total was computed from, so the
 	// warehouse sees what it subtracts and the branch what it is charged for.
 	Expenses []closingActaExpenseDTO `json:"expenses"`
-	Rounds   []closingRoundDTO       `json:"rounds"`
+	// CashMovementTotals is the money of the same window by the kind of movement the branch wrote: one entry
+	// per kind present and none for a kind nobody wrote, in the document's own order -- the contribution,
+	// then the collection and the return of a sale (S17). They are the terms the acta prints beside its net
+	// `cash_expenses`, which is the `gasto` kind and is not repeated here, and their signed effects minus
+	// that expense are exactly `cash_effective`: a document whose lines do not produce its effect is never
+	// published.
+	CashMovementTotals []closingMovementTotalDTO `json:"cash_movement_totals"`
+	Rounds             []closingRoundDTO         `json:"rounds"`
 	// Corrections are the corrections of the closed settlement, oldest first: each one with the reason
 	// the warehouse stated, its status, the branch's answer, the payload it offered and -- once
 	// accepted -- the deltas it applied. The drawer above is the signed one plus those deltas, so the
@@ -2236,6 +2251,40 @@ func closingRecord(closing closings.Closing) (closingDTO, error) {
 	if !ok {
 		return unavailable()
 	}
+	// The movement totals are the terms the acta prints beside its net expense, so they are published only
+	// when they produce the effect the same document states: one entry per kind present, in the document's
+	// own order, each carrying the direction its kind states and never a zero. The net expense is the
+	// `gasto` kind and is already `cash_expenses`, so `every other kind - the expense = the effect` is the
+	// identity this whole document rests on (S17).
+	effectCents, ok := closing.CashEffective.Cents()
+	if !ok {
+		return unavailable()
+	}
+	expenseCents, ok := closings.Signed(closing.CashExpenses).Cents()
+	if !ok {
+		return unavailable()
+	}
+	others := int64(0)
+	previousRank := -1
+	totals := make([]closingMovementTotalDTO, 0, len(closing.CashMovementTotals))
+	for _, total := range closing.CashMovementTotals {
+		rank, known := closings.CashMovementTotalRank(total.Kind)
+		cents, signed := total.Effective.Cents()
+		if !known || rank <= previousRank || !signed || cents == 0 ||
+			(cents > 0) != (rank == 0) {
+			return unavailable()
+		}
+		text, ok := closingSignedText(total.Effective)
+		if !ok {
+			return unavailable()
+		}
+		previousRank = rank
+		others += cents
+		totals = append(totals, closingMovementTotalDTO{Kind: total.Kind, Effective: text})
+	}
+	if others-expenseCents != effectCents {
+		return unavailable()
+	}
 	var differenceText, takenText *string
 	switch {
 	case closing.CountedCash == nil:
@@ -2422,7 +2471,7 @@ func closingRecord(closing closings.Closing) (closingDTO, error) {
 		PurchaseFundCounted: purchaseFundCounted, PurchaseFundDifference: purchaseFundDifferenceText,
 		PurchaseFundCash: purchaseFundCash,
 		CountLines:       lines, MaterialLines: sheet, Rounds: rounds, Expenses: expenses,
-		Corrections: corrections,
+		CashMovementTotals: totals, Corrections: corrections,
 	}, nil
 }
 

@@ -1472,6 +1472,83 @@ func windowSignedEffect(ctx context.Context, q querier, branch int16, from, to t
 	return effect, nil
 }
 
+// windowMovementTotals publishes the money of one window by the kind of movement every row of the branch's
+// own book carries (S17): the signed sum of the rows of each kind, one entry per kind present and none for a
+// kind whose net is zero. It is the same ledger view, the same predicate and the same half-open window
+// `windowSignedEffect` and `loadExpenses` read, so the terms an acta prints, the expense it states and the
+// effect its expectation carries describe one window and never three.
+//
+// The `gasto` kind is left out on purpose: the document already states the net expense of the window as
+// `cash_expenses`, with the rows it was computed from in `expenses`, and a second copy of the same money
+// under a second name is a number a reader has to decide between. The order is the document's own -- the
+// contribution, then the two directions the money leaves the drawer with -- and a kind this book never wrote
+// is a shape this domain could not have produced, so the read fails closed instead of publishing it. A kind
+// whose rows net to zero -- a contribution its own correction answered in full -- is left out as well: it
+// adds nothing to the expectation, and an acta never prints a zero term.
+func windowMovementTotals(ctx context.Context, q querier, branch int16, from, to time.Time) ([]CashMovementTotal, error) {
+	rows, err := q.Query(ctx, `SELECT ledger.effect_kind,
+  sum(ledger.effective)::numeric(12,2)::text
+ FROM branch_cash_ledger ledger
+ WHERE ledger.branch_location_id=$1 AND ledger.closing_id IS NULL
+   AND ledger.effect_kind <> '`+metricsMovementExpense+`'
+   AND ledger.occurred_at >= $2 AND ledger.occurred_at < $3
+ GROUP BY ledger.effect_kind
+ ORDER BY array_position(ARRAY['`+metricsMovementContribution+`','`+metricsMovementCollection+`',
+   '`+cashMovementReturn+`']::text[], ledger.effect_kind), ledger.effect_kind`, branch, from, to)
+	if err != nil {
+		return nil, fail(ctx)
+	}
+	defer rows.Close()
+	totals := make([]CashMovementTotal, 0, 3)
+	rank := -1
+	for rows.Next() {
+		var kind, effect string
+		if rows.Scan(&kind, &effect) != nil {
+			return nil, fail(ctx)
+		}
+		// The kind and its direction are the ones this book writes: a total of a kind it does not print, a
+		// kind named twice, or a reading that is not signed money is a row this read could not have summed.
+		position, ok := CashMovementTotalRank(kind)
+		if !ok || position <= rank {
+			return nil, ErrUnavailable
+		}
+		rank = position
+		effective := Signed(effect)
+		cents, ok := effective.Cents()
+		if !ok {
+			return nil, ErrUnavailable
+		}
+		// Only an aporte puts money into the drawer, and a kind that nets to zero is not a term of anything.
+		if cents == 0 {
+			continue
+		}
+		if into := cents > 0; into != (kind == metricsMovementContribution) {
+			return nil, ErrUnavailable
+		}
+		totals = append(totals, CashMovementTotal{Kind: kind, Effective: effective})
+	}
+	if rows.Err() != nil {
+		return nil, fail(ctx)
+	}
+	return totals, nil
+}
+
+// CashMovementTotalRank is the place of one kind in the acta's list of movement totals (S17): the
+// contribution first, because it is the only one that puts money into the drawer, and then the collection and
+// the return of a sale. A kind that is absent from this table is a kind the document does not print, and the
+// read refuses it instead of appending it at the end.
+func CashMovementTotalRank(kind string) (int, bool) {
+	switch kind {
+	case metricsMovementContribution:
+		return 0, true
+	case metricsMovementCollection:
+		return 1, true
+	case cashMovementReturn:
+		return 2, true
+	}
+	return 0, false
+}
+
 // windowEffect publishes the signed sum of a whole window from the text the aggregate rendered. The sum
 // is money this domain publishes, so it is judged before it is read as cents: a total outside the range
 // of a canonical amount is not a number this book can state, and no wrapped int64 is ever published as
@@ -2473,6 +2550,13 @@ func deriveClosing(ctx context.Context, q querier, closing *Closing) error {
 		return err
 	}
 	closing.CashEffective = effect
+	// The same window by the kind of movement the branch wrote: the terms the acta prints beside its net
+	// expense, derived from the rows the effect above was summed from (S17).
+	totals, err := windowMovementTotals(ctx, q, int16(closing.BranchID), closing.PeriodStart, closing.CutAt)
+	if err != nil {
+		return err
+	}
+	closing.CashMovementTotals = totals
 	expected, err := DrawerExpected(closing.OpeningCash, closing.CashSales, effect)
 	if err != nil {
 		return ErrUnavailable

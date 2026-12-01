@@ -307,9 +307,14 @@ type metricsSalesDTO struct {
 }
 
 type metricsCashDTO struct {
-	Opening    string  `json:"opening"`
-	Sales      string  `json:"sales"`
-	Expenses   string  `json:"expenses"`
+	Opening  string `json:"opening"`
+	Sales    string `json:"sales"`
+	Expenses string `json:"expenses"`
+	// Effective is the signed effect of every movement of the window that belongs to no settlement: the third
+	// term of the drawer's identity, opening + sales + effective = expected. `expenses` is the net of the
+	// `gasto` rows ALONE -- the return of a sale is money out and no expense of the branch -- so it is never a
+	// term of that identity and never a way for a client to rederive the expectation (S17).
+	Effective  string  `json:"effective"`
 	Expected   string  `json:"expected"`
 	Counted    *string `json:"counted"`
 	Difference *string `json:"difference"`
@@ -566,27 +571,39 @@ func metricsSalesRecord(sales closings.MetricsSales) (metricsSalesDTO, error) {
 		Units: sales.Units}, nil
 }
 
+// metricsCashRecord renders the drawer of one period and admits every value of it: the three amounts are
+// canonical money, the signed effect is canonical signed money, the expectation is exactly
+// opening + sales + effective -- the drawer's ONE rule, applied by the store's own function, so a card whose
+// terms do not produce it is a number this read could not have written -- and the count and the difference
+// are present together or not at all (S4, S13, S17).
 func metricsCashRecord(cash closings.MetricsCash) (metricsCashDTO, error) {
+	unavailable := func() (metricsCashDTO, error) { return metricsCashDTO{}, closings.ErrUnavailable }
 	for _, amount := range []closings.Money{cash.Opening, cash.Sales, cash.Expenses} {
 		if !metricsMoneyPattern.MatchString(string(amount)) {
-			return metricsCashDTO{}, closings.ErrUnavailable
+			return unavailable()
 		}
 	}
-	if !metricsSignedPattern.MatchString(string(cash.Expected)) {
-		return metricsCashDTO{}, closings.ErrUnavailable
+	if !metricsSignedPattern.MatchString(string(cash.Effective)) ||
+		!metricsSignedPattern.MatchString(string(cash.Expected)) {
+		return unavailable()
+	}
+	expected, err := closings.DrawerExpected(cash.Opening, cash.Sales, cash.Effective)
+	if err != nil || expected != cash.Expected {
+		return unavailable()
 	}
 	record := metricsCashDTO{Opening: string(cash.Opening), Sales: string(cash.Sales),
-		Expenses: string(cash.Expenses), Expected: string(cash.Expected)}
+		Expenses: string(cash.Expenses), Effective: string(cash.Effective),
+		Expected: string(cash.Expected)}
 	if cash.Counted != nil {
 		if !metricsMoneyPattern.MatchString(string(*cash.Counted)) {
-			return metricsCashDTO{}, closings.ErrUnavailable
+			return unavailable()
 		}
 		counted := string(*cash.Counted)
 		record.Counted = &counted
 	}
 	if cash.Difference != nil {
 		if !metricsSignedPattern.MatchString(string(*cash.Difference)) {
-			return metricsCashDTO{}, closings.ErrUnavailable
+			return unavailable()
 		}
 		difference := string(*cash.Difference)
 		record.Difference = &difference

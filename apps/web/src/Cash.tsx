@@ -409,11 +409,14 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     setFormProblem(''); setNotice('');
   }
 
+  // The census of the list: one count per kind the book publishes, the return of a sale included, so the
+  // summary of the net and the rows below it never describe two different windows (S17).
   const kinds = book === null ? null : {
     gasto: book.movements.filter(movement => movement.kind === 'gasto').length,
     aporte: book.movements.filter(movement => movement.kind === 'aporte').length,
     recaudacion: book.movements.filter(movement => movement.kind === 'recaudacion').length,
     correccion: book.movements.filter(movement => movement.kind === 'correccion').length,
+    devolucion: book.movements.filter(movement => movement.kind === 'devolucion').length,
   };
   const netNote = kinds === null ? 'los movimientos del período'
     : [
@@ -421,6 +424,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       movementCount(kinds.aporte, 'aporte', 'aportes'),
       movementCount(kinds.recaudacion, 'recaudación', 'recaudaciones'),
       movementCount(kinds.correccion, 'corrección', 'correcciones'),
+      movementCount(kinds.devolucion, 'devolución', 'devoluciones'),
     ].filter(note => note !== null).join(' · ') || 'sin movimientos en el período';
 
   return <section className="cash-workspace" aria-labelledby="cash-title">
