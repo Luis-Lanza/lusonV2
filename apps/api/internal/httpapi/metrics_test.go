@@ -1341,6 +1341,51 @@ func TestMetricsHTTPTodayCommissionRefusesAnIdentityItCouldNotHaveWritten(t *tes
 	}
 }
 
+// TestMetricsHTTPTodayPublishesASaleReturn pins S17 on the card the screen always shows: the return of a
+// sale is a movement of the window of today, the money leaves the drawer with its own kind, and the card
+// answers 200 instead of an outage -- before this read admitted the kind, one return of a branch turned
+// the whole answer into a 503. The return is no expense of the branch: `expenses` is the net of the
+// gastos, so a return lowers the expectation without inflating what the branch spent.
+func TestMetricsHTTPTodayPublishesASaleReturn(t *testing.T) {
+	f := metricsFixture(t)
+	closed := f.closeSettlement(t, 2,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"fondo inicial"}`)
+	f.contribute(t, 2, "100000.00", "Cambio para devolver una venta")
+	sale := f.sellBattery(t, 2, 1, "96000.00")
+	f.saleReturnOf(t, 2, sale, 1, "96000.00")
+
+	answer := metricsAnswer(t, f.serve(t, f.request(2, "GET",
+		fmt.Sprintf("/api/metrics?period=%d", closed.ID), "")), 200)
+	// The window of today opens at the cut of the last closure, published in whole seconds like every
+	// instant of this card.
+	if answer.Today.Since == nil {
+		t.Fatalf("the card must open the window of today at the last cut: %+v", answer.Today)
+	}
+	since, sinceErr := time.Parse(time.RFC3339, *answer.Today.Since)
+	cut, cutErr := time.Parse(time.RFC3339Nano, closed.CutAt)
+	if sinceErr != nil || cutErr != nil || !since.Equal(cut.Truncate(time.Second)) {
+		t.Fatalf("the card must open the window of today at the last cut: %+v", answer.Today)
+	}
+	// The contribution of the acta closes the list of the movements read from the cut on: the one the
+	// branch wrote and the return are the rows after it.
+	if len(answer.Today.Movements) != 3 {
+		t.Fatalf("the card must list the contribution and the return: %+v", answer.Today.Movements)
+	}
+	last := answer.Today.Movements[len(answer.Today.Movements)-1]
+	if last.Kind != "devolucion" || last.Amount != "96000.00" || last.Effective != "-96000.00" ||
+		last.OccurredAt == "" {
+		t.Fatalf("the return must be listed as money out of the drawer: %+v", last)
+	}
+	// opening 100.00 + the cash the window collected (nothing: the sale was settled by card) + the signed
+	// effect of its movements (100000.00 - 96000.00) = 4100.00, and the return is no expense: the card's
+	// expense is the net of the gasto rows of the window.
+	if answer.Today.Sales != "0.00" || answer.Today.Expenses != "0.00" ||
+		answer.Today.Effective != "4000.00" || answer.Today.Expected != "4100.00" ||
+		answer.Today.Sold != "96000.00" {
+		t.Fatalf("the card must state the drawer a return leaves: %+v", answer.Today)
+	}
+}
+
 // TestMetricsHTTPFundToday proves the block the screen shows beside the drawer of today (S15-S17): the
 // purchase envelope of the branch is published by the three sources, states its cut as an RFC3339
 // instant or null, and carries the balance of the branch's book -- sum(effective) of

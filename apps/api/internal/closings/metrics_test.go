@@ -908,6 +908,32 @@ func TestMetricsTodayStartsAtZeroWithoutAClosedSettlement(t *testing.T) {
 	}
 }
 
+// TestMetricsTodayPublishesASaleReturn pins the same fact on the card of the drawer: the return is
+// listed with its own kind and its negative effect, and it is not an expense of the window -- the
+// expense of the card is read from the rows whose effect kind is a `gasto`, so the return lowers the
+// expectation without inflating what the branch spent.
+func TestMetricsTodayPublishesASaleReturn(t *testing.T) {
+	e := fixture(t)
+	e.book(t, 2, "aporte", "100.00", "Cambio para el cajón", nil)
+	e.saleReturn(t, 1, "25.00")
+
+	today := historyOf(t, e).Today
+	if len(today.Movements) != 2 {
+		t.Fatalf("the card must list the return of the window: %+v", today.Movements)
+	}
+	last := today.Movements[len(today.Movements)-1]
+	if last.Kind != "devolucion" || last.Amount != closings.Money("25.00") ||
+		last.Effective != closings.Signed("-25.00") {
+		t.Fatalf("the return must be listed as money out: %+v", last)
+	}
+	if today.Sales != "0.00" || today.Expenses != "0.00" {
+		t.Fatalf("a return is neither a sale nor an expense of the drawer: %+v", today)
+	}
+	if today.Effective != closings.Signed("75.00") || today.Expected != closings.Signed("75.00") {
+		t.Fatalf("the expectation must subtract the return once: %+v", today)
+	}
+}
+
 // TestMetricsTodayListsMovementsOldestFirstWithoutMovingTheExpectation pins S13 and S14 together: the
 // ledger rows of the window are listed from the oldest to the newest with their kind, amount and
 // moment, and they are never terms of the expectation -- the identity is the settlement's, so a

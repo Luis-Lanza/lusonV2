@@ -17,17 +17,26 @@ import {
 } from './closingModel';
 import { centsToMoney, moneyCents } from './pointOfSaleModel';
 
-/** The four kinds of the book: the three directions the branch writes and the correction. */
-export type CashKind = 'gasto' | 'aporte' | 'recaudacion' | 'correccion';
+/**
+ * The five kinds of the book: the three directions the branch writes, the correction that answers one of
+ * them and the return a sale hands back when it comes back (`devolucion`), which is money out of the
+ * drawer of the open period and is written by its own document (S17).
+ */
+export type CashKind = 'gasto' | 'aporte' | 'recaudacion' | 'correccion' | 'devolucion';
 /** The three kinds the branch records as a direction of its drawer: a correction has its own route. */
 export type CashWrittenKind = 'gasto' | 'aporte' | 'recaudacion';
+/** The kinds a row's direction can be stated with: the three of the period and the return, never the
+ * correction, because a correction carries the kind of the movement it answers. */
+export type CashEffectKind = CashWrittenKind | 'devolucion';
 
 export const cashWrittenKinds: readonly CashWrittenKind[] = ['gasto', 'aporte', 'recaudacion'];
-const cashKinds: readonly CashKind[] = ['gasto', 'aporte', 'recaudacion', 'correccion'];
+const cashKinds: readonly CashKind[] = ['gasto', 'aporte', 'recaudacion', 'correccion', 'devolucion'];
+const cashEffectKinds: readonly CashEffectKind[] = [...cashWrittenKinds, 'devolucion'];
 
 /** The words every kind is written with: a badge says the kind, never only its colour (S8). */
 export const cashKindLabels: Readonly<Record<CashKind, string>> = Object.freeze({
   gasto: 'Gasto', aporte: 'Aporte', recaudacion: 'Recaudación', correccion: 'Corrección',
+  devolucion: 'Devolución',
 });
 
 /** The contract's own bounds, mirrored so a payload this client cannot express never leaves the screen. */
@@ -136,7 +145,7 @@ export interface CashMovement {
 export interface CashLedgerEntry {
   readonly id: number;
   readonly kind: CashKind;
-  readonly effect_kind: CashWrittenKind;
+  readonly effect_kind: CashEffectKind;
   readonly amount_cents: bigint;
   readonly effective_cents: bigint;
   readonly description: string;
@@ -302,6 +311,14 @@ function writtenKind(value: unknown): CashWrittenKind {
   return value as CashWrittenKind;
 }
 
+/** The kind whose direction a row carries: the three of the period and the return, never a correction. */
+function effectKind(value: unknown): CashEffectKind {
+  if (typeof value !== 'string' || !cashEffectKinds.includes(value as CashEffectKind)) {
+    return invalidResponse();
+  }
+  return value as CashEffectKind;
+}
+
 function anyKind(value: unknown): CashKind {
   if (typeof value !== 'string' || !cashKinds.includes(value as CashKind)) return invalidResponse();
   return value as CashKind;
@@ -403,7 +420,7 @@ function ledgerEntry(value: unknown): CashLedgerEntry {
     'category_label', 'evidence']);
   const id = integer(record.id, 1, cashMaxID);
   const kind = anyKind(record.kind);
-  const effect_kind = writtenKind(record.effect_kind);
+  const effect_kind = effectKind(record.effect_kind);
   const amount_cents = positiveMoney(record.amount);
   const effective_cents = wireMoney(record.effective, true);
   const corrects_id = record.corrects_id === null
@@ -421,7 +438,8 @@ function ledgerEntry(value: unknown): CashLedgerEntry {
   // A correction carries the kind of the movement it answers; every other row carries its own.
   if (kind !== 'correccion' && effect_kind !== kind) return invalidResponse();
   // The direction is the one effect_kind states, inverted for a correction: an aporte enters the
-  // drawer, a gasto and a recaudación leave it, and the correction of a gasto puts the money back.
+  // drawer, a gasto, a recaudación and the devolución of a sale leave it, and the correction of a gasto
+  // puts the money back (S17).
   const into = (effect_kind === 'aporte') !== (kind === 'correccion');
   if (into !== (effective_cents > 0n)) return invalidResponse();
   // The view states the effect as the amount with its sign: an effect of another magnitude is not

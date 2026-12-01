@@ -2013,8 +2013,8 @@ func closingCashLedgerRecord(book closings.CashLedger) (closingCashLedgerDTO, er
 
 // closingCashLedgerMovementRecord admits one row of the book and publishes it as money: the positive
 // amount the branch stated, the signed effect the row carries and the direction that kind states -- into
-// the drawer for an aporte, out of it for a gasto or a recaudacion, and the opposite of the movement it
-// answers for a correction (S13).
+// the drawer for an aporte, out of it for a gasto, a recaudacion or the devolucion of a sale that came
+// back, and the opposite of the movement it answers for a correction (S13, S17).
 func closingCashLedgerMovementRecord(movement closings.CashMovement) (closingCashLedgerMovementDTO, bool) {
 	amount, ok := closingAmountText(movement.Amount)
 	if !ok || amount == "0.00" {
@@ -2030,7 +2030,7 @@ func closingCashLedgerMovementRecord(movement closings.CashMovement) (closingCas
 	if !ok || description != movement.Description || movement.ID < 1 ||
 		movement.CreatedByAccountID < 1 || !closings.AccountUsername(movement.CreatedByUsername) ||
 		!closingCashMovementKind(movement.Kind) ||
-		!metricsMovementKindValid(movement.EffectKind) {
+		!metricsMovementEffectKindValid(movement.EffectKind) {
 		return closingCashLedgerMovementDTO{}, false
 	}
 	if (movement.Kind == "correccion") != (movement.CorrectsID != nil) ||
@@ -2071,11 +2071,13 @@ func closingCashLedgerMovementRecord(movement closings.CashMovement) (closingCas
 		Evidence: evidence}, true
 }
 
-// closingCashMovementKind admits the four kinds of the branch's book: the three the branch records as
-// directions of its drawer and the correction that answers one of them (S6).
-func closingCashMovementKind(kind string) bool {
-	return metricsMovementKindValid(kind) || kind == "correccion"
-}
+// closingCashMovementKind admits every kind the branch's book publishes: the three the branch records as
+// directions of its drawer, the correction that answers one of them and the return a sale document writes
+// (S6, S17). The enumeration is stated once and reused, so the book and the card of the same drawer never
+// spell the kinds differently; and it is the read's admission, never the write's, because the kinds the
+// branch records itself stay the three of `metricsMovementKindValid` -- a return is written by the
+// document that states it.
+func closingCashMovementKind(kind string) bool { return metricsMovementKindPublished(kind) }
 
 // closingAmountText admits only the canonical two-decimal text this contract publishes.
 func closingAmountText(amount closings.Money) (string, bool) {

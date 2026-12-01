@@ -4523,6 +4523,124 @@ func closingCashLedgerOf(t *testing.T, f *closingHTTPFixture, from, to string) c
 	return book
 }
 
+// sellBattery issues one battery of the branch through the point of sale the fixture mounts and returns
+// the identity of the document it wrote. A return answers a sale that exists, so this is the sale: it is
+// priced at the amount the test states and paid by card, so the cash of the document never enters the
+// drawer the assertions read and the money of the return is the money it was sold for (S14).
+func (f *closingHTTPFixture) sellBattery(t *testing.T, branch, variant int64, unitPrice string) int64 {
+	t.Helper()
+	var entry int64
+	if err := f.p.QueryRow(f.ctx, `SELECT catalog_entry_id FROM catalog_variants WHERE id=$1`,
+		int32(variant)).Scan(&entry); err != nil {
+		t.Fatalf("the catalogue entry of variant %d could not be read: %v", variant, err)
+	}
+	if _, err := f.prices.Write(f.ctx, auth.Identity{AccountID: 1, Location: auth.Location{ID: 1}},
+		pricing.WriteInput{CatalogEntryID: entry, MinPrice: pricing.Money(unitPrice),
+			SuggestedPrice: pricing.Money(unitPrice), BranchIDs: []int64{branch}}); err != nil {
+		t.Fatalf("the price of the battery the return answers could not be stated: %v", err)
+	}
+	f.stockBranch(t, branch, []int64{variant}, 5)
+	body := fmt.Sprintf(`{"payments":[{"method":"card","amount":%q}],`+
+		`"customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123",`+
+		`"address":"Av. Colón 1234"},"lines":[{"variant_id":%d,"quantity":1,`+
+		`"unit_price":%q,"units":%s}]}`, unitPrice, variant, unitPrice, saleUnitsJSON(1, 0))
+	if w := f.serve(t, f.request(int(branch), "POST", "/api/sales", body)); w.Code != 201 {
+		t.Fatalf("the sale the return answers must be issued: %d %s", w.Code, w.Body.String())
+	}
+	var sale int64
+	if err := f.p.QueryRow(f.ctx, `SELECT id FROM sales WHERE branch_location_id=$1
+ ORDER BY id DESC LIMIT 1`, int16(branch)).Scan(&sale); err != nil {
+		t.Fatalf("the sale the return answers could not be read: %v", err)
+	}
+	return sale
+}
+
+// saleReturnOf writes one sale return of the branch through the schema's own doors and returns the
+// document it stated. A `devolucion` of the till has no other way to exist: its money is written by the
+// document that states it and by no route of this API (S17), so the fixture states the document the way
+// the counter's own route will. The whole line comes back, which is what makes the return the money of
+// the sale it answers (S14).
+func (f *closingHTTPFixture) saleReturnOf(t *testing.T, branch, sale, variant int64,
+	unitPrice string) int64 {
+	t.Helper()
+	tx, err := f.p.Begin(f.ctx)
+	if err != nil {
+		t.Fatalf("the return of sale %d could not be stated: %v", sale, err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	var id int64
+	if err := tx.QueryRow(f.ctx, `INSERT INTO sale_returns(operation_key,sale_id,branch_location_id,
+  kind,amount,reason,created_by_account_id)
+ VALUES($1,$2,$3,'devolucion',$4,'Devolución de prueba del cajón',$5) RETURNING id`,
+		fmt.Sprintf("http-sale-return-%d", sale), sale, int16(branch), unitPrice,
+		int32(branch)).Scan(&id); err != nil {
+		t.Fatalf("the return document of sale %d could not be written: %v", sale, err)
+	}
+	if _, err := tx.Exec(f.ctx, `INSERT INTO sale_return_lines(
+  return_id,sale_id,variant_id,quantity,unit_price) VALUES($1,$2,$3,1,$4)`,
+		id, sale, int32(variant), unitPrice); err != nil {
+		t.Fatalf("the line of return %d could not be written: %v", id, err)
+	}
+	if _, err := tx.Exec(f.ctx, `INSERT INTO sale_return_units(
+  return_id,sale_id,variant_id,unit_ordinal) VALUES($1,$2,$3,1)`,
+		id, sale, int32(variant)); err != nil {
+		t.Fatalf("the unit of return %d could not be written: %v", id, err)
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatalf("the return of sale %d could not be committed: %v", sale, err)
+	}
+	return id
+}
+
+// TestClosingsCashLedgerPublishesASaleReturn pins S17 over HTTP: a sale that comes back is the fifth kind
+// of the branch's book, and the ledger publishes it as the kind the row is stored with -- a `devolucion`
+// and never an expense renamed -- with the money leaving the drawer. Before this read admitted the kind,
+// one return of a branch turned the whole book into a 503 and the screen lost the drawer it shows.
+func TestClosingsCashLedgerPublishesASaleReturn(t *testing.T) {
+	f := closingFixture(t)
+	closed := f.closeSettlement(t, 2,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"fondo inicial"}`)
+	// The till holds what it hands back: the contribution leaves 100100.00 in a drawer that pays 96000.00
+	// for the battery the client brings back.
+	f.contribute(t, 2, "100000.00", "Cambio para devolver una venta")
+	sale := f.sellBattery(t, 2, 1, "96000.00")
+	f.saleReturnOf(t, 2, sale, 1, "96000.00")
+
+	var book closingCashLedgerWire
+	closingCashWire(t, f.serve(t, f.request(2, "GET", "/api/closings/cash-ledger", "")), 200,
+		closingCashLedgerKeys, &book)
+	if book.Since == nil || *book.Since != closed.CutAt || book.Until != nil {
+		t.Fatalf("the book must open at the cut of the last closure and close nowhere: %+v", book)
+	}
+	// The sale was settled by card, so the window collected no cash: the contribution puts money into the
+	// drawer and the return takes it out, and the expectation carries both exactly once.
+	if book.Opening != "100.00" || book.Sales != "0.00" || book.Effective != "4000.00" ||
+		book.Expected != "4100.00" || book.Truncated {
+		t.Fatalf("the book must state the drawer a return leaves: %+v", book)
+	}
+	if len(book.Movements) != 2 {
+		t.Fatalf("the book must list the movement and the return: %+v", book.Movements)
+	}
+	row := book.Movements[1]
+	if row.Kind != "devolucion" || row.EffectKind != "devolucion" || row.Amount != "96000.00" ||
+		row.Effective != "-96000.00" || row.CorrectsID != nil || row.CategoryID != nil ||
+		row.CategoryLabel != nil || row.Evidence != nil || row.CreatedByAccountID != 2 ||
+		row.Description != "Devolución de la venta 000001" {
+		t.Fatalf("the return must be published as the money out it is: %+v", row)
+	}
+	// A return is money out and its direction is strict on this side too: the row is negative, and the
+	// signed effect is the amount it states with the sign of the direction that kind states.
+	cents, ok := closings.Signed(row.Effective).Cents()
+	if !ok || cents != -9600000 {
+		t.Fatalf("the return must carry the negative effect of its kind: %+v", row)
+	}
+	// The read admits the kind and no write does: a return is written by the document that states it, so
+	// the cash API still refuses the kind instead of recording a movement with no document behind it (S17).
+	f.refused(t, f.request(2, "POST", "/api/closings/cash-movements",
+		`{"kind":"devolucion","amount":"1.00","description":"Devolución del cajón"}`), 400,
+		`{"error":"invalid_request"}`)
+}
+
 // TestClosingMomentPublishesTheInstantTheColumnHolds pins the precision of every published instant:
 // the seconds are always stated and the fraction the column holds is published with them, so the text
 // re-reads as the same instant and a window bound taken from it describes the same half-open interval

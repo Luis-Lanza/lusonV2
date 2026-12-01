@@ -4292,6 +4292,50 @@ func (e *env) book(t *testing.T, branch int, kind, amount, description string, c
 	return id
 }
 
+// saleReturn writes one sale return of branch 2 through the schema's own doors and returns the document
+// it stated. It is the only way a `devolucion` row of the till can exist: the money of a return is
+// written by the document that states it, at the depth only a trigger reaches, and a bare ledger insert
+// is refused by name (LV033). The sale is issued by the point of sale -- one battery with its serial at
+// the price the test states, paid by card so no cash of the sale enters the drawer the assertions read
+// -- and the whole line comes back, so the money the document returns is the money it was sold for (S14,
+// S17).
+func (e *env) saleReturn(t *testing.T, variant int64, unitPrice string) int64 {
+	t.Helper()
+	e.sell(t, variant, 1, unitPrice, sales.PaymentCard)
+	var sale int64
+	if err := e.pool.QueryRow(e.ctx, `SELECT id FROM sales
+ WHERE branch_location_id=2 ORDER BY id DESC LIMIT 1`).Scan(&sale); err != nil {
+		t.Fatalf("the sale the return answers could not be read: %v", err)
+	}
+	// The document, its line and its unit are one transaction: a return states the money of the lines it
+	// returns, and that total is judged when the transaction that wrote it ends.
+	tx, err := e.pool.Begin(e.ctx)
+	if err != nil {
+		t.Fatalf("the return of sale %d could not be stated: %v", sale, err)
+	}
+	defer func() { _ = tx.Rollback(e.ctx) }()
+	var id int64
+	if err := tx.QueryRow(e.ctx, `INSERT INTO sale_returns(
+  operation_key,sale_id,branch_location_id,kind,amount,reason,created_by_account_id)
+ VALUES($1,$2,2,'devolucion',$3,'Devolución de prueba del cajón',2) RETURNING id`,
+		fmt.Sprintf("sale-return-probe-%d", serials.Add(1)), sale, unitPrice).Scan(&id); err != nil {
+		t.Fatalf("the return document could not be written: %v", err)
+	}
+	if _, err := tx.Exec(e.ctx, `INSERT INTO sale_return_lines(
+  return_id,sale_id,variant_id,quantity,unit_price) VALUES($1,$2,$3,1,$4)`,
+		id, sale, variant, unitPrice); err != nil {
+		t.Fatalf("the line of return %d could not be written: %v", id, err)
+	}
+	if _, err := tx.Exec(e.ctx, `INSERT INTO sale_return_units(
+  return_id,sale_id,variant_id,unit_ordinal) VALUES($1,$2,$3,1)`, id, sale, variant); err != nil {
+		t.Fatalf("the unit of return %d could not be written: %v", id, err)
+	}
+	if err := tx.Commit(e.ctx); err != nil {
+		t.Fatalf("the return of sale %d could not be committed: %v", sale, err)
+	}
+	return id
+}
+
 // correction answers one movement of the branch's book with the compensating row of its own kind,
 // which is how an immutable ledger states a wrong row (S6).
 func (e *env) correction(t *testing.T, branch int, corrects int64, amount, description string) int64 {
@@ -4496,6 +4540,37 @@ func TestCashLedgerStatesTheDrawerOfTheWindow(t *testing.T) {
 	empty, err := e.store.CashLedger(e.ctx, identity(2), nil, &until)
 	if err != nil || len(empty.Movements) != 0 || empty.Opening != "500.00" || empty.Sales != "0.00" {
 		t.Fatalf("a window before the cut holds nothing: %+v %v", empty, err)
+	}
+}
+
+// TestCashLedgerPublishesASaleReturn pins S17 on the book of the screen: a sale return is the fifth
+// kind of the ledger, the money it hands back leaves the drawer and the book publishes it as the stored
+// kind -- `devolucion` and not an expense renamed -- so a reader can tell a return from a gasto. The
+// row is one term of the signed effect and the signed effect is one term of the expectation, so the
+// drawer subtracts the money exactly once.
+func TestCashLedgerPublishesASaleReturn(t *testing.T) {
+	e := fixture(t)
+	e.book(t, 2, "aporte", "100.00", "Cambio para el cajón", nil)
+	e.saleReturn(t, 1, "25.00")
+	book, err := e.store.CashLedger(e.ctx, identity(2), nil, nil)
+	if err != nil {
+		t.Fatalf("a return must not break the book: %v", err)
+	}
+	if len(book.Movements) != 2 {
+		t.Fatalf("the book must list the return of the window: %+v", book.Movements)
+	}
+	last := book.Movements[len(book.Movements)-1]
+	if last.Kind != "devolucion" || last.Effective != closings.Signed("-25.00") {
+		t.Fatalf("the return must be published as money out: %+v", last)
+	}
+	if last.Amount != closings.Money("25.00") || last.EffectKind != "devolucion" {
+		t.Fatalf("the return must publish its own amount and direction: %+v", last)
+	}
+	// The return is money out of the drawer, so it is no part of what the window sold, and the
+	// expectation carries it once: the book's own identity over the rows it publishes.
+	if book.Sales != "0.00" || book.Effective != closings.Signed("75.00") ||
+		book.Expected != closings.Signed("75.00") {
+		t.Fatalf("the expectation must subtract the return once: %+v", book)
 	}
 }
 

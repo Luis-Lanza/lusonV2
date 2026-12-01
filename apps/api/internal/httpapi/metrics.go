@@ -766,23 +766,35 @@ func metricsMovementKindValid(kind string) bool {
 	return kind == "gasto" || kind == "recaudacion" || kind == "aporte"
 }
 
-// metricsMovementKindPublished admits the four kinds a row of the ledger can be when the drawer of
-// today lists it: the three the branch records of its own period and the correction that answers one
-// of them (S4, S6, S13). It is the read's admission and never the write's: nothing is recorded as a
-// correction through the path above.
+// metricsMovementKindPublished admits the five kinds a row of the ledger can be when the drawer of
+// today lists it: the three the branch records of its own period, the correction that answers one of
+// them and the return a sale document writes when a sale comes back (S4, S6, S13, S17). It is the read's
+// admission and never the write's: nothing is recorded as a correction or as a return through the path
+// above -- a return is written by the document that states it and by no route of this API.
 func metricsMovementKindPublished(kind string) bool {
-	return metricsMovementKindValid(kind) || kind == "correccion"
+	return metricsMovementKindValid(kind) || kind == "correccion" || kind == "devolucion"
+}
+
+// metricsMovementEffectKindValid admits every kind a row's effect can carry: the three directions the
+// branch records of its own period and the return, which states a direction of its own (S6, S17). The
+// correction is not one of them -- an effect is never the kind of a correction, because a correction
+// carries the kind of the movement it answers.
+func metricsMovementEffectKindValid(kind string) bool {
+	return metricsMovementKindValid(kind) || kind == "devolucion"
 }
 
 // metricsMovementDirection reports whether one signed effect is the direction the ledger states for a row
-// of that kind: an aporte puts money into the drawer, a gasto or a recaudacion take it out, and a
-// correction states the opposite direction of the movement it answers, so either sign is a reading and
-// the zero is not one (S6, S13).
+// of that kind: an aporte puts money into the drawer, and every other kind states money out of it -- the
+// gasto, the recaudacion and the devolucion a sale hands back -- while a correction states the opposite
+// direction of the movement it answers, so either sign is a reading and the zero is not one (S6, S13,
+// S17). The return is stated as its own case and never left to the default: the database signs every
+// kind that is not an aporte negative, so a return whose effect entered the drawer is not a row this
+// read wrote.
 func metricsMovementDirection(kind string, cents int64) bool {
 	switch kind {
 	case "aporte":
 		return cents > 0
-	case "gasto", "recaudacion":
+	case "gasto", "recaudacion", "devolucion":
 		return cents < 0
 	default:
 		return cents != 0

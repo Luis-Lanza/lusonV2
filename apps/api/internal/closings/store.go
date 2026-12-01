@@ -1138,6 +1138,14 @@ const (
 	// it (S6). It is named once here and reused by every read of the book, so no two readers spell the
 	// same kind differently.
 	cashMovementCorrection = "correccion"
+	// cashMovementReturn is the kind the sale returns write (080, S17): the money the branch hands back
+	// to the customer out of its own drawer when a sale comes back. It is a movement of the period like a
+	// gasto -- its own branch signs it, the drawer must hold it and it is money out -- and it differs in
+	// the two facts that are the expense's own: it names no motive of the closed list and it carries no
+	// receipt, because the return document is the record of what it paid for. Only the return document
+	// writes it, so no write path of this package admits it and every read of the book publishes it with
+	// the kind it is stored with, never renamed to an expense.
+	cashMovementReturn = "devolucion"
 	// cashLedgerMovements is how many rows the book of a window publishes: the newest ones are kept, so
 	// a long window can never flood the screen. The total of the window is not bounded by it: the
 	// aggregate above reads every row of the window and the book states that its list is truncated.
@@ -1487,10 +1495,10 @@ func windowEffect(window int64, total string) (Signed, error) {
 
 // stored revalidates one row of the ledger view and publishes it as money, returning the signed effect
 // the row carries. It refuses everything this domain could not have written: the amount is canonical and
-// positive, the row belongs to the branch of the session, the kind is one of the four the ledger admits,
+// positive, the row belongs to the branch of the session, the kind is one of the five the ledger admits,
 // the effect carries the direction that kind states, a correction names exactly one movement and no other
-// kind names one, the description is canonical text and the instant is set (S6, S13). A row that fails
-// any of them is never published: the caller fails closed on false.
+// kind names one, the description is canonical text and the instant is set (S6, S13, S17). A row that
+// fails any of them is never published: the caller fails closed on false.
 func (m *CashMovement) stored(branch int16, amount, effect string) (int64, bool) {
 	if m.ID < 1 || m.BranchID != int64(branch) || m.CreatedByAccountID < 1 || m.OccurredAt.IsZero() ||
 		!AccountUsername(m.CreatedByUsername) {
@@ -1533,32 +1541,35 @@ func (m *CashMovement) stored(branch int16, amount, effect string) (int64, bool)
 	return cents, true
 }
 
-// cashMovementKind admits the four kinds the ledger records: the expense the branch paid out of the
-// drawer, the collection it gave up, the contribution it received and the correction that answers one
-// of them.
+// cashMovementKind admits the five kinds the ledger records: the expense the branch paid out of the
+// drawer, the collection it gave up, the contribution it received, the return it handed back when a sale
+// came back and the correction that answers one of them.
 func cashMovementKind(kind string) bool {
-	return cashMovementPeriodKind(kind) || kind == cashMovementCorrection
+	return cashMovementPeriodKind(kind) || kind == cashMovementCorrection || kind == cashMovementReturn
 }
 
 // cashMovementPeriodKind admits the three kinds the branch records of its own period: the expense it
 // paid out, the collection it gave up and the contribution it received. A correction is not one of them:
-// it answers another movement instead of stating a direction of its own (S6).
+// it answers another movement instead of stating a direction of its own (S6). Neither is a return: a
+// `devolucion` is written by the return document and by nothing this API records, so it is admitted by
+// the reads and refused by both write paths that ask this function (S17).
 func cashMovementPeriodKind(kind string) bool {
 	return kind == metricsMovementExpense || kind == metricsMovementCollection ||
 		kind == metricsMovementContribution
 }
 
-// cashMovementEffectKind admits the three directions a row can carry. A correction carries the kind of
+// cashMovementEffectKind admits the four directions a row can carry. A correction carries the kind of
 // the movement it answers, so an effect is never the correction itself: the ledger refuses a correction
 // of a correction (S6) and this read refuses to describe one.
 func cashMovementEffectKind(kind string) bool {
 	return kind == metricsMovementExpense || kind == metricsMovementCollection ||
-		kind == metricsMovementContribution
+		kind == metricsMovementContribution || kind == cashMovementReturn
 }
 
 // cashMovementDirection reports whether one signed effect is the direction the ledger states for it: an
-// aporte puts money into the drawer, a gasto or a recaudacion take it out, and a correction states the
-// opposite direction of the movement it answers -- a corrected gasto returns money to the drawer (S13).
+// aporte puts money into the drawer, and every other kind -- a gasto, a recaudacion and a devolucion --
+// takes it out (S13, S17). A correction states the opposite direction of the movement it answers: a
+// corrected gasto returns money to the drawer.
 func cashMovementDirection(kind, effectKind string, cents int64) bool {
 	into := (effectKind == metricsMovementContribution) != (kind == cashMovementCorrection)
 	if into {
