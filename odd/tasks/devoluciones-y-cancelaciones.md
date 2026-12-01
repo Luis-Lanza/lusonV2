@@ -221,3 +221,24 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   secuencial—; y los dos portones del serial no están probados bajo `REPEATABLE READ` (F7). Además, el rechazo de
   una venta de otra sucursal se probó por mapeo y no por ruta, y el flake de `TransferPending`/`AccountAdministration`
   sigue ahí, ajeno a esta vertical y sin dueño.
+- **L26** F7 resuelto **por la base**, como decidió el humano. `083` crea `sale_live_serials` —una fila por unidad
+  vendida viva, clave única sobre el serial plegado, FK a `sale_units`— con backfill de lo existente y
+  mantenimiento **sólo por trigger**: el alta registra, la devolución libera, cada uno en la transacción que
+  declara el hecho. El rechazo conserva su forma (`LV009` con el serial en el `DETAIL`); el portón de fila dice
+  primero bajo su lock y su lectura ahora pregunta a la proyección, y el `unique_violation` de la clave se mapea al
+  mismo rechazo, así que la respuesta es del dominio la haya atrapado quien la haya atrapado. Se retiraron el
+  trigger a nivel de sentencia de `081` y su índice de expresión: eran una segunda opinión que sólo puede
+  contradecir a la primera.
+- **L27** El costo aceptado de L26, escrito donde se lee: sólo los triggers mantienen la proyección, y un camino
+  futuro que escriba unidades sin pasar por ellos dejaría un serial vivo para siempre sin que nadie lo vea. Por eso
+  el invariante está en el encabezado de `083` y hay un test de deriva tras una secuencia mixta (vender, devolver,
+  revender, vender otro), más una guarda `LV034` que impide escribir la proyección a mano.
+- **L28** `084` cierra el último lector que quedaba plegando el serial sobre toda la tabla: el portón de garantías
+  ahora resuelve la unidad por la proyección (probe de clave + join), sin cambiar ninguna de sus respuestas —el
+  delta contra `081` está fijado por test: siete líneas de resolución afuera, seis de proyección adentro, y la
+  lista ordenada de `ERRCODE`/`MESSAGE`/`DETAIL` idéntica—. Un serial devuelto que nadie recompró responde `LW002`,
+  igual que uno nunca vendido, y no se guarda nada.
+- **L29** Plan de publicación, en orden de dependencia: **A** `080` y el documento; **B** `081` —las correcciones de
+  guardas, el que necesita revisión real—; **C** `082`+`083`+`084` —plata final, la garantía del serial y el último
+  lector—; **D** store, HTTP y contrato congelado; **E** pantalla, e2e y los arreglos de cierre (métricas, acta,
+  libros y copias). Cinco PRs, cada uno con su propio mensaje y su propia evidencia.
