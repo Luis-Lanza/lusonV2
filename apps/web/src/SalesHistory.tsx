@@ -2,9 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from './shared/TransferDate';
 import { customerLabel, formatMoney, moneyCents, paymentLabel, warrantyLabel, type SaleCustomer } from './pointOfSaleModel';
 import {
-  SalesAPIError, createSalesAPI, salesDefaultPageSize, salesErrorMessages, salesHistoryUnavailable, salesPageSizes,
-  warrantyPath, type SaleDetail, type SalesPage, type SaleSummary, type SalesErrorCode,
+  SalesAPIError, createSalesAPI, saleDetailUnavailable, salesDefaultPageSize, salesErrorMessages,
+  salesHistoryUnavailable, salesPageSizes, warrantyPath, type SaleDetail, type SalesPage, type SaleSummary,
+  type SalesErrorCode, type SaleReturnKind, type SaleReturnLineInput, type SaleReturnStatus,
 } from './salesAPI';
+import {
+  canonicalReturnReason, chosenReturnLines, returnAmountCents, returnsAfter, saleReturnAttempt,
+  saleReturnEmptySelectionMessage, saleReturnFailureIsFinal, saleReturnKeyMessage, saleReturnLineLabel,
+  saleReturnMaxReason, saleReturnOffer, saleReturnReasonMessage, saleReturnRefusal, saleReturnSelectionMessage,
+  saleReturnSessionMessage, wholeReturnCents,
+  type SaleReturnAttempt, type SaleReturnOffer,
+} from './saleReturnModel';
 import './point-of-sale.css';
 
 interface HistoryState {
@@ -23,8 +31,18 @@ interface OpenDocument {
 type PaymentFilter = '' | 'cash' | 'card' | 'transfer' | 'qr' | 'mixed';
 const paymentFilters: readonly PaymentFilter[] = ['', 'cash', 'transfer', 'card', 'qr', 'mixed'];
 
+/** The return modal: one sale, the document it unfolds and the reason it could not be read. */
+interface ReturnModal {
+  readonly sale: SaleSummary;
+  readonly phase: 'loading' | 'ready' | 'error';
+  readonly detail: SaleDetail | null;
+  readonly problem: string;
+}
+
 export interface SalesHistoryProps {
   branch?: string;
+  /** The session token a return is stated with: the mutation guard of the collection requires it. */
+  csrf?: string;
   fetcher?: typeof globalThis.fetch;
 }
 
@@ -50,7 +68,19 @@ const preVerticalNote = 'Venta emitida antes de que el punto de venta registrara
 const customerLine = (customer: SaleCustomer): string =>
   [customer.address.trim(), customer.phone, customer.document].filter(part => part !== '').join(' · ');
 
-export default function SalesHistory({ branch = 'esta sucursal', fetcher = globalThis.fetch }: SalesHistoryProps) {
+/**
+ * How the return of one sale stands, from the block its detail published: the sale came back
+ * whole, the month of the sale is over, a part already came back, or nothing did (S5, S15).
+ */
+function returnPosition(status: SaleReturnStatus): string | null {
+  if (status.fully_returned) return 'Devuelta';
+  if (status.expired) return 'Fuera de plazo';
+  if (moneyCents(status.returned_amount) > 0n) return 'Devolución parcial';
+  return null;
+}
+
+export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
+  fetcher = globalThis.fetch }: SalesHistoryProps) {
   const api = useMemo(() => createSalesAPI(fetcher), [fetcher]);
   const [search, setSearch] = useState('');
   const [method, setMethod] = useState<PaymentFilter>('');
@@ -59,6 +89,19 @@ export default function SalesHistory({ branch = 'esta sucursal', fetcher = globa
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<HistoryState>({ phase: 'loading', page: null, problem: salesHistoryUnavailable });
   const [open, setOpen] = useState<OpenDocument | null>(null);
+  // What each sale already returned, learned from its own detail: the row reads as returned from
+  // the server's answer and never from a quantity this screen counted (S15).
+  const [returns, setReturns] = useState<Readonly<Record<number, SaleReturnStatus>>>({});
+  const [returnModal, setReturnModal] = useState<ReturnModal | null>(null);
+  const [returnKind, setReturnKind] = useState<SaleReturnKind>('cancelacion');
+  const [returnQuantities, setReturnQuantities] = useState<Readonly<Record<number, string>>>({});
+  const [returnReason, setReturnReason] = useState('');
+  const [returnProblem, setReturnProblem] = useState('');
+  const [returnBusy, setReturnBusy] = useState(false);
+  const [issued, setIssued] = useState('');
+  const attempt = useRef<SaleReturnAttempt | null>(null);
+  const returnTrigger = useRef<HTMLButtonElement | null>(null);
+  const returnPending = useRef(false);
   const lifetime = useRef(new AbortController());
   const mounted = useRef(true);
 
@@ -111,6 +154,119 @@ export default function SalesHistory({ branch = 'esta sucursal', fetcher = globa
     }
   }
 
+  // ---- the return of one sale (S13) -------------------------------------------
+  /** Opens the modal of one row and reads its document: the offer is the server's answer (S5). */
+  function openReturn(sale: SaleSummary, trigger: HTMLButtonElement) {
+    if (returnModal !== null || returnBusy) return;
+    returnTrigger.current = trigger;
+    attempt.current = null;
+    setReturnKind('cancelacion');
+    setReturnQuantities({});
+    setReturnReason('');
+    setReturnProblem('');
+    setIssued('');
+    setReturnModal({ sale, phase: 'loading', detail: null, problem: '' });
+    void readReturn(sale.id);
+  }
+
+  async function readReturn(id: number) {
+    setReturnModal(current => current?.sale.id === id ? { ...current, phase: 'loading', problem: '' } : current);
+    try {
+      const detail = await api.detail(id, lifetime.current.signal);
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      const known = detail.returns;
+      if (known !== null) {
+        setReturns(all => ({ ...all, [id]: known }));
+        // S1: a cancellation is the only return of its sale, so once a part came back the modal
+        // states the rest and never a second total.
+        setReturnKind(saleReturnOffer(known).kind === 'part-only' ? 'devolucion' : 'cancelacion');
+      }
+      setReturnModal(current => current?.sale.id === id
+        ? { sale: current.sale, phase: 'ready', detail, problem: '' } : current);
+    } catch (failure) {
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      const code: SalesErrorCode = failure instanceof SalesAPIError ? failure.code : 'invalid_response';
+      const message = code === 'unauthenticated' ? salesErrorMessages.unauthenticated
+        : code === 'forbidden' ? salesErrorMessages.forbidden : saleDetailUnavailable;
+      setReturnModal(current => current?.sale.id === id ? { ...current, phase: 'error', problem: message } : current);
+    }
+  }
+
+  function closeReturn() {
+    if (returnBusy) return;
+    const trigger = returnTrigger.current;
+    attempt.current = null;
+    setReturnModal(null); setReturnReason(''); setReturnQuantities({}); setReturnProblem('');
+    if (trigger?.isConnected) trigger.focus();
+  }
+
+  /** One attempt of one intent: the same intent replays the document, another mints its key (S16). */
+  async function confirmReturn() {
+    const modal = returnModal;
+    const detail = modal?.detail ?? null;
+    const status = detail === null ? null : returns[detail.id] ?? detail.returns;
+    if (modal === null || detail === null || status === null || returnBusy || returnPending.current) return;
+    let reason: string;
+    try { reason = canonicalReturnReason(returnReason); }
+    catch { setReturnProblem(saleReturnReasonMessage); return; }
+    // The lines and the money the counter saw on screen are the ones this attempt states (S14).
+    const lines = chosen === null ? null : chosen.lines;
+    if (lines === null) { setReturnProblem(saleReturnSelectionMessage); return; }
+    if (returnKind === 'devolucion' && lines.length === 0) { setReturnProblem(saleReturnEmptySelectionMessage); return; }
+    let current: SaleReturnAttempt;
+    try {
+      current = saleReturnAttempt(attempt.current, { sale_id: detail.id, kind: returnKind, reason, lines });
+    } catch { setReturnProblem(saleReturnKeyMessage); return; }
+    attempt.current = current;
+    returnPending.current = true;
+    setReturnBusy(true); setReturnProblem('');
+    try {
+      const document = await api.returnSale(detail.id, {
+        kind: current.intent.kind, operation_key: current.operation_key, reason: current.intent.reason,
+        ...(current.intent.kind === 'devolucion' ? { lines: current.intent.lines } : {}),
+      }, csrf, lifetime.current.signal);
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      attempt.current = null;
+      // The sale now holds what its own answer and the persisted document say; the row reads the
+      // result instead of counting quantities a second time (S15).
+      setReturns(all => ({ ...all, [detail.id]: returnsAfter(document, status) }));
+      setReturnModal(null); setReturnReason(''); setReturnQuantities({}); setReturnProblem('');
+      setIssued(`Devolución registrada: documento #${document.id} · ${formatMoney(moneyCents(document.amount))}`
+        + `${document.kind === 'cancelacion' ? ' · la venta quedó devuelta entera' : ''}.`);
+    } catch (failure) {
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      const code: SalesErrorCode = failure instanceof SalesAPIError ? failure.code : 'invalid_response';
+      if (saleReturnFailureIsFinal(code)) attempt.current = null;
+      const variant = failure instanceof SalesAPIError ? failure.variantId : null;
+      const line = variant === null ? null : detail.lines.find(candidate => candidate.variant_id === variant) ?? null;
+      setReturnProblem(saleReturnRefusal(code, {
+        serial: failure instanceof SalesAPIError ? failure.serialNumber : null,
+        label: line === null ? null : saleReturnLineLabel(line),
+      }));
+    } finally {
+      returnPending.current = false;
+      if (mounted.current) setReturnBusy(false);
+    }
+  }
+
+  const modalDetail = returnModal !== null && returnModal.phase === 'ready' ? returnModal.detail : null;
+  const modalStatus = modalDetail === null ? null : returns[modalDetail.id] ?? modalDetail.returns;
+  const modalOffer: SaleReturnOffer = returnModal === null ? { kind: 'none', reason: '' } : saleReturnOffer(modalStatus);
+  const modalReason = modalOffer.kind === 'none' ? modalOffer.reason : '';
+  // The money on screen before anything is sent: the price of the sale of those quantities (S14).
+  const chosen = ((): { readonly lines: readonly SaleReturnLineInput[]; readonly cents: bigint } | null => {
+    if (modalDetail === null || modalStatus === null || modalOffer.kind === 'none') return null;
+    try {
+      if (returnKind === 'cancelacion') return { lines: [], cents: wholeReturnCents(modalDetail) };
+      const lines = chosenReturnLines(modalStatus, returnQuantities);
+      return { lines, cents: lines.length === 0 ? 0n : returnAmountCents(modalDetail, lines) };
+    } catch { return null; }
+  })();
+  const modalLabels = new Map((modalDetail?.lines ?? []).map(line =>
+    [line.variant_id, saleReturnLineLabel(line)] as const));
+  // The token of the session is what signs the document: without it the modal never offers the act.
+  const canState = csrf !== '';
+
   return <section className="point-of-sale sales-history" aria-labelledby="sales-history-title">
     <header className="pos-heading">
       <small>SUCURSAL / PUNTO DE VENTA</small>
@@ -148,6 +304,11 @@ export default function SalesHistory({ branch = 'esta sucursal', fetcher = globa
           <tbody>{sales.map(sale => {
             const unfolded = open?.id === sale.id;
             const detailID = `sales-detail-${sale.id}`;
+            // What the sale already returned, once its detail answered it: the row reads as
+            // returned from the server's own block and stops offering what it no longer holds.
+            const known = returns[sale.id] ?? null;
+            const rowOffer = known === null ? null : saleReturnOffer(known);
+            const position = known === null ? null : returnPosition(known);
             return [
               <tr key={`row-${sale.id}`} className="sales-row" id={`sales-row-${sale.id}`} aria-expanded={unfolded}
                 aria-controls={detailID}>
@@ -160,11 +321,16 @@ export default function SalesHistory({ branch = 'esta sucursal', fetcher = globa
                 <td data-label="Garantías">{warrantyPosition(sale)}</td>
                 <td data-label="Total" className="num">{formatMoney(moneyCents(sale.total))}</td>
                 <td data-label="Acciones"><div className="sales-actions">
+                  {position !== null && <span className="pos-tag">{position}</span>}
                   <button type="button" className="pos-quiet" aria-label={`Ver la venta ${sale.branch_sequence}`}
                     aria-expanded={unfolded} aria-controls={detailID}
                     onClick={() => void unfold(sale.id)}>{unfolded ? 'Cerrar' : 'Ver'}</button>
                   <a className="pos-quiet" href={warrantyPath(sale.id)} download
                     aria-label={`Descargar la garantía ${sale.warranty_number}`}>PDF</a>
+                  {(rowOffer === null || rowOffer.kind !== 'none') &&
+                    <button type="button" className="pos-quiet"
+                      aria-label={`Devolver la venta ${sale.branch_sequence}`}
+                      onClick={event => openReturn(sale, event.currentTarget)}>Devolver</button>}
                 </div></td>
               </tr>,
               <tr key={`detail-${sale.id}`} id={detailID} className="sales-detail" hidden={!unfolded}>
@@ -237,6 +403,7 @@ export default function SalesHistory({ branch = 'esta sucursal', fetcher = globa
         <button type="button" onClick={() => setRevision(value => value + 1)}>Reintentar historial</button>
       </p>}
       {state.phase === 'ready' && sales.length === 0 && <p className="pos-message">Sin ventas para esta consulta.</p>}
+      {issued !== '' && <p className="pos-status" role="status">{issued}</p>}
       <footer className="pager" aria-label="Paginación del historial de ventas">
         <span className="range" aria-live="polite">{state.page
           ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> ventas</>
@@ -257,5 +424,89 @@ export default function SalesHistory({ branch = 'esta sucursal', fetcher = globa
       </footer>
       <p className="pos-hint">El historial es de la sucursal de la sesión: otra sucursal nunca ve estas ventas. El precio cobrado, la serie de cada batería y su plazo quedan congelados en el documento, así que cambiar un precio hoy no altera una venta de ayer.</p>
     </section>
+
+    {returnModal && <div className="transfer-decision-backdrop">
+      <section className="transfer-decision-modal sales-return-modal" role="dialog" aria-modal="true"
+        aria-labelledby="sales-return-title" aria-busy={returnBusy}
+        onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); closeReturn(); } }}>
+        <header>
+          <div>
+            <h2 id="sales-return-title">{`Devolver la venta #${returnModal.sale.branch_sequence}`}</h2>
+            <p>{`${returnModal.sale.warranty_number} · ${customerLabel(returnModal.sale.customer_name)}`}</p>
+          </div>
+          <button type="button" aria-label="Cerrar la devolución" disabled={returnBusy} onClick={closeReturn}>×</button>
+        </header>
+        <div className="transfer-decision-body">
+          {returnModal.phase === 'loading' && <p className="pos-message" role="status">Consultando la venta…</p>}
+          {returnModal.phase === 'error' && <p className="pos-message" role="alert">{returnModal.problem}
+            <button type="button" onClick={() => void readReturn(returnModal.sale.id)}>Reintentar la venta</button>
+          </p>}
+          {returnModal.phase === 'ready' && modalDetail && <>
+            {/* A sale whose returns block is absent or closed offers nothing, and says why (S5). */}
+            {(modalStatus === null || modalOffer.kind === 'none') &&
+              <p className="pos-message" role="status">{modalReason}</p>}
+            {/* A session without its token signs nothing: the door refuses the mutation anyway. */}
+            {!canState && <p className="pos-message" role="alert">{saleReturnSessionMessage}</p>}
+            {canState && modalStatus !== null && modalOffer.kind !== 'none' && <>
+              <fieldset className="sales-return-choice">
+                <legend>Qué vuelve</legend>
+                {modalOffer.kind === 'whole-or-part' && <label>
+                  <input type="radio" name="sales-return-kind" checked={returnKind === 'cancelacion'}
+                    onChange={() => { setReturnKind('cancelacion'); setReturnProblem(''); }} />
+                  Devolución total (cancelación)
+                </label>}
+                <label>
+                  <input type="radio" name="sales-return-kind" checked={returnKind === 'devolucion'}
+                    onChange={() => { setReturnKind('devolucion'); setReturnProblem(''); }} />
+                  Devolución parcial
+                </label>
+              </fieldset>
+              {modalOffer.kind === 'part-only' &&
+                <p className="pos-hint">Esta venta ya tiene una devolución parcial: se devuelve el resto de lo que quedó.</p>}
+              {returnKind === 'cancelacion'
+                ? <p className="pos-hint">Vuelve toda la venta: todo el stock y toda la plata, en efectivo del cajón.</p>
+                : <div className="sales-return-lines">{modalStatus.lines.map(line => {
+                  const label = modalLabels.get(line.variant_id) ?? `variante ${line.variant_id}`;
+                  return <label className="sales-return-line" key={line.variant_id}
+                    htmlFor={`sales-return-quantity-${line.variant_id}`}>
+                    <span>
+                      <strong>{label}</strong>
+                      <small>{line.remaining === 0
+                        ? 'Ya volvió entera'
+                        : `${line.remaining} de ${line.sold} por devolver`}</small>
+                    </span>
+                    <input id={`sales-return-quantity-${line.variant_id}`} type="number" min={0}
+                      max={line.remaining} inputMode="numeric" disabled={line.remaining === 0}
+                      aria-label={`Unidades de ${label}`}
+                      value={returnQuantities[line.variant_id] ?? ''}
+                      onChange={event => {
+                        setReturnQuantities(current => ({ ...current, [line.variant_id]: event.target.value }));
+                        setReturnProblem('');
+                      }} />
+                  </label>;
+                })}</div>}
+              <dl className="sales-return-money">
+                <div><dt>Plata que vuelve</dt><dd>{formatMoney(chosen?.cents ?? 0n)}</dd></div>
+                <div><dt>Ya devuelto</dt><dd>{formatMoney(moneyCents(modalStatus.returned_amount))}</dd></div>
+              </dl>
+              <label className="sales-return-reason" htmlFor="sales-return-reason">Motivo de la devolución
+                <textarea id="sales-return-reason" required maxLength={saleReturnMaxReason} value={returnReason}
+                  onChange={event => { setReturnReason(event.target.value); setReturnProblem(''); }} />
+              </label>
+              <p className="pos-hint">{`Obligatorio: entre 1 y ${saleReturnMaxReason} caracteres. ${Array.from(returnReason).length}/${saleReturnMaxReason}`}</p>
+            </>}
+          </>}
+          {returnBusy && <p className="pos-message" role="status">Registrando la devolución…</p>}
+          {returnProblem !== '' && <p className="pos-message" role="alert">{returnProblem}</p>}
+        </div>
+        <footer>
+          <button type="button" disabled={returnBusy} onClick={closeReturn}>Cancelar</button>
+          {returnModal.phase === 'ready' && canState && modalOffer.kind !== 'none' &&
+            <button type="button" className="primary" disabled={returnBusy} onClick={() => void confirmReturn()}>
+              {returnKind === 'cancelacion' ? 'Devolver la venta entera' : 'Devolver las unidades elegidas'}
+            </button>}
+        </footer>
+      </section>
+    </div>}
   </section>;
 }
