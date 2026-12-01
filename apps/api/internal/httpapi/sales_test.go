@@ -3200,6 +3200,18 @@ func TestSaleReturnHTTPWarrantyOfAReturnedUnit(t *testing.T) {
 	if !bytes.Contains(partial.Body.Bytes(), []byte(serials[1])) || !bytes.Contains(partial.Body.Bytes(), []byte("12 meses")) {
 		t.Fatal("the warranty must still cover the unit that stayed")
 	}
+	// S12: the document states the money of what it still covers. The two batteries were sold for
+	// 192000.00 and one came back, so the document that prints one row of 96000.00 states a total of
+	// 96000.00 -- never the frozen total of the units that are no longer covered. The settlement rows
+	// are a different fact: they are the money that was actually handed over at the counter, and they
+	// stay as persisted.
+	body := partial.Body.Bytes()
+	if bytes.Contains(body, []byte("Total: Bs 192.000,00")) {
+		t.Fatal("the warranty of a partly returned sale must not state the money of the units that came back")
+	}
+	if !bytes.Contains(body, []byte("Total: Bs 96.000,00")) {
+		t.Fatal("the warranty of a partly returned sale must state the money of what it still covers")
+	}
 	// The last unit comes back, and nothing is left to warrant.
 	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(created.ID),
 		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 1)))))

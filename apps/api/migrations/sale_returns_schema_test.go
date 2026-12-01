@@ -25,6 +25,11 @@ const migration080 = "080_sale_returns.sql"
 // instead of to the sale that came back, and the provenance of the movement that pays a return.
 const migration081 = "081_sale_return_guards.sql"
 
+// migration082 states that the money of a return is final in the till: the admission of the ledger is
+// restated whole from 081 with one refusal added, the correction that answers the movement a return
+// wrote, because a return is a document and the answer to a document is another document (S16, S15).
+const migration082 = "082_sale_return_money_is_final.sql"
+
 // The document's shape, asserted on the file PostgreSQL receives: the three tables, the key that
 // makes an uncertain retry replay, the guards of the three tables, the doors that move stock and
 // money, the domain refusals of the returned unit, and the one function of 031/056 this migration
@@ -170,7 +175,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	t.Cleanup(cancel)
 	p := testpg.Open(t)
-	applyMigrationRange(t, ctx, p, 81)
+	applyMigrationRange(t, ctx, p, 82)
 	seedPrefixCatalog(t, ctx, p)
 	if _, err := p.Exec(ctx, `INSERT INTO auth_accounts(location_id,username,password_hash)
  VALUES(1,'almacen','x'),(2,'sucursal_a','x')`); err != nil {
@@ -449,6 +454,28 @@ func TestSaleReturnGuards(t *testing.T) {
 		_ = tx.Rollback(ctx)
 	})
 
+	// S16: a return is a document, not a movement someone edits back. The money of a returned unit came
+	// back because a document stated it, and it goes back only through another document, so the till
+	// refuses a correction that answers the movement of a return.
+	t.Run("a return of the till is not corrected here", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		sale := saleWithUnits(t, ctx, p, "CRT01")
+		tx, id := openReturn(t, ctx, p, sale, "devolucion", "2000.00", 0)
+		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
+		returnUnit(t, ctx, tx, id, sale, 1)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("the return must commit: %v", err)
+		}
+		var movement int64
+		if err := p.QueryRow(ctx, `SELECT id FROM branch_cash_movements
+ WHERE branch_location_id=2 AND kind='devolucion' ORDER BY id DESC LIMIT 1`).Scan(&movement); err != nil {
+			t.Fatalf("the return left no movement: %v", err)
+		}
+		_, err := p.Exec(ctx, `INSERT INTO branch_cash_movements(branch_location_id,kind,amount,
+ description,created_by_account_id,corrects_id) VALUES(2,'correccion',2000.00,'Reverso',2,$1)`, movement)
+		execRefusal(t, err, "LC030")
+	})
+
 	// A4: the money of a return leaves the till because a document states it, never because someone
 	// typed the kind of the movement by hand.
 	t.Run("a bare movement of a return is refused", func(t *testing.T) {
@@ -458,6 +485,107 @@ func TestSaleReturnGuards(t *testing.T) {
  VALUES(2,'devolucion',1000.00,'Devolución sin documento',2)`)
 		execRefusalMessage(t, err, "LV033", "document that states it")
 	})
+}
+
+// The money of a return, asserted on the file PostgreSQL receives (S16, S15): 082 restates the
+// admission of the till whole -- every statement of 081's version is a statement of this one -- and
+// adds exactly one refusal, the correction that answers the movement a return wrote. The code is the
+// one 046 owns for a target the book may not answer, and never the bound of the amount.
+func TestSaleReturnMoneyIsFinalStructure(t *testing.T) {
+	b, err := migrations.Files.ReadFile(migration082)
+	if err != nil {
+		t.Fatal("the money of a return migration must be embedded", err)
+	}
+	sql := statements(string(b))
+	for _, required := range []string{
+		"CREATE OR REPLACE FUNCTION admit_branch_cash_movement() RETURNS trigger LANGUAGE plpgsql AS $$",
+		"SELECT movement.branch_location_id,",
+		"FROM branch_cash_movements movement WHERE movement.id=NEW.corrects_id FOR UPDATE;",
+		"IF corrected_kind = 'devolucion' THEN",
+		"MESSAGE='A return of the till is not corrected here'",
+		"PERFORM assert_branch_drawer_holds(NEW.branch_location_id, NEW.kind, corrected_kind, NEW.amount);",
+	} {
+		if !strings.Contains(sql, required) {
+			t.Errorf("missing %s", required)
+		}
+	}
+	// The restatement keeps the whole admission of 081, statement by statement, so the refusal of a
+	// return is never bought with a rule of the ledger that was dropped on the way.
+	kept := map[string]int{}
+	for _, line := range guardStatements(t, migration082) {
+		kept[line]++
+	}
+	for _, line := range guardStatements(t, migration081) {
+		kept[line]--
+		if kept[line] < 0 {
+			t.Errorf("082 must keep the statement of 081 verbatim: %s", line)
+		}
+	}
+	// What it adds is the refusal of a corrected return and nothing else: no other code, no message of
+	// another fact, and no widening of the correction it refuses.
+	added := 0
+	for line, left := range kept {
+		if left <= 0 {
+			continue
+		}
+		added += left
+		if strings.Contains(line, "ERRCODE=") && !strings.Contains(line, "'LC030'") {
+			t.Errorf("082 refuses a corrected return with LC030 and nothing else, it adds %q", line)
+		}
+	}
+	if added == 0 {
+		t.Error("082 must add the refusal of a corrected return")
+	}
+	if strings.Count(sql, "ERRCODE='LC030'") !=
+		strings.Count(statements(string(mustMigration(t, migration081))), "ERRCODE='LC030'")+1 {
+		t.Error("082 adds exactly one LC030 refusal")
+	}
+	// The ledger is refused a correction, never reshaped: this version states no table, no trigger, no
+	// index and no other function, and it writes no row of the book itself.
+	for _, forbidden := range []string{
+		"CREATE TABLE", "CREATE TRIGGER", "CREATE INDEX", "CREATE FUNCTION", "DROP ",
+		"ALTER TABLE", "INSERT INTO branch_cash_movements", "UPDATE branch_cash_movements",
+		"DELETE FROM", "TRUNCATE ",
+	} {
+		if strings.Contains(sql, forbidden) {
+			t.Errorf("082 refuses one correction and reshapes nothing: it must not use %q", forbidden)
+		}
+	}
+}
+
+// guardStatements answers the statements of the admission of the till one migration states, without
+// their comments, so a restatement is proven against the version it restates instead of against a
+// summary of it.
+func guardStatements(t *testing.T, name string) []string {
+	t.Helper()
+	text := mustMigration(t, name)
+	start := strings.Index(text, "CREATE OR REPLACE FUNCTION admit_branch_cash_movement")
+	if start < 0 {
+		t.Fatalf("%s must restate the admission of the till", name)
+	}
+	end := strings.Index(text[start:], "\n$$;")
+	if end < 0 {
+		t.Fatalf("%s must close the function it restates", name)
+	}
+	lines := []string{}
+	for _, line := range strings.Split(text[start:start+end], "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
+			continue
+		}
+		lines = append(lines, trimmed)
+	}
+	return lines
+}
+
+// mustMigration reads one embedded version or fails the test that needs it.
+func mustMigration(t *testing.T, name string) string {
+	t.Helper()
+	b, err := migrations.Files.ReadFile(name)
+	if err != nil {
+		t.Fatalf("embedded migration %s is unreadable", name)
+	}
+	return string(b)
 }
 
 // openReturn starts one return document and leaves the transaction to the caller, so a refusal of a
