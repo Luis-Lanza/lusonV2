@@ -2060,8 +2060,8 @@ func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus) (warra
 	// One row per sold piece that is still covered. A battery row is the battery with the serial the
 	// seller read and the term stated for it, or the recorded absence of warranty; a product row is
 	// the identity of its line, the name and the detail, with the term empty. The amount of a row is
-	// the frozen price of its line, so the rows of a line add up to its subtotal and the rows of the
-	// sale to the stored total.
+	// the frozen price of its line, so the rows of a line add up to the money of what it still covers
+	// and never to the subtotal it was sold for.
 	lines := make([]warranty.Line, 0, len(record.Lines))
 	for i := range record.Lines {
 		line := record.Lines[i]
@@ -2095,6 +2095,14 @@ func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus) (warra
 			return unavailable()
 		}
 	}
+	// S12: the document states the money of what it covers. The rows above are only the units still
+	// sold, so the total is the money of the paper and never the frozen total of a sale that gave
+	// something back; a sale nothing came back from keeps the total it was sold for, which is exactly
+	// what its own rows add up to.
+	covered, err := sales.CoveredMoney(sales.Money(record.Total), status.ReturnedAmount)
+	if err != nil {
+		return unavailable()
+	}
 	return warranty.Document{
 		WarrantyNumber: record.WarrantyNumber,
 		IssuedAt:       detail.CreatedAt,
@@ -2102,7 +2110,7 @@ func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus) (warra
 		Customer: warranty.Customer{Name: record.Customer.Name, Phone: record.Customer.Phone,
 			Document: record.Customer.Document},
 		Lines:    lines,
-		Total:    warranty.Money(record.Total),
+		Total:    warranty.Money(covered),
 		Payments: payments,
 	}, nil
 }

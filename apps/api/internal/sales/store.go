@@ -638,12 +638,18 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 	// The two sums at the end are what the sale returned (S15). The money is served by
 	// sale_returns_of_sale (sale_id,id): one range of that index per row of the page, and one range of
 	// sale_return_lines' own key per return of the sale, never a walk over the branch or over the
-	// returns table. The quantities are served by sale_lines' key, whose first column is the sale.
+	// returns table. The quantities are served by sale_lines' key, whose first column is the sale. The
+	// warranted units are the ones that are still live: a unit a return already named is on the shelf
+	// again and its warranty died with the document (S12), so the row never counts it as covered. That
+	// exclusion is served by sale_return_units_once, the key of the unit that came back.
 	rows, err := tx.Query(ctx, `SELECT s.id,s.branch_sequence,s.warranty_number,s.payment_method,
   s.customer_name,s.total::text,s.created_at,
   (SELECT count(*) FROM sale_lines l WHERE l.sale_id=s.id),
   (SELECT count(*) FROM sale_units u WHERE u.sale_id=s.id),
-  (SELECT count(*) FROM sale_units u WHERE u.sale_id=s.id AND u.warranty_months IS NOT NULL),
+  (SELECT count(*) FROM sale_units u WHERE u.sale_id=s.id AND u.warranty_months IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sale_return_units back
+     WHERE back.sale_id=u.sale_id AND back.variant_id=u.variant_id
+       AND back.unit_ordinal=u.unit_ordinal)),
   (SELECT coalesce(sum(l.quantity),0) FROM sale_lines l
    JOIN catalog_variants v ON v.id=l.variant_id
    JOIN catalog_entries e ON e.id=v.catalog_entry_id
@@ -1002,4 +1008,30 @@ func customerFieldsOf(detail string) []string {
 		}
 	}
 	return missing
+}
+
+// CoveredMoney is the money of what a sale still covers once its returns are stated (S12): the frozen
+// total while nothing came back, and otherwise the money of the units that stayed -- the frozen total
+// minus the money the returns of the sale stated. Both sides are the database's own canonical text and
+// a return states exactly the money of its own lines at the price of the sale (LV030), so the
+// difference is the money the paper of the remaining units prints, computed in whole cents and never
+// rounded. A difference this domain cannot state -- a return above the total, or a sale with nothing
+// left, whose warranty is gone instead of empty -- is refused rather than printed.
+func CoveredMoney(total, returned Money) (Money, error) {
+	totalCents, ok := centsOf(total)
+	if !ok {
+		return "", ErrUnavailable
+	}
+	backCents, ok := returnedCents(returned)
+	if !ok || backCents > totalCents || backCents == totalCents {
+		return "", ErrUnavailable
+	}
+	if backCents == 0 {
+		return total, nil
+	}
+	covered, err := moneyFromCents(totalCents - backCents)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	return covered, nil
 }

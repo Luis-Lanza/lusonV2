@@ -294,7 +294,7 @@ is simply absent from it.
 | `sales[].customer_name`, `total`, `created_at` | The rest of the document header; `customer_name` is empty for a product-only sale that names nobody |
 | `sales[].lines` | How many lines the document holds (a count, not the lines) |
 | `sales[].units_total` | How many physical batteries the sale carries |
-| `sales[].units_with_warranty` | How many of those units were sold **with** a warranty; the rest were taken without one, so the history names an unwarranted sale without unfolding it |
+| `sales[].units_with_warranty` | How many of those units are **still** under warranty: a unit was sold **with** a warranty and no return names it. The rest were taken without one or already came back, so the history names an unwarranted or partly returned sale without unfolding it |
 | `sales[].returns` | What the sale already gave back, so a row reads itself as returned without being unfolded: `returned_amount` is the money that came back at the price the sale was sold for, and `fully_returned` says whether nothing is left to return (S15) |
 
 A sale issued **before** this contract has no units at all: its lines were stored when a
@@ -759,6 +759,14 @@ the authority for every rule of a return, and this contract never restates them:
 | `sale_return_lines` | one row per returned line: the variant, how many units come back and the price of the sale it answers |
 | `sale_return_units` | one row per returned battery: the ordinal the sale gave it, unique for the sale, which is what frees the serial and cancels the warranty (S6) |
 
+The money of a return is **final in the till** (S16): the movement of kind `devolucion` the document
+writes is not a row the branch corrects, and the admission of the ledger refuses a correction that
+answers one with `LC030`, the code the correction route already publishes as
+`400 correction_target_invalid`. The answer to a return is another return of what still stands (S15),
+never a correction of its money: the stock, the serial and the warranty of the returned units moved
+with the document, so undoing only its money would leave the rest of it standing with no second
+document to state what happened to the battery.
+
 Their doors answer with stable SQLSTATEs, and each one is published as its own code above:
 `LV020` (unknown sale or account), `LV021` (another branch, or not its cashier), `LV022` (a
 sale without lines), `LV023` (a cancellation that is not the sale's only return, or that
@@ -806,11 +814,15 @@ the date and time of the sale, the client (name, phone and document), **one row 
 physical battery** with the brand, model, capacity and polarity of its variant, the
 `Serie` the seller read at the counter and its term — `12 meses` — or `Sin garantía` when
 the battery was sold without warranty, one row per **payment method with its amount**
-and the stored total. Every price and every row amount are printed **as persisted**, and
-the row amount is the frozen unit price, so the rows of a sale add up to its total:
-changing a branch price afterwards never alters an emitted warranty. The renderer never
-adds the payments up either: it prints the rows and the total the sale recorded. Money is
-printed in the presentation format of the product (`Bs 1.234,56`).
+and the total. Every price, every row amount and every payment are printed **as persisted**:
+the row amount is the frozen unit price and the payment amounts are the money that was
+actually handed over at the counter, so changing a branch price afterwards never alters an
+emitted warranty. The renderer never adds the payments up either: it prints the rows, the
+settlement and the total of the paper. The **total** is the money of what the document still
+covers: the sale's frozen total while nothing came back, and otherwise the frozen total minus
+the money its returns stated — which is exactly what the printed rows add up to (see
+[A returned unit is not covered](#a-returned-unit-is-not-covered)). Money is printed in the
+presentation format of the product (`Bs 1.234,56`).
 
 A sale that names nobody — a product-only sale — prints `Consumidor final` where the name
 would go, and an empty phone or document prints its label with no value after it. The renderer
@@ -832,9 +844,13 @@ warranty: "Se emite y dice «sin garantía»". A render failure is still
 The warranty is cancelled with the unit it promised (S12): the PDF of a sale that was partially
 returned prints the units that are **still sold** and drops the row of every unit that came
 back, so the paper never promises a guarantee on a battery that is on the shelf again. A
-returned product is dropped the same way, one piece at a time. The stored total is still the
-sale's own, printed as persisted; it is never recalculated. A sale with nothing left to
-warrant — one that came back whole — answers `410 warranty_cancelled` instead of a document.
+returned product is dropped the same way, one piece at a time. The **total** follows its own rows:
+the document states the money of what it still covers, so a partly returned sale prints the frozen
+total only while nothing came back, and otherwise the money of the units that stayed — the frozen
+total minus the money its returns stated. The settlement rows are not touched: they state the money
+that was handed over, which is history, and no price is ever recalculated from the list. A sale with
+nothing left to warrant — one that came back whole — answers `410 warranty_cancelled` instead of a
+document.
 
 The screen tells the same fact from the history row, and this is the rule it applies: a sale
 that came back **whole** offers no `PDF`, because the document it would download no longer exists;
