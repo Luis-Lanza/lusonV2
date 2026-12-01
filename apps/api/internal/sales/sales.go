@@ -638,6 +638,11 @@ type Detail struct {
 // return (S15). They are the least a row needs to read itself as returned -- so the tag and the
 // offer of a row survive a reload or a change of section -- and never the detail's block of
 // lines and units, which the modal of the return reads when it states the next document.
+//
+// Expired is whether the month of the sale is over (S5), and it is the database's answer: the page
+// statement states the sale's own deadline and compares it with its own clock, so the row never
+// offers a return the door would refuse and the counter never learns it inside the modal. The
+// screen does not compute the month, because a branch whose clock is wrong must not decide it.
 type Summary struct {
 	ID                int64
 	BranchSequence    int64
@@ -652,6 +657,7 @@ type Summary struct {
 	BatteryUnits      int
 	ReturnedAmount    Money
 	FullyReturned     bool
+	Expired           bool
 }
 
 // ListQuery is the frozen history filter: a literal search over the warranty number

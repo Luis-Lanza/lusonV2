@@ -3,9 +3,10 @@
  * the motive of the document, the key of one attempt and the words of every refusal.
  *
  * Nothing here talks to the server and nothing here parses a response: the two decisions that
- * belong to the server -- the window of the month (S5) and how much the sale still holds (S15)
- * -- are read from the answer the detail publishes, never computed twice. Money stays integer
- * cents from end to end, as it does everywhere else in the counter.
+ * belong to the server -- the window of the month (S5) and how much the sale still holds (S15) --
+ * are read from the answers the page and the detail publish, never computed twice and never derived
+ * from the clock of the machine that draws the screen. Money stays integer cents from end to end, as
+ * it does everywhere else in the counter.
  */
 
 import { moneyCents } from './pointOfSaleModel';
@@ -57,7 +58,9 @@ export function saleReturnOffer(status: SaleReturnStatus | null): SaleReturnOffe
  * What a row of the history knows about its own return: the state the page publishes and, when the
  * sale was already unfolded, what its detail stated. Both are the server's answer for the same sale
  * and a sale only ever returns more, so the row reads the larger money and the sale that either of
- * them says is whole is whole (S15). Nothing here counts a quantity nor remembers a return.
+ * them says is whole is whole (S15); the month of the sale is the same direction, because either
+ * answer that says it is over is the one the door would act on (S5). Nothing here counts a quantity
+ * nor remembers a return.
  */
 export function saleReturnRowState(published: SaleReturnRowState | null,
   known: SaleReturnStatus | null): SaleReturnRowState | null {
@@ -66,18 +69,20 @@ export function saleReturnRowState(published: SaleReturnRowState | null,
   const returned_amount = moneyCents(known.returned_amount) > moneyCents(published.returned_amount)
     ? known.returned_amount : published.returned_amount;
   return Object.freeze({ returned_amount,
-    fully_returned: published.fully_returned || known.fully_returned });
+    fully_returned: published.fully_returned || known.fully_returned,
+    expired: published.expired || known.expired });
 }
 
 /**
  * What the row of one sale offers, from the state the page publishes (S13, S15). A sale that came back
- * whole offers nothing; the month, once the detail of the sale was read, closes the offer the same way
- * (S5); and a page published before the key says nothing about the return, so the row keeps offering
- * the modal, which reads the sale and refuses what it no longer holds.
+ * whole offers nothing; a sale past its month offers the reason instead of the act, because the month is
+ * the server's fact and the row decides it before opening anything (S5); and a page published before the
+ * key says nothing about the return, so the row keeps offering the modal, which reads the sale and
+ * refuses what it no longer holds.
  */
-export function saleReturnRowOffer(state: SaleReturnRowState | null, expired: boolean): SaleReturnOffer {
+export function saleReturnRowOffer(state: SaleReturnRowState | null): SaleReturnOffer {
   if (state !== null && state.fully_returned) return { kind: 'none', reason: saleReturnCompleteReason };
-  if (expired) return { kind: 'none', reason: saleReturnExpiredReason };
+  if (state !== null && state.expired) return { kind: 'none', reason: saleReturnExpiredReason };
   return { kind: state !== null && moneyCents(state.returned_amount) > 0n ? 'part-only' : 'whole-or-part' };
 }
 
@@ -85,9 +90,9 @@ export function saleReturnRowOffer(state: SaleReturnRowState | null, expired: bo
  * How the row of one sale reads: returned whole, out of the month of the sale, a part came back, or
  * nothing at all (S5, S15). A sale that came back whole reads as returned even when its month is over.
  */
-export function saleReturnRowPosition(state: SaleReturnRowState | null, expired: boolean): string | null {
+export function saleReturnRowPosition(state: SaleReturnRowState | null): string | null {
   if (state !== null && state.fully_returned) return 'Devuelta';
-  if (expired) return 'Fuera de plazo';
+  if (state !== null && state.expired) return 'Fuera de plazo';
   if (state !== null && moneyCents(state.returned_amount) > 0n) return 'Devolución parcial';
   return null;
 }

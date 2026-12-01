@@ -5,7 +5,8 @@ import SalesHistory from './SalesHistory';
 import { anonymousCustomerLabel } from './pointOfSaleModel';
 import { salesHistoryUnavailable } from './salesAPI';
 import {
-  saleReturnCompleteReason, saleReturnReasonMessage, saleReturnSessionMessage, saleReturnUnknownReason,
+  saleReturnCompleteReason, saleReturnExpiredReason, saleReturnReasonMessage, saleReturnSessionMessage,
+  saleReturnUnknownReason,
 } from './saleReturnModel';
 
 const csrf = 'c'.repeat(43);
@@ -619,6 +620,29 @@ describe('the return of a sale', () => {
     expect(within(modal).queryByRole('button', { name: 'Devolver la venta entera' })).not.toBeInTheDocument();
     expect(within(rowOf(126)).getByText('Fuera de plazo')).toBeInTheDocument();
     expect(within(rowOf(126)).queryByRole('button', { name: 'Devolver la venta 126' })).not.toBeInTheDocument();
+  });
+
+  it('stops offering the return of a sale past its month, straight from the page', async () => {
+    // S5: the deadline is the page's own fact and the screen never computes it, so the row states the
+    // reason instead of offering a button whose modal could only refuse it. Nothing is opened: no detail
+    // read and no modal. A row inside its month keeps the offer, and so does the row of a page published
+    // before the fact, because an older server never promised the month (S13).
+    const h = harness({ page: () => json(pageBody([
+      summary({ id: 3, branch_sequence: 127, warranty_number: '2-000127',
+        returns: { returned_amount: '0.00', fully_returned: false, expired: false } }),
+      summary({ returns: { returned_amount: '0.00', fully_returned: false, expired: true } }),
+      summary(secondSale),
+    ])) });
+    await ready(h);
+    const expired = rowOf(126);
+    expect(within(expired).getByText('Fuera de plazo')).toBeInTheDocument();
+    expect(within(expired).getByText(saleReturnExpiredReason)).toBeInTheDocument();
+    expect(within(expired).queryByRole('button', { name: 'Devolver la venta 126' })).not.toBeInTheDocument();
+    expect(h.details()).toHaveLength(0);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(rowOf(127)).queryByText(saleReturnExpiredReason)).not.toBeInTheDocument();
+    expect(within(rowOf(127)).getByRole('button', { name: 'Devolver la venta 127' })).toBeInTheDocument();
+    expect(within(rowOf(125)).getByRole('button', { name: 'Devolver la venta 125' })).toBeInTheDocument();
   });
 
   it('reads a sale that came back whole as returned and offers nothing', async () => {

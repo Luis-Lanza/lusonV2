@@ -224,13 +224,20 @@ export interface SaleReturnStatusUnit {
 
 /**
  * What one sale already gave back, as the history row publishes it: the money that came back at the
- * price of the sale and whether nothing is left to return (S15). It is the least a row needs to read
- * itself, and the two facts the detail publishes whole.
+ * price of the sale, whether nothing is left to return (S15) and whether the month of the sale is over
+ * (S5). It is the least a row needs to read itself, and the facts the detail publishes whole.
  */
 export interface SaleReturnRowState {
   /** The money the sale already returned, canonical; the canonical zero while nothing came back. */
   readonly returned_amount: string;
   readonly fully_returned: boolean;
+  /**
+   * Whether the month of the sale is over, derived by the page's own statement: the row reads it and
+   * never computes the deadline, so a branch whose clock is wrong still gets the server's answer. A
+   * page published before the fact answers `false` here -- the key is additive and an older server
+   * never promised it -- and the row then keeps the offer it always made, which the modal decides.
+   */
+  readonly expired: boolean;
 }
 
 /** What one sale already returned and what is left, with the month the return lives in (S5, S15). */
@@ -756,19 +763,30 @@ const saleSummaryKeys = ['id', 'branch_sequence', 'warranty_number', 'payment_me
   'total', 'created_at', 'lines', 'units_total', 'units_with_warranty'] as const;
 
 /**
+ * The keys every history row's returns block states. The month of the sale is read beside them and never
+ * invented, because an older page never promised it (S5).
+ */
+const saleReturnHoldKeys = ['returned_amount', 'fully_returned'] as const;
+
+/**
  * What one row of the history already returned, admitted whole or not at all: canonical money, never
- * above the total the sale was charged, and a sale with nothing left returned the whole of it (S15).
- * The block is the row's own answer, so it never contradicts its own total.
+ * above the total the sale was charged, a sale with nothing left that returned the whole of it (S15),
+ * and whether its month is over (S5). The block is the row's own answer, so it never contradicts its own
+ * total. `expired` is the one key an older page does not state: it is then read as the open month the row
+ * always assumed, and the modal decides what the sale still holds.
  */
 function saleReturnRowState(value: unknown, total: string): SaleReturnRowState {
-  const record = fields(value, ['returned_amount', 'fully_returned']);
+  const record = fields(value, [...saleReturnHoldKeys, 'expired'], false);
+  if (saleReturnHoldKeys.some(key => !Object.hasOwn(record, key))) return invalidResponse();
   const returned_amount = positiveMoney(record.returned_amount);
   if (typeof record.fully_returned !== 'boolean') return invalidResponse();
+  const expired = Object.hasOwn(record, 'expired') ? record.expired : false;
+  if (typeof expired !== 'boolean') return invalidResponse();
   const back = moneyCents(returned_amount);
   if (back > moneyCents(total) || record.fully_returned !== (back === moneyCents(total))) {
     return invalidResponse();
   }
-  return Object.freeze({ returned_amount, fully_returned: record.fully_returned });
+  return Object.freeze({ returned_amount, fully_returned: record.fully_returned, expired });
 }
 
 /** Parses one page of the branch history: the document header, its lines and its units. */

@@ -969,13 +969,16 @@ type saleCreatedDTO struct {
 }
 
 // saleReturnHoldDTO is what one history row already returned: the money that came back at the price
-// the sale was sold for, and whether nothing is left to return (S15). It is the least a row needs to
-// read itself as returned -- so the tag and the offer of a row survive a reload or a change of
-// section -- and never the detail's block of lines and units, which the modal of the return reads.
-// The key is additive and always present: a sale with no return states the canonical zero.
+// the sale was sold for, whether nothing is left to return (S15) and whether the month of the sale is
+// over (S5). It is the least a row needs to read itself as returned -- so the tag and the offer of a
+// row survive a reload or a change of section -- and never the detail's block of lines and units,
+// which the modal of the return reads. The key is additive and always present: a sale with no return
+// states the canonical zero and nothing about its month is invented here. `expired` is the store's
+// own answer, so the screen never computes the deadline.
 type saleReturnHoldDTO struct {
 	ReturnedAmount string `json:"returned_amount"`
 	FullyReturned  bool   `json:"fully_returned"`
+	Expired        bool   `json:"expired"`
 }
 
 // saleSummaryDTO is one row of the branch history: the document header, how many lines it
@@ -1459,7 +1462,7 @@ func salePageRecord(page sales.Page) (salePageDTO, error) {
 			UnitsTotal:        summary.UnitsTotal,
 			UnitsWithWarranty: summary.UnitsWithWarranty,
 			Returns: saleReturnHoldDTO{ReturnedAmount: returned,
-				FullyReturned: summary.FullyReturned},
+				FullyReturned: summary.FullyReturned, Expired: summary.Expired},
 		})
 	}
 	return salePageDTO{Page: page.Page, PageSize: page.PageSize, TotalSales: page.TotalSales,
