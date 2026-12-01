@@ -1,0 +1,125 @@
+# Devoluciones y cancelaciones de venta
+
+Un cliente vuelve con la batería y quiere la plata: la sucursal hoy no tiene cómo hacerlo. La cancelación
+devuelve la venta entera y la devolución devuelve parte; las dos devuelven stock y efectivo del cajón, dentro
+del mes, y sólo desde el historial de ventas del cajero de la sucursal.
+
+## Specs
+
+- **S1** Hay dos documentos, no uno. **Cancelación** = devolución total. **Devolución** = parcial. Texto del
+  humano: «debe haber devolucion total y parcial. con cancelar me refiero a que es una devolucion total, vuelve
+  stock y dinero, y devolucion es la parcial.».
+- **S2** La cancelación devuelve la venta entera: vuelve todo el stock y toda la plata. La devolución parcial
+  devuelve las líneas y cantidades elegidas, con la plata proporcional a lo devuelto. Texto del humano:
+  «vuelve stock y dinero».
+- **S3** La plata vuelve **siempre en efectivo del cajón**, sea cual fuere el medio con que se pagó (efectivo,
+  tarjeta, transferencia, QR o mixto). No existe nota de crédito y no se crea. Texto del humano: «Efectivo del
+  cajon. siempre efectivo del cajon. de momento no coloquemos, nota de crediton no vamos a usar ni existe.».
+- **S4** Sólo el **cajero de la sucursal** devuelve. La administración central no devuelve ventas de ninguna
+  sucursal. Texto del humano: «Solamente el cajero» y «cualquier cajero de la sucursal puede devolver, solo el
+  cajero, no administracion».
+- **S5** La ventana es de **1 mes**. Pasado el mes desde la venta no se puede devolver: la ruta lo rechaza y el
+  botón no se ofrece. Texto del humano: «si solo se puede realizar una devolucion si aun no paso 1 mes.».
+  La ventana son **30 días corridos** desde `sales.created_at`, decidida en el servidor; la pantalla no es
+  autoridad.
+- **S6** La unidad devuelta vuelve a **stock vendible** y la garantía **se cancela**; el serial **se libera** y
+  puede revenderse. Texto del humano: «vuelve a stock vendible. se cancela la garantia, el serial no importa».
+- **S7** Una unidad con **reclamo de garantía abierto** no se devuelve: la ruta la rechaza con un mensaje que
+  nombra el reclamo. Decisión del humano en L4.
+- **S8** La devolución se imputa al **período abierto**. Un acta ya cerrada **no se reescribe**: la plata sale
+  hoy del cajón de hoy y el acta del período de la venta queda como historia. Decisión del humano en L4.
+- **S9** La **comisión no se ajusta**: la devolución mueve stock y plata y no toca la comisión del período.
+  Decisión del humano en L4.
+- **S10** **Compras no se toca**: su reverso total ya existe y queda como está. Texto del humano: «no si ya
+  existe dejalo, trabajemos en ventas nomas».
+- **S11** Las ventas anteriores a la vertical de series (sin `sale_units`) **no se devuelven**: no hay
+  producción y esos datos son antiguos. Texto del humano: «no te precupres por esas ventas... no es necesario
+  trabajarlas ya que son datos antiguo y no estamos en produccion». La venta se rechaza como no devolvible; no
+  se inventa una unidad que nunca se registró.
+- **S12** No se imprime **comprobante de devolución**, y el **PDF de garantía** de la unidad devuelta deja de
+  existir: la ruta del comprobante responde que ya no está. Texto del humano: «No es necesario imprimir
+  comprobante de devolucion y si se anula el PDF de garantia».
+- **S13** El botón **«Devolver»** vive en cada fila del **historial de ventas** y abre un modal desde el que se
+  elige la cancelación total o la devolución parcial. Texto del humano: «en el historial de ventas que haya un
+  lugar para devolver las ventas, ya que ahi se listan todas las ventas, debe haber un boton en cada venta de
+  devoluciones que abra un modal o una pantalla nueva.».
+- **S14** El dinero que se devuelve es **el dinero al que se vendió** esa batería (`sale_lines.unit_price`),
+  nunca el precio vigente: una devolución no revaloriza lo que se vendió. Texto del humano: «claro, el dinero
+  que se devuelve es el dinero al que se vendio esa bateria.».
+- **S15** Una venta admite **devoluciones sucesivas** hasta agotar lo vendido. No se puede devolver más de lo
+  que queda por devolver, ni dos veces la misma unidad; cuando no queda nada, la venta figura como devuelta
+  entera y el botón ya no ofrece devolver.
+- **S16** La devolución es un **documento inmutable con clave de operación idempotente y motivo**, igual que el
+  reverso de compras: la venta original nunca se edita ni se borra, y un reintento incierto reproduce el mismo
+  documento en vez de crear otro.
+- **S17** El dinero se mueve en el **libro de caja del período abierto**: la devolución es un egreso, y el
+  esperado del acta lo resta. El esperado de un período deja de coincidir con la tarjeta «Caja de hoy» si esto
+  se resuelve en dos lugares distintos, así que la fórmula se escribe una sola vez.
+- **S18** Todo el dinero viaja como texto decimal canónico y se valida en el servidor; una cifra que no cierra
+  con las líneas devueltas se rechaza, nunca se redondea.
+- **S19** Una devolución que dejaría la caja en negativo se **rechaza**: el cajón no puede pagar plata que no
+  tiene, con la misma regla que ya rige un gasto (migración 060, `LC032`). La devolución no es una excepción al
+  tope de la caja; es un movimiento del período como cualquier otro.
+
+## Tasks
+
+- **T1** Esquema: migración `080_sale_returns.sql` con el documento de devolución, sus líneas, las guardas de
+  inmutabilidad, el alta de las unidades devueltas al balance, la liberación del serial (índice único parcial
+  sobre unidades vivas) y el bloqueo por reclamo abierto. Pruebas de estructura y de comportamiento del
+  esquema. — Spec: S1-S9, S11, S14-S17. Commit: (pendiente).
+- **T2** Store Go en `apps/api/internal/sales/`: cancelación y devolución parcial, validación de ventana,
+  cantidades acumuladas, precio original, idempotencia por clave de operación, bloqueo por reclamo abierto y
+  rechazo de ventas sin series. Pruebas de store contra PostgreSQL. — Spec: S2-S9, S11, S14-S17. Commit:
+  (pendiente).
+- **T3** HTTP y contrato congelado en `apps/api/docs/sales.md`: `POST /api/sales/{id}/returns` con
+  `operation_key`, `reason` y las líneas; el detalle de la venta publica lo ya devuelto; el PDF de garantía de
+  una unidad devuelta responde que ya no está. Pruebas de handler. — Spec: S12, S14-S16, S18. Commit:
+  (pendiente).
+- **T4** Pantalla: `salesAPI.ts` y el modelo de la devolución, botón «Devolver» por fila en el historial, modal
+  con total/parcial, aviso de la ventana vencida y del reclamo abierto, y la fila devuelta se lee como devuelta.
+  Pruebas de componente. — Spec: S1, S5, S7, S13, S15. Commit: (pendiente).
+- **T5** e2e Playwright: cancelación total y devolución parcial de punta a punta — la venta, la devolución, el
+  stock de vuelta, la plata fuera del cajón y la garantía anulada. — Spec: S2, S3, S6, S12, S17. Commit:
+  (pendiente).
+- **T6** Cierre: documentación de la vertical, evidencia por tarea, verificación independiente de la línea de
+  riesgo del serial y la del dinero. — Spec: S6, S17. Commit: (pendiente).
+
+## Log
+
+- **L1** Pedido original, verbatim: «revisa si en la sucursal, hay alguna manera de hacer devoluciones y
+  cancelaciones de ventas/ compras».
+- **L2** El humano confirma la vertical: «si, esta el la vertical que tenia en mente.» y pide el cuestionario:
+  «dime todo lo que necesitas saber para desarrollarla».
+- **L3** Respuestas del humano, verbatim: «1. debe haber devolucion total y parcial. con cancelar me refiero a
+  que es una devolucion total, vuelve stock y dinero, y devolucion es la parcial. / 2. Efectivo del cajon.
+  siempre efectivo del cajon. de momento no coloquemos, nota de crediton no vamos a usar ni existe. Solamente
+  el cajero, y si solo se puede realizar una devolucion si aun no paso 1 mes. / 3. vuelve a stock vendible. se
+  cancela la garantia, el serial no importa, a que te refieres con esto: ¿Qué pasa si el cliente quiere
+  devolver justo la unidad que ya está reclamada? / 4. a que te refieres con acta ya cerrada? / 5. comision ya
+  pagada te refieres a despues de una rendicion de cuentas? / 6. no si ya existe dejalo, trabajemos en ventas
+  nomas / 7. cualquier cajero de la sucursal puede devolver, solo el cajero, no administracion / 8. no te
+  precupres por esas ventas... no es necesario trabajarlas ya que son datos antiguo y no estamos en produccion
+  / 9. No es necesario imprimir comprobante de devolucion y si se anula el PDF de garantia / 10. en el
+  historial de ventas que haya un lugar para devolver las ventas, ya que ahi se listan todas las ventas, debe
+  haber un boton en cada venta de devoluciones que abra un modal o una pantalla nueva.».
+- **L4** Las tres decisiones que quedaron abiertas en L3, elegidas por el humano: (a) una devolución sobre una
+  venta ya rendida cae **en el período abierto** y el acta cerrada no se reescribe; (b) la comisión **no se
+  ajusta**; (c) una unidad con reclamo de garantía abierto **bloquea** la devolución con un mensaje claro, en
+  vez de cerrar el reclamo desde acá.
+- **L5** Evidencia de código que fija el diseño, revisada antes de escribir las specs: `sales` y `sale_lines`
+  están protegidas contra `UPDATE`/`DELETE` (`025_sales.sql:174-178`), así que la devolución es un documento
+  nuevo; `inventory_balances` sólo se mueve por documentos (`025_sales.sql:12,102-149`); la plata de una venta
+  no es un asiento sino cuatro columnas del acta (`sales.cash_amount/card_amount/transfer_amount/qr_amount`); la
+  comisión se calcula sobre las líneas de batería del período (`064`); el serial es único **global**
+  (`031:46`, con lock y excepción «ya vendido» en `031:70-76` y `056:42-48`), de modo que revender una unidad
+  devuelta exige volver ese índice único entre las unidades vivas; y el reclamo abierto por serial ya tiene su
+  propio índice (`076:50-52`).
+- **L6** Alcance declarado por el humano: **sólo ventas**. Compras ya tiene su reverso total
+  (`POST /api/purchases/{id}/reverse`, `internal/purchases/store.go:220`) y no se toca.
+- **L7** El humano confirma S14 con su propia formulación, verbatim: «claro, el dinero que se devuelve es el
+  dinero al que se vendio esa bateria.».
+- **L8** T1 escrito: `apps/api/migrations/080_sale_returns.sql` (tres tablas, cinco guardas, el egreso del cajón
+  como quinto kind del libro, y `admit_sale_unit` restateado para que un serial devuelto sea vendible otra vez).
+  El test de esquema `apps/api/migrations/sale_returns_schema_test.go` se observó en **RED** sin la migración
+  (`file does not exist`) y en **verde** con ella; las pruebas de comportamiento contra PostgreSQL se corren en
+  el fixture.
