@@ -64,12 +64,14 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
 ## Tasks
 
 - **T1** Esquema: migración `080_sale_returns.sql` con el documento de devolución, sus líneas, las guardas de
-  inmutabilidad, el alta de las unidades devueltas al balance, la liberación del serial (índice único parcial
-  sobre unidades vivas) y el bloqueo por reclamo abierto. Pruebas de estructura y de comportamiento del
-  esquema. — Spec: S1-S9, S11, S14-S17. Commit: (pendiente).
+  inmutabilidad, el alta de las unidades devueltas al balance, la liberación del serial (el trigger pasa a ser la
+  única autoridad y el índice único global se retira) y el bloqueo por reclamo abierto. Pruebas de estructura y de
+  comportamiento del esquema. — Spec: S1-S11, S14-S17. Commit: `9928506`.
 - **T2** Store Go en `apps/api/internal/sales/`: cancelación y devolución parcial, validación de ventana,
   cantidades acumuladas, precio original, idempotencia por clave de operación, bloqueo por reclamo abierto y
-  rechazo de ventas sin series. Pruebas de store contra PostgreSQL. — Spec: S2-S9, S11, S14-S17. Commit:
+  rechazo de ventas sin series. Pruebas de store contra PostgreSQL. Además: `sales/store.go:928` sigue mapeando un
+  `23505` sobre el índice `sale_units_serial_number`, que ya no existe — el rechazo llega por `LV009` y ese mapeo
+  queda muerto; se retira y se deja un test que ancle el código del dominio. — Spec: S2-S9, S11, S14-S17. Commit:
   (pendiente).
 - **T3** HTTP y contrato congelado en `apps/api/docs/sales.md`: `POST /api/sales/{id}/returns` con
   `operation_key`, `reason` y las líneas; el detalle de la venta publica lo ya devuelto; el PDF de garantía de
@@ -123,3 +125,8 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   El test de esquema `apps/api/migrations/sale_returns_schema_test.go` se observó en **RED** sin la migración
   (`file does not exist`) y en **verde** con ella; las pruebas de comportamiento contra PostgreSQL se corren en
   el fixture.
+- **L9** Corte de T1: **953 líneas en un solo commit** (`9928506` sobre `feat/sale-returns`): migración 470, test
+  358, documento 125. Pasa la guía de ~400 líneas de revisión a propósito, porque una migración y el test que la
+  prueba son un solo hecho indivisible: separarlos dejaría el esquema sin prueba en su propio corte. La forma de
+  entrega (un PR o una cadena) se decide al publicar. `go build ./...` en verde y el paquete `migrations` entero
+  en verde contra PostgreSQL (75s), incluidos los tests de esquema previos al 080.
