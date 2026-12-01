@@ -208,3 +208,16 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   conoce el vencimiento —la página publica el estado de devolución sin el plazo—, así que el botón se ofrece y es el
   modal el que rechaza. El servidor nunca acepta una devolución vencida, así que es una discrepancia de pantalla,
   no de regla.
+- **L24** L23 cerrado: la página publica, por fila, si el mes de la venta venció (`returns.expired`), derivado en la
+  sentencia de la página con los mismos 30 días corridos del portón (`LV024`) y con el reloj **de la base**, no el
+  del navegador ni el del proceso: una sucursal con la hora mal no puede ofrecer una devolución que el servidor va
+  a rechazar. El comentario del SQL dice que las dos ventanas se mueven juntas, porque nada lo impone todavía; y una
+  página vieja se lee como «no vencida», así que un servidor anterior conserva el comportamiento de hoy y el modal
+  sigue decidiendo. Con esto, **S1-S19 quedan cumplidas** salvo la salvedad de F7.
+- **L25** Corte final de la vertical: 16 commits, ~10.550 líneas, en `feat/sale-returns`, sin pushear. Lo que ningún
+  test prueba, y conviene saberlo antes de revisar: S8 y S9 no tienen prueba (el período abierto y la comisión
+  intacta se sostienen por construcción, no por aserción); S3 está probado con una venta con tarjeta y no con
+  transferencia/QR/mixto; el replay concurrente de una misma clave de operación no está probado —sólo el
+  secuencial—; y los dos portones del serial no están probados bajo `REPEATABLE READ` (F7). Además, el rechazo de
+  una venta de otra sucursal se probó por mapeo y no por ruta, y el flake de `TransferPending`/`AccountAdministration`
+  sigue ahí, ajeno a esta vertical y sin dueño.
