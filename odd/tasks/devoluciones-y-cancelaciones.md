@@ -71,18 +71,18 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   cantidades acumuladas, precio original, idempotencia por clave de operación, bloqueo por reclamo abierto y
   rechazo de ventas sin series. Pruebas de store contra PostgreSQL. Además: `sales/store.go:928` sigue mapeando un
   `23505` sobre el índice `sale_units_serial_number`, que ya no existe — el rechazo llega por `LV009` y ese mapeo
-  queda muerto; se retira y se deja un test que ancle el código del dominio. — Spec: S2-S9, S11, S14-S17. Commit:
-  (pendiente).
+  queda muerto; se retira y se deja un test que ancle el código del dominio. — Spec: S2-S9, S11, S14-S17. Commits:
+  `de12182` (el store) y `01d2d0e` (el mapeo muerto).
 - **T3** HTTP y contrato congelado en `apps/api/docs/sales.md`: `POST /api/sales/{id}/returns` con
   `operation_key`, `reason` y las líneas; el detalle de la venta publica lo ya devuelto; el PDF de garantía de
-  una unidad devuelta responde que ya no está. Pruebas de handler. — Spec: S12, S14-S16, S18. Commit:
-  (pendiente).
+  una unidad devuelta responde que ya no está. Pruebas de handler. — Spec: S12, S14-S16, S18. Commit: `2644dea`.
 - **T4** Pantalla: `salesAPI.ts` y el modelo de la devolución, botón «Devolver» por fila en el historial, modal
   con total/parcial, aviso de la ventana vencida y del reclamo abierto, y la fila devuelta se lee como devuelta.
-  Pruebas de componente. — Spec: S1, S5, S7, S13, S15. Commit: (pendiente).
+  Pruebas de componente. — Spec: S1, S5, S7, S13, S15. Commit: `5964ea6`.
 - **T5** e2e Playwright: cancelación total y devolución parcial de punta a punta — la venta, la devolución, el
-  stock de vuelta, la plata fuera del cajón y la garantía anulada. — Spec: S2, S3, S6, S12, S17. Commit:
-  (pendiente).
+  stock de vuelta, la plata fuera del cajón y la garantía anulada. — Spec: S2, S3, S6, S12, S17. Commits:
+  `b4046ad` (los dos flujos) y `8ae2045` (los dos defectos que el navegador encontró: la fila que olvidaba su
+  estado y la garantía que se seguía ofreciendo).
 - **T6** Cierre: documentación de la vertical, evidencia por tarea, verificación independiente de la línea de
   riesgo del serial y la del dinero. — Spec: S6, S17. Commit: (pendiente).
 
@@ -161,3 +161,26 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
 - **L15** Forma de entrega: la vertical acumula **2.259 líneas en 4 commits**. Recomendación: publicar como cadena
   de tres PRs —esquema `080`, correcciones de guardas `081`, y lectores— porque el de guardas necesita revisión
   real y merece leerse solo.
+- **L16** T2 y T3 entregados. Store con 14 pruebas contra PostgreSQL y una tabla de `SQLSTATE` → error de
+  dominio en la que ningún rechazo se colapsa con otro. Escribirlo encontró un defecto de forma: devolver una
+  venta agotada contestaba «la caja no tiene la plata», porque el encabezado escribía el movimiento de caja antes
+  de que la línea pudiera quejarse de que no quedaba nada — la cantidad se dice antes del encabezado. La puerta
+  HTTP publica quince códigos propios, el detalle gana su clave `returns` aditiva, y la garantía de una venta
+  devuelta entera responde `410 warranty_cancelled`.
+- **L17** Una decisión de la implementación quedó revertida por el orquestador: T3 publicaba una venta de otra
+  sucursal como `403 other_branch`, argumentando que el rechazo es un hecho de permisos. Lo es, pero las lecturas
+  esconden el mismo hecho como documento ausente y un cajero sólo llega a la devolución por su propio historial,
+  así que el único que puede nombrar una venta ajena es uno falsificando el pedido: el cable dice `404 not_found`
+  y la distinción se queda en `ErrOtherBranch`.
+- **L18** T4 y T5 entregados. La pantalla estrena «Devolver» por fila con modal total/parcial, mensaje propio por
+  cada rechazo y «No se registró nada.» al final de cada uno. Dos defectos que ningún test de costura veía
+  aparecieron al caminar el circuito en un navegador: (D1) la fila olvidaba que había vuelto — `GET /api/sales`
+  no publicaba el estado, así que la etiqueta vivía en el componente montado y «Devolver» volvía a ofrecerse—
+  y (D2) la garantía anulada se seguía ofreciendo como enlace a un `410`. Los dos son el mismo error: la pantalla
+  recordaba un hecho que la página podía decirle. El estado de la fila ahora viaja en la página, en un agregado
+  dentro de la sentencia que ya existía (sin N+1, y `sales.Page` sigue describiendo sus propias filas), y una
+  devolución relee la página en vez de tocar un mapa local.
+- **L19** Forma de publicación propuesta: **tres PRs encadenados** sobre `master`, en este orden — (1) esquema
+  `080` con su documento, (2) las correcciones de guardas `081` con sus pruebas, que es el que necesita revisión
+  real y merece leerse solo, (3) el resto: store, HTTP, contrato, pantalla y e2e. La rama es `feat/sale-returns`
+  y nada se pusheó: el push, los PRs y el merge son del humano.
