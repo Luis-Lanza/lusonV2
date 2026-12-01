@@ -41,14 +41,15 @@ function jpegFile(width: number, height: number): Blob {
 }
 
 // One row of the book as the ledger publishes it: the positive amount the branch wrote, the kind that
-// states its direction, the signed effect the drawer actually moved by, and — on an expense — the
-// motive with the copy of the label it had when the row was written (S7, S8).
+// states its direction, the signed effect the drawer actually moved by, —on an expense— the motive with
+// the copy of the label it had when the row was written, and the name of the account that signed it
+// (S7, S8).
 const entry = (patch: Record<string, unknown> = {}) => {
   const row: Record<string, unknown> = {
     id: 21, kind: 'gasto', effect_kind: 'gasto', amount: '85.00', effective: '-85.00',
     description: 'Detergente y escobas', occurred_at: '2026-11-13T09:12:00Z',
-    created_by_account_id: 2, corrects_id: null, category_id: 5, category_label: 'Limpieza',
-    evidence: null, ...patch,
+    created_by_account_id: 2, created_by_username: 'sucursal_a', corrects_id: null,
+    category_id: 5, category_label: 'Limpieza', evidence: null, ...patch,
   };
   // A motive is a fact of an expense alone: every other kind states both keys as null (S4).
   if (row.kind !== 'gasto' && patch.category_id === undefined && patch.category_label === undefined) {
@@ -112,8 +113,8 @@ describe('the operational drawer is read as it was written', () => {
     expect(book.movements[0]).toEqual({
       id: 21, kind: 'gasto', effect_kind: 'gasto', amount_cents: 8_500n, effective_cents: -8_500n,
       description: 'Detergente y escobas', occurred_at: '2026-11-13T09:12:00Z',
-      created_by_account_id: 2, corrects_id: null, category_id: 5, category_label: 'Limpieza',
-      evidence: null,
+      created_by_account_id: 2, created_by_username: 'sucursal_a', corrects_id: null,
+      category_id: 5, category_label: 'Limpieza', evidence: null,
     });
     // The correction carries the direction it answers, inverted: money that a gasto took out comes back.
     expect(book.movements[5]).toMatchObject({
@@ -158,6 +159,26 @@ describe('the operational drawer is read as it was written', () => {
     expect(broken(21, { category_label: '' })).toThrow();
     expect(broken(21, { category_id: 0 })).toThrow();
     expect(broken(21, { category_id: 1.5 })).toThrow();
+  });
+
+  // The book names who signed each movement, and the name is the account's own: the decoder admits the
+  // shape the column states and refuses the book whole otherwise, exactly as it refuses an unknown key.
+  it('refuses a row of the book whose author is not an account name', () => {
+    const broken = (username: unknown) => () => parseCashLedger(ledgerBody({
+      movements: movements().map(row => row.id === 21 ? { ...row, created_by_username: username } : row),
+    }));
+    // Three to sixty-four characters of letters, digits, underscore, dot and hyphen: the name the account
+    // signed in with. Anything else names nobody, so the book it would print is not one this domain wrote.
+    for (const username of ['', 'ab', 'sucursal a', 'sucursal_a!', 'sucursal-á', 'x'.repeat(65),
+      'sucursal_a\n', ' sucursal_a', null, 2, undefined]) {
+      expect(broken(username), `«${String(username)}» must be refused`).toThrow();
+    }
+    // The two names of the run, each one whole, and the two limits of the shape admitted.
+    expect(parseCashLedger(ledgerBody()).movements[0].created_by_username).toBe('sucursal_a');
+    expect(broken('a.b-c_1')).not.toThrow();
+    expect(() => parseCashLedger(ledgerBody({
+      movements: movements().map(row => row.id === 21 ? { ...row, created_by_username: 'x'.repeat(64) } : row),
+    }))).not.toThrow();
   });
 
   it('reads an expense with a motive and no note, and keeps the mandatory text of every other kind', () => {
