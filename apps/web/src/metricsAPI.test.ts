@@ -315,6 +315,34 @@ describe('metrics wire contract', () => {
     expect(answer.today.expected_cents).toBe(230080000n);
   });
 
+  it('reads a sale return of today as money leaving the drawer', () => {
+    // The branch hands back 9600.00 of a sale of its window: the row is listed with its own kind and its
+    // negative effect, the expectation of the drawer carries it once and the expense of the card is not
+    // inflated by it -- a return is no gasto of the branch (S17).
+    const answer = parseMetricsAnswer(settlementBody({
+      today: { ...today, effective: '-52100.00', expected: '2290200.00',
+        movements: [...today.movements,
+          { kind: 'devolucion', amount: '9600.00', effective: '-9600.00',
+            occurred_at: '2026-11-04T10:00:00Z' }] },
+    }));
+    expect(answer.today.movements[3]).toEqual({ kind: 'devolucion', amount_cents: 960_000n,
+      effective_cents: -960_000n, occurred_at: '2026-11-04T10:00:00Z' });
+    expect(answer.today.expenses_cents).toBe(250_000n);
+    expect(answer.today.effective_cents).toBe(-5_210_000n);
+    expect(answer.today.expected_cents).toBe(229_020_000n);
+    // The direction stays strict: a return is always money out, so a positive effect of that kind is not
+    // a reading this server wrote.
+    expect(() => parseMetricsAnswer(settlementBody({
+      today: { ...today, movements: [{ kind: 'devolucion', amount: '9600.00', effective: '9600.00',
+        occurred_at: '2026-11-04T10:00:00Z' }] },
+    }))).toThrow(metricsInvalidResponseMessage);
+    // A kind the ledger never writes is still refused: a wider list is not a permissive one.
+    expect(() => parseMetricsAnswer(settlementBody({
+      today: { ...today, movements: [{ kind: 'ajuste', amount: '9600.00', effective: '-9600.00',
+        occurred_at: '2026-11-04T10:00:00Z' }] },
+    }))).toThrow(metricsInvalidResponseMessage);
+  });
+
   it('parses a branch the warehouse never gave a rate as a null rate and no commission', () => {
     const answer = parseMetricsAnswer(settlementBody({
       today: { ...today, rate: null, commission: '0.00' },

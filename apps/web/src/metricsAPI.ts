@@ -142,12 +142,14 @@ export type MetricsModel = MetricsBatteryModel | MetricsProductModel;
 export interface MetricsStock { readonly units: number }
 
 /**
- * The four kinds the branch's cash ledger writes: the money paid out, the money taken, the money left in
- * the drawer and the correction that answers one of them (S4, S6).
+ * The five kinds the branch's cash ledger writes: the money paid out, the money taken, the money left in
+ * the drawer, the correction that answers one of them and the return a sale hands back when it comes back
+ * (S4, S6, S17). The return is a kind of its own and never an expense renamed: the settlement report
+ * distinguishes them in SQL and this card must not disagree with it.
  */
-export type MetricsMovementKind = 'aporte' | 'recaudacion' | 'gasto' | 'correccion';
+export type MetricsMovementKind = 'aporte' | 'recaudacion' | 'gasto' | 'correccion' | 'devolucion';
 const metricsMovementKinds: readonly MetricsMovementKind[] = ['aporte', 'recaudacion', 'gasto',
-  'correccion'];
+  'correccion', 'devolucion'];
 
 /**
  * One row of the ledger after the last cut: its kind, its amount, the effect signed the way the drawer
@@ -673,14 +675,15 @@ function movementValue(value: unknown): MetricsMovement {
   // The ledger writes an amount above zero: a movement exists because money moved.
   if (amount_cents <= 0n) return invalidResponse();
   // The signed effect is the row's own amount in the direction its kind states: an aporte puts money
-  // into the drawer, a gasto or a recaudación take it out, and a correction answers the direction of the
-  // movement it corrects, so either sign is a reading and the zero is not one (S4, S6, S13).
+  // into the drawer, a gasto, a recaudación and the devolución of a sale take it out, and a correction
+  // answers the direction of the movement it corrects, so either sign is a reading and the zero is not
+  // one (S4, S6, S13, S17). The return is its own case and never the default: a return is always money
+  // out of the drawer.
   const effective_cents = wireMoney(record.effective, true);
   if (effective_cents !== amount_cents && effective_cents !== -amount_cents) return invalidResponse();
-  if (kind === 'aporte' ? effective_cents <= 0n
-    : kind === 'correccion' ? effective_cents === 0n : effective_cents >= 0n) {
-    return invalidResponse();
-  }
+  const directed = kind === 'aporte' ? effective_cents > 0n
+    : kind === 'correccion' ? effective_cents !== 0n : effective_cents < 0n;
+  if (!directed) return invalidResponse();
   return Object.freeze({ kind, amount_cents, effective_cents,
     occurred_at: timestamp(record.occurred_at) });
 }
