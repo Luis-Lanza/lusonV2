@@ -139,6 +139,8 @@ export interface LedgerMovement {
   readonly description: string;
   readonly occurred_at: string;
   readonly created_by_account_id: number;
+  /** El nombre con el que la fila firma: la cuenta que escribió el movimiento, resuelta del servidor. */
+  readonly created_by_username: string;
   readonly corrects_id: number | null;
   readonly category_id: number | null;
   readonly category_label: string | null;
@@ -350,6 +352,19 @@ export async function recordAporte(page: Page,
   const row = rowSaying(page, draft.reason);
   await expect(row).toHaveCount(1);
   return { id: await rowMovementId(row), row };
+}
+
+/**
+ * Un aporte que el acto bajo prueba no escribe: el cajón tiene que tener el dinero que la fila que se mide
+ * gasta, y el saldo del período es la suma de sus movimientos. Se registra por la ruta pública del cajón,
+ * con la misma sesión y el mismo CSRF que usa la pantalla, igual que el gasto del arreglo (S4, S13).
+ */
+export async function arrangeAporte(session: Session,
+  draft: { readonly amount: Amount; readonly reason: string }): Promise<number> {
+  const created = await write<{ id: number }>(session, '/api/closings/cash-movements', {
+    kind: 'aporte', amount: draft.amount.wire, description: draft.reason,
+  }, 201);
+  return created.id;
 }
 
 /** Una foto JPEG o PNG de un píxel: el comprobante que el contrato decodifica entero, sin recortes. */

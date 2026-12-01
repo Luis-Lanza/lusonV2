@@ -1128,7 +1128,13 @@ th:nth-child(4), td:nth-child(4) { text-align: center; }
 .cash-table th { padding: 6px 8px; border-bottom: 1px solid var(--border); color: var(--muted);
   font-size: 11px; font-weight: 600; letter-spacing: .04em; text-align: left;
   text-transform: uppercase; white-space: nowrap; }
-.cash-table td { padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.cash-table td { padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-align: middle;
+  white-space: normal; }
+/* The money column is sized for the largest amount this contract publishes -- `− Bs 9.999.999.999,99` is
+   133px of tabular digits at 13px -- and every other cell of the row wraps instead, so a narrow book
+   never saves space by clipping a number. The app-wide `nowrap` of the cells above is right for a figure
+   and wrong for a table that has to be narrower than its content. */
+.cash-table th.num, .cash-table td.num { min-width: 150px; }
 .cash-table th:first-child, .cash-table td:first-child { padding-left: 0; }
 .cash-table th:last-child, .cash-table td:last-child { padding-right: 0; }
 .cash-table tbody tr:last-child td, .cash-table tfoot td { border-bottom: 0; }
@@ -1140,7 +1146,7 @@ th:nth-child(4), td:nth-child(4) { text-align: center; }
    renders the motive alone, never an empty line (S3, S7). */
 .cash-motive-label { display: block; font-weight: 600; }
 .cash-motive-note { display: block; color: var(--muted); font-size: 12px; line-height: 18px; }
-.cash-author { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.cash-author { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .cash-amount { font-weight: 600; }
 .cash-total-label, .cash-total { padding-top: 12px; border-top: 1px solid var(--border);
   font-weight: 700; }
