@@ -42,6 +42,12 @@ const decidedLoansMigration = "074_release_requires_decided_loans.sql"
 // declared to the client held no unit to release when the factory kept it or could not repair it.
 const unitCameBackMigration = "077_release_requires_the_unit_to_come_back.sql"
 
+// The correction of the sale return guards (081) restates `admit_warranty_case` whole so a claim
+// answers the live sold unit of a serial and never the sale a returned unit came back from: a
+// restatement keeps every refusal it restates, so this file is one of the family that may raise an
+// `LW` SQLSTATE.
+const guardCorrectionMigration = "081_sale_return_guards.sql"
+
 // TestWarrantyCasesStructure reads the embedded version exactly as PostgreSQL receives it and
 // asserts the shape it installs: the case with its two exclusive entry doors, the loans with no
 // identity but a model and a quantity, and the append-only history of the journey.
@@ -265,7 +271,8 @@ func TestWarrantyCasesGuards(t *testing.T) {
 			entry.Name() == writeOffMigration || entry.Name() == noticeReleaseMigration ||
 			entry.Name() == stockResolutionMigration || entry.Name() == usedStockMigration ||
 			entry.Name() == usedModelMigration || entry.Name() == unitDestinedToStockMigration ||
-			entry.Name() == decidedLoansMigration || entry.Name() == unitCameBackMigration {
+			entry.Name() == decidedLoansMigration || entry.Name() == unitCameBackMigration ||
+			entry.Name() == guardCorrectionMigration {
 			continue
 		}
 		version, err := migrations.Files.ReadFile(entry.Name())
