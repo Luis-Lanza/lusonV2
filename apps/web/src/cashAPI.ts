@@ -42,6 +42,9 @@ const cashMaxID = Number.MAX_SAFE_INTEGER;
  * a refusal of the till answers back. A balance is a signed quantity, so its text may carry one leading
  * minus -- a drawer that is already negative states it that way -- and nothing else is admitted. */
 const canonicalStatedMoney = /^-?\d{1,10}\.\d{2}$/;
+/** The shape of an account's username, mirrored from the contract and from the column that states it: the
+ * name a movement is signed with is the name its session reads as its own, never a display name. */
+const usernameShape = /^[a-zA-Z0-9_.-]{3,64}$/;
 
 /** Whether a kind puts money into the drawer. A gasto and a recaudación take it out. */
 export function cashKindMovesIn(kind: CashWrittenKind): boolean {
@@ -124,6 +127,11 @@ export interface CashMovement {
  * written — and every other row states both as null (S4, S7, S8). The receipt of a pay-out is published
  * as its metadata — type, size and SHA-256 — and as null on every row that carries none (S1, S7): the
  * bytes are served by the image route and never travel inside the book.
+ *
+ * `created_by_username` is who signed the row: the name of the account that wrote it, which the server
+ * resolves from the account on every read, so a book read to audit the drawer names a person instead of
+ * an internal id. The id travels beside it because a correction states it, and the screen prints the
+ * name (S8).
  */
 export interface CashLedgerEntry {
   readonly id: number;
@@ -134,6 +142,7 @@ export interface CashLedgerEntry {
   readonly description: string;
   readonly occurred_at: string;
   readonly created_by_account_id: number;
+  readonly created_by_username: string;
   readonly corrects_id: number | null;
   readonly category_id: number | null;
   readonly category_label: string | null;
@@ -298,6 +307,13 @@ function anyKind(value: unknown): CashKind {
   return value as CashKind;
 }
 
+/** The username a row of the book is signed with: the account's own name, of the shape the server states
+ * and never a free text this client would print as if a person had written it. */
+function username(value: unknown): string {
+  if (typeof value !== 'string' || !usernameShape.test(value)) return invalidResponse();
+  return value;
+}
+
 // ---------------------------------------------------------------------------------
 // The receipt of a pay-out
 // ---------------------------------------------------------------------------------
@@ -383,8 +399,8 @@ export function parseCashCorrection(raw: string): CashMovement {
 /** One row of the book, judged as the money and the direction it states. */
 function ledgerEntry(value: unknown): CashLedgerEntry {
   const record = fields(value, ['id', 'kind', 'effect_kind', 'amount', 'effective', 'description',
-    'occurred_at', 'created_by_account_id', 'corrects_id', 'category_id', 'category_label',
-    'evidence']);
+    'occurred_at', 'created_by_account_id', 'created_by_username', 'corrects_id', 'category_id',
+    'category_label', 'evidence']);
   const id = integer(record.id, 1, cashMaxID);
   const kind = anyKind(record.kind);
   const effect_kind = writtenKind(record.effect_kind);
@@ -418,6 +434,7 @@ function ledgerEntry(value: unknown): CashLedgerEntry {
     description: rowText(kind, record.description),
     occurred_at: timestamp(record.occurred_at),
     created_by_account_id: integer(record.created_by_account_id, 1, cashMaxID),
+    created_by_username: username(record.created_by_username),
     corrects_id, category_id, category_label,
     evidence: publishedEvidence(record.evidence, kind),
   });

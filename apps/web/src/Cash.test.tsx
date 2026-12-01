@@ -75,8 +75,8 @@ const entry = (patch: Record<string, unknown> = {}) => {
   const row: Record<string, unknown> = {
     id: 21, kind: 'gasto', effect_kind: 'gasto', amount: '85.00', effective: '-85.00',
     description: 'Detergente y escobas', occurred_at: '2026-11-13T09:12:00Z',
-    created_by_account_id: 2, corrects_id: null, category_id: 5, category_label: 'Limpieza',
-    evidence: null, ...patch,
+    created_by_account_id: 2, created_by_username: 'sucursal_a', corrects_id: null,
+    category_id: 5, category_label: 'Limpieza', evidence: null, ...patch,
   };
   // A motive belongs to an expense alone: every other kind names none and states both keys as null (S4).
   if (row.kind !== 'gasto' && patch.category_id === undefined && patch.category_label === undefined) {
@@ -210,6 +210,31 @@ describe('el libro de la caja operativa', () => {
     for (const [id, label] of [[21, 'Gasto'], [23, 'Aporte'], [24, 'Recaudación'], [26, 'Corrección']] as const) {
       expect(within(rowOf(id)).getByText(label)).toBeInTheDocument();
     }
+  });
+
+  // A book that exists to be audited says who wrote each movement: the account's username, the name its
+  // own session reads, never the internal id the row also carries.
+  it('names the author of every row by username, never by the account id', async () => {
+    setup({ ledger: () => json(book({
+      // The two rows of this book add up to the net it publishes: a book whose figures disagree with its
+      // list is refused whole, so the fixture states both sides of the identity.
+      effective: '415.00', expected: '8685.00',
+      movements: [
+        entry(),
+        entry({ id: 23, kind: 'aporte', effect_kind: 'aporte', amount: '500.00', effective: '500.00',
+          description: 'Aporte del dueño', occurred_at: '2026-11-14T08:05:00Z',
+          created_by_account_id: 7, created_by_username: 'cajera.turno-2' }),
+      ],
+    })) });
+    await screen.findByText('Quedó al cerrar');
+    // The name the row prints is the account's own, one per author: the cell of the first row reads
+    // «sucursal_a» and the second one «cajera.turno-2».
+    expect(rowOf(21).querySelector('td.cash-author')?.textContent).toBe('sucursal_a');
+    expect(rowOf(23).querySelector('td.cash-author')?.textContent).toBe('cajera.turno-2');
+    // And the internal reference is nowhere on the screen a person reads to audit the drawer.
+    expect(rowOf(21).textContent).not.toContain('Cuenta #2');
+    // The column keeps the title the reader looks for.
+    expect(screen.getByRole('columnheader', { name: 'Autor' })).toBeInTheDocument();
   });
 
   it('reads a correction row as money coming back to the drawer', async () => {

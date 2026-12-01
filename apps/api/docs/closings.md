@@ -899,11 +899,11 @@ GET /api/closings/cash-ledger?from=2026-03-01T00:00:00Z&to=2026-03-23T18:30:00Z
  "movements":[
   {"id":21,"kind":"gasto","effect_kind":"gasto","amount":"45.50","effective":"-45.50",
    "description":"Detergente","occurred_at":"2026-03-02T09:15:00Z",
-   "created_by_account_id":2,"corrects_id":null,"category_id":5,
+   "created_by_account_id":2,"created_by_username":"sucursal_a","corrects_id":null,"category_id":5,
    "category_label":"Limpieza","evidence":{"type":"image/jpeg","size":482913,"sha256":"…"}},
   {"id":22,"kind":"correccion","effect_kind":"gasto","amount":"10.00","effective":"10.00",
    "description":"Detergente mal cargado","occurred_at":"2026-03-02T09:22:00Z",
-   "created_by_account_id":2,"corrects_id":21,"category_id":null,
+   "created_by_account_id":2,"created_by_username":"sucursal_a","corrects_id":21,"category_id":null,
    "category_label":null,"evidence":null}]}
 ```
 
@@ -928,6 +928,13 @@ GET /api/closings/cash-ledger?from=2026-03-01T00:00:00Z&to=2026-03-23T18:30:00Z
   start with `-`. The amount of a row is always positive and `effect_kind` states the direction: an
   `aporte` moves the drawer in, a `gasto` and a `recaudacion` move it out, and a `correccion` carries the
   kind of the movement it answers with the opposite sign.
+* Every movement publishes **who signed it**, and it publishes the person: `created_by_account_id` is the
+  reference the row and its correction state, and `created_by_username` is the **username of the account**
+  that wrote it — the same name that account's session reads as its own, shape `^[a-zA-Z0-9_.-]{3,64}$`.
+  The name is **resolved from the account when the book is read** and is never stored on the movement: an
+  audit reads one name per account for the whole history, and a renamed account reads as its current name
+  instead of leaving two names for one person. A row whose name does not resolve to the shape above is a
+  book this server did not write, and it is refused whole rather than printed at the end of the list (S8).
 * Every movement publishes `category_id` and `category_label`, which are the motive of an expense and
   the **copy of the label** that motive had when the row was written (S8). Both keys are always
   stated and both are JSON `null` when the row names no motive: a contribution, a collection, a

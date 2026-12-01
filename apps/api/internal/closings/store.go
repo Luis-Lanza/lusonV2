@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -1158,7 +1159,12 @@ type CashMovement struct {
 	Description        string
 	OccurredAt         time.Time
 	CreatedByAccountID int64
-	CorrectsID         *int64
+	// CreatedByUsername is the name of the account that wrote the row, resolved from the account itself
+	// when the book is read and never stored on the movement: a book that exists to be audited names the
+	// person who signed it, and a renamed account reads as its current name instead of leaving two names
+	// for one account (S8).
+	CreatedByUsername string
+	CorrectsID        *int64
 	// CategoryID is the motive an expense was recorded with and CategoryLabel the copy of the label it had
 	// at that instant (S3, S8). Both are nil on every row that names no motive -- a contribution, a
 	// collection, a correction and every row recorded before 061 -- and the copy is what the book keeps
@@ -1305,15 +1311,15 @@ func (s *Store) CashLedger(ctx context.Context, actor auth.Identity, from, to *t
 	if _, ok := amountCents(book.Sales); !ok {
 		return CashLedger{}, ErrUnavailable
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id,branch_location_id,kind,effect_kind,amount::text,
-  effective::text,description,occurred_at,created_by_account_id,corrects_id,category_id,
-  category_label,evidence_content_type,evidence_size,evidence_sha256,
-  sum(effective) OVER ()::text,count(*) OVER ()
- FROM branch_cash_ledger
- WHERE branch_location_id=$1 AND closing_id IS NULL
-   AND ($2::timestamptz IS NULL OR occurred_at >= $2)
-   AND ($3::timestamptz IS NULL OR occurred_at < $3)
- ORDER BY occurred_at DESC,id DESC LIMIT `+strconv.Itoa(cashLedgerMovements),
+	rows, err := s.pool.Query(ctx, `SELECT l.id,l.branch_location_id,l.kind,l.effect_kind,l.amount::text,
+  l.effective::text,l.description,l.occurred_at,l.created_by_account_id,a.username,l.corrects_id,
+  l.category_id,l.category_label,l.evidence_content_type,l.evidence_size,l.evidence_sha256,
+  sum(l.effective) OVER ()::text,count(*) OVER ()
+ FROM branch_cash_ledger l JOIN auth_accounts a ON a.id=l.created_by_account_id
+ WHERE l.branch_location_id=$1 AND l.closing_id IS NULL
+   AND ($2::timestamptz IS NULL OR l.occurred_at >= $2)
+   AND ($3::timestamptz IS NULL OR l.occurred_at < $3)
+ ORDER BY l.occurred_at DESC,l.id DESC LIMIT `+strconv.Itoa(cashLedgerMovements),
 		branch, book.Since, book.Until)
 	if err != nil {
 		return CashLedger{}, fail(ctx)
@@ -1331,8 +1337,9 @@ func (s *Store) CashLedger(ctx context.Context, actor auth.Identity, from, to *t
 		var size *int64
 		if rows.Scan(&movement.ID, &movement.BranchID, &movement.Kind, &movement.EffectKind,
 			&amount, &stored, &movement.Description, &movement.OccurredAt,
-			&movement.CreatedByAccountID, &movement.CorrectsID, &movement.CategoryID,
-			&movement.CategoryLabel, &contentType, &size, &digest, &total, &window) != nil {
+			&movement.CreatedByAccountID, &movement.CreatedByUsername, &movement.CorrectsID,
+			&movement.CategoryID, &movement.CategoryLabel, &contentType, &size, &digest, &total,
+			&window) != nil {
 			return CashLedger{}, fail(ctx)
 		}
 		evidence, ok := storedEvidenceOf(contentType, size, digest)
@@ -1485,7 +1492,8 @@ func windowEffect(window int64, total string) (Signed, error) {
 // kind names one, the description is canonical text and the instant is set (S6, S13). A row that fails
 // any of them is never published: the caller fails closed on false.
 func (m *CashMovement) stored(branch int16, amount, effect string) (int64, bool) {
-	if m.ID < 1 || m.BranchID != int64(branch) || m.CreatedByAccountID < 1 || m.OccurredAt.IsZero() {
+	if m.ID < 1 || m.BranchID != int64(branch) || m.CreatedByAccountID < 1 || m.OccurredAt.IsZero() ||
+		!AccountUsername(m.CreatedByUsername) {
 		return 0, false
 	}
 	if !cashMovementKind(m.Kind) || !cashMovementEffectKind(m.EffectKind) {
@@ -1557,6 +1565,19 @@ func cashMovementDirection(kind, effectKind string, cents int64) bool {
 		return cents > 0
 	}
 	return cents < 0
+}
+
+// usernameShape is the shape of an account's username, mirrored from the column that states it
+// (`auth_accounts.username`, migration 002) and from the rule the authentication service signs in with:
+// three to sixty-four characters of letters, digits, underscore, dot and hyphen. A book prints the name
+// the account holds, so a name of any other shape is not one this domain wrote.
+var usernameShape = regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,64}$`)
+
+// AccountUsername reports whether one text is the username of an account. It is the admission the book
+// applies to the name it resolved from the account and the one the HTTP surface applies to the name it
+// publishes, so no reader has to trust a name this domain would never store (S8).
+func AccountUsername(username string) bool {
+	return usernameShape.MatchString(username)
 }
 
 // cashMovementAfter reports whether one row of the book strictly follows another in the order it is

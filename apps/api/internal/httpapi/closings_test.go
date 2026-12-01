@@ -1277,7 +1277,10 @@ type closingHTTPFixture struct {
 	cfg     config.Auth
 	handler http.Handler
 	tokens  []string
-	prices  *pricing.Store
+	// usernames are the names the three provisioned accounts signed in with, in account order: the book
+	// names its author and the test reads the name the same session holds, never an id.
+	usernames []string
+	prices    *pricing.Store
 	// service is the authentication service the handler was built with, so a fixture can also
 	// write through the catalogue's own store with the same session tokens the HTTP surface uses.
 	service *auth.Service
@@ -1319,7 +1322,10 @@ func closingFixture(t *testing.T) *closingHTTPFixture {
 		t.Fatal("settlement HTTP auth fixture failed")
 	}
 	f := &closingHTTPFixture{ctx: ctx, p: p, cfg: transferConfig(t), tokens: make([]string, 3),
-		prices: pricing.New(p), service: svc}
+		prices: pricing.New(p), service: svc, usernames: make([]string, 3)}
+	for i := range credentials {
+		f.usernames[i] = credentials[i].Username
+	}
 	for i, c := range credentials {
 		_, token, err := svc.Login(ctx, c.Username, c.Password, fmt.Sprintf("127.0.0.%d", i+1), "")
 		if err != nil {
@@ -4173,6 +4179,7 @@ type closingCashLedgerRowWire struct {
 	Description        string               `json:"description"`
 	OccurredAt         string               `json:"occurred_at"`
 	CreatedByAccountID int64                `json:"created_by_account_id"`
+	CreatedByUsername  string               `json:"created_by_username"`
 	CorrectsID         *int64               `json:"corrects_id"`
 	CategoryID         *int64               `json:"category_id"`
 	CategoryLabel      *string              `json:"category_label"`
@@ -4187,8 +4194,8 @@ var (
 	closingCashLedgerKeys     = []string{"since", "until", "opening", "sales", "effective", "expected",
 		"truncated", "movements"}
 	closingCashLedgerRowKeys = []string{"id", "kind", "effect_kind", "amount", "effective",
-		"description", "occurred_at", "created_by_account_id", "corrects_id", "category_id",
-		"category_label", "evidence"}
+		"description", "occurred_at", "created_by_account_id", "created_by_username", "corrects_id",
+		"category_id", "category_label", "evidence"}
 )
 
 // closingCashWire admits an answer of the drawer: it states exactly the published keys and decodes into
@@ -4439,6 +4446,13 @@ func TestClosingsCashLedgerRead(t *testing.T) {
 			row.Amount != expected.row.Amount || row.Description != expected.row.Description ||
 			row.OccurredAt != expected.row.OccurredAt || row.CreatedByAccountID != 2 {
 			t.Fatalf("row %d is not %s with %s: %+v", index, expected.kind, expected.effect, row)
+		}
+		// The row names the account that signed it by the name the session holds, so a book meant to be
+		// audited says who wrote the movement instead of printing an internal id: the same username the
+		// branch signed in with, resolved on every read and never stored on the movement.
+		if row.CreatedByUsername != f.usernames[1] {
+			t.Fatalf("row %d must name the account that signed it as %q, not %q: %+v", index,
+				f.usernames[1], row.CreatedByUsername, row)
 		}
 		// The signed effect is a decimal text that parses with its sign, never a number, and the
 		// correction names the movement it answers while no other row names one.

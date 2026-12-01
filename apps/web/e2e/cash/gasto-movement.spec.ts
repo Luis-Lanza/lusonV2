@@ -56,8 +56,10 @@ test('el operador registra un gasto con su motivo y el libro lo firma', async ({
   expect(persisted.corrects_id).toBeNull();
   expect(persisted.evidence).toBeNull();
 
-  // La fila firma con el autor y el momento que el servidor guardó, no con los que la pantalla supone.
-  await expect(row.locator('td.cash-author')).toHaveText(`Cuenta #${persisted.created_by_account_id}`);
+  // La fila firma con el nombre de la cuenta que la escribió y con el momento que el servidor guardó, no
+  // con los que la pantalla supone: el libro nombra a la persona, nunca su identificador interno.
+  await expect(row.locator('td.cash-author')).toHaveText(persisted.created_by_username);
+  expect(persisted.created_by_username).not.toBe(String(persisted.created_by_account_id));
   await expect(row.locator('time')).toHaveAttribute('datetime', persisted.occurred_at);
 
   // Y el cajón bajó por el gasto: la banda muestra el libro que el contrato lee en este momento.

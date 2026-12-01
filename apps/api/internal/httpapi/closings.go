@@ -1542,6 +1542,10 @@ type closingCashCategoriesDTO struct {
 // a movement out of the drawer starts with `-`. `category_id` and `category_label` are the motive of an
 // expense and the copy of the label it had; both are JSON null on every row that names none, so a reader
 // of the book always finds the keys and never has to guess (S3, S8).
+// `created_by_username` is who signed the row: the username of the account that wrote it, the same one
+// its session reads as its own name, resolved from the account when the book is read. It is published
+// beside the id and not instead of it, because the id is the reference a correction of the row states,
+// while the name is what a person auditing the drawer can read (S8).
 type closingCashLedgerMovementDTO struct {
 	ID                 int64   `json:"id"`
 	Kind               string  `json:"kind"`
@@ -1551,6 +1555,7 @@ type closingCashLedgerMovementDTO struct {
 	Description        string  `json:"description"`
 	OccurredAt         string  `json:"occurred_at"`
 	CreatedByAccountID int64   `json:"created_by_account_id"`
+	CreatedByUsername  string  `json:"created_by_username"`
 	CorrectsID         *int64  `json:"corrects_id"`
 	CategoryID         *int64  `json:"category_id"`
 	CategoryLabel      *string `json:"category_label"`
@@ -2023,7 +2028,8 @@ func closingCashLedgerMovementRecord(movement closings.CashMovement) (closingCas
 	// motive states what the money paid for (061, S3), and the mandatory description of every other kind.
 	description, ok := closings.CanonicalMovementText(movement.Kind, movement.Description)
 	if !ok || description != movement.Description || movement.ID < 1 ||
-		movement.CreatedByAccountID < 1 || !closingCashMovementKind(movement.Kind) ||
+		movement.CreatedByAccountID < 1 || !closings.AccountUsername(movement.CreatedByUsername) ||
+		!closingCashMovementKind(movement.Kind) ||
 		!metricsMovementKindValid(movement.EffectKind) {
 		return closingCashLedgerMovementDTO{}, false
 	}
@@ -2059,7 +2065,8 @@ func closingCashLedgerMovementRecord(movement closings.CashMovement) (closingCas
 	return closingCashLedgerMovementDTO{ID: movement.ID, Kind: movement.Kind,
 		EffectKind: movement.EffectKind, Amount: amount, Effective: effective,
 		Description: description, OccurredAt: occurred,
-		CreatedByAccountID: movement.CreatedByAccountID, CorrectsID: movement.CorrectsID,
+		CreatedByAccountID: movement.CreatedByAccountID,
+		CreatedByUsername:  movement.CreatedByUsername, CorrectsID: movement.CorrectsID,
 		CategoryID: movement.CategoryID, CategoryLabel: movement.CategoryLabel,
 		Evidence: evidence}, true
 }

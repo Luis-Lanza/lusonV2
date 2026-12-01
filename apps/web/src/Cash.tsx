@@ -558,7 +558,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
                             title={closingEvidenceText(entry.evidence)}>Ver comprobante</a>}
                         </td>
                         <td className="cash-author cash-col-author">
-                          {`Cuenta #${entry.created_by_account_id}`}
+                          {entry.created_by_username}
                         </td>
                         <td className={`num cash-amount ${entry.effective_cents < 0n ? 'cash-out' : 'cash-in'}`}>
                           {signed(entry.effective_cents)}
