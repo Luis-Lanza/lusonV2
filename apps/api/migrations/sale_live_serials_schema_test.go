@@ -2,10 +2,13 @@ package migrations_test
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"luson/api/internal/testpg"
 	"luson/api/migrations"
@@ -20,6 +23,12 @@ const migration083 = "083_sale_live_serials.sql"
 // that writes the projection reads it to tell the domain's refusal from a collision with itself,
 // and the store reads it to publish the same refusal when the engine states the collision first.
 const liveSerialKey = "sale_live_serials_serial_key"
+
+// migration084 is the claim's door reading the live serial where the live serial is stated: 083
+// retired the expression index the door folded the serial through, so the sold unit a claim answers
+// is resolved on the projection's unique key and joined back to `sale_units` for what the claim
+// states -- the term, the sale and the variant.
+const migration084 = "084_warranty_claim_reads_the_live_serial.sql"
 
 // The shape of the projection, asserted on the file PostgreSQL receives: the table keyed by the
 // sold unit, the unique serial it carries, the backfill that starts it in the state every existing
@@ -105,6 +114,108 @@ func TestSaleLiveSerialProjectionStructure(t *testing.T) {
 	for _, documented := range []string{
 		"sale_live_serials", "at most one live sale per serial", "REPEATABLE READ", "serial_key",
 		"drift", "AFTER INSERT ON sale_units",
+	} {
+		if !strings.Contains(string(b), documented) {
+			t.Errorf("the migration must document its own decision: %s", documented)
+		}
+	}
+}
+
+// The shape of the claim's door, asserted on the file PostgreSQL receives: the serial is resolved
+// through the projection by the folded key every door of the serial compares, the unit row is joined
+// back for what the claim states, and the expression is no longer folded over the whole sold-units
+// table -- the read 083 left unindexed. It is compared against the version it restates, statement by
+// statement, because a restatement that loses one refusal is a silently weaker door.
+func TestWarrantyClaimReadsTheLiveSerialStructure(t *testing.T) {
+	b, err := migrations.Files.ReadFile(migration084)
+	if err != nil {
+		t.Fatal("the claim's door must read the live serial from an embedded migration", err)
+	}
+	sql := statements(string(b))
+	for _, required := range []string{
+		// The door restated whole, so every refusal of it is stated by this file.
+		"CREATE OR REPLACE FUNCTION admit_warranty_case() RETURNS trigger LANGUAGE plpgsql AS $$",
+		// The resolution: the projection's key, and the unit row joined back by its own key.
+		"FROM sale_live_serials live",
+		"JOIN sale_units unit",
+		"ON unit.sale_id=live.sale_id",
+		"AND unit.variant_id=live.variant_id",
+		"AND unit.unit_ordinal=live.unit_ordinal",
+		"WHERE live.serial_key=upper(btrim(NEW.serial_number));",
+		// What the claim states is still read off the sold unit it answers.
+		"SELECT unit.* INTO claimed",
+		"IF claimed.warranty_months IS NULL THEN",
+		"SELECT sale.created_at INTO sold_at FROM sales sale WHERE sale.id=claimed.sale_id;",
+		"NEW.sale_id := claimed.sale_id;",
+		"NEW.variant_id := claimed.variant_id;",
+	} {
+		if !strings.Contains(sql, required) {
+			t.Errorf("missing %s", required)
+		}
+	}
+	// The lookup is no longer a fold over the sold units, and the exclusion 081 decided per claim is
+	// now a row of the projection: keeping either would leave the claim scanning the table whose
+	// index 083 retired.
+	for _, gone := range []string{
+		"upper(btrim(unit.serial_number))=upper(btrim(NEW.serial_number))",
+		"FROM sale_units unit\n",
+		"sale_return_units",
+	} {
+		if strings.Contains(sql, gone) {
+			t.Errorf("the claim resolves the serial through the projection and states none of %q", gone)
+		}
+	}
+	// A restatement is proven against the version it restates: 084 states 081's door with exactly one
+	// block replaced, so nothing else of the door can drift on the way.
+	removed, added := statementDelta(claimDoorStatements(t, migration081), claimDoorStatements(t, migration084))
+	if want := map[string]int{
+		"FROM sale_units unit": 1,
+		"WHERE upper(btrim(unit.serial_number))=upper(btrim(NEW.serial_number))": 1,
+		"AND NOT EXISTS (":                              1,
+		"SELECT 1 FROM sale_return_units returned":      1,
+		"WHERE returned.sale_id=unit.sale_id":           1,
+		"AND returned.variant_id=unit.variant_id":       1,
+		"AND returned.unit_ordinal=unit.unit_ordinal);": 1,
+	}; !reflect.DeepEqual(removed, want) {
+		t.Errorf("084 replaces exactly the resolution of 081, it removed %v", removed)
+	}
+	if want := map[string]int{
+		"FROM sale_live_serials live":                            1,
+		"JOIN sale_units unit":                                   1,
+		"ON unit.sale_id=live.sale_id":                           1,
+		"AND unit.variant_id=live.variant_id":                    1,
+		"AND unit.unit_ordinal=live.unit_ordinal":                1,
+		"WHERE live.serial_key=upper(btrim(NEW.serial_number));": 1,
+	}; !reflect.DeepEqual(added, want) {
+		t.Errorf("084 adds exactly the projection's read, it added %v", added)
+	}
+	// Every refusal keeps its code, its order and its message: the restated door is the same door
+	// with one read moved and never a weaker one.
+	if got, want := refusalStatements(claimDoorStatements(t, migration084)),
+		refusalStatements(claimDoorStatements(t, migration081)); !reflect.DeepEqual(got, want) {
+		t.Errorf("every refusal of the door must keep its code, its order and its message:\ngot  %v\nwant %v",
+			got, want)
+	}
+	for _, code := range []string{"LW001", "LW002", "LW003", "LW004", "LW005", "LW009", "LW010", "LW013"} {
+		if !strings.Contains(sql, "ERRCODE='"+code+"'") {
+			t.Errorf("missing SQLSTATE %s", code)
+		}
+	}
+	// No new structure: the projection's unique key already serves the read, and 083's two triggers
+	// already maintain it.
+	for _, forbidden := range []string{
+		"CREATE TABLE", "CREATE INDEX", "CREATE TRIGGER", "DROP ", "ALTER TABLE",
+		"INSERT INTO", "DELETE FROM", "TRUNCATE", "UPDATE warranty_cases",
+	} {
+		if strings.Contains(sql, forbidden) {
+			t.Errorf("084 moves one read and adds nothing: it must not use %q", forbidden)
+		}
+	}
+	// The header states why the read moved and that the meaning did not: both cases of a serial that
+	// is not live answer the one refusal the door already gave the first of them.
+	for _, documented := range []string{
+		"sale_live_serials", "sale_units_serial_live", "sequential scan", "sale_return_units",
+		"LW002", "never sold", "came back",
 	} {
 		if !strings.Contains(string(b), documented) {
 			t.Errorf("the migration must document its own decision: %s", documented)
@@ -380,6 +491,155 @@ func TestSaleLiveSerialsBackfill(t *testing.T) {
 	execRefusalDetail(t, err, "LV009", "BCK001")
 	_ = tx2.Rollback(ctx)
 	assertProjectionIsTheLiveState(t, ctx, p)
+}
+
+// TestWarrantyClaimAnswersTheLiveSerial proves the door 084 installs on a live database, at both
+// ends of the fact it now reads: a serial that is live binds its claim to the live sale, and a
+// serial that is not live answers the refusal the door already gave a serial nobody sold -- whether
+// nobody ever sold it or the branch bought it back. The answer is the point of this test: the read
+// moved, the meaning did not.
+func TestWarrantyClaimAnswersTheLiveSerial(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
+	t.Cleanup(cancel)
+	p := testpg.Open(t)
+	applyMigrationRange(t, ctx, p, 84)
+	seedLiveSerialFixture(t, ctx, p)
+
+	t.Run("a claim binds to the live sale of its serial", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		first := saleWithUnits(t, ctx, p, "CLV01")
+		tx, id := openReturn(t, ctx, p, first, "cancelacion", "2000.00", 0)
+		returnLine(t, ctx, tx, id, first, 1, "2000.00")
+		returnUnit(t, ctx, tx, id, first, 1)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("the cancellation must commit: %v", err)
+		}
+		second := saleWithUnits(t, ctx, p, "CLV01")
+		claim := openClaim(t, ctx, p, "CLV01")
+		var bound int64
+		if err := p.QueryRow(ctx, `SELECT sale_id FROM warranty_cases WHERE id=$1`, claim).Scan(&bound); err != nil {
+			t.Fatalf("the sale the claim answers could not be read: %v", err)
+		}
+		if bound != second {
+			t.Fatalf("the claim must answer the live sale %d, it answers %d", second, bound)
+		}
+	})
+
+	t.Run("a returned serial nobody rebought answers like a serial never sold", func(t *testing.T) {
+		fundDrawer(t, ctx, p)
+		neverSold := claimRefusal(t, ctx, p, "CLV02")
+		sale := saleWithUnits(t, ctx, p, "CLV03")
+		tx, id := openReturn(t, ctx, p, sale, "cancelacion", "2000.00", 0)
+		returnLine(t, ctx, tx, id, sale, 1, "2000.00")
+		returnUnit(t, ctx, tx, id, sale, 1)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("the cancellation must commit: %v", err)
+		}
+		cases := countWarrantyCases(t, ctx, p)
+		returned := claimRefusal(t, ctx, p, "CLV03")
+		if returned.Code != "LW002" {
+			t.Fatalf("a serial whose unit came back is not a sold unit: got %s %q",
+				returned.Code, returned.Message)
+		}
+		if returned.Code != neverSold.Code || returned.Message != neverSold.Message {
+			t.Fatalf("a returned serial must answer as a serial never sold: returned %s %q, never sold %s %q",
+				returned.Code, returned.Message, neverSold.Code, neverSold.Message)
+		}
+		if !strings.Contains(returned.Detail, "CLV03") || !strings.Contains(neverSold.Detail, "CLV02") {
+			t.Fatalf("each refusal names the serial it refuses, got %q and %q", returned.Detail, neverSold.Detail)
+		}
+		if got := countWarrantyCases(t, ctx, p); got != cases {
+			t.Fatalf("a refused claim stores nothing: %d cases, want %d", got, cases)
+		}
+	})
+}
+
+// claimRefusal states one claim on a serial and answers the refusal it got, so the two cases of a
+// serial that is not live are compared as the door's answer instead of as two separate assertions.
+func claimRefusal(t *testing.T, ctx context.Context, p *pgxpool.Pool, serial string) *pgconn.PgError {
+	t.Helper()
+	_, err := p.Exec(ctx, `INSERT INTO warranty_cases(branch_location_id,origin,serial_number,
+ declared_failure,created_by_account_id)
+ VALUES(2,'warranty_claim',$1,'No arranca el motor',2)`, serial)
+	var refused *pgconn.PgError
+	if !errors.As(err, &refused) {
+		t.Fatalf("the claim on %s must be refused by the database, got %v", serial, err)
+	}
+	return refused
+}
+
+// countWarrantyCases reads how many cases the fixture holds, so a refused claim is proven to store
+// nothing instead of merely answering.
+func countWarrantyCases(t *testing.T, ctx context.Context, p *pgxpool.Pool) int {
+	t.Helper()
+	var rows int
+	if err := p.QueryRow(ctx, `SELECT count(*) FROM warranty_cases`).Scan(&rows); err != nil {
+		t.Fatalf("the cases could not be counted: %v", err)
+	}
+	return rows
+}
+
+// claimDoorStatements answers the statements of the claim's door one migration states, without their
+// comments, so a restatement is proven against the version it restates and not against a summary of
+// it.
+func claimDoorStatements(t *testing.T, name string) []string {
+	t.Helper()
+	text := mustMigration(t, name)
+	start := strings.Index(text, "CREATE OR REPLACE FUNCTION admit_warranty_case")
+	if start < 0 {
+		t.Fatalf("%s must state the claim's door", name)
+	}
+	end := strings.Index(text[start:], "\n$$;")
+	if end < 0 {
+		t.Fatalf("%s must close the function it states", name)
+	}
+	lines := []string{}
+	for _, line := range strings.Split(text[start:start+end], "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "--") {
+			continue
+		}
+		lines = append(lines, trimmed)
+	}
+	return lines
+}
+
+// statementDelta answers what one version states and the other does not, as a count per statement,
+// so a restatement is compared as the statements it moves instead of as a text.
+func statementDelta(was, is []string) (removed, added map[string]int) {
+	left := map[string]int{}
+	for _, line := range was {
+		left[line]++
+	}
+	added = map[string]int{}
+	for _, line := range is {
+		left[line]--
+		if left[line] < 0 {
+			added[line]++
+			left[line] = 0
+		}
+	}
+	removed = map[string]int{}
+	for line, count := range left {
+		if count > 0 {
+			removed[line] = count
+		}
+	}
+	return removed, added
+}
+
+// refusalStatements answers the refusals a door states, in the order it states them: the code, the
+// message and the detail of each one travel together, so a restatement that renumbered or reworded
+// one is a different list.
+func refusalStatements(lines []string) []string {
+	refusals := make([]string, 0, 8)
+	for _, line := range lines {
+		if strings.Contains(line, "ERRCODE=") || strings.Contains(line, "MESSAGE='") ||
+			strings.Contains(line, "DETAIL=") {
+			refusals = append(refusals, line)
+		}
+	}
+	return refusals
 }
 
 // seedLiveSerialFixture installs the counter these tests sell at: the prefix catalogue, the
