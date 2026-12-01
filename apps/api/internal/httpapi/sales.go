@@ -37,6 +37,10 @@ const (
 	// saleWarrantyPath is the printable warranty of one document, a literal suffix of the
 	// {id} pattern so the document id is still one segment.
 	saleWarrantyPath = "/warranty.pdf"
+	// saleReturnsPath is the return of one document: the whole sale coming back at once or part
+	// of it, stated as one document of its own. It is a literal suffix of the {id} pattern too, so
+	// the document id is still one segment (S1).
+	saleReturnsPath = "/returns"
 	// saleMaxSearch is the free-text bound of the history and catalogue filters.
 	saleMaxSearch = 128
 	// saleMaxVariantID is the catalogue variant bound, restated so an impossible id
@@ -112,6 +116,7 @@ func (a *API) saleRoutes(store *sales.Store) http.Handler {
 	mux.HandleFunc(saleSellablePath, a.saleSellable(store))
 	mux.HandleFunc(saleCollectionPath+"/{id}", a.saleDetail(store))
 	mux.HandleFunc(saleCollectionPath+"/{id}"+saleWarrantyPath, a.saleWarranty(store))
+	mux.HandleFunc(saleCollectionPath+"/{id}"+saleReturnsPath, a.saleReturns(store))
 	mux.HandleFunc(saleCollectionPath+"/", func(w http.ResponseWriter, r *http.Request) {
 		failure(w, 404, "not_found")
 	})
@@ -135,6 +140,9 @@ func saleFailure(w http.ResponseWriter, err error) {
 	var batteryUnits *sales.BatteryLineWithoutUnits
 	var productUnits *sales.ProductLineWithUnits
 	var incompleteCustomer *sales.WarrantyCustomerIncomplete
+	var exceeds *sales.ReturnExceeds
+	var claimed *sales.UnitClaimed
+	var alreadyReturned *sales.UnitAlreadyReturned
 	switch {
 	// The open settlement is checked before the generic invalid document, because it is
 	// itself a refusal of that class and carries the amount that is missing or over.
@@ -158,6 +166,46 @@ func saleFailure(w http.ResponseWriter, err error) {
 	// in the paper's order, or the house envelope when the refusal could not name one.
 	case errors.As(err, &incompleteCustomer):
 		saleCustomerFailure(w, incompleteCustomer)
+	// The refusals of a sale return (S1-S19). Each one keeps its own code, because a counter that
+	// cannot tell a month that closed from a till that cannot pay can only guess, and the two unit
+	// refusals name the battery the branch has to tell the client at the counter.
+	case errors.As(err, &claimed):
+		saleReturnSerialFailure(w, "unit_under_claim", claimed.Serial)
+	case errors.As(err, &alreadyReturned):
+		saleReturnSerialFailure(w, "unit_already_returned", alreadyReturned.Serial)
+	case errors.As(err, &exceeds):
+		saleReturnVariantFailure(w, "return_exceeds_remaining", exceeds.VariantID)
+	case errors.Is(err, sales.ErrReturnWindow):
+		failure(w, 409, "return_window_closed")
+	case errors.Is(err, sales.ErrReturnPrice):
+		failure(w, 409, "return_price_mismatch")
+	case errors.Is(err, sales.ErrReturnTotal):
+		failure(w, 409, "return_total_mismatch")
+	case errors.Is(err, sales.ErrReturnUnits):
+		failure(w, 409, "return_units_mismatch")
+	// A cancellation is the only return of its sale, so a sale that already came back in part is
+	// never cancelled (S1).
+	case errors.Is(err, sales.ErrCancellationOnly):
+		failure(w, 409, "cancellation_only")
+	// A sale issued before the sold units has no battery to put back on a shelf (S11).
+	case errors.Is(err, sales.ErrPreUnitsSale):
+		failure(w, 409, "sale_without_units")
+	// Only the branch that sold returns, and only its own cashier signs (S4).
+	case errors.Is(err, sales.ErrOtherBranch):
+		// The reads hide a sale of another branch as a missing document, and so does this door: a
+		// branch cashier reaches a return only through their own history, so the only caller who
+		// can name a foreign sale is one forging the request, and the answer they get must not
+		// tell them it exists. The distinction stays in the domain (ErrOtherBranch); it does not
+		// travel on the wire.
+		failure(w, 404, "not_found")
+	// The money leaves the till of the open period, and the till never pays what it does not hold
+	// (S3, S19).
+	case errors.Is(err, sales.ErrDrawerInsufficient):
+		failure(w, 409, "drawer_insufficient")
+	// One operation key states one document, so the same key with another document is a conflict
+	// and never a second return (S16).
+	case errors.Is(err, sales.ErrRetryConflict):
+		failure(w, 409, "retry_conflict")
 	case errors.Is(err, sales.ErrInvalid):
 		failure(w, 400, "invalid_request")
 	case errors.Is(err, sales.ErrForbidden):
@@ -197,6 +245,28 @@ func saleSerialFailure(w http.ResponseWriter, serial sales.SerialNumber) {
 		return
 	}
 	respond(w, 409, map[string]string{"error": "serial_already_sold", "serial_number": string(serial)})
+}
+
+// saleReturnSerialFailure answers a refused battery of a return, naming the serial the branch has to
+// tell the client at the counter. A refusal that could not read the serial is still the same
+// refusal, so it is answered with the house envelope instead of an invented one.
+func saleReturnSerialFailure(w http.ResponseWriter, code string, serial sales.SerialNumber) {
+	canonical, ok := sales.CanonicalSerial(serial)
+	if !ok || canonical != serial {
+		failure(w, 409, code)
+		return
+	}
+	respond(w, 409, map[string]string{"error": code, "serial_number": string(serial)})
+}
+
+// saleReturnVariantFailure answers a refusal that names one line of the sale: the id is the store's
+// own evidence, so a refusal that lost it is never published as variant zero.
+func saleReturnVariantFailure(w http.ResponseWriter, code string, variantID int64) {
+	if variantID < 1 || variantID > saleMaxVariantID {
+		failure(w, 409, code)
+		return
+	}
+	respond(w, 409, map[string]any{"error": code, "variant_id": variantID})
 }
 
 // saleCustomerFailure answers a sale refused because the client its warranty prints is
@@ -540,29 +610,49 @@ func saleLines(d *json.Decoder) ([]sales.LineInput, error) {
 	return lines, nil
 }
 
+// saleJSONFraming admits exactly one unambiguous JSON media type: the body of one sale document
+// or of one return of it.
+func saleJSONFraming(r *http.Request) bool {
+	if r == nil || r.Body == nil || len(r.Header.Values("Content-Type")) != 1 {
+		return false
+	}
+	contentType := r.Header.Get("Content-Type")
+	media, params, err := mime.ParseMediaType(contentType)
+	// MIME parsing collapses identical duplicate parameters and admits a trailing
+	// separator; neither is an unambiguous framing here.
+	if err != nil || media != "application/json" || len(params) > 1 ||
+		strings.Count(contentType, ";") != len(params) {
+		return false
+	}
+	for key, value := range params {
+		if key != "charset" || !strings.EqualFold(value, "utf-8") {
+			return false
+		}
+	}
+	return true
+}
+
+// saleJSONBody reads the whole body of one sale request: bounded by the admitted size of a
+// document and valid UTF-8, so nothing below decodes a body the contract never carried.
+func saleJSONBody(r *http.Request) ([]byte, error) {
+	if !saleJSONFraming(r) {
+		return nil, sales.ErrInvalid
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, saleBodyLimit+1))
+	if err != nil || len(body) > saleBodyLimit || !utf8.Valid(body) {
+		return nil, sales.ErrInvalid
+	}
+	return body, nil
+}
+
 // decodeSale reads tokens rather than structs: exact names, presence, types and
 // duplicate keys (including escaped-equivalent keys) are enforced at every object
 // level, and the terminal EOF rejects trailing input. The actor, the branch and the
 // frozen prices are never part of the body.
 func decodeSale(r *http.Request) (sales.CreateInput, error) {
 	var in sales.CreateInput
-	if r == nil || r.Body == nil || len(r.Header.Values("Content-Type")) != 1 {
-		return in, sales.ErrInvalid
-	}
-	contentType := r.Header.Get("Content-Type")
-	media, params, err := mime.ParseMediaType(contentType)
-	// MIME parsing collapses identical duplicate parameters and admits a trailing
-	// separator; neither is an unambiguous framing here.
-	if err != nil || media != "application/json" || len(params) > 1 || strings.Count(contentType, ";") != len(params) {
-		return in, sales.ErrInvalid
-	}
-	for key, value := range params {
-		if key != "charset" || !strings.EqualFold(value, "utf-8") {
-			return in, sales.ErrInvalid
-		}
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, saleBodyLimit+1))
-	if err != nil || len(body) > saleBodyLimit || !utf8.Valid(body) {
+	body, err := saleJSONBody(r)
+	if err != nil {
 		return in, sales.ErrInvalid
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
@@ -601,6 +691,123 @@ func decodeSale(r *http.Request) (sales.CreateInput, error) {
 	// The client, the amounts and the lines are revalidated by the store with the
 	// authenticated identity, so nothing below derives authority from JSON.
 	return in, nil
+}
+
+// decodeSaleReturn reads the return of one sale: the kind of document the counter states, its
+// operation key, the mandatory motive and, for a partial return, the lines that come back. A
+// cancellation states no line of its own, because a cancellation is the sale, and the price of a
+// line is never part of the body: it is the price the sale was sold for (S1, S14).
+func decodeSaleReturn(r *http.Request) (kind sales.ReturnKind, operationKey, reason string,
+	lines []sales.ReturnLineInput, err error) {
+	body, err := saleJSONBody(r)
+	if err != nil {
+		return "", "", "", nil, sales.ErrInvalid
+	}
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	if !transferDelimiter(d, '{') {
+		return "", "", "", nil, sales.ErrInvalid
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		key, err := transferString(d)
+		if err != nil || seen[key] {
+			return "", "", "", nil, sales.ErrInvalid
+		}
+		seen[key] = true
+		switch key {
+		case "kind":
+			var word string
+			word, err = transferString(d)
+			kind = sales.ReturnKind(word)
+			// The two words of the counter are the domain's own, so no third kind is a document.
+			if err == nil && !kind.Valid() {
+				err = sales.ErrInvalid
+			}
+		case "operation_key":
+			operationKey, err = transferString(d)
+		case "reason":
+			reason, err = transferString(d)
+		case "lines":
+			lines, err = saleReturnLines(d)
+		default:
+			return "", "", "", nil, sales.ErrInvalid
+		}
+		if err != nil {
+			return "", "", "", nil, sales.ErrInvalid
+		}
+	}
+	// The kind, the key and the motive are mandatory, and a partial return states its lines while a
+	// cancellation states none: a document that says both, or neither, is not a return.
+	if !seen["kind"] || !seen["operation_key"] || !seen["reason"] || !transferDelimiter(d, '}') {
+		return "", "", "", nil, sales.ErrInvalid
+	}
+	if (kind == sales.ReturnPartial) != seen["lines"] {
+		return "", "", "", nil, sales.ErrInvalid
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return "", "", "", nil, sales.ErrInvalid
+	}
+	// The key, the motive and the lines are revalidated by the store with the authenticated
+	// identity, so nothing below derives authority from JSON.
+	return kind, operationKey, reason, lines, nil
+}
+
+// saleReturnLines reads the lines of a partial return: one to MaxLines lines, each variant exactly
+// once, in any order, because the store states the document ascending by variant.
+func saleReturnLines(d *json.Decoder) ([]sales.ReturnLineInput, error) {
+	if !transferDelimiter(d, '[') {
+		return nil, sales.ErrInvalid
+	}
+	lines := make([]sales.ReturnLineInput, 0, 4)
+	seen := make(map[int64]bool, 4)
+	for d.More() {
+		if len(lines) >= sales.MaxLines {
+			return nil, sales.ErrInvalid
+		}
+		line, err := saleReturnLine(d)
+		if err != nil || seen[line.VariantID] {
+			return nil, sales.ErrInvalid
+		}
+		seen[line.VariantID] = true
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 || !transferDelimiter(d, ']') {
+		return nil, sales.ErrInvalid
+	}
+	return lines, nil
+}
+
+// saleReturnLine reads one line of a partial return: exactly the variant and how many units of it
+// come back. The price, the units and the money of the document are never stated by the caller.
+func saleReturnLine(d *json.Decoder) (sales.ReturnLineInput, error) {
+	var line sales.ReturnLineInput
+	if !transferDelimiter(d, '{') {
+		return line, sales.ErrInvalid
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		key, err := transferString(d)
+		if err != nil || seen[key] {
+			return sales.ReturnLineInput{}, sales.ErrInvalid
+		}
+		seen[key] = true
+		switch key {
+		case "variant_id":
+			line.VariantID, err = branchPriceNumber(d, saleMaxVariantID)
+		case "quantity":
+			line.Quantity, err = branchPriceNumber(d, sales.MaxQuantity)
+		default:
+			return sales.ReturnLineInput{}, sales.ErrInvalid
+		}
+		if err != nil {
+			return sales.ReturnLineInput{}, sales.ErrInvalid
+		}
+	}
+	if !seen["variant_id"] || !seen["quantity"] || len(seen) != 2 || !transferDelimiter(d, '}') {
+		return sales.ReturnLineInput{}, sales.ErrInvalid
+	}
+	return line, nil
 }
 
 // saleListQuery reads the frozen history query: the literal search, the optional payment
@@ -819,6 +1026,77 @@ type saleDetailDTO struct {
 	Total          string              `json:"total"`
 	CreatedAt      string              `json:"created_at"`
 	Lines          []saleDetailLineDTO `json:"lines"`
+	// Returns is what the sale already returned and what is left, per line and per unit, so the
+	// screen can decide what the modal of the return offers without deriving it a second time
+	// (T3, S15). It is additive: every key above keeps exactly the shape it always published.
+	Returns saleReturnStatusDTO `json:"returns"`
+}
+
+// saleReturnUnitDTO is one returned battery: the ordinal the sale gave it and the serial the seller
+// read at the counter, both read back from the sale and never from a caller.
+type saleReturnUnitDTO struct {
+	Ordinal      int    `json:"ordinal"`
+	SerialNumber string `json:"serial_number"`
+}
+
+// saleReturnLineDTO is one line of a return: the variant, how many units of it come back, the price
+// the sale was sold for, the exact subtotal of the line and the units that came back with it.
+type saleReturnLineDTO struct {
+	VariantID int64               `json:"variant_id"`
+	Quantity  int64               `json:"quantity"`
+	UnitPrice string              `json:"unit_price"`
+	Subtotal  string              `json:"subtotal"`
+	Units     []saleReturnUnitDTO `json:"units"`
+}
+
+// saleReturnDTO is one return document: the sale it answers, the branch and the actor that stated
+// it, its own kind, the money that left the till and the motive the counter wrote down.
+type saleReturnDTO struct {
+	ID                 int64               `json:"id"`
+	SaleID             int64               `json:"sale_id"`
+	BranchLocationID   int64               `json:"branch_location_id"`
+	Kind               string              `json:"kind"`
+	Amount             string              `json:"amount"`
+	Reason             string              `json:"reason"`
+	CreatedByAccountID int64               `json:"created_by_account_id"`
+	CreatedAt          string              `json:"created_at"`
+	Lines              []saleReturnLineDTO `json:"lines"`
+}
+
+// saleReturnCreatedDTO is the frozen answer of the return route: the document under its own key,
+// exactly as the collection answers the sale it states.
+type saleReturnCreatedDTO struct {
+	Return saleReturnDTO `json:"return"`
+}
+
+// saleReturnStatusUnitDTO is one sold battery of the sale as the detail publishes it: the ordinal
+// the sale gave it, the serial the seller read and whether a return already named it -- the fact
+// that frees the serial and cancels its warranty (S6, S12).
+type saleReturnStatusUnitDTO struct {
+	VariantID    int64  `json:"variant_id"`
+	Ordinal      int    `json:"ordinal"`
+	SerialNumber string `json:"serial_number"`
+	Returned     bool   `json:"returned"`
+}
+
+// saleReturnStatusLineDTO is what one line of the sale already returned and what it still holds.
+type saleReturnStatusLineDTO struct {
+	VariantID int64 `json:"variant_id"`
+	Sold      int64 `json:"sold"`
+	Returned  int64 `json:"returned"`
+	Remaining int64 `json:"remaining"`
+}
+
+// saleReturnStatusDTO is what one sale already returned and what is left, per line and per unit,
+// together with the month the return lives in. ReturnedAmount is the canonical zero while nothing
+// came back, because zero is not an amount of this domain.
+type saleReturnStatusDTO struct {
+	ReturnedAmount string                    `json:"returned_amount"`
+	FullyReturned  bool                      `json:"fully_returned"`
+	Deadline       string                    `json:"deadline"`
+	Expired        bool                      `json:"expired"`
+	Lines          []saleReturnStatusLineDTO `json:"lines"`
+	Units          []saleReturnStatusUnitDTO `json:"units"`
 }
 
 // saleSellableItemDTO is one variant of the catalogue as the branch sees it at the counter:
@@ -1194,7 +1472,7 @@ func saleLineIdentity(identity catalog.Identity) (brand, model, capacity, polari
 // the polarity that was sold, and a product line as the shared catalogue identity of its
 // variant. A document stored before the sold unit existed is admitted with empty units
 // arrays, because it is recoverable history and not corruption.
-func saleDetailRecord(detail sales.Detail) (saleDetailDTO, error) {
+func saleDetailRecord(detail sales.Detail, status sales.ReturnStatus) (saleDetailDTO, error) {
 	unavailable := func() (saleDetailDTO, error) { return saleDetailDTO{}, sales.ErrUnavailable }
 	if len(detail.Lines) < 1 || len(detail.Lines) > sales.MaxLines {
 		return unavailable()
@@ -1238,6 +1516,18 @@ func saleDetailRecord(detail sales.Detail) (saleDetailDTO, error) {
 			Subtotal:       price.Subtotal,
 		})
 	}
+	// The returns of the sale are its own: a model of another document, or of another branch, is not
+	// the return of this one, so it fails the read closed instead of describing it (T3).
+	returns, err := saleReturnStatusRecord(status)
+	if err != nil || status.SaleID != detail.ID ||
+		status.BranchLocationID != detail.BranchLocationID || len(status.Lines) != len(resolved) {
+		return unavailable()
+	}
+	for i, line := range status.Lines {
+		if line.VariantID != resolved[i].VariantID || line.Sold != resolved[i].Quantity {
+			return unavailable()
+		}
+	}
 	return saleDetailDTO{
 		ID:             document.ID,
 		BranchSequence: document.BranchSequence,
@@ -1249,6 +1539,154 @@ func saleDetailRecord(detail sales.Detail) (saleDetailDTO, error) {
 		Total:          document.Total,
 		CreatedAt:      document.CreatedAt,
 		Lines:          resolved,
+		Returns:        returns,
+	}, nil
+}
+
+// saleZeroAmount is the canonical zero of an amount that was not returned yet: the database's own
+// representation of "nothing came back", which no client may send because a return is never for
+// nothing.
+const saleZeroAmount sales.Money = "0.00"
+
+// saleCents reads a canonical amount as integer cents, so the money of a document is summed exactly
+// and no binary float ever touches an amount.
+func saleCents(amount sales.Money) (int64, bool) {
+	whole, fraction, ok := strings.Cut(string(amount), ".")
+	if !ok || len(fraction) != 2 {
+		return 0, false
+	}
+	value, err := strconv.ParseInt(whole+fraction, 10, 64)
+	if err != nil || value < 0 {
+		return 0, false
+	}
+	return value, true
+}
+
+// saleReturnedMoney admits the money a sale already returned: a canonical positive amount or the
+// canonical zero of a sale that returned nothing yet.
+func saleReturnedMoney(money sales.Money) (string, bool) {
+	if money == saleZeroAmount {
+		return string(saleZeroAmount), true
+	}
+	return saleMoneyText(money)
+}
+
+// saleReturnRecord admits only a complete persisted return document: the branch, the actor, the
+// kind, the canonical motive, the exact arithmetic of the money and the units of every battery, so
+// a document this contract could not have stated is never published.
+func saleReturnRecord(document sales.Return) (saleReturnDTO, error) {
+	unavailable := func() (saleReturnDTO, error) { return saleReturnDTO{}, sales.ErrUnavailable }
+	amount, ok := saleMoneyText(document.Amount)
+	reason, canonical := sales.CanonicalReason(document.Reason)
+	if !ok || !canonical || reason != document.Reason || document.ID < 1 || document.SaleID < 1 ||
+		document.BranchLocationID < 2 || document.BranchLocationID > math.MaxInt16 ||
+		!document.Kind.Valid() || document.CreatedByAccountID < 1 || document.CreatedAt.IsZero() ||
+		len(document.Lines) < 1 || len(document.Lines) > sales.MaxLines {
+		return unavailable()
+	}
+	var cents int64
+	lines := make([]saleReturnLineDTO, 0, len(document.Lines))
+	for _, line := range document.Lines {
+		price, priceOK := saleMoneyText(line.UnitPrice)
+		subtotal, subtotalOK := saleMoneyText(line.Subtotal)
+		expected, err := sales.LineTotal(line.UnitPrice, line.Quantity)
+		part, partOK := saleCents(line.Subtotal)
+		if !priceOK || !subtotalOK || !partOK || err != nil || expected != line.Subtotal ||
+			line.VariantID < 1 || line.VariantID > saleMaxVariantID || line.Quantity < 1 ||
+			line.Quantity > sales.MaxQuantity ||
+			(len(lines) > 0 && line.VariantID <= lines[len(lines)-1].VariantID) ||
+			len(line.Units) > int(line.Quantity) || cents > math.MaxInt64-part {
+			return unavailable()
+		}
+		cents += part
+		// The units are the sale's own, ascending inside their line: the ordinal is the identity a
+		// return needs, and the serial is read back from the sale (S6). The ordinal is the position
+		// of the battery inside the sold line, never inside the returned quantity, so the bound it
+		// answers to is the sale's own and not this document's.
+		units := make([]saleReturnUnitDTO, 0, len(line.Units))
+		previous := 0
+		for _, unit := range line.Units {
+			serial, serialOK := sales.CanonicalSerial(unit.SerialNumber)
+			if !serialOK || serial != unit.SerialNumber || unit.Ordinal < 1 ||
+				unit.Ordinal > sales.MaxQuantity || unit.Ordinal <= previous {
+				return unavailable()
+			}
+			previous = unit.Ordinal
+			units = append(units, saleReturnUnitDTO{Ordinal: unit.Ordinal, SerialNumber: string(serial)})
+		}
+		lines = append(lines, saleReturnLineDTO{VariantID: line.VariantID, Quantity: line.Quantity,
+			UnitPrice: price, Subtotal: subtotal, Units: units})
+	}
+	// The money of the document is the money of its lines, compared in integer cents exactly as the
+	// database compared it at commit (S18).
+	total, ok := saleCents(document.Amount)
+	if !ok || total != cents {
+		return unavailable()
+	}
+	return saleReturnDTO{
+		ID: document.ID, SaleID: document.SaleID, BranchLocationID: document.BranchLocationID,
+		Kind: string(document.Kind), Amount: amount, Reason: document.Reason,
+		CreatedByAccountID: document.CreatedByAccountID,
+		CreatedAt:          document.CreatedAt.UTC().Format(time.RFC3339),
+		Lines:              lines,
+	}, nil
+}
+
+// saleReturnStatusRecord admits only a complete read model of the returns of one sale: what it sold,
+// what came back and what is left, line by line and unit by unit, with the month the return lives
+// in. The document the model belongs to is never restated here: the detail carries it.
+func saleReturnStatusRecord(status sales.ReturnStatus) (saleReturnStatusDTO, error) {
+	unavailable := func() (saleReturnStatusDTO, error) { return saleReturnStatusDTO{}, sales.ErrUnavailable }
+	returned, ok := saleReturnedMoney(status.ReturnedAmount)
+	if !ok || status.SaleID < 1 || status.BranchLocationID < 2 ||
+		status.BranchLocationID > math.MaxInt16 || status.SoldAt.IsZero() ||
+		status.Deadline.IsZero() || !status.Deadline.After(status.SoldAt) ||
+		len(status.Lines) < 1 || len(status.Lines) > sales.MaxLines ||
+		len(status.Units) > sales.MaxUnits {
+		return unavailable()
+	}
+	lines := make([]saleReturnStatusLineDTO, 0, len(status.Lines))
+	remaining, previous := int64(0), int64(0)
+	for _, line := range status.Lines {
+		if line.VariantID < 1 || line.VariantID > saleMaxVariantID || line.VariantID <= previous ||
+			line.Sold < 1 || line.Sold > sales.MaxQuantity || line.Returned < 0 ||
+			line.Returned > line.Sold || line.Remaining != line.Sold-line.Returned {
+			return unavailable()
+		}
+		previous = line.VariantID
+		remaining += line.Remaining
+		lines = append(lines, saleReturnStatusLineDTO{VariantID: line.VariantID, Sold: line.Sold,
+			Returned: line.Returned, Remaining: line.Remaining})
+	}
+	units := make([]saleReturnStatusUnitDTO, 0, len(status.Units))
+	position, ordinal := 0, 0
+	for _, unit := range status.Units {
+		serial, ok := sales.CanonicalSerial(unit.SerialNumber)
+		for position < len(lines) && lines[position].VariantID < unit.VariantID {
+			position++
+			ordinal = 0
+		}
+		if !ok || serial != unit.SerialNumber || position >= len(lines) ||
+			lines[position].VariantID != unit.VariantID || unit.Ordinal < 1 ||
+			unit.Ordinal <= ordinal || int64(unit.Ordinal) > lines[position].Sold {
+			return unavailable()
+		}
+		ordinal = unit.Ordinal
+		units = append(units, saleReturnStatusUnitDTO{VariantID: unit.VariantID, Ordinal: unit.Ordinal,
+			SerialNumber: string(serial), Returned: unit.Returned})
+	}
+	// What came back and what is left are the store's own answers, checked against the lines it
+	// published so the detail never contradicts itself (S15).
+	if status.FullyReturned != (remaining == 0) {
+		return unavailable()
+	}
+	return saleReturnStatusDTO{
+		ReturnedAmount: returned,
+		FullyReturned:  status.FullyReturned,
+		Deadline:       status.Deadline.UTC().Format(time.RFC3339),
+		Expired:        status.Expired,
+		Lines:          lines,
+		Units:          units,
 	}, nil
 }
 
@@ -1457,12 +1895,80 @@ func (a *API) saleDetail(store *sales.Store) http.HandlerFunc {
 			saleFailure(w, err)
 			return
 		}
-		record, err := saleDetailRecord(detail)
+		// T3: the document states what it already returned and what is left, per line and per unit,
+		// so the screen decides what the modal offers from one answer instead of deriving it twice
+		// (S15). The month is the server's own, and the detail never computes it.
+		status, err := store.Status(r.Context(), actor, id)
+		if err != nil {
+			saleFailure(w, err)
+			return
+		}
+		record, err := saleDetailRecord(detail, status)
 		if err != nil {
 			saleFailure(w, err)
 			return
 		}
 		respond(w, 200, record)
+	}
+}
+
+// saleReturns serves the return of one sale: the whole sale coming back at once (`cancelacion`) or
+// part of it (`devolucion`), stated as one immutable document of its own (S1, S16). The target is in
+// the path and the kind of document in the body; the lines, the units, the price and the money are
+// derived by the store from the sale and never taken from the caller (S14, S18). The guards are the
+// mutation guards of the collection -- a completed branch session, the same-origin headers, the
+// CSRF token, no query string -- and an impossible target is not found, never a malformed request.
+func (a *API) saleReturns(store *sales.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !method(w, r, http.MethodPost) {
+			return
+		}
+		actor, ok := a.inventoryIdentity(w, r)
+		if !ok {
+			return
+		}
+		site := r.Header.Values("Sec-Fetch-Site")
+		if len(site) > 1 || (len(site) == 1 && site[0] != "same-origin") {
+			failure(w, 403, "forbidden")
+			return
+		}
+		if !a.GuardMutation(w, r) {
+			return
+		}
+		if r.URL.RawQuery != "" || r.URL.ForceQuery {
+			failure(w, 400, "invalid_request")
+			return
+		}
+		id, err := canonicalAdjustmentInteger(r.PathValue("id"), math.MaxInt64)
+		if err != nil {
+			failure(w, 404, "not_found")
+			return
+		}
+		kind, operationKey, reason, lines, err := decodeSaleReturn(r)
+		if err != nil {
+			saleFailure(w, err)
+			return
+		}
+		var document sales.Return
+		switch kind {
+		case sales.ReturnCancellation:
+			document, err = store.Cancel(r.Context(), actor, id, operationKey, reason)
+		case sales.ReturnPartial:
+			document, err = store.Return(r.Context(), actor, id, sales.ReturnInput{
+				OperationKey: operationKey, Reason: reason, Lines: lines})
+		default:
+			err = sales.ErrInvalid
+		}
+		if err != nil {
+			saleFailure(w, err)
+			return
+		}
+		record, err := saleReturnRecord(document)
+		if err != nil {
+			saleFailure(w, err)
+			return
+		}
+		respond(w, 201, saleReturnCreatedDTO{Return: record})
 	}
 }
 
@@ -1482,17 +1988,25 @@ func saleWarrantyFilename(number string) (string, bool) {
 	return "garantia-" + number + ".pdf", true
 }
 
+// saleReturnedUnit is the identity of one sold battery as the returns of its sale publish it: the
+// line it belongs to and the serial the seller read at the counter.
+type saleReturnedUnit struct {
+	variantID int64
+	serial    sales.SerialNumber
+}
+
 // saleWarrantyDocument maps one persisted sale onto the printable warranty. Every amount and
 // every unit arrive from the document and are printed as persisted, so the PDF never
-// recomputes a price, a subtotal or the total. Each physical battery is its own row, with the
-// serial the seller read and the term stated for it, or the recorded absence of warranty. The
-// payment rows are only the methods that actually paid, in the store's own order, and the
-// moment of issue is the stored moment of the sale.
-func saleWarrantyDocument(detail sales.Detail) (warranty.Document, error) {
+// recomputes a price, a subtotal or the total. Each physical battery that is still sold is its
+// own row, with the serial the seller read and the term stated for it, or the recorded absence
+// of warranty; a unit that came back is not covered and states no row (S12). The payment rows
+// are only the methods that actually paid, in the store's own order, and the moment of issue is
+// the stored moment of the sale.
+func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus) (warranty.Document, error) {
 	unavailable := func() (warranty.Document, error) { return warranty.Document{}, sales.ErrUnavailable }
 	// The guard the detail read publishes is reused here, so a document that cannot be
 	// described exactly is never printed either.
-	record, err := saleDetailRecord(detail)
+	record, err := saleDetailRecord(detail, status)
 	if err != nil || detail.BranchName == "" || !saleText(detail.BranchName) {
 		return unavailable()
 	}
@@ -1509,27 +2023,55 @@ func saleWarrantyDocument(detail sales.Detail) (warranty.Document, error) {
 	if len(payments) == 0 {
 		return unavailable()
 	}
-	// One row per sold piece. A battery row is the battery with the serial the seller read and
-	// the term stated for it, or the recorded absence of warranty; a product row is the identity
-	// of its line, the name and the detail, with the term empty. The amount of a row is the
-	// frozen price of its line, so the rows of a line add up to its subtotal and the rows of the
+	// S12: the warranty is cancelled with the unit, so a returned battery is no longer a row of the
+	// paper and a returned product is no longer a piece of it. What remains covered is read from the
+	// status of the returns, never derived a second time here.
+	returned := make(map[saleReturnedUnit]bool, len(status.Units))
+	for _, unit := range status.Units {
+		if unit.Returned {
+			returned[saleReturnedUnit{variantID: unit.VariantID, serial: unit.SerialNumber}] = true
+		}
+	}
+	remaining := make(map[int64]int64, len(status.Lines))
+	for _, line := range status.Lines {
+		remaining[line.VariantID] = line.Remaining
+	}
+	// One row per sold piece that is still covered. A battery row is the battery with the serial the
+	// seller read and the term stated for it, or the recorded absence of warranty; a product row is
+	// the identity of its line, the name and the detail, with the term empty. The amount of a row is
+	// the frozen price of its line, so the rows of a line add up to its subtotal and the rows of the
 	// sale to the stored total.
 	lines := make([]warranty.Line, 0, len(record.Lines))
 	for i := range record.Lines {
 		line := record.Lines[i]
+		still, ok := remaining[line.VariantID]
+		if !ok || still < 0 || still > line.Quantity {
+			return unavailable()
+		}
 		if line.Identity != nil && line.Identity.Kind == catalog.OtherKind {
-			for piece := int64(0); piece < line.Quantity; piece++ {
+			for piece := int64(0); piece < still; piece++ {
 				lines = append(lines, warranty.Line{Kind: warranty.ProductLine,
 					Name: line.Identity.Name, Detail: line.Identity.Detail,
 					Subtotal: warranty.Money(line.UnitPrice)})
 			}
 			continue
 		}
+		written := int64(0)
 		for _, unit := range line.Units {
+			if returned[saleReturnedUnit{variantID: line.VariantID,
+				serial: sales.SerialNumber(unit.SerialNumber)}] {
+				continue
+			}
+			written++
 			lines = append(lines, warranty.Line{Kind: warranty.BatteryLine, Brand: line.Brand,
 				Model: line.Model, Capacity: line.Capacity, Polarity: line.Polarity,
 				SerialNumber: unit.SerialNumber, WarrantyMonths: unit.WarrantyMonths,
 				Subtotal: warranty.Money(line.UnitPrice)})
+		}
+		// A battery line states one row per unit it still holds. A sale issued before the sold units
+		// recorded none, and that absence is history the paper already prints as it is.
+		if len(line.Units) > 0 && written != still {
+			return unavailable()
 		}
 	}
 	return warranty.Document{
@@ -1573,12 +2115,23 @@ func (a *API) saleWarranty(store *sales.Store) http.HandlerFunc {
 			saleFailure(w, err)
 			return
 		}
+		status, err := store.Status(r.Context(), actor, id)
+		if err != nil {
+			saleFailure(w, err)
+			return
+		}
+		// S12: the warranty of a returned unit is cancelled with the unit, so a sale with nothing left
+		// to warrant is gone and answers that it no longer exists.
+		if status.FullyReturned {
+			failure(w, 410, "warranty_cancelled")
+			return
+		}
 		filename, ok := saleWarrantyFilename(detail.WarrantyNumber)
 		if !ok {
 			failure(w, 503, "service_unavailable")
 			return
 		}
-		document, err := saleWarrantyDocument(detail)
+		document, err := saleWarrantyDocument(detail, status)
 		if err != nil {
 			saleFailure(w, err)
 			return
