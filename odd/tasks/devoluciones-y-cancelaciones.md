@@ -147,3 +147,17 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   claim is not returned», con el serial en el `DETAIL`), porque el alcance quedó por unidad en L4(c).
   Pendiente conocido: el encabezado del 080 numera sus specs S1-S10 y este documento las nombra S1-S11 y S14-S17;
   no se edita una migración ya commiteada por un comentario.
+- **L13** Corte de lectores (`0797114`, 425 líneas): la quinta clase se admite **donde se lee una fila y en ningún
+  lugar donde se escribe**, en `internal/closings`, en `internal/httpapi` y en los dos parsers del frontend, con la
+  dirección negativa como caso propio en los dos lados. La puerta de escritura queda cerrada, así que el cajero no
+  puede fabricar una devolución sin documento. Evidencia: RED con `status=503 want=200` en `cash-ledger` y en
+  `metrics` antes del cambio, y el parser del libro tirando «Respuesta inválida del servidor.»; verde después, con
+  el paquete `httpapi` entero (279s) y la suite web completa (4.822 tests) en verde.
+- **L14** Huecos conocidos que quedan fuera de T1 y pertenecen a T4/T3: `Cash.tsx:412-422` cuenta sólo cuatro
+  clases en la tira de resumen (la devolución se muestra con su etiqueta pero no se cuenta ahí); `Metrics.tsx` no
+  renderiza `today.movements`; la lista de gastos del acta sigue siendo `gasto|correccion`, así que una devolución
+  del período entra al esperado por su efecto firmado pero no figura como línea de gasto — consistente con el SQL
+  del cierre, no un defecto.
+- **L15** Forma de entrega: la vertical acumula **2.259 líneas en 4 commits**. Recomendación: publicar como cadena
+  de tres PRs —esquema `080`, correcciones de guardas `081`, y lectores— porque el de guardas necesita revisión
+  real y merece leerse solo.
