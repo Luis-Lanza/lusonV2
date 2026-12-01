@@ -63,8 +63,8 @@ no value is ever guessed.
   "source": "live",
   "sales": {"total": "200.00", "batteries": "185.00", "cash": "100.00", "card": "50.00",
             "transfer": "20.00", "qr": "30.00", "commission": "25.00", "sales": 4, "units": 4},
-  "cash": {"opening": "500.00", "sales": "100.00", "expenses": "12.50", "expected": "587.50",
-           "counted": null, "difference": null},
+  "cash": {"opening": "500.00", "sales": "100.00", "expenses": "12.50", "effective": "-12.50",
+           "expected": "587.50", "counted": null, "difference": null},
   "fund": {"opening": "0.00", "purchases": "0.00", "expected": "0.00", "counted": null,
            "difference": null, "replacement": null},
   "materials": {"used_units": 0, "used_delivered_units": 0, "scrap_milli": 0,
@@ -137,9 +137,16 @@ The operational drawer: `opening` plus the cash the period collected plus the si
 effect of the movements the branch wrote in the window is `expected` — the drawer's one
 rule, the same one the acta publishes as `expected_cash` and the book as `GET
 /api/closings/cash-ledger`'s `expected`, so the card and the document of one period can
-never state two numbers. For a settlement the effect is the `cash_effective` the acta
-publishes; `expenses` is reported beside the drawer and is never subtracted a second
-time. `counted` is what the branch counted and
+never state two numbers. That third term is published as its own key, `effective`, so the
+card states the number it adds instead of leaving a client to re-derive it: `effective` is
+the **signed** effect of every row of the window — `+` for an `aporte`, `−` for a `gasto`, a
+`recaudacion` and the `devolucion` of a sale, and for a `correccion` the direction it
+returns — and `opening + sales + effective` is exactly `expected`. For a settlement the
+effect is the `cash_effective` the acta publishes, term for term. `expenses` is reported
+**beside** the drawer and is never its third term: it is the net of the `gasto` rows alone,
+so a return of a sale is money out of the drawer and no expense of the branch, and
+subtracting `expenses` from a rule that already carries `effective` would count the expense
+twice. `counted` is what the branch counted and
 `difference` is that count against the expectation. Both are **null while nobody
 counted**: a difference of zero would be a count that never happened.
 

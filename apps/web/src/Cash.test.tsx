@@ -255,6 +255,25 @@ describe('el libro de la caja operativa', () => {
     expect(bandCell('Neto del libro')).not.toHaveTextContent('sin movimientos en el período');
   });
 
+  it('does not offer a correction on a return, and says what undoes it (S12)', async () => {
+    // The money of a devolución is the money of a second document: the route refuses a correction of that
+    // row with 400 correction_target_invalid, so the row states the fact instead of offering a button that
+    // can only fail. A return is not an expense either, so it is undone by another return and not by one.
+    setup({ ledger: () => json(book({
+      effective: '-2500.00', expected: '5770.00',
+      movements: [entry({ id: 41, kind: 'devolucion', effect_kind: 'devolucion', amount: '2500.00',
+        effective: '-2500.00', description: 'Devolución de la venta 000123',
+        occurred_at: '2026-11-13T10:00:00Z' })],
+    })) });
+    await screen.findByText('Quedó al cerrar');
+    const row = rowOf(41);
+    expect(within(row).getByText('Devolución')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Corregir el movimiento #41' })).toBeDisabled();
+    expect(within(row).getByText(
+      'La plata de una devolución se deshace con otro documento de devolución, no con una corrección.',
+    )).toBeInTheDocument();
+  });
+
   it('counts a return beside the other movements of the same period', async () => {
     // The summary is the census of the list, so a window with one gasto and one return states both and in
     // the order the kinds are written, exactly as it always counted the other four.
