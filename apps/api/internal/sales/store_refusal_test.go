@@ -8,36 +8,37 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// TestUnitRefusalNamesTheSerial pins D8 for the second producer of the already-sold refusal.
-// The unit guard raises LV009 with the serial in its detail, but a concurrent writer is
-// refused by the unique index instead, and that error carries no key at all: the mapping
-// alone cannot name the battery. The insertion knows the serial it was writing, so the
-// published refusal carries it and the counter never receives a refusal it cannot act on.
+// TestUnitRefusalNamesTheSerial pins D8 for the one producer of the already-sold refusal. The
+// unit guard raises LV009 with the serial in its detail, so the published refusal names the
+// battery the database refused instead of guessing.
+//
+// The second producer this test used to pin is gone. 080 retired the unique index on the stored
+// serial, because a returned unit is sellable again and liveness is not a fact of `sale_units`;
+// 081 made an AFTER STATEMENT trigger the authority that refuses a repeated live serial, and it
+// answers LV009 like every other door of the domain. A 23505 is therefore never a serial, so the
+// mapping that published one is retired too -- and the retired index's name must now fail closed
+// like any constraint this domain does not know, which is what this test holds.
 func TestUnitRefusalNamesTheSerial(t *testing.T) {
 	serial := SerialNumber("ABC123")
-	refused := mapUnitFailure(context.Background(), &pgconn.PgError{
-		Code:           "23505",
-		ConstraintName: "sale_units_serial_number",
-		Detail:         "Key (upper(btrim(serial_number)))=(ABC123) already exists.",
-	}, serial)
 	var already *SerialAlreadySold
-	if !errors.As(refused, &already) || !errors.Is(refused, ErrSerialAlreadySold) {
-		t.Fatalf("a concurrent serial must be the already-sold refusal: %v", refused)
-	}
-	if already.Serial != serial {
-		t.Fatalf("the index refusal must name the serial it was inserting, got %q", already.Serial)
-	}
-	// The guard's own refusal already names the battery the database refused, so it is
-	// published unchanged instead of being overwritten by the caller's serial.
+	// The guard's own refusal names the battery the database refused, and it is published
+	// unchanged: the mapping never overwrites a serial the database stated.
 	guarded := mapUnitFailure(context.Background(), &pgconn.PgError{
 		Code: "LV009", Detail: "FROM-DATABASE",
 	}, serial)
-	if !errors.As(guarded, &already) || already.Serial != "FROM-DATABASE" {
+	if !errors.As(guarded, &already) || !errors.Is(guarded, ErrSerialAlreadySold) {
+		t.Fatalf("a refused serial must be the already-sold refusal: %v", guarded)
+	}
+	if already.Serial != "FROM-DATABASE" {
 		t.Fatalf("the guard's own serial must survive the mapping: %v", guarded)
 	}
-	// A unique violation that is not the serial index is not a serial refusal, and a nil
-	// failure stays nil: the mapping publishes the database's decision and nothing else.
+	// The retired index is gone and nothing else can raise a 23505 on it. Its name is not
+	// special any more: it fails closed with every other unmapped unique violation, and the
+	// serial the caller was writing is never invented into a refusal the database did not make.
 	for name, failure := range map[string]error{
+		"retired_serial_index": mapUnitFailure(context.Background(), &pgconn.PgError{
+			Code: "23505", ConstraintName: "sale_units_serial_number",
+		}, serial),
 		"other_unique": mapUnitFailure(context.Background(), &pgconn.PgError{
 			Code: "23505", ConstraintName: "sales_branch_location_id_warranty_number_key",
 		}, serial),
@@ -48,9 +49,9 @@ func TestUnitRefusalNamesTheSerial(t *testing.T) {
 		}
 	}
 	if mapped := mapUnitFailure(context.Background(), &pgconn.PgError{
-		Code: "23505", ConstraintName: "sales_branch_location_id_warranty_number_key",
+		Code: "23505", ConstraintName: "sale_units_serial_number",
 	}, serial); !errors.Is(mapped, ErrUnavailable) {
-		t.Fatalf("an unmapped unique violation must fail closed: %v", mapped)
+		t.Fatalf("the retired serial index must fail closed, not publish a serial: %v", mapped)
 	}
 }
 

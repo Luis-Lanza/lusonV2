@@ -917,17 +917,14 @@ func mapFailure(ctx context.Context, err error) error {
 		case "LV005":
 			return &InsufficientStock{VariantID: variantOf(pg)}
 		// LV009: the serial number was already sold. The database names the serial it
-		// refused, so the counter can point at the exact battery instead of guessing.
+		// refused, so the counter can point at the exact battery instead of guessing. Since
+		// 080 there is no unique index on the serial to collide with: a returned unit is
+		// sellable again, so liveness is not a fact of this table. 081 makes the statement
+		// trigger the authority that refuses the repeated serial, and it answers with LV009
+		// and its detail like every other door of this domain. A 23505 here is therefore
+		// never a serial, and it stays unmapped so it fails closed.
 		case "LV009":
 			return &SerialAlreadySold{Serial: SerialNumber(pg.Detail)}
-		// 23505 on the serial index is the same refusal reached through a concurrent writer, so
-		// it is published as the same class without a serial of its own: this mapping sees only
-		// the database's error, and mapUnitFailure fills the serial the insertion was writing.
-		// Any other unique violation is not a serial and stays unmapped.
-		case "23505":
-			if pg.ConstraintName == "sale_units_serial_number" {
-				return &SerialAlreadySold{}
-			}
 		// LV015: the document issues a warranty without its complete client. The database names
 		// the missing fields in its own detail, so the refusal is published as the same refusal
 		// this domain derives before writing, never as a service failure.
