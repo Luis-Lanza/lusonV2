@@ -111,7 +111,10 @@
   height: auto; padding: 12px 12px 12px 0; border-bottom: 1px solid var(--border);
   text-align: left; white-space: normal; vertical-align: middle; overflow-wrap: anywhere; }
 .sales-table th, .sales-detail-lines th { background: var(--page); color: var(--muted); font-size: 11px;
-  font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+  font-weight: 600; letter-spacing: .03em; text-transform: uppercase; overflow-wrap: normal; }
+/* A header is read as words: its longest word sets the floor of its column and the label wraps at its
+   spaces, so «Garantía» is never printed as «GARANTÍ A» when nine columns are squeezed into the width
+   of the counter. A cell keeps the per-character break above, which is what a long serial needs. */
 .sales-table .num, .sales-detail-lines .num { text-align: right; font-variant-numeric: tabular-nums; }
 .sales-table td small, .sales-detail-lines td small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .pos-doc { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
