@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { VariantIdentity } from './model';
 import { formatMoney } from './pointOfSaleModel';
-import type { SaleDetail, SaleReturnDocument, SaleReturnStatus } from './salesAPI';
+import type { SaleDetail, SaleReturnStatus } from './salesAPI';
 import {
-  canonicalReturnReason, chosenReturnLines, newSaleReturnKey, returnAmountCents, returnsAfter,
+  canonicalReturnReason, chosenReturnLines, newSaleReturnKey, returnAmountCents,
   saleReturnAttempt, saleReturnCompleteReason, saleReturnEmptySelectionMessage, saleReturnExpiredReason,
   saleReturnFailureIsFinal, saleReturnLineLabel, saleReturnMaxReason, saleReturnMessages, saleReturnOffer,
-  saleReturnReasonMessage, saleReturnRefusal, saleReturnSelectionMessage, saleReturnUnknownReason,
+  saleReturnReasonMessage, saleReturnRefusal, saleReturnRowOffer, saleReturnRowPosition, saleReturnRowState,
+  saleReturnSelectionMessage, saleReturnUnknownReason,
   sameSaleReturnIntent, wholeReturnCents,
 } from './saleReturnModel';
 
@@ -49,23 +50,6 @@ const productIdentity: VariantIdentity = {
   variant_id: 191, kind: 'other', name: 'Agua acidulada', detail: 'volumen en L: 5 L', battery: null,
   fields: [{ name: 'volumen en L', kind: 'number', unit: 'L', number: '5' }],
 };
-
-/** One persisted return document, exactly as the route answers it. */
-const document = (overrides: Partial<SaleReturnDocument> = {}): SaleReturnDocument => ({
-  id: 4,
-  sale_id: 2,
-  branch_location_id: 2,
-  kind: 'devolucion',
-  amount: '96000.00',
-  reason: 'Cliente devuelve una batería',
-  created_by_account_id: 2,
-  created_at: '2026-11-05T15:10:00Z',
-  lines: [{
-    variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00',
-    units: [{ ordinal: 1, serial_number: 'ABC123' }],
-  }],
-  ...overrides,
-});
 
 describe('the return a row offers', () => {
   it('offers nothing when the server published no status for the sale', () => {
@@ -217,65 +201,54 @@ describe('one key per attempt', () => {
   });
 });
 
-describe('the sale after the document it answered', () => {
-  it('reads a cancellation as returned whole and books the money that came back', () => {
-    const before = status();
-    const after = returnsAfter(document({
-      kind: 'cancelacion', amount: '320000.00',
-      lines: [
-        {
-          variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00',
-          units: [{ ordinal: 1, serial_number: 'ABC123' }],
-        },
-        {
-          variant_id: 3, quantity: 2, unit_price: '112000.00', subtotal: '224000.00',
-          units: [{ ordinal: 1, serial_number: 'TOYO-9' }, { ordinal: 2, serial_number: 'TOYO-10' }],
-        },
-      ],
-    }), before);
-    expect(after.fully_returned).toBe(true);
-    expect(after.returned_amount).toBe('320000.00');
-    expect(after.lines).toEqual([
-      { variant_id: 1, sold: 1, returned: 1, remaining: 0 },
-      { variant_id: 3, sold: 2, returned: 2, remaining: 0 },
-    ]);
-    expect(after.units.map(unit => unit.returned)).toEqual([true, true, true]);
-    // The month is the server's answer: the document never moves the deadline.
-    expect(after.deadline).toBe(before.deadline);
-    expect(after.expired).toBe(false);
-    // The answer the modal already had is never rewritten in place.
-    expect(before.returned_amount).toBe('0.00');
-    expect(before.lines[0].returned).toBe(0);
-    expect(before.units[0].returned).toBe(false);
+describe('the row that reads itself as returned', () => {
+  it('takes the row state from the page and never from a mutation of its own', () => {
+    // T4/S15: the page publishes what the sale gave back, so the row reads itself as returned
+    // after a reload or a change of section, with no memory of a return the screen registered.
+    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false }, status()))
+      .toEqual({ returned_amount: '0.00', fully_returned: false });
+    // A sale only ever returns more, so the row reads the larger of the two answers and the sale
+    // that either of them says is whole is whole.
+    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false },
+      status({ returned_amount: '96000.00' })))
+      .toEqual({ returned_amount: '96000.00', fully_returned: false });
+    expect(saleReturnRowState({ returned_amount: '320000.00', fully_returned: true },
+      status({ returned_amount: '96000.00' })))
+      .toEqual({ returned_amount: '320000.00', fully_returned: true });
+    // A page published before the key leaves the detail's answer as the only one there is.
+    const known = status();
+    expect(saleReturnRowState(null, known)).toBe(known);
+    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false }, null))
+      .toEqual({ returned_amount: '0.00', fully_returned: false });
   });
 
-  it('adds a partial return to what the sale already held', () => {
-    const before = status({
-      returned_amount: '96000.00',
-      lines: [{ variant_id: 1, sold: 1, returned: 1, remaining: 0 },
-        { variant_id: 3, sold: 2, returned: 0, remaining: 2 }],
-      units: [
-        { variant_id: 1, ordinal: 1, serial_number: 'ABC123', returned: true },
-        { variant_id: 3, ordinal: 1, serial_number: 'TOYO-9', returned: false },
-        { variant_id: 3, ordinal: 2, serial_number: 'TOYO-10', returned: false },
-      ],
-    });
-    const after = returnsAfter(document({
-      amount: '112000.00',
-      lines: [{
-        variant_id: 3, quantity: 1, unit_price: '112000.00', subtotal: '112000.00',
-        units: [{ ordinal: 2, serial_number: 'TOYO-10' }],
-      }],
-    }), before);
-    expect(after.returned_amount).toBe('208000.00');
-    expect(after.fully_returned).toBe(false);
-    expect(after.lines).toEqual([
-      { variant_id: 1, sold: 1, returned: 1, remaining: 0 },
-      { variant_id: 3, sold: 2, returned: 1, remaining: 1 },
-    ]);
-    // The battery the document named is the one that reads as returned, by its ordinal.
-    expect(after.units.filter(unit => unit.returned).map(unit => unit.serial_number))
-      .toEqual(['ABC123', 'TOYO-10']);
+  it('offers the return from the published state and stops when nothing is left', () => {
+    expect(saleReturnRowOffer({ returned_amount: '0.00', fully_returned: false }, false))
+      .toEqual({ kind: 'whole-or-part' });
+    expect(saleReturnRowOffer({ returned_amount: '96000.00', fully_returned: false }, false))
+      .toEqual({ kind: 'part-only' });
+    expect(saleReturnRowOffer({ returned_amount: '320000.00', fully_returned: true }, false))
+      .toEqual({ kind: 'none', reason: saleReturnCompleteReason });
+    // The month is the detail's answer and it closes the offer the same way (S5).
+    expect(saleReturnRowOffer({ returned_amount: '0.00', fully_returned: false }, true))
+      .toEqual({ kind: 'none', reason: saleReturnExpiredReason });
+    // A page published before the key says nothing about the return, so the row keeps offering the
+    // modal, which reads the sale and refuses what it no longer holds (S13).
+    expect(saleReturnRowOffer(null, false)).toEqual({ kind: 'whole-or-part' });
+  });
+
+  it('reads the tag of the row from the published money and what is left', () => {
+    expect(saleReturnRowPosition({ returned_amount: '0.00', fully_returned: false }, false)).toBeNull();
+    expect(saleReturnRowPosition({ returned_amount: '96000.00', fully_returned: false }, false))
+      .toBe('Devolución parcial');
+    expect(saleReturnRowPosition({ returned_amount: '320000.00', fully_returned: true }, false))
+      .toBe('Devuelta');
+    // A sale that came back whole reads as returned even when the month of the sale is over.
+    expect(saleReturnRowPosition({ returned_amount: '96000.00', fully_returned: false }, true))
+      .toBe('Fuera de plazo');
+    expect(saleReturnRowPosition({ returned_amount: '320000.00', fully_returned: true }, true))
+      .toBe('Devuelta');
+    expect(saleReturnRowPosition(null, false)).toBeNull();
   });
 });
 

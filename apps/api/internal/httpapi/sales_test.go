@@ -725,7 +725,7 @@ func salePageValue() sales.Page {
 		ID: 7, BranchSequence: 1, WarrantyNumber: "2-000001", PaymentMethod: sales.PaymentCard,
 		CustomerName: "Cliente Mostrador", Total: "192000.00",
 		CreatedAt: time.Date(2026, 11, 20, 14, 30, 0, 0, time.UTC), Lines: 1,
-		UnitsTotal: 2, UnitsWithWarranty: 1, BatteryUnits: 2,
+		UnitsTotal: 2, UnitsWithWarranty: 1, BatteryUnits: 2, ReturnedAmount: "0.00",
 	}}}
 }
 
@@ -746,6 +746,25 @@ func TestSalePageRecord(t *testing.T) {
 	// S5: the row tells the sale's position without unfolding it.
 	if row.UnitsTotal != 2 || row.UnitsWithWarranty != 1 {
 		t.Fatalf("the history row must count the units and their warranties: %+v", row)
+	}
+	// T4/S15: the row also publishes what it already returned and whether nothing is left, so the
+	// screen reads the tag of the sale from the page itself. A sale that returned nothing states the
+	// canonical zero and never a missing key.
+	if row.Returns.ReturnedAmount != "0.00" || row.Returns.FullyReturned {
+		t.Fatalf("a row that returned nothing must state the zero: %+v", row.Returns)
+	}
+	partly := salePageValue()
+	partly.Sales[0].ReturnedAmount = "96000.00"
+	if record, err := salePageRecord(partly); err != nil || record.Sales[0].Returns.ReturnedAmount != "96000.00" ||
+		record.Sales[0].Returns.FullyReturned {
+		t.Fatalf("a row returned in part must state the money that came back: %+v %v", record.Sales, err)
+	}
+	whole := salePageValue()
+	whole.Sales[0].ReturnedAmount = "192000.00"
+	whole.Sales[0].FullyReturned = true
+	if record, err := salePageRecord(whole); err != nil || !record.Sales[0].Returns.FullyReturned ||
+		record.Sales[0].Returns.ReturnedAmount != "192000.00" {
+		t.Fatalf("a row returned whole must say that nothing is left: %+v %v", record.Sales, err)
 	}
 	// A sale settled with more than one method is a legible row: its derived label is
 	// published, so the branch can filter by it.
@@ -795,6 +814,14 @@ func TestSalePageRecord(t *testing.T) {
 		"money_digits":      mutate(func(v *sales.Page) { v.Sales[0].Total = "192000" }),
 		"zero_created":      mutate(func(v *sales.Page) { v.Sales[0].CreatedAt = time.Time{} }),
 		"zero_lines":        mutate(func(v *sales.Page) { v.Sales[0].Lines = 0 }),
+		// T4/S15: what a row says it returned closes against its own total, and a sale with nothing
+		// left states the whole total, never a part of it.
+		"returned_digits":   mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "96000" }),
+		"empty_returned":    mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "" }),
+		"returned_above":    mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "192000.01" }),
+		"whole_part_money":  mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "96000.00"; v.Sales[0].FullyReturned = true }),
+		"whole_no_money":    mutate(func(v *sales.Page) { v.Sales[0].FullyReturned = true }),
+		"negative_returned": mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "-1.00" }),
 		"lines_above":       mutate(func(v *sales.Page) { v.Sales[0].Lines = sales.MaxLines + 1 }),
 		"units_below_lines": mutate(func(v *sales.Page) { v.Sales[0].UnitsTotal = v.Sales[0].Lines - 1 }),
 		"units_above":       mutate(func(v *sales.Page) { v.Sales[0].UnitsTotal = sales.MaxUnits + 1 }),
@@ -1517,7 +1544,7 @@ func saleCreatedWire(t *testing.T, w *httptest.ResponseRecorder) saleDTO {
 	return record
 }
 
-// salePageWire admits only the frozen history shape: four page keys and eight row keys.
+// salePageWire admits only the frozen history shape: four page keys and nine row keys.
 func salePageWire(t *testing.T, w *httptest.ResponseRecorder) salePageDTO {
 	t.Helper()
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" {
@@ -1537,17 +1564,36 @@ func salePageWire(t *testing.T, w *httptest.ResponseRecorder) salePageDTO {
 		t.Fatal("history rows are not an array")
 	}
 	for _, row := range rows {
-		if len(row) != 10 {
+		if len(row) != 11 {
 			t.Fatal("history row whitelist changed")
 		}
 		for _, key := range []string{"id", "branch_sequence", "warranty_number", "payment_method",
-			"customer_name", "total", "created_at", "lines", "units_total", "units_with_warranty"} {
+			"customer_name", "total", "created_at", "lines", "units_total", "units_with_warranty",
+			"returns"} {
 			if _, ok := row[key]; !ok {
 				t.Fatalf("history row whitelist incomplete: %s", key)
 			}
 		}
 		if !saleMoneyWire.MatchString(string(row["total"])) {
 			t.Fatal("total must be canonical money text")
+		}
+		// T4/S15: the row states what it already returned, so the screen renders the tag of the sale
+		// from the page itself and survives a reload. The key is additive and always present: a sale
+		// that returned nothing states the canonical zero.
+		var returns map[string]json.RawMessage
+		if json.Unmarshal(row["returns"], &returns) != nil || len(returns) != 2 {
+			t.Fatal("history row return whitelist changed")
+		}
+		for _, key := range []string{"returned_amount", "fully_returned"} {
+			if _, ok := returns[key]; !ok {
+				t.Fatalf("history row return whitelist incomplete: %s", key)
+			}
+		}
+		if !saleMoneyWire.MatchString(string(returns["returned_amount"])) {
+			t.Fatal("returned_amount must be canonical money text")
+		}
+		if raw := string(returns["fully_returned"]); raw != "true" && raw != "false" {
+			t.Fatalf("fully_returned must be a boolean: %s", raw)
 		}
 		// The history never carries prices of its own: the counts are numbers.
 		for _, key := range []string{"lines", "units_total", "units_with_warranty"} {
@@ -1571,6 +1617,14 @@ func salePageWire(t *testing.T, w *httptest.ResponseRecorder) salePageDTO {
 	var page salePageDTO
 	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Sales) != len(rows) {
 		t.Fatal("history response is not decodable")
+	}
+	for _, row := range page.Sales {
+		// The money a row says it returned closes against its own total: never above it, and a sale
+		// with nothing left returned the whole of it.
+		if !sales.Money(row.Total).AtLeast(sales.Money(row.Returns.ReturnedAmount)) ||
+			(row.Returns.FullyReturned && row.Returns.ReturnedAmount != row.Total) {
+			t.Fatalf("the returned money of a row does not close against its total: %+v", row)
+		}
 	}
 	return page
 }
@@ -2972,6 +3026,53 @@ func TestSaleReturnHTTPPartial(t *testing.T) {
 			serial)
 		expectSaleSerialRefusal(t, f.serve(t, f.request(2, "POST", "/api/sales", stillSold)),
 			409, "serial_already_sold", serial)
+	}
+}
+
+// TestSaleHistoryRowPublishesItsReturn pins T4/S15 on the page the history is built from: every row
+// states the money it already returned and whether nothing is left, in the three states a sale can
+// be in, and the row of a sale that returned nothing states the canonical zero instead of a missing
+// key. The state is the database's own aggregate, so a screen that reads it survives a reload or a
+// change of section without keeping any memory of its own.
+func TestSaleHistoryRowPublishesItsReturn(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	untouched := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	partly := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 3, "96000.00", 6))))
+	whole := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(partly.ID),
+		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 1)))))
+	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(whole.ID),
+		saleCancellationBody(saleReturnKey(), saleReturnReason))))
+	page := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?page_size=10", "")))
+	if page.TotalSales != 3 || len(page.Sales) != 3 {
+		t.Fatalf("the page must publish the three sales of the branch: %+v", page)
+	}
+	rows := make(map[int64]saleSummaryDTO, len(page.Sales))
+	for _, row := range page.Sales {
+		rows[row.ID] = row
+	}
+	for _, want := range []struct {
+		state string
+		id    int64
+		money string
+		whole bool
+	}{
+		{"no return", untouched.ID, "0.00", false},
+		{"returned in part", partly.ID, "96000.00", false},
+		{"returned whole", whole.ID, "192000.00", true},
+	} {
+		row, ok := rows[want.id]
+		if !ok || row.Returns.ReturnedAmount != want.money || row.Returns.FullyReturned != want.whole {
+			t.Fatalf("%s: the row must publish its return state: %+v", want.state, row)
+		}
+	}
+	// The page and the detail are two reads of the same fact, so they never disagree about one sale:
+	// what the row says the sale returned whole is what the modal of the return reads (S15).
+	detail := saleDetailWire(t, f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/sales/%d", whole.ID), "")))
+	if detail.Returns.ReturnedAmount != rows[whole.ID].Returns.ReturnedAmount ||
+		detail.Returns.FullyReturned != rows[whole.ID].Returns.FullyReturned {
+		t.Fatalf("the page and the detail must agree: %+v %+v", rows[whole.ID].Returns, detail.Returns)
 	}
 }
 

@@ -968,20 +968,32 @@ type saleCreatedDTO struct {
 	Sale saleDTO `json:"sale"`
 }
 
+// saleReturnHoldDTO is what one history row already returned: the money that came back at the price
+// the sale was sold for, and whether nothing is left to return (S15). It is the least a row needs to
+// read itself as returned -- so the tag and the offer of a row survive a reload or a change of
+// section -- and never the detail's block of lines and units, which the modal of the return reads.
+// The key is additive and always present: a sale with no return states the canonical zero.
+type saleReturnHoldDTO struct {
+	ReturnedAmount string `json:"returned_amount"`
+	FullyReturned  bool   `json:"fully_returned"`
+}
+
 // saleSummaryDTO is one row of the branch history: the document header, how many lines it
 // holds and how many physical units, of which how many were sold with a warranty. The counts
-// tell the sale's position without unfolding it.
+// tell the sale's position without unfolding it, and the returns key does the same for what the
+// sale already gave back.
 type saleSummaryDTO struct {
-	ID                int64  `json:"id"`
-	BranchSequence    int64  `json:"branch_sequence"`
-	WarrantyNumber    string `json:"warranty_number"`
-	PaymentMethod     string `json:"payment_method"`
-	CustomerName      string `json:"customer_name"`
-	Total             string `json:"total"`
-	CreatedAt         string `json:"created_at"`
-	Lines             int    `json:"lines"`
-	UnitsTotal        int    `json:"units_total"`
-	UnitsWithWarranty int    `json:"units_with_warranty"`
+	ID                int64             `json:"id"`
+	BranchSequence    int64             `json:"branch_sequence"`
+	WarrantyNumber    string            `json:"warranty_number"`
+	PaymentMethod     string            `json:"payment_method"`
+	CustomerName      string            `json:"customer_name"`
+	Total             string            `json:"total"`
+	CreatedAt         string            `json:"created_at"`
+	Lines             int               `json:"lines"`
+	UnitsTotal        int               `json:"units_total"`
+	UnitsWithWarranty int               `json:"units_with_warranty"`
+	Returns           saleReturnHoldDTO `json:"returns"`
 }
 
 // salePageDTO is one newest-first page of the branch history plus the total.
@@ -1409,11 +1421,18 @@ func salePageRecord(page sales.Page) (salePageDTO, error) {
 	previous := int64(math.MaxInt64)
 	for _, summary := range page.Sales {
 		total, ok := saleMoneyText(summary.Total)
+		// S15: what the row says it returned is canonical money -- the canonical zero while nothing came
+		// back, which is not an amount of this domain -- it never exceeds the total the sale was
+		// charged, and a sale with nothing left returned the whole of it. A row that does not close
+		// against itself is not what this domain wrote, so the page fails closed.
+		returned, returnedOK := saleReturnedMoney(summary.ReturnedAmount)
 		if summary.ID < 1 || summary.ID >= previous || summary.CreatedAt.IsZero() ||
 			summary.BranchSequence < 1 || summary.WarrantyNumber == "" ||
 			// The label is one the database derived, so 'mixed' is a legible row and a
 			// filter the branch can use.
-			!summary.PaymentMethod.Recorded() || !ok ||
+			!summary.PaymentMethod.Recorded() || !ok || !returnedOK ||
+			!summary.Total.AtLeast(summary.ReturnedAmount) ||
+			(summary.FullyReturned && summary.ReturnedAmount != summary.Total) ||
 			summary.Lines < 1 || summary.Lines > sales.MaxLines ||
 			// A sale with no unit at all was stored before the sold unit existed, so it is a
 			// legible row with zero units; one whose units are not exactly the pieces sold on
@@ -1439,6 +1458,8 @@ func salePageRecord(page sales.Page) (salePageDTO, error) {
 			Lines:             summary.Lines,
 			UnitsTotal:        summary.UnitsTotal,
 			UnitsWithWarranty: summary.UnitsWithWarranty,
+			Returns: saleReturnHoldDTO{ReturnedAmount: returned,
+				FullyReturned: summary.FullyReturned},
 		})
 	}
 	return salePageDTO{Page: page.Page, PageSize: page.PageSize, TotalSales: page.TotalSales,

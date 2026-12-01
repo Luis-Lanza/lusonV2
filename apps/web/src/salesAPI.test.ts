@@ -49,8 +49,15 @@ const createdBody = (overrides: Record<string, unknown> = {}) => JSON.stringify(
 const summary = (overrides: Record<string, unknown> = {}) => ({
   id: 1, branch_sequence: 126, warranty_number: '2-000126', payment_method: 'mixed',
   customer_name: 'Marta Giménez', total: '304000.00', created_at: '2026-11-04T17:42:00Z', lines: 2,
-  units_total: 3, units_with_warranty: 2, ...overrides,
+  units_total: 3, units_with_warranty: 2,
+  returns: { returned_amount: '0.00', fully_returned: false }, ...overrides,
 });
+/** One row as a page published before the additive key of the returns answered it. */
+const olderSummary = () => {
+  const row: Record<string, unknown> = summary();
+  delete row.returns;
+  return row;
+};
 const pageBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   page: 1, page_size: 10, total_sales: 87, sales: [summary()], ...overrides,
 });
@@ -251,6 +258,21 @@ describe('the sale document read', () => {
     expect(page.sales[0].units_with_warranty).toBe(2);
   });
 
+  it('reads what each row of the history already returned', () => {
+    // T4/S15: the row renders itself from the page, so the money that came back and whether
+    // nothing is left are part of the row. A sale that returned nothing states the zero.
+    expect(parseSalePage(pageBody()).sales[0].returns).toEqual({ returned_amount: '0.00', fully_returned: false });
+    const partly = parseSalePage(pageBody({ sales: [summary({
+      returns: { returned_amount: '96000.00', fully_returned: false } })] }));
+    expect(partly.sales[0].returns).toEqual({ returned_amount: '96000.00', fully_returned: false });
+    const whole = parseSalePage(pageBody({ sales: [summary({
+      returns: { returned_amount: '304000.00', fully_returned: true } })] }));
+    expect(whole.sales[0].returns).toEqual({ returned_amount: '304000.00', fully_returned: true });
+    // The key is additive: an older page says nothing about the return of a row and the row is
+    // still legible, so the screen keeps the offer that reads the sale before refusing (S13).
+    expect(parseSalePage(pageBody({ sales: [olderSummary()] })).sales[0].returns).toBeNull();
+  });
+
   it('reads a sale issued before the sold unit existed as a document with no units', () => {
     // T12/S7: the sale carries lines and not one unit, because it was stored by the
     // contract that had no units. It is recoverable history: zero units, nothing warranted
@@ -372,6 +394,23 @@ describe('the sale document read', () => {
       variant_id: 1, catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL', capacity_ah: '35', polarity: 'L',
       quantity: 2, unit_price: '96000.00', min_price: '85000.00', subtotal: '192000.00',
       units: [{ serial_number: 'ABC123', warranty_months: 12 }] }] })],
+    // T4/S15: what a row says it returned closes against its own total and with itself, so a page
+    // that contradicts itself is refused instead of drawn.
+    ['a row whose returned money is above its total', pageBody({ sales: [summary({
+      returns: { returned_amount: '304000.01', fully_returned: false } })] })],
+    ['a row that says nothing is left and states a part of the money', pageBody({ sales: [summary({
+      returns: { returned_amount: '100000.00', fully_returned: true } })] })],
+    ['a row whose returned money is not canonical', pageBody({ sales: [summary({
+      returns: { returned_amount: '304000', fully_returned: false } })] })],
+    ['a row whose return state lacks its money', pageBody({ sales: [summary({
+      returns: { fully_returned: false } })] })],
+    ['a row whose return state says nothing about what is left', pageBody({ sales: [summary({
+      returns: { returned_amount: '0.00' } })] })],
+    ['a row whose fully_returned is not a boolean', pageBody({ sales: [summary({
+      returns: { returned_amount: '0.00', fully_returned: 'no' } })] })],
+    ['a row whose return state carries another key', pageBody({ sales: [summary({
+      returns: { returned_amount: '0.00', fully_returned: false, kind: 'devolucion' } })] })],
+    ['a row whose returns block is not an object', pageBody({ sales: [summary({ returns: 'nada' })] })],
   ])('refuses %s', (_, body) => {
     expect(() => (body.includes('"sales"') ? parseSalePage(body) : parseSaleDetail(body))).toThrow();
   });

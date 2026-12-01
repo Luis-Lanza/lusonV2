@@ -599,7 +599,10 @@ func (s *Store) Read(ctx context.Context, actor auth.Identity, id int64) (Detail
 
 // List reads one newest-first page of the actor's own branch history. The page is one
 // count plus one page statement, so the total is the database's own number and the line
-// count of each row is summed by the database, never by a Go loop over every line.
+// count of each row is summed by the database, never by a Go loop over every line. What a
+// sale already returned is that same statement's own aggregate -- two sums of the sale's own
+// quantities, one sold and one returned -- so a row reads as returned without a second
+// statement, without the detail's block of lines and units and without a lookup per row.
 func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Page, error) {
 	result := Page{Page: q.Page, PageSize: q.PageSize, Sales: []Summary{}}
 	if ctx == nil || s == nil || s.pool == nil {
@@ -632,6 +635,10 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 		return Page{}, fail(ctx)
 	}
 	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
+	// The two sums at the end are what the sale returned (S15). The money is served by
+	// sale_returns_of_sale (sale_id,id): one range of that index per row of the page, and one range of
+	// sale_return_lines' own key per return of the sale, never a walk over the branch or over the
+	// returns table. The quantities are served by sale_lines' key, whose first column is the sale.
 	rows, err := tx.Query(ctx, `SELECT s.id,s.branch_sequence,s.warranty_number,s.payment_method,
   s.customer_name,s.total::text,s.created_at,
   (SELECT count(*) FROM sale_lines l WHERE l.sale_id=s.id),
@@ -640,7 +647,12 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
   (SELECT coalesce(sum(l.quantity),0) FROM sale_lines l
    JOIN catalog_variants v ON v.id=l.variant_id
    JOIN catalog_entries e ON e.id=v.catalog_entry_id
-   WHERE l.sale_id=s.id AND e.kind='battery')`+listFilter+
+   WHERE l.sale_id=s.id AND e.kind='battery'),
+  (SELECT coalesce(sum(r.amount),0)::numeric(12,2)::text FROM sale_returns r WHERE r.sale_id=s.id),
+  (SELECT coalesce(sum(l.quantity),0) FROM sale_lines l WHERE l.sale_id=s.id),
+  (SELECT coalesce(sum(back.quantity),0) FROM sale_returns headed
+    JOIN sale_return_lines back ON back.return_id=headed.id AND back.sale_id=headed.sale_id
+   WHERE headed.sale_id=s.id)`+listFilter+
 		` ORDER BY s.id DESC LIMIT $4 OFFSET $5`, args...)
 	if err != nil {
 		return Page{}, fail(ctx)
@@ -648,15 +660,27 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 	defer rows.Close()
 	for rows.Next() {
 		var summary Summary
-		var method, total string
-		var lines, unitsTotal, unitsWithWarranty, batteryUnits int64
+		var method, total, returned string
+		var lines, unitsTotal, unitsWithWarranty, batteryUnits, soldUnits, returnedUnits int64
 		if rows.Scan(&summary.ID, &summary.BranchSequence, &summary.WarrantyNumber, &method,
 			&summary.CustomerName, &total, &summary.CreatedAt, &lines, &unitsTotal,
-			&unitsWithWarranty, &batteryUnits) != nil {
+			&unitsWithWarranty, &batteryUnits, &returned, &soldUnits, &returnedUnits) != nil {
 			return Page{}, fail(ctx)
 		}
 		summary.PaymentMethod = PaymentMethod(method)
 		summary.Total = Money(total)
+		summary.ReturnedAmount = Money(returned)
+		// S15: a sale has nothing left exactly when the pieces that came back are the pieces it sold.
+		// The database refuses a line that returns more than it sold (LV025), so the two sums agree
+		// with the line-by-line reading the detail states and never hide a line half returned.
+		summary.FullyReturned = returnedUnits == soldUnits
+		// The money of the row is the canonical text the database wrote: the canonical zero while
+		// nothing came back, because zero is not an amount of this domain, and never a rounded figure.
+		if returned != string(zeroAmount) && summary.ReturnedAmount.String() != returned {
+			return Page{}, ErrUnavailable
+		}
+		backCents, backCanonical := returnedCents(summary.ReturnedAmount)
+		totalCents, totalCanonical := centsOf(summary.Total)
 		// A persisted sale always has between one and MaxLines lines, never more than MaxUnits
 		// units, and its label is one the database derived from its own amounts. The units of
 		// the document are exactly the pieces sold on battery lines, because a product line
@@ -669,6 +693,13 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 			unitsTotal > MaxUnits || batteryUnits < 0 || batteryUnits > MaxUnits ||
 			(!PreVertical(int(lines), int(unitsTotal)) && unitsTotal != batteryUnits) ||
 			unitsWithWarranty < 0 || unitsWithWarranty > unitsTotal ||
+			// The money a row says it returned is the canonical amount the database holds, it never
+			// exceeds the total the sale was charged, and a sale with nothing left returned the whole
+			// of it: the money, the quantities and the row itself are one fact, so a row that does not
+			// close against itself fails the page closed instead of being described.
+			!backCanonical || !totalCanonical || backCents > totalCents ||
+			returnedUnits < 0 || soldUnits < 1 || returnedUnits > soldUnits ||
+			(summary.FullyReturned && backCents != totalCents) ||
 			(len(result.Sales) > 0 && summary.ID >= result.Sales[len(result.Sales)-1].ID) {
 			return Page{}, ErrUnavailable
 		}

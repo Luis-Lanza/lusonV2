@@ -8,11 +8,11 @@
  * cents from end to end, as it does everywhere else in the counter.
  */
 
-import { centsToMoney, moneyCents } from './pointOfSaleModel';
+import { moneyCents } from './pointOfSaleModel';
 import { newTransferRetryKey } from './transferModel';
 import type {
   SaleDetail, SaleDetailLine, SalesErrorCode, SaleReturnDocument, SaleReturnErrorCode, SaleReturnKind,
-  SaleReturnLineInput, SaleReturnStatus,
+  SaleReturnLineInput, SaleReturnRowState, SaleReturnStatus,
 } from './salesAPI';
 
 /** The motive is a document of its own: from one to five hundred characters, trimmed (S16). */
@@ -51,6 +51,45 @@ export function saleReturnOffer(status: SaleReturnStatus | null): SaleReturnOffe
   // states the rest of the sale and never a second total.
   const partial = status.lines.some(line => line.returned > 0);
   return { kind: partial ? 'part-only' : 'whole-or-part' };
+}
+
+/**
+ * What a row of the history knows about its own return: the state the page publishes and, when the
+ * sale was already unfolded, what its detail stated. Both are the server's answer for the same sale
+ * and a sale only ever returns more, so the row reads the larger money and the sale that either of
+ * them says is whole is whole (S15). Nothing here counts a quantity nor remembers a return.
+ */
+export function saleReturnRowState(published: SaleReturnRowState | null,
+  known: SaleReturnStatus | null): SaleReturnRowState | null {
+  if (published === null) return known;
+  if (known === null) return published;
+  const returned_amount = moneyCents(known.returned_amount) > moneyCents(published.returned_amount)
+    ? known.returned_amount : published.returned_amount;
+  return Object.freeze({ returned_amount,
+    fully_returned: published.fully_returned || known.fully_returned });
+}
+
+/**
+ * What the row of one sale offers, from the state the page publishes (S13, S15). A sale that came back
+ * whole offers nothing; the month, once the detail of the sale was read, closes the offer the same way
+ * (S5); and a page published before the key says nothing about the return, so the row keeps offering
+ * the modal, which reads the sale and refuses what it no longer holds.
+ */
+export function saleReturnRowOffer(state: SaleReturnRowState | null, expired: boolean): SaleReturnOffer {
+  if (state !== null && state.fully_returned) return { kind: 'none', reason: saleReturnCompleteReason };
+  if (expired) return { kind: 'none', reason: saleReturnExpiredReason };
+  return { kind: state !== null && moneyCents(state.returned_amount) > 0n ? 'part-only' : 'whole-or-part' };
+}
+
+/**
+ * How the row of one sale reads: returned whole, out of the month of the sale, a part came back, or
+ * nothing at all (S5, S15). A sale that came back whole reads as returned even when its month is over.
+ */
+export function saleReturnRowPosition(state: SaleReturnRowState | null, expired: boolean): string | null {
+  if (state !== null && state.fully_returned) return 'Devuelta';
+  if (expired) return 'Fuera de plazo';
+  if (state !== null && moneyCents(state.returned_amount) > 0n) return 'Devolución parcial';
+  return null;
 }
 
 // ---------------------------------------------------------------------------------
@@ -181,38 +220,6 @@ export function saleReturnAttempt(previous: SaleReturnAttempt | null, intent: Sa
 /** True when the refusal wrote nothing, so the next attempt is a fresh intent with its own key. */
 export function saleReturnFailureIsFinal(code: SalesErrorCode): boolean {
   return code !== 'network' && code !== 'aborted' && code !== 'service_unavailable' && code !== 'invalid_response';
-}
-
-// ---------------------------------------------------------------------------------
-// The sale after the document
-// ---------------------------------------------------------------------------------
-
-/**
- * What the sale holds after the document it answered, derived from the server's own answer and
- * the persisted document, so the row reads as returned without a second read of the sale (S15).
- * The month and its deadline are never touched here: they are the server's (S5).
- */
-export function returnsAfter(document: SaleReturnDocument, before: SaleReturnStatus): SaleReturnStatus {
-  const named = new Set(document.lines.flatMap(line =>
-    line.units.map(unit => `${line.variant_id}:${unit.ordinal}`)));
-  const quantity = new Map(document.lines.map(line => [line.variant_id, line.quantity]));
-  const lines = before.lines.map(line => {
-    const returned = line.returned + (quantity.get(line.variant_id) ?? 0);
-    const remaining = line.sold - returned;
-    if (returned > line.sold || remaining < 0) return invalidReturn();
-    return Object.freeze({ variant_id: line.variant_id, sold: line.sold, returned, remaining });
-  });
-  const returnedCents = moneyCents(before.returned_amount) + moneyCents(document.amount);
-  return Object.freeze({
-    returned_amount: centsToMoney(returnedCents),
-    fully_returned: lines.every(line => line.remaining === 0),
-    deadline: before.deadline,
-    expired: before.expired,
-    lines: Object.freeze(lines),
-    units: Object.freeze(before.units.map(unit => named.has(`${unit.variant_id}:${unit.ordinal}`)
-      ? Object.freeze({ ...unit, returned: true })
-      : unit)),
-  });
 }
 
 // ---------------------------------------------------------------------------------

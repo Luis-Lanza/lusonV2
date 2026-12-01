@@ -174,6 +174,8 @@ export interface SaleSummary {
   readonly lines: number;
   readonly units_total: number;
   readonly units_with_warranty: number;
+  /** Lo que la venta ya devolvió, con el que la fila se lee devuelta sin desplegarse (S15). */
+  readonly returns: { readonly returned_amount: string; readonly fully_returned: boolean };
 }
 
 export interface SalesPageSummary {

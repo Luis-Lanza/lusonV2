@@ -15,13 +15,18 @@ const json = (body: string, status = 200) => new Response(body, { status, header
 const summary = (overrides: Record<string, unknown> = {}) => ({
   id: 2, branch_sequence: 126, warranty_number: '2-000126', payment_method: 'mixed',
   customer_name: 'Marta Giménez', total: '96000.00', created_at: '2026-11-04T17:42:00Z', lines: 1,
-  units_total: 3, units_with_warranty: 2, ...overrides,
+  units_total: 3, units_with_warranty: 2,
+  // T4/S15: every row of the page states what its sale already returned, zero included.
+  returns: { returned_amount: '0.00', fully_returned: false }, ...overrides,
 });
-const pageBody = (sales: readonly unknown[] = [summary(), summary({
+/** La segunda venta del historial: la que no se devuelve en estas pruebas. */
+const secondSale = {
   id: 1, branch_sequence: 125, warranty_number: '2-000125', payment_method: 'cash',
   customer_name: 'Ramón Ibarra', total: '214000.00', created_at: '2026-11-04T16:10:00Z', lines: 2,
-  units_total: 2, units_with_warranty: 0,
-})], overrides: Record<string, unknown> = {}) => JSON.stringify({
+  units_total: 2, units_with_warranty: 0, returns: { returned_amount: '0.00', fully_returned: false },
+};
+const pageBody = (sales: readonly unknown[] = [summary(), summary(secondSale)],
+  overrides: Record<string, unknown> = {}) => JSON.stringify({
   page: 1, page_size: 10, total_sales: 87, sales, ...overrides,
 });
 const detailBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
@@ -386,9 +391,16 @@ describe('the return of a sale', () => {
   const dialog = () => screen.findByRole('dialog', { name: 'Devolver la venta #126' });
 
   it('offers Devolver on every row and cancels the whole sale with no lines at all', async () => {
+    // The page answers what the server keeps: the cancelled sale comes back whole on the next read,
+    // so the row reads itself as returned from the page and not from this screen (S15).
+    let cancelled = false;
     const h = harness({
+      page: () => cancelled
+        ? json(pageBody([summary({ returns: { returned_amount: '96000.00', fully_returned: true } }),
+          summary(secondSale)]))
+        : json(pageBody()),
       detail: () => json(detailWithReturns()),
-      returns: () => json(returnReply(), 201),
+      returns: () => { cancelled = true; return json(returnReply(), 201); },
     });
     await ready(h);
     expect(within(rowOf(126)).getByRole('button', { name: 'Devolver la venta 126' })).toBeInTheDocument();
@@ -423,21 +435,30 @@ describe('the return of a sale', () => {
     });
     expect(body).not.toHaveProperty('lines');
 
-    // S15: nothing is left, so the row reads as returned and no longer offers returning.
+    // S15: nothing is left, so the row reads as returned and no longer offers returning. What the row
+    // says comes from the page it is read from, so the assertion waits for that read.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(within(rowOf(126)).getByText('Devuelta')).toBeInTheDocument();
+    await waitFor(() => expect(within(rowOf(126)).getByText('Devuelta')).toBeInTheDocument());
     expect(within(rowOf(126)).queryByRole('button', { name: 'Devolver la venta 126' })).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Devolución registrada: documento #4 · Bs 320.000,00');
   });
 
   it('posts the quantities of a partial return and shows the money of those quantities', async () => {
+    let returned = false;
     const h = harness({
+      page: () => returned
+        ? json(pageBody([summary({ total: '320000.00',
+          returns: { returned_amount: '96000.00', fully_returned: false } }), summary(secondSale)]))
+        : json(pageBody()),
       detail: () => json(detailWithReturns()),
-      returns: () => json(returnReply({
-        kind: 'devolucion', amount: '96000.00', reason: 'Cliente devuelve una batería',
-        lines: [{ variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00',
-          units: [{ ordinal: 1, serial_number: 'ABC123' }] }],
-      }), 201),
+      returns: () => {
+        returned = true;
+        return json(returnReply({
+          kind: 'devolucion', amount: '96000.00', reason: 'Cliente devuelve una batería',
+          lines: [{ variant_id: 1, quantity: 1, unit_price: '96000.00', subtotal: '96000.00',
+            units: [{ ordinal: 1, serial_number: 'ABC123' }] }],
+        }), 201);
+      },
     });
     await ready(h);
     fireEvent.click(returnButton());
@@ -453,9 +474,10 @@ describe('the return of a sale', () => {
     expect(posted(h.posts()[0].init)).toMatchObject({
       kind: 'devolucion', reason: 'Cliente devuelve una batería', lines: [{ variant_id: 1, quantity: 1 }],
     });
-    // Two units of the other line are still in the sale: the row keeps offering the rest.
+    // Two units of the other line are still in the sale: the row keeps offering the rest, and the
+    // partial state it states comes from the page the history is read from.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(within(rowOf(126)).getByText('Devolución parcial')).toBeInTheDocument();
+    await waitFor(() => expect(within(rowOf(126)).getByText('Devolución parcial')).toBeInTheDocument());
     expect(within(rowOf(126)).getByRole('button', { name: 'Devolver la venta 126' })).toBeInTheDocument();
   });
 
@@ -635,5 +657,67 @@ describe('the return of a sale', () => {
     expect(within(modal).getByRole('alert'))
       .toHaveTextContent('Revisá las cantidades: cada línea lleva entre 0 y lo que queda por devolver.');
     expect(h.posts()).toHaveLength(0);
+  });
+});
+
+// D1 and D2: the row of a sale reads itself from the page the history is built from, so leaving the
+// section and coming back does not resurrect «Devolver» on a sale that came back whole, and the PDF
+// of a warranty that no longer exists is not offered either. Nothing of a row lives in the screen.
+describe('the row read from the page it came from', () => {
+  const wholeRow = (overrides: Record<string, unknown> = {}) => summary({
+    returns: { returned_amount: '96000.00', fully_returned: true }, ...overrides,
+  });
+
+  it('reads a sale that came back whole as returned, with no offer and no warranty', async () => {
+    const h = harness({ page: () => json(pageBody([wholeRow(), summary(secondSale)])) });
+    const view = render(<SalesHistory branch="Sucursal A" csrf={csrf} fetcher={h.fetcher} />);
+    await screen.findByRole('table');
+    const row = rowOf(126);
+    expect(within(row).getByText('Devuelta')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: 'Devolver la venta 126' })).not.toBeInTheDocument();
+    // D2: the warranty of a sale that came back whole is gone with its units (S12), so the row does
+    // not link to a document that answers 410 warranty_cancelled.
+    expect(within(row).queryByRole('link', { name: 'Descargar la garantía 2-000126' })).not.toBeInTheDocument();
+    // The row that returned nothing keeps both offers: the rule is the sale that came back whole.
+    const other = rowOf(125);
+    expect(within(other).getByRole('button', { name: 'Devolver la venta 125' })).toBeInTheDocument();
+    expect(within(other).getByRole('link', { name: 'Descargar la garantía 2-000125' }))
+      .toHaveAttribute('href', '/api/sales/1/warranty.pdf');
+    // A fresh mount of the same page reads the same row: the tag was never the screen's memory.
+    view.unmount();
+    render(<SalesHistory branch="Sucursal A" csrf={csrf} fetcher={h.fetcher} />);
+    await screen.findByRole('table');
+    expect(within(rowOf(126)).getByText('Devuelta')).toBeInTheDocument();
+    expect(within(rowOf(126)).queryByRole('button', { name: 'Devolver la venta 126' })).not.toBeInTheDocument();
+    expect(within(rowOf(126)).queryByRole('link', { name: 'Descargar la garantía 2-000126' }))
+      .not.toBeInTheDocument();
+    expect(h.posts()).toHaveLength(0);
+  });
+
+  it('keeps the warranty of a sale returned in part, because the document covers what stayed', async () => {
+    // S12: a partly returned sale still has a warranty — the PDF prints only the units still sold — so
+    // the row keeps offering it and keeps offering the rest of the return (S15).
+    const h = harness({ page: () => json(pageBody([
+      summary({ total: '320000.00', returns: { returned_amount: '96000.00', fully_returned: false } }),
+      summary(secondSale),
+    ])) });
+    await ready(h);
+    const row = rowOf(126);
+    expect(within(row).getByText('Devolución parcial')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Devolver la venta 126' })).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Descargar la garantía 2-000126' }))
+      .toHaveAttribute('href', '/api/sales/2/warranty.pdf');
+  });
+
+  it('offers the return again when the page says the sale returned nothing', async () => {
+    // The page is the only source: the same screen, told by the server that nothing came back, offers
+    // the button again and draws no tag at all.
+    const h = harness({ page: () => json(pageBody()) });
+    await ready(h);
+    const row = rowOf(126);
+    expect(within(row).queryByText('Devuelta')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Devolución parcial')).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Devolver la venta 126' })).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Descargar la garantía 2-000126' })).toBeInTheDocument();
   });
 });
