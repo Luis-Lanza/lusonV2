@@ -2197,6 +2197,33 @@ func TestSaleHistoryCountsOnlyTheUnitsUnderWarranty(t *testing.T) {
 	}
 }
 
+// TestSaleHistoryStatesTheMonthOfTheSale pins S5 on the read side: the page states whether the month of
+// each sale is over, from the sale's own clock and the same thirty running days the door counts, so a row
+// never offers a return the door refuses and the cashier never learns it inside the modal.
+func TestSaleHistoryStatesTheMonthOfTheSale(t *testing.T) {
+	e := fixture(t)
+	e.price(t, e.entryOf(t, 1), "85000", "96000", 2)
+	inside := soldAt(t, e, 2, 1, 1, "85000.00")
+	outside := soldAt(t, e, 2, 1, 1, "85000.00")
+	// The month is thirty running days: one sale is dated inside it and the other one day past it.
+	e.backdate(t, inside.ID, 29)
+	e.backdate(t, outside.ID, 31)
+	if row := e.historyRow(t, inside.ID); row.Expired {
+		t.Fatalf("a sale inside its month must state an open month: %+v", row)
+	}
+	if row := e.historyRow(t, outside.ID); !row.Expired {
+		t.Fatalf("a sale past its month must state a closed one: %+v", row)
+	}
+	// The row and the door are one fact: the sale the row calls past its month is exactly the one the
+	// door refuses (LV024), and the sale the row keeps offering is the one it admits.
+	if _, err := e.store.Cancel(e.ctx, clerk(2), outside.ID, returnKey(), reason); !errors.Is(err, sales.ErrReturnWindow) {
+		t.Fatalf("the door must refuse the return of a sale past its month: %v", err)
+	}
+	if _, err := e.store.Cancel(e.ctx, clerk(2), inside.ID, returnKey(), reason); err != nil {
+		t.Fatalf("the door must admit the return of a sale inside its month: %v", err)
+	}
+}
+
 // TestSaleAddressIsSaleData pins S1: the address is one optional free field of the sale
 // header, bounded at two hundred characters, visible in the detail and empty when absent.
 func TestSaleAddressIsSaleData(t *testing.T) {

@@ -281,7 +281,7 @@ is simply absent from it.
   "payment_method":"mixed","customer_name":"Cliente Mostrador","total":"192000.00",
   "created_at":"2026-11-04T23:35:02Z","lines":1,
   "units_total":2,"units_with_warranty":1,
-  "returns":{"returned_amount":"0.00","fully_returned":false}}]}
+  "returns":{"returned_amount":"0.00","fully_returned":false,"expired":false}}]}
 ```
 
 | Field | Meaning |
@@ -295,7 +295,7 @@ is simply absent from it.
 | `sales[].lines` | How many lines the document holds (a count, not the lines) |
 | `sales[].units_total` | How many physical batteries the sale carries |
 | `sales[].units_with_warranty` | How many of those units are **still** under warranty: a unit was sold **with** a warranty and no return names it. The rest were taken without one or already came back, so the history names an unwarranted or partly returned sale without unfolding it |
-| `sales[].returns` | What the sale already gave back, so a row reads itself as returned without being unfolded: `returned_amount` is the money that came back at the price the sale was sold for, and `fully_returned` says whether nothing is left to return (S15) |
+| `sales[].returns` | What the sale already gave back, so a row reads itself as returned without being unfolded: `returned_amount` is the money that came back at the price the sale was sold for, `fully_returned` says whether nothing is left to return (S15), and `expired` says whether the month of the sale is already over (S5) |
 
 A sale issued **before** this contract has no units at all: its lines were stored when a
 term belonged to the line and a serial was not recorded. Such a document answers
@@ -314,12 +314,25 @@ filters (`cash`, `card`, `transfer`) never select it.
 `returns` is the one additive key of a row, and it is **always present**: a sale that never
 returned anything states the canonical zero `0.00` and `false`, never a missing key, because the
 absence of a return is a fact of the sale and not a gap in the answer. It is what a row needs to
-render itself — the tag «Devuelta» or «Devolución parcial» and whether the row still offers
-«Devolver» — and not the detail's block of lines and units, which the modal of the return reads
-when it states the next document. The value is one aggregate over the sale's own returns inside
-the page statement itself, so a page is still two statements whatever its size, and a client that
-knew nothing about returns keeps reading the row it always read. `fully_returned` is the same fact
-the detail publishes line by line: the pieces that came back are the pieces the sale sold.
+render itself — the tag «Devuelta» or «Devolución parcial», the reason it no longer takes a return,
+and whether the row still offers «Devolver» — and not the detail's block of lines and units, which
+the modal of the return reads when it states the next document. The value is one aggregate over the
+sale's own returns inside the page statement itself, so a page is still two statements whatever its
+size, and a client that knew nothing about returns keeps reading the row it always read.
+`fully_returned` is the same fact the detail publishes line by line: the pieces that came back are
+the pieces the sale sold.
+
+`returns.expired` is the month of the sale (S5), and it is the **server's** answer: the same page
+statement derives the sale's deadline as `created_at + interval '30 days'` — the window the return
+door itself counts, `LV024` — and compares it with the database's own clock. The screen therefore
+never computes the month and never reads the clock of the machine it runs on: a branch whose clock
+is wrong cannot offer a return the server will refuse, and the tag «Fuera de plazo» is the server's
+word and never the browser's. A sale past its month is still listed and still reads
+itself; the row states the reason instead of offering «Devolver», and the modal keeps its own
+refusal for the month that closes while the page is open. The key is additive: a page published
+before this fact answers the block it always did, without `expired`, and such a row keeps offering
+the modal, which reads the sale and refuses what it no longer holds — an older server never promised
+the deadline, so the screen does not invent it.
 
 ## Read one sale
 
@@ -858,7 +871,8 @@ a sale returned **in part** keeps offering it, because that document still cover
 stayed. Hiding the link is therefore not "a sale with a return has no warranty": only the sale with
 nothing left has none, and a partly returned one is exactly the document the client still holds.
 The row reads `returns.fully_returned` for it and never derives the rule from `returned_amount` on
-its own.
+its own, exactly as it reads `returns.expired` for the month of the sale instead of comparing
+dates itself.
 
 ## Wiring
 

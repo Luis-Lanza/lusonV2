@@ -602,7 +602,9 @@ func (s *Store) Read(ctx context.Context, actor auth.Identity, id int64) (Detail
 // count of each row is summed by the database, never by a Go loop over every line. What a
 // sale already returned is that same statement's own aggregate -- two sums of the sale's own
 // quantities, one sold and one returned -- so a row reads as returned without a second
-// statement, without the detail's block of lines and units and without a lookup per row.
+// statement, without the detail's block of lines and units and without a lookup per row. The
+// month of the sale is the same statement's own fact: the sale's deadline and whether the
+// database's clock is already past it, so the row decides whether to offer a return at all (S5).
 func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Page, error) {
 	result := Page{Page: q.Page, PageSize: q.PageSize, Sales: []Summary{}}
 	if ctx == nil || s == nil || s.pool == nil {
@@ -642,6 +644,13 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 	// warranted units are the ones that are still live: a unit a return already named is on the shelf
 	// again and its warranty died with the document (S12), so the row never counts it as covered. That
 	// exclusion is served by sale_return_units_once, the key of the unit that came back.
+	//
+	// The month of the sale is the last three columns, and the interval is the door's own: 080/081
+	// refuse a return whose created_at is past `sold.created_at + interval '30 days'` (LV024), so this
+	// thirty days and that one are the same window and have to move together -- whoever lengthens one
+	// without the other leaves the row offering a return the door refuses, or hiding one it admits. The
+	// clock is the database's (`now()`), never the browser's and never this process's, so a branch whose
+	// clock is wrong still gets the server's answer.
 	rows, err := tx.Query(ctx, `SELECT s.id,s.branch_sequence,s.warranty_number,s.payment_method,
   s.customer_name,s.total::text,s.created_at,
   (SELECT count(*) FROM sale_lines l WHERE l.sale_id=s.id),
@@ -658,7 +667,10 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
   (SELECT coalesce(sum(l.quantity),0) FROM sale_lines l WHERE l.sale_id=s.id),
   (SELECT coalesce(sum(back.quantity),0) FROM sale_returns headed
     JOIN sale_return_lines back ON back.return_id=headed.id AND back.sale_id=headed.sale_id
-   WHERE headed.sale_id=s.id)`+listFilter+
+   WHERE headed.sale_id=s.id),
+  s.created_at + interval '30 days',
+  now(),
+  now() > s.created_at + interval '30 days'`+listFilter+
 		` ORDER BY s.id DESC LIMIT $4 OFFSET $5`, args...)
 	if err != nil {
 		return Page{}, fail(ctx)
@@ -667,10 +679,12 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 	for rows.Next() {
 		var summary Summary
 		var method, total, returned string
+		var deadline, checkedAt time.Time
 		var lines, unitsTotal, unitsWithWarranty, batteryUnits, soldUnits, returnedUnits int64
 		if rows.Scan(&summary.ID, &summary.BranchSequence, &summary.WarrantyNumber, &method,
 			&summary.CustomerName, &total, &summary.CreatedAt, &lines, &unitsTotal,
-			&unitsWithWarranty, &batteryUnits, &returned, &soldUnits, &returnedUnits) != nil {
+			&unitsWithWarranty, &batteryUnits, &returned, &soldUnits, &returnedUnits,
+			&deadline, &checkedAt, &summary.Expired) != nil {
 			return Page{}, fail(ctx)
 		}
 		summary.PaymentMethod = PaymentMethod(method)
@@ -706,6 +720,12 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 			!backCanonical || !totalCanonical || backCents > totalCents ||
 			returnedUnits < 0 || soldUnits < 1 || returnedUnits > soldUnits ||
 			(summary.FullyReturned && backCents != totalCents) ||
+			// S5: the row's month is the deadline the statement derived plus the answer of the same
+			// statement's own flag. A row that says the month is over for a sale whose deadline the
+			// database's clock has not reached -- or the opposite -- is not what this domain wrote, so
+			// the page fails closed instead of offering a return the door refuses.
+			!deadline.After(summary.CreatedAt) || checkedAt.IsZero() ||
+			summary.Expired != checkedAt.After(deadline) ||
 			(len(result.Sales) > 0 && summary.ID >= result.Sales[len(result.Sales)-1].ID) {
 			return Page{}, ErrUnavailable
 		}

@@ -338,12 +338,16 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
             const detailID = `sales-detail-${sale.id}`;
             // What the sale already returned, read from the page it came from (S15): the row reads
             // itself as returned after a reload or a change of section, and stops offering what the
-            // sale no longer holds. The detail, once unfolded, only adds the month of the sale.
+            // sale no longer holds. The month of the sale arrives in the same block, derived by the
+            // server (S5), so the row never decides the deadline with the clock of this machine.
             const known = returns[sale.id] ?? null;
             const rowState = saleReturnRowState(sale.returns, known);
-            const expired = known?.expired === true;
-            const rowOffer = saleReturnRowOffer(rowState, expired);
-            const position = saleReturnRowPosition(rowState, expired);
+            const rowOffer = saleReturnRowOffer(rowState);
+            const position = saleReturnRowPosition(rowState);
+            // S5: a sale past its month states the reason instead of offering a return the door would
+            // refuse. A sale that came back whole needs no sentence: the tag «Devuelta» already says it.
+            const returnReason = rowOffer.kind === 'none' && rowState !== null && rowState.expired &&
+              !rowState.fully_returned ? rowOffer.reason : null;
             // D2/S12: the warranty of a sale that came back whole died with its units, so the row does
             // not link to a document that answers 410. A partly returned sale keeps it: that PDF
             // prints only the units still sold.
@@ -369,10 +373,12 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
                     onClick={() => void unfold(sale.id)}>{unfolded ? 'Cerrar' : 'Ver'}</button>
                   {!returnedWhole && <a className="pos-quiet" href={warrantyPath(sale.id)} download
                     aria-label={`Descargar la garantía ${sale.warranty_number}`}>PDF</a>}
-                  {(rowOffer === null || rowOffer.kind !== 'none') &&
-                    <button type="button" className="pos-quiet"
-                      aria-label={`Devolver la venta ${sale.branch_sequence}`}
-                      onClick={event => openReturn(sale, event.currentTarget)}>Devolver</button>}
+                  {/* S5/S13: the button is offered only while the sale still takes a return; when its
+                      month is over, the row states the reason without opening anything. */}
+                  {returnReason !== null && <small className="pos-hint">{returnReason}</small>}
+                  {rowOffer.kind !== 'none' && <button type="button" className="pos-quiet"
+                    aria-label={`Devolver la venta ${sale.branch_sequence}`}
+                    onClick={event => openReturn(sale, event.currentTarget)}>Devolver</button>}
                 </div></td>
               </tr>,
               <tr key={`detail-${sale.id}`} id={detailID} className="sales-detail" hidden={!unfolded}>

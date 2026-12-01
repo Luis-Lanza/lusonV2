@@ -261,16 +261,33 @@ describe('the sale document read', () => {
   it('reads what each row of the history already returned', () => {
     // T4/S15: the row renders itself from the page, so the money that came back and whether
     // nothing is left are part of the row. A sale that returned nothing states the zero.
-    expect(parseSalePage(pageBody()).sales[0].returns).toEqual({ returned_amount: '0.00', fully_returned: false });
+    expect(parseSalePage(pageBody()).sales[0].returns)
+      .toEqual({ returned_amount: '0.00', fully_returned: false, expired: false });
     const partly = parseSalePage(pageBody({ sales: [summary({
       returns: { returned_amount: '96000.00', fully_returned: false } })] }));
-    expect(partly.sales[0].returns).toEqual({ returned_amount: '96000.00', fully_returned: false });
+    expect(partly.sales[0].returns)
+      .toEqual({ returned_amount: '96000.00', fully_returned: false, expired: false });
     const whole = parseSalePage(pageBody({ sales: [summary({
       returns: { returned_amount: '304000.00', fully_returned: true } })] }));
-    expect(whole.sales[0].returns).toEqual({ returned_amount: '304000.00', fully_returned: true });
+    expect(whole.sales[0].returns)
+      .toEqual({ returned_amount: '304000.00', fully_returned: true, expired: false });
     // The key is additive: an older page says nothing about the return of a row and the row is
     // still legible, so the screen keeps the offer that reads the sale before refusing (S13).
     expect(parseSalePage(pageBody({ sales: [olderSummary()] })).sales[0].returns).toBeNull();
+  });
+
+  it('reads whether the month of each row is over, so the row never offers what the door refuses', () => {
+    // S5: the deadline is the page's own fact and the screen never computes it. A row past its month
+    // says so, a row inside it says the opposite, and a page published before the fact answers the
+    // block it always did: the row then keeps offering the modal, which reads the sale (S13).
+    const timed = (expired: boolean) => parseSalePage(pageBody({ sales: [summary({
+      returns: { returned_amount: '0.00', fully_returned: false, expired } })] }));
+    expect(timed(true).sales[0].returns)
+      .toEqual({ returned_amount: '0.00', fully_returned: false, expired: true });
+    expect(timed(false).sales[0].returns)
+      .toEqual({ returned_amount: '0.00', fully_returned: false, expired: false });
+    // An older page never promised the fact, so it is not invented from the row's date.
+    expect(parseSalePage(pageBody()).sales[0].returns?.expired).toBe(false);
   });
 
   it('reads a sale issued before the sold unit existed as a document with no units', () => {
@@ -408,6 +425,10 @@ describe('the sale document read', () => {
       returns: { returned_amount: '0.00' } })] })],
     ['a row whose fully_returned is not a boolean', pageBody({ sales: [summary({
       returns: { returned_amount: '0.00', fully_returned: 'no' } })] })],
+    ['a row whose expired is not a boolean', pageBody({ sales: [summary({
+      returns: { returned_amount: '0.00', fully_returned: false, expired: 'si' } })] })],
+    ['a row whose expired is a number', pageBody({ sales: [summary({
+      returns: { returned_amount: '0.00', fully_returned: false, expired: 1 } })] })],
     ['a row whose return state carries another key', pageBody({ sales: [summary({
       returns: { returned_amount: '0.00', fully_returned: false, kind: 'devolucion' } })] })],
     ['a row whose returns block is not an object', pageBody({ sales: [summary({ returns: 'nada' })] })],

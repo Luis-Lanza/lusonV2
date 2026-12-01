@@ -753,6 +753,16 @@ func TestSalePageRecord(t *testing.T) {
 	if row.Returns.ReturnedAmount != "0.00" || row.Returns.FullyReturned {
 		t.Fatalf("a row that returned nothing must state the zero: %+v", row.Returns)
 	}
+	// S5: the row also states whether the month of the sale is over, so the screen never computes the
+	// deadline itself. A sale still inside its month says so, and one past it says the opposite.
+	if row.Returns.Expired {
+		t.Fatalf("a sale inside its month must state an open month: %+v", row.Returns)
+	}
+	pastMonth := salePageValue()
+	pastMonth.Sales[0].Expired = true
+	if record, err := salePageRecord(pastMonth); err != nil || !record.Sales[0].Returns.Expired {
+		t.Fatalf("a sale past its month must state a closed one: %+v %v", record.Sales, err)
+	}
 	partly := salePageValue()
 	partly.Sales[0].ReturnedAmount = "96000.00"
 	if record, err := salePageRecord(partly); err != nil || record.Sales[0].Returns.ReturnedAmount != "96000.00" ||
@@ -1581,10 +1591,10 @@ func salePageWire(t *testing.T, w *httptest.ResponseRecorder) salePageDTO {
 		// from the page itself and survives a reload. The key is additive and always present: a sale
 		// that returned nothing states the canonical zero.
 		var returns map[string]json.RawMessage
-		if json.Unmarshal(row["returns"], &returns) != nil || len(returns) != 2 {
+		if json.Unmarshal(row["returns"], &returns) != nil || len(returns) != 3 {
 			t.Fatal("history row return whitelist changed")
 		}
-		for _, key := range []string{"returned_amount", "fully_returned"} {
+		for _, key := range []string{"returned_amount", "fully_returned", "expired"} {
 			if _, ok := returns[key]; !ok {
 				t.Fatalf("history row return whitelist incomplete: %s", key)
 			}
@@ -1592,8 +1602,11 @@ func salePageWire(t *testing.T, w *httptest.ResponseRecorder) salePageDTO {
 		if !saleMoneyWire.MatchString(string(returns["returned_amount"])) {
 			t.Fatal("returned_amount must be canonical money text")
 		}
-		if raw := string(returns["fully_returned"]); raw != "true" && raw != "false" {
-			t.Fatalf("fully_returned must be a boolean: %s", raw)
+		// S5: the month of the sale is the row's own fact, so the screen never decides it.
+		for _, key := range []string{"fully_returned", "expired"} {
+			if raw := string(returns[key]); raw != "true" && raw != "false" {
+				t.Fatalf("%s must be a boolean: %s", key, raw)
+			}
 		}
 		// The history never carries prices of its own: the counts are numbers.
 		for _, key := range []string{"lines", "units_total", "units_with_warranty"} {

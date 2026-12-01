@@ -205,50 +205,65 @@ describe('the row that reads itself as returned', () => {
   it('takes the row state from the page and never from a mutation of its own', () => {
     // T4/S15: the page publishes what the sale gave back, so the row reads itself as returned
     // after a reload or a change of section, with no memory of a return the screen registered.
-    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false }, status()))
-      .toEqual({ returned_amount: '0.00', fully_returned: false });
+    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false, expired: false }, status()))
+      .toEqual({ returned_amount: '0.00', fully_returned: false, expired: false });
     // A sale only ever returns more, so the row reads the larger of the two answers and the sale
     // that either of them says is whole is whole.
-    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false },
+    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false, expired: false },
       status({ returned_amount: '96000.00' })))
-      .toEqual({ returned_amount: '96000.00', fully_returned: false });
-    expect(saleReturnRowState({ returned_amount: '320000.00', fully_returned: true },
+      .toEqual({ returned_amount: '96000.00', fully_returned: false, expired: false });
+    expect(saleReturnRowState({ returned_amount: '320000.00', fully_returned: true, expired: false },
       status({ returned_amount: '96000.00' })))
-      .toEqual({ returned_amount: '320000.00', fully_returned: true });
+      .toEqual({ returned_amount: '320000.00', fully_returned: true, expired: false });
     // A page published before the key leaves the detail's answer as the only one there is.
     const known = status();
     expect(saleReturnRowState(null, known)).toBe(known);
-    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false }, null))
-      .toEqual({ returned_amount: '0.00', fully_returned: false });
+    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false, expired: false }, null))
+      .toEqual({ returned_amount: '0.00', fully_returned: false, expired: false });
+  });
+
+  it('closes the offer of a row whose month is over, from the page alone', () => {
+    // S5: the page's own statement says the month is over, so the row stops offering the return
+    // without opening the modal; a row inside its month keeps offering it, and a row of a page that
+    // never published the fact keeps the offer it always made.
+    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false, expired: true }, null))
+      .toEqual({ returned_amount: '0.00', fully_returned: false, expired: true });
+    // The month is the detail's answer too, and a row only ever reads more of it.
+    expect(saleReturnRowState({ returned_amount: '0.00', fully_returned: false, expired: false },
+      status({ expired: true })))
+      .toEqual({ returned_amount: '0.00', fully_returned: false, expired: true });
   });
 
   it('offers the return from the published state and stops when nothing is left', () => {
-    expect(saleReturnRowOffer({ returned_amount: '0.00', fully_returned: false }, false))
+    expect(saleReturnRowOffer({ returned_amount: '0.00', fully_returned: false, expired: false }))
       .toEqual({ kind: 'whole-or-part' });
-    expect(saleReturnRowOffer({ returned_amount: '96000.00', fully_returned: false }, false))
+    expect(saleReturnRowOffer({ returned_amount: '96000.00', fully_returned: false, expired: false }))
       .toEqual({ kind: 'part-only' });
-    expect(saleReturnRowOffer({ returned_amount: '320000.00', fully_returned: true }, false))
+    expect(saleReturnRowOffer({ returned_amount: '320000.00', fully_returned: true, expired: false }))
       .toEqual({ kind: 'none', reason: saleReturnCompleteReason });
-    // The month is the detail's answer and it closes the offer the same way (S5).
-    expect(saleReturnRowOffer({ returned_amount: '0.00', fully_returned: false }, true))
+    // The month of the sale closes the offer of the row the same way the modal states it (S5).
+    expect(saleReturnRowOffer({ returned_amount: '0.00', fully_returned: false, expired: true }))
       .toEqual({ kind: 'none', reason: saleReturnExpiredReason });
+    // A sale that came back whole reads as returned and not as expired: that is what the client did.
+    expect(saleReturnRowOffer({ returned_amount: '320000.00', fully_returned: true, expired: true }))
+      .toEqual({ kind: 'none', reason: saleReturnCompleteReason });
     // A page published before the key says nothing about the return, so the row keeps offering the
     // modal, which reads the sale and refuses what it no longer holds (S13).
-    expect(saleReturnRowOffer(null, false)).toEqual({ kind: 'whole-or-part' });
+    expect(saleReturnRowOffer(null)).toEqual({ kind: 'whole-or-part' });
   });
 
   it('reads the tag of the row from the published money and what is left', () => {
-    expect(saleReturnRowPosition({ returned_amount: '0.00', fully_returned: false }, false)).toBeNull();
-    expect(saleReturnRowPosition({ returned_amount: '96000.00', fully_returned: false }, false))
+    expect(saleReturnRowPosition({ returned_amount: '0.00', fully_returned: false, expired: false })).toBeNull();
+    expect(saleReturnRowPosition({ returned_amount: '96000.00', fully_returned: false, expired: false }))
       .toBe('Devolución parcial');
-    expect(saleReturnRowPosition({ returned_amount: '320000.00', fully_returned: true }, false))
+    expect(saleReturnRowPosition({ returned_amount: '320000.00', fully_returned: true, expired: false }))
       .toBe('Devuelta');
     // A sale that came back whole reads as returned even when the month of the sale is over.
-    expect(saleReturnRowPosition({ returned_amount: '96000.00', fully_returned: false }, true))
+    expect(saleReturnRowPosition({ returned_amount: '96000.00', fully_returned: false, expired: true }))
       .toBe('Fuera de plazo');
-    expect(saleReturnRowPosition({ returned_amount: '320000.00', fully_returned: true }, true))
+    expect(saleReturnRowPosition({ returned_amount: '320000.00', fully_returned: true, expired: true }))
       .toBe('Devuelta');
-    expect(saleReturnRowPosition(null, false)).toBeNull();
+    expect(saleReturnRowPosition(null)).toBeNull();
   });
 });
 
