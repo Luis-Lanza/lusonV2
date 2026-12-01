@@ -117,13 +117,16 @@ func TestSaleReturnSchemaStructureOfTheGuards(t *testing.T) {
 	}
 	sql := statements(string(b))
 	for _, required := range []string{
-		// A1: the rows of one statement are visible to a statement-level trigger and nowhere
-		// else, so the serial gets a second authority at that level.
+		// A1 and A2 are history, and this file still ships what it shipped: a checksummed migration is
+		// never edited, so the statement-level authority over a serial and the index its two doors
+		// read are stated here even though 083 retires both. The pair of facts is asserted together
+		// -- 081 states the second opinion, 083 removes it -- because the authority of the serial is
+		// the projection's unique key now, and a test that kept asserting the door alone would be
+		// asserting a rule the schema no longer has.
 		"REFERENCING NEW TABLE AS inserted",
 		"AFTER INSERT ON sale_units",
 		"FOR EACH STATEMENT EXECUTE FUNCTION refuse_repeated_live_serial()",
 		"HAVING count(*) > 1",
-		// A2: the expression the row door compares on is indexed again, and uniquely nowhere.
 		"CREATE INDEX sale_units_serial_live ON sale_units (upper(btrim(serial_number)))",
 		// B3: the document's door is restated without the sale-wide claim, and the claim follows
 		// the unit that is being returned, naming the serial it refuses.
@@ -142,6 +145,19 @@ func TestSaleReturnSchemaStructureOfTheGuards(t *testing.T) {
 	} {
 		if !strings.Contains(sql, required) {
 			t.Errorf("missing %s", required)
+		}
+	}
+	// What 081 states as a second opinion, 083 retires with the fact it was compensating for: with a
+	// physical authority over liveness -- a unique key the engine maintains, which covers a multi-row
+	// insert and every isolation level -- a scheduled re-read can only disagree with it (S6, S15).
+	retired := statements(mustMigration(t, migration083))
+	for _, gone := range []string{
+		"DROP TRIGGER refuse_repeated_live_serial ON sale_units;",
+		"DROP FUNCTION refuse_repeated_live_serial();",
+		"DROP INDEX sale_units_serial_live;",
+	} {
+		if !strings.Contains(retired, gone) {
+			t.Errorf("083 must retire what the projection makes redundant: missing %s", gone)
 		}
 	}
 	// Every refusal of the restated functions keeps its SQLSTATE, and the two corrections add theirs.
@@ -175,7 +191,7 @@ func TestSaleReturnGuards(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	t.Cleanup(cancel)
 	p := testpg.Open(t)
-	applyMigrationRange(t, ctx, p, 82)
+	applyMigrationRange(t, ctx, p, 83)
 	seedPrefixCatalog(t, ctx, p)
 	if _, err := p.Exec(ctx, `INSERT INTO auth_accounts(location_id,username,password_hash)
  VALUES(1,'almacen','x'),(2,'sucursal_a','x')`); err != nil {

@@ -434,6 +434,12 @@ func readHeader(ctx context.Context, q querier, id, branch int64) (Sale, error) 
 // stored bound, so the read keeps a text it can print.
 const maxBranchName = 200
 
+// liveSerialKey is the unique key of the projection of the live sold units (083), and its name is
+// part of the contract between the database and this package: a collision of this key is the
+// already-sold refusal, whether the trigger states it with LV009 or the engine states it with a
+// 23505 of its own.
+const liveSerialKey = "sale_live_serials_serial_key"
+
 // Read reads one persisted sale of the actor's own branch with its lines joined to the
 // catalogue, so the emitted document stays legible with the prices of the sale. The
 // snapshot is the history read's, and the document is resolved by one header statement
@@ -928,10 +934,10 @@ func literalPattern(search string) string {
 
 // mapUnitFailure publishes the refusal of one unit insert, and it is the second producer of
 // the already-sold refusal: a serial already committed is refused by the unit guard, which
-// names it in its detail, while a serial a concurrent writer is inserting is refused by the
-// unique index, whose error carries no key at all. The insertion knows the serial it was
-// writing, so that producer names the same battery the guard's does and the counter never
-// receives a refusal it cannot act on.
+// names it in its detail, while the same battery is refused by the projection's unique key
+// (083, `sale_live_serials_serial_key`), whose error carries no key at all. The insertion knows
+// the serial it was writing, so that producer names the same battery the guard's does and the
+// counter never receives a refusal it cannot act on.
 func mapUnitFailure(ctx context.Context, err error, serial SerialNumber) error {
 	mapped := mapFailure(ctx, err)
 	var refused *SerialAlreadySold
@@ -974,14 +980,23 @@ func mapFailure(ctx context.Context, err error) error {
 		case "LV005":
 			return &InsufficientStock{VariantID: variantOf(pg)}
 		// LV009: the serial number was already sold. The database names the serial it
-		// refused, so the counter can point at the exact battery instead of guessing. Since
-		// 080 there is no unique index on the serial to collide with: a returned unit is
-		// sellable again, so liveness is not a fact of this table. 081 makes the statement
-		// trigger the authority that refuses the repeated serial, and it answers with LV009
-		// and its detail like every other door of this domain. A 23505 here is therefore
-		// never a serial, and it stays unmapped so it fails closed.
+		// refused, so the counter can point at the exact battery instead of guessing. This is the
+		// domain's own refusal and it is published unchanged: the unit's door holds the serial's
+		// own lock and answers first, and the projection of the live serials (083) answers behind
+		// it with the same code, so the mapping never overwrites a serial the database stated.
 		case "LV009":
 			return &SerialAlreadySold{Serial: SerialNumber(pg.Detail)}
+		// 23505: the engine's own unique violation. One key of this schema is a fact of this
+		// domain and not an accident of another door: `sale_live_serials_serial_key` (083) states
+		// "at most one live sale per serial", so its collision is the already-sold refusal. The
+		// engine's error carries no key, and the insertion knows the serial it was writing, so
+		// `mapUnitFailure` publishes the refusal naming that battery. Every other unique
+		// violation -- the serial index 080 retired, or a key of another domain -- is not a
+		// serial, and stays unmapped so it fails closed.
+		case "23505":
+			if pg.ConstraintName == liveSerialKey {
+				return &SerialAlreadySold{}
+			}
 		// LV015: the document issues a warranty without its complete client. The database names
 		// the missing fields in its own detail, so the refusal is published as the same refusal
 		// this domain derives before writing, never as a service failure.
