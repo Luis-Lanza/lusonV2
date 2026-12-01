@@ -186,12 +186,13 @@ func TestSaleReturnSchemaStructureOfTheGuards(t *testing.T) {
 
 // TestSaleReturnGuards proves the document on a live database: what it moves and what it refuses.
 // The refusals are the database's, each with its own SQLSTATE, because the store maps that code and
-// nothing else.
+// nothing else. It applies the whole prefix through 084, so the sale a claim answers -- the door the
+// return document shares with the warranty vertical -- is proven in its newest version.
 func TestSaleReturnGuards(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	t.Cleanup(cancel)
 	p := testpg.Open(t)
-	applyMigrationRange(t, ctx, p, 83)
+	applyMigrationRange(t, ctx, p, 84)
 	seedPrefixCatalog(t, ctx, p)
 	if _, err := p.Exec(ctx, `INSERT INTO auth_accounts(location_id,username,password_hash)
  VALUES(1,'almacen','x'),(2,'sucursal_a','x')`); err != nil {
