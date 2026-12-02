@@ -130,3 +130,77 @@ test('el libro del cajón muestra cada monto completo a 1440px', async ({ page, 
   // El formulario sigue estado ahí: la medición no cambió lo que la pantalla hace.
   await expect(drawerForm(page).getByLabel('Monto en bolivianos')).toBeVisible();
 });
+
+/**
+ * S8 · el autor de la fila es un nombre, y un nombre se lee de una pieza.
+ *
+ * El libro existe para auditar, así que el autor de cada movimiento es la cuenta que lo firmó: imprimir
+ * «bot_sucur» arriba de «sal_a» es imprimir un nombre que nadie escribió. La columna del autor recibe lo
+ * que las otras cinco le dejan, y a 1440px eso eran 74px: el largo de la celda tiene que ser el del
+ * nombre, no el del resto de la mitad.
+ *
+ * Pero un piso que no consulta cuánto mide el libro cambia un defecto por otro: empuja la última columna
+ * detrás de un scroll horizontal en las ventanas donde el libro entraba justo antes. Esta prueba mide las
+ * dos cosas juntas —el nombre entero y el libro adentro de su caja— en el ancho del mostrador y en los dos
+ * anchos en que la caja del libro deja de tener holgura.
+ */
+
+/** La pantalla de una fila: en cuántos renglones el navegador dibujó el contenido de la celda. */
+async function linesOf(cell: import('@playwright/test').Locator): Promise<number> {
+  return cell.evaluate(element => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return new Set(Array.from(range.getClientRects()).map(rect => Math.round(rect.top))).size;
+  });
+}
+
+/** El ancho de la caja del libro y el de la tabla que tiene adentro. */
+async function bookBox(page: import('@playwright/test').Page): Promise<{ client: number; scroll: number }> {
+  return bookOfPeriod(page).locator('.cash-table-wrap').evaluate(wrap => ({
+    client: (wrap as HTMLElement).clientWidth,
+    scroll: (wrap as HTMLElement).scrollWidth,
+  }));
+}
+
+test('el autor de una fila se lee de una pieza y el libro no se sale de su caja', async ({ page, api }) => {
+  const branch = await api.as(branchA);
+  const motives = await motiveList(branch);
+  const motive = motives.find(candidate => candidate.label === 'Limpieza') ?? motives[0];
+  if (motive === undefined) throw new Error('la lista de motivos no ofrece ninguna opción para un gasto');
+
+  await arrangeAporte(branch, {
+    amount: { cents: 90_000, wire: wireMoney(90_000), typed: '900,00' },
+    reason: uniqueNote('Fondo para medir el autor del libro'),
+  });
+  await openDrawer(page);
+  const recorded = await recordGasto(page, {
+    amount: { cents: 1_000, wire: wireMoney(1_000), typed: '10,00' },
+    note: uniqueNote('Detergente para medir el autor del libro'),
+    motive,
+  });
+  await expect(recorded.row.locator('td.cash-amount')).toBeVisible();
+
+  // El ancho del mostrador, dicho explícitamente y no heredado del viewport del proyecto: el nombre del
+  // contrato, en un solo renglón.
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await expect(recorded.row.locator('td.cash-author')).toHaveText(branchA.username);
+  expect(await linesOf(recorded.row.locator('td.cash-author')), 'el autor a 1440px').toBe(1);
+
+  // Dos familias de ancho, y las dos importan. Donde el libro tiene lugar para el nombre —el mostrador, y
+  // la laptop común de 1366, que mide doce píxeles más que el umbral— el autor se lee de una pieza. Donde
+  // la caja apenas alcanza para la tabla —1280 y 900, los dos anchos donde el libro entraba justo antes de
+  // este cambio— el piso no se pide, la celda envuelve como siempre, y lo que se exige es que nada quede
+  // escondido detrás de un scroll.
+  for (const width of [1440, 1366]) {
+    await page.setViewportSize({ width, height: 960 });
+    expect(await linesOf(recorded.row.locator('td.cash-author')), `el autor a ${width}px`).toBe(1);
+    const box = await bookBox(page);
+    expect(box.scroll, `el libro a ${width}px`).toBe(box.client);
+  }
+  for (const width of [1280, 900]) {
+    await page.setViewportSize({ width, height: 960 });
+    const box = await bookBox(page);
+    expect(box.scroll, `el libro a ${width}px`).toBe(box.client);
+  }
+  await page.setViewportSize({ width: 1440, height: 960 });
+});

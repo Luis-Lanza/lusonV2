@@ -1147,6 +1147,26 @@ th:nth-child(4), td:nth-child(4) { text-align: center; }
 .cash-motive-label { display: block; font-weight: 600; }
 .cash-motive-note { display: block; color: var(--muted); font-size: 12px; line-height: 18px; }
 .cash-author { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+/* The author of a movement is a name, and a name is read whole: «bot_sucursal_a» is thirteen characters
+   of a real account whose cell was getting whatever the other five left -- 74px at 1440, printed as
+   «bot_sucur» above «sal_a».
+
+   The room is asked of the book's own wrapper and not of the viewport, because the wrapper is what the
+   floor competes with: this table has a minimum width of its own, and a floor that pushes past the
+   wrapper trades a broken word for a hidden one -- at 1280 the row's action would go behind a horizontal
+   scroll that was not there before.
+
+   The threshold is that minimum, measured, plus a margin for content that varies row by row: the widest
+   row this book renders (a devolución carrying its blocked-reason text) needs 596px with the floor, so a
+   book of 620px or more can pay it and a narrower one cannot. Below the threshold the cell wraps exactly
+   as it always did and this rule changes nothing. Asking for more -- 640, say -- costs the common 1366
+   laptop, whose book measures 632px and would keep the split name for no gain in safety.
+
+   The `anywhere` above stays for the pathological name, which must break rather than widen the book. */
+.cash-table-wrap { container-type: inline-size; }
+@container (min-width: 620px) {
+  .cash-table .cash-col-author { min-width: 112px; }
+}
 .cash-amount { font-weight: 600; }
 .cash-total-label, .cash-total { padding-top: 12px; border-top: 1px solid var(--border);
   font-weight: 700; }
