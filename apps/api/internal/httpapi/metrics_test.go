@@ -993,9 +993,9 @@ func TestMetricsRecordsRefuseAShapeTheServerNeverWrote(t *testing.T) {
 		"drawer expectation is text": func(m *closings.Metrics) {
 			m.Cash.Expected = "expected"
 		},
-		"drawer count is integer":  func(m *closings.Metrics) { m.Cash.Counted = ptrMoney("10") },
-		"drawer difference signed": func(m *closings.Metrics) { m.Cash.Difference = ptrSigned("10.0") },
-		"drawer opening not money": func(m *closings.Metrics) { m.Cash.Opening = "" },
+		"drawer count is integer":     func(m *closings.Metrics) { m.Cash.Counted = ptrMoney("10") },
+		"drawer difference signed":    func(m *closings.Metrics) { m.Cash.Difference = ptrSigned("10.0") },
+		"drawer opening not money":    func(m *closings.Metrics) { m.Cash.Opening = "" },
 		"drawer effect is not signed": func(m *closings.Metrics) { m.Cash.Effective = "0" },
 		// The effect is the drawer's third term, so one that does not produce the published expectation is a
 		// number this read could not have written: 0.00 + 10.00 + (-2.00) states 8.00, not 10.00.
