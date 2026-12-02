@@ -450,7 +450,7 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
         : catalog ? <p role="status">Verificando la sesión del Almacén…</p>
         : sales && ownerTag ? <SalesSectionBoundary key={`pos-${ownerTag}`}><PointOfSale key={ownerTag} csrf={csrf} branch={identity.location.name} brands={metadata?.brands ?? []} /></SalesSectionBoundary>
         : sales ? <p role="status">Verificando la sesión de la sucursal…</p>
-        : salesHistory && ownerTag ? <SalesSectionBoundary key={`historial-${ownerTag}`} message={salesHistoryFailureMessage}><SalesHistory key={ownerTag} branch={identity.location.name} /></SalesSectionBoundary>
+        : salesHistory && ownerTag ? <SalesSectionBoundary key={`historial-${ownerTag}`} message={salesHistoryFailureMessage}><SalesHistory key={ownerTag} csrf={csrf} branch={identity.location.name} /></SalesSectionBoundary>
         : salesHistory ? <p role="status">Verificando la sesión de la sucursal…</p>
         : purchases && ownerTag ? <Purchases key={`compras-${ownerTag}`} csrf={csrf} branch={identity.location.name} location={identity.location.id} />
         : purchases ? <p role="status">Verificando la sesión de la sucursal…</p>

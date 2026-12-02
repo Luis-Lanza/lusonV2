@@ -42,6 +42,18 @@ const decidedLoansMigration = "074_release_requires_decided_loans.sql"
 // declared to the client held no unit to release when the factory kept it or could not repair it.
 const unitCameBackMigration = "077_release_requires_the_unit_to_come_back.sql"
 
+// The correction of the sale return guards (081) restates `admit_warranty_case` whole so a claim
+// answers the live sold unit of a serial and never the sale a returned unit came back from: a
+// restatement keeps every refusal it restates, so this file is one of the family that may raise an
+// `LW` SQLSTATE.
+const guardCorrectionMigration = "081_sale_return_guards.sql"
+
+// claimDoorRestatement is how a file that restates the claim's door opens it: 081 and 084 both write
+// `CREATE OR REPLACE FUNCTION admit_warranty_case()`, while 065 -- which states the door -- writes it
+// without the substitution. A restatement states the refusals of the door it restates, so it is one of
+// the family that may raise an `LW` SQLSTATE by the same right.
+const claimDoorRestatement = "CREATE OR REPLACE FUNCTION admit_warranty_case"
+
 // TestWarrantyCasesStructure reads the embedded version exactly as PostgreSQL receives it and
 // asserts the shape it installs: the case with its two exclusive entry doors, the loans with no
 // identity but a model and a quantity, and the append-only history of the journey.
@@ -265,12 +277,20 @@ func TestWarrantyCasesGuards(t *testing.T) {
 			entry.Name() == writeOffMigration || entry.Name() == noticeReleaseMigration ||
 			entry.Name() == stockResolutionMigration || entry.Name() == usedStockMigration ||
 			entry.Name() == usedModelMigration || entry.Name() == unitDestinedToStockMigration ||
-			entry.Name() == decidedLoansMigration || entry.Name() == unitCameBackMigration {
+			entry.Name() == decidedLoansMigration || entry.Name() == unitCameBackMigration ||
+			entry.Name() == guardCorrectionMigration {
 			continue
 		}
 		version, err := migrations.Files.ReadFile(entry.Name())
 		if err != nil {
 			t.Fatalf("embedded migration %s is unreadable", entry.Name())
+		}
+		// And the prefix belongs to whatever states the door, which is why the chain above names the
+		// files that restate something else and this clause covers every restatement of the door
+		// itself: a list that had to grow with each one would be a gate that fails for the wrong
+		// reason. 084 reads the live serial of that door and 085 will not need a name here.
+		if strings.Contains(string(version), claimDoorRestatement) {
+			continue
 		}
 		if strings.Contains(string(version), "ERRCODE='LW") {
 			t.Fatalf("the LW prefix belongs to the warranty case: %s already uses it", entry.Name())

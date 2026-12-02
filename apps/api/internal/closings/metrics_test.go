@@ -161,6 +161,80 @@ func TestMetricsPublishesTheClosedPeriodOfItsWindow(t *testing.T) {
 	}
 }
 
+// TestMetricsPeriodPublishesTheSignedEffectOfItsWindow pins S17 on the card of a settlement: the drawer of
+// a period is what it inherited, plus the cash its sales collected, plus the signed effect of every movement
+// the branch wrote in it -- and a sale return is one of those movements, money out of the drawer and no
+// expense of the branch. The card publishes that effect instead of leaving the screen to rederive it from the
+// net expense, which is what made a period that paid a return unreadable: the expense of this window is
+// 10.00, the effect is -35.00 and the expectation is 500.00 + 100.00 - 35.00 = 565.00.
+func TestMetricsPeriodPublishesTheSignedEffectOfItsWindow(t *testing.T) {
+	e := fixture(t)
+	e.closeFirstSettlement(t, "500.00")
+	// One sale of 100.00 collected in cash, one expense of 10.00 paid out of the till and one battery sold by
+	// card that came back for 25.00: the return is money out of the drawer and never a gasto of the branch.
+	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
+	e.expense(t, 2, "10.00", "Flete del período")
+	e.saleReturn(t, 1, "25.00")
+	id := e.closeWindow(t, drawerOf("565.00"))
+
+	period := metricsOf(t, e, id)
+	if period.Cash == nil {
+		t.Fatalf("a closed period states its drawer: %+v", period)
+	}
+	if period.Cash.Opening != "500.00" || period.Cash.Sales != "100.00" {
+		t.Fatalf("the drawer states what it inherited and what its sales collected: %+v", period.Cash)
+	}
+	// The expense keeps stating the gastos of the window alone: a return is not an expense and never inflates
+	// what the branch spent (S17).
+	if period.Cash.Expenses != "10.00" {
+		t.Fatalf("the expense of the period is the ten it paid, not the return: %+v", period.Cash)
+	}
+	// The effect is the signed sum of the movements of the window: -10.00 of gasto and -25.00 of the return.
+	if period.Cash.Effective != closings.Signed("-35.00") {
+		t.Fatalf("the period must publish the signed effect of its window, got %q", period.Cash.Effective)
+	}
+	// The shipped identity is the server's own -- opening + sales + effective -- and never opening + sales -
+	// expenses, which would state 590.00 and disagree with the acta of the same period.
+	if period.Cash.Expected != "565.00" {
+		t.Fatalf("the expectation must subtract the return once: %+v", period.Cash)
+	}
+	if period.Cash.Counted == nil || *period.Cash.Counted != "565.00" ||
+		period.Cash.Difference == nil || *period.Cash.Difference != "0.00" {
+		t.Fatalf("the drawer counted 565.00 with no difference: %+v", period.Cash)
+	}
+}
+
+// TestMetricsPeriodPublishesAReturnWithNoExpenseInItsWindow pins the same rule on the thinnest window: a
+// period whose only movement is a sale that came back. The expense is the zero of a period that paid no gasto,
+// the effect is the return and the expectation is the drawer the return leaves, so a card that would have
+// subtracted nothing still closes on its own numbers.
+func TestMetricsPeriodPublishesAReturnWithNoExpenseInItsWindow(t *testing.T) {
+	e := fixture(t)
+	// The closure leaves 500.00 in the drawer, which is what pays the 25.00 the client brings back: the period
+	// writes no other movement at all.
+	e.closeFirstSettlement(t, "500.00")
+	returned := e.saleReturn(t, 1, "25.00")
+	if returned < 1 {
+		t.Fatalf("the return must state its own document: %d", returned)
+	}
+	live, err := e.store.Open(e.ctx, warehouse(), 2)
+	if err != nil {
+		t.Fatalf("the period could not be opened: %v", err)
+	}
+	metrics := metricsOf(t, e, live.ID)
+	if metrics.Cash == nil {
+		t.Fatalf("the live period states its drawer: %+v", metrics)
+	}
+	// A return is neither a sale nor an expense: the period paid no gasto at all.
+	if metrics.Cash.Expenses != "0.00" || metrics.Cash.Sales != "0.00" ||
+		metrics.Cash.Opening != "500.00" {
+		t.Fatalf("a return is neither a sale nor an expense: %+v", metrics.Cash)
+	}
+	if metrics.Cash.Effective != closings.Signed("-25.00") || metrics.Cash.Expected != "475.00" {
+		t.Fatalf("the drawer of the window is the float the return leaves: %+v", metrics.Cash)
+	}
+}
+
 // TestMetricsWindowIsHalfOpenAtTheCut pins S2 and S6: a period is the half-open window
 // [period_start, cut_at) of its closure, so a sale made after the cut belongs to no closed period.
 // The frozen money does not move either: the closure is read, never recomputed.
@@ -905,6 +979,32 @@ func TestMetricsTodayStartsAtZeroWithoutAClosedSettlement(t *testing.T) {
 	if len(today.Movements) != 1 || today.Movements[0].Kind != "gasto" ||
 		today.Movements[0].Amount != "20.00" {
 		t.Fatalf("the window without a cut is everything the branch did: %+v", today.Movements)
+	}
+}
+
+// TestMetricsTodayPublishesASaleReturn pins the same fact on the card of the drawer: the return is
+// listed with its own kind and its negative effect, and it is not an expense of the window -- the
+// expense of the card is read from the rows whose effect kind is a `gasto`, so the return lowers the
+// expectation without inflating what the branch spent.
+func TestMetricsTodayPublishesASaleReturn(t *testing.T) {
+	e := fixture(t)
+	e.book(t, 2, "aporte", "100.00", "Cambio para el cajón", nil)
+	e.saleReturn(t, 1, "25.00")
+
+	today := historyOf(t, e).Today
+	if len(today.Movements) != 2 {
+		t.Fatalf("the card must list the return of the window: %+v", today.Movements)
+	}
+	last := today.Movements[len(today.Movements)-1]
+	if last.Kind != "devolucion" || last.Amount != closings.Money("25.00") ||
+		last.Effective != closings.Signed("-25.00") {
+		t.Fatalf("the return must be listed as money out: %+v", last)
+	}
+	if today.Sales != "0.00" || today.Expenses != "0.00" {
+		t.Fatalf("a return is neither a sale nor an expense of the drawer: %+v", today)
+	}
+	if today.Effective != closings.Signed("75.00") || today.Expected != closings.Signed("75.00") {
+		t.Fatalf("the expectation must subtract the return once: %+v", today)
 	}
 }
 

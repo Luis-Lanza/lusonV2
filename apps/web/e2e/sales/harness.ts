@@ -174,6 +174,8 @@ export interface SaleSummary {
   readonly lines: number;
   readonly units_total: number;
   readonly units_with_warranty: number;
+  /** Lo que la venta ya devolvió, con el que la fila se lee devuelta sin desplegarse (S15). */
+  readonly returns: { readonly returned_amount: string; readonly fully_returned: boolean };
 }
 
 export interface SalesPageSummary {
@@ -439,12 +441,74 @@ export async function fillCustomer(page: Page, customer: CounterCustomer): Promi
   await cart.getByLabel('Dirección o barrio').fill(customer.address);
 }
 
-/** La fila del historial que publica una venta, nombrada por el número que su botón anuncia. */
+/** La fila del historial que publica una venta, nombrada por el número que su botón anuncia. El nombre
+ * se compara exacto: desde que la fila ofrece «Devolver», el nombre «Ver la venta N» está contenido en
+ * «Devolver la venta N» y una comparación laxa confundiría las dos acciones de la misma fila. */
 export function historyRow(page: Page, sequence: number): Locator {
-  return page.getByRole('row').filter({ has: page.getByRole('button', { name: `Ver la venta ${sequence}` }) });
+  return page.getByRole('row').filter({
+    has: page.getByRole('button', { name: `Ver la venta ${sequence}`, exact: true }),
+  });
 }
 
 /** El documento desplegado bajo su fila. */
 export function saleDetailPanel(page: Page, sequence: number): Locator {
   return page.getByRole('region', { name: `Venta ${sequence}` });
+}
+
+// ---------------------------------------------------------------------------------
+// La devolución de una venta: el botón de la fila y el modal que la registra (S13, S15)
+// ---------------------------------------------------------------------------------
+
+/** El botón con el que una fila ofrece devolver su venta; deja de ofrecerla cuando no queda nada (S15). */
+export function returnButton(page: Page, sequence: number): Locator {
+  return page.getByRole('button', { name: `Devolver la venta ${sequence}` });
+}
+
+/** El modal de la devolución, nombrado por la venta que está devolviendo. */
+export function returnDialog(page: Page, sequence: number): Locator {
+  return page.getByRole('dialog', { name: `Devolver la venta #${sequence}` });
+}
+
+/**
+ * El acto de abrir el modal desde la fila del historial: la venta que se devuelve es la fila que el
+ * operador apretó, y el modal espera a que el servidor publique qué queda por devolver (S5, S15).
+ */
+export async function openReturn(page: Page, sequence: number): Promise<Locator> {
+  await returnButton(page, sequence).click();
+  const dialog = returnDialog(page, sequence);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { level: 2 })).toHaveText(`Devolver la venta #${sequence}`);
+  return dialog;
+}
+
+/** La pregunta del modal: la total vuelve la venta entera y la parcial elige unidades (S1, S2). */
+export function returnChoice(dialog: Locator): Locator {
+  return dialog.getByRole('group', { name: 'Qué vuelve' });
+}
+
+/** Las unidades de una línea que el modal ofrece devolver, por el nombre de la línea vendida. */
+export function returnQuantity(dialog: Locator, line: string): Locator {
+  return dialog.getByLabel(`Unidades de ${line}`);
+}
+
+/** El monto que el modal publica antes de confirmar, por el término que lo titula (S14). */
+export function returnMoney(dialog: Locator, term: string): Locator {
+  return dialog.locator('dl.sales-return-money > div').filter({ hasText: term }).locator('dd');
+}
+
+/** El motivo que el documento de la devolución exige (S16). */
+export function returnMotive(dialog: Locator): Locator {
+  return dialog.getByLabel('Motivo de la devolución');
+}
+
+/** El botón que confirma la devolución, con las palabras del tipo que el modal ofrece. */
+export function returnConfirm(dialog: Locator, kind: 'cancelacion' | 'devolucion'): Locator {
+  return dialog.getByRole('button', {
+    name: kind === 'cancelacion' ? 'Devolver la venta entera' : 'Devolver las unidades elegidas',
+  });
+}
+
+/** El aviso con el que el historial publica la devolución que acaba de registrar. */
+export function returnNotice(page: Page): Locator {
+  return page.getByRole('status').filter({ hasText: 'Devolución registrada' });
 }

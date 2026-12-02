@@ -1138,6 +1138,14 @@ const (
 	// it (S6). It is named once here and reused by every read of the book, so no two readers spell the
 	// same kind differently.
 	cashMovementCorrection = "correccion"
+	// cashMovementReturn is the kind the sale returns write (080, S17): the money the branch hands back
+	// to the customer out of its own drawer when a sale comes back. It is a movement of the period like a
+	// gasto -- its own branch signs it, the drawer must hold it and it is money out -- and it differs in
+	// the two facts that are the expense's own: it names no motive of the closed list and it carries no
+	// receipt, because the return document is the record of what it paid for. Only the return document
+	// writes it, so no write path of this package admits it and every read of the book publishes it with
+	// the kind it is stored with, never renamed to an expense.
+	cashMovementReturn = "devolucion"
 	// cashLedgerMovements is how many rows the book of a window publishes: the newest ones are kept, so
 	// a long window can never flood the screen. The total of the window is not bounded by it: the
 	// aggregate above reads every row of the window and the book states that its list is truncated.
@@ -1464,6 +1472,83 @@ func windowSignedEffect(ctx context.Context, q querier, branch int16, from, to t
 	return effect, nil
 }
 
+// windowMovementTotals publishes the money of one window by the kind of movement every row of the branch's
+// own book carries (S17): the signed sum of the rows of each kind, one entry per kind present and none for a
+// kind whose net is zero. It is the same ledger view, the same predicate and the same half-open window
+// `windowSignedEffect` and `loadExpenses` read, so the terms an acta prints, the expense it states and the
+// effect its expectation carries describe one window and never three.
+//
+// The `gasto` kind is left out on purpose: the document already states the net expense of the window as
+// `cash_expenses`, with the rows it was computed from in `expenses`, and a second copy of the same money
+// under a second name is a number a reader has to decide between. The order is the document's own -- the
+// contribution, then the two directions the money leaves the drawer with -- and a kind this book never wrote
+// is a shape this domain could not have produced, so the read fails closed instead of publishing it. A kind
+// whose rows net to zero -- a contribution its own correction answered in full -- is left out as well: it
+// adds nothing to the expectation, and an acta never prints a zero term.
+func windowMovementTotals(ctx context.Context, q querier, branch int16, from, to time.Time) ([]CashMovementTotal, error) {
+	rows, err := q.Query(ctx, `SELECT ledger.effect_kind,
+  sum(ledger.effective)::numeric(12,2)::text
+ FROM branch_cash_ledger ledger
+ WHERE ledger.branch_location_id=$1 AND ledger.closing_id IS NULL
+   AND ledger.effect_kind <> '`+metricsMovementExpense+`'
+   AND ledger.occurred_at >= $2 AND ledger.occurred_at < $3
+ GROUP BY ledger.effect_kind
+ ORDER BY array_position(ARRAY['`+metricsMovementContribution+`','`+metricsMovementCollection+`',
+   '`+cashMovementReturn+`']::text[], ledger.effect_kind), ledger.effect_kind`, branch, from, to)
+	if err != nil {
+		return nil, fail(ctx)
+	}
+	defer rows.Close()
+	totals := make([]CashMovementTotal, 0, 3)
+	rank := -1
+	for rows.Next() {
+		var kind, effect string
+		if rows.Scan(&kind, &effect) != nil {
+			return nil, fail(ctx)
+		}
+		// The kind and its direction are the ones this book writes: a total of a kind it does not print, a
+		// kind named twice, or a reading that is not signed money is a row this read could not have summed.
+		position, ok := CashMovementTotalRank(kind)
+		if !ok || position <= rank {
+			return nil, ErrUnavailable
+		}
+		rank = position
+		effective := Signed(effect)
+		cents, ok := effective.Cents()
+		if !ok {
+			return nil, ErrUnavailable
+		}
+		// Only an aporte puts money into the drawer, and a kind that nets to zero is not a term of anything.
+		if cents == 0 {
+			continue
+		}
+		if into := cents > 0; into != (kind == metricsMovementContribution) {
+			return nil, ErrUnavailable
+		}
+		totals = append(totals, CashMovementTotal{Kind: kind, Effective: effective})
+	}
+	if rows.Err() != nil {
+		return nil, fail(ctx)
+	}
+	return totals, nil
+}
+
+// CashMovementTotalRank is the place of one kind in the acta's list of movement totals (S17): the
+// contribution first, because it is the only one that puts money into the drawer, and then the collection and
+// the return of a sale. A kind that is absent from this table is a kind the document does not print, and the
+// read refuses it instead of appending it at the end.
+func CashMovementTotalRank(kind string) (int, bool) {
+	switch kind {
+	case metricsMovementContribution:
+		return 0, true
+	case metricsMovementCollection:
+		return 1, true
+	case cashMovementReturn:
+		return 2, true
+	}
+	return 0, false
+}
+
 // windowEffect publishes the signed sum of a whole window from the text the aggregate rendered. The sum
 // is money this domain publishes, so it is judged before it is read as cents: a total outside the range
 // of a canonical amount is not a number this book can state, and no wrapped int64 is ever published as
@@ -1487,10 +1572,10 @@ func windowEffect(window int64, total string) (Signed, error) {
 
 // stored revalidates one row of the ledger view and publishes it as money, returning the signed effect
 // the row carries. It refuses everything this domain could not have written: the amount is canonical and
-// positive, the row belongs to the branch of the session, the kind is one of the four the ledger admits,
+// positive, the row belongs to the branch of the session, the kind is one of the five the ledger admits,
 // the effect carries the direction that kind states, a correction names exactly one movement and no other
-// kind names one, the description is canonical text and the instant is set (S6, S13). A row that fails
-// any of them is never published: the caller fails closed on false.
+// kind names one, the description is canonical text and the instant is set (S6, S13, S17). A row that
+// fails any of them is never published: the caller fails closed on false.
 func (m *CashMovement) stored(branch int16, amount, effect string) (int64, bool) {
 	if m.ID < 1 || m.BranchID != int64(branch) || m.CreatedByAccountID < 1 || m.OccurredAt.IsZero() ||
 		!AccountUsername(m.CreatedByUsername) {
@@ -1533,32 +1618,35 @@ func (m *CashMovement) stored(branch int16, amount, effect string) (int64, bool)
 	return cents, true
 }
 
-// cashMovementKind admits the four kinds the ledger records: the expense the branch paid out of the
-// drawer, the collection it gave up, the contribution it received and the correction that answers one
-// of them.
+// cashMovementKind admits the five kinds the ledger records: the expense the branch paid out of the
+// drawer, the collection it gave up, the contribution it received, the return it handed back when a sale
+// came back and the correction that answers one of them.
 func cashMovementKind(kind string) bool {
-	return cashMovementPeriodKind(kind) || kind == cashMovementCorrection
+	return cashMovementPeriodKind(kind) || kind == cashMovementCorrection || kind == cashMovementReturn
 }
 
 // cashMovementPeriodKind admits the three kinds the branch records of its own period: the expense it
 // paid out, the collection it gave up and the contribution it received. A correction is not one of them:
-// it answers another movement instead of stating a direction of its own (S6).
+// it answers another movement instead of stating a direction of its own (S6). Neither is a return: a
+// `devolucion` is written by the return document and by nothing this API records, so it is admitted by
+// the reads and refused by both write paths that ask this function (S17).
 func cashMovementPeriodKind(kind string) bool {
 	return kind == metricsMovementExpense || kind == metricsMovementCollection ||
 		kind == metricsMovementContribution
 }
 
-// cashMovementEffectKind admits the three directions a row can carry. A correction carries the kind of
+// cashMovementEffectKind admits the four directions a row can carry. A correction carries the kind of
 // the movement it answers, so an effect is never the correction itself: the ledger refuses a correction
 // of a correction (S6) and this read refuses to describe one.
 func cashMovementEffectKind(kind string) bool {
 	return kind == metricsMovementExpense || kind == metricsMovementCollection ||
-		kind == metricsMovementContribution
+		kind == metricsMovementContribution || kind == cashMovementReturn
 }
 
 // cashMovementDirection reports whether one signed effect is the direction the ledger states for it: an
-// aporte puts money into the drawer, a gasto or a recaudacion take it out, and a correction states the
-// opposite direction of the movement it answers -- a corrected gasto returns money to the drawer (S13).
+// aporte puts money into the drawer, and every other kind -- a gasto, a recaudacion and a devolucion --
+// takes it out (S13, S17). A correction states the opposite direction of the movement it answers: a
+// corrected gasto returns money to the drawer.
 func cashMovementDirection(kind, effectKind string, cents int64) bool {
 	into := (effectKind == metricsMovementContribution) != (kind == cashMovementCorrection)
 	if into {
@@ -2462,6 +2550,13 @@ func deriveClosing(ctx context.Context, q querier, closing *Closing) error {
 		return err
 	}
 	closing.CashEffective = effect
+	// The same window by the kind of movement the branch wrote: the terms the acta prints beside its net
+	// expense, derived from the rows the effect above was summed from (S17).
+	totals, err := windowMovementTotals(ctx, q, int16(closing.BranchID), closing.PeriodStart, closing.CutAt)
+	if err != nil {
+		return err
+	}
+	closing.CashMovementTotals = totals
 	expected, err := DrawerExpected(closing.OpeningCash, closing.CashSales, effect)
 	if err != nil {
 		return ErrUnavailable

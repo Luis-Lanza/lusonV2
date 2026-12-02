@@ -466,6 +466,12 @@ func closingValue() closings.Closing {
 		PeriodStart: time.Date(2026, 2, 23, 18, 0, 0, 0, time.UTC), CutAt: closed,
 		ClosedAt: &closed, CommissionRatePercent: &rate, OpeningCash: "0.00",
 		CashSales: "96000.00", CashExpenses: "0.00", CashEffective: "0.00", SalesTotal: "96000.00",
+		// The window moved money of its own besides the sale: a contribution of 100.00 that the branch paid
+		// back in full, which is why the effect is 0.00 -- one entry per kind, each with its own sign (S17).
+		CashMovementTotals: []closings.CashMovementTotal{
+			{Kind: "aporte", Effective: "100.00"},
+			{Kind: "recaudacion", Effective: "-100.00"},
+		},
 		CommissionBase: &base, CommissionAmount: "9600.00", CardTotal: "0.00",
 		TransferTotal: "0.00", QRTotal: "0.00",
 		CountedCash: &counted, ContributedCash: "0.00", ClosingCash: &fund,
@@ -515,6 +521,14 @@ func TestClosingRecord(t *testing.T) {
 		*record.CountedCash != "96000.00" || record.ContributedCash != "0.00" ||
 		*record.ClosingCash != "6000.00" {
 		t.Fatalf("the drawer of the settlement changed: %+v", record)
+	}
+	// The movement totals are the terms the acta prints beside its net expense: the contribution and the
+	// collection of the window, each with the sign its kind carries and in the document's own order (S17).
+	if len(record.CashMovementTotals) != 2 || record.CashMovementTotals[0].Kind != "aporte" ||
+		record.CashMovementTotals[0].Effective != "100.00" ||
+		record.CashMovementTotals[1].Kind != "recaudacion" ||
+		record.CashMovementTotals[1].Effective != "-100.00" {
+		t.Fatalf("the acta must publish the movement totals of its window: %+v", record.CashMovementTotals)
 	}
 	if offer := record.Rounds[0].Offer; offer.CommissionAmount != "9600.00" ||
 		offer.SalesTotal != "96000.00" || offer.CommissionBase == nil ||
@@ -694,6 +708,27 @@ func TestClosingRecord(t *testing.T) {
 		"offer_line_order": mutate(func(v *closings.Closing) {
 			v.Rounds[0].Payload.CountLines = append(v.Rounds[0].Payload.CountLines,
 				closings.ProposalCountLine{VariantID: 1, ExpectedQuantity: 1, CountedQuantity: 1})
+		}),
+		// The movement totals are the terms the acta prints beside its net expense: a kind this book never
+		// writes, money that is not canonical, a direction its kind does not carry, a repeated or misordered
+		// kind and a list that does not produce the published effect are shapes this read never wrote (S17).
+		"movement_total_kind": mutate(func(v *closings.Closing) { v.CashMovementTotals[0].Kind = "gasto" }),
+		"movement_total_effective": mutate(func(v *closings.Closing) {
+			v.CashMovementTotals[0].Effective = "-200.00"
+		}),
+		"movement_total_repeated": mutate(func(v *closings.Closing) {
+			v.CashMovementTotals = append(v.CashMovementTotals, v.CashMovementTotals[0])
+		}),
+		"movement_total_order": mutate(func(v *closings.Closing) {
+			v.CashMovementTotals[0], v.CashMovementTotals[1] =
+				v.CashMovementTotals[1], v.CashMovementTotals[0]
+		}),
+		"movement_total_stale_effect": mutate(func(v *closings.Closing) {
+			v.CashMovementTotals[0].Effective = "201.00"
+		}),
+		"movement_total_zero": mutate(func(v *closings.Closing) {
+			v.CashMovementTotals = append(v.CashMovementTotals, closings.CashMovementTotal{
+				Kind: "devolucion", Effective: "0.00"})
 		}),
 	} {
 		if _, err := closingRecord(value); !errors.Is(err, closings.ErrUnavailable) {
@@ -1521,6 +1556,9 @@ type closingWireRecord struct {
 	// goes to the warehouse (S7, S8, S9).
 	MaterialLines []closingMaterialLineWireRecord `json:"material_lines"`
 	Expenses      []closingExpenseWireRecord      `json:"expenses"`
+	// CashMovementTotals is the money of the window by the kind of movement the branch wrote: the terms the
+	// acta prints beside its net expense, each with the signed effect it adds to the drawer (S17).
+	CashMovementTotals []closingMovementTotalWireRecord `json:"cash_movement_totals"`
 	// Corrections are the accepted corrections of the closed settlement, oldest first: each one with
 	// the reason the warehouse stated, the branch's answer and the deltas it applied (S16).
 	Corrections []closingCorrectionWireRecord `json:"corrections"`
@@ -1553,7 +1591,15 @@ var closingWireKeys = []string{"id", "branch_location_id", "branch_name", "statu
 	"transfer_total", "qr_total",
 	"observation", "opened_by_account_id", "purchase_fund_opening", "purchases_total",
 	"purchases_cash", "purchase_fund_expected", "purchase_fund_counted", "purchase_fund_difference",
-	"purchase_fund_cash", "count_lines", "material_lines", "rounds", "expenses", "corrections"}
+	"purchase_fund_cash", "count_lines", "material_lines", "rounds", "expenses", "corrections",
+	"cash_movement_totals"}
+
+// closingMovementTotalWireRecord is one entry of the acta's movement totals exactly as the contract
+// publishes it: the kind the window wrote, the money of those rows and the signed effect it adds.
+type closingMovementTotalWireRecord struct {
+	Kind      string `json:"kind"`
+	Effective string `json:"effective"`
+}
 
 // closingWire admits only the frozen settlement shape: one object with exactly the published keys.
 func closingWire(t *testing.T, w *httptest.ResponseRecorder, status int) closingWireRecord {
@@ -1605,6 +1651,22 @@ func closingWire(t *testing.T, w *httptest.ResponseRecorder, status int) closing
 			}
 		}
 	}
+	// Every entry of the acta's movement totals carries exactly the three keys of its shape: the kind the
+	// window wrote, the money of that kind and the signed effect it adds to the drawer (S17).
+	var totals []map[string]json.RawMessage
+	if json.Unmarshal(value["cash_movement_totals"], &totals) != nil {
+		t.Fatalf("the movement totals are not decodable: %s", w.Body.String())
+	}
+	for _, row := range totals {
+		if len(row) != len(closingMovementTotalWireKeys) {
+			t.Fatalf("movement total whitelist changed: %s", w.Body.String())
+		}
+		for _, key := range closingMovementTotalWireKeys {
+			if _, ok := row[key]; !ok {
+				t.Fatalf("movement total key %q missing: %s", key, w.Body.String())
+			}
+		}
+	}
 	var record closingWireRecord
 	if json.Unmarshal(w.Body.Bytes(), &record) != nil {
 		t.Fatalf("settlement is not decodable: %s", w.Body.String())
@@ -1627,6 +1689,9 @@ type closingMaterialLineWireRecord struct {
 	Difference *string `json:"difference"`
 	Delivered  *string `json:"delivered_quantity"`
 }
+
+// closingMovementTotalWireKeys is the frozen key set of one entry of the acta's movement totals.
+var closingMovementTotalWireKeys = []string{"kind", "effective"}
 
 // closingMaterialLineWireKeys is the frozen key set of one line of the material sheet.
 var closingMaterialLineWireKeys = []string{"kind", "model", "material_id", "material", "unit",
@@ -4523,6 +4588,124 @@ func closingCashLedgerOf(t *testing.T, f *closingHTTPFixture, from, to string) c
 	return book
 }
 
+// sellBattery issues one battery of the branch through the point of sale the fixture mounts and returns
+// the identity of the document it wrote. A return answers a sale that exists, so this is the sale: it is
+// priced at the amount the test states and paid by card, so the cash of the document never enters the
+// drawer the assertions read and the money of the return is the money it was sold for (S14).
+func (f *closingHTTPFixture) sellBattery(t *testing.T, branch, variant int64, unitPrice string) int64 {
+	t.Helper()
+	var entry int64
+	if err := f.p.QueryRow(f.ctx, `SELECT catalog_entry_id FROM catalog_variants WHERE id=$1`,
+		int32(variant)).Scan(&entry); err != nil {
+		t.Fatalf("the catalogue entry of variant %d could not be read: %v", variant, err)
+	}
+	if _, err := f.prices.Write(f.ctx, auth.Identity{AccountID: 1, Location: auth.Location{ID: 1}},
+		pricing.WriteInput{CatalogEntryID: entry, MinPrice: pricing.Money(unitPrice),
+			SuggestedPrice: pricing.Money(unitPrice), BranchIDs: []int64{branch}}); err != nil {
+		t.Fatalf("the price of the battery the return answers could not be stated: %v", err)
+	}
+	f.stockBranch(t, branch, []int64{variant}, 5)
+	body := fmt.Sprintf(`{"payments":[{"method":"card","amount":%q}],`+
+		`"customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123",`+
+		`"address":"Av. Colón 1234"},"lines":[{"variant_id":%d,"quantity":1,`+
+		`"unit_price":%q,"units":%s}]}`, unitPrice, variant, unitPrice, saleUnitsJSON(1, 0))
+	if w := f.serve(t, f.request(int(branch), "POST", "/api/sales", body)); w.Code != 201 {
+		t.Fatalf("the sale the return answers must be issued: %d %s", w.Code, w.Body.String())
+	}
+	var sale int64
+	if err := f.p.QueryRow(f.ctx, `SELECT id FROM sales WHERE branch_location_id=$1
+ ORDER BY id DESC LIMIT 1`, int16(branch)).Scan(&sale); err != nil {
+		t.Fatalf("the sale the return answers could not be read: %v", err)
+	}
+	return sale
+}
+
+// saleReturnOf writes one sale return of the branch through the schema's own doors and returns the
+// document it stated. A `devolucion` of the till has no other way to exist: its money is written by the
+// document that states it and by no route of this API (S17), so the fixture states the document the way
+// the counter's own route will. The whole line comes back, which is what makes the return the money of
+// the sale it answers (S14).
+func (f *closingHTTPFixture) saleReturnOf(t *testing.T, branch, sale, variant int64,
+	unitPrice string) int64 {
+	t.Helper()
+	tx, err := f.p.Begin(f.ctx)
+	if err != nil {
+		t.Fatalf("the return of sale %d could not be stated: %v", sale, err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	var id int64
+	if err := tx.QueryRow(f.ctx, `INSERT INTO sale_returns(operation_key,sale_id,branch_location_id,
+  kind,amount,reason,created_by_account_id)
+ VALUES($1,$2,$3,'devolucion',$4,'Devolución de prueba del cajón',$5) RETURNING id`,
+		fmt.Sprintf("http-sale-return-%d", sale), sale, int16(branch), unitPrice,
+		int32(branch)).Scan(&id); err != nil {
+		t.Fatalf("the return document of sale %d could not be written: %v", sale, err)
+	}
+	if _, err := tx.Exec(f.ctx, `INSERT INTO sale_return_lines(
+  return_id,sale_id,variant_id,quantity,unit_price) VALUES($1,$2,$3,1,$4)`,
+		id, sale, int32(variant), unitPrice); err != nil {
+		t.Fatalf("the line of return %d could not be written: %v", id, err)
+	}
+	if _, err := tx.Exec(f.ctx, `INSERT INTO sale_return_units(
+  return_id,sale_id,variant_id,unit_ordinal) VALUES($1,$2,$3,1)`,
+		id, sale, int32(variant)); err != nil {
+		t.Fatalf("the unit of return %d could not be written: %v", id, err)
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatalf("the return of sale %d could not be committed: %v", sale, err)
+	}
+	return id
+}
+
+// TestClosingsCashLedgerPublishesASaleReturn pins S17 over HTTP: a sale that comes back is the fifth kind
+// of the branch's book, and the ledger publishes it as the kind the row is stored with -- a `devolucion`
+// and never an expense renamed -- with the money leaving the drawer. Before this read admitted the kind,
+// one return of a branch turned the whole book into a 503 and the screen lost the drawer it shows.
+func TestClosingsCashLedgerPublishesASaleReturn(t *testing.T) {
+	f := closingFixture(t)
+	closed := f.closeSettlement(t, 2,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"fondo inicial"}`)
+	// The till holds what it hands back: the contribution leaves 100100.00 in a drawer that pays 96000.00
+	// for the battery the client brings back.
+	f.contribute(t, 2, "100000.00", "Cambio para devolver una venta")
+	sale := f.sellBattery(t, 2, 1, "96000.00")
+	f.saleReturnOf(t, 2, sale, 1, "96000.00")
+
+	var book closingCashLedgerWire
+	closingCashWire(t, f.serve(t, f.request(2, "GET", "/api/closings/cash-ledger", "")), 200,
+		closingCashLedgerKeys, &book)
+	if book.Since == nil || *book.Since != closed.CutAt || book.Until != nil {
+		t.Fatalf("the book must open at the cut of the last closure and close nowhere: %+v", book)
+	}
+	// The sale was settled by card, so the window collected no cash: the contribution puts money into the
+	// drawer and the return takes it out, and the expectation carries both exactly once.
+	if book.Opening != "100.00" || book.Sales != "0.00" || book.Effective != "4000.00" ||
+		book.Expected != "4100.00" || book.Truncated {
+		t.Fatalf("the book must state the drawer a return leaves: %+v", book)
+	}
+	if len(book.Movements) != 2 {
+		t.Fatalf("the book must list the movement and the return: %+v", book.Movements)
+	}
+	row := book.Movements[1]
+	if row.Kind != "devolucion" || row.EffectKind != "devolucion" || row.Amount != "96000.00" ||
+		row.Effective != "-96000.00" || row.CorrectsID != nil || row.CategoryID != nil ||
+		row.CategoryLabel != nil || row.Evidence != nil || row.CreatedByAccountID != 2 ||
+		row.Description != "Devolución de la venta 000001" {
+		t.Fatalf("the return must be published as the money out it is: %+v", row)
+	}
+	// A return is money out and its direction is strict on this side too: the row is negative, and the
+	// signed effect is the amount it states with the sign of the direction that kind states.
+	cents, ok := closings.Signed(row.Effective).Cents()
+	if !ok || cents != -9600000 {
+		t.Fatalf("the return must carry the negative effect of its kind: %+v", row)
+	}
+	// The read admits the kind and no write does: a return is written by the document that states it, so
+	// the cash API still refuses the kind instead of recording a movement with no document behind it (S17).
+	f.refused(t, f.request(2, "POST", "/api/closings/cash-movements",
+		`{"kind":"devolucion","amount":"1.00","description":"Devolución del cajón"}`), 400,
+		`{"error":"invalid_request"}`)
+}
+
 // TestClosingMomentPublishesTheInstantTheColumnHolds pins the precision of every published instant:
 // the seconds are always stated and the fraction the column holds is published with them, so the text
 // re-reads as the same instant and a window bound taken from it describes the same half-open interval
@@ -4704,6 +4887,94 @@ func TestClosingsActaAndBookAreOneArithmetic(t *testing.T) {
 	}
 	if len(closed.Expenses) != 1 || closed.Expenses[0].Amount != "45.50" {
 		t.Fatalf("the acta lists the pay-out of its window: %+v", closed.Expenses)
+	}
+}
+
+// TestClosingsActaPublishesEveryKindOfItsWindow pins S17 over the wire: the acta publishes the money of its
+// window by the kind of movement the branch wrote, so the lines it prints beside its net expense are the
+// terms its expectation was computed from. The window holds every kind at once -- an aporte of 30000.00,
+// a gasto of 30.00, a recaudacion of 100.00 and the return of a battery sold by card for 25000.00 -- and
+// the printed terms add up to the expectation it prints:
+// 500.00 + 0.00 - 30.00 + 30000.00 - 100.00 - 25000.00 = 5370.00.
+func TestClosingsActaPublishesEveryKindOfItsWindow(t *testing.T) {
+	f := closingFixture(t)
+	f.closeSettlement(t, 2,
+		`{"counted_cash":"500.00","contributed_cash":"0.00","closing_cash":"500.00","observation":"fondo"}`)
+	for _, body := range []string{
+		`{"kind":"aporte","amount":"30000.00","description":"Cambio para devolver una venta"}`,
+		`{"kind":"gasto","amount":"30.00","description":"Flete del período","category_id":1}`,
+		`{"kind":"recaudacion","amount":"100.00","description":"Retiro del Almacén"}`,
+	} {
+		if w := f.serve(t, f.request(2, "POST", "/api/closings/cash-movements", body)); w.Code != 201 {
+			t.Fatalf("the movement of the period must be recorded: %d %s", w.Code, w.Body.String())
+		}
+	}
+	returned := f.sellBattery(t, 2, 1, "25000.00")
+	f.saleReturnOf(t, 2, returned, 1, "25000.00")
+	closed := f.closeSettlement(t, 2,
+		`{"counted_cash":"5370.00","contributed_cash":"0.00","closing_cash":"5370.00","observation":"con todas las clases"}`)
+
+	// The terms the acta publishes, in the order it publishes them: the contribution, the collection and the
+	// return, each with the money of its kind and the sign that kind carries. The expense is not repeated
+	// here: the document already states it as `cash_expenses`.
+	want := []struct {
+		kind      string
+		effective string
+	}{
+		{"aporte", "30000.00"},
+		{"recaudacion", "-100.00"},
+		{"devolucion", "-25000.00"},
+	}
+	if len(closed.CashMovementTotals) != len(want) {
+		t.Fatalf("the acta must publish one entry per kind present: %+v", closed.CashMovementTotals)
+	}
+	for index, line := range want {
+		got := closed.CashMovementTotals[index]
+		if got.Kind != line.kind || got.Effective != line.effective {
+			t.Fatalf("entry %d of the window must be %s %s, got %+v", index, line.kind,
+				line.effective, got)
+		}
+	}
+	// The published terms produce the published effect: minus the net expense, plus every other kind.
+	if closed.CashExpenses != "30.00" || closed.CashEffective != "4870.00" {
+		t.Fatalf("the acta must publish the net expense and the effect of its window: %+v", closed)
+	}
+	effect, ok := closings.Signed(closed.CashEffective).Cents()
+	if !ok {
+		t.Fatalf("the effect must be signed money: %q", closed.CashEffective)
+	}
+	expense, ok := closings.Signed(closed.CashExpenses).Cents()
+	if !ok {
+		t.Fatalf("the expense must be money: %q", closed.CashExpenses)
+	}
+	other := int64(0)
+	for _, line := range closed.CashMovementTotals {
+		cents, ok := closings.Signed(line.Effective).Cents()
+		if !ok {
+			t.Fatalf("the effect of %q must be signed money: %+v", line.Kind, line)
+		}
+		other += cents
+	}
+	if effect != other-expense {
+		t.Fatalf("the effect %q must be the printed terms: %d cents of other kinds, %d of expense",
+			closed.CashEffective, other, expense)
+	}
+	// And the expectation is the sum of the terms the acta prints, which is the number the screen shows as
+	// the drawer of this period.
+	opening, ok := closings.Signed(closed.OpeningCash).Cents()
+	if !ok {
+		t.Fatalf("the opening must be money: %q", closed.OpeningCash)
+	}
+	sales, ok := closings.Signed(closed.CashSales).Cents()
+	if !ok {
+		t.Fatalf("the cash sales must be money: %q", closed.CashSales)
+	}
+	if opening+sales+effect != 537000 {
+		t.Fatalf("the drawer's identity must state 5370.00, got %d cents", opening+sales+effect)
+	}
+	if closed.ExpectedCash != "5370.00" || closed.CashSales != "0.00" ||
+		closed.OpeningCash != "500.00" {
+		t.Fatalf("the acta must publish the drawer those terms produce: %+v", closed)
 	}
 }
 

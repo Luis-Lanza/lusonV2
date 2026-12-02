@@ -314,6 +314,13 @@ export interface Closing {
    * expense a second time.
    */
   readonly cash_effective_cents: bigint;
+  /**
+   * The money of the same window by the kind of movement the branch wrote, one entry per kind present and
+   * none for a kind nobody wrote (S17). They are the terms the acta prints beside its net expense, so the
+   * lines it shows add up to the expectation it shows; an older payload publishes none and is read as a
+   * period that states no such term.
+   */
+  readonly cash_movement_totals: readonly ClosingMovementTotal[];
   readonly counted_cash_cents: bigint | null;
   readonly contributed_cash_cents: bigint;
   readonly closing_cash_cents: bigint | null;
@@ -364,6 +371,35 @@ export interface ClosingPage {
   readonly page_size: number;
   readonly total_closings: number;
   readonly closings: readonly Closing[];
+}
+
+/**
+ * The kinds of movement the acta prints beside its net expense (S17): the contribution the branch received,
+ * the collection it gave up and the return of a sale. The `gasto` kind is not one of them — the net expense
+ * of the window is the `cash_expenses` the document already states — and a correction is never one either:
+ * it folds into the kind of the movement it answers.
+ */
+export type ClosingMovementKind = 'aporte' | 'recaudacion' | 'devolucion';
+
+export const closingMovementKinds: readonly ClosingMovementKind[] = ['aporte', 'recaudacion', 'devolucion'];
+
+/**
+ * One term of the window's effect: the kind of movement and the signed effect it adds to the drawer's
+ * expectation. It is the money the server summed, never a number this screen derives, and its sign is the
+ * one its kind carries — an `aporte` adds, a `recaudacion` and a `devolucion` subtract (S17).
+ */
+export interface ClosingMovementTotal {
+  readonly kind: ClosingMovementKind;
+  readonly effective_cents: bigint;
+}
+
+/** The words each term is printed with, so a line says what it is and never only its sign (S17). */
+export function closingMovementTotalLabel(kind: ClosingMovementKind): string {
+  switch (kind) {
+    case 'aporte': return 'Aportes del período';
+    case 'recaudacion': return 'Recaudaciones del período';
+    case 'devolucion': return 'Devoluciones del período';
+  }
 }
 
 /**
@@ -466,6 +502,12 @@ export interface ClosingRail {
   readonly cash_expenses_cents: bigint;
   /** The signed effect of the window's movements: the third term of the expectation (S4, S13). */
   readonly cash_effective_cents: bigint;
+  /**
+   * The signed effect of every other kind of movement of the window, in the document's own order: the terms
+   * the acta prints under the net expense, which is the `gasto` kind. Their sum minus that expense is the
+   * effect above, so the printed lines and the expectation cannot disagree (S17).
+   */
+  readonly movement_totals: readonly ClosingMovementTotal[];
   readonly expected_cents: bigint;
   readonly counted_cents: bigint | null;
   readonly difference_cents: bigint | null;
@@ -503,6 +545,7 @@ export function closingRail(closing: Closing): ClosingRail {
     cash_sales_cents: closing.cash_sales_cents,
     cash_expenses_cents: closing.cash_expenses_cents,
     cash_effective_cents: closing.cash_effective_cents,
+    movement_totals: closing.cash_movement_totals,
     expected_cents,
     counted_cents: closing.counted_cash_cents,
     difference_cents,
@@ -1830,6 +1873,7 @@ export function closingOfferRail(closing: Closing, offer: ClosingOffer): Closing
     cash_sales_cents: offer.cash_sales_cents,
     cash_expenses_cents: offer.cash_expenses_cents,
     cash_effective_cents: closing.cash_effective_cents,
+    movement_totals: closing.cash_movement_totals,
     expected_cents,
     counted_cents: offer.counted_cash_cents,
     difference_cents: offer.counted_cash_cents - expected_cents,

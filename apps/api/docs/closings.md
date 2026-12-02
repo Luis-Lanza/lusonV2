@@ -307,6 +307,25 @@ reported beside the drawer, as what the branch paid, and it is **never subtracte
 A period that inherited 100.00, paid out 45.50 and received 30.00 has an effect of `-15.50` and an
 expectation of `84.50`; the same 84.50 the book of that window publishes.
 
+The same window is published **by the kind of movement that moved it**, in `cash_movement_totals`:
+one entry `{kind, effective}` per kind present, in the document's own order — the `aporte`, then the
+`recaudacion`, then the `devolucion` of a sale — each with the signed sum of its own rows, and no entry
+for a kind nobody moved. The `gasto` kind is deliberately **not** among them, because `cash_expenses`
+above already **is** that kind, and a second copy of the same money under a second name is a number a
+reader has to choose between. The identity those two fields complete is
+
+```
+sum(cash_movement_totals[].effective) - cash_expenses = cash_effective
+```
+
+so `expected_cash = opening_cash + cash_sales + cash_effective` is reachable from the lines an acta
+prints: its net expense, then one line per entry of this list, each with its own sign. A kind whose rows
+net to zero — a contribution its own correction answered in full — is no entry at all, because it adds
+nothing to the expectation and an acta never prints a zero term. Both readings come from one statement
+over the same ledger rows with the same predicate, so a list that does not produce its `cash_effective`
+is not a document this server writes, and a kind the book never states fails the read closed
+(`503 service_unavailable`) instead of being printed at the end of the list.
+
 `cash_difference` and `taken_cash` are `null` until the drawer states what they need:
 `cash_difference` needs `counted_cash`, and `taken_cash` needs `counted_cash` and
 `closing_cash`.
@@ -1205,6 +1224,7 @@ Every route of this contract answers the whole settlement, with exactly these ke
 | `count_lines` | The sheet, ordered by `variant_id`, with `expected_quantity`, the `counted_quantity` the opener seeded from it, which is the warehouse's own number where it disagreed (`null` only on a sheet written before that seeding), and `held_in_case_quantity`, the units of the variant a battery case of this branch holds instead of the branch having them in stock: a fact derived on read from the cases, never a term of the expectation and never applied by the closure |
 | `material_lines` | The third account: what the period bought of every used model and every scrap material, what the warehouse counted, the difference and the quantity that goes to the warehouse; ordered by model for the used lines and by material id for the scrap ones, the used ones first. See [the third account](#the-third-account-materials) |
 | `expenses` | The expenses of the branch inside this settlement's own window, in the order they were recorded, with the corrections of those expenses among them; each row publishes the motive pair `category_id` and `category_label` beside the movement, exactly as the book does |
+| `cash_movement_totals` | The money of the same window **by the kind of movement that wrote it**: one `{kind, effective}` per kind present, in the document's own order — `aporte`, `recaudacion`, `devolucion` — each with the signed sum of its rows, and none for a kind nobody moved or whose rows net to zero. `gasto` is absent on purpose because `cash_expenses` **is** that kind, and the signed effects of these entries minus `cash_expenses` are exactly `cash_effective`: the terms a reader adds are the terms the expectation was computed from |
 | `rounds` | The proposal history, oldest first |
 | `corrections` | The corrections of the closed settlement, oldest first: the accepted ones with the deltas they applied and the pending one, if any, with its status |
 
@@ -1283,7 +1303,7 @@ GET /api/closings?branch_location_id=2&page=1&page_size=25
   retired one is `409 branch_retired`, exactly like an opening.
 
 ```json
-// abbreviated: every row carries all 37 keys of the settlement document
+// abbreviated: every row carries all 39 keys of the settlement document
 {"page":1,"page_size":25,"total_closings":2,
  "closings":[
   {"id":2,"branch_location_id":2,"branch_name":"Sucursal A","status":"open",
@@ -1292,13 +1312,14 @@ GET /api/closings?branch_location_id=2&page=1&page_size=25
    "cash_expenses":"10.00","cash_effective":"-10.00","expected_cash":"130.00","counted_cash":null,
    "cash_difference":null,"sales_total":"40.00","commission_amount":"5.00",
    "card_total":"0.00","transfer_total":"0.00","qr_total":"0.00","closing_cash":null,
-   "taken_cash":null,"count_lines":[],"rounds":[],"expenses":[],"corrections":[]},
+   "taken_cash":null,"count_lines":[],"rounds":[],"expenses":[],"cash_movement_totals":[],
+   "corrections":[]},
   {"id":1,"branch_location_id":2,"branch_name":"Sucursal A","status":"closed",
    "period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z",
    "closed_at":"2026-03-23T18:31:10Z","commission_rate_percent":"10.00",
    "expected_cash":"0.00","counted_cash":"0.00","cash_difference":"0.00",
    "commission_amount":"0.00","closing_cash":"100.00","taken_cash":"0.00",
-   "count_lines":[],"rounds":[],"expenses":[],"corrections":[]}]}
+   "count_lines":[],"rounds":[],"expenses":[],"cash_movement_totals":[],"corrections":[]}]}
 ```
 
 Rows are ordered by the **cut instant, newest first**, with the newer settlement first when two
@@ -1329,7 +1350,7 @@ about instead of a generic code.
 | Status | Code | Companion key | Meaning |
 |---|---|---|---|
 | 400 | `invalid_request` | — | Malformed body or framing, a body that did not arrive complete, an unknown or duplicate key, an empty, padded or non-canonical motive label, a non-canonical amount, percentage, id, branch, page or instant, an inadmissible query, a query string outside the history and the book of the drawer, a window that ends before it starts, a body above 32 KiB, or a corrected material sheet that is not the sheet's own list: a repeated key, an order the sheet never states, a quantity of the wrong scale, or a key the closed settlement's sheet does not carry (migration 078, S2, S5) |
-| 400 | `correction_target_invalid` | — | A correction of the drawer names a movement it may not answer: an unknown one, one of another branch, another correction, the transfer of a settlement or a movement of a period a closure already signed (LC030) |
+| 400 | `correction_target_invalid` | — | A correction of the drawer names a movement it may not answer: an unknown one, one of another branch, another correction, the transfer of a settlement, a movement of a period a closure already signed, or the `devolucion` of a sale — a return's money is undone by another return document and never by a correction (082, LC030) |
 | 400 | `category_required` | — | An expense states no motive, and the motive is mandatory (LC033) |
 | 400 | `category_unknown` | — | The motive of an expense is not one the closed list offers, or it is archived (LC033) |
 | 400 | `category_not_applicable` | — | A motive was stated on a kind that names none: only an expense is recorded with one (LC033) |

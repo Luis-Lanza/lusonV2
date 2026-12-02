@@ -43,7 +43,7 @@ test('el historial lista la venta con su número, su cliente, su cobro y su tota
   await expect(cells.nth(6)).toHaveText('1 con garantía');
   await expect(cells.nth(7)).toHaveText(money(sale.total));
   // Y las dos acciones de la fila son las del documento: abrirlo y bajar su garantía.
-  await expect(row.getByRole('button', { name: `Ver la venta ${sale.sequence}` })).toBeEnabled();
+  await expect(row.getByRole('button', { name: `Ver la venta ${sale.sequence}`, exact: true })).toBeEnabled();
   await expect(row.getByRole('link', { name: `Descargar la garantía ${sale.warrantyNumber}` }))
     .toHaveAttribute('href', `/api/sales/${sale.id}/warranty.pdf`);
 
@@ -68,7 +68,7 @@ test('el detalle de la venta se despliega en su fila con sus series, su plazo y 
     await page.getByLabel('Buscar venta').fill(sale.warrantyNumber);
     const row = historyRow(page, sale.sequence);
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: `Ver la venta ${sale.sequence}` }).click();
+    await row.getByRole('button', { name: `Ver la venta ${sale.sequence}`, exact: true }).click();
 
     // El documento desplegado es el de la fila: su número, su fecha y el cliente del papel.
     const detail = saleDetailPanel(page, sale.sequence);
@@ -106,7 +106,7 @@ test('el detalle de la venta se despliega en su fila con sus series, su plazo y 
     expect(persisted.total).toBe(sale.total);
 
     // El detalle se vuelve a cerrar en la misma fila.
-    await row.getByRole('button', { name: `Ver la venta ${sale.sequence}` }).click();
+    await row.getByRole('button', { name: `Ver la venta ${sale.sequence}`, exact: true }).click();
     await expect(detail).toBeHidden();
   });
 

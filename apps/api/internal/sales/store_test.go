@@ -183,6 +183,23 @@ func (e *env) scalar(t *testing.T, query string, args ...any) int64 {
 	return n
 }
 
+// historyRow reads one row of the branch history, so a test states what the screen reads instead of
+// what the tables hold.
+func (e *env) historyRow(t *testing.T, saleID int64) sales.Summary {
+	t.Helper()
+	page, err := e.store.List(e.ctx, clerk(2), sales.ListQuery{Page: 1, PageSize: 25})
+	if err != nil {
+		t.Fatalf("the history read failed: %v", err)
+	}
+	for _, row := range page.Sales {
+		if row.ID == saleID {
+			return row
+		}
+	}
+	t.Fatalf("the sale %d is not in the history", saleID)
+	return sales.Summary{}
+}
+
 // createBranch reuses the branch allocation entrypoint, so a fixture branch carries
 // the same zero-stock matrix a created branch has and no provisioned account.
 func (e *env) createBranch(t *testing.T, name string) int64 {
@@ -288,6 +305,39 @@ func TestSaleMoneyArithmetic(t *testing.T) {
 		if _, err := sales.LineTotal(tc.unit, tc.quantity); !errors.Is(err, sales.ErrInvalid) {
 			t.Fatalf("%s must be refused", name)
 		}
+	}
+}
+
+// TestSaleCoveredMoney pins the money of the paper of a partly returned sale (S12): what the document
+// still covers is the frozen total while nothing came back, and the frozen total minus the money its
+// returns stated afterwards, in exact cents and never rounded. A difference that is not a positive
+// amount of this domain is refused instead of printed.
+func TestSaleCoveredMoney(t *testing.T) {
+	for name, tc := range map[string]struct {
+		total, returned, want string
+		refused               bool
+	}{
+		"nothing came back":        {total: "192000.00", returned: "0.00", want: "192000.00"},
+		"one of two came back":     {total: "192000.00", returned: "96000.00", want: "96000.00"},
+		"a part of a line":         {total: "100000.00", returned: "33333.33", want: "66666.67"},
+		"the whole sale came back": {total: "192000.00", returned: "192000.00", refused: true},
+		"above the total":          {total: "96000.00", returned: "192000.00", refused: true},
+		"not canonical":            {total: "96000", returned: "0.00", refused: true},
+		"not canonical returned":   {total: "96000.00", returned: "96000", refused: true},
+		"negative returned":        {total: "96000.00", returned: "-1.00", refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := sales.CoveredMoney(sales.Money(tc.total), sales.Money(tc.returned))
+			if tc.refused {
+				if err == nil {
+					t.Fatalf("the money of the paper must be refused, got %q", got)
+				}
+				return
+			}
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("the covered money must be the money of what stayed: %q, %v", got, err)
+			}
+		})
 	}
 }
 
@@ -2108,6 +2158,69 @@ func TestSaleHistoryNamesUnitsWithoutWarranty(t *testing.T) {
 	}
 	if row := byID[second.ID]; row.UnitsTotal != 2 || row.UnitsWithWarranty != 0 {
 		t.Fatalf("the row without warranty must count zero warranted units: %+v", row)
+	}
+}
+
+// TestSaleHistoryCountsOnlyTheUnitsUnderWarranty pins S12 and S15 on the history row: a unit a return
+// already named is on the shelf again, so its warranty died with the document and the row counts only
+// the units that stayed -- one of two after a partial return and none after the sale came back whole.
+func TestSaleHistoryCountsOnlyTheUnitsUnderWarranty(t *testing.T) {
+	e := fixture(t)
+	e.price(t, e.entryOf(t, 1), "85000", "96000", 2)
+	partial := soldAt(t, e, 2, 1, 2, "85000.00")
+	whole := soldAt(t, e, 2, 1, 2, "85000.00")
+	// A sale nothing came back from keeps both units under warranty.
+	for _, original := range []sales.Detail{partial, whole} {
+		if row := e.historyRow(t, original.ID); row.UnitsTotal != 2 || row.UnitsWithWarranty != 2 ||
+			row.FullyReturned {
+			t.Fatalf("a sale nothing came back from keeps both units under warranty: %+v", row)
+		}
+	}
+	// S12: the warranty died with the unit that came back, so the row counts the one that stayed.
+	if _, err := e.store.Return(e.ctx, clerk(2), partial.ID, sales.ReturnInput{
+		OperationKey: returnKey(), Reason: reason,
+		Lines: []sales.ReturnLineInput{{VariantID: 1, Quantity: 1}},
+	}); err != nil {
+		t.Fatalf("the partial return must be admitted: %v", err)
+	}
+	if row := e.historyRow(t, partial.ID); row.UnitsTotal != 2 || row.UnitsWithWarranty != 1 ||
+		row.FullyReturned {
+		t.Fatalf("a partly returned sale keeps one unit of two under warranty: %+v", row)
+	}
+	// A sale that came back whole has no unit under warranty and nothing left to return (S15).
+	if _, err := e.store.Cancel(e.ctx, clerk(2), whole.ID, returnKey(), reason); err != nil {
+		t.Fatalf("the cancellation must be admitted: %v", err)
+	}
+	if row := e.historyRow(t, whole.ID); row.UnitsTotal != 2 || row.UnitsWithWarranty != 0 ||
+		!row.FullyReturned {
+		t.Fatalf("a sale returned whole has no unit under warranty: %+v", row)
+	}
+}
+
+// TestSaleHistoryStatesTheMonthOfTheSale pins S5 on the read side: the page states whether the month of
+// each sale is over, from the sale's own clock and the same thirty running days the door counts, so a row
+// never offers a return the door refuses and the cashier never learns it inside the modal.
+func TestSaleHistoryStatesTheMonthOfTheSale(t *testing.T) {
+	e := fixture(t)
+	e.price(t, e.entryOf(t, 1), "85000", "96000", 2)
+	inside := soldAt(t, e, 2, 1, 1, "85000.00")
+	outside := soldAt(t, e, 2, 1, 1, "85000.00")
+	// The month is thirty running days: one sale is dated inside it and the other one day past it.
+	e.backdate(t, inside.ID, 29)
+	e.backdate(t, outside.ID, 31)
+	if row := e.historyRow(t, inside.ID); row.Expired {
+		t.Fatalf("a sale inside its month must state an open month: %+v", row)
+	}
+	if row := e.historyRow(t, outside.ID); !row.Expired {
+		t.Fatalf("a sale past its month must state a closed one: %+v", row)
+	}
+	// The row and the door are one fact: the sale the row calls past its month is exactly the one the
+	// door refuses (LV024), and the sale the row keeps offering is the one it admits.
+	if _, err := e.store.Cancel(e.ctx, clerk(2), outside.ID, returnKey(), reason); !errors.Is(err, sales.ErrReturnWindow) {
+		t.Fatalf("the door must refuse the return of a sale past its month: %v", err)
+	}
+	if _, err := e.store.Cancel(e.ctx, clerk(2), inside.ID, returnKey(), reason); err != nil {
+		t.Fatalf("the door must admit the return of a sale inside its month: %v", err)
 	}
 }
 

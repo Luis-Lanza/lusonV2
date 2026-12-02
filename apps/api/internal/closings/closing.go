@@ -784,6 +784,18 @@ type Expense struct {
 	Evidence *Evidence `json:"evidence"`
 }
 
+// CashMovementTotal is the money of one window by the kind of movement its rows state (S17): the signed sum
+// of the rows of that kind, which is the effect they add to the drawer's expectation. It is what the acta
+// prints beside its net expense, so the terms a reader adds are the terms the expectation was computed
+// from — an `aporte` adds, a `recaudacion` and the `devolucion` of a sale subtract — and no reader of this
+// vertical ever sums the ledger again. The `gasto` kind is the one exception and never appears here: the net
+// expense of the window is already published as `cash_expenses`, with the rows it was computed from in
+// `expenses`.
+type CashMovementTotal struct {
+	Kind      string
+	Effective Signed
+}
+
 // CashCategory is one motive of the closed list an expense is recorded with (S2, S5): the identity the
 // row states and the label the screen offers, in the order the list states. The catalogue is global to
 // every branch, so it names no branch at all.
@@ -893,7 +905,13 @@ type Closing struct {
 	// so many words for the acta (the DTO publishes `cash_effective`); it is what lets the HTTP
 	// revalidation call the one rule instead of a second arithmetic of the expenses.
 	CashEffective Signed `json:"-"`
-	SalesTotal    Money  `json:"sales_total"`
+	// CashMovementTotals is the money of that same window by the kind of movement the branch wrote, one
+	// entry per kind present and none for a kind nobody wrote (S17). It is derived on read from the same
+	// ledger view and the same predicate as CashEffective, so the terms the acta prints and the effect its
+	// expectation carries can never describe two windows: an `aporte`, a `recaudacion` and the `devolucion`
+	// of a sale are here, and the `gasto` of the window is the net `CashExpenses` beside them.
+	CashMovementTotals []CashMovementTotal `json:"-"`
+	SalesTotal         Money               `json:"sales_total"`
 	// CommissionBase is the base the commission was computed on -- the battery lines of this period --
 	// and it is null for an acta recorded before that rule, which keeps the commission it settled with
 	// rather than a backfilled number nobody multiplied (S5, S6, S8).

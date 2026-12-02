@@ -307,9 +307,14 @@ type metricsSalesDTO struct {
 }
 
 type metricsCashDTO struct {
-	Opening    string  `json:"opening"`
-	Sales      string  `json:"sales"`
-	Expenses   string  `json:"expenses"`
+	Opening  string `json:"opening"`
+	Sales    string `json:"sales"`
+	Expenses string `json:"expenses"`
+	// Effective is the signed effect of every movement of the window that belongs to no settlement: the third
+	// term of the drawer's identity, opening + sales + effective = expected. `expenses` is the net of the
+	// `gasto` rows ALONE -- the return of a sale is money out and no expense of the branch -- so it is never a
+	// term of that identity and never a way for a client to rederive the expectation (S17).
+	Effective  string  `json:"effective"`
 	Expected   string  `json:"expected"`
 	Counted    *string `json:"counted"`
 	Difference *string `json:"difference"`
@@ -566,27 +571,39 @@ func metricsSalesRecord(sales closings.MetricsSales) (metricsSalesDTO, error) {
 		Units: sales.Units}, nil
 }
 
+// metricsCashRecord renders the drawer of one period and admits every value of it: the three amounts are
+// canonical money, the signed effect is canonical signed money, the expectation is exactly
+// opening + sales + effective -- the drawer's ONE rule, applied by the store's own function, so a card whose
+// terms do not produce it is a number this read could not have written -- and the count and the difference
+// are present together or not at all (S4, S13, S17).
 func metricsCashRecord(cash closings.MetricsCash) (metricsCashDTO, error) {
+	unavailable := func() (metricsCashDTO, error) { return metricsCashDTO{}, closings.ErrUnavailable }
 	for _, amount := range []closings.Money{cash.Opening, cash.Sales, cash.Expenses} {
 		if !metricsMoneyPattern.MatchString(string(amount)) {
-			return metricsCashDTO{}, closings.ErrUnavailable
+			return unavailable()
 		}
 	}
-	if !metricsSignedPattern.MatchString(string(cash.Expected)) {
-		return metricsCashDTO{}, closings.ErrUnavailable
+	if !metricsSignedPattern.MatchString(string(cash.Effective)) ||
+		!metricsSignedPattern.MatchString(string(cash.Expected)) {
+		return unavailable()
+	}
+	expected, err := closings.DrawerExpected(cash.Opening, cash.Sales, cash.Effective)
+	if err != nil || expected != cash.Expected {
+		return unavailable()
 	}
 	record := metricsCashDTO{Opening: string(cash.Opening), Sales: string(cash.Sales),
-		Expenses: string(cash.Expenses), Expected: string(cash.Expected)}
+		Expenses: string(cash.Expenses), Effective: string(cash.Effective),
+		Expected: string(cash.Expected)}
 	if cash.Counted != nil {
 		if !metricsMoneyPattern.MatchString(string(*cash.Counted)) {
-			return metricsCashDTO{}, closings.ErrUnavailable
+			return unavailable()
 		}
 		counted := string(*cash.Counted)
 		record.Counted = &counted
 	}
 	if cash.Difference != nil {
 		if !metricsSignedPattern.MatchString(string(*cash.Difference)) {
-			return metricsCashDTO{}, closings.ErrUnavailable
+			return unavailable()
 		}
 		difference := string(*cash.Difference)
 		record.Difference = &difference
@@ -766,23 +783,35 @@ func metricsMovementKindValid(kind string) bool {
 	return kind == "gasto" || kind == "recaudacion" || kind == "aporte"
 }
 
-// metricsMovementKindPublished admits the four kinds a row of the ledger can be when the drawer of
-// today lists it: the three the branch records of its own period and the correction that answers one
-// of them (S4, S6, S13). It is the read's admission and never the write's: nothing is recorded as a
-// correction through the path above.
+// metricsMovementKindPublished admits the five kinds a row of the ledger can be when the drawer of
+// today lists it: the three the branch records of its own period, the correction that answers one of
+// them and the return a sale document writes when a sale comes back (S4, S6, S13, S17). It is the read's
+// admission and never the write's: nothing is recorded as a correction or as a return through the path
+// above -- a return is written by the document that states it and by no route of this API.
 func metricsMovementKindPublished(kind string) bool {
-	return metricsMovementKindValid(kind) || kind == "correccion"
+	return metricsMovementKindValid(kind) || kind == "correccion" || kind == "devolucion"
+}
+
+// metricsMovementEffectKindValid admits every kind a row's effect can carry: the three directions the
+// branch records of its own period and the return, which states a direction of its own (S6, S17). The
+// correction is not one of them -- an effect is never the kind of a correction, because a correction
+// carries the kind of the movement it answers.
+func metricsMovementEffectKindValid(kind string) bool {
+	return metricsMovementKindValid(kind) || kind == "devolucion"
 }
 
 // metricsMovementDirection reports whether one signed effect is the direction the ledger states for a row
-// of that kind: an aporte puts money into the drawer, a gasto or a recaudacion take it out, and a
-// correction states the opposite direction of the movement it answers, so either sign is a reading and
-// the zero is not one (S6, S13).
+// of that kind: an aporte puts money into the drawer, and every other kind states money out of it -- the
+// gasto, the recaudacion and the devolucion a sale hands back -- while a correction states the opposite
+// direction of the movement it answers, so either sign is a reading and the zero is not one (S6, S13,
+// S17). The return is stated as its own case and never left to the default: the database signs every
+// kind that is not an aporte negative, so a return whose effect entered the drawer is not a row this
+// read wrote.
 func metricsMovementDirection(kind string, cents int64) bool {
 	switch kind {
 	case "aporte":
 		return cents > 0
-	case "gasto", "recaudacion":
+	case "gasto", "recaudacion", "devolucion":
 		return cents < 0
 	default:
 		return cents != 0

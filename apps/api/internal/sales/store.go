@@ -434,6 +434,12 @@ func readHeader(ctx context.Context, q querier, id, branch int64) (Sale, error) 
 // stored bound, so the read keeps a text it can print.
 const maxBranchName = 200
 
+// liveSerialKey is the unique key of the projection of the live sold units (083), and its name is
+// part of the contract between the database and this package: a collision of this key is the
+// already-sold refusal, whether the trigger states it with LV009 or the engine states it with a
+// 23505 of its own.
+const liveSerialKey = "sale_live_serials_serial_key"
+
 // Read reads one persisted sale of the actor's own branch with its lines joined to the
 // catalogue, so the emitted document stays legible with the prices of the sale. The
 // snapshot is the history read's, and the document is resolved by one header statement
@@ -599,7 +605,12 @@ func (s *Store) Read(ctx context.Context, actor auth.Identity, id int64) (Detail
 
 // List reads one newest-first page of the actor's own branch history. The page is one
 // count plus one page statement, so the total is the database's own number and the line
-// count of each row is summed by the database, never by a Go loop over every line.
+// count of each row is summed by the database, never by a Go loop over every line. What a
+// sale already returned is that same statement's own aggregate -- two sums of the sale's own
+// quantities, one sold and one returned -- so a row reads as returned without a second
+// statement, without the detail's block of lines and units and without a lookup per row. The
+// month of the sale is the same statement's own fact: the sale's deadline and whether the
+// database's clock is already past it, so the row decides whether to offer a return at all (S5).
 func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Page, error) {
 	result := Page{Page: q.Page, PageSize: q.PageSize, Sales: []Summary{}}
 	if ctx == nil || s == nil || s.pool == nil {
@@ -632,15 +643,40 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 		return Page{}, fail(ctx)
 	}
 	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
+	// The two sums at the end are what the sale returned (S15). The money is served by
+	// sale_returns_of_sale (sale_id,id): one range of that index per row of the page, and one range of
+	// sale_return_lines' own key per return of the sale, never a walk over the branch or over the
+	// returns table. The quantities are served by sale_lines' key, whose first column is the sale. The
+	// warranted units are the ones that are still live: a unit a return already named is on the shelf
+	// again and its warranty died with the document (S12), so the row never counts it as covered. That
+	// exclusion is served by sale_return_units_once, the key of the unit that came back.
+	//
+	// The month of the sale is the last three columns, and the interval is the door's own: 080/081
+	// refuse a return whose created_at is past `sold.created_at + interval '30 days'` (LV024), so this
+	// thirty days and that one are the same window and have to move together -- whoever lengthens one
+	// without the other leaves the row offering a return the door refuses, or hiding one it admits. The
+	// clock is the database's (`now()`), never the browser's and never this process's, so a branch whose
+	// clock is wrong still gets the server's answer.
 	rows, err := tx.Query(ctx, `SELECT s.id,s.branch_sequence,s.warranty_number,s.payment_method,
   s.customer_name,s.total::text,s.created_at,
   (SELECT count(*) FROM sale_lines l WHERE l.sale_id=s.id),
   (SELECT count(*) FROM sale_units u WHERE u.sale_id=s.id),
-  (SELECT count(*) FROM sale_units u WHERE u.sale_id=s.id AND u.warranty_months IS NOT NULL),
+  (SELECT count(*) FROM sale_units u WHERE u.sale_id=s.id AND u.warranty_months IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM sale_return_units back
+     WHERE back.sale_id=u.sale_id AND back.variant_id=u.variant_id
+       AND back.unit_ordinal=u.unit_ordinal)),
   (SELECT coalesce(sum(l.quantity),0) FROM sale_lines l
    JOIN catalog_variants v ON v.id=l.variant_id
    JOIN catalog_entries e ON e.id=v.catalog_entry_id
-   WHERE l.sale_id=s.id AND e.kind='battery')`+listFilter+
+   WHERE l.sale_id=s.id AND e.kind='battery'),
+  (SELECT coalesce(sum(r.amount),0)::numeric(12,2)::text FROM sale_returns r WHERE r.sale_id=s.id),
+  (SELECT coalesce(sum(l.quantity),0) FROM sale_lines l WHERE l.sale_id=s.id),
+  (SELECT coalesce(sum(back.quantity),0) FROM sale_returns headed
+    JOIN sale_return_lines back ON back.return_id=headed.id AND back.sale_id=headed.sale_id
+   WHERE headed.sale_id=s.id),
+  s.created_at + interval '30 days',
+  now(),
+  now() > s.created_at + interval '30 days'`+listFilter+
 		` ORDER BY s.id DESC LIMIT $4 OFFSET $5`, args...)
 	if err != nil {
 		return Page{}, fail(ctx)
@@ -648,15 +684,29 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 	defer rows.Close()
 	for rows.Next() {
 		var summary Summary
-		var method, total string
-		var lines, unitsTotal, unitsWithWarranty, batteryUnits int64
+		var method, total, returned string
+		var deadline, checkedAt time.Time
+		var lines, unitsTotal, unitsWithWarranty, batteryUnits, soldUnits, returnedUnits int64
 		if rows.Scan(&summary.ID, &summary.BranchSequence, &summary.WarrantyNumber, &method,
 			&summary.CustomerName, &total, &summary.CreatedAt, &lines, &unitsTotal,
-			&unitsWithWarranty, &batteryUnits) != nil {
+			&unitsWithWarranty, &batteryUnits, &returned, &soldUnits, &returnedUnits,
+			&deadline, &checkedAt, &summary.Expired) != nil {
 			return Page{}, fail(ctx)
 		}
 		summary.PaymentMethod = PaymentMethod(method)
 		summary.Total = Money(total)
+		summary.ReturnedAmount = Money(returned)
+		// S15: a sale has nothing left exactly when the pieces that came back are the pieces it sold.
+		// The database refuses a line that returns more than it sold (LV025), so the two sums agree
+		// with the line-by-line reading the detail states and never hide a line half returned.
+		summary.FullyReturned = returnedUnits == soldUnits
+		// The money of the row is the canonical text the database wrote: the canonical zero while
+		// nothing came back, because zero is not an amount of this domain, and never a rounded figure.
+		if returned != string(zeroAmount) && summary.ReturnedAmount.String() != returned {
+			return Page{}, ErrUnavailable
+		}
+		backCents, backCanonical := returnedCents(summary.ReturnedAmount)
+		totalCents, totalCanonical := centsOf(summary.Total)
 		// A persisted sale always has between one and MaxLines lines, never more than MaxUnits
 		// units, and its label is one the database derived from its own amounts. The units of
 		// the document are exactly the pieces sold on battery lines, because a product line
@@ -669,6 +719,19 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 			unitsTotal > MaxUnits || batteryUnits < 0 || batteryUnits > MaxUnits ||
 			(!PreVertical(int(lines), int(unitsTotal)) && unitsTotal != batteryUnits) ||
 			unitsWithWarranty < 0 || unitsWithWarranty > unitsTotal ||
+			// The money a row says it returned is the canonical amount the database holds, it never
+			// exceeds the total the sale was charged, and a sale with nothing left returned the whole
+			// of it: the money, the quantities and the row itself are one fact, so a row that does not
+			// close against itself fails the page closed instead of being described.
+			!backCanonical || !totalCanonical || backCents > totalCents ||
+			returnedUnits < 0 || soldUnits < 1 || returnedUnits > soldUnits ||
+			(summary.FullyReturned && backCents != totalCents) ||
+			// S5: the row's month is the deadline the statement derived plus the answer of the same
+			// statement's own flag. A row that says the month is over for a sale whose deadline the
+			// database's clock has not reached -- or the opposite -- is not what this domain wrote, so
+			// the page fails closed instead of offering a return the door refuses.
+			!deadline.After(summary.CreatedAt) || checkedAt.IsZero() ||
+			summary.Expired != checkedAt.After(deadline) ||
 			(len(result.Sales) > 0 && summary.ID >= result.Sales[len(result.Sales)-1].ID) {
 			return Page{}, ErrUnavailable
 		}
@@ -871,10 +934,10 @@ func literalPattern(search string) string {
 
 // mapUnitFailure publishes the refusal of one unit insert, and it is the second producer of
 // the already-sold refusal: a serial already committed is refused by the unit guard, which
-// names it in its detail, while a serial a concurrent writer is inserting is refused by the
-// unique index, whose error carries no key at all. The insertion knows the serial it was
-// writing, so that producer names the same battery the guard's does and the counter never
-// receives a refusal it cannot act on.
+// names it in its detail, while the same battery is refused by the projection's unique key
+// (083, `sale_live_serials_serial_key`), whose error carries no key at all. The insertion knows
+// the serial it was writing, so that producer names the same battery the guard's does and the
+// counter never receives a refusal it cannot act on.
 func mapUnitFailure(ctx context.Context, err error, serial SerialNumber) error {
 	mapped := mapFailure(ctx, err)
 	var refused *SerialAlreadySold
@@ -917,15 +980,21 @@ func mapFailure(ctx context.Context, err error) error {
 		case "LV005":
 			return &InsufficientStock{VariantID: variantOf(pg)}
 		// LV009: the serial number was already sold. The database names the serial it
-		// refused, so the counter can point at the exact battery instead of guessing.
+		// refused, so the counter can point at the exact battery instead of guessing. This is the
+		// domain's own refusal and it is published unchanged: the unit's door holds the serial's
+		// own lock and answers first, and the projection of the live serials (083) answers behind
+		// it with the same code, so the mapping never overwrites a serial the database stated.
 		case "LV009":
 			return &SerialAlreadySold{Serial: SerialNumber(pg.Detail)}
-		// 23505 on the serial index is the same refusal reached through a concurrent writer, so
-		// it is published as the same class without a serial of its own: this mapping sees only
-		// the database's error, and mapUnitFailure fills the serial the insertion was writing.
-		// Any other unique violation is not a serial and stays unmapped.
+		// 23505: the engine's own unique violation. One key of this schema is a fact of this
+		// domain and not an accident of another door: `sale_live_serials_serial_key` (083) states
+		// "at most one live sale per serial", so its collision is the already-sold refusal. The
+		// engine's error carries no key, and the insertion knows the serial it was writing, so
+		// `mapUnitFailure` publishes the refusal naming that battery. Every other unique
+		// violation -- the serial index 080 retired, or a key of another domain -- is not a
+		// serial, and stays unmapped so it fails closed.
 		case "23505":
-			if pg.ConstraintName == "sale_units_serial_number" {
+			if pg.ConstraintName == liveSerialKey {
 				return &SerialAlreadySold{}
 			}
 		// LV015: the document issues a warranty without its complete client. The database names
@@ -974,4 +1043,30 @@ func customerFieldsOf(detail string) []string {
 		}
 	}
 	return missing
+}
+
+// CoveredMoney is the money of what a sale still covers once its returns are stated (S12): the frozen
+// total while nothing came back, and otherwise the money of the units that stayed -- the frozen total
+// minus the money the returns of the sale stated. Both sides are the database's own canonical text and
+// a return states exactly the money of its own lines at the price of the sale (LV030), so the
+// difference is the money the paper of the remaining units prints, computed in whole cents and never
+// rounded. A difference this domain cannot state -- a return above the total, or a sale with nothing
+// left, whose warranty is gone instead of empty -- is refused rather than printed.
+func CoveredMoney(total, returned Money) (Money, error) {
+	totalCents, ok := centsOf(total)
+	if !ok {
+		return "", ErrUnavailable
+	}
+	backCents, ok := returnedCents(returned)
+	if !ok || backCents > totalCents || backCents == totalCents {
+		return "", ErrUnavailable
+	}
+	if backCents == 0 {
+		return total, nil
+	}
+	covered, err := moneyFromCents(totalCents - backCents)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	return covered, nil
 }

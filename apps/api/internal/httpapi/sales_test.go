@@ -725,7 +725,7 @@ func salePageValue() sales.Page {
 		ID: 7, BranchSequence: 1, WarrantyNumber: "2-000001", PaymentMethod: sales.PaymentCard,
 		CustomerName: "Cliente Mostrador", Total: "192000.00",
 		CreatedAt: time.Date(2026, 11, 20, 14, 30, 0, 0, time.UTC), Lines: 1,
-		UnitsTotal: 2, UnitsWithWarranty: 1, BatteryUnits: 2,
+		UnitsTotal: 2, UnitsWithWarranty: 1, BatteryUnits: 2, ReturnedAmount: "0.00",
 	}}}
 }
 
@@ -746,6 +746,35 @@ func TestSalePageRecord(t *testing.T) {
 	// S5: the row tells the sale's position without unfolding it.
 	if row.UnitsTotal != 2 || row.UnitsWithWarranty != 1 {
 		t.Fatalf("the history row must count the units and their warranties: %+v", row)
+	}
+	// T4/S15: the row also publishes what it already returned and whether nothing is left, so the
+	// screen reads the tag of the sale from the page itself. A sale that returned nothing states the
+	// canonical zero and never a missing key.
+	if row.Returns.ReturnedAmount != "0.00" || row.Returns.FullyReturned {
+		t.Fatalf("a row that returned nothing must state the zero: %+v", row.Returns)
+	}
+	// S5: the row also states whether the month of the sale is over, so the screen never computes the
+	// deadline itself. A sale still inside its month says so, and one past it says the opposite.
+	if row.Returns.Expired {
+		t.Fatalf("a sale inside its month must state an open month: %+v", row.Returns)
+	}
+	pastMonth := salePageValue()
+	pastMonth.Sales[0].Expired = true
+	if record, err := salePageRecord(pastMonth); err != nil || !record.Sales[0].Returns.Expired {
+		t.Fatalf("a sale past its month must state a closed one: %+v %v", record.Sales, err)
+	}
+	partly := salePageValue()
+	partly.Sales[0].ReturnedAmount = "96000.00"
+	if record, err := salePageRecord(partly); err != nil || record.Sales[0].Returns.ReturnedAmount != "96000.00" ||
+		record.Sales[0].Returns.FullyReturned {
+		t.Fatalf("a row returned in part must state the money that came back: %+v %v", record.Sales, err)
+	}
+	whole := salePageValue()
+	whole.Sales[0].ReturnedAmount = "192000.00"
+	whole.Sales[0].FullyReturned = true
+	if record, err := salePageRecord(whole); err != nil || !record.Sales[0].Returns.FullyReturned ||
+		record.Sales[0].Returns.ReturnedAmount != "192000.00" {
+		t.Fatalf("a row returned whole must say that nothing is left: %+v %v", record.Sales, err)
 	}
 	// A sale settled with more than one method is a legible row: its derived label is
 	// published, so the branch can filter by it.
@@ -795,6 +824,14 @@ func TestSalePageRecord(t *testing.T) {
 		"money_digits":      mutate(func(v *sales.Page) { v.Sales[0].Total = "192000" }),
 		"zero_created":      mutate(func(v *sales.Page) { v.Sales[0].CreatedAt = time.Time{} }),
 		"zero_lines":        mutate(func(v *sales.Page) { v.Sales[0].Lines = 0 }),
+		// T4/S15: what a row says it returned closes against its own total, and a sale with nothing
+		// left states the whole total, never a part of it.
+		"returned_digits":   mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "96000" }),
+		"empty_returned":    mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "" }),
+		"returned_above":    mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "192000.01" }),
+		"whole_part_money":  mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "96000.00"; v.Sales[0].FullyReturned = true }),
+		"whole_no_money":    mutate(func(v *sales.Page) { v.Sales[0].FullyReturned = true }),
+		"negative_returned": mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "-1.00" }),
 		"lines_above":       mutate(func(v *sales.Page) { v.Sales[0].Lines = sales.MaxLines + 1 }),
 		"units_below_lines": mutate(func(v *sales.Page) { v.Sales[0].UnitsTotal = v.Sales[0].Lines - 1 }),
 		"units_above":       mutate(func(v *sales.Page) { v.Sales[0].UnitsTotal = sales.MaxUnits + 1 }),
@@ -834,8 +871,26 @@ func saleDetailValue() sales.Detail {
 	}
 }
 
+// saleReturnStatusValue is the read model of a sale that returned nothing yet: the whole document is
+// still sold, no unit came back and the month is the sale's own.
+func saleReturnStatusValue(detail sales.Detail) sales.ReturnStatus {
+	status := sales.ReturnStatus{SaleID: detail.ID, BranchLocationID: detail.BranchLocationID,
+		SoldAt: detail.CreatedAt, Deadline: detail.CreatedAt.Add(30 * 24 * time.Hour),
+		ReturnedAmount: "0.00", Lines: []sales.ReturnStatusLine{},
+		Units: []sales.ReturnStatusUnit{}}
+	for _, line := range detail.Lines {
+		status.Lines = append(status.Lines, sales.ReturnStatusLine{VariantID: line.VariantID,
+			Sold: line.Quantity, Remaining: line.Quantity})
+		for i, unit := range line.Units {
+			status.Units = append(status.Units, sales.ReturnStatusUnit{VariantID: line.VariantID,
+				Ordinal: i + 1, SerialNumber: unit.SerialNumber})
+		}
+	}
+	return status
+}
+
 func TestSaleDetailRecord(t *testing.T) {
-	record, err := saleDetailRecord(saleDetailValue())
+	record, err := saleDetailRecord(saleDetailValue(), saleReturnStatusValue(saleDetailValue()))
 	if err != nil {
 		t.Fatalf("a complete sale document must be described: %v", err)
 	}
@@ -893,7 +948,7 @@ func TestSaleDetailRecord(t *testing.T) {
 			v.Payments = []sales.Payment{{Method: sales.PaymentCash, Amount: "100000.00"}}
 		}),
 	} {
-		if _, err := saleDetailRecord(detail); !errors.Is(err, sales.ErrUnavailable) {
+		if _, err := saleDetailRecord(detail, saleReturnStatusValue(detail)); !errors.Is(err, sales.ErrUnavailable) {
 			t.Fatalf("%s must fail closed", name)
 		}
 	}
@@ -902,7 +957,7 @@ func TestSaleDetailRecord(t *testing.T) {
 	// instead of failing closed, and its header, its prices and its client stay the same.
 	preVertical := saleDetailValue()
 	preVertical.Lines[0].Units = nil
-	old, err := saleDetailRecord(preVertical)
+	old, err := saleDetailRecord(preVertical, saleReturnStatusValue(preVertical))
 	if err != nil {
 		t.Fatalf("a pre-vertical document must be described: %v", err)
 	}
@@ -913,7 +968,7 @@ func TestSaleDetailRecord(t *testing.T) {
 	// A document whose units are short of its sold pieces is corrupt and still fails closed.
 	short := saleDetailValue()
 	short.Lines[0].Units = short.Lines[0].Units[:1]
-	if _, err := saleDetailRecord(short); !errors.Is(err, sales.ErrUnavailable) {
+	if _, err := saleDetailRecord(short, saleReturnStatusValue(short)); !errors.Is(err, sales.ErrUnavailable) {
 		t.Fatalf("a partially united document must fail closed: %v", err)
 	}
 	// A mixed sale publishes both of its payments in the frozen order.
@@ -921,7 +976,7 @@ func TestSaleDetailRecord(t *testing.T) {
 	mixed.PaymentMethod = sales.PaymentMixed
 	mixed.Payments = []sales.Payment{{Method: sales.PaymentCash, Amount: "100000.00"},
 		{Method: sales.PaymentTransfer, Amount: "92000.00"}}
-	mixedRecord, err := saleDetailRecord(mixed)
+	mixedRecord, err := saleDetailRecord(mixed, saleReturnStatusValue(mixed))
 	if err != nil || len(mixedRecord.Payments) != 2 || mixedRecord.PaymentMethod != "mixed" ||
 		mixedRecord.Payments[0].Method != "cash" || mixedRecord.Payments[1].Method != "transfer" {
 		t.Fatalf("a mixed document must carry both payments: %+v %v", mixedRecord.Payments, err)
@@ -1089,6 +1144,11 @@ func TestSaleConstructor(t *testing.T) {
 		{"POST", "/api/sales/7", "GET", 405, "method_not_allowed"},
 		{"GET", "/api/sales/7/warranty.pdf", "", 401, "unauthenticated"},
 		{"POST", "/api/sales/7/warranty.pdf", "GET", 405, "method_not_allowed"},
+		// T3: the return of a sale is a document stated by the branch, and the route serves one
+		// method only.
+		{"POST", "/api/sales/7/returns", "", 401, "unauthenticated"},
+		{"GET", "/api/sales/7/returns", "POST", 405, "method_not_allowed"},
+		{"PUT", "/api/sales/7/returns", "POST", 405, "method_not_allowed"},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, nil))
@@ -1494,7 +1554,7 @@ func saleCreatedWire(t *testing.T, w *httptest.ResponseRecorder) saleDTO {
 	return record
 }
 
-// salePageWire admits only the frozen history shape: four page keys and eight row keys.
+// salePageWire admits only the frozen history shape: four page keys and nine row keys.
 func salePageWire(t *testing.T, w *httptest.ResponseRecorder) salePageDTO {
 	t.Helper()
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" {
@@ -1514,17 +1574,39 @@ func salePageWire(t *testing.T, w *httptest.ResponseRecorder) salePageDTO {
 		t.Fatal("history rows are not an array")
 	}
 	for _, row := range rows {
-		if len(row) != 10 {
+		if len(row) != 11 {
 			t.Fatal("history row whitelist changed")
 		}
 		for _, key := range []string{"id", "branch_sequence", "warranty_number", "payment_method",
-			"customer_name", "total", "created_at", "lines", "units_total", "units_with_warranty"} {
+			"customer_name", "total", "created_at", "lines", "units_total", "units_with_warranty",
+			"returns"} {
 			if _, ok := row[key]; !ok {
 				t.Fatalf("history row whitelist incomplete: %s", key)
 			}
 		}
 		if !saleMoneyWire.MatchString(string(row["total"])) {
 			t.Fatal("total must be canonical money text")
+		}
+		// T4/S15: the row states what it already returned, so the screen renders the tag of the sale
+		// from the page itself and survives a reload. The key is additive and always present: a sale
+		// that returned nothing states the canonical zero.
+		var returns map[string]json.RawMessage
+		if json.Unmarshal(row["returns"], &returns) != nil || len(returns) != 3 {
+			t.Fatal("history row return whitelist changed")
+		}
+		for _, key := range []string{"returned_amount", "fully_returned", "expired"} {
+			if _, ok := returns[key]; !ok {
+				t.Fatalf("history row return whitelist incomplete: %s", key)
+			}
+		}
+		if !saleMoneyWire.MatchString(string(returns["returned_amount"])) {
+			t.Fatal("returned_amount must be canonical money text")
+		}
+		// S5: the month of the sale is the row's own fact, so the screen never decides it.
+		for _, key := range []string{"fully_returned", "expired"} {
+			if raw := string(returns[key]); raw != "true" && raw != "false" {
+				t.Fatalf("%s must be a boolean: %s", key, raw)
+			}
 		}
 		// The history never carries prices of its own: the counts are numbers.
 		for _, key := range []string{"lines", "units_total", "units_with_warranty"} {
@@ -1549,6 +1631,14 @@ func salePageWire(t *testing.T, w *httptest.ResponseRecorder) salePageDTO {
 	if json.Unmarshal(w.Body.Bytes(), &page) != nil || len(page.Sales) != len(rows) {
 		t.Fatal("history response is not decodable")
 	}
+	for _, row := range page.Sales {
+		// The money a row says it returned closes against its own total: never above it, and a sale
+		// with nothing left returned the whole of it.
+		if !sales.Money(row.Total).AtLeast(sales.Money(row.Returns.ReturnedAmount)) ||
+			(row.Returns.FullyReturned && row.Returns.ReturnedAmount != row.Total) {
+			t.Fatalf("the returned money of a row does not close against its total: %+v", row)
+		}
+	}
 	return page
 }
 
@@ -1560,15 +1650,18 @@ func saleDetailWire(t *testing.T, w *httptest.ResponseRecorder) saleDetailDTO {
 		t.Fatalf("document response mismatch: status=%d body=%s", w.Code, w.Body.String())
 	}
 	var top map[string]json.RawMessage
-	if json.Unmarshal(w.Body.Bytes(), &top) != nil || len(top) != 10 {
+	if json.Unmarshal(w.Body.Bytes(), &top) != nil || len(top) != 11 {
 		t.Fatal("document whitelist changed")
 	}
 	for _, key := range []string{"id", "branch_sequence", "warranty_number", "payment_method",
-		"payments", "customer_name", "customer", "total", "created_at", "lines"} {
+		"payments", "customer_name", "customer", "total", "created_at", "lines", "returns"} {
 		if _, ok := top[key]; !ok {
 			t.Fatalf("document whitelist incomplete: %s", key)
 		}
 	}
+	// T3: the document states what it already returned and what is left, additively, so the screen
+	// can decide what the modal offers without deriving it a second time.
+	saleReturnStatusWire(t, top["returns"])
 	if !saleMoneyWire.MatchString(string(top["total"])) {
 		t.Fatal("total must be canonical money text")
 	}
@@ -2522,5 +2615,872 @@ func TestSaleDetailShowsThePreVerticalDocument(t *testing.T) {
 		serials: []string{"PRE-VERTICAL-SHORT-1"}})
 	if w := f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/sales/%d", short), "")); w.Code != 503 {
 		t.Fatalf("a partially united document must fail closed: status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+// saleReturnSeq numbers every operation key of a return in this file: the key is the caller's and
+// 080 states its shape, so a fixture key is long enough without sharing state between tests.
+var saleReturnSeq atomic.Int64
+
+// saleReturnKey is one fresh operation key, in the shape the database states for it.
+func saleReturnKey() string { return fmt.Sprintf("http-sale-return-%012d", saleReturnSeq.Add(1)) }
+
+// saleReturnReason is the motive every fixture return states: a return without one is not a
+// document of this domain.
+const saleReturnReason = "Cliente devuelve la batería"
+
+// saleReturnPath is the route of one return document.
+func saleReturnPath(saleID int64) string { return fmt.Sprintf("/api/sales/%d/returns", saleID) }
+
+// saleCancellationBody states the whole sale coming back: the kind, the caller's key and the
+// motive, and never a line of its own, because a cancellation is the sale.
+func saleCancellationBody(key, reason string) string {
+	return fmt.Sprintf(`{"kind":"cancelacion","operation_key":%q,"reason":%q}`, key, reason)
+}
+
+// saleReturnBody states a partial return: the kind, the key, the motive and the lines it brings
+// back.
+func saleReturnBody(key, reason string, lines ...string) string {
+	return fmt.Sprintf(`{"kind":"devolucion","operation_key":%q,"reason":%q,"lines":[%s]}`,
+		key, reason, strings.Join(lines, ","))
+}
+
+// saleReturnLineJSON is one line of a partial return on the wire: the variant and how many units of
+// it come back. The price is never stated by the caller: it is the price the sale was sold for (S14).
+func saleReturnLineJSON(variantID, quantity int64) string {
+	return fmt.Sprintf(`{"variant_id":%d,"quantity":%d}`, variantID, quantity)
+}
+
+// saleRefund is one movement of the till a return wrote, as the book states it.
+type saleRefund struct{ Amount, Description string }
+
+// refunds reads the movements a return wrote into the till of one branch, so a test never counts
+// the fund of a drawer as money that came back.
+func (f *saleHTTPFixture) refunds(t *testing.T, branch int64) []saleRefund {
+	t.Helper()
+	rows, err := f.p.Query(f.ctx, `SELECT amount::text,description FROM branch_cash_movements
+ WHERE branch_location_id=$1 AND kind='devolucion' ORDER BY id`, int16(branch))
+	if err != nil {
+		t.Fatal("the till of the branch could not be read")
+	}
+	defer rows.Close()
+	refunds := []saleRefund{}
+	for rows.Next() {
+		var row saleRefund
+		if rows.Scan(&row.Amount, &row.Description) != nil {
+			t.Fatal("the till of the branch could not be read")
+		}
+		refunds = append(refunds, row)
+	}
+	if rows.Err() != nil {
+		t.Fatal("the till of the branch could not be read")
+	}
+	return refunds
+}
+
+// returnsOf counts the return documents one sale already holds.
+func (f *saleHTTPFixture) returnsOf(t *testing.T, saleID int64) int64 {
+	t.Helper()
+	var count int64
+	if f.p.QueryRow(f.ctx, "SELECT count(*) FROM sale_returns WHERE sale_id=$1", saleID).Scan(&count) != nil {
+		t.Fatal("the returns of the sale could not be counted")
+	}
+	return count
+}
+
+// returnsSnapshot captures every table a return writes on top of the sale snapshot -- the document,
+// its lines and units and the till of the branch -- so a refusal is proven to leave the stock, the
+// document and the money exactly as they were.
+func (f *saleHTTPFixture) returnsSnapshot(t *testing.T) string {
+	t.Helper()
+	var extra string
+	err := f.p.QueryRow(f.ctx, `SELECT jsonb_build_object(
+  'returns',(SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb) FROM sale_returns r),
+  'return_lines',(SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.return_id,l.sale_id,l.variant_id),'[]'::jsonb) FROM sale_return_lines l),
+  'return_units',(SELECT coalesce(jsonb_agg(to_jsonb(u) ORDER BY u.return_id,u.sale_id,u.variant_id,u.unit_ordinal),'[]'::jsonb) FROM sale_return_units u),
+  'ledger',(SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY m.id),'[]'::jsonb) FROM branch_cash_movements m))::text`).Scan(&extra)
+	if err != nil {
+		t.Fatal("return snapshot failed")
+	}
+	return f.snapshot(t) + extra
+}
+
+// rejectedReturn proves a refused return request wrote nothing: no document, no line, no unit, no
+// stock movement and no money out of the till.
+func (f *saleHTTPFixture) rejectedReturn(t *testing.T, r *http.Request, status int, code string) {
+	t.Helper()
+	before := f.returnsSnapshot(t)
+	w := f.serve(t, r)
+	expectTransferError(t, w, status, code)
+	if f.returnsSnapshot(t) != before {
+		t.Fatal("a rejected return request changed stored state")
+	}
+}
+
+// backdate moves the sale's own clock, which is what the month of a return is counted against
+// (S5). A sale is immutable by trigger, so the guard that freezes its row is disabled for the
+// shortest possible window, exactly as the other fixtures of this repository do.
+func (f *saleHTTPFixture) backdate(t *testing.T, saleID int64, days int) {
+	t.Helper()
+	enable := func() {
+		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
+		defer done()
+		_, _ = f.p.Exec(cleanup, "ALTER TABLE sales ENABLE TRIGGER protect_sales")
+	}
+	t.Cleanup(enable)
+	if _, err := f.p.Exec(f.ctx, "ALTER TABLE sales DISABLE TRIGGER protect_sales"); err != nil {
+		t.Fatal("the backdating fixture could not open")
+	}
+	if _, err := f.p.Exec(f.ctx,
+		"UPDATE sales SET created_at = now() - ($1::int || ' days')::interval WHERE id=$2", days, saleID); err != nil {
+		enable()
+		t.Fatal("the sale could not be backdated")
+	}
+	enable()
+}
+
+// claim opens the warranty claim of one sold serial, in the shape the branch states it (S7).
+func (f *saleHTTPFixture) claim(t *testing.T, serial string) {
+	t.Helper()
+	if _, err := f.p.Exec(f.ctx, `INSERT INTO warranty_cases(branch_location_id,origin,serial_number,
+ declared_failure,created_by_account_id)
+ VALUES(2,'warranty_claim',$1,'No arranca el motor',2)`, serial); err != nil {
+		t.Fatal("the claim fixture must be admitted")
+	}
+}
+
+// fund puts money in the till of one branch the way a movement of the period does (S19).
+func (f *saleHTTPFixture) fund(t *testing.T, branch int64, amount string) {
+	t.Helper()
+	if _, err := f.p.Exec(f.ctx, `INSERT INTO branch_cash_movements(
+  branch_location_id,kind,amount,description,created_by_account_id)
+ VALUES($1,'aporte',$2::numeric,'Fondo de la prueba',$3)`, int16(branch), amount, branch); err != nil {
+		t.Fatal("the fund of the till must be admitted")
+	}
+}
+
+// freeze opens the settlement of a branch, which is the freeze every write of that branch reads
+// (LC001 of 035).
+func (f *saleHTTPFixture) freeze(t *testing.T, branch int64) {
+	t.Helper()
+	if _, err := f.p.Exec(f.ctx, `INSERT INTO branch_closings(branch_location_id,period_start,
+ opened_by_account_id) VALUES($1,now(),1)`, int16(branch)); err != nil {
+		t.Fatal("the settlement fixture must be admitted")
+	}
+}
+
+// saleReturnWire admits only the published return document: one key holding the nine keys of the
+// document, five per line and two per returned unit, with canonical money.
+func saleReturnWire(t *testing.T, w *httptest.ResponseRecorder) saleReturnDTO {
+	t.Helper()
+	if w.Code != 201 || w.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("return response mismatch: status=%d body=%s", w.Code, w.Body.String())
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(w.Body.Bytes(), &top) != nil || len(top) != 1 {
+		t.Fatalf("return whitelist changed: %s", w.Body.String())
+	}
+	var document map[string]json.RawMessage
+	if json.Unmarshal(top["return"], &document) != nil || len(document) != 9 {
+		t.Fatalf("return document whitelist changed: %s", top["return"])
+	}
+	for _, key := range []string{"id", "sale_id", "branch_location_id", "kind", "amount",
+		"reason", "created_by_account_id", "created_at", "lines"} {
+		if _, ok := document[key]; !ok {
+			t.Fatalf("return document whitelist incomplete: %s", key)
+		}
+	}
+	for _, key := range []string{"amount"} {
+		if !saleMoneyWire.MatchString(string(document[key])) {
+			t.Fatalf("%s must be canonical money text: %s", key, document[key])
+		}
+	}
+	var lines []map[string]json.RawMessage
+	if json.Unmarshal(document["lines"], &lines) != nil || len(lines) == 0 {
+		t.Fatalf("the lines of a return are not an array: %s", document["lines"])
+	}
+	for _, line := range lines {
+		if len(line) != 5 {
+			t.Fatalf("return line whitelist changed: %s", line)
+		}
+		for _, key := range []string{"variant_id", "quantity", "unit_price", "subtotal", "units"} {
+			if _, ok := line[key]; !ok {
+				t.Fatalf("return line whitelist incomplete: %s", key)
+			}
+		}
+		for _, key := range []string{"unit_price", "subtotal"} {
+			if !saleMoneyWire.MatchString(string(line[key])) {
+				t.Fatalf("%s must be canonical money text: %s", key, line[key])
+			}
+		}
+		var quantity int64
+		if json.Unmarshal(line["quantity"], &quantity) != nil || quantity < 1 {
+			t.Fatalf("the quantity of a returned line must be a positive count: %s", line["quantity"])
+		}
+		var units []map[string]json.RawMessage
+		if json.Unmarshal(line["units"], &units) != nil || units == nil {
+			t.Fatalf("the units of a return are not an array: %s", line["units"])
+		}
+		for _, unit := range units {
+			if len(unit) != 2 {
+				t.Fatalf("return unit whitelist changed: %s", unit)
+			}
+			var serial string
+			if json.Unmarshal(unit["serial_number"], &serial) != nil {
+				t.Fatalf("the serial of a returned unit must be text: %s", unit["serial_number"])
+			}
+			if canonical, ok := sales.CanonicalSerial(sales.SerialNumber(serial)); !ok || canonical != sales.SerialNumber(serial) {
+				t.Fatalf("the serial of a returned unit must be canonical: %q", serial)
+			}
+			var ordinal int64
+			if json.Unmarshal(unit["ordinal"], &ordinal) != nil || ordinal < 1 {
+				t.Fatalf("the ordinal of a returned unit must be a positive count: %s", unit["ordinal"])
+			}
+		}
+	}
+	var record saleReturnDTO
+	if json.Unmarshal(top["return"], &record) != nil || len(record.Lines) != len(lines) {
+		t.Fatal("the return document is not decodable")
+	}
+	return record
+}
+
+// saleReturnStatusWire admits only the published read model of the returns of one sale: the money
+// that came back, whether anything is left, the month the return lives in and one row per line and
+// per unit.
+func saleReturnStatusWire(t *testing.T, raw json.RawMessage) saleReturnStatusDTO {
+	t.Helper()
+	var returns map[string]json.RawMessage
+	if json.Unmarshal(raw, &returns) != nil || len(returns) != 6 {
+		t.Fatalf("the returns of a document whitelist changed: %s", raw)
+	}
+	for _, key := range []string{"returned_amount", "fully_returned", "deadline", "expired", "lines", "units"} {
+		if _, ok := returns[key]; !ok {
+			t.Fatalf("the returns of a document whitelist incomplete: %s", key)
+		}
+	}
+	// The amount that came back is canonical money, and the sale that returned nothing states the
+	// canonical zero, which is not an amount any client may send.
+	if !saleMoneyWire.MatchString(string(returns["returned_amount"])) {
+		t.Fatalf("returned_amount must be canonical money text: %s", returns["returned_amount"])
+	}
+	var lines []map[string]json.RawMessage
+	if json.Unmarshal(returns["lines"], &lines) != nil || len(lines) == 0 {
+		t.Fatalf("the returned lines are not an array: %s", returns["lines"])
+	}
+	for _, line := range lines {
+		if len(line) != 4 {
+			t.Fatalf("returned line whitelist changed: %s", line)
+		}
+		var sold, returned, remaining int64
+		if json.Unmarshal(line["sold"], &sold) != nil || json.Unmarshal(line["returned"], &returned) != nil ||
+			json.Unmarshal(line["remaining"], &remaining) != nil ||
+			sold < 1 || returned < 0 || returned > sold || remaining != sold-returned {
+			t.Fatalf("a returned line must state what was sold, what came back and what is left: %s", line)
+		}
+	}
+	var units []map[string]json.RawMessage
+	if json.Unmarshal(returns["units"], &units) != nil || units == nil {
+		t.Fatalf("the returned units are not an array: %s", returns["units"])
+	}
+	for _, unit := range units {
+		if len(unit) != 4 {
+			t.Fatalf("returned unit whitelist changed: %s", unit)
+		}
+		var returned bool
+		if json.Unmarshal(unit["returned"], &returned) != nil {
+			t.Fatalf("a returned unit must state whether it came back: %s", unit["returned"])
+		}
+	}
+	var status saleReturnStatusDTO
+	if json.Unmarshal(raw, &status) != nil || len(status.Lines) != len(lines) ||
+		len(status.Units) != len(units) {
+		t.Fatal("the returns of a document are not decodable")
+	}
+	return status
+}
+
+// TestSaleReturnHTTPCancellation pins S1, S2, S3, S6 and S12 end to end on the wire: the whole sale
+// comes back through POST /api/sales/{id}/returns, the answered document states the sale, the units
+// are sellable stock again, the money leaves the till as one movement of the return's own kind, the
+// serials can be sold again and the warranty of the sale is gone.
+func TestSaleReturnHTTPCancellation(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	before, reserved := f.stock(t, 2, 1)
+	created := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	serials := []string{created.Lines[0].Units[0].SerialNumber, created.Lines[0].Units[1].SerialNumber}
+	document := saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(created.ID),
+		saleCancellationBody(saleReturnKey(), "  "+saleReturnReason+"  "))))
+	if document.ID < 1 || document.SaleID != created.ID || document.BranchLocationID != 2 ||
+		document.Kind != "cancelacion" || document.Amount != "192000.00" ||
+		document.Reason != saleReturnReason || document.CreatedByAccountID != 2 ||
+		document.CreatedAt == "" {
+		t.Fatalf("the cancellation must state the whole sale: %+v", document)
+	}
+	if len(document.Lines) != 1 {
+		t.Fatalf("the document must state one line: %+v", document.Lines)
+	}
+	line := document.Lines[0]
+	if line.VariantID != 1 || line.Quantity != 2 || line.UnitPrice != "96000.00" ||
+		line.Subtotal != "192000.00" || len(line.Units) != 2 {
+		t.Fatalf("the line must state the sold quantity at the sold price: %+v", line)
+	}
+	// The units are the sale's own, in ordinal order: the counter does not choose serials (S6).
+	for i, unit := range line.Units {
+		if unit.Ordinal != i+1 || unit.SerialNumber != serials[i] {
+			t.Fatalf("the units must be the sale's own in ordinal order: %+v", line.Units)
+		}
+	}
+	// S2: the stock of the branch is back and the reservation was never touched.
+	if after, afterReserved := f.stock(t, 2, 1); after != before || afterReserved != reserved {
+		t.Fatalf("the returned units must be sellable stock: %d/%d want %d/%d",
+			after, afterReserved, before, reserved)
+	}
+	// S3: one movement of the till, for the money of the document, naming the sale it answers.
+	refunds := f.refunds(t, 2)
+	if len(refunds) != 1 || refunds[0].Amount != "192000.00" {
+		t.Fatalf("a cancellation pays once: %+v", refunds)
+	}
+	if !strings.Contains(refunds[0].Description, "000001") {
+		t.Fatalf("the movement must name the sale it answers: %q", refunds[0].Description)
+	}
+	// S15: the sale reads as returned whole, so the counter no longer offers the button.
+	detail := saleDetailWire(t, f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/sales/%d", created.ID), "")))
+	if !detail.Returns.FullyReturned || detail.Returns.ReturnedAmount != "192000.00" ||
+		detail.Returns.Lines[0].Returned != 2 || detail.Returns.Lines[0].Remaining != 0 ||
+		len(detail.Returns.Units) != 2 || !detail.Returns.Units[0].Returned ||
+		!detail.Returns.Units[1].Returned {
+		t.Fatalf("a cancelled sale must read as returned whole: %+v", detail.Returns)
+	}
+	// S12: the warranty of a sale that came back whole is gone, with its own code.
+	f.rejected(t, f.request(2, "GET", fmt.Sprintf("/api/sales/%d/warranty.pdf", created.ID), ""),
+		410, "warranty_cancelled")
+	// S6: the serials are free again, and the same two batteries are sold to a second buyer.
+	resale := fmt.Sprintf(`{"payments":[{"method":"cash","amount":"192000.00"}],`+
+		`"customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123","address":""},`+
+		`"lines":[{"variant_id":1,"quantity":2,"unit_price":"96000.00","units":[`+
+		`{"serial_number":%q,"warranty_months":6},{"serial_number":%q,"warranty_months":null}]}]}`,
+		serials[0], serials[1])
+	resold := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", resale)))
+	if len(resold.Lines) != 1 || len(resold.Lines[0].Units) != 2 ||
+		resold.Lines[0].Units[0].SerialNumber != serials[0] ||
+		resold.Lines[0].Units[1].SerialNumber != serials[1] {
+		t.Fatalf("a serial that came back must be sellable again: %+v", resold.Lines)
+	}
+}
+
+// TestSaleReturnHTTPPartial pins S1, S2, S14 and S15 on the wire: part of the sale comes back, the
+// money is proportional to what came back, only the returned unit is on the shelf again and the
+// detail states what is left.
+func TestSaleReturnHTTPPartial(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	before, _ := f.stock(t, 2, 1)
+	created := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 3, "85000.00", 6))))
+	sold := []string{created.Lines[0].Units[0].SerialNumber, created.Lines[0].Units[1].SerialNumber,
+		created.Lines[0].Units[2].SerialNumber}
+	if after, _ := f.stock(t, 2, 1); after != before-3 {
+		t.Fatalf("the fixture sale must take three units off the shelf: %d", after)
+	}
+	document := saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(created.ID),
+		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 1)))))
+	if document.Kind != "devolucion" || document.Amount != "85000.00" ||
+		document.SaleID != created.ID || len(document.Lines) != 1 {
+		t.Fatalf("a partial return must state what it brings back: %+v", document)
+	}
+	line := document.Lines[0]
+	if line.VariantID != 1 || line.Quantity != 1 || line.UnitPrice != "85000.00" ||
+		line.Subtotal != "85000.00" || len(line.Units) != 1 ||
+		line.Units[0].Ordinal != 1 || line.Units[0].SerialNumber != sold[0] {
+		t.Fatalf("the document must bring back the first free unit at the sold price: %+v", line)
+	}
+	if after, _ := f.stock(t, 2, 1); after != before-2 {
+		t.Fatalf("only the returned unit must be credited: %d want %d", after, before-2)
+	}
+	if refunds := f.refunds(t, 2); len(refunds) != 1 || refunds[0].Amount != "85000.00" {
+		t.Fatalf("a partial return pays what it states: %+v", refunds)
+	}
+	detail := saleDetailWire(t, f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/sales/%d", created.ID), "")))
+	if detail.Returns.FullyReturned || detail.Returns.ReturnedAmount != "85000.00" ||
+		detail.Returns.Lines[0].Sold != 3 || detail.Returns.Lines[0].Returned != 1 ||
+		detail.Returns.Lines[0].Remaining != 2 {
+		t.Fatalf("the detail must state what came back and what is left: %+v", detail.Returns)
+	}
+	if len(detail.Returns.Units) != 3 || !detail.Returns.Units[0].Returned ||
+		detail.Returns.Units[1].Returned || detail.Returns.Units[2].Returned {
+		t.Fatalf("the detail must name the unit that came back: %+v", detail.Returns.Units)
+	}
+	// S12: the warranty of the returned unit is cancelled with it, and the unit that stayed keeps
+	// its own row.
+	warranty := f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/sales/%d/warranty.pdf", created.ID), ""))
+	if warranty.Code != 200 || warranty.Header().Get("Content-Type") != "application/pdf" {
+		t.Fatalf("the warranty of a partly returned sale must download: %d %s",
+			warranty.Code, warranty.Body.String())
+	}
+	if bytes.Contains(warranty.Body.Bytes(), []byte(sold[0])) {
+		t.Fatalf("the warranty must not cover the returned unit %q", sold[0])
+	}
+	for _, serial := range sold[1:] {
+		if !bytes.Contains(warranty.Body.Bytes(), []byte(serial)) {
+			t.Fatalf("the warranty must still cover the unit %q", serial)
+		}
+	}
+	// S6: the returned serial is free again and the two that stayed are not.
+	free := fmt.Sprintf(`{"payments":[{"method":"cash","amount":"85000.00"}],`+
+		`"customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123","address":""},`+
+		`"lines":[{"variant_id":1,"quantity":1,"unit_price":"85000.00","units":[{"serial_number":%q,"warranty_months":6}]}]}`,
+		sold[0])
+	saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", free)))
+	for _, serial := range sold[1:] {
+		stillSold := fmt.Sprintf(`{"payments":[{"method":"cash","amount":"85000.00"}],`+
+			`"customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123","address":""},`+
+			`"lines":[{"variant_id":1,"quantity":1,"unit_price":"85000.00","units":[{"serial_number":%q,"warranty_months":6}]}]}`,
+			serial)
+		expectSaleSerialRefusal(t, f.serve(t, f.request(2, "POST", "/api/sales", stillSold)),
+			409, "serial_already_sold", serial)
+	}
+}
+
+// TestSaleHistoryRowPublishesItsReturn pins T4/S15 on the page the history is built from: every row
+// states the money it already returned and whether nothing is left, in the three states a sale can
+// be in, and the row of a sale that returned nothing states the canonical zero instead of a missing
+// key. The state is the database's own aggregate, so a screen that reads it survives a reload or a
+// change of section without keeping any memory of its own.
+func TestSaleHistoryRowPublishesItsReturn(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	untouched := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	partly := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 3, "96000.00", 6))))
+	whole := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(partly.ID),
+		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 1)))))
+	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(whole.ID),
+		saleCancellationBody(saleReturnKey(), saleReturnReason))))
+	page := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?page_size=10", "")))
+	if page.TotalSales != 3 || len(page.Sales) != 3 {
+		t.Fatalf("the page must publish the three sales of the branch: %+v", page)
+	}
+	rows := make(map[int64]saleSummaryDTO, len(page.Sales))
+	for _, row := range page.Sales {
+		rows[row.ID] = row
+	}
+	for _, want := range []struct {
+		state string
+		id    int64
+		money string
+		whole bool
+	}{
+		{"no return", untouched.ID, "0.00", false},
+		{"returned in part", partly.ID, "96000.00", false},
+		{"returned whole", whole.ID, "192000.00", true},
+	} {
+		row, ok := rows[want.id]
+		if !ok || row.Returns.ReturnedAmount != want.money || row.Returns.FullyReturned != want.whole {
+			t.Fatalf("%s: the row must publish its return state: %+v", want.state, row)
+		}
+	}
+	// The page and the detail are two reads of the same fact, so they never disagree about one sale:
+	// what the row says the sale returned whole is what the modal of the return reads (S15).
+	detail := saleDetailWire(t, f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/sales/%d", whole.ID), "")))
+	if detail.Returns.ReturnedAmount != rows[whole.ID].Returns.ReturnedAmount ||
+		detail.Returns.FullyReturned != rows[whole.ID].Returns.FullyReturned {
+		t.Fatalf("the page and the detail must agree: %+v %+v", rows[whole.ID].Returns, detail.Returns)
+	}
+}
+
+// TestSaleDetailHTTPPublishesWhatIsLeft pins T3's read model before and after a return: what the
+// sale sold, what came back and what is left, per line and per unit, together with the month the
+// return lives in, which is the server's answer and never the screen's (S5).
+func TestSaleDetailHTTPPublishesWhatIsLeft(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	created := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	target := fmt.Sprintf("/api/sales/%d", created.ID)
+	before := saleDetailWire(t, f.serve(t, f.request(2, "GET", target, "")))
+	if before.Returns.ReturnedAmount != "0.00" || before.Returns.FullyReturned || before.Returns.Expired {
+		t.Fatalf("a sale with no return must read as nothing returned: %+v", before.Returns)
+	}
+	sold, err := time.Parse(time.RFC3339, before.CreatedAt)
+	if err != nil {
+		t.Fatalf("the document must carry its own moment: %v", err)
+	}
+	deadline, err := time.Parse(time.RFC3339, before.Returns.Deadline)
+	if err != nil || !deadline.Equal(sold.Add(30*24*time.Hour)) {
+		t.Fatalf("the month must be the server's thirty days: %q %v", before.Returns.Deadline, err)
+	}
+	if len(before.Returns.Lines) != 1 || before.Returns.Lines[0].VariantID != 1 ||
+		before.Returns.Lines[0].Sold != 2 || before.Returns.Lines[0].Returned != 0 ||
+		before.Returns.Lines[0].Remaining != 2 {
+		t.Fatalf("the line must state the whole sale as remaining: %+v", before.Returns.Lines)
+	}
+	if len(before.Returns.Units) != 2 {
+		t.Fatalf("the detail must publish one row per sold unit: %+v", before.Returns.Units)
+	}
+	for i, unit := range before.Returns.Units {
+		if unit.VariantID != 1 || unit.Ordinal != i+1 || unit.Returned ||
+			unit.SerialNumber != before.Lines[0].Units[i].SerialNumber {
+			t.Fatalf("every sold unit must read as live: %+v", before.Returns.Units)
+		}
+	}
+	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(created.ID),
+		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 1)))))
+	after := saleDetailWire(t, f.serve(t, f.request(2, "GET", target, "")))
+	if after.Returns.ReturnedAmount != "96000.00" || after.Returns.FullyReturned ||
+		after.Returns.Lines[0].Returned != 1 || after.Returns.Lines[0].Remaining != 1 {
+		t.Fatalf("the detail must state what came back and what is left: %+v", after.Returns)
+	}
+	if !after.Returns.Units[0].Returned || after.Returns.Units[1].Returned {
+		t.Fatalf("the detail must name the unit that came back: %+v", after.Returns.Units)
+	}
+	// The month is the server's: a sale of thirty-one days reads as expired, so the screen neither
+	// offers the button nor guesses the date.
+	f.backdate(t, created.ID, 31)
+	expired := saleDetailWire(t, f.serve(t, f.request(2, "GET", target, "")))
+	if !expired.Returns.Expired {
+		t.Fatalf("a sale past its month must read as expired: %+v", expired.Returns)
+	}
+	if _, err := time.Parse(time.RFC3339, expired.Returns.Deadline); err != nil {
+		t.Fatalf("the deadline must be a moment: %q", expired.Returns.Deadline)
+	}
+}
+
+// TestSaleReturnHTTPReplaysTheSameDocument pins S16 on the wire: the operation key is the caller's,
+// a replay answers the document already stated and writes no second one, and the same key with
+// another document is a conflict.
+func TestSaleReturnHTTPReplaysTheSameDocument(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	created := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	key := saleReturnKey()
+	body := saleCancellationBody(key, saleReturnReason)
+	first := saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(created.ID), body)))
+	stock, reserved := f.stock(t, 2, 1)
+	// The replay is the same document, and nothing is written twice.
+	again := saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(created.ID), body)))
+	if again.ID != first.ID || again.Amount != first.Amount || again.Kind != first.Kind ||
+		again.CreatedAt != first.CreatedAt || again.Reason != first.Reason {
+		t.Fatalf("a replay must answer the stored document: %+v want %+v", again, first)
+	}
+	if count := f.returnsOf(t, created.ID); count != 1 {
+		t.Fatalf("a replay must not state a second document, got %d", count)
+	}
+	if after, afterReserved := f.stock(t, 2, 1); after != stock || afterReserved != reserved {
+		t.Fatalf("a replay must not credit the stock twice: %d/%d want %d/%d",
+			after, afterReserved, stock, reserved)
+	}
+	if refunds := f.refunds(t, 2); len(refunds) != 1 {
+		t.Fatalf("a replay must not pay twice: %+v", refunds)
+	}
+	// The same key with another document is a conflict, never a second document.
+	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(created.ID),
+		saleCancellationBody(key, "Cliente cambió de opinión")), 409, "retry_conflict")
+	if count := f.returnsOf(t, created.ID); count != 1 {
+		t.Fatalf("a conflict must not state a second document, got %d", count)
+	}
+}
+
+// TestSaleReturnHTTPWarrantyOfAReturnedUnit pins S12 on the wire: the warranty of a sale stops
+// covering the unit that came back, and a sale with nothing left to warranty answers gone with its
+// own code.
+func TestSaleReturnHTTPWarrantyOfAReturnedUnit(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	created := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 12))))
+	serials := []string{created.Lines[0].Units[0].SerialNumber, created.Lines[0].Units[1].SerialNumber}
+	target := fmt.Sprintf("/api/sales/%d/warranty.pdf", created.ID)
+	whole := f.serve(t, f.request(2, "GET", target, ""))
+	if whole.Code != 200 {
+		t.Fatalf("the warranty of a sale that was not returned must download: %d %s",
+			whole.Code, whole.Body.String())
+	}
+	for _, serial := range serials {
+		if !bytes.Contains(whole.Body.Bytes(), []byte(serial)) {
+			t.Fatalf("the warranty must name every sold unit, %q is missing", serial)
+		}
+	}
+	// One unit comes back: its row is gone from the paper and the other one stays.
+	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(created.ID),
+		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 1)))))
+	partial := f.serve(t, f.request(2, "GET", target, ""))
+	if partial.Code != 200 || partial.Header().Get("Content-Type") != "application/pdf" {
+		t.Fatalf("the warranty of a partly returned sale must download: %d %s",
+			partial.Code, partial.Body.String())
+	}
+	if bytes.Contains(partial.Body.Bytes(), []byte(serials[0])) {
+		t.Fatalf("the warranty must not cover the returned unit %q", serials[0])
+	}
+	if !bytes.Contains(partial.Body.Bytes(), []byte(serials[1])) || !bytes.Contains(partial.Body.Bytes(), []byte("12 meses")) {
+		t.Fatal("the warranty must still cover the unit that stayed")
+	}
+	// S12: the document states the money of what it still covers. The two batteries were sold for
+	// 192000.00 and one came back, so the document that prints one row of 96000.00 states a total of
+	// 96000.00 -- never the frozen total of the units that are no longer covered. The settlement rows
+	// are a different fact: they are the money that was actually handed over at the counter, and they
+	// stay as persisted.
+	body := partial.Body.Bytes()
+	if bytes.Contains(body, []byte("Total: Bs 192.000,00")) {
+		t.Fatal("the warranty of a partly returned sale must not state the money of the units that came back")
+	}
+	if !bytes.Contains(body, []byte("Total: Bs 96.000,00")) {
+		t.Fatal("the warranty of a partly returned sale must state the money of what it still covers")
+	}
+	// The last unit comes back, and nothing is left to warrant.
+	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(created.ID),
+		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 1)))))
+	f.rejected(t, f.request(2, "GET", target, ""), 410, "warranty_cancelled")
+}
+
+// TestSaleReturnHTTPDrawerRefusal pins S3 and S19 on the wire: the money of a return leaves the
+// till of the open period, and a return the till cannot pay is refused with its own code instead of
+// an outage. The bound is the drawer's and no exception of the return.
+func TestSaleReturnHTTPDrawerRefusal(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	// A sale settled by card collected no cash: there is nothing in the till to pay it back with.
+	card := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales",
+		saleSettlementBody(1, 1, `[{"method":"card","amount":"96000.00"}]`))))
+	key := saleReturnKey()
+	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(card.ID),
+		saleCancellationBody(key, saleReturnReason)), 409, "drawer_insufficient")
+	// The branch records the cash of its till and the very same document is admitted: the same key
+	// was never stored, because the refusal wrote nothing.
+	f.fund(t, 2, "100000.00")
+	document := saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(card.ID),
+		saleCancellationBody(key, saleReturnReason))))
+	if document.Amount != "96000.00" || document.Kind != "cancelacion" {
+		t.Fatalf("the funded till must pay the return: %+v", document)
+	}
+}
+
+// TestSaleReturnHTTPFrozenBranch pins the freeze of 035 on this door: a branch with an open
+// settlement returns nothing, and the refusal is the frozen-branch code the rest of the house
+// publishes, never an outage.
+func TestSaleReturnHTTPFrozenBranch(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	created := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 1, "96000.00", 6))))
+	f.freeze(t, 2)
+	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(created.ID),
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 409, "branch_frozen")
+}
+
+// TestSaleReturnHTTPRefusals pins every refusal this route publishes on the wire, one code each:
+// the month that closed, the remainder the sale no longer holds, the battery in custody, a sale
+// issued before the sold units, a cancellation after another return, another branch's sale, and
+// the framing of the request. Every one of them leaves the stock, the documents and the till
+// exactly as they were.
+func TestSaleReturnHTTPRefusals(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2, 3)
+	created := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	target := saleReturnPath(created.ID)
+	// The framing is exact: the kind, the key and the motive, and the lines of a partial return.
+	// A cancellation never states lines of its own because it states the whole sale.
+	for name, body := range map[string]string{
+		"empty_object":    `{}`,
+		"array_root":      `[]`,
+		"null_root":       `null`,
+		"truncated":       saleCancellationBody(saleReturnKey(), saleReturnReason)[:20],
+		"trailing":        saleCancellationBody(saleReturnKey(), saleReturnReason) + `{}`,
+		"unknown_key":     `{"kind":"cancelacion","operation_key":"` + saleReturnKey() + `","reason":"m","sale_id":1}`,
+		"duplicate_key":   `{"kind":"cancelacion","operation_key":"` + saleReturnKey() + `","reason":"m","reason":"m"}`,
+		"no_kind":         `{"operation_key":"` + saleReturnKey() + `","reason":"m"}`,
+		"unknown_kind":    `{"kind":"total","operation_key":"` + saleReturnKey() + `","reason":"m"}`,
+		"numeric_kind":    `{"kind":7,"operation_key":"` + saleReturnKey() + `","reason":"m"}`,
+		"lines_on_cancel": `{"kind":"cancelacion","operation_key":"` + saleReturnKey() + `","reason":"m","lines":[]}`,
+		"no_lines":        `{"kind":"devolucion","operation_key":"` + saleReturnKey() + `","reason":"m"}`,
+		"empty_lines":     saleReturnBody(saleReturnKey(), "m"),
+		"line_unknown":    saleReturnBody(saleReturnKey(), "m", `{"variant_id":1,"quantity":1,"unit_price":"1.00"}`),
+		"line_no_qty":     saleReturnBody(saleReturnKey(), "m", `{"variant_id":1}`),
+		"line_zero_qty":   saleReturnBody(saleReturnKey(), "m", saleReturnLineJSON(1, 0)),
+		"line_bound":      saleReturnBody(saleReturnKey(), "m", fmt.Sprintf(`{"variant_id":1,"quantity":%d}`, sales.MaxQuantity+1)),
+		"short_key":       saleCancellationBody("abc", saleReturnReason),
+		"blank_reason":    saleCancellationBody(saleReturnKey(), "   "),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f.rejectedReturn(t, f.request(2, "POST", target, body), 400, "invalid_request")
+		})
+	}
+	// A query string on this mutation is a framing error, and no session or no guard is refused
+	// before any document is read.
+	f.rejectedReturn(t, f.request(2, "POST", target+"?confirm=1",
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 400, "invalid_request")
+	f.rejectedReturn(t, f.request(2, "POST", target+"?",
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 400, "invalid_request")
+	f.rejectedReturn(t, f.request(0, "POST", target,
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 401, "unauthenticated")
+	f.rejectedReturn(t, f.request(1, "POST", target,
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 403, "forbidden")
+	for _, mutate := range []func(*http.Request){
+		func(r *http.Request) { r.Header.Del("X-CSRF-Token") },
+		func(r *http.Request) { r.Header.Set("Origin", "https://elsewhere.example") },
+		func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
+	} {
+		r := f.request(2, "POST", target, saleCancellationBody(saleReturnKey(), saleReturnReason))
+		mutate(r)
+		f.rejectedReturn(t, r, 403, "forbidden")
+	}
+	// An impossible id is not found, never a malformed request.
+	for _, path := range []string{"/api/sales/abc/returns", "/api/sales/0/returns",
+		"/api/sales/999999/returns"} {
+		f.rejectedReturn(t, f.request(2, "POST", path,
+			saleCancellationBody(saleReturnKey(), saleReturnReason)), 404, "not_found")
+	}
+	// S4: only the branch that sold returns, and the refusal is its own code.
+	theirs := saleCreatedWire(t, f.serve(t, f.request(3, "POST", "/api/sales", saleBody(1, 1, "96000.00", 6))))
+	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(theirs.ID),
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 404, "not_found")
+	// S15: what the sale no longer holds is its own refusal, and it names the line.
+	before := f.returnsSnapshot(t)
+	w := f.serve(t, f.request(2, "POST", target,
+		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 3))))
+	expectSaleRefusal(t, w, 409, "return_exceeds_remaining")
+	if f.returnsSnapshot(t) != before {
+		t.Fatal("a refused remainder must not write a return")
+	}
+	// S5: a sale of thirty-one days cannot be returned, and the refusal names the month.
+	old := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 1, "96000.00", 6))))
+	f.backdate(t, old.ID, 31)
+	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(old.ID),
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 409, "return_window_closed")
+	// S11: a sale issued before the sold units has no battery to put back on a shelf.
+	preVertical := f.storedSale(t, storedLine{variantID: 1, quantity: 1, unitPrice: "96000.00"})
+	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(preVertical),
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 409, "sale_without_units")
+	// S7: a battery in custody for an open claim is not bought back, and the refusal names the
+	// serial the branch has to tell the client at the counter.
+	claimed := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	claimedSerial := claimed.Lines[0].Units[1].SerialNumber
+	f.claim(t, claimedSerial)
+	before = f.returnsSnapshot(t)
+	w = f.serve(t, f.request(2, "POST", saleReturnPath(claimed.ID),
+		saleCancellationBody(saleReturnKey(), saleReturnReason)))
+	expectSaleSerialRefusal(t, w, 409, "unit_under_claim", claimedSerial)
+	if f.returnsSnapshot(t) != before {
+		t.Fatal("a refused claim must not write a return")
+	}
+	// S1: a cancellation is the only return of its sale, so a sale that already came back in part
+	// is not cancelled.
+	partly := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", saleBody(1, 2, "96000.00", 6))))
+	saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(partly.ID),
+		saleReturnBody(saleReturnKey(), saleReturnReason, saleReturnLineJSON(1, 1)))))
+	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(partly.ID),
+		saleCancellationBody(saleReturnKey(), saleReturnReason)), 409, "cancellation_only")
+}
+
+// TestSaleReturnFailureMapping pins the published codes of every return refusal this boundary can
+// answer, so no two of them are ever collapsed into one: each sentinel keeps its own status and
+// code, the two unit refusals name the serial the branch has to tell the client, the remainder
+// names the line, and a refusal that lost its evidence is answered without inventing one.
+func TestSaleReturnFailureMapping(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{sales.ErrReturnWindow, 409, "return_window_closed"},
+		{sales.ErrReturnPrice, 409, "return_price_mismatch"},
+		{sales.ErrReturnTotal, 409, "return_total_mismatch"},
+		{sales.ErrReturnUnits, 409, "return_units_mismatch"},
+		{sales.ErrCancellationOnly, 409, "cancellation_only"},
+		{sales.ErrPreUnitsSale, 409, "sale_without_units"},
+		{sales.ErrOtherBranch, 404, "not_found"},
+		{sales.ErrDrawerInsufficient, 409, "drawer_insufficient"},
+		{sales.ErrRetryConflict, 409, "retry_conflict"},
+		{sales.ErrBranchFrozen, 409, "branch_frozen"},
+		{sales.ErrInvalid, 400, "invalid_request"},
+		{sales.ErrNotFound, 404, "not_found"},
+		// A refusal this boundary has no code for fails closed, and no refusal is published as an
+		// outage just because it is unusual.
+		{sales.ErrUnavailable, 503, "service_unavailable"},
+		{fmt.Errorf("opaque failure"), 503, "service_unavailable"},
+	} {
+		w := httptest.NewRecorder()
+		// The refusal is wrapped exactly as the store reports it, so the mapping is the object's
+		// own class and not a bare identity.
+		saleFailure(w, fmt.Errorf("wrapped: %w", tc.err))
+		expectTransferError(t, w, tc.status, tc.code)
+	}
+	// A line that asks for more than the sale holds names the variant the counter has to point at.
+	for _, tc := range []struct {
+		err     error
+		variant int64
+	}{
+		{&sales.ReturnExceeds{VariantID: 3}, 3},
+		{fmt.Errorf("wrapped: %w", &sales.ReturnExceeds{VariantID: 12}), 12},
+	} {
+		w := httptest.NewRecorder()
+		saleFailure(w, tc.err)
+		if w.Code != 409 || w.Body.String() != fmt.Sprintf(`{"error":"return_exceeds_remaining","variant_id":%d}`+"\n", tc.variant) {
+			t.Fatalf("the remainder must name its line: %d %s", w.Code, w.Body.String())
+		}
+		if !errors.Is(tc.err, sales.ErrReturnExceeds) {
+			t.Fatal("the remainder must stay its own domain refusal")
+		}
+	}
+	// A refusal that lost its line is still the same refusal, answered with the house envelope
+	// instead of an invented id.
+	w := httptest.NewRecorder()
+	saleFailure(w, &sales.ReturnExceeds{})
+	if w.Code != 409 || w.Body.String() != `{"error":"return_exceeds_remaining"}`+"\n" {
+		t.Fatalf("a remainder without a line must not invent one: %d %s", w.Code, w.Body.String())
+	}
+	// The two unit refusals name the serial, because the serial is what the branch tells the client
+	// at the counter; a refusal that lost it keeps the house envelope.
+	for _, tc := range []struct {
+		err    error
+		code   string
+		serial string
+	}{
+		{&sales.UnitClaimed{Serial: "ABC123"}, "unit_under_claim", "ABC123"},
+		{&sales.UnitAlreadyReturned{Serial: "ABC124"}, "unit_already_returned", "ABC124"},
+		{fmt.Errorf("wrapped: %w", &sales.UnitClaimed{Serial: "ABC125"}), "unit_under_claim", "ABC125"},
+	} {
+		w := httptest.NewRecorder()
+		saleFailure(w, tc.err)
+		if w.Code != 409 || w.Body.String() != fmt.Sprintf(`{"error":%q,"serial_number":%q}`+"\n", tc.code, tc.serial) {
+			t.Fatalf("a refused unit must name its serial: %d %s", w.Code, w.Body.String())
+		}
+	}
+	for _, tc := range []struct {
+		err  error
+		code string
+	}{
+		{&sales.UnitClaimed{}, "unit_under_claim"},
+		{&sales.UnitAlreadyReturned{}, "unit_already_returned"},
+		{&sales.UnitClaimed{Serial: " padded "}, "unit_under_claim"},
+		{&sales.UnitAlreadyReturned{Serial: "ABC\u0000"}, "unit_already_returned"},
+	} {
+		w := httptest.NewRecorder()
+		saleFailure(w, tc.err)
+		if w.Code != 409 || w.Body.String() != fmt.Sprintf(`{"error":%q}`+"\n", tc.code) {
+			t.Fatalf("a refusal without a serial must not invent one: %d %s", w.Code, w.Body.String())
+		}
+	}
+	if !errors.Is(&sales.UnitClaimed{}, sales.ErrUnitClaimed) ||
+		!errors.Is(&sales.UnitAlreadyReturned{}, sales.ErrUnitAlreadyReturned) {
+		t.Fatal("a refused unit must stay recognizable as its own domain error")
+	}
+}
+
+// expectSaleRefusal proves a refusal carries its own status and code, whatever else it names beside
+// them: the code is the part the caller acts on and two refusals never share one.
+func expectSaleRefusal(t *testing.T, w *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	var body map[string]json.RawMessage
+	if w.Code != status || w.Header().Get("Content-Type") != "application/json" ||
+		json.Unmarshal(w.Body.Bytes(), &body) != nil || string(body["error"]) != `"`+code+`"` {
+		t.Fatalf("%s must be answered with %d: %d %s", code, status, w.Code, w.Body.String())
+	}
+}
+
+// expectSaleSerialRefusal proves a refusal names the battery it refused, exactly as the branch has
+// to tell the client at the counter.
+func expectSaleSerialRefusal(t *testing.T, w *httptest.ResponseRecorder, status int, code, serial string) {
+	t.Helper()
+	if w.Code != status || w.Header().Get("Content-Type") != "application/json" ||
+		w.Body.String() != fmt.Sprintf(`{"error":%q,"serial_number":%q}`+"\n", code, serial) {
+		t.Fatalf("%s must name serial %q: %d %s", code, serial, w.Code, w.Body.String())
 	}
 }

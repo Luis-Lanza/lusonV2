@@ -53,13 +53,20 @@ type MetricsSales struct {
 }
 
 // MetricsCash is the operational drawer of the period: what it opened with, the cash the sales
-// collected, the expenses paid out of it and the expectation they produce, with the counted
-// amount and the difference when the branch counted. A count and a difference are null while the
-// period is live, because a difference of zero would be a count nobody made.
+// collected, the net expense the branch paid, the signed effect of every movement of the same window and
+// the expectation they produce, with the counted amount and the difference when the branch counted. A
+// count and a difference are null while the period is live, because a difference of zero would be a
+// count nobody made.
+//
+// Effective is the third term of the drawer's ONE rule -- opening + sales + effective = expected -- and it
+// is published instead of left to the reader: the expenses are only the `gasto` rows of the window, so a
+// period that paid anything that is not an expense of the branch -- the return of a sale, an aporte, a
+// recaudacion, a correction of them -- cannot be closed on `opening + sales - expenses` (S17).
 type MetricsCash struct {
 	Opening    Money
 	Sales      Money
 	Expenses   Money
+	Effective  Signed
 	Expected   Signed
 	Counted    *Money
 	Difference *Signed
@@ -332,6 +339,7 @@ func (s *Store) periodMetrics(ctx context.Context, closing Closing) (Metrics, er
 			Opening:    closing.OpeningCash,
 			Sales:      closing.CashSales,
 			Expenses:   closing.CashExpenses,
+			Effective:  closing.CashEffective,
 			Expected:   closing.ExpectedCash,
 			Counted:    closing.CountedCash,
 			Difference: closing.CashDifference,
@@ -902,10 +910,10 @@ func fundTodayMetrics(ctx context.Context, q querier, branch int64) (MetricsFund
 }
 
 // stored revalidates one row of the ledger view and publishes it as the card states it, returning
-// whether the row is one this domain could have written: the kind is one of the four the ledger admits,
+// whether the row is one this domain could have written: the kind is one of the five the ledger admits,
 // the effect kind is a direction and never the correction itself, a correction is the only kind whose
-// effect kind is its own, the amount is canonical and positive, and the effect is canonical money of
-// the same magnitude in the direction that kind states (S4, S6, S13). A row that fails any of them is
+// effect kind is its own, the amount is canonical and positive, and the effect is canonical money of the
+// same magnitude in the direction that kind states (S4, S6, S13, S17). A row that fails any of them is
 // never published: the caller fails closed.
 func (m *MetricsMovement) stored(effectKind, amount, effect string) bool {
 	if !metricsMovementKind(m.Kind) || !cashMovementEffectKind(effectKind) ||
@@ -929,10 +937,10 @@ func (m *MetricsMovement) stored(effectKind, amount, effect string) bool {
 	return true
 }
 
-// metricsMovementKind admits the four kinds the ledger writes: the expense the branch paid out of the
-// drawer, the collection it gave up, the contribution it received and the correction that answers one of
-// them. The admission itself is the ledger's own, reused instead of restated, so no two readers spell
-// the four kinds differently (S13).
+// metricsMovementKind admits the five kinds the ledger writes: the expense the branch paid out of the
+// drawer, the collection it gave up, the contribution it received, the return it handed back when a sale
+// came back and the correction that answers one of them. The admission itself is the ledger's own, reused
+// instead of restated, so no two readers spell the kinds differently (S13, S17).
 func metricsMovementKind(kind string) bool { return cashMovementKind(kind) }
 
 // closedCommission sums the commission the branch earned in the settlements it closed. A live

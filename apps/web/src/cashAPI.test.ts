@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   CashAPIError, canonicalCashCorrection, canonicalCashInput, cashErrorMessages, cashEvidenceRefusal,
-  cashFailureIsDefinite, cashKindMovesIn, cashLedgerPath, cashMaxEvidenceBytes, cashMaxEvidenceSide,
+  cashFailureIsDefinite, cashKindLabels, cashKindMovesIn, cashLedgerPath, cashMaxEvidenceBytes,
+  cashMaxEvidenceSide,
   createCashAPI, matchesCashCorrection, matchesCashInput,
   parseCashCategories, parseCashCorrection, parseCashError, parseCashLedger, parseCashMovement,
   type CashCorrectionInput, type CashErrorCode, type CashMovementInput,
@@ -124,6 +125,40 @@ describe('the operational drawer is read as it was written', () => {
     expect(Object.isFrozen(book)).toBe(true);
     expect(Object.isFrozen(book.movements)).toBe(true);
     expect(Object.isFrozen(book.movements[0])).toBe(true);
+  });
+
+  it('reads a sale return out of the book as the money it handed back', () => {
+    // A sale comes back: the row is the fourth kind of the book the branch reads, it names no target and
+    // no motive, and its money leaves the drawer with its own kind -- never as a gasto renamed (S17).
+    const book = parseCashLedger(ledgerBody({
+      opening: '100000.00', sales: '0.00', effective: '-96000.00', expected: '4000.00',
+      movements: [entry({ id: 21, kind: 'devolucion', effect_kind: 'devolucion', amount: '96000.00',
+        effective: '-96000.00', description: 'Devolución de la venta 000001',
+        occurred_at: '2026-11-13T09:12:00Z' })],
+    }));
+    expect(book.movements).toEqual([{
+      id: 21, kind: 'devolucion', effect_kind: 'devolucion', amount_cents: 9_600_000n,
+      effective_cents: -9_600_000n, description: 'Devolución de la venta 000001',
+      occurred_at: '2026-11-13T09:12:00Z', created_by_account_id: 2,
+      created_by_username: 'sucursal_a', corrects_id: null,
+      category_id: null, category_label: null, evidence: null,
+    }]);
+    expect(book.effective_cents).toBe(-9_600_000n);
+    expect(book.expected_cents).toBe(400_000n);
+    // The row is shown in the branch's own book, so the kind is written with its word.
+    expect(cashKindLabels.devolucion).toBe('Devolución');
+    // The direction stays strict: the one kind that puts money into the drawer is the contribution, so a
+    // return whose effect enters it is not a row this book wrote.
+    expect(() => parseCashLedger(ledgerBody({
+      effective: '-96000.00', expected: '4000.00',
+      movements: [entry({ kind: 'devolucion', effect_kind: 'devolucion', amount: '96000.00',
+        effective: '96000.00' })],
+    }))).toThrow();
+    // A wider list is not a permissive one: a kind the book never writes is still refused whole.
+    expect(() => parseCashLedger(ledgerBody({
+      movements: [entry({ kind: 'ajuste', effect_kind: 'ajuste', amount: '96000.00',
+        effective: '-96000.00' })],
+    }))).toThrow();
   });
 
   it('reads the motive of an expense with the copy of the label the row was written with', () => {

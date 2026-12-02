@@ -94,20 +94,23 @@ sale scope is enforced twice.
 | `/api/sales` | POST | `201` with the created document |
 | `/api/sales` | GET | `200` with one page of the branch history |
 | `/api/sales/sellable` | GET | `200` with one page of the sellable catalogue |
-| `/api/sales/{id}` | GET | `200` with the document and its catalogue-resolved lines |
+| `/api/sales/{id}` | GET | `200` with the document, its catalogue-resolved lines and what it already returned |
 | `/api/sales/{id}/warranty.pdf` | GET | `200` with the warranty of the document as a PDF download |
+| `/api/sales/{id}/returns` | POST | `201` with the return document: the whole sale coming back or part of it |
 
 Any other method is `405 method_not_allowed`: the collection advertises
-`Allow: GET, POST` and the three reads advertise `Allow: GET`.
+`Allow: GET, POST`, the three reads advertise `Allow: GET`, and the return advertises
+`Allow: POST`.
 
 The mutation requires the usual same-origin session cookie, `Origin`,
 `Sec-Fetch-Site: same-origin` and `X-CSRF-Token`; the reads require the session only.
-A query string on the mutation is rejected.
+A query string on a mutation is rejected.
 
 `/api/sales/sellable` is registered as a literal beside `/api/sales/{id}`, so the
-catalogue can never be read as a document id, and `/api/sales/{id}/warranty.pdf` is
-registered as a literal suffix of the document, so the id is still one segment. Any other
-path below the collection is `404 not_found` as JSON, and an ambiguous path is refused
+catalogue can never be read as a document id, and `/api/sales/{id}/warranty.pdf` and
+`/api/sales/{id}/returns` are registered as literal suffixes of the document, so the id is
+still one segment. Any other path below the collection is `404 not_found` as JSON, and an
+ambiguous path is refused
 before it can be cleaned or redirected: a doubled slash, a `.` or `..` segment, a
 backslash, a NUL, or an encoded alias (`%31` for `1`, `%70ellable` for `sellable`) is
 `404 not_found`.
@@ -277,7 +280,8 @@ is simply absent from it.
  "sales":[{"id":1,"branch_sequence":1,"warranty_number":"2-000001",
   "payment_method":"mixed","customer_name":"Cliente Mostrador","total":"192000.00",
   "created_at":"2026-11-04T23:35:02Z","lines":1,
-  "units_total":2,"units_with_warranty":1}]}
+  "units_total":2,"units_with_warranty":1,
+  "returns":{"returned_amount":"0.00","fully_returned":false,"expired":false}}]}
 ```
 
 | Field | Meaning |
@@ -290,7 +294,8 @@ is simply absent from it.
 | `sales[].customer_name`, `total`, `created_at` | The rest of the document header; `customer_name` is empty for a product-only sale that names nobody |
 | `sales[].lines` | How many lines the document holds (a count, not the lines) |
 | `sales[].units_total` | How many physical batteries the sale carries |
-| `sales[].units_with_warranty` | How many of those units were sold **with** a warranty; the rest were taken without one, so the history names an unwarranted sale without unfolding it |
+| `sales[].units_with_warranty` | How many of those units are **still** under warranty: a unit was sold **with** a warranty and no return names it. The rest were taken without one or already came back, so the history names an unwarranted or partly returned sale without unfolding it |
+| `sales[].returns` | What the sale already gave back, so a row reads itself as returned without being unfolded: `returned_amount` is the money that came back at the price the sale was sold for, `fully_returned` says whether nothing is left to return (S15), and `expired` says whether the month of the sale is already over (S5) |
 
 A sale issued **before** this contract has no units at all: its lines were stored when a
 term belonged to the line and a serial was not recorded. Such a document answers
@@ -305,6 +310,29 @@ The history never carries prices, the settlement, the serials or the address: th
 read does. It does carry the two unit counts, so a battery sold without warranty is
 legible from the list itself. A mixed sale is selected with `payment_method=mixed`, and the single-method
 filters (`cash`, `card`, `transfer`) never select it.
+
+`returns` is the one additive key of a row, and it is **always present**: a sale that never
+returned anything states the canonical zero `0.00` and `false`, never a missing key, because the
+absence of a return is a fact of the sale and not a gap in the answer. It is what a row needs to
+render itself — the tag «Devuelta» or «Devolución parcial», the reason it no longer takes a return,
+and whether the row still offers «Devolver» — and not the detail's block of lines and units, which
+the modal of the return reads when it states the next document. The value is one aggregate over the
+sale's own returns inside the page statement itself, so a page is still two statements whatever its
+size, and a client that knew nothing about returns keeps reading the row it always read.
+`fully_returned` is the same fact the detail publishes line by line: the pieces that came back are
+the pieces the sale sold.
+
+`returns.expired` is the month of the sale (S5), and it is the **server's** answer: the same page
+statement derives the sale's deadline as `created_at + interval '30 days'` — the window the return
+door itself counts, `LV024` — and compares it with the database's own clock. The screen therefore
+never computes the month and never reads the clock of the machine it runs on: a branch whose clock
+is wrong cannot offer a return the server will refuse, and the tag «Fuera de plazo» is the server's
+word and never the browser's. A sale past its month is still listed and still reads
+itself; the row states the reason instead of offering «Devolver», and the modal keeps its own
+refusal for the month that closes while the page is open. The key is additive: a page published
+before this fact answers the block it always did, without `expired`, and such a row keeps offering
+the modal, which reads the sale and refuses what it no longer holds — an older server never promised
+the deadline, so the screen does not invent it.
 
 ## Read one sale
 
@@ -362,6 +390,124 @@ and `brand`, `model`, `capacity_ah` and `polarity` are **absent** from that line
 
 A **battery** line keeps exactly the keys it always had — `brand`, `model`,
 `capacity_ah`, `polarity` and its `units` — and never publishes `identity`.
+
+The document also states what it already returned and what is left, under `returns`, so the
+screen can decide what the modal of the return offers (see
+[What the sale already returned](#what-the-sale-already-returned)).
+
+## What the sale already returned
+
+The detail of a sale publishes what it already returned and what is left under `returns`, so
+the screen decides what the modal of the return offers from one answer instead of deriving it
+twice (S15):
+
+```json
+"returns":{"returned_amount":"96000.00","fully_returned":false,
+ "deadline":"2026-12-04T23:35:02Z","expired":false,
+ "lines":[{"variant_id":1,"sold":2,"returned":1,"remaining":1}],
+ "units":[{"variant_id":1,"ordinal":1,"serial_number":"ABC123","returned":true},
+          {"variant_id":1,"ordinal":2,"serial_number":"ABC124","returned":false}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `returned_amount` | The money the sale already returned, canonical; the canonical zero `"0.00"` while nothing came back |
+| `fully_returned` | Whether nothing is left of the sale, so the counter no longer offers returning it (S15) |
+| `deadline` | Thirty running days from `sales.created_at`, computed by the server (S5) |
+| `expired` | Whether the month already closed; the screen neither computes it nor decides it |
+| `lines[]` | Per line: what it `sold`, what it `returned` and what `remaining` |
+| `units[]` | Per sold battery: its `ordinal`, its `serial_number` and whether a return already named it |
+
+The key is additive: the header, the settlement, the client and the lines of the document keep
+exactly the shape they always published. A sale issued before the sold units publishes `units:
+[]`, because it recorded no series, and every line of it still reads as remaining.
+
+## Return a sale
+
+```
+POST /api/sales/{id}/returns
+```
+
+The return of a sale is a **document of its own**, never an edit of the sale: `sales` and
+`sale_lines` are immutable by trigger, so what corrects a sale is a new document that answers
+it (S16). One route states both words of the counter (S1): the **whole sale coming back at
+once** — `cancelacion` — and **part of it** — `devolucion`. A sale admits successive partial
+returns until nothing is left, and then it reads as returned whole (S15).
+
+Every rule the document must obey belongs to the database, and
+[`080_sale_returns.sql`](../migrations/080_sale_returns.sql) with
+[`081_sale_return_guards.sql`](../migrations/081_sale_return_guards.sql) own them: only the
+branch's own cashier returns, only inside the month the server counts from `sales.created_at`,
+never a sale issued before the sold units, never a battery in custody for an open warranty
+claim, never more than the sale still holds, never one unit twice, never a price that is not
+the price the sale was sold for, never money that is not the money of its lines, and never
+money the till does not hold. This contract states the document and publishes which refusal
+it was; the schema is the authority for the rule.
+
+### Request
+
+```json
+{"kind":"devolucion","operation_key":"caja-2-devolucion-0001",
+ "reason":"Cliente devuelve una batería",
+ "lines":[{"variant_id":1,"quantity":1}]}
+```
+
+* `kind` is one of the two words of the counter: `cancelacion` (the whole sale coming back at
+  once) or `devolucion` (part of it). Any other value is `400 invalid_request`.
+* `operation_key` is the caller's idempotency key: `16` to `128` characters of letters,
+  digits, `-` and `_`. An uncertain retry states the same key and answers the document already
+  stated; the same key with another target, another motive or another set of lines is
+  `409 retry_conflict`, never a second document (S16).
+* `reason` is the mandatory motive, `1` to `500` characters after trimming. A return is money
+  leaving with a story attached, so a blank motive is `400 invalid_request`.
+* `lines` states what comes back: `1` to `190` lines, each exactly `variant_id` and `quantity`,
+  each variant once. A **cancellation states no `lines` at all** — a cancellation is the sale —
+  and a partial return states at least one; a body that sends both, or neither, is
+  `400 invalid_request`.
+* The price, the units, the branch and the money are **never** part of the body: the price is
+  the price the sale was sold for (S14), the returned units are the sale's own sold batteries
+  in ascending ordinal, and the amount is the exact sum of the lines in integer cents, computed
+  by the store and compared again by the database at commit (S18). Money always comes back **in
+  cash from the drawer of the open period**, whatever the sale was paid with (S3, S17): a
+  return writes one `devolucion` movement of the branch's cash book and never a credit note.
+* The guards are the mutation guards of the collection: a completed branch session (`401`
+  without a session, `403` for the warehouse or a session that must still change its password),
+  `Origin`, `Sec-Fetch-Site: same-origin` and `X-CSRF-Token` (`403 forbidden`), and no query
+  string (`400 invalid_request`). `{id}` is a canonical positive integer: a segment that is not
+  one is `404 not_found`, exactly like an unknown sale or a sale of another branch.
+* Decoding is token-exact like the creation: unknown keys (`total`, `unit_price`, `actor_id`,
+  …), duplicate keys, wrong types, missing keys, trailing input and a body that is not valid
+  UTF-8 are `400 invalid_request`.
+
+### Success
+
+```json
+{"return":{"id":4,"sale_id":1,"branch_location_id":2,"kind":"devolucion",
+ "amount":"96000.00","reason":"Cliente devuelve una batería",
+ "created_by_account_id":2,"created_at":"2026-11-05T15:10:00Z",
+ "lines":[{"variant_id":1,"quantity":1,"unit_price":"96000.00",
+  "subtotal":"96000.00",
+  "units":[{"ordinal":1,"serial_number":"ABC123"}]}]}}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The return document |
+| `sale_id` | The sale it answers; the sale itself is never touched |
+| `branch_location_id` | The branch that returned: always the actor's own location |
+| `kind` | `cancelacion` or `devolucion` |
+| `amount` | The money the document hands back, canonical; the exact sum of its lines |
+| `reason` | The motive, trimmed, exactly as persisted |
+| `created_by_account_id` | The session account that stated the document |
+| `created_at` | RFC3339 in UTC |
+| `lines` | The persisted lines, ascending by `variant_id` |
+
+Each line carries the price of the sale (`unit_price`), its exact `subtotal` and one entry of
+`units` per **returned battery**, with the `ordinal` the sale gave the battery and the
+`serial_number` the seller read at the counter; a product line carries `"units": []`, because
+a product is counted and not serialized. A returned battery is sellable stock again, its serial
+can be sold again and its warranty is cancelled with it (S6, S12). The answer is `201` also for
+a replay, because a replay states the same document.
 
 ## Read the sellable catalogue
 
@@ -437,13 +583,25 @@ keys it always had and never publishes `identity`.
 | 400 | `warranty_customer_incomplete` | A sale carrying a battery line does not name the complete client; the body names every missing field in the order `customer_name`, `customer_phone`, `customer_document` |
 | 401 | `unauthenticated` | No session |
 | 403 | `forbidden` | The actor is not a completed branch session of this branch, or the mutation guard failed |
-| 404 | `not_found` | Unknown document, a sale of another branch, a non-canonical id, any other path below the collection, or an aliased path |
+| 404 | `not_found` | Unknown document, a sale of another branch (on the reads and on the return alike: the door never confirms that a foreign document exists), a non-canonical id, any other path below the collection, or an aliased path |
 | 405 | `method_not_allowed` | Any method the route does not serve |
 | 409 | `variant_not_sellable` | The variant's battery has no price in this branch |
 | 409 | `below_minimum` | The line charges less than the branch minimum |
 | 409 | `insufficient_stock` | The branch cannot cover the line (existing stock would fall below zero or below `reserved`) |
 | 409 | `serial_already_sold` | One of the serials of the document was already sold; the refusal names the serial |
 | 409 | `branch_frozen` | The branch has an open account settlement: it does not sell until the settlement is closed (LC001, the freeze of 035) |
+| 409 | `cancellation_only` | The sale already has a return, and a cancellation is the only return of its sale (LV023, S1) |
+| 409 | `drawer_insufficient` | The till of the open period does not hold the money of the return (LC032, S19) |
+| 409 | `retry_conflict` | The operation key already states another return document, or another document's key is being reused (S16) |
+| 409 | `return_exceeds_remaining` | A line asks for more units than the sale still holds; the refusal names the variant (LV025, S15) |
+| 409 | `return_price_mismatch` | The return would not state the price the sale was sold for (LV028, S14) |
+| 409 | `return_total_mismatch` | The money of the document is not the money of its lines (LV030, S18) |
+| 409 | `return_units_mismatch` | A battery line does not bring back one unit per returned battery, or a product line brings one (LV031, S6) |
+| 409 | `return_window_closed` | The month of the sale is over: thirty running days, decided by the server (LV024, S5) |
+| 409 | `sale_without_units` | The sale was issued before the sold units and has no battery to put back on a shelf (LV027, S11) |
+| 409 | `unit_already_returned` | The battery came back once already; the refusal names the serial (LV032, S6) |
+| 409 | `unit_under_claim` | The battery is in custody for an open warranty claim; the refusal names the serial (LV026, S7) |
+| 410 | `warranty_cancelled` | The warranty of a sale that came back whole no longer exists (S12) |
 | 503 | `service_unavailable` | Pool, database, or any unmapped failure |
 
 The three line refusals name the offending variant beside the error code, because the
@@ -516,6 +674,41 @@ stored, `existing` never changes and `reserved` never changes.
 Failures never leak driver, SQL or configuration details; only the database's own
 rejection is trusted.
 
+### Refusals of a return
+
+Every refusal of a return keeps its own code, because a counter that cannot tell a month that
+closed from a till that cannot pay can only guess. The two **unit** refusals name the battery
+the branch has to tell the client about, and a remainder names the line it refused:
+
+```json
+{"error":"unit_under_claim","serial_number":"ABC124"}
+```
+
+```json
+{"error":"unit_already_returned","serial_number":"ABC123"}
+```
+
+```json
+{"error":"return_exceeds_remaining","variant_id":1}
+```
+
+Reached through a door that could not name its evidence, the same refusal is answered with the
+house envelope alone (`{"error":"unit_under_claim"}`, `{"error":"unit_already_returned"}`,
+`{"error":"return_exceeds_remaining"}`), never with an invented serial or variant.
+
+A sale of **another branch** is answered the way the reads answer it: `404 not_found`. The
+refusal stays distinct in the domain -- the session is not the cashier who may sign that
+return (S4) -- but the wire does not confirm that a foreign document exists. A branch cashier
+reaches a return only through their own history, so the only caller who can name a sale of
+another branch is one forging the request, and a `403` would tell them they had found
+something.
+
+A sale that came back whole has nothing left to warrant, so its warranty is answered `410` with
+`warranty_cancelled`; no other route of this API answers that status, so it is stated here and
+nothing else in the contract depends on it. A partly returned sale still downloads its
+warranty, without the rows of the units that came back (see
+[Warranty PDF](#warranty-pdf)).
+
 ## Database invariants
 
 This contract owns three tables, created by migration `025`, extended by `027`, reshaped by
@@ -568,6 +761,37 @@ three amounts close against the total **exactly**. The label therefore cannot co
 its own money, and a settlement the application would accept is still refused by the
 database if it does not add up.
 
+### The return document
+
+Migration `080` adds three tables of its own, and `081` corrects their guards; both files are
+the authority for every rule of a return, and this contract never restates them:
+
+| Table | Shape |
+|---|---|
+| `sale_returns` | one row per return: the unique `operation_key`, the sale it answers, the branch, the kind (`cancelacion` or `devolucion`), the amount and the motive |
+| `sale_return_lines` | one row per returned line: the variant, how many units come back and the price of the sale it answers |
+| `sale_return_units` | one row per returned battery: the ordinal the sale gave it, unique for the sale, which is what frees the serial and cancels the warranty (S6) |
+
+The money of a return is **final in the till** (S16): the movement of kind `devolucion` the document
+writes is not a row the branch corrects, and the admission of the ledger refuses a correction that
+answers one with `LC030`, the code the correction route already publishes as
+`400 correction_target_invalid`. The answer to a return is another return of what still stands (S15),
+never a correction of its money: the stock, the serial and the warranty of the returned units moved
+with the document, so undoing only its money would leave the rest of it standing with no second
+document to state what happened to the battery.
+
+Their doors answer with stable SQLSTATEs, and each one is published as its own code above:
+`LV020` (unknown sale or account), `LV021` (another branch, or not its cashier), `LV022` (a
+sale without lines), `LV023` (a cancellation that is not the sale's only return, or that
+leaves a line standing), `LV024` (the month, `30 days`), `LV025` (the remainder of a line),
+`LV026` (a battery under an open claim, with the serial in the detail), `LV027` (a sale issued
+before the sold units), `LV028` (the price of the sale), `LV029` (the balance row of the
+branch), `LV030` (the money of the document against its lines), `LV031` (one unit per returned
+battery and none per product), `LV032` (a unit that comes back twice), `LV033` (the provenance
+of the till's movement), `LC001` (a frozen branch) and `LC032` (a drawer that cannot pay). The
+stock of the branch returns at the line, the money leaves the till as a `devolucion` movement
+of the open period, and the three tables are append-only like the sale they answer.
+
 ## Warranty PDF
 
 ```
@@ -580,7 +804,8 @@ session (`401` without a session, `403` for the warehouse, a branch that is not 
 seller's own or a session that must still change its password), no query string
 (`400 invalid_request`), and a sale of another branch is `404 not_found` exactly like an
 unknown document, so two branches never print each other's warranties. It is registered
-beside `/api/sales/{id}`, so the document id is still one path segment.
+beside `/api/sales/{id}`, so the document id is still one path segment. A sale that came back
+whole is `410 warranty_cancelled`, because its warranty died with the units.
 
 The response is the document itself:
 
@@ -602,11 +827,15 @@ the date and time of the sale, the client (name, phone and document), **one row 
 physical battery** with the brand, model, capacity and polarity of its variant, the
 `Serie` the seller read at the counter and its term — `12 meses` — or `Sin garantía` when
 the battery was sold without warranty, one row per **payment method with its amount**
-and the stored total. Every price and every row amount are printed **as persisted**, and
-the row amount is the frozen unit price, so the rows of a sale add up to its total:
-changing a branch price afterwards never alters an emitted warranty. The renderer never
-adds the payments up either: it prints the rows and the total the sale recorded. Money is
-printed in the presentation format of the product (`Bs 1.234,56`).
+and the total. Every price, every row amount and every payment are printed **as persisted**:
+the row amount is the frozen unit price and the payment amounts are the money that was
+actually handed over at the counter, so changing a branch price afterwards never alters an
+emitted warranty. The renderer never adds the payments up either: it prints the rows, the
+settlement and the total of the paper. The **total** is the money of what the document still
+covers: the sale's frozen total while nothing came back, and otherwise the frozen total minus
+the money its returns stated — which is exactly what the printed rows add up to (see
+[A returned unit is not covered](#a-returned-unit-is-not-covered)). Money is printed in the
+presentation format of the product (`Bs 1.234,56`).
 
 A sale that names nobody — a product-only sale — prints `Consumidor final` where the name
 would go, and an empty phone or document prints its label with no value after it. The renderer
@@ -622,6 +851,28 @@ mixed sale prints both kinds in the order of its lines.
 The warranty is **always issued**, also when every battery of the sale was taken without
 warranty: "Se emite y dice «sin garantía»". A render failure is still
 `503 service_unavailable`.
+
+### A returned unit is not covered
+
+The warranty is cancelled with the unit it promised (S12): the PDF of a sale that was partially
+returned prints the units that are **still sold** and drops the row of every unit that came
+back, so the paper never promises a guarantee on a battery that is on the shelf again. A
+returned product is dropped the same way, one piece at a time. The **total** follows its own rows:
+the document states the money of what it still covers, so a partly returned sale prints the frozen
+total only while nothing came back, and otherwise the money of the units that stayed — the frozen
+total minus the money its returns stated. The settlement rows are not touched: they state the money
+that was handed over, which is history, and no price is ever recalculated from the list. A sale with
+nothing left to warrant — one that came back whole — answers `410 warranty_cancelled` instead of a
+document.
+
+The screen tells the same fact from the history row, and this is the rule it applies: a sale
+that came back **whole** offers no `PDF`, because the document it would download no longer exists;
+a sale returned **in part** keeps offering it, because that document still covers the units that
+stayed. Hiding the link is therefore not "a sale with a return has no warranty": only the sale with
+nothing left has none, and a partly returned one is exactly the document the client still holds.
+The row reads `returns.fully_returned` for it and never derives the rule from `returned_amount` on
+its own, exactly as it reads `returns.expired` for the month of the sale instead of comparing
+dates itself.
 
 ## Wiring
 

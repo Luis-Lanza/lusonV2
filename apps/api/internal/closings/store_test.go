@@ -4292,6 +4292,50 @@ func (e *env) book(t *testing.T, branch int, kind, amount, description string, c
 	return id
 }
 
+// saleReturn writes one sale return of branch 2 through the schema's own doors and returns the document
+// it stated. It is the only way a `devolucion` row of the till can exist: the money of a return is
+// written by the document that states it, at the depth only a trigger reaches, and a bare ledger insert
+// is refused by name (LV033). The sale is issued by the point of sale -- one battery with its serial at
+// the price the test states, paid by card so no cash of the sale enters the drawer the assertions read
+// -- and the whole line comes back, so the money the document returns is the money it was sold for (S14,
+// S17).
+func (e *env) saleReturn(t *testing.T, variant int64, unitPrice string) int64 {
+	t.Helper()
+	e.sell(t, variant, 1, unitPrice, sales.PaymentCard)
+	var sale int64
+	if err := e.pool.QueryRow(e.ctx, `SELECT id FROM sales
+ WHERE branch_location_id=2 ORDER BY id DESC LIMIT 1`).Scan(&sale); err != nil {
+		t.Fatalf("the sale the return answers could not be read: %v", err)
+	}
+	// The document, its line and its unit are one transaction: a return states the money of the lines it
+	// returns, and that total is judged when the transaction that wrote it ends.
+	tx, err := e.pool.Begin(e.ctx)
+	if err != nil {
+		t.Fatalf("the return of sale %d could not be stated: %v", sale, err)
+	}
+	defer func() { _ = tx.Rollback(e.ctx) }()
+	var id int64
+	if err := tx.QueryRow(e.ctx, `INSERT INTO sale_returns(
+  operation_key,sale_id,branch_location_id,kind,amount,reason,created_by_account_id)
+ VALUES($1,$2,2,'devolucion',$3,'Devolución de prueba del cajón',2) RETURNING id`,
+		fmt.Sprintf("sale-return-probe-%d", serials.Add(1)), sale, unitPrice).Scan(&id); err != nil {
+		t.Fatalf("the return document could not be written: %v", err)
+	}
+	if _, err := tx.Exec(e.ctx, `INSERT INTO sale_return_lines(
+  return_id,sale_id,variant_id,quantity,unit_price) VALUES($1,$2,$3,1,$4)`,
+		id, sale, variant, unitPrice); err != nil {
+		t.Fatalf("the line of return %d could not be written: %v", id, err)
+	}
+	if _, err := tx.Exec(e.ctx, `INSERT INTO sale_return_units(
+  return_id,sale_id,variant_id,unit_ordinal) VALUES($1,$2,$3,1)`, id, sale, variant); err != nil {
+		t.Fatalf("the unit of return %d could not be written: %v", id, err)
+	}
+	if err := tx.Commit(e.ctx); err != nil {
+		t.Fatalf("the return of sale %d could not be committed: %v", sale, err)
+	}
+	return id
+}
+
 // correction answers one movement of the branch's book with the compensating row of its own kind,
 // which is how an immutable ledger states a wrong row (S6).
 func (e *env) correction(t *testing.T, branch int, corrects int64, amount, description string) int64 {
@@ -4499,6 +4543,37 @@ func TestCashLedgerStatesTheDrawerOfTheWindow(t *testing.T) {
 	}
 }
 
+// TestCashLedgerPublishesASaleReturn pins S17 on the book of the screen: a sale return is the fifth
+// kind of the ledger, the money it hands back leaves the drawer and the book publishes it as the stored
+// kind -- `devolucion` and not an expense renamed -- so a reader can tell a return from a gasto. The
+// row is one term of the signed effect and the signed effect is one term of the expectation, so the
+// drawer subtracts the money exactly once.
+func TestCashLedgerPublishesASaleReturn(t *testing.T) {
+	e := fixture(t)
+	e.book(t, 2, "aporte", "100.00", "Cambio para el cajón", nil)
+	e.saleReturn(t, 1, "25.00")
+	book, err := e.store.CashLedger(e.ctx, identity(2), nil, nil)
+	if err != nil {
+		t.Fatalf("a return must not break the book: %v", err)
+	}
+	if len(book.Movements) != 2 {
+		t.Fatalf("the book must list the return of the window: %+v", book.Movements)
+	}
+	last := book.Movements[len(book.Movements)-1]
+	if last.Kind != "devolucion" || last.Effective != closings.Signed("-25.00") {
+		t.Fatalf("the return must be published as money out: %+v", last)
+	}
+	if last.Amount != closings.Money("25.00") || last.EffectKind != "devolucion" {
+		t.Fatalf("the return must publish its own amount and direction: %+v", last)
+	}
+	// The return is money out of the drawer, so it is no part of what the window sold, and the
+	// expectation carries it once: the book's own identity over the rows it publishes.
+	if book.Sales != "0.00" || book.Effective != closings.Signed("75.00") ||
+		book.Expected != closings.Signed("75.00") {
+		t.Fatalf("the expectation must subtract the return once: %+v", book)
+	}
+}
+
 // TestCashLedgerLeavesTheSettlementsTransfersOutOfTheBook pins S5: the aporte a closure writes is the
 // contribution of the Almacén and the recaudacion it writes is the money it takes, and both are the
 // acta's own facts. The book of the period is the rows the branch wrote, so a transfer of a
@@ -4534,6 +4609,123 @@ func TestCashLedgerLeavesTheSettlementsTransfersOutOfTheBook(t *testing.T) {
 		book.Movements[0].Amount != "50.00" || book.Effective != "50.00" ||
 		book.Expected != "550.00" {
 		t.Fatalf("a movement of the period must enter the book and its expectation: %+v", book)
+	}
+}
+
+// TestClosingPublishesTheMovementTotalsOfItsWindow pins S17 on the document: the acta publishes the money
+// of its window by the kind of movement the branch wrote, one entry per kind present and none for a kind
+// nobody wrote, so the lines it prints beside its net expense are the terms its expectation was computed
+// from. The window below holds every kind at once: a cash sale of 100.00, an aporte of 200.00, a gasto of
+// 30.00, a recaudacion of 100.00 and the return of a battery sold by card for 25.00. The effect is
+// +200.00 - 30.00 - 100.00 - 25.00 = +45.00, the expectation is 500.00 + 100.00 + 45.00 = 645.00, and the
+// terms the acta prints add up to it: the expense net of its corrections, the contribution, the collection
+// and the return, each with the sign its kind carries.
+func TestClosingPublishesTheMovementTotalsOfItsWindow(t *testing.T) {
+	e := fixture(t)
+	e.closeFirstSettlement(t, "500.00")
+	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
+	e.book(t, 2, "aporte", "200.00", "Cambio para el cajón", nil)
+	e.expense(t, 2, "30.00", "Flete del período")
+	e.book(t, 2, "recaudacion", "100.00", "Retiro del Almacén", nil)
+	e.saleReturn(t, 1, "25.00")
+	id := e.closeWindow(t, drawerOf("645.00"))
+
+	closing, err := e.store.Read(e.ctx, identity(2), id)
+	if err != nil {
+		t.Fatalf("the acta of the period must be readable: %v", err)
+	}
+	// The four kinds of the window, in the order the document publishes them: the contribution first, then
+	// the two directions money leaves the drawer with. The expense is the net fact the document already
+	// states as `cash_expenses`, so it is not repeated in this list.
+	if len(closing.CashMovementTotals) != 3 {
+		t.Fatalf("the acta must publish one entry per kind present: %+v", closing.CashMovementTotals)
+	}
+	want := []struct {
+		kind      string
+		effective closings.Signed
+	}{
+		{"aporte", "200.00"},
+		{"recaudacion", "-100.00"},
+		{"devolucion", "-25.00"},
+	}
+	for index, line := range want {
+		got := closing.CashMovementTotals[index]
+		if got.Kind != line.kind || got.Effective != line.effective {
+			t.Fatalf("entry %d of the window must be %s %s, got %+v", index, line.kind,
+				line.effective, got)
+		}
+	}
+	// The money of the document is the money of those rows: the net expense is the gasto alone and the effect
+	// is the sum of every kind, the return included.
+	if closing.CashExpenses != "30.00" || closing.CashEffective != closings.Signed("45.00") {
+		t.Fatalf("the acta must publish the net expense and the effect of its window: %+v", closing)
+	}
+	// The terms the acta prints close on the effect it publishes: minus the net expense of the window and
+	// plus the signed effect of every other kind of movement it lists.
+	other := int64(0)
+	for _, line := range closing.CashMovementTotals {
+		cents, ok := line.Effective.Cents()
+		if !ok {
+			t.Fatalf("the effect of %q must be signed money: %+v", line.Kind, line)
+		}
+		other += cents
+	}
+	effect, ok := closing.CashEffective.Cents()
+	if !ok {
+		t.Fatalf("the effect must be signed money: %q", closing.CashEffective)
+	}
+	expense, ok := closings.Signed(closing.CashExpenses).Cents()
+	if !ok {
+		t.Fatalf("the expense must be money: %q", closing.CashExpenses)
+	}
+	if effect != other-expense {
+		t.Fatalf("the published effect %q must be the printed terms: %d cents of other kinds, %d of expense",
+			closing.CashEffective, other, expense)
+	}
+	// And the expectation is the drawer's own rule over those terms: 500.00 + 100.00 + 45.00 = 645.00, which
+	// is the same 500.00 + 100.00 - 30.00 + 200.00 - 100.00 - 25.00 a reader prints.
+	expected, err := closings.DrawerExpected(closing.OpeningCash, closing.CashSales, closing.CashEffective)
+	if err != nil || expected != closing.ExpectedCash {
+		t.Fatalf("the expectation must be opening + cash sales + effect: %q %v", expected, err)
+	}
+	if expected != "645.00" {
+		t.Fatalf("the expectation of this window must be 645.00, got %q", expected)
+	}
+}
+
+// TestClosingPublishesNoTotalForAKindItsWindowNeverWrote pins the other side of the same rule: an acta
+// never prints a zero for a movement nobody made, so a window that paid only an expense states no list at
+// all and a window that paid only a return states that one entry.
+func TestClosingPublishesNoTotalForAKindItsWindowNeverWrote(t *testing.T) {
+	e := fixture(t)
+	e.closeFirstSettlement(t, "500.00")
+	e.expense(t, 2, "30.00", "Flete del período")
+	plain := e.closeWindow(t, drawerOf("470.00"))
+	expensesOnly, err := e.store.Read(e.ctx, identity(2), plain)
+	if err != nil {
+		t.Fatalf("the acta must be readable: %v", err)
+	}
+	if len(expensesOnly.CashMovementTotals) != 0 {
+		t.Fatalf("a window of gastos alone publishes no other kind: %+v",
+			expensesOnly.CashMovementTotals)
+	}
+
+	e2 := fixture(t)
+	e2.closeFirstSettlement(t, "500.00")
+	e2.saleReturn(t, 1, "25.00")
+	returned := e2.closeWindow(t, drawerOf("475.00"))
+	one, err := e2.store.Read(e2.ctx, identity(2), returned)
+	if err != nil {
+		t.Fatalf("the acta of the returned window must be readable: %v", err)
+	}
+	if len(one.CashMovementTotals) != 1 || one.CashMovementTotals[0].Kind != "devolucion" ||
+		one.CashMovementTotals[0].Effective != closings.Signed("-25.00") {
+		t.Fatalf("a window that paid a return publishes exactly that one kind: %+v",
+			one.CashMovementTotals)
+	}
+	if one.CashExpenses != "0.00" || one.CashEffective != closings.Signed("-25.00") ||
+		one.ExpectedCash != "475.00" {
+		t.Fatalf("the period states its own expense and effect: %+v", one)
 	}
 }
 

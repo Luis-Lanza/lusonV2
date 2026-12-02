@@ -1717,6 +1717,14 @@ type closingRoundDTO struct {
 	DecidedAt           *string         `json:"decided_at"`
 }
 
+// closingMovementTotalDTO is one entry of the acta's movement totals (S17): the kind of movement the window
+// wrote and the signed effect it adds to the drawer's expectation. It is the term the acta prints beside its
+// net expense, so the lines a reader adds are the lines the expectation was computed from.
+type closingMovementTotalDTO struct {
+	Kind      string `json:"kind"`
+	Effective string `json:"effective"`
+}
+
 // closingDTO is one settlement exactly as this contract publishes it. The derived numbers are the
 // drawer's and are computed on read: `cash_effective` is the signed effect of every movement the branch
 // wrote inside the window, `expected_cash` is the inherited fund plus the cash sales plus that effect --
@@ -1789,7 +1797,14 @@ type closingDTO struct {
 	// recorded them (S12). They are the facts its cash_expenses total was computed from, so the
 	// warehouse sees what it subtracts and the branch what it is charged for.
 	Expenses []closingActaExpenseDTO `json:"expenses"`
-	Rounds   []closingRoundDTO       `json:"rounds"`
+	// CashMovementTotals is the money of the same window by the kind of movement the branch wrote: one entry
+	// per kind present and none for a kind nobody wrote, in the document's own order -- the contribution,
+	// then the collection and the return of a sale (S17). They are the terms the acta prints beside its net
+	// `cash_expenses`, which is the `gasto` kind and is not repeated here, and their signed effects minus
+	// that expense are exactly `cash_effective`: a document whose lines do not produce its effect is never
+	// published.
+	CashMovementTotals []closingMovementTotalDTO `json:"cash_movement_totals"`
+	Rounds             []closingRoundDTO         `json:"rounds"`
 	// Corrections are the corrections of the closed settlement, oldest first: each one with the reason
 	// the warehouse stated, its status, the branch's answer, the payload it offered and -- once
 	// accepted -- the deltas it applied. The drawer above is the signed one plus those deltas, so the
@@ -2013,8 +2028,8 @@ func closingCashLedgerRecord(book closings.CashLedger) (closingCashLedgerDTO, er
 
 // closingCashLedgerMovementRecord admits one row of the book and publishes it as money: the positive
 // amount the branch stated, the signed effect the row carries and the direction that kind states -- into
-// the drawer for an aporte, out of it for a gasto or a recaudacion, and the opposite of the movement it
-// answers for a correction (S13).
+// the drawer for an aporte, out of it for a gasto, a recaudacion or the devolucion of a sale that came
+// back, and the opposite of the movement it answers for a correction (S13, S17).
 func closingCashLedgerMovementRecord(movement closings.CashMovement) (closingCashLedgerMovementDTO, bool) {
 	amount, ok := closingAmountText(movement.Amount)
 	if !ok || amount == "0.00" {
@@ -2030,7 +2045,7 @@ func closingCashLedgerMovementRecord(movement closings.CashMovement) (closingCas
 	if !ok || description != movement.Description || movement.ID < 1 ||
 		movement.CreatedByAccountID < 1 || !closings.AccountUsername(movement.CreatedByUsername) ||
 		!closingCashMovementKind(movement.Kind) ||
-		!metricsMovementKindValid(movement.EffectKind) {
+		!metricsMovementEffectKindValid(movement.EffectKind) {
 		return closingCashLedgerMovementDTO{}, false
 	}
 	if (movement.Kind == "correccion") != (movement.CorrectsID != nil) ||
@@ -2071,11 +2086,13 @@ func closingCashLedgerMovementRecord(movement closings.CashMovement) (closingCas
 		Evidence: evidence}, true
 }
 
-// closingCashMovementKind admits the four kinds of the branch's book: the three the branch records as
-// directions of its drawer and the correction that answers one of them (S6).
-func closingCashMovementKind(kind string) bool {
-	return metricsMovementKindValid(kind) || kind == "correccion"
-}
+// closingCashMovementKind admits every kind the branch's book publishes: the three the branch records as
+// directions of its drawer, the correction that answers one of them and the return a sale document writes
+// (S6, S17). The enumeration is stated once and reused, so the book and the card of the same drawer never
+// spell the kinds differently; and it is the read's admission, never the write's, because the kinds the
+// branch records itself stay the three of `metricsMovementKindValid` -- a return is written by the
+// document that states it.
+func closingCashMovementKind(kind string) bool { return metricsMovementKindPublished(kind) }
 
 // closingAmountText admits only the canonical two-decimal text this contract publishes.
 func closingAmountText(amount closings.Money) (string, bool) {
@@ -2232,6 +2249,40 @@ func closingRecord(closing closings.Closing) (closingDTO, error) {
 	}
 	expectedText, ok := closingSignedText(expected)
 	if !ok {
+		return unavailable()
+	}
+	// The movement totals are the terms the acta prints beside its net expense, so they are published only
+	// when they produce the effect the same document states: one entry per kind present, in the document's
+	// own order, each carrying the direction its kind states and never a zero. The net expense is the
+	// `gasto` kind and is already `cash_expenses`, so `every other kind - the expense = the effect` is the
+	// identity this whole document rests on (S17).
+	effectCents, ok := closing.CashEffective.Cents()
+	if !ok {
+		return unavailable()
+	}
+	expenseCents, ok := closings.Signed(closing.CashExpenses).Cents()
+	if !ok {
+		return unavailable()
+	}
+	others := int64(0)
+	previousRank := -1
+	totals := make([]closingMovementTotalDTO, 0, len(closing.CashMovementTotals))
+	for _, total := range closing.CashMovementTotals {
+		rank, known := closings.CashMovementTotalRank(total.Kind)
+		cents, signed := total.Effective.Cents()
+		if !known || rank <= previousRank || !signed || cents == 0 ||
+			(cents > 0) != (rank == 0) {
+			return unavailable()
+		}
+		text, ok := closingSignedText(total.Effective)
+		if !ok {
+			return unavailable()
+		}
+		previousRank = rank
+		others += cents
+		totals = append(totals, closingMovementTotalDTO{Kind: total.Kind, Effective: text})
+	}
+	if others-expenseCents != effectCents {
 		return unavailable()
 	}
 	var differenceText, takenText *string
@@ -2420,7 +2471,7 @@ func closingRecord(closing closings.Closing) (closingDTO, error) {
 		PurchaseFundCounted: purchaseFundCounted, PurchaseFundDifference: purchaseFundDifferenceText,
 		PurchaseFundCash: purchaseFundCash,
 		CountLines:       lines, MaterialLines: sheet, Rounds: rounds, Expenses: expenses,
-		Corrections: corrections,
+		CashMovementTotals: totals, Corrections: corrections,
 	}, nil
 }
 

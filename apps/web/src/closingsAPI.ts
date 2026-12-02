@@ -13,7 +13,7 @@ import {
   canonicalCorrectionBody, closingCataloguePageSize, closingCents, closingCountRequestLines,
   closingDecisionPayload,
   closingEvidenceTypes, closingMaterialMilli, closingMaterialQuantityIsCanonical,
-  closingMaterialUnitOf,
+  closingMaterialUnitOf, closingMovementKinds,
   closingMaxCounted, closingMaxEvidenceBytes,
   closingMaxID, closingMaxMaterialID, closingMaxPage, closingPageSizes,
   closingRail, closingSignedCents, closingStatuses,
@@ -24,6 +24,7 @@ import {
   type ClosingCountLine, type ClosingDecision, type ClosingDecisionPayload, type CorrectionBody,
   type ClosingEvidence, type ClosingEvidenceType, type ClosingExpense,
   type ClosingMaterialKind, type ClosingMaterialLine, type ClosingMaterialUnit,
+  type ClosingMovementKind, type ClosingMovementTotal,
   type ClosingOffer, type ClosingOfferLine,
   type ClosingPage, type ClosingPolarity, type ClosingPurchaseFund, type ClosingRail,
   type ClosingRound, type ClosingStatus,
@@ -939,7 +940,8 @@ function readClosing(value: unknown): Closing {
     'contributed_cash',
     'closing_cash', 'taken_cash', 'sales_total', 'commission_amount', 'card_total',
     'transfer_total', 'qr_total', 'observation', 'opened_by_account_id', 'count_lines', 'rounds',
-    'expenses', 'corrections'], [...purchaseFundKeys, 'material_lines', 'commission_base']);
+    'expenses', 'corrections'],
+  [...purchaseFundKeys, 'material_lines', 'commission_base', 'cash_movement_totals']);
   // The branch's own expenses of the window, with the motive of each one: the document is only accepted
   // when the field is the list the contract publishes, so a shape change cannot reach the acta unnoticed
   // (S8, S13).
@@ -961,6 +963,16 @@ function readClosing(value: unknown): Closing {
   const commission_base_cents = optionalAmount(record.commission_base ?? null);
   const counted_cash_cents = optionalAmount(record.counted_cash);
   const closing_cash_cents = optionalAmount(record.closing_cash);
+  // The drawer's terms, parsed once: the effect the window moved, the net expense the branch paid and the
+  // money of every other kind it moved. The list is accepted only against the two numbers beside it, so the
+  // lines the acta prints always produce the effect it prints (S17).
+  const cash_effective_cents = signedAmount(record.cash_effective);
+  const cash_expenses_cents = amount(record.cash_expenses);
+  // An older document publishes no list at all: the terms it would have stated are unknown and the acta
+  // prints the lines it always printed. Anything else the payload says about them is judged below.
+  const cash_movement_totals = Object.hasOwn(record, 'cash_movement_totals')
+    ? movementTotalsOf(record.cash_movement_totals, cash_effective_cents, cash_expenses_cents)
+    : Object.freeze([]);
   // The sheet is one line per variant the branch had in stock, so the catalogue bounds it and nothing
   // here restates a size (S1, S2): the lines are read whole, in ascending variant order, and every one
   // of them is validated by `countLine`.
@@ -986,10 +998,13 @@ function readClosing(value: unknown): Closing {
     commission_rate_percent: rate,
     opening_cash_cents: amount(record.opening_cash),
     cash_sales_cents: amount(record.cash_sales),
-    cash_expenses_cents: amount(record.cash_expenses),
+    cash_expenses_cents,
     // The signed effect of the movements the branch wrote in the window: the term the drawer's expectation
     // is built from, published by the server so this screen never re-derives it (S4, S13).
-    cash_effective_cents: signedAmount(record.cash_effective),
+    cash_effective_cents,
+    // The same window by the kind of movement it holds: the terms the acta prints under its net expense, so
+    // the lines it shows and the expectation it shows are one arithmetic (S17).
+    cash_movement_totals,
     counted_cash_cents,
     contributed_cash_cents: amount(record.contributed_cash),
     closing_cash_cents,
@@ -1020,6 +1035,37 @@ function readClosing(value: unknown): Closing {
     return invalidResponse();
   }
   return closing;
+}
+
+/**
+ * The movement totals of the window (S17): one entry per kind the branch wrote, in the document's own order,
+ * each with the sign its kind carries and never a zero. They are the terms the acta prints beside its net
+ * expense, so the list is accepted only when it produces the effect the document published:
+ * `Σ effective − cash_expenses = cash_effective`. An older payload publishes no list at all, which is the one
+ * absence tolerated — the terms it would have stated are then unknown, and the acta prints the four lines it
+ * always printed.
+ */
+function movementTotalsOf(value: unknown, effective_cents: bigint,
+  expenses_cents: bigint): readonly ClosingMovementTotal[] {
+  if (!Array.isArray(value)) return invalidResponse();
+  const totals: ClosingMovementTotal[] = [];
+  let previous = -1;
+  for (const entry of value) {
+    const record = fields(entry, ['kind', 'effective']);
+    const raw = record.kind;
+    if (typeof raw !== 'string') return invalidResponse();
+    const rank = closingMovementKinds.indexOf(raw as ClosingMovementKind);
+    if (rank < 0 || rank <= previous) return invalidResponse();
+    const line = signedAmount(record.effective);
+    // The sign is the one its kind states and a term nobody made is not a term: an aporte adds, the
+    // collection and the return subtract, and a zero would be a line the acta never prints.
+    if (line === 0n || (line > 0n) !== (raw === 'aporte')) return invalidResponse();
+    previous = rank;
+    totals.push(Object.freeze({ kind: raw as ClosingMovementKind, effective_cents: line }));
+  }
+  const sum = totals.reduce((total, line) => total + line.effective_cents, 0n);
+  if (sum - expenses_cents !== effective_cents) return invalidResponse();
+  return Object.freeze(totals);
 }
 
 /** Parses one settlement document, from the wire or from a row of a page. */

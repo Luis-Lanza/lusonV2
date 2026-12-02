@@ -33,6 +33,10 @@ const cashMotiveCatalogueEmpty =
 const cashMotiveArchivedMessage = (label: string) =>
   `El motivo «${label}» ya no está disponible: se archivó mientras registrabas el gasto. Elegí otro de la lista.`;
 const cashCorrectionRowReason = 'Las correcciones no se corrigen.';
+/** The money of a return is undone by another return document, never by a correction of its row (S12,
+ * `082`): the route answers `400 correction_target_invalid`, so the row states the fact instead of
+ * offering an action that can only fail. */
+const cashReturnRowReason = 'La plata de una devolución se deshace con otro documento de devolución, no con una corrección.';
 const cashCorrectedRowReason = 'Ya está corregido por completo.';
 const cashFrozenRowReason = 'La sucursal está congelada: no se corrige mientras dure la rendición.';
 const cashClosedRowReason = 'Los movimientos de un período cerrado se resuelven en la rendición.';
@@ -257,6 +261,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
   function blockedReason(entry: CashLedgerEntry): string | null {
     if (frozen) return cashFrozenRowReason;
     if (entry.kind === 'correccion') return cashCorrectionRowReason;
+    if (entry.kind === 'devolucion') return cashReturnRowReason;
     if (remainingOf(entry) <= 0n) return cashCorrectedRowReason;
     // A movement of a period a closure already signed is answered in the rendición, never here (S7).
     if (chosen !== null) return cashClosedRowReason;
@@ -409,11 +414,14 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     setFormProblem(''); setNotice('');
   }
 
+  // The census of the list: one count per kind the book publishes, the return of a sale included, so the
+  // summary of the net and the rows below it never describe two different windows (S17).
   const kinds = book === null ? null : {
     gasto: book.movements.filter(movement => movement.kind === 'gasto').length,
     aporte: book.movements.filter(movement => movement.kind === 'aporte').length,
     recaudacion: book.movements.filter(movement => movement.kind === 'recaudacion').length,
     correccion: book.movements.filter(movement => movement.kind === 'correccion').length,
+    devolucion: book.movements.filter(movement => movement.kind === 'devolucion').length,
   };
   const netNote = kinds === null ? 'los movimientos del período'
     : [
@@ -421,6 +429,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       movementCount(kinds.aporte, 'aporte', 'aportes'),
       movementCount(kinds.recaudacion, 'recaudación', 'recaudaciones'),
       movementCount(kinds.correccion, 'corrección', 'correcciones'),
+      movementCount(kinds.devolucion, 'devolución', 'devoluciones'),
     ].filter(note => note !== null).join(' · ') || 'sin movimientos en el período';
 
   return <section className="cash-workspace" aria-labelledby="cash-title">
