@@ -56,8 +56,8 @@ test('el operador registra un aporte de efectivo y el cajón lo recibe', async (
   expect(persisted.corrects_id).toBeNull();
   expect(persisted.evidence).toBeNull();
 
-  // La fila firma con el autor y el momento del servidor.
-  await expect(row.locator('td.cash-author')).toHaveText(`Cuenta #${persisted.created_by_account_id}`);
+  // La fila firma con el nombre de la cuenta y con el momento del servidor, nunca con el id de la cuenta.
+  await expect(row.locator('td.cash-author')).toHaveText(persisted.created_by_username);
   await expect(row.locator('time')).toHaveAttribute('datetime', persisted.occurred_at);
 
   // La banda muestra el libro del contrato, que ya cuenta el aporte.

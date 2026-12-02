@@ -1,6 +1,6 @@
 import {
   arrangeSale, arrangeSellableBattery, branchA, expect, historyRow, money, openHistory, saleDetail,
-  saleDetailPanel, salesSearch, test, warehouseRole,
+  saleDetailPanel, salesSearch, test, uniqueSerial, warehouseRole,
 } from './harness';
 
 /**
@@ -141,4 +141,83 @@ test('la garantía de la venta se descarga como PDF desde su fila del historial'
   const delivered = Buffer.concat(chunks);
   expect(delivered.subarray(0, 5).toString()).toBe('%PDF-');
   expect(delivered.length).toBe(published.length);
+});
+
+/**
+ * S2 · la cabecera del historial se lee como palabras.
+ *
+ * Nueve columnas en el ancho del mostrador dejan columnas más angostas que sus propios títulos, y una
+ * palabra no se parte: el título envuelve en sus espacios y nunca adentro de una palabra, así que
+ * «Garantía» no se imprime «GARANTÍ A» encima de la fila. La prueba arregla la venta que ensancha las
+ * columnas —un cliente con nombre y apellidos largos, que es el contenido real que la lista publica— y
+ * mide en el navegador, título por título, cuántos renglones ocupa su texto: un título de una palabra
+ * ocupa uno, y ninguno ocupa más renglones que palabras tiene.
+ */
+
+/** El nombre con el que el mostrador escribe un cliente de apellidos largos: el caso que angosta las columnas. */
+const longCustomerName = 'María Fernanda Gutiérrez de la Cruz Fernández Villarroel';
+
+test('la cabecera de cada columna se lee como una palabra, nunca partida', async ({ page, api }) => {
+  const branch = await api.as(branchA);
+  const warehouse = await api.as(warehouseRole);
+  const battery = await arrangeSellableBattery({ branch, warehouse });
+
+  // La venta que ensancha las columnas: el cliente con nombre largo, cobrado en efectivo.
+  const serial = uniqueSerial('CAB');
+  const reply = await branch.request.post('/api/sales', {
+    headers: { 'X-CSRF-Token': branch.csrf },
+    data: {
+      payments: [{ method: 'cash', amount: battery.suggestedPrice }],
+      customer: {
+        name: longCustomerName, phone: '381 555 0198', document: 'CI-27.884.310',
+        address: 'Av. América 123',
+      },
+      lines: [{
+        variant_id: battery.variantId, quantity: 1, unit_price: battery.suggestedPrice,
+        units: [{ serial_number: serial, warranty_months: 12 }],
+      }],
+    },
+  });
+  expect(reply.status()).toBe(201);
+  const written = (await reply.json()) as { sale: { branch_sequence: number; warranty_number: string } };
+
+  await openHistory(page);
+  await page.getByLabel('Buscar venta').fill(written.sale.warranty_number);
+  const row = historyRow(page, written.sale.branch_sequence);
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('cell').nth(3)).toHaveText(longCustomerName);
+
+  // La medición de la cabecera, título por título: los renglones que ocupa su texto y las palabras que
+  // tiene. Un título que ocupa más renglones que palabras partió una palabra adentro.
+  const headers = await page.locator('table.sales-table thead th').evaluateAll(nodes => nodes.map(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const lines = new Set([...range.getClientRects()].filter(box => box.width > 0)
+      .map(box => Math.round(box.top)));
+    const title = (node.textContent ?? '').trim();
+    return {
+      title,
+      words: title.split(/\s+/).length,
+      lines: lines.size,
+      width: node.getBoundingClientRect().width,
+    };
+  }));
+
+  expect(headers.map(header => header.title)).toEqual([
+    'Venta', 'Garantía', 'Fecha y hora', 'Cliente', 'Forma de pago', 'Líneas', 'Garantías', 'Total', 'Acciones',
+  ]);
+  for (const header of headers) {
+    // Ningún título ocupa más renglones que palabras: una palabra partida agrega un renglón sin agregar
+    // una palabra, y es exactamente lo que el operador no puede leer.
+    expect(header.lines, `«${header.title}» se partió en ${header.lines} renglones`).toBeLessThanOrEqual(header.words);
+    // Un título de una palabra se lee en un renglón: es el caso que la pantalla imprimía partido.
+    if (header.words === 1) expect(header.lines, `«${header.title}» no se lee en un renglón`).toBe(1);
+  }
+
+  // Y la tabla entera entra en su caja: ninguna columna quedó empujada fuera de la pantalla por la
+  // cabecera, que es lo que pasaría si el título se negara a envolver en sus espacios.
+  const geometry = await page.locator('.pos-table-wrap').evaluate(wrap => ({
+    client: wrap.clientWidth, scroll: wrap.scrollWidth,
+  }));
+  expect(geometry.scroll).toBe(geometry.client);
 });

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import SalesHistory from './SalesHistory';
@@ -220,6 +221,32 @@ describe('the sales history', () => {
     render(<SalesHistory branch="Sucursal A" fetcher={h.fetcher} />);
     expect(await screen.findByText('Sin ventas para esta consulta.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+// A header is read as words. The list squeezes nine columns into the width the counter gives it, so a
+// column can end up narrower than its own title: the word then has to stay whole and the label wrap at
+// its spaces. jsdom lays nothing out, so the break itself is pinned on the rule the sheet gives the
+// header, exactly as the difference row of the branch panel pins its spacing.
+describe('the columns of the list', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/point-of-sale.css`, 'utf8');
+
+  it('prints every header as the word it is, and never breaks one inside the column', async () => {
+    const h = harness();
+    await ready(h);
+    // What the reader sees above the row: one title per column, each one a word of its own.
+    const headers = screen.getAllByRole('columnheader').map(th => th.textContent?.trim());
+    expect(headers).toEqual(['Venta', 'Garantía', 'Fecha y hora', 'Cliente', 'Forma de pago',
+      'Líneas', 'Garantías', 'Total', 'Acciones']);
+    // The three titles that were printed chopped in the middle of the word (VENT A, GARANTÍ A,
+    // LÍNEA S) are whole in the markup, and the sheet is what keeps them whole: a header may wrap at
+    // its spaces and never inside a word, while a cell keeps the per-character break that a long
+    // serial or an address needs.
+    expect(styles()).toMatch(/\.sales-table th, \.sales-detail-lines th\s*\{[^}]*overflow-wrap:\s*normal/);
+    // The cell keeps breaking a long token where it must: the header's floor is its own word, the
+    // cell's is still the column it got.
+    expect(styles()).toMatch(
+      /\.sales-table th, \.sales-table td, \.sales-detail-lines th, \.sales-detail-lines td\s*\{[^}]*overflow-wrap:\s*anywhere/);
   });
 });
 

@@ -102,7 +102,7 @@ test('la sucursal abre la caja operativa y lee su saldo y el libro del período'
     id: row.id,
     kind: kindLabels[row.kind],
     amount: signedText(centsOf(row.effective)),
-    author: `Cuenta #${row.created_by_account_id}`,
+    author: row.created_by_username,
     moment: row.occurred_at,
     motive: motiveText(row),
   })));
