@@ -811,19 +811,19 @@ func TestSalePageRecord(t *testing.T) {
 		return value
 	}
 	for name, page := range map[string]sales.Page{
-		"bad_page":          mutate(func(v *sales.Page) { v.Page = 0 }),
-		"bad_size":          mutate(func(v *sales.Page) { v.PageSize = 15 }),
-		"negative_total":    mutate(func(v *sales.Page) { v.TotalSales = -1 }),
-		"overflow":          mutate(func(v *sales.Page) { v.TotalSales = 0 }),
-		"too_many_rows":     mutate(func(v *sales.Page) { v.PageSize = 10; v.Sales = append(v.Sales, v.Sales[0]) }),
-		"zero_id":           mutate(func(v *sales.Page) { v.Sales[0].ID = 0 }),
-		"unordered":         mutate(func(v *sales.Page) { v.Sales = append(v.Sales, v.Sales[0]) }),
-		"zero_sequence":     mutate(func(v *sales.Page) { v.Sales[0].BranchSequence = 0 }),
-		"empty_number":      mutate(func(v *sales.Page) { v.Sales[0].WarrantyNumber = "" }),
-		"unknown_method":    mutate(func(v *sales.Page) { v.Sales[0].PaymentMethod = "cheque" }),
-		"money_digits":      mutate(func(v *sales.Page) { v.Sales[0].Total = "192000" }),
-		"zero_created":      mutate(func(v *sales.Page) { v.Sales[0].CreatedAt = time.Time{} }),
-		"zero_lines":        mutate(func(v *sales.Page) { v.Sales[0].Lines = 0 }),
+		"bad_page":       mutate(func(v *sales.Page) { v.Page = 0 }),
+		"bad_size":       mutate(func(v *sales.Page) { v.PageSize = 15 }),
+		"negative_total": mutate(func(v *sales.Page) { v.TotalSales = -1 }),
+		"overflow":       mutate(func(v *sales.Page) { v.TotalSales = 0 }),
+		"too_many_rows":  mutate(func(v *sales.Page) { v.PageSize = 10; v.Sales = append(v.Sales, v.Sales[0]) }),
+		"zero_id":        mutate(func(v *sales.Page) { v.Sales[0].ID = 0 }),
+		"unordered":      mutate(func(v *sales.Page) { v.Sales = append(v.Sales, v.Sales[0]) }),
+		"zero_sequence":  mutate(func(v *sales.Page) { v.Sales[0].BranchSequence = 0 }),
+		"empty_number":   mutate(func(v *sales.Page) { v.Sales[0].WarrantyNumber = "" }),
+		"unknown_method": mutate(func(v *sales.Page) { v.Sales[0].PaymentMethod = "cheque" }),
+		"money_digits":   mutate(func(v *sales.Page) { v.Sales[0].Total = "192000" }),
+		"zero_created":   mutate(func(v *sales.Page) { v.Sales[0].CreatedAt = time.Time{} }),
+		"zero_lines":     mutate(func(v *sales.Page) { v.Sales[0].Lines = 0 }),
 		// T4/S15: what a row says it returned closes against its own total, and a sale with nothing
 		// left states the whole total, never a part of it.
 		"returned_digits":   mutate(func(v *sales.Page) { v.Sales[0].ReturnedAmount = "96000" }),
