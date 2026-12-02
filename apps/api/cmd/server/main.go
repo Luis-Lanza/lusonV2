@@ -175,6 +175,12 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("invalid public asset directory")
 	}
+	// An instrument, not a feature: the server records one line per request, and nothing the request
+	// carried, only when it is asked to. It is wired here so the record covers the API and the assets
+	// the same way, and it stays off unless someone is diagnosing. See internal/httpapi/requestlog.go.
+	if os.Getenv("LUSON_REQUEST_LOG") != "" {
+		handler = httpapi.RequestLog(os.Stderr, handler)
+	}
 	server = &http.Server{Addr: httpCfg.Listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 8192, TLSConfig: tlsCfg}
 	listener, err := net.Listen("tcp", httpCfg.Listen)
 	if err != nil {

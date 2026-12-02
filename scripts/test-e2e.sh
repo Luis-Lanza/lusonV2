@@ -213,6 +213,12 @@ teardown() {
 
   # The private workspace: DSN file, account hand-off, server log, sessions.
   if [ -n "$TMP" ] && [ -d "$TMP" ]; then
+    # The server's own record survives the teardown when a run asks for it: a failing suite is worth
+    # reading from both sides, and the trace is the server's.
+    if [ -n "${LUSON_E2E_KEEP_SERVER_LOG:-}" ] && [ -f "$TMP/server.log" ]; then
+      cp "$TMP/server.log" "$LUSON_E2E_KEEP_SERVER_LOG" \
+        && log "teardown: server log kept in $LUSON_E2E_KEEP_SERVER_LOG"
+    fi
     case "$TMP" in
       */luson-e2e-*)
         rm -rf -- "$TMP" && log "teardown: private directory ${TMP} removed"
@@ -430,9 +436,12 @@ phase_done
 # 4. The server, on the suite's own origin
 # ---------------------------------------------------------------------------
 phase 'start the API on the suite origin'
+# One line per request into $TMP/server.log, so a failing run leaves a trace on the server; the file goes
+# with the private directory unless the run was asked to keep it.
 env -u LUSON_DATABASE_URL \
   LUSON_PROFILE=local-trial \
   LUSON_DATABASE_URL_FILE="$TMP/database-url" \
+  LUSON_REQUEST_LOG=1 \
   LUSON_ORIGIN="$ORIGIN" \
   LUSON_LISTEN="$LISTEN" \
   LUSON_TLS_CERT= \
