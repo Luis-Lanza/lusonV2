@@ -1,0 +1,28 @@
+{
+  "title": "Métricas consolidadas de todas las sucursales",
+  "brief": "Pantalla de solo lectura para el Almacén (administrador): las cifras del período de rendición de cada sucursal, comparables entre sí, incluyendo las sucursales creadas en el futuro. Plata vendida, efectivo, comisión, caja contada y su diferencia, fondo de compras, compras de usadas y chatarra, stock. El detalle completo de una sucursal se abre a demanda.",
+  "feature": "odd/tasks/metricas-consolidada.md",
+  "artboards": [
+    {
+      "file": "01-tabla-de-comparacion.html",
+      "title": "Una tabla, cada sucursal un renglón",
+      "tradeoff": "Escala a cualquier cantidad de sucursales y la comparación es directa porque todas las cifras quedan alineadas en columnas; a cambio es la dirección más densa, con nueve columnas y cifras chicas, y se lee peor de un vistazo cuando la sucursal estás mirando está en el medio de ocho más.",
+      "width": 1440,
+      "height": 1080
+    },
+    {
+      "file": "02-renglon-por-sucursal.html",
+      "title": "Un bloque por sucursal",
+      "tradeoff": "Cada sucursal respira y las cuatro cifras principales se leen de golpe incluso con diez sucursales, dejando lugar para decir con palabras lo que falta («sin cierre», «sin tasa»); a cambio la comparación exige recorrer los bloques de arriba abajo en vez de leer una columna, así que se pierde el reflejo de ver la diferencia entre A y B sin moverse.",
+      "width": 1440,
+      "height": 1180
+    },
+    {
+      "file": "03-sucursales-en-columnas.html",
+      "title": "Sucursales en columnas",
+      "tradeoff": "Es la que mejor responde «¿qué diferencia hay entre A y B?» porque cada cifra queda en una fila y las sucursales alineadas al lado, con las filas agrupadas por tema; pero está atada al ancho: con dos o tres sucursales brilla, con seis deja de entrar y hay que abandonarla, así que no es la forma que sobrevive al crecimiento que el pedido exige.",
+      "width": 1440,
+      "height": 1240
+    }
+  ]
+}

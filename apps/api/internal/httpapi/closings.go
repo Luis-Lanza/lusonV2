@@ -18,6 +18,7 @@ import (
 	"luson/api/internal/catalog"
 	"luson/api/internal/closings"
 	"luson/api/internal/config"
+	"luson/api/internal/purchases"
 )
 
 // This file is the HTTP contract of the branch account settlement ("rendición de
@@ -58,6 +59,11 @@ const (
 	// never configured is absent instead of reported as zero. It is a literal path beside
 	// {branch}/commission, never a branch id.
 	closingsCommissionsPath = closingsCollectionPath + "/branches/commissions"
+	// closingsBranchMetricsPath is the consolidated metrics read of one branch: the
+	// administrator reads the same answer the branch's own screen reads (S1-S4). It hangs from the
+	// same collection as the settings and it is a literal suffix of the branch segment, so it is never
+	// read as a branch id nor as a settlement id.
+	closingsBranchMetricsPath = closingsCollectionPath + "/branches/{branch}/metrics"
 	// closingsExpensesPath is the branch's own till: the small expenses it pays out of it while
 	// it operates. It is a literal path beside {id}, so it is never read as a settlement id, and
 	// it names no settlement because the settlement that covers an expense is decided by the
@@ -3199,6 +3205,279 @@ func (a *API) closingCommissions(store *closings.Store) http.HandlerFunc {
 		}
 		respond(w, 200, records)
 	}
+}
+
+// closingBranchMetrics serves the consolidated metrics read of one named branch: the warehouse settles
+// the branches and answers for all of them, so it is the one identity that reads a branch that is not its
+// own, and it reads exactly the answer that branch's own screen reads (S1-S4). It is a read and nothing
+// else -- no count, no drawer and no settlement is written -- and it derives nothing here: the selector is
+// the branch's own and the numbers are the branch's own read, so the consolidated screen and the branch's
+// screen can never state two numbers for one period (S4, S11).
+func (a *API) closingBranchMetrics(purchaseStore *purchases.Store,
+	store *closings.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !method(w, r, http.MethodGet) {
+			return
+		}
+		actor, ok := a.inventoryIdentity(w, r)
+		if !ok {
+			return
+		}
+		// The branch of the path is the scope of the whole read and never a hint beside a document somebody
+		// else owns, so it is admitted by the same canonical segment the settings of a branch read.
+		branch, err := closingPathBranch(r.PathValue("branch"))
+		if err != nil {
+			closingFailure(w, err)
+			return
+		}
+		// The period is read by the same parser the branch's screen reads, so a second parser -- and with it
+		// a second set of periods -- cannot exist (S4, S5).
+		selection, err := metricsPeriodQuery(r.URL.RawQuery)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		// A pending balance is material bought and not yet taken to the warehouse: it is not a stretch of
+		// time, so it has no sales, no drawer and no envelope to state, here no more than on the branch's own
+		// screen (S5).
+		if selection.Kind == purchases.PeriodPending {
+			failure(w, 400, "invalid_request")
+			return
+		}
+		// The computed window is this contract's own period and names no settlement, so it is resolved before
+		// the selector of the named branch is asked (S3).
+		window := selection.Kind == metricsCurrentKind
+		if window {
+			selection = purchases.PeriodSelection{Kind: purchases.PeriodAll}
+		}
+		// The selector is the named branch's own history, which is why this read resolves it by branch instead
+		// of by session: the authority to name a branch that is not the session's own is judged by the store
+		// below, and the periods are resolved here.
+		periods, period, err := purchaseStore.ResolvePeriodOf(r.Context(), int16(branch), selection)
+		if err != nil {
+			// A period the named branch does not offer is a period this read does not have, and not a malformed
+			// request: the administrator names a branch and a period of that branch's own history, so a closing
+			// id of another branch -- or one that names no settlement at all -- is answered as the missing period
+			// it is (S5, S9). Every other decision of the selector is the class the contract already publishes.
+			if errors.Is(err, purchases.ErrInvalid) {
+				failure(w, 404, "not_found")
+				return
+			}
+			metricsFailure(w, err)
+			return
+		}
+		// The window is placed in front of the selector on every read, exactly as on the branch's own screen: a
+		// period the branch can choose has to be published by the read that offers it (S4). When a live
+		// settlement exists, or the branch never closed one, the window does not exist and the selector is the
+		// one the branch already has.
+		if withWindow, windowPeriod, windowErr := metricsCurrentPeriod(periods); windowErr == nil {
+			periods = withWindow
+			if window {
+				period = windowPeriod
+			}
+		} else if window {
+			metricsFailure(w, windowErr)
+			return
+		}
+		chosen := closings.MetricsPeriod{ClosingID: period.ClosingID,
+			History: period.Kind == purchases.PeriodAll, Window: window}
+		result, err := store.MetricsOf(r.Context(), actor, branch, chosen)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		record, err := metricsRecord(periods, period, result)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		respond(w, 200, record)
+	}
+}
+
+// closingBranchMetricsRow is one row of the consolidated read of every branch. It adds no number of its
+// own: the branch it belongs to, the state that says whether it publishes a read at all, the settlement that
+// read came from and that branch's own answer. Keeping this the whole vocabulary of the row is what makes the
+// comparison screen a list of the answers the branch's own screen already reads instead of a second
+// arithmetic (S4, S10). Metrics and ClosingID are pointers because a branch without a read is a state of its
+// own and never a zero somebody invented (S9).
+type closingBranchMetricsRow struct {
+	BranchID   int64       `json:"branch_location_id"`
+	BranchName string      `json:"branch_name"`
+	State      string      `json:"state"`
+	ClosingID  *int64      `json:"closing_id"`
+	Metrics    *metricsDTO `json:"metrics"`
+}
+
+// closingBranchesMetrics serves the administrator's consolidated read of every live branch: one request for
+// all of them instead of a loop the screen writes (S1, S10, S12). The route is one literal with two modes,
+// told apart by the query alone -- no query is the last-closing mode, a `from`/`to` pair is the calendar one
+// -- because the two answer two different questions and a screen that mixed them would compare two periods
+// while claiming it compared one (S5).
+//
+// Neither mode derives a number here. A last-closing row is the branch's own read of its own last settlement
+// and a range row is the branch's own read of the stated window; this handler only decides which period each
+// row is read at, resolves the selector that period has to be published beside, and refuses a row it could
+// not have written. It is a read and nothing else: no settlement, no count and no drawer is written (S1).
+func (a *API) closingBranchesMetrics(purchaseStore *purchases.Store,
+	store *closings.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !method(w, r, http.MethodGet) {
+			return
+		}
+		actor, ok := a.inventoryIdentity(w, r)
+		if !ok {
+			return
+		}
+		// No query at all is the last-closing mode. Any query -- even a bare separator -- is the calendar one,
+		// which is why the validator below refuses every part of it it does not recognise instead of falling back
+		// to a default: a request whose window could not be read is a request error, never the other mode.
+		if r.URL.RawQuery == "" && !r.URL.ForceQuery {
+			a.closingBranchesLastClosing(w, r, purchaseStore, store, actor)
+			return
+		}
+		// The window is judged before the store is touched: both bounds are mandatory, both are instants, the
+		// half-open window has to have width and nothing else may ride beside them, so a range the store itself
+		// would refuse is answered as the malformed request it is (S5b).
+		from, to, err := metricsRangeQuery(r.URL.RawQuery)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		rows, err := store.BranchMetricsRange(r.Context(), actor, from, to)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		// The single period of a range is the window itself: a range names no document, so its selector is one
+		// entry that states the two instants and the days they cover, and it is the chosen one, because
+		// metricsRecord refuses a chosen period the selector does not offer (S5b).
+		periods, period, err := metricsRangeSelector(from, to)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		records := make([]closingBranchMetricsRow, 0, len(rows))
+		for _, row := range rows {
+			record, err := closingBranchMetricsRecord(row, periods, period)
+			if err != nil {
+				metricsFailure(w, err)
+				return
+			}
+			records = append(records, record)
+		}
+		// The list is published in the store's own order -- branch id ascending -- and is never sorted here: the
+		// comparison the screen draws has to be the installation's own order, so two reads of one installation
+		// place the same branches in the same positions.
+		respond(w, 200, records)
+	}
+}
+
+// closingBranchesLastClosing answers the last-closing mode: for every live branch, the settlement it signed
+// most recently, published as that branch's own read of that settlement. A branch that never closed one is a
+// row that says so, which is a state of the domain and not an omission (S9).
+func (a *API) closingBranchesLastClosing(w http.ResponseWriter, r *http.Request,
+	purchaseStore *purchases.Store, store *closings.Store, actor auth.Identity) {
+	rows, err := store.BranchMetrics(r.Context(), actor, closings.MetricsModeLastClosing)
+	if err != nil {
+		metricsFailure(w, err)
+		return
+	}
+	records := make([]closingBranchMetricsRow, 0, len(rows))
+	for _, row := range rows {
+		// A branch without a closing has no period to resolve and no number to publish: its row is the state
+		// itself, built without touching the selector, so a branch the warehouse never settled costs nothing.
+		if row.State == closings.BranchNoClosing {
+			record, err := closingBranchMetricsRecord(row, nil, purchases.Period{})
+			if err != nil {
+				metricsFailure(w, err)
+				return
+			}
+			records = append(records, record)
+			continue
+		}
+		if row.ClosingID == nil {
+			metricsFailure(w, closings.ErrUnavailable)
+			return
+		}
+		// The selector of the row is that branch's own, resolved by the branch the row names instead of by the
+		// session: the administrator holds the warehouse's credential and not the branch's, and its authority to
+		// read that branch is the store's own decision (S4).
+		periods, period, err := purchaseStore.ResolvePeriodOf(r.Context(), int16(row.BranchID),
+			purchases.PeriodSelection{Kind: purchases.PeriodSettlement, ClosingID: *row.ClosingID})
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		// The computed window is placed in front of the selector exactly as the branch's own read does it: a
+		// period a branch can choose has to be published by the read that offers it (S4), and a consolidated row
+		// is that same read. When the window does not exist -- a live settlement covers that same stretch of time
+		// as «En curso», or there is no cut to start from -- the selector is the one the branch already has, and
+		// that is not a refusal here: the settlement the row was read from is the chosen period.
+		if withWindow, _, windowErr := metricsCurrentPeriod(periods); windowErr == nil {
+			periods = withWindow
+		}
+		record, err := closingBranchMetricsRecord(row, periods, period)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		records = append(records, record)
+	}
+	respond(w, 200, records)
+}
+
+// closingBranchMetricsRecord admits one row of a consolidated read and renders it. The row's own facts are
+// the branch and the state; everything else is that branch's own answer, rendered by metricsRecord beside the
+// selector the period belongs to, so the row can never state a period the selector does not offer nor a
+// number the branch's screen would not publish (S4). The two modes are told apart by the period itself: a
+// range names no document, so a range row states no closing, and a last-closing row states precisely the
+// settlement its read came from.
+func closingBranchMetricsRecord(row closings.BranchMetrics,
+	periods []purchases.Period, period purchases.Period) (closingBranchMetricsRow, error) {
+	unavailable := func() (closingBranchMetricsRow, error) {
+		return closingBranchMetricsRow{}, closings.ErrUnavailable
+	}
+	if row.BranchID < closingsFirstBranch || row.BranchID > closings.MaxBranchID ||
+		row.BranchName == "" || !closingText(row.BranchName) {
+		return unavailable()
+	}
+	record := closingBranchMetricsRow{BranchID: row.BranchID, BranchName: row.BranchName,
+		State: string(row.State)}
+	switch row.State {
+	case closings.BranchNoClosing:
+		// The state is the whole row: a branch that never closed a settlement publishes no closing and no read,
+		// because a zero would read as a period in which nothing happened (S9).
+		if row.Metrics != nil || row.ClosingID != nil || period.Kind != "" {
+			return unavailable()
+		}
+	case closings.BranchWithMetrics:
+		if row.Metrics == nil {
+			return unavailable()
+		}
+		// The closing a row states is the one its read came from: none for a range, which names no document, and
+		// exactly the chosen settlement for the last-closing mode. A row that named another one would make the
+		// screen print a period its numbers do not belong to.
+		if period.Kind == metricsRangeKind {
+			if row.ClosingID != nil {
+				return unavailable()
+			}
+		} else if row.ClosingID == nil || period.ClosingID == nil || *row.ClosingID != *period.ClosingID {
+			return unavailable()
+		}
+		read, err := metricsRecord(periods, period, *row.Metrics)
+		if err != nil {
+			return closingBranchMetricsRow{}, err
+		}
+		if row.ClosingID != nil {
+			closingID := *row.ClosingID
+			record.ClosingID = &closingID
+		}
+		record.Metrics = &read
+	default:
+		return unavailable()
+	}
+	return record, nil
 }
 
 func (a *API) closingSettings(store *closings.Store) http.HandlerFunc {

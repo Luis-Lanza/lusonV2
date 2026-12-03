@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Métricas de todas las sucursales · sucursales en columnas · Luson</title>
+<style>
+  :root{
+    --wine:#7A1F3D; --hover:#5B162D; --tint:#F5E8ED; --page:#F8F6F4;
+    --border:#DED7DA; --muted:#6B6267; --ink:#242124; --surface:#FFFFFF;
+    --received-ink:#047857; --approved-ink:#22633B; --warning-ink:#805400;
+    --warning-bg:#FFFBEF; --warning-border:#E8CF86; --action-alert:#BA1A1A;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--page); color:var(--ink); font:14px/1.45 sans-serif; -webkit-font-smoothing:antialiased}
+  .app{display:grid; grid-template-columns:240px 1fr; min-height:100vh}
+
+  .sidebar{background:var(--surface); border-right:1px solid var(--border); padding:16px 12px}
+  .brand{display:flex; align-items:center; gap:8px; padding:4px 12px 20px; font-weight:700; letter-spacing:.02em}
+  .brand span{width:22px; height:22px; border-radius:6px; background:var(--wine); display:grid; place-items:center; color:#fff; font-size:12px}
+  .side-nav{list-style:none; margin:0; padding:0; display:grid; gap:2px}
+  .side-nav a{display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border-radius:6px;
+    color:var(--ink); text-decoration:none; font-size:13.5px; border-left:2px solid transparent}
+  .side-nav a:hover{background:var(--page)}
+  .side-nav a[aria-current="page"]{background:var(--tint); color:var(--wine); font-weight:600; border-left-color:var(--wine)}
+  .side-nav .badge{background:var(--wine); color:#fff; font-size:11px; font-weight:600; border-radius:999px; padding:1px 7px}
+  .side-nav .role{margin:20px 12px 6px; font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+
+  .app-header{height:56px; background:var(--surface); border-bottom:1px solid var(--border);
+    display:flex; align-items:center; justify-content:space-between; padding:0 24px 0 40px}
+  .app-header .where{font-weight:600; font-size:13.5px}
+  .app-header .who{display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px}
+  .avatar{width:28px; height:28px; border-radius:50%; background:var(--tint); color:var(--wine);
+    display:grid; place-items:center; font-weight:700; font-size:12px}
+
+  main{padding:28px 40px 56px; max-width:1180px}
+
+  .title-row{display:flex; align-items:flex-start; justify-content:space-between; gap:24px; flex-wrap:wrap}
+  h1{margin:0 0 4px; font-size:22px; font-weight:700; letter-spacing:-.01em}
+  .lede{margin:0; color:var(--muted); font-size:13.5px}
+  .readonly{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted);
+    border:1px solid var(--border); border-radius:999px; padding:4px 11px; background:var(--surface)}
+  .readonly svg{flex-shrink:0}
+
+  .period-bar{margin:18px 0 22px; display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap;
+    padding:14px 16px; background:var(--surface); border:1px solid var(--border); border-radius:8px}
+  .field{display:grid; gap:4px}
+  .field label{font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+  .field select{font:inherit; font-size:13.5px; color:var(--ink); background:var(--surface);
+    border:1px solid var(--muted); border-radius:4px; padding:7px 30px 7px 10px; min-width:340px; appearance:none;
+    background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236B6267'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 10px center}
+  .field select:focus-visible{outline:2px solid var(--wine); outline-offset:3px}
+  .provenance{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted);
+    border:1px solid var(--border); border-radius:999px; padding:3px 10px; background:var(--page); margin:0}
+  .provenance b{color:var(--ink); font-weight:600}
+  .dot{width:7px; height:7px; border-radius:50%; background:var(--approved-ink); flex-shrink:0}
+
+  h2{margin:0 0 10px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+
+  /* the column matrix: metrics as rows, branches as columns */
+  .matrix{background:var(--surface); border:1px solid var(--border); border-radius:8px; overflow:hidden}
+  table{width:100%; border-collapse:collapse; font-size:13.5px}
+  caption{text-align:left; font-size:12px; color:var(--muted); padding:14px 20px 0}
+
+  thead th{padding:18px 20px; text-align:left; vertical-align:top; border-bottom:1px solid var(--border)}
+  thead th:first-child{border-right:1px solid var(--border); width:230px; padding-top:22px}
+  thead th:not(:first-child){border-right:1px solid var(--border)}
+  thead th:last-child{border-right:none}
+  .branch-name{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px}
+  .branch-name h3{margin:0; font-size:15px; font-weight:700; letter-spacing:-.01em}
+  .badge{font-size:10.5px; font-weight:600; border-radius:999px; padding:2px 8px; white-space:nowrap}
+  .badge.closed{background:#EEF7F1; border:1px solid #C8E3D2; color:var(--received-ink)}
+  .badge.open{background:var(--warning-bg); border:1px solid var(--warning-border); color:var(--warning-ink)}
+  .badge.never{background:var(--page); border:1px solid var(--border); color:var(--muted)}
+  .headline{font-size:26px; font-weight:700; letter-spacing:-.025em; font-variant-numeric:tabular-nums; line-height:1.1}
+  .headline.none{font-size:16px; color:var(--muted); letter-spacing:0}
+  .headline-sub{font-size:12px; color:var(--muted); margin-top:3px}
+
+  tbody th{text-align:left; padding:11px 20px; font-size:12.5px; font-weight:500; color:var(--muted);
+    border-bottom:1px solid var(--border); border-right:1px solid var(--border); vertical-align:top}
+  tbody th b{display:block; color:var(--ink); font-weight:600; font-size:13px; margin-bottom:1px}
+  tbody td{padding:11px 20px; text-align:left; font-variant-numeric:tabular-nums; border-bottom:1px solid var(--border);
+    border-right:1px solid var(--border)}
+  tbody td:last-child{border-right:none}
+  tbody tr:last-child th, tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover td{background:#FCFAFB}
+
+  .big{font-size:15px; font-weight:600; letter-spacing:-.01em}
+  .none-cell{color:var(--muted); font-size:12.5px}
+  .unit{font-size:11px; color:var(--muted); font-weight:400; margin-left:2px}
+  .ok{color:var(--received-ink); font-weight:600; font-size:12px}
+  .alert{color:var(--action-alert); font-weight:600; font-size:12px}
+  .warn{color:var(--warning-ink); font-weight:600; font-size:12px}
+
+  .group-head th{padding:9px 20px; background:#FCFAFB; font-size:10.5px; font-weight:700; letter-spacing:.08em;
+    text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--border)}
+
+  .actions{padding:14px 20px; display:flex; gap:28px; flex-wrap:wrap; border-top:1px solid var(--border); background:#FCFAFB}
+  .actions a{font-size:12.5px; color:var(--wine); text-decoration:none; font-weight:600}
+  .actions a:hover{text-decoration:underline}
+  .actions a:focus-visible{outline:2px solid var(--wine); outline-offset:3px}
+
+  .footnote{margin-top:22px; padding-top:14px; border-top:1px solid var(--border); font-size:12px; color:var(--muted); max-width:840px}
+  .footnote strong{color:var(--ink); font-weight:600}
+  .footnote + .footnote{border-top:none; padding-top:6px; margin-top:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span>L</span> Luson</div>
+    <nav aria-label="Navegación principal">
+      <p class="role">Almacén · administración</p>
+      <ul class="side-nav">
+        <li><a href="#">Inventario</a></li>
+        <li><a href="#">Ingresos</a></li>
+        <li><a href="#">Ajustes</a></li>
+        <li><a href="#">Catálogo</a></li>
+        <li><a href="#">Transferencias <span class="badge" style="background:var(--wine);color:#fff;border-radius:999px;padding:1px 7px;font-size:11px">2</span></a></li>
+        <li><a href="#">Rendiciones <span class="badge" style="background:var(--wine);color:#fff;border-radius:999px;padding:1px 7px;font-size:11px">1</span></a></li>
+        <li><a href="#" aria-current="page">Métricas de sucursales</a></li>
+        <li><a href="#">Garantías</a></li>
+        <li><a href="#">Administración</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <div>
+    <header class="app-header">
+      <div class="where">Métricas de sucursales</div>
+      <div class="who"><span>Almacén · Luis Lanza</span><span class="avatar" aria-hidden="true">LL</span></div>
+    </header>
+
+    <main>
+      <div class="title-row">
+        <div>
+          <h1>Métricas de sucursales</h1>
+          <p class="lede">Las sucursales lado a lado, cifra por cifra, en el mismo período.</p>
+        </div>
+        <p class="readonly">
+          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2M3 7h10v7H3z" fill="none" stroke="#6B6267" stroke-width="1.4"/></svg>
+          Solo lectura
+        </p>
+      </div>
+
+      <div class="period-bar">
+        <div class="field">
+          <label for="period">Período</label>
+          <select id="period">
+            <option>Rendición del 12/11/2026 — cerrada</option>
+            <option>Rendición del 29/10/2026 — cerrada</option>
+            <option>Período en curso</option>
+            <option>Todo el historial</option>
+          </select>
+        </div>
+        <p class="provenance"><span class="dot" aria-hidden="true"></span> Números al cierre del <b>12/11/2026</b></p>
+      </div>
+
+      <section aria-labelledby="side">
+        <h2 id="side">Las sucursales, lado a lado</h2>
+        <div class="matrix">
+          <table>
+            <caption>Cada fila es una cifra; cada columna, una sucursal. Se lee de arriba abajo buscando la diferencia.</caption>
+            <thead>
+              <tr>
+                <th scope="col"><span style="font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)">Cifra del período</span></th>
+                <th scope="col">
+                  <div class="branch-name"><h3>Sucursal A</h3><span class="badge closed">Cerrada</span></div>
+                  <div class="headline">$&nbsp;4.286.400</div>
+                  <div class="headline-sub">vendido · 63 ventas</div>
+                </th>
+                <th scope="col">
+                  <div class="branch-name"><h3>Sucursal B</h3><span class="badge open">Corrección</span></div>
+                  <div class="headline">$&nbsp;2.918.750</div>
+                  <div class="headline-sub">vendido · 44 ventas</div>
+                </th>
+                <th scope="col">
+                  <div class="branch-name"><h3>Sucursal C</h3><span class="badge never">Nunca rindió</span></div>
+                  <div class="headline none">sin cierre</div>
+                  <div class="headline-sub">creada el 03/12</div>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="group-head"><th scope="rowgroup" colspan="4">Plata del período</th></tr>
+              <tr>
+                <th scope="row"><b>Efectivo cobrado</b>entró al cajón</th>
+                <td><span class="big">$&nbsp;1.842.300</span></td>
+                <td><span class="big">$&nbsp;1.204.500</span></td>
+                <td><span class="none-cell">sin cierre</span></td>
+              </tr>
+              <tr>
+                <th scope="row"><b>Comisión devengada</b>sin liquidar</th>
+                <td><span class="big">$&nbsp;192.888</span> <span class="unit">4,50&nbsp;%</span></td>
+                <td><span class="big">$&nbsp;131.344</span> <span class="unit">4,50&nbsp;%</span></td>
+                <td><span class="none-cell">sin tasa configurada</span></td>
+              </tr>
+              <tr>
+                <th scope="row"><b>Ticket promedio</b>por venta</th>
+                <td>$&nbsp;68.038</td>
+                <td>$&nbsp;66.335</td>
+                <td><span class="none-cell">—</span></td>
+              </tr>
+
+              <tr class="group-head"><th scope="rowgroup" colspan="4">Caja operativa</th></tr>
+              <tr>
+                <th scope="row"><b>Debería haber</b>apertura + efectivo + movimientos</th>
+                <td>$&nbsp;1.877.800</td>
+                <td>$&nbsp;1.381.400</td>
+                <td><span class="none-cell">sin cierre</span></td>
+              </tr>
+              <tr>
+                <th scope="row"><b>Se contó</b>al cerrar</th>
+                <td>$&nbsp;1.877.800</td>
+                <td>$&nbsp;1.368.900</td>
+                <td><span class="none-cell">nadie contó todavía</span></td>
+              </tr>
+              <tr>
+                <th scope="row"><b>Diferencia</b>lo que falta o sobra</th>
+                <td><span class="ok">$&nbsp;0 · justa</span></td>
+                <td><span class="alert">−$&nbsp;12.500 · falta</span></td>
+                <td><span class="none-cell">—</span></td>
+              </tr>
+
+              <tr class="group-head"><th scope="rowgroup" colspan="4">Fondo de compras</th></tr>
+              <tr>
+                <th scope="row"><b>Queda en el fondo</b>para seguir comprando</th>
+                <td><span class="big">$&nbsp;200.000</span></td>
+                <td><span class="big">$&nbsp;160.000</span></td>
+                <td><span class="big">$&nbsp;180.000</span></td>
+              </tr>
+              <tr>
+                <th scope="row"><b>Compras del período</b>documentos</th>
+                <td>34</td>
+                <td>19</td>
+                <td>0</td>
+              </tr>
+              <tr>
+                <th scope="row"><b>Baterías usadas</b>unidades compradas</th>
+                <td>78 <span class="unit">u</span></td>
+                <td>41 <span class="unit">u</span></td>
+                <td>0 <span class="unit">u</span></td>
+              </tr>
+              <tr>
+                <th scope="row"><b>Chatarra</b>kilos netos comprados</th>
+                <td>214,5 <span class="unit">kg</span></td>
+                <td>96,0 <span class="unit">kg</span></td>
+                <td>0,0 <span class="unit">kg</span></td>
+              </tr>
+
+              <tr class="group-head"><th scope="rowgroup" colspan="4">Hoy</th></tr>
+              <tr>
+                <th scope="row"><b>Stock en estantería</b>unidades disponibles</th>
+                <td>214 <span class="unit">u</span></td>
+                <td>187 <span class="unit">u</span></td>
+                <td>190 <span class="unit">u</span></td>
+              </tr>
+              <tr>
+                <th scope="row"><b>Vendido desde el corte</b>ventana viva</th>
+                <td>$&nbsp;318.500</td>
+                <td>$&nbsp;204.100</td>
+                <td><span class="none-cell">nada desde que se creó</span></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="actions">
+            <a href="#">Detalle completo de A →</a>
+            <a href="#">Detalle completo de B →</a>
+            <a href="#">Detalle completo de C →</a>
+          </div>
+        </div>
+      </section>
+
+      <p class="footnote">
+        <strong>De dónde salen estos números:</strong> de la misma lectura que ya usa cada sucursal, con el
+        mismo corte y la misma regla del cajón. Nada se recalcula acá.
+      </p>
+      <p class="footnote">
+        Lado a lado se lee mejor con dos o tres sucursales. Con más, la tabla de renglones escala y esta no.
+      </p>
+    </main>
+  </div>
+</div>
+</body>
+</html>

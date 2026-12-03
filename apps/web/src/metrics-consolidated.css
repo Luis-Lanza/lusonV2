@@ -1,0 +1,112 @@
+/* Métricas de sucursales, warehouse side (design/metricas-consolidada/02-renglon-por-sucursal.html).
+   Only the app's own tokens are used: the wine primary, its hover, the tint of the current item, the page
+   canvas, the decorative border and the muted text. The three status pairs the rest of the shell already
+   states -- received, warning and short -- are repeated here with the very values `style.css` and
+   `closings.css` use, so a badge reads the same on every screen and no fourth palette is invented. */
+
+.consolidated-workspace { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.consolidated-workspace h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.015em;
+  overflow-wrap: anywhere; }
+.consolidated-workspace h2 { margin: 0 0 10px; color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase; }
+.consolidated-workspace h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em;
+  overflow-wrap: anywhere; }
+.consolidated-workspace h4 { margin: 16px 0 6px; color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .06em; text-transform: uppercase; }
+.consolidated-workspace p { margin: 0; }
+.consolidated-workspace dl, .consolidated-workspace ul { margin: 0; }
+
+.consolidated-topline { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; }
+.consolidated-heading { display: grid; gap: 4px; min-width: 0; }
+.consolidated-lede { color: var(--muted); font-size: 13px; line-height: 18px; }
+/* The screen only reads, and the badge says so once: no primary colour, because nothing here acts. */
+.consolidated-readonly { border: 1px solid var(--border); border-radius: 999px; background: white;
+  color: var(--muted); font-size: 12px; padding: 4px 11px; white-space: nowrap; }
+
+/* The period axis: its two modes, the two days of the calendar one, and which mode is on screen. */
+.consolidated-period-bar { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap;
+  padding: 14px 16px; background: white; border: 1px solid var(--border); border-radius: 8px; }
+.consolidated-field { display: grid; gap: 4px; }
+.consolidated-field label { color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .06em; text-transform: uppercase; }
+.consolidated-field select, .consolidated-field input { min-height: 44px; max-width: 100%; }
+.consolidated-field select { min-width: 300px; }
+.consolidated-provenance { align-self: center; color: var(--muted); font-size: 12px; }
+
+.consolidated-status { display: grid; gap: 8px; }
+.consolidated-status > p { color: var(--muted); font-size: 13px; }
+.consolidated-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px;
+  border: 1px solid #FFDAD6; border-radius: 4px; background: #FFF0F0; color: #991515; font-size: 13px; }
+.consolidated-problem button { min-height: 44px; color: #991515; border-color: #CCAAAA;
+  background: white; }
+.consolidated-empty { padding: 16px; border: 1px dashed var(--border); border-radius: 8px;
+  background: white; color: var(--muted); font-size: 13px; }
+
+/* One card per branch: its head, its four figures and the line that qualifies them. */
+.consolidated-branches { display: grid; gap: 14px; }
+.consolidated-branch { background: white; border: 1px solid var(--border); border-radius: 8px;
+  overflow: hidden; }
+.consolidated-branch-head { display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--border);
+  background: var(--page); }
+.consolidated-branch-id { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.consolidated-branch-since { color: var(--muted); font-size: 12px; }
+.consolidated-tag { border: 1px solid var(--border); border-radius: 999px; background: white;
+  color: var(--muted); font-size: 11px; font-weight: 600; padding: 2px 9px; white-space: nowrap; }
+.consolidated-tag.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+
+.consolidated-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--border); }
+.consolidated-figure { min-width: 0; padding: 16px 20px; border-left: 1px solid var(--border); }
+.consolidated-figure:first-child { border-left: 0; }
+.consolidated-figure dt { color: var(--muted); font-size: 11.5px; }
+.consolidated-figure-value { margin: 5px 0 2px; font-size: 22px; font-weight: 700;
+  letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.consolidated-figure-note { color: var(--muted); font-size: 11.5px; }
+/* A branch with no closing states words where the figures of the others are numbers (S9). */
+.consolidated-branch.idle .consolidated-figure-value { color: var(--muted); font-size: 15px;
+  font-weight: 600; letter-spacing: 0; }
+
+.consolidated-branch-foot { display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; padding: 12px 20px; }
+.consolidated-facts { display: flex; gap: 22px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; }
+.consolidated-facts b { color: var(--wine); font-weight: 600; font-variant-numeric: tabular-nums; }
+.consolidated-open-detail { border: 1px solid var(--border); color: var(--wine); font-size: 12.5px;
+  font-weight: 600; min-height: 44px; white-space: nowrap; }
+.consolidated-open-detail:hover { background: var(--tint); border-color: var(--wine); }
+.consolidated-open-detail:focus-visible { outline: 2px solid var(--wine); outline-offset: 2px; }
+
+/* The absence of a read is explained where the figures of the other branches are, and in the words of
+   the warning the rest of the platform already uses for "there is nothing to read here yet". */
+.consolidated-idle-note { padding: 14px 20px; border-top: 1px solid #E8CF86; background: #FFFBEF;
+  color: #805400; font-size: 12.5px; line-height: 18px; }
+
+.consolidated-detail { padding: 4px 20px 18px; border-top: 1px solid var(--border); }
+.consolidated-detail-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px; padding-top: 12px; }
+.consolidated-detail-figures dt { color: var(--muted); font-size: 11.5px; }
+.consolidated-detail-figures dd { margin: 4px 0 0; font-size: 18px; font-weight: 600;
+  font-variant-numeric: tabular-nums; }
+.consolidated-detail-list { list-style: none; padding: 0; }
+.consolidated-detail-list li { display: flex; align-items: baseline; justify-content: space-between;
+  gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--page); font-size: 13px; }
+.consolidated-detail-list li:last-child { border-bottom: 0; }
+.consolidated-detail-list b { color: var(--wine); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.consolidated-footnote { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border);
+  color: var(--muted); font-size: 12px; line-height: 18px; max-width: 840px; }
+.consolidated-footnote strong { color: var(--wine); font-weight: 600; }
+
+@media (max-width: 1023px) {
+  .consolidated-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .consolidated-figure:nth-child(3) { border-left: 0; }
+  .consolidated-figure:nth-child(n + 3) { border-top: 1px solid var(--border); }
+}
+
+@media (max-width: 767px) {
+  .consolidated-field select { min-width: 0; width: 100%; }
+  .consolidated-field, .consolidated-branch-foot, .consolidated-facts { width: 100%; }
+  .consolidated-facts { gap: 8px 18px; }
+  .consolidated-open-detail { width: 100%; }
+}

@@ -50,8 +50,11 @@ test('el Almacén abre el ajuste desde su navegación y el acto dice que es el d
     // El Almacén conserva sus secciones y no ganó ninguna de la sucursal.
     await expect(page.getByRole('button', { name: 'Ingresos' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Catálogo' })).toBeVisible();
+    // `exact` on purpose: the warehouse owns a consolidated metrics screen of its own, so the only
+    // branch section it must not have is the branch's `Métricas`, and a substring match would read
+    // the administrator's `Métricas de sucursales` as a violation the product never committed.
     for (const branchOnly of ['Punto de venta', 'Caja', 'Compras', 'Rendición de cuentas', 'Métricas']) {
-      await expect(page.getByRole('button', { name: branchOnly })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: branchOnly, exact: true })).toHaveCount(0);
     }
   });
 

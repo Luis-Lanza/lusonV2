@@ -1513,3 +1513,49 @@ func weightKgMilli(t *testing.T, weight purchases.Weight) int64 {
 	}
 	return value
 }
+
+// TestResolvePeriodOf proves the branch-explicit sibling of ResolvePeriod: the selector it publishes is
+// the named branch's own -- including a branch the session that asks does not belong to -- and a period
+// that branch does not offer is an invalid request, exactly as on the actor-scoped read. The authority to
+// name another branch is checked by the caller, so this test only proves the selection, never a guard.
+func TestResolvePeriodOf(t *testing.T) {
+	f := newPurchaseFixture(t)
+	// Branch 3 closes one settlement, and the selector of that branch is what the administrator resolves
+	// while holding the warehouse credential.
+	foreign := f.closeSettlement(t, 3, f.other, nil)
+	periods, period, err := f.store.ResolvePeriodOf(f.ctx, 3,
+		purchases.PeriodSelection{Kind: purchases.PeriodSettlement, ClosingID: foreign})
+	if err != nil || period.Kind != purchases.PeriodSettlement || period.ClosingID == nil ||
+		*period.ClosingID != foreign {
+		t.Fatalf("the selector of branch 3 must publish its settlement: %+v %v", period, err)
+	}
+	// The list is that branch's own: the pending balance, its settlement and the whole history, exactly
+	// the selector its own screen reads.
+	if len(periods) != 3 || periods[0].Kind != purchases.PeriodPending ||
+		periods[1].Kind != purchases.PeriodSettlement || periods[2].Kind != purchases.PeriodAll {
+		t.Fatalf("the selector must be the named branch's own: %+v", periods)
+	}
+	// A settlement of another branch exists and is still not a period of the branch that was named.
+	own := f.closeSettlement(t, 2, f.branch, nil)
+	if _, _, err := f.store.ResolvePeriodOf(f.ctx, 3,
+		purchases.PeriodSelection{Kind: purchases.PeriodSettlement, ClosingID: own}); !errors.Is(err,
+		purchases.ErrInvalid) {
+		t.Fatalf("a settlement of branch 2 is not a period of branch 3, got %v", err)
+	}
+	// A selection the branch does not offer is refused with the same class the listing states, never
+	// answered with a default period.
+	for name, selection := range map[string]purchases.PeriodSelection{
+		"unknown kind":    {Kind: purchases.PeriodKind("month")},
+		"unknown closing": {Kind: purchases.PeriodSettlement, ClosingID: 999_999},
+		"no closing id":   {Kind: purchases.PeriodSettlement},
+	} {
+		if _, _, err := f.store.ResolvePeriodOf(f.ctx, 3, selection); !errors.Is(err, purchases.ErrInvalid) {
+			t.Fatalf("the %s selection must be an invalid request, got %v", name, err)
+		}
+	}
+	// The period a caller that chooses nothing reads is the whole history of the branch it named.
+	if _, history, err := f.store.ResolvePeriodOf(f.ctx, 3, allHistory); err != nil ||
+		history.Kind != purchases.PeriodAll {
+		t.Fatalf("the history of branch 3 must be resolvable: %+v %v", history, err)
+	}
+}

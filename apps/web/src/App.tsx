@@ -28,6 +28,7 @@ import SalesHistory from './SalesHistory';
 import Purchases from './Purchases';
 import Cash from './Cash';
 import Metrics from './Metrics';
+import MetricsConsolidated from './MetricsConsolidated';
 import WarrantyCases from './WarrantyCases';
 import WarehouseWarrantySection from './WarehouseWarrantySection';
 
@@ -97,7 +98,7 @@ function Pager({ state }: { state: Controller }) {
     </div>
   </footer>;
 }
-function Navigation({ mobile = false, transfers, disabled, actionCount, countUnavailable, warrantyCount, warrantyUnavailable, onInventory, onPending, privateSection, admin, onAdmin, onPassword, stock, stockActive, onStock, adjustments, adjustmentsActive, onAdjustments, catalog, catalogActive, onCatalog, settlements, settlementsActive, onSettlements, settlementDecision, settlementDecisionActive, onSettlementDecision, sales, salesActive, onSales, salesHistory, salesHistoryActive, onSalesHistory, purchases, purchasesActive, onPurchases, cash, cashActive, onCash, metrics, metricsActive, onMetrics, warranty, warrantyActive, onWarranty }: {
+function Navigation({ mobile = false, transfers, disabled, actionCount, countUnavailable, warrantyCount, warrantyUnavailable, onInventory, onPending, privateSection, admin, onAdmin, onPassword, stock, stockActive, onStock, adjustments, adjustmentsActive, onAdjustments, catalog, catalogActive, onCatalog, settlements, settlementsActive, onSettlements, settlementDecision, settlementDecisionActive, onSettlementDecision, sales, salesActive, onSales, salesHistory, salesHistoryActive, onSalesHistory, purchases, purchasesActive, onPurchases, cash, cashActive, onCash, metrics, metricsActive, onMetrics, metricsConsolidated, metricsConsolidatedActive, onMetricsConsolidated, warranty, warrantyActive, onWarranty }: {
   mobile?: boolean; transfers: boolean; disabled: boolean; actionCount: string | null; countUnavailable: boolean;
   warrantyCount: string | null; warrantyUnavailable: boolean;
   onInventory: () => void; onPending: () => void; privateSection?: string; admin: boolean;
@@ -111,6 +112,8 @@ function Navigation({ mobile = false, transfers, disabled, actionCount, countUna
   purchases: boolean; purchasesActive: boolean; onPurchases: () => void;
   cash: boolean; cashActive: boolean; onCash: () => void;
   metrics: boolean; metricsActive: boolean; onMetrics: () => void;
+  metricsConsolidated: boolean; metricsConsolidatedActive: boolean;
+  onMetricsConsolidated: () => void;
   warranty: boolean; warrantyActive: boolean; onWarranty: () => void;
 }) {
   const statusID = mobile ? 'mobile-transfer-count' : 'desktop-transfer-count';
@@ -122,7 +125,7 @@ function Navigation({ mobile = false, transfers, disabled, actionCount, countUna
   const warrantyStatus = warrantyCount !== null ? `Casos de garantía que esperan tu acción: ${warrantyCount}`
     : warrantyUnavailable ? 'Contador de casos de garantía no disponible.' : 'Consultando casos de garantía…';
   return <nav className={mobile ? 'bottom-nav' : 'side-nav'} aria-label={mobile ? 'Navegación móvil' : 'Navegación principal'}>
-    <a href="#inventario" aria-current={!transfers && !privateSection && !stockActive && !adjustmentsActive && !catalogActive && !settlementsActive && !settlementDecisionActive && !salesActive && !salesHistoryActive && !purchasesActive && !cashActive && !metricsActive && !warrantyActive ? 'page' : undefined} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onInventory(); }}><Icon name="inventory" /><span>Inventario</span></a>
+    <a href="#inventario" aria-current={!transfers && !privateSection && !stockActive && !adjustmentsActive && !catalogActive && !settlementsActive && !settlementDecisionActive && !salesActive && !salesHistoryActive && !purchasesActive && !cashActive && !metricsActive && !metricsConsolidatedActive && !warrantyActive ? 'page' : undefined} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onInventory(); }}><Icon name="inventory" /><span>Inventario</span></a>
     <button type="button" disabled={disabled} aria-current={transfers ? 'page' : undefined} aria-describedby={statusID} onClick={onPending}><Icon name="transfer" /><span>Transferencias</span>
       <span className={'transfer-action-badge' + (actionCount === null ? ' unknown' : actionCount === '0' ? ' zero' : '')} aria-hidden="true">{actionCount ?? (countUnavailable ? '—' : '…')}</span>
     </button>
@@ -136,6 +139,7 @@ function Navigation({ mobile = false, transfers, disabled, actionCount, countUna
     {purchases && <button type="button" disabled={disabled} aria-current={purchasesActive ? 'page' : undefined} onClick={onPurchases}><Icon name="sale" /><span>Compras</span></button>}
     {cash && <button type="button" disabled={disabled} aria-current={cashActive ? 'page' : undefined} onClick={onCash}><Icon name="sale" /><span>Caja</span></button>}
     {metrics && <button type="button" disabled={disabled} aria-current={metricsActive ? 'page' : undefined} onClick={onMetrics}><Icon name="metrics" /><span>Métricas</span></button>}
+    {metricsConsolidated && <button type="button" disabled={disabled} aria-current={metricsConsolidatedActive ? 'page' : undefined} onClick={onMetricsConsolidated}><Icon name="metrics" /><span>Métricas de sucursales</span></button>}
     {warranty && <button type="button" disabled={disabled} aria-current={warrantyActive ? 'page' : undefined} aria-describedby={warrantyStatusID} onClick={onWarranty}><Icon name="history" /><span>Garantías</span>
       <span className={'transfer-action-badge' + (warrantyCount === null ? ' unknown' : warrantyCount === '0' ? ' zero' : '')} aria-hidden="true">{warrantyCount ?? (warrantyUnavailable ? '—' : '…')}</span>
     </button>}
@@ -283,6 +287,10 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
   // The metrics of the branch publish one branch: its own. The warehouse consolidated read belongs
   // to another vertical, so this identity never sees the section nor reaches it with a typed hash.
   const metrics = branch && route.section === 'metrics';
+  // The consolidated read is the warehouse's own comparison of every branch (S1, S8, S10): a branch
+  // neither sees it in the sidebar nor reaches it with a typed hash, and the warehouse's administrator is
+  // the only identity that reads it.
+  const consolidatedMetrics = warehouse && route.section === 'metricsConsolidated';
   // The guarantee section has two sides of the same case: the branch owns it and answers its client
   // (S19), and the warehouse moves the battery through its own factory desk. Neither reaches the
   // other's acts: the section is gated per identity, like every other warehouse/branch pair.
@@ -396,6 +404,11 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
     if (navDisabled || metrics || latest !== ownerTag) return;
     changeRoute({ section: 'metrics' });
   }
+  function navigateConsolidatedMetrics() {
+    const latest = transferViewOwner(state.getTransferAuthority());
+    if (navDisabled || consolidatedMetrics || latest !== ownerTag) return;
+    changeRoute({ section: 'metricsConsolidated' });
+  }
   function navigateWarranty() {
     const latest = transferViewOwner(state.getTransferAuthority());
     if (navDisabled || warranty || latest !== ownerTag) return;
@@ -419,13 +432,15 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
     purchases: branch, purchasesActive: purchases, onPurchases: navigatePurchases,
     cash: branch, cashActive: cash, onCash: navigateCash,
     metrics: branch, metricsActive: metrics, onMetrics: navigateMetrics,
+    metricsConsolidated: warehouse, metricsConsolidatedActive: consolidatedMetrics,
+    onMetricsConsolidated: navigateConsolidatedMetrics,
     warranty: branch || warehouse, warrantyActive: warranty, onWarranty: navigateWarranty,
     onAdmin: () => navigatePrivate('administration'), onPassword: () => navigatePrivate('password'), onInventory: () => navigate(false), onPending: () => navigate(true) };
   return <div className={'app-shell' + (warehouse ? ' warehouse' : '') + (privateSection ? ' private-shell' : '')}>
     <aside className="sidebar" hidden={mobile}><div><Brand />{!mobile && <Navigation {...navigation} />}</div><div className="sidebar-footer"><div className="identity"><strong>{identity.username}</strong><small className="assigned-location">{identity.location.name}</small></div><button className="logout" type="button" disabled={state.authBusy} onClick={() => void state.logout()}><Icon name="logout" />Cerrar sesión</button></div></aside>
-    <header className="app-header" hidden={mobile}><strong>Luson {administration ? 'Administración' : password ? 'Mi contraseña' : stock ? 'Ingresos' : adjustments ? 'Ajustes de stock' : catalog ? 'Catálogo' : settlements ? 'Rendiciones' : settlementDecision ? 'Rendición de cuentas' : sales ? 'Punto de venta' : salesHistory ? 'Historial de ventas' : purchases ? 'Compras' : cash ? 'Caja' : metrics ? 'Métricas' : warranty ? 'Garantías' : transfers ? 'Transferencias' : 'Inventario'}</strong><span><Icon name="warehouse" />Ubicación asignada: <b>{identity.location.name}</b></span></header>
+    <header className="app-header" hidden={mobile}><strong>Luson {administration ? 'Administración' : password ? 'Mi contraseña' : stock ? 'Ingresos' : adjustments ? 'Ajustes de stock' : catalog ? 'Catálogo' : settlements ? 'Rendiciones' : settlementDecision ? 'Rendición de cuentas' : sales ? 'Punto de venta' : salesHistory ? 'Historial de ventas' : purchases ? 'Compras' : cash ? 'Caja' : metrics ? 'Métricas' : consolidatedMetrics ? 'Métricas de sucursales' : warranty ? 'Garantías' : transfers ? 'Transferencias' : 'Inventario'}</strong><span><Icon name="warehouse" />Ubicación asignada: <b>{identity.location.name}</b></span></header>
     <header className="mobile-header" hidden={!mobile}><div><Brand /><button type="button" aria-label="Cerrar sesión" disabled={state.authBusy} onClick={() => void state.logout()}><Icon name="logout" /></button></div><div className="mobile-identity"><span><Icon name="warehouse" />{identity.location.name}</span><span>{identity.username}</span></div></header>
-    <main id={transfers ? 'transferencias' : stock ? 'ingresos' : settlements ? 'rendiciones' : settlementDecision ? 'rendicion' : adjustments ? 'ajustes' : catalog ? 'catalogo' : sales ? 'ventas' : salesHistory ? 'historial-ventas' : purchases ? 'compras' : cash ? 'caja' : metrics ? 'metricas' : warranty ? 'garantias' : 'inventario'} className="inventory-main">
+    <main id={transfers ? 'transferencias' : stock ? 'ingresos' : settlements ? 'rendiciones' : settlementDecision ? 'rendicion' : adjustments ? 'ajustes' : catalog ? 'catalogo' : sales ? 'ventas' : salesHistory ? 'historial-ventas' : purchases ? 'compras' : cash ? 'caja' : metrics ? 'metricas' : consolidatedMetrics ? 'metricas-sucursales' : warranty ? 'garantias' : 'inventario'} className="inventory-main">
       {administration && adminOwner ? <AccountAdministration key={adminOwner} controller={state} owner={adminOwner}
         initialTab={route.section === 'administration' && route.screen === 'branches' ? 'branches' : 'accounts'} />
         : password && passwordOwner ? <PasswordChange key={passwordOwner} controller={state} owner={passwordOwner} onBack={() => navigate(false)} />
@@ -458,6 +473,9 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
         : cash ? <p role="status">Verificando la sesión de la sucursal…</p>
         : metrics && ownerTag ? <Metrics key={`metricas-${ownerTag}`} branch={identity.location.name} />
         : metrics ? <p role="status">Verificando la sesión de la sucursal…</p>
+        : consolidatedMetrics && adminOwner
+          ? <MetricsConsolidated key={`metricas-sucursales-${adminOwner}`} />
+        : consolidatedMetrics ? <p role="status">Verificando la sesión del Almacén…</p>
         : warranty && warehouse && adminOwner && metadata ? <WarehouseWarrantySection
           key={`garantias-almacen-${adminOwner}`} screen={usedStock ? 'used-stock' : 'desk'}
           onScreen={navigateWarrantyScreen} csrf={csrf} locations={metadata.locations} />

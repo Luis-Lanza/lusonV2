@@ -2509,3 +2509,86 @@ describe('T10 warranty section notification', () => {
     expect(warrantyBadge()).toHaveTextContent(/^0$/);
   });
 });
+
+describe('the consolidated metrics of every branch', () => {
+  const branchSession = { ...session, identity: { ...identity, account_id: 2, username: 'sucursala',
+    location: metadata.locations[1] } };
+  const jsonAnswer = (body: unknown) => new Response(JSON.stringify(body),
+    { status: 200, headers: { 'Content-Type': 'application/json' } });
+  // One period of one branch, as the branch's own read publishes it: the administrator's row carries that
+  // very answer, so the consolidated screen adds no arithmetic of its own (S4, S10).
+  const closedPeriod = { kind: 'settlement', closing_id: 4, from: '2026-10-20T12:00:00Z',
+    to: '2026-11-01T12:00:00Z', label: 'Rendición #4' };
+  const allPeriod = { kind: 'all', closing_id: null, from: null, to: null, label: 'Todo el historial' };
+  const row = {
+    branch_location_id: 2, branch_name: 'Sucursal A', state: 'metrics', closing_id: 4,
+    metrics: {
+      periods: [closedPeriod, allPeriod], period: closedPeriod, source: 'settlement',
+      sales: { total: '1000.00', batteries: '800.00', cash: '1000.00', card: '0.00',
+        transfer: '0.00', qr: '0.00', commission: '36.00', sales: 2, units: 3 },
+      cash: { opening: '0.00', sales: '1000.00', expenses: '0.00', expected: '1000.00',
+        counted: '900.00', difference: '-100.00' },
+      fund: { opening: '500.00', purchases: '200.00', expected: '300.00', counted: null,
+        difference: null, replacement: '300.00' },
+      materials: { used_units: 3, used_delivered_units: 3, scrap_milli: 1500,
+        scrap_delivered_milli: 1500, materials: [{ material_id: 1, material: 'Cobre',
+          bought_milli: 1500, delivered_milli: 1500 }] },
+      top_models: [], stock: { units: 12 },
+      today: { since: '2026-11-01T12:00:00Z', opening: '0.00', sales: '1000.00', expenses: '0.00',
+        effective: '0.00', expected: '1000.00', rate: '4.50', sold: '1000.00',
+        commission_base: '800.00', commission: '36.00', movements: [] },
+      fund_today: { since: '2026-11-01T12:00:00Z', opening: '0.00', purchases: '200.00',
+        effective: '-200.00', balance: '-200.00', documents: 1, used_units: 3, scrap_milli: 1500 },
+    },
+  };
+  const idle = { branch_location_id: 3, branch_name: 'Sucursal B', state: 'no_closing',
+    closing_id: null, metrics: null };
+  const consolidatedSetup = (current: unknown = session) => setup(current, url =>
+    url === '/api/closings/branches/metrics'
+      ? Promise.resolve(jsonAnswer([row, idle])) : undefined);
+  const consolidatedCalls = (mock: ReturnType<typeof setup>) => mock.mock.calls
+    .filter(([url]) => String(url).startsWith('/api/closings/branches/metrics'));
+
+  it('offers the consolidated metrics to the warehouse identity and opens them without any write', async () => {
+    const mock = consolidatedSetup();
+    render(<App />); await inventory();
+    const navigation = screen.getByRole('navigation', { name: 'Navegación principal' });
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Métricas de sucursales' }));
+    await screen.findByRole('heading', { level: 1, name: 'Métricas de sucursales' });
+    expect(window.location.hash).toBe('#/metricas-sucursales');
+    expect(screen.getByText('Luson Métricas de sucursales')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Métricas de sucursales' }))
+      .toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'metricas-sucursales');
+    expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
+    // Every branch of the installation is read at once, and nothing is written (S1, S10).
+    expect(await screen.findByRole('article', { name: 'Sucursal A' })).toBeInTheDocument();
+    expect(consolidatedCalls(mock)).toHaveLength(1);
+    expect(consolidatedCalls(mock).some(([, init]) => init?.method !== 'GET')).toBe(false);
+    expect(consolidatedCalls(mock).some(([, init]) => init?.body !== undefined)).toBe(false);
+  });
+
+  it('restores the consolidated screen from a typed hash after a reload', async () => {
+    window.history.replaceState(null, '', '/#/metricas-sucursales');
+    const mock = consolidatedSetup();
+    render(<App />);
+    // A reload lands back on the consolidated screen: the inventory is never drawn under it.
+    expect(await screen.findByRole('article', { name: 'Sucursal A' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Métricas de sucursales' }))
+      .toHaveAttribute('aria-current', 'page');
+    expect(consolidatedCalls(mock).every(([, init]) => init?.method === 'GET')).toBe(true);
+  });
+
+  it('hides the consolidated metrics from a branch identity and falls back from its typed hash', async () => {
+    window.history.replaceState(null, '', '/#/metricas-sucursales');
+    const mock = setup(branchSession);
+    render(<App />); await inventory();
+    expect(screen.queryByRole('button', { name: 'Métricas de sucursales' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Métricas de sucursales' })).not.toBeInTheDocument();
+    // The hash of another identity's screen falls back to the inventory, like every other forbidden one.
+    expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
+    expect(consolidatedCalls(mock)).toHaveLength(0);
+  });
+});

@@ -58,6 +58,15 @@ export default defineConfig({
     { name: 'garantías', testMatch: /warranty\/.*\.spec\.ts/, dependencies: ['suministro'] },
     // El acto de ajuste de la sucursal (S36), el mismo operador sobre su propio stock.
     { name: 'ajustes', testMatch: /adjustments\/.*\.spec\.ts/, dependencies: ['suministro'] },
+    // El consolidado del Almacén (odd/tasks/metricas-consolidada.md): su dueño es un proyecto propio
+    // porque la sesión que lo ejerce no es la de la sucursal, y el grupo de flujos corre sobre la A.
+    // `metrics-consolidated/` se declara antes de `flujos` y no dentro de su expresión: el patrón de
+    // `flujos` empieza por `metrics/` y un directorio nuevo no debe heredar esa sesión.
+    {
+      name: 'consolidado',
+      testMatch: /metrics-consolidated\/.*\.spec\.ts/,
+      dependencies: ['sesiones'],
+    },
     // El resto del producto, un directorio por grupo de pantallas (odd/tasks/e2e-all-flows.md).
     {
       name: 'flujos',

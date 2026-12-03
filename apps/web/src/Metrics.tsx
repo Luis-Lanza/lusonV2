@@ -17,10 +17,37 @@ export interface MetricsProps {
 /** The period the screen opens on: the window since the last cut, when the branch has one (S10). */
 const metricsDefaultToken = 'current';
 
+/**
+ * The two unions the shared contract widened for the administrator's consolidated read. This screen draws
+ * four kinds of period and three origins, and a range is neither: it is a stretch of the calendar the
+ * warehouse named, `/api/metrics` refuses it, and the branch's screen has no way to read one (S5b, S8).
+ */
+type BranchPeriodKind = Exclude<MetricsPeriodKind, 'range'>;
+type BranchSource = Exclude<MetricsSource, 'range'>;
+type BranchPeriod = Omit<MetricsPeriod, 'kind'> & { readonly kind: BranchPeriodKind };
+
+/** One answer of this screen: the branch's own periods, its own origin and its own accounts. */
+interface BranchAnswer extends Omit<MetricsAnswer, 'periods' | 'period' | 'source'> {
+  readonly periods: readonly BranchPeriod[];
+  readonly period: BranchPeriod;
+  readonly source: BranchSource;
+}
+
+/**
+ * The domain of this screen, decided in one place. The `range` arms the shared unions force are settled
+ * here -- an answer that names a range is not this route's answer and is refused whole through the same
+ * invalid-answer path as any other payload the server could not have written -- so no figure below can
+ * ever be composed for a period this screen cannot read (S8).
+ */
+export function isBranchAnswer(answer: MetricsAnswer): answer is BranchAnswer {
+  return answer.period.kind !== 'range' && answer.source !== 'range'
+    && answer.periods.every(period => period.kind !== 'range');
+}
+
 /** The three states of one read, in the order the screen travels them. */
 interface MetricsState {
   readonly phase: 'loading' | 'ready' | 'error';
-  readonly answer: MetricsAnswer | null;
+  readonly answer: BranchAnswer | null;
   readonly problem: string;
   /** The selector stays while a period is read and dies with a refused answer. */
   readonly periods: readonly MetricsPeriod[];
@@ -55,7 +82,7 @@ function mixWidth(part: bigint, whole: bigint): string {
 }
 
 /** The origin of the numbers, under the title, always in words (S6). */
-function provenance(source: MetricsSource, period: MetricsPeriod): ReactNode {
+function provenance(source: BranchSource, period: BranchPeriod): ReactNode {
   // The window is not a settlement: it starts at the last closed cut and moves with every sale.
   if (period.kind === 'current') {
     return <>Desde el corte del <TransferDate value={period.from ?? ''} /> · se mueve con cada venta</>;
@@ -78,7 +105,7 @@ function Figure({ title, value, note }: { title: string; value: ReactNode; note:
 
 /** What the drawer of the period states: the count when there is one, the expectation when there is not. */
 function cashReading(
-  cash: MetricsAnswer['cash'], kind: MetricsPeriodKind,
+  cash: BranchAnswer['cash'], kind: BranchPeriodKind,
 ): { value: ReactNode; note: string } {
   if (cash === null) {
     return { value: 'Sin caja', note: kind === 'current'
@@ -96,7 +123,7 @@ function cashReading(
 
 /** What the warehouse leaves in the envelope: the next opening, or the words of its absence. */
 function fundReading(
-  fund: MetricsAnswer['fund'], kind: MetricsPeriodKind,
+  fund: BranchAnswer['fund'], kind: BranchPeriodKind,
 ): { value: ReactNode; note: string } {
   if (fund === null) {
     return { value: 'Sin fondo', note: kind === 'current'
@@ -110,7 +137,7 @@ function fundReading(
 
 /** The delivery of the period: the counted units and kilos, never a zero nobody counted. */
 function materialReading(
-  materials: MetricsMaterials | null, kind: MetricsPeriodKind,
+  materials: MetricsMaterials | null, kind: BranchPeriodKind,
 ): { value: ReactNode; note: string } {
   if (materials === null) {
     return {
@@ -134,7 +161,7 @@ function materialReading(
  * left and the material it delivered (S3). Each figure carries one line of its own, and the absence of
  * a box or of a count is stated in words instead of a zero (S8).
  */
-function PeriodFigures({ answer }: { answer: MetricsAnswer }) {
+function PeriodFigures({ answer }: { answer: BranchAnswer }) {
   const { sales } = answer;
   const cash = cashReading(answer.cash, answer.period.kind);
   const fund = fundReading(answer.fund, answer.period.kind);
@@ -194,7 +221,7 @@ function TodayLine({ today, fundToday }: { today: MetricsToday; fundToday: Metri
 }
 
 /** The collection of the period by method: its amount and its share, never the total again. */
-function CollectionMix({ answer }: { answer: MetricsAnswer }) {
+function CollectionMix({ answer }: { answer: BranchAnswer }) {
   const { sales } = answer;
   const methods: readonly (readonly [string, bigint])[] = [
     ['Efectivo', sales.cash_cents], ['Tarjeta', sales.card_cents],
@@ -221,7 +248,7 @@ function CollectionMix({ answer }: { answer: MetricsAnswer }) {
  * words -- `Sin ventas`, never `Bs 0,00` -- and the total is stated once, as the sum of the two readings
  * above it, so no figure of this block is repeated in prose (S4, S5).
  */
-function SoldByKind({ answer }: { answer: MetricsAnswer }) {
+function SoldByKind({ answer }: { answer: BranchAnswer }) {
   const { sales } = answer;
   const reading = (cents: bigint): ReactNode => cents === 0n ? 'Sin ventas' : money(cents);
   return <section className="metrics-sold" aria-labelledby="metrics-sold-title">
@@ -336,6 +363,9 @@ export default function Metrics({ fetcher = globalThis.fetch }: MetricsProps) {
     void (async () => {
       try {
         const answer = await api.read(periodToken, controller.signal);
+        // A range is the administrator's window and never a period of this route: the answer is refused
+        // whole, exactly like a payload the server could not have written (S8, S5b).
+        if (!isBranchAnswer(answer)) throw new MetricsAPIError('invalid_response', null);
         if (!controller.signal.aborted) {
           setState({ phase: 'ready', answer, problem: '', periods: answer.periods });
         }
