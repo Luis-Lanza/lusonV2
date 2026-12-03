@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -1766,5 +1767,403 @@ func TestMetricsHTTPCurrentWindowRefusals(t *testing.T) {
 	// Nothing the refused reads asked for changed the answer of the branch.
 	if after := f.serve(t, f.request(2, "GET", "/api/metrics?period=all", "")).Body.String(); after != before {
 		t.Fatalf("a refused read changed the answer: %s want %s", after, before)
+	}
+}
+
+// TestTheWarehouseReadsEveryBranchMetricsOverHTTP proves the consolidated read over its route (S1, S3,
+// S4, S5, S8, S9): the administrator names a branch and reads exactly the answer that branch's own
+// screen reads for the same period, and every refusal keeps the token the rest of the contract already
+// publishes -- including the ambiguity discipline of the settlement wrapper, which this path inherits
+// because it lives below the same collection.
+func TestTheWarehouseReadsEveryBranchMetricsOverHTTP(t *testing.T) {
+	f := metricsFixture(t)
+	closed := f.closeSettlement(t, 2,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","purchase_fund_counted":"50.00","purchase_fund_cash":"50.00","observation":"arranque"}`)
+	// A second branch settles too, so a closing id of another branch is a document that exists and is
+	// still not a period of the branch the administrator names.
+	foreign := f.closeSettlement(t, 3,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"arranque"}`)
+
+	// The consolidated read is the branch's own answer and never a second arithmetic (S4): the warehouse
+	// holds no drawer, so it reads the period through that branch's selector and publishes the same
+	// document, compared whole instead of key by key.
+	consolidated := f.serve(t, f.request(1, "GET",
+		fmt.Sprintf("/api/closings/branches/2/metrics?period=%d", closed.ID), ""))
+	if consolidated.Code != 200 {
+		t.Fatalf("the administrator must read branch 2: %d %s", consolidated.Code, consolidated.Body.String())
+	}
+	own := f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/metrics?period=%d", closed.ID), ""))
+	if own.Code != 200 {
+		t.Fatalf("branch 2 must read its own period: %d %s", own.Code, own.Body.String())
+	}
+	var fromWarehouse, fromBranch any
+	if json.Unmarshal(consolidated.Body.Bytes(), &fromWarehouse) != nil ||
+		json.Unmarshal(own.Body.Bytes(), &fromBranch) != nil {
+		t.Fatalf("both answers must be decodable: %s / %s", consolidated.Body.String(), own.Body.String())
+	}
+	if !reflect.DeepEqual(fromWarehouse, fromBranch) {
+		t.Fatalf("the consolidated read must publish the branch's own answer:\nadmin=%s\nbranch=%s",
+			consolidated.Body.String(), own.Body.String())
+	}
+
+	// The whole history of a named branch is the same read, and it still states where its numbers came
+	// from: a comparison screen that prints history as a settlement would state a drawer it has not got.
+	history := metricsAnswer(t, f.serve(t, f.request(1, "GET",
+		"/api/closings/branches/2/metrics?period=all", "")), 200)
+	if history.Source != "history" || history.Period.Kind != "all" {
+		t.Fatalf("the named branch's history must state its own origin: %+v", history.Period)
+	}
+
+	// Every refusal of the route is the contract's own token and status, and only one method is admitted.
+	invalid, notFound := `{"error":"invalid_request"}`, `{"error":"not_found"}`
+	for _, tc := range []struct {
+		name         string
+		actor        int
+		verb, target string
+		status       int
+		body         string
+		allow        string
+	}{
+		{"an absent branch", 1, "GET", "/api/closings/branches/999/metrics", 404, notFound, ""},
+		{"the warehouse, which is no branch", 1, "GET", "/api/closings/branches/1/metrics", 400, invalid, ""},
+		{"a branch that is not a number", 1, "GET", "/api/closings/branches/abc/metrics", 400, invalid, ""},
+		{"a padded branch", 1, "GET", "/api/closings/branches/02/metrics", 400, invalid, ""},
+		{"a signed branch", 1, "GET", "/api/closings/branches/-2/metrics", 400, invalid, ""},
+		{"a branch reading another one", 2, "GET", "/api/closings/branches/3/metrics", 403,
+			`{"error":"forbidden"}`, ""},
+		{"no session", 0, "GET", "/api/closings/branches/2/metrics", 401,
+			`{"error":"unauthenticated"}`, ""},
+		{"the pending balance, which is no period", 1, "GET",
+			"/api/closings/branches/2/metrics?period=pending", 400, invalid, ""},
+		{"a repeated period", 1, "GET",
+			"/api/closings/branches/2/metrics?period=all&period=all", 400, invalid, ""},
+		{"an empty period", 1, "GET", "/api/closings/branches/2/metrics?period=", 400, invalid, ""},
+		{"a settlement of another branch", 1, "GET",
+			fmt.Sprintf("/api/closings/branches/2/metrics?period=%d", foreign.ID), 404, notFound, ""},
+		{"a doubled slash", 1, "GET", "/api/closings/branches/2//metrics", 404, notFound, ""},
+		{"a dot segment on the branch", 1, "GET", "/api/closings/branches/./metrics", 404, notFound, ""},
+		{"a dot segment in the path", 1, "GET", "/api/closings/branches/2/./metrics", 404, notFound, ""},
+		{"a method this read does not answer", 1, "POST", "/api/closings/branches/2/metrics", 405,
+			`{"error":"method_not_allowed"}`, "GET"},
+	} {
+		w := f.serve(t, f.request(tc.actor, tc.verb, tc.target, ""))
+		if w.Code != tc.status || w.Body.String() != tc.body+"\n" ||
+			w.Header().Get("Content-Type") != "application/json" {
+			t.Fatalf("%s must answer %d %s, got %d %s", tc.name, tc.status, tc.body, w.Code,
+				w.Body.String())
+		}
+		if w.Header().Get("Allow") != tc.allow {
+			t.Fatalf("%s must advertise the admitted method %q, got %q", tc.name, tc.allow,
+				w.Header().Get("Allow"))
+		}
+	}
+}
+
+// consolidatedRowWire is one row of the consolidated read exactly as the contract publishes it: the
+// branch the row belongs to, the state that says whether it publishes a read at all, the settlement it
+// was read from when there is one, and that branch's own answer. It carries no number of its own, so
+// the consolidated screen and the branch's screen can never state two figures for one period (S4).
+type consolidatedRowWire struct {
+	BranchID   int64            `json:"branch_location_id"`
+	BranchName string           `json:"branch_name"`
+	State      string           `json:"state"`
+	ClosingID  *int64           `json:"closing_id"`
+	Metrics    *json.RawMessage `json:"metrics"`
+}
+
+// consolidatedWireKeys is the frozen key set of one row, asserted whole: a row that grew a number of its
+// own would be the second arithmetic this vertical forbids.
+var consolidatedWireKeys = []string{"branch_location_id", "branch_name", "state", "closing_id", "metrics"}
+
+// consolidatedRows admits the consolidated answer: a list -- never null -- of rows of exactly the
+// published keys, each one decoded whole.
+func consolidatedRows(t *testing.T, w *httptest.ResponseRecorder, status int) []consolidatedRowWire {
+	t.Helper()
+	if w.Code != status || w.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("consolidated response mismatch: status=%d want=%d body=%s", w.Code, status,
+			w.Body.String())
+	}
+	var raw []json.RawMessage
+	if json.Unmarshal(w.Body.Bytes(), &raw) != nil || raw == nil {
+		t.Fatalf("the consolidated answer must be a list: %s", w.Body.String())
+	}
+	for _, entry := range raw {
+		metricsObject(t, entry, consolidatedWireKeys)
+	}
+	var rows []consolidatedRowWire
+	if json.Unmarshal(w.Body.Bytes(), &rows) != nil {
+		t.Fatalf("the consolidated answer is not decodable: %s", w.Body.String())
+	}
+	return rows
+}
+
+// TestTheWarehouseReadsEveryBranchAtOnceOverHTTP proves the last-closing mode over its route (S1, S3,
+// S10, S12): one request answers every live branch in the store's own order, the branch that closed a
+// settlement publishes exactly the answer its own screen reads for that settlement, and the branch that
+// never closed one states that fact with words instead of a zero. Every refusal keeps the token the rest
+// of the contract publishes, including the ambiguity discipline this path inherits from the settlement
+// wrapper.
+func TestTheWarehouseReadsEveryBranchAtOnceOverHTTP(t *testing.T) {
+	f := metricsFixture(t)
+	closed := f.closeSettlement(t, 2,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","purchase_fund_counted":"50.00","purchase_fund_cash":"50.00","observation":"arranque"}`)
+	// Branch 3 never closes anything, which is the state S9 is most easily lost on.
+
+	first := f.serve(t, f.request(1, "GET", "/api/closings/branches/metrics", ""))
+	rows := consolidatedRows(t, first, 200)
+	if len(rows) != 2 || rows[0].BranchID != 2 || rows[1].BranchID != 3 {
+		t.Fatalf("every live branch must be published in branch order: %+v", rows)
+	}
+	if rows[0].BranchName == "" || rows[1].BranchName == "" {
+		t.Fatalf("every row states the branch it belongs to: %+v", rows)
+	}
+	if rows[0].State != "metrics" || rows[0].ClosingID == nil || *rows[0].ClosingID != closed.ID ||
+		rows[0].Metrics == nil {
+		t.Fatalf("the branch that closed a settlement publishes its own read: %+v", rows[0])
+	}
+	// The row's numbers are that branch's own answer, compared whole instead of key by key: the
+	// administrator's read of every branch is not a second arithmetic (S4).
+	own := f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/metrics?period=%d", closed.ID), ""))
+	if own.Code != 200 {
+		t.Fatalf("branch 2 must read its own period: %d %s", own.Code, own.Body.String())
+	}
+	var fromWarehouse, fromBranch any
+	if json.Unmarshal(*rows[0].Metrics, &fromWarehouse) != nil ||
+		json.Unmarshal(own.Body.Bytes(), &fromBranch) != nil {
+		t.Fatalf("both answers must be decodable: %s / %s", *rows[0].Metrics, own.Body.String())
+	}
+	if !reflect.DeepEqual(fromWarehouse, fromBranch) {
+		t.Fatalf("a consolidated row must publish the branch's own answer:\nrow=%s\nbranch=%s",
+			*rows[0].Metrics, own.Body.String())
+	}
+	// A branch that never closed a settlement states that fact: no metrics and no closing, never a zero
+	// that would read as a period in which nothing happened (S9).
+	if rows[1].State != "no_closing" || rows[1].Metrics != nil || rows[1].ClosingID != nil {
+		t.Fatalf("a branch without a closed settlement must state it: %+v", rows[1])
+	}
+
+	// Every refusal is the contract's own token, and only one method is admitted.
+	invalid, notFound := `{"error":"invalid_request"}`, `{"error":"not_found"}`
+	for _, tc := range []struct {
+		name         string
+		actor        int
+		verb, target string
+		status       int
+		body, allow  string
+	}{
+		{"a branch reading every branch", 2, "GET", "/api/closings/branches/metrics", 403,
+			`{"error":"forbidden"}`, ""},
+		{"no session", 0, "GET", "/api/closings/branches/metrics", 401,
+			`{"error":"unauthenticated"}`, ""},
+		{"a method this read does not answer", 1, "POST", "/api/closings/branches/metrics", 405,
+			`{"error":"method_not_allowed"}`, "GET"},
+		{"a doubled slash", 1, "GET", "/api/closings/branches//metrics", 404, notFound, ""},
+		{"a dot segment on the branch", 1, "GET", "/api/closings/branches/./metrics", 404, notFound, ""},
+		{"a dot segment before the collection", 1, "GET", "/api/closings/./branches/metrics", 404, notFound, ""},
+		{"an escaped alias", 1, "GET", "/api/closings/branches/%2E/metrics", 404, notFound, ""},
+		{"a backslash", 1, "GET", `/api/closings/branches/\metrics`, 404, notFound, ""},
+	} {
+		w := f.serve(t, f.request(tc.actor, tc.verb, tc.target, ""))
+		if w.Code != tc.status || w.Body.String() != tc.body+"\n" ||
+			w.Header().Get("Content-Type") != "application/json" {
+			t.Fatalf("%s must answer %d %s, got %d %s", tc.name, tc.status, tc.body, w.Code,
+				w.Body.String())
+		}
+		if w.Header().Get("Allow") != tc.allow {
+			t.Fatalf("%s must advertise the admitted method %q, got %q", tc.name, tc.allow,
+				w.Header().Get("Allow"))
+		}
+	}
+	// A query on the last-closing mode is not part of this contract: the only query it ever reads is the
+	// window of the range mode, and a foreign key is that same framing error.
+	w := f.serve(t, f.request(1, "GET", "/api/closings/branches/metrics?period=all", ""))
+	if w.Code != 400 || w.Body.String() != invalid+"\n" {
+		t.Fatalf("a query the last-closing mode does not read is invalid, got %d %s", w.Code,
+			w.Body.String())
+	}
+	// The route is a read: every refused request above left the answer of the installation exactly as it was,
+	// which the same call compared whole proves.
+	if again := f.serve(t, f.request(1, "GET", "/api/closings/branches/metrics", "")).Body.String(); again != first.Body.String() {
+		t.Fatalf("a refused read changed the consolidated answer: %s want %s", again, first.Body.String())
+	}
+}
+
+// rangeLabelOf is the exact words the range period states for a window -- «Del 01/12/2026 al 15/12/2026» --
+// derived from the day of each bound as the RFC3339 text the answer publishes states it, so the assertion
+// reads the contract's own words from the document instead of restating a date layout.
+func rangeLabelOf(t *testing.T, from, to string) string {
+	t.Helper()
+	day := func(moment string) string {
+		if len(moment) < len("2006-01-02") || moment[4] != '-' || moment[7] != '-' {
+			t.Fatalf("the range of the fixture is not an instant: %q", moment)
+		}
+		return moment[8:10] + "/" + moment[5:7] + "/" + moment[0:4]
+	}
+	return "Del " + day(from) + " al " + day(to)
+}
+
+// TestTheWarehouseReadsEveryBranchRangeOverHTTP proves the calendar-window mode over its route (S5, S5b,
+// S6, S11): one range states the same money and the same volume the acta of that very window states, the
+// three accounts a range cannot have are null, and the period it publishes names the window it read
+// instead of a document it never had.
+func TestTheWarehouseReadsEveryBranchRangeOverHTTP(t *testing.T) {
+	f := metricsFixture(t)
+	// The branch closes a first settlement, sells afterwards -- one product, paid in cash -- and the
+	// warehouse proposes and the branch accepts the second one, so the window of that acta has width and
+	// actually contains activity: a fresh settlement closes over a window of zero width, which is a real state
+	// of the domain that proves nothing about a range.
+	f.closeSettlement(t, 3,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"arranque"}`)
+	_, product := f.metricsProduct(t, 3, "Agua acidulada")
+	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=3,reserved=0
+ WHERE location_id=3 AND variant_id=$1`, product); err != nil {
+		t.Fatalf("the stock of the product could not be stated: %v", err)
+	}
+	if w := f.serve(t, f.request(3, "POST", "/api/sales", saleProductBody(product, 3, "1900.00"))); w.Code != 201 {
+		t.Fatalf("the product must be sellable: %d %s", w.Code, w.Body.String())
+	}
+	closed := f.closeSettlement(t, 3,
+		`{"counted_cash":"5800.00","contributed_cash":"0.00","closing_cash":"5800.00","observation":"venta del rango"}`)
+	// The window is the settlement's own, down to the microsecond the columns hold and as the contract itself
+	// published it, so the range and the acta speak of the very same instants (S5b).
+	from, to := closed.PeriodStart, closed.CutAt
+	if from >= to {
+		t.Fatalf("this read needs a window of non-zero width: %s .. %s", from, to)
+	}
+	target := "/api/closings/branches/metrics?from=" + from + "&to=" + to
+	rows := consolidatedRows(t, f.serve(t, f.request(1, "GET", target, "")), 200)
+	if len(rows) != 2 || rows[0].BranchID != 2 || rows[1].BranchID != 3 {
+		t.Fatalf("a range answers every live branch in branch order: %+v", rows)
+	}
+	for _, row := range rows {
+		if row.State != "metrics" || row.ClosingID != nil || row.Metrics == nil {
+			t.Fatalf("a range row names no document and publishes its read: %+v", row)
+		}
+	}
+	// The row of the branch that sold inside that window publishes the acta's own sales, block by block,
+	// because a range and a settlement covering the same instants cannot state two numbers (S5b).
+	var row struct {
+		Source string `json:"source"`
+		Sales  struct {
+			Total      string `json:"total"`
+			Batteries  string `json:"batteries"`
+			Cash       string `json:"cash"`
+			Card       string `json:"card"`
+			Transfer   string `json:"transfer"`
+			QR         string `json:"qr"`
+			Commission string `json:"commission"`
+			Sales      int64  `json:"sales"`
+			Units      int64  `json:"units"`
+		} `json:"sales"`
+		Cash      *json.RawMessage `json:"cash"`
+		Fund      *json.RawMessage `json:"fund"`
+		Materials *json.RawMessage `json:"materials"`
+		Periods   []struct {
+			Kind    string  `json:"kind"`
+			Closing *int64  `json:"closing_id"`
+			From    *string `json:"from"`
+			To      *string `json:"to"`
+			Label   string  `json:"label"`
+		} `json:"periods"`
+		Period struct {
+			Kind    string  `json:"kind"`
+			Closing *int64  `json:"closing_id"`
+			From    *string `json:"from"`
+			To      *string `json:"to"`
+			Label   string  `json:"label"`
+		} `json:"period"`
+	}
+	if json.Unmarshal(*rows[1].Metrics, &row) != nil {
+		t.Fatalf("the range row is not decodable: %s", *rows[1].Metrics)
+	}
+	acta := f.serve(t, f.request(3, "GET", fmt.Sprintf("/api/metrics?period=%d", closed.ID), ""))
+	if acta.Code != 200 {
+		t.Fatalf("the acta of that window must be readable: %d %s", acta.Code, acta.Body.String())
+	}
+	same := metricsAnswer(t, acta, 200)
+	if row.Source != "range" {
+		t.Fatalf("a range states its own origin, got %q", row.Source)
+	}
+	if !reflect.DeepEqual(row.Sales, same.Sales) {
+		t.Fatalf("the range's sales are not the acta's:\nrange=%+v\nacta=%+v", row.Sales, same.Sales)
+	}
+	if row.Sales.Total != "5700.00" || row.Sales.Sales != 1 || row.Sales.Units != 3 {
+		t.Fatalf("the range must state the money and the volume of the window: %+v", row.Sales)
+	}
+	// A range has no acta behind it, so the three accounts a closure counts are null instead of zero.
+	if row.Cash != nil || row.Fund != nil || row.Materials != nil {
+		t.Fatalf("a range has no drawer, no envelope and no material sheet: cash=%v fund=%v materials=%v",
+			row.Cash, row.Fund, row.Materials)
+	}
+	// The period the row publishes names the window it read, states no settlement, is the only entry of its
+	// selector and is the chosen one: a range is a stretch of the calendar and never a document (S5, S5b).
+	label := rangeLabelOf(t, from, to)
+	if len(row.Periods) != 1 || row.Periods[0].Kind != "range" || row.Periods[0].Closing != nil ||
+		row.Periods[0].From == nil || row.Periods[0].To == nil ||
+		*row.Periods[0].From != from || *row.Periods[0].To != to || row.Periods[0].Label != label {
+		t.Fatalf("the range period must name the window it read: %+v want %q", row.Periods, label)
+	}
+	if row.Period.Kind != "range" || row.Period.Closing != nil || row.Period.From == nil ||
+		row.Period.To == nil || *row.Period.From != from || *row.Period.To != to ||
+		row.Period.Label != label {
+		t.Fatalf("the chosen period must be the published one: %+v", row.Period)
+	}
+
+	// Every part of the query is judged: a missing bound, a bound that names nothing, a repeated key, a
+	// foreign key, a bare separator, an inverted or empty window and a query above the transport bound are
+	// all the same request error, never a default (S5).
+	invalid := `{"error":"invalid_request"}`
+	for _, tc := range []struct {
+		name   string
+		target string
+	}{
+		{"missing from", "/api/closings/branches/metrics?to=" + to},
+		{"missing to", "/api/closings/branches/metrics?from=" + from},
+		{"only from", "/api/closings/branches/metrics?from=" + from},
+		{"inverted window", "/api/closings/branches/metrics?from=" + to + "&to=" + from},
+		{"empty window", "/api/closings/branches/metrics?from=" + from + "&to=" + from},
+		{"repeated from", "/api/closings/branches/metrics?from=" + from + "&from=" + from + "&to=" + to},
+		{"empty from", "/api/closings/branches/metrics?from=&to=" + to},
+		{"foreign key", "/api/closings/branches/metrics?from=" + from + "&to=" + to + "&since=1"},
+		{"crossed keys", "/api/closings/branches/metrics?from=1&to=" + to},
+		{"not an instant", "/api/closings/branches/metrics?from=ayer&to=" + to},
+		{"bare separator", "/api/closings/branches/metrics?from=" + from + "&to=" + to + "&"},
+		{"a query above the bound", "/api/closings/branches/metrics?from=" + from + "&to=" + to +
+			"&" + strings.Repeat("x", 512)},
+	} {
+		w := f.serve(t, f.request(1, "GET", tc.target, ""))
+		if w.Code != 400 || w.Body.String() != invalid+"\n" {
+			t.Fatalf("%s must be an invalid request, got %d %s", tc.name, w.Code, w.Body.String())
+		}
+	}
+
+	// The mode is the administrator's read and only one method answers it.
+	for _, tc := range []struct {
+		name        string
+		actor       int
+		verb        string
+		status      int
+		body, allow string
+	}{
+		{"a branch reading every branch", 2, "GET", 403, `{"error":"forbidden"}`, ""},
+		{"no session", 0, "GET", 401, `{"error":"unauthenticated"}`, ""},
+		{"a method this read does not answer", 1, "POST", 405, `{"error":"method_not_allowed"}`, "GET"},
+	} {
+		w := f.serve(t, f.request(tc.actor, tc.verb, target, ""))
+		if w.Code != tc.status || w.Body.String() != tc.body+"\n" {
+			t.Fatalf("%s must answer %d %s, got %d %s", tc.name, tc.status, tc.body, w.Code,
+				w.Body.String())
+		}
+		if w.Header().Get("Allow") != tc.allow {
+			t.Fatalf("%s must advertise the admitted method %q, got %q", tc.name, tc.allow,
+				w.Header().Get("Allow"))
+		}
+	}
+
+	// The range route does not swallow the last-closing one: with no query the literal path answers the
+	// array of states, because the more specific literal wins over the wildcard of a branch segment.
+	plain := consolidatedRows(t, f.serve(t, f.request(1, "GET", "/api/closings/branches/metrics", "")), 200)
+	if len(plain) != 2 || plain[0].State == "" || plain[1].State == "" {
+		t.Fatalf("the literal path must answer the last-closing array: %+v", plain)
 	}
 }

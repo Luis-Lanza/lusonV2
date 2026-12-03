@@ -20,6 +20,34 @@ import (
 // cannot be asked for someone else's numbers.
 const metricsCollectionPath = "/api/metrics"
 
+// The two literals of the administrator's consolidated read. They live here and not beside the other
+// settlement paths because they are the only routes of that collection needing both stores: the selector of
+// a branch is the purchase contract's and the numbers are the settlement contract's. The last-closing read
+// is a literal of its own -- `branches/metrics`, with no branch segment -- and the range read is the same
+// literal with its own query, so the two share one admission and can never be read as a branch id, which is
+// exactly what makes them coexist with `branches/{branch}/metrics` beside them.
+const (
+	metricsBranchesPath = closingsCollectionPath + "/branches/metrics"
+	// metricsBranchesPrefix is the branch segment those literals hang from: every consolidated path is this
+	// prefix plus the one trailing word, and nothing else of the collection is claimed here.
+	metricsBranchesPrefix = closingsCollectionPath + "/branches/"
+	// metricsBranchWord is that trailing word: the literal that names the administrator's reads and never a
+	// branch id, because a branch id is admitted by `closingPathBranch` and this word is not one.
+	metricsBranchWord = "metrics"
+)
+
+// The two bounded facts of the range read's query: the transport limit above which a query is a framing
+// error rather than a request, and the window the label states in words.
+const (
+	// metricsRangeQueryCeiling bounds the raw query of the range mode. The two bounds of a window are RFC3339
+	// instants of at most a few dozen bytes each, so anything above this bound is not a window this contract
+	// wrote and the request is refused before the window is even parsed.
+	metricsRangeQueryCeiling = 512
+	// metricsRangeDayLayout is the day-first date the range period states for each bound of its window: the
+	// words the screen prints, and only ever rendered from the instants the database holds.
+	metricsRangeDayLayout = "02/01/2006"
+)
+
 // The computed period this read publishes first: the window from the cut of the last closed
 // settlement of the branch to the instant of the read (S3, S4). Its kind and its token are the same
 // word, and it is this contract's own period -- never a fourth kind of the Compras selector, which
@@ -29,7 +57,17 @@ const (
 	metricsCurrentToken                      = "current"
 	// metricsCurrentLabel is the exact words the selector and the chosen period state for it (S4).
 	metricsCurrentLabel = "Desde el último corte"
+	// metricsRangeKind is the calendar window of the consolidated read (S5b). It is a period of that screen and
+	// of nothing else: the Compras selector keeps its three kinds exactly as they are (S9), and a range is
+	// deliberately not one of them, because a calendar day is not a settlement.
+	metricsRangeKind purchases.PeriodKind = "range"
 )
+
+// metricsRangeSource is the origin a range read states. The three origins the metrics contract already
+// publishes are a closed acta, the live period and the whole history; a range is a fourth question -- what
+// happened in these days -- so it states its own origin instead of borrowing the name of a document it never
+// read (S5, S5b).
+const metricsRangeSource = "range"
 
 // metricsMoneyPattern and metricsSignedPattern admit the canonical money and difference text this
 // contract publishes: exactly two decimals for an amount, with an optional sign only where a
@@ -58,15 +96,58 @@ func NewWithMetrics(base http.Handler, service *auth.Service, cfg config.Auth,
 	api := &API{service, cfg}
 	mux := http.NewServeMux()
 	mux.HandleFunc(metricsCollectionPath, api.metrics(purchaseStore, store))
+	// The administrator's consolidated read is registered here, where both stores are in hand: its selector
+	// is the named branch's own history and its numbers are that branch's own read, so a wrapper holding
+	// only one of the two could not answer it (S1-S4). The route is a literal of its own and never the whole
+	// collection: every other settlement request keeps flowing to the handler the settlement constructor
+	// composed.
+	mux.HandleFunc(closingsBranchMetricsPath, api.closingBranchMetrics(purchaseStore, store))
+	// The two consolidated reads of every branch are registered on the same mux, and that is the point: the
+	// last-closing literal and the range literal are the same path with and without a query, while the
+	// wildcard of one branch lives beside them. Go's ServeMux gives the more specific literal precedence over
+	// the wildcard, and a test drives both to prove it instead of trusting the comment; the admission of the
+	// ambiguity discipline is the settlement contract's own and is reused for the three alike.
+	mux.HandleFunc(metricsBranchesPath, api.closingBranchesMetrics(purchaseStore, store))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if r.URL.Path == metricsCollectionPath {
+		if metricsRoute(r.URL.Path) {
+			// An ambiguous metrics path is refused here, before the handler can set its response headers,
+			// exactly as the settlement wrapper refuses one: the consolidated read lives below the settlements
+			// collection, so a doubled slash, a dot segment, a backslash, a NUL or an encoded alias is not_found
+			// and never a cleaned path that reaches a different resource. The discipline is that contract's own
+			// and is reused instead of restated.
+			if !closingPath(r) {
+				failure(w, 404, "not_found")
+				return
+			}
 			mux.ServeHTTP(w, r)
 			return
 		}
 		base.ServeHTTP(w, r)
 	}), nil
+}
+
+// metricsRoute reports whether this path is one of the reads of this contract: the branch's own metrics,
+// the administrator's read of one named branch, and the administrator's consolidated reads of every branch.
+// It is deliberately narrow -- the exact literal of the first, the five segments of the second and the one
+// literal of the third -- because the rest of the settlements collection still belongs to the settlement
+// wrapper and has to keep flowing there. Claiming `/api/closings/branches/` whole would make this wrapper the
+// owner of a path the settlement contract answers, which is why the consolidated literal is named in so many
+// words and never matched by a prefix.
+func metricsRoute(path string) bool {
+	if path == metricsCollectionPath || path == metricsBranchesPath {
+		return true
+	}
+	trimmed, ok := strings.CutPrefix(path, metricsBranchesPrefix)
+	if !ok {
+		return false
+	}
+	branch, rest, ok := strings.Cut(trimmed, "/")
+	// A branch segment that is empty is the last-closing literal, which is admitted above and never a
+	// wildcard match: the doubled slash that would spell it here is refused by the ambiguity discipline
+	// before it reaches this function's answer, and `metricsBranchesPath` is the only spelling of it.
+	return ok && branch != "" && rest == metricsBranchWord
 }
 
 // metrics serves the metrics of one period of the actor's own branch. The selector is the one the
@@ -197,6 +278,67 @@ func metricsCurrentPeriod(periods []purchases.Period) ([]purchases.Period, purch
 	from := *cut
 	window := purchases.Period{Kind: metricsCurrentKind, From: &from, Label: metricsCurrentLabel}
 	return append([]purchases.Period{window}, periods...), window, nil
+}
+
+// metricsRangeQuery reads the window of the calendar mode: exactly `from` and `to`, each once, each an
+// RFC3339 instant, from strictly before to, and nothing else at all. Every part of the query is judged --
+// a missing key, a repeated one, an empty value, a foreign key, a bare separator, an instant that does not
+// parse and an inverted or empty window are all refusals -- because a window this server happened to parse is
+// not the same thing as a window the client asked for (S5b). The bytes are read as they arrive and never
+// decoded: an encoded spelling of a bound is an alias this contract does not write, and the offset of a zone
+// is the sign it states.
+func metricsRangeQuery(raw string) (time.Time, time.Time, error) {
+	invalid := func() (time.Time, time.Time, error) {
+		return time.Time{}, time.Time{}, purchases.ErrInvalid
+	}
+	if raw == "" || len(raw) > metricsRangeQueryCeiling {
+		return invalid()
+	}
+	var from, to *time.Time
+	for _, part := range strings.Split(raw, "&") {
+		key, value, ok := strings.Cut(part, "=")
+		if !ok || value == "" {
+			return invalid()
+		}
+		var bound **time.Time
+		switch key {
+		case "from":
+			bound = &from
+		case "to":
+			bound = &to
+		default:
+			return invalid()
+		}
+		if *bound != nil {
+			return invalid()
+		}
+		moment, err := time.Parse(time.RFC3339, value)
+		if err != nil || moment.IsZero() {
+			return invalid()
+		}
+		*bound = &moment
+	}
+	if from == nil || to == nil || !from.Before(*to) {
+		return invalid()
+	}
+	return *from, *to, nil
+}
+
+// metricsRangeSelector is the whole selector of a range read: one period that names the window and nothing
+// else, so a row cannot offer a settlement it did not read. The period states both bounds as the instants the
+// request stated and labels them with the calendar days they cover, which is the one thing a reader of a
+// range needs and a settlement's cut cannot give -- a cut is an instant of a document and a range is a
+// stretch of the calendar (S5, S5b). The days are rendered from the same instants that are published beside
+// them, so the words and the numbers can never disagree.
+func metricsRangeSelector(from, to time.Time) ([]purchases.Period, purchases.Period, error) {
+	start, end := from, to
+	if start.IsZero() || end.IsZero() || !start.Before(end) {
+		return nil, purchases.Period{}, purchases.ErrInvalid
+	}
+	period := purchases.Period{Kind: metricsRangeKind, From: &start, To: &end,
+		Label: "Del " + start.UTC().Format(metricsRangeDayLayout) + " al " +
+			end.UTC().Format(metricsRangeDayLayout)}
+	return []purchases.Period{period}, period, nil
 }
 
 // metricsFailure publishes the domain's own decision: an invalid request names the request, a
@@ -384,8 +526,16 @@ func metricsRecord(periods []purchases.Period, chosen purchases.Period,
 			break
 		}
 	}
-	if !offered || !metricsSourceValid(metrics.Source) {
+	if !offered {
 		return metricsDTO{}, closings.ErrUnavailable
+	}
+	// The origin is judged by the kind of period that was chosen, so a range can never widen what a settlement
+	// is allowed to publish: the three origins of a settlement read stay exactly as they were, and the range's
+	// own origin is admitted only for the range's own period (S5b).
+	if chosen.Kind != metricsRangeKind {
+		if !metricsSourceValid(metrics.Source) {
+			return metricsDTO{}, closings.ErrUnavailable
+		}
 	}
 	// The computed window is a period without an acta and it is never a frozen one: its origin is the
 	// live read, the three accounts a closure states are null, and the money it publishes is the total
@@ -393,6 +543,14 @@ func metricsRecord(periods []purchases.Period, chosen purchases.Period,
 	// (S5, S6).
 	if chosen.Kind == metricsCurrentKind && (metrics.Source != "live" || metrics.Cash != nil ||
 		metrics.Fund != nil || metrics.Materials != nil || metrics.Sales.Total != metrics.Today.Sold) {
+		return metricsDTO{}, closings.ErrUnavailable
+	}
+	// A range is a window and never a document, so it states its own origin and the three accounts a
+	// closure counts are null: there is no drawer to count, no envelope to settle and no material sheet to
+	// deliver inside a stretch of the calendar, and a zero would read as an acta in which all three were
+	// zero (S5, S5b, S9). The money of a range is its own, so no identity of a settlement is restated here.
+	if chosen.Kind == metricsRangeKind && (metrics.Source != metricsRangeSource || metrics.Cash != nil ||
+		metrics.Fund != nil || metrics.Materials != nil) {
 		return metricsDTO{}, closings.ErrUnavailable
 	}
 	sales, err := metricsSalesRecord(metrics.Sales)
@@ -466,6 +624,13 @@ func metricsPeriodsRecord(periods []purchases.Period) ([]purchasePeriodDTO, erro
 			return unavailable()
 		}
 		switch period.Kind {
+		case metricsRangeKind:
+			// A range's selector is one entry and nothing else: a window is the whole question the read
+			// answered, so a second period beside it -- or a range that is not the only one -- is a selector
+			// this server never wrote (S5b).
+			if len(periods) != 1 {
+				return unavailable()
+			}
 		case metricsCurrentKind:
 			// The computed window is the first entry of the selector and it is published once: nothing
 			// is offered before it, because it is the window the branch is living (S4).
@@ -501,7 +666,9 @@ func metricsPeriodsRecord(periods []purchases.Period) ([]purchasePeriodDTO, erro
 		}
 		published = append(published, record)
 	}
-	if len(published) == 0 || published[len(published)-1].Kind != string(purchases.PeriodAll) {
+	if len(published) == 0 ||
+		(published[0].Kind != string(metricsRangeKind) &&
+			published[len(published)-1].Kind != string(purchases.PeriodAll)) {
 		return unavailable()
 	}
 	// The window is offered only when it exists: a branch with no closed settlement has no cut to start
@@ -515,10 +682,43 @@ func metricsPeriodsRecord(periods []purchases.Period) ([]purchasePeriodDTO, erro
 // metricsPeriodEntry admits one period of the selector and renders it: the computed window is this
 // read's own kind and every settlement is the Compras contract's, judged by its own record.
 func metricsPeriodEntry(period purchases.Period) (purchasePeriodDTO, error) {
-	if period.Kind == metricsCurrentKind {
+	switch period.Kind {
+	case metricsCurrentKind:
 		return metricsCurrentPeriodRecord(period)
+	case metricsRangeKind:
+		return metricsRangePeriodRecord(period)
 	}
 	return purchasePeriodRecord(period)
+}
+
+// metricsRangePeriodRecord publishes the calendar window of a range read (S5b): its two bounds as the
+// instants the request stated, the words of the days they cover, and no settlement, because a range names no
+// document. The label is rebuilt here instead of trusted, so a period whose words disagree with its own
+// bounds is a shape this contract never wrote and fails closed instead of printing two versions of one
+// window.
+func metricsRangePeriodRecord(period purchases.Period) (purchasePeriodDTO, error) {
+	unavailable := func() (purchasePeriodDTO, error) {
+		return purchasePeriodDTO{}, purchases.ErrUnavailable
+	}
+	if period.ClosingID != nil || period.From == nil || period.To == nil ||
+		period.From.IsZero() || period.To.IsZero() || !period.From.Before(*period.To) {
+		return unavailable()
+	}
+	from, ok := purchaseMoment(*period.From)
+	if !ok {
+		return unavailable()
+	}
+	to, ok := purchaseMoment(*period.To)
+	if !ok {
+		return unavailable()
+	}
+	expected := "Del " + period.From.UTC().Format(metricsRangeDayLayout) + " al " +
+		period.To.UTC().Format(metricsRangeDayLayout)
+	if period.Label != expected {
+		return unavailable()
+	}
+	return purchasePeriodDTO{Kind: string(metricsRangeKind), From: &from, To: &to,
+		Label: period.Label}, nil
 }
 
 // metricsCurrentPeriodRecord publishes the computed window (S4): the exact words the selector states for
@@ -540,7 +740,10 @@ func metricsCurrentPeriodRecord(period purchases.Period) (purchasePeriodDTO, err
 	return purchasePeriodDTO{Kind: string(metricsCurrentKind), From: &from, Label: period.Label}, nil
 }
 
-// metricsSourceValid admits the three origins the read can state.
+// metricsSourceValid admits the three origins a settlement read publishes: the closed acta, the live period
+// and the whole history. The calendar window is deliberately absent: it is a fourth question with its own
+// origin, and admitting it here would let a settlement publish the name of a range, which is exactly the
+// widening this read cannot make (S5b).
 func metricsSourceValid(source string) bool {
 	return source == "settlement" || source == "live" || source == "history"
 }
