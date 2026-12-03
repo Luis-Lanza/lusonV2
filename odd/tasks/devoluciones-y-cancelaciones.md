@@ -84,7 +84,13 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   `b4046ad` (los dos flujos) y `8ae2045` (los dos defectos que el navegador encontró: la fila que olvidaba su
   estado y la garantía que se seguía ofreciendo).
 - **T6** Cierre: documentación de la vertical, evidencia por tarea, verificación independiente de la línea de
-  riesgo del serial y la del dinero. — Spec: S6, S17. Commit: (pendiente).
+  riesgo del serial y la del dinero. — Spec: S6, S17. Commit: `7017986` (el documento y el plan de publicación);
+  la verificación independiente de cierre es la de L20 y los cuatro defectos que encontró quedaron corregidos en
+  `081` y `082`.
+- **T7** Los tres huecos de prueba que L25 dejó abiertos y la vertical no cerró: S3 con un documento pagado por
+  transferencia, QR y mixto (hoy sólo está probado con tarjeta), S8 —la devolución cae en el período abierto y el
+  acta cerrada no se reescribe— y S9 —la comisión del período no se mueve—. — Spec: S3, S8, S9. Commits: ver el
+  `## Log` de esta tarea al pie del documento.
 
 ## Log
 

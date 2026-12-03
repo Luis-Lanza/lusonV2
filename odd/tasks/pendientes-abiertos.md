@@ -45,8 +45,8 @@ effect are fixed here. The rest are left written down in this document with the 
 Measured against the tree at `16eaf30` plus the working tree, not against the map. Each heading is the
 map's own wording; one line each: verdict, the measured reason, and the evidence.
 
-1. **the Go→TypeScript seam check is opt-in and never runs in `verify.yml`** — still true, waits: the
-   decision is the human's. Measured: the web half skips unless the capture variable is set
+1. **the Go→TypeScript seam check is opt-in and never runs in `verify.yml`** — RESOLVED: read below and in
+   L3; `verify.yml` runs `make test-pg-seam` in the `go-postgresql` job and the strict web half beside it. Measured: the web half skips unless the capture variable is set
    (`apps/web/src/transferUnifiedReconciliationSeam.test.ts:11-12`, `describe.skipIf(!output)`), the Go
    half skips unless the export flag is set
    (`apps/api/internal/httpapi/transfer_unified_reconciliations_seam_test.go:17-18`), and the frontend
@@ -58,14 +58,15 @@ map's own wording; one line each: verdict, the measured reason, and the evidence
    against a capture the repository does not have.
 
 2. **`legacy_writer_test.go` is alive in transfers, and 151 test setups do not re-seed** — still true,
-   waits: test-only, no product effect. Measured: the file is present with its exit condition still
-   stated (`apps/api/internal/transfers/legacy_writer_test.go:1-27`, condition at `:25`), and the six
+   closed as not worth paying: test-only, no product effect. Measured: the file is present with its
+   exit condition still stated (`apps/api/internal/transfers/legacy_writer_test.go:1-27`, condition at `:25`), and the six
    moved entrypoints are called from 151 places in 19 sibling test files today
    (`grep -rn 'ProposeCount\|ProposeRestitution\|ProposeDispatchReconciliation\|DecideCount\|DecideRestitution\|DecideDispatchReconciliation' apps/api/internal --include=*_test.go`,
    excluding the file itself: 151 lines, `restitution_test.go` 39 and `correction_test.go` 23 at the
    top). It waits because paying it is a test refactor of 19 files with no behavior to prove — the file
    is `*_test.go`, so no product path, handler or binary can reach it — and deleting it without moving
-   its callers would delete the coverage those setups buy.
+   its callers would delete the coverage those setups buy. Re-measured at the close of the
+   sale-returns vertical: unchanged, and still not worth a 19-file refactor with nothing to assert.
 
 3. **identifier validations without a type predicate in the other-products catalogue** — waits: no
    wrong type is accepted today, so there is no crash and no mis-keyed record to fix. Measured: every
