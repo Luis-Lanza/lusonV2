@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Métricas de todas las sucursales · la tabla de comparación · Luson</title>
+<style>
+  :root{
+    --wine:#7A1F3D; --hover:#5B162D; --tint:#F5E8ED; --page:#F8F6F4;
+    --border:#DED7DA; --muted:#6B6267; --ink:#242124; --surface:#FFFFFF;
+    --received-ink:#047857; --approved-ink:#22633B; --warning-ink:#805400;
+    --warning-bg:#FFFBEF; --warning-border:#E8CF86; --action-alert:#BA1A1A;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--page); color:var(--ink); font:14px/1.45 sans-serif; -webkit-font-smoothing:antialiased}
+  .app{display:grid; grid-template-columns:240px 1fr; min-height:100vh}
+
+  .sidebar{background:var(--surface); border-right:1px solid var(--border); padding:16px 12px}
+  .brand{display:flex; align-items:center; gap:8px; padding:4px 12px 20px; font-weight:700; letter-spacing:.02em}
+  .brand span{width:22px; height:22px; border-radius:6px; background:var(--wine); display:grid; place-items:center; color:#fff; font-size:12px}
+  .side-nav{list-style:none; margin:0; padding:0; display:grid; gap:2px}
+  .side-nav a{display:flex; align-items:center; justify-content:space-between; padding:9px 12px; border-radius:6px;
+    color:var(--ink); text-decoration:none; font-size:13.5px; border-left:2px solid transparent}
+  .side-nav a:hover{background:var(--page)}
+  .side-nav a[aria-current="page"]{background:var(--tint); color:var(--wine); font-weight:600; border-left-color:var(--wine)}
+  .side-nav .badge{background:var(--wine); color:#fff; font-size:11px; font-weight:600; border-radius:999px; padding:1px 7px}
+  .side-nav .role{margin:20px 12px 6px; font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+
+  .app-header{height:56px; background:var(--surface); border-bottom:1px solid var(--border);
+    display:flex; align-items:center; justify-content:space-between; padding:0 24px 0 40px}
+  .app-header .where{font-weight:600; font-size:13.5px}
+  .app-header .who{display:flex; align-items:center; gap:10px; color:var(--muted); font-size:13px}
+  .avatar{width:28px; height:28px; border-radius:50%; background:var(--tint); color:var(--wine);
+    display:grid; place-items:center; font-weight:700; font-size:12px}
+
+  main{padding:28px 40px 56px; max-width:1320px}
+
+  .title-row{display:flex; align-items:flex-start; justify-content:space-between; gap:24px; flex-wrap:wrap}
+  h1{margin:0 0 4px; font-size:22px; font-weight:700; letter-spacing:-.01em}
+  .lede{margin:0; color:var(--muted); font-size:13.5px}
+  .readonly{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted);
+    border:1px solid var(--border); border-radius:999px; padding:4px 11px; background:var(--surface)}
+  .readonly svg{flex-shrink:0}
+
+  .period-bar{margin:18px 0 22px; display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap;
+    padding:14px 16px; background:var(--surface); border:1px solid var(--border); border-radius:8px}
+  .field{display:grid; gap:4px}
+  .field label{font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+  .field select{font:inherit; font-size:13.5px; color:var(--ink); background:var(--surface);
+    border:1px solid var(--muted); border-radius:4px; padding:7px 30px 7px 10px; min-width:340px; appearance:none;
+    background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236B6267'/%3E%3C/svg%3E");
+    background-repeat:no-repeat; background-position:right 10px center}
+  .field select:focus-visible{outline:2px solid var(--wine); outline-offset:3px}
+  .provenance{display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted);
+    border:1px solid var(--border); border-radius:999px; padding:3px 10px; background:var(--page); margin:0}
+  .provenance b{color:var(--ink); font-weight:600}
+  .dot{width:7px; height:7px; border-radius:50%; background:var(--approved-ink); flex-shrink:0}
+  .dot.live{background:var(--warning-ink)}
+
+  h2{margin:0 0 10px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+
+  /* the comparison table */
+  .board{background:var(--surface); border:1px solid var(--border); border-radius:8px; overflow:hidden}
+  table.compare{width:100%; border-collapse:collapse; font-size:13px}
+  .compare caption{text-align:left; font-size:12px; color:var(--muted); padding:14px 18px 0}
+  .compare thead th{
+    text-align:right; font-size:10.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+    color:var(--muted); padding:14px 14px 9px; border-bottom:1px solid var(--border); vertical-align:bottom;
+    line-height:1.3;
+  }
+  .compare thead th:first-child{text-align:left; padding-left:18px; min-width:190px}
+  .compare thead th .sub{display:block; font-size:10px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--muted); opacity:.85; margin-top:3px}
+  .compare tbody th{text-align:left; padding:14px 14px 14px 18px; font-weight:600; border-bottom:1px solid var(--border)}
+  .compare tbody th small{display:block; font-weight:400; color:var(--muted); font-size:11.5px; margin-top:2px}
+  .compare tbody td{padding:14px; text-align:right; font-variant-numeric:tabular-nums; border-bottom:1px solid var(--border)}
+  .compare tbody tr:last-child th, .compare tbody tr:last-child td{border-bottom:none}
+  .compare tbody tr:hover{background:#FCFAFB}
+  .amount{font-size:15px; font-weight:600; letter-spacing:-.01em}
+  .unit{font-size:11px; color:var(--muted); font-weight:400; margin-left:2px}
+  .zero{color:var(--muted)}
+  .warn{color:var(--warning-ink); font-weight:600}
+  .alert{color:var(--action-alert); font-weight:600}
+  .ok{color:var(--received-ink); font-weight:600}
+
+  .pill{display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:600; border-radius:999px; padding:2px 9px; white-space:nowrap}
+  .pill.open{background:var(--warning-bg); border:1px solid var(--warning-border); color:var(--warning-ink)}
+  .pill.closed{background:#EEF7F1; border:1px solid #C8E3D2; color:var(--received-ink)}
+  .pill.never{background:var(--page); border:1px solid var(--border); color:var(--muted)}
+
+  .row-action{font-size:12px; color:var(--wine); text-decoration:none; font-weight:600; white-space:nowrap}
+  .row-action:hover{text-decoration:underline}
+
+  .totals{background:#FCFAFB; font-weight:700}
+  .totals th{padding-top:14px; border-top:2px solid var(--border)}
+  .totals td{border-top:2px solid var(--border)}
+  .totals .lbl{font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); display:block}
+  .totals .note{display:block; font-size:11px; font-weight:400; color:var(--muted); letter-spacing:0; text-transform:none; margin-top:2px}
+
+  .footnote{margin-top:22px; padding-top:14px; border-top:1px solid var(--border); font-size:12px; color:var(--muted); max-width:840px}
+  .footnote strong{color:var(--ink); font-weight:600}
+  .footnote + .footnote{border-top:none; padding-top:6px; margin-top:0}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span>L</span> Luson</div>
+    <nav aria-label="Navegación principal">
+      <p class="role">Almacén · administración</p>
+      <ul class="side-nav">
+        <li><a href="#">Inventario</a></li>
+        <li><a href="#">Ingresos</a></li>
+        <li><a href="#">Ajustes</a></li>
+        <li><a href="#">Catálogo</a></li>
+        <li><a href="#">Transferencias <span class="badge">2</span></a></li>
+        <li><a href="#">Rendiciones <span class="badge">1</span></a></li>
+        <li><a href="#" aria-current="page">Métricas de sucursales</a></li>
+        <li><a href="#">Garantías</a></li>
+        <li><a href="#">Administración</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <div>
+    <header class="app-header">
+      <div class="where">Métricas de sucursales</div>
+      <div class="who"><span>Almacén · Luis Lanza</span><span class="avatar" aria-hidden="true">LL</span></div>
+    </header>
+
+    <main>
+      <div class="title-row">
+        <div>
+          <h1>Métricas de sucursales</h1>
+          <p class="lede">Lo que hizo cada sucursal en el mismo período, en una sola tabla.</p>
+        </div>
+        <p class="readonly">
+          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2M3 7h10v7H3z" fill="none" stroke="#6B6267" stroke-width="1.4"/></svg>
+          Solo lectura
+        </p>
+      </div>
+
+      <div class="period-bar">
+        <div class="field">
+          <label for="period">Período</label>
+          <select id="period">
+            <option>Rendición del 12/11/2026 — cerrada en las dos sucursales</option>
+            <option>Rendición del 29/10/2026 — cerrada</option>
+            <option>Período en curso</option>
+            <option>Todo el historial</option>
+          </select>
+        </div>
+        <p class="provenance"><span class="dot" aria-hidden="true"></span> Números al cierre del <b>12/11/2026 18:30</b> en A y 19:05 en B</p>
+      </div>
+
+      <section aria-labelledby="compare">
+        <h2 id="compare">Las dos sucursales, el mismo período</h2>
+        <div class="board">
+          <table class="compare">
+            <caption>Plata, caja y fondo del período de rendición elegido.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Sucursal</th>
+                <th scope="col">Vendió<span class="sub">en el período</span></th>
+                <th scope="col">Cobró en efectivo<span class="sub">entró al cajón</span></th>
+                <th scope="col">Comisión<span class="sub">devengada, sin liquidar</span></th>
+                <th scope="col">Caja contada<span class="sub">diferencia al cierre</span></th>
+                <th scope="col">Fondo que queda<span class="sub">para seguir comprando</span></th>
+                <th scope="col">Compró usadas<span class="sub">baterías</span></th>
+                <th scope="col">Compró chatarra<span class="sub">kilos netos</span></th>
+                <th scope="col">Estado<span class="sub">de la rendición</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Sucursal A <small>cerró el 12/11 18:30</small></th>
+                <td><span class="amount">$&nbsp;4.286.400</span></td>
+                <td>$&nbsp;1.842.300</td>
+                <td>$&nbsp;192.888 <span class="unit">4,50&nbsp;%</span></td>
+                <td>$&nbsp;0 <span class="ok">justa</span></td>
+                <td>$&nbsp;200.000</td>
+                <td>78 <span class="unit">u</span></td>
+                <td>214,5 <span class="unit">kg</span></td>
+                <td><span class="pill closed">Cerrada</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Sucursal B <small>cerró el 12/11 19:05</small></th>
+                <td><span class="amount">$&nbsp;2.918.750</span></td>
+                <td>$&nbsp;1.204.500</td>
+                <td>$&nbsp;131.344 <span class="unit">4,50&nbsp;%</span></td>
+                <td>$&nbsp;−12.500 <span class="alert">falta</span></td>
+                <td>$&nbsp;160.000</td>
+                <td>41 <span class="unit">u</span></td>
+                <td>96,0 <span class="unit">kg</span></td>
+                <td><span class="pill open">Corrección</span></td>
+              </tr>
+              <tr class="totals">
+                <th scope="row"><span class="lbl">Las dos juntas</span><span class="note">Suma de lo que cada acta firmó</span></th>
+                <td><span class="amount">$&nbsp;7.205.150</span></td>
+                <td>$&nbsp;3.046.800</td>
+                <td>$&nbsp;324.232</td>
+                <td>$&nbsp;−12.500 <span class="alert">falta</span></td>
+                <td>$&nbsp;360.000</td>
+                <td>119 <span class="unit">u</span></td>
+                <td>310,5 <span class="unit">kg</span></td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section style="margin-top:30px" aria-labelledby="detail">
+        <h2 id="detail">El detalle de una sucursal</h2>
+        <div class="board">
+          <table class="compare">
+            <caption style="padding-bottom:12px">Abrís una sucursal y ves lo mismo que ve ella, sin poder tocar nada.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Sucursal</th>
+                <th scope="col">Ventas<span class="sub">documentos</span></th>
+                <th scope="col">Baterías<span class="sub">unidades vendidas</span></th>
+                <th scope="col">Ticket promedio<span class="sub">por venta</span></th>
+                <th scope="col">Stock hoy<span class="sub">unidades en estantería</span></th>
+                <th scope="col">Movimientos de hoy<span class="sub">de caja</span></th>
+                <th scope="col"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Sucursal A <small>2 cuentas activas</small></th>
+                <td>63</td>
+                <td>78</td>
+                <td>$&nbsp;68.038</td>
+                <td>214</td>
+                <td>3</td>
+                <td><a class="row-action" href="#">Ver el detalle →</a></td>
+              </tr>
+              <tr>
+                <th scope="row">Sucursal B <small>2 cuentas activas</small></th>
+                <td>44</td>
+                <td>41</td>
+                <td>$&nbsp;66.335</td>
+                <td>187</td>
+                <td>1</td>
+                <td><a class="row-action" href="#">Ver el detalle →</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p class="footnote">
+        <strong>De dónde salen estos números:</strong> de la misma lectura que ya usa cada sucursal, con el
+        mismo corte de rendición y la misma regla del cajón. No se recalcula nada acá: si una sucursal ve un
+        número, el Almacén ve ese número.
+      </p>
+      <p class="footnote">
+        Con una tercera sucursal la tabla suma un renglón y nada más. Una sucursal sin rendición cerrada
+        dice «sin cierre» con palabras, nunca con ceros.
+      </p>
+    </main>
+  </div>
+</div>
+</body>
+</html>

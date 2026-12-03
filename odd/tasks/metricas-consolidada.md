@@ -1,0 +1,196 @@
+# Métricas consolidadas: cuánto hizo cada sucursal
+
+Read-only consolidated metrics for the warehouse administrator: for every live branch, and for the
+period the branch already knows how to read, the same numbers the branch's own metrics screen
+publishes — money sold by payment method, cash drawer, purchase fund, scrap and used-battery
+purchases, top models, stock. It is the vertical that `metricas-sucursal.md` S5 deferred by name.
+
+It is **not** the ledger (`libro-de-todo.md`): the ledger answers *what happened*, line by line; this
+answers *how much*, per branch and per settlement period. They stay separate documents because a
+paginated list cannot publish a total without inventing its own arithmetic, and this vertical must not
+become the place where two screens disagree about one number.
+
+## Specs
+
+- **S1** The warehouse administrator reads the metrics of **every** live branch, and the read is
+  read-only: it publishes numbers and writes nothing. Texto del humano: «bien me gusta, con esto no
+  esta contemplado ver metricas no? es decir cuanto vendio cada sucursal, cuanto compro de chatarra,
+  etc.» y «si que sea una vertical aparte entonces».
+
+- **S2** This is the vertical a previous decision left open, in the human's own words. Texto del
+  humano, quoted from `metricas-sucursal.md` S5: «1. La pantalla de momento es solo de la sucursal,
+  pero en otra vertical hare que almacen/admin pueda ver la metricas de cada sucursal.».
+
+- **S3** Every branch that exists is covered, including branches created after this delivery, with no
+  code change per branch and no fixed list of locations. The branch list is read from live locations
+  (`deleted_at IS NULL`), never from a fixture or a constant. Texto del humano: «si creo otra sucursal
+  quiero que el admin igual pueda leer lo que ocurre en esa sucursal».
+
+- **S4** The numbers are the branch's own metrics and **not a second arithmetic**: the same period
+  resolution, the same drawer identity (`opening + cash sales + effective = expected`), the same
+  commission rule over the battery base, the same ranking by units, the same "null is not zero"
+  discipline. Two surfaces reading one rule; never two rules reading one table.
+
+- **S5** The period axis has **two explicit modes**, and the screen never mixes them:
+  - **Last closing of each branch**: every branch publishes the most recent settlement it signed,
+    and each block states its own cut. The figures are the acta's own, frozen and traceable. A
+    branch that never closed one says so with words. Texto del humano: «A + rango de fehcas».
+  - **Date range**: every branch publishes what it did inside those calendar days, whether or not
+    it closed a settlement in them. This is the only mode that compares the same stretch of time
+    across branches.
+
+  The two modes are not the same number: a closing's cut and a calendar boundary are different
+  instants, so the block always states which mode produced its figure. No mode exists that would
+  offer a single "shared settlement", because settlements are per branch and their ids are
+  disjoint by construction.
+
+- **S5b** The date-range mode is the one place this vertical reads a window it did not inherit from
+  a settlement. It is built from the same primitives the branch's own reads use (`salesFacts`,
+  `windowOf`, the cash ledger view, the fund book), never from a second formula: a range answer and
+  a settlement answer for the same instants must agree, and a test proves it.
+
+- **S6** The settled "cuánto compró de chatarra" question is already answered by the existing read and
+  needs no new field: `materials.scrap_milli`, `materials.used_units` and the per-material `bought`
+  millis for the period; `fund_today.documents`, `fund_today.used_units` and `fund_today.scrap_milli`
+  for the live window. This vertical publishes no new money formula in the closing modes; the date
+  range reuses the same readings over a stated window (S5b).
+
+- **S7** The numbers the branch screen deliberately refuses stay refused here: no profit, no margin,
+  no stock rotation, no customer ranking. There is no recorded cost, no stock-movement book and no
+  customer registry, so a consolidated screen that printed them would be inventing the number the
+  branch screen already declined to invent (`metricas-sucursal.md` S7).
+
+- **S8** The existing guards are not relaxed. `/api/metrics` keeps refusing the warehouse and keeps
+  its tests (`closings/metrics_test.go:705`, `httpapi/metrics_test.go:631`). The consolidated read is a
+  new surface behind `Service.Administrator` (account 1, location 1, password changed), and the branch
+  it names is validated against live locations before any number is read.
+
+- **S9** A branch that was retired keeps no place on this screen. A branch that never closed a
+  settlement still publishes its history and its live window, and states the absent drawer with words,
+  never with zeros.
+
+- **S10** Comparison is the point of the screen, and it is served by one **summary row per branch** for
+  the period: what it sold, its cash, its fund, and what it bought in scrap and used batteries. The
+  full document of a branch — ranking, movements of today, materials sheet, stock — is read on that
+  branch alone, on demand. The screen never loads N full documents to render a comparison.
+
+- **S11** No number on this screen is derived by the screen. Every figure arrives computed and is
+  rendered; a figure that fails its own identity is refused with «Respuesta inválida del servidor.»
+  as the branch screen already does, and never repaired, rounded or defaulted in the browser.
+
+- **S12** The read is bound: the number of branches multiplied by a period must not be an unbounded
+  answer. A branch whose period cannot be resolved is published as that state, not omitted silently
+  and not replaced by a zero.
+
+## Tasks
+
+| ID | Specs | Route | Commit |
+|----|-------|-------|--------|
+| T1 | S1, S3, S5, S8, S12 | inline + worker (`gentle-ai-worker`, wiring O1) | uncommitted: store read, branch-explicit selector, admin HTTP route |
+| T2 | S1, S2, S5, S10, S12 | inline | |
+| T3 | S5, S5b, S6, S11 | inline | |
+| T4 | S1, S7, S8, S9 | inline | |
+| T5 | S10, S11, S12 | inline | |
+
+Routing is provisional and unproven: T1 must first find out how much of the period resolution is
+actor-scoped, because the numbers are already parameterized by branch but the selector they are
+resolved against is not (see L5). Nothing is committed.
+
+## Log
+
+- **L1** «bien me gusta, con esto no esta contemplado ver metricas no? es decir cuanto vendio cada
+  sucursal, cuanto compro de chatarra, etc.» — the ledger's S8 excludes totals by design; this vertical
+  is the answer to that exclusion, not a reopening of it.
+
+- **L2** «si que sea una vertical aparte entonces» — separate document, separate delivery.
+
+- **L3** Prior decision this vertical honours, quoted from `odd/tasks/metricas-sucursal.md` S5: «1. La
+  pantalla de momento es solo de la sucursal, pero en otra vertical hare que almacen/admin pueda ver la
+  metricas de cada sucursal.». The deferral is closed here.
+
+- **L4** Relation to the ledger, stated once so the two do not drift: `odd/tasks/libro-de-todo.md` S8
+  forbids that vertical from publishing any total, comparison or running balance, and points here
+  instead. Neither document is allowed to compute what the other publishes.
+
+- **L5** Measured facts this plan stands on, read from the tree at `8304c67` (explored, not assumed):
+  - The metrics store already takes the branch as a value: `historyMetrics(ctx, branch int64)`
+    (`closings/metrics.go:364`) and `windowMetrics(ctx, branch int64)` (`:416`). `periodMetrics`
+    (`:287`) takes the settlement itself.
+  - The **guard** is what blocks the warehouse, not the SQL: `Metrics` refuses unless `branchAccount`
+    (`closings/metrics.go:250,283`), which requires `AccountID > 1 && Location.ID > 1 &&
+    !MustChangePassword`.
+  - `Store.Read` — the path `periodMetrics` is reached through — **already** admits the warehouse on
+    another branch (`closings/store.go:293,309`), the same allowance `TestListIsTheBranchOwnHistory`
+    pins (`closings/store_test.go:1868,1890`).
+  - The real coupling is the **selector**: `purchaseStore.ResolvePeriod(ctx, actor, selection)`
+    (`httpapi/metrics.go:100`) resolves the period list from the actor's own branch through the
+    purchases store, which is branch-only (`purchases/store.go:97-110`). Reading branch A means
+    resolving A's selector while holding the warehouse's credential — that is the work, not the
+    numbers.
+  - The HTTP route is a single GET with no branch parameter and states so in its own comment
+    (`httpapi/metrics.go:19-22`, `:74-77`); the answer shape is `metricsDTO`
+    (`httpapi/metrics.go:365-390`) and already carries `sales`, `cash`, `fund`, `materials`, `top`,
+    `stock`, `today` and `fund_today`.
+  - Validations that must carry over unchanged, because they are the "no se inventa" discipline:
+    `metricsCashRecord` re-applies `closings.DrawerExpected`, `metricsFundTodayRecord` re-applies
+    `balance == opening + effective`, `metricsTodayRecord` re-applies the commission rule over
+    `CommissionBase`, and `metricsRecord` refuses a chosen period the selector does not offer.
+  - The web screen is a branch-only section in the shell (`apps/web/src/App.tsx:499`, gate at `:423`
+    `metrics: branch`), so this vertical adds a warehouse-reachable section rather than widening that
+    one.
+
+- **L6** The one decision left open for review, and not taken here: S10 fixes the shape as one summary
+  row per branch with detail on demand. With two branches a side-by-side comparison reads better; with
+  ten only a table scales. A row-per-branch table is the shape that survives both, and the alternative
+  — a per-branch selector that shows one at a time — would answer «cuánto vendió la A» but not «cuánto
+  vendió cada sucursal», which is the question as the human asked it.
+
+- **L8** Design (`design/metricas-consolidada/`, three artboards, canvas opened):
+  `01-tabla-de-comparacion.html` one branch per row and metrics as columns; `02-renglon-por-sucursal.html`
+  one block per branch with four headline figures; `03-sucursales-en-columnas.html` branches as columns
+  and metrics as rows, grouped by theme. All three carry a third branch that never closed a settlement,
+  because S9's "words, never zeros" is the state most likely to be forgotten. `design/system.md` was
+  reported stale by `gentle_design list` (it records 69 colour representations, the tree has 83); the
+  token layer itself is unchanged (`--wine`, `--hover`, `--tint`, `--page`, `--border`, `--muted` are the
+  same values), so the artboards use only those and the re-sync remains offered, not performed.
+
+- **L9** T1 delivered and verified (uncommitted, tree at `8304c67` + working changes): `closings.Store.MetricsOf`
+  (the administrator's read of a named branch, validated against live locations), `purchases.Store.ResolvePeriodOf`
+  (the branch-explicit selector), and `GET /api/closings/branches/{branch}/metrics?period=<token>` mounted on the
+  `NewWithMetrics` mux because that is the only wrapper holding both stores. The central test decodes the
+  administrator's answer for branch 2 and compares it with branch 2's own `/api/metrics` answer by
+  `reflect.DeepEqual`: byte-identical, so no second arithmetic exists. `go vet ./...` clean; the three package
+  suites green; `TestMetricsIsTheBranchOwnRead` and the warehouse 403 on `/api/metrics` untouched and passing.
+
+- **L10** «A + rango de fehcas» — the period axis has two modes: last closing of each branch (the acta's own
+  numbers) and an explicit date range (what happened in those days). Becomes S5. Recorded honestly: a settlement's
+  cut and a calendar boundary are different instants, so the range mode is not a restatement of the closing mode
+  and the screen must state which one produced each figure. S5b binds the range mode to the existing primitives
+  and requires a test proving it agrees with a settlement answer over the same instants.
+
+- **L11** The wiring decision of T1, named so a later reader does not re-litigate it: `NewWithClosings` holds only
+  the closings store, and `closings.Store` keeps its pool unexported, so a handler needing the purchases selector
+  could not be reached from the settlement wrapper. Options were a pool accessor (rejected: exposes the pool for
+  wiring and builds a store per request), a new constructor wired in `cmd/server/main.go` (rejected: the closing
+  HTTP fixture does not compose it, so the test would not prove the server chain), and package-level mutable state
+  (rejected: every store in this codebase is injected). Chosen: register on the `NewWithMetrics` mux, with a
+  narrow path admission that never claims the whole `/api/closings/` prefix.
+
+## Slice boundaries
+
+The delivery is published in reviewable slices, not one block. Measured on `feat/metricas-consolidadas`.
+
+- **Slice 1 — `84c801c`, 565 lines**: the store layer. `MetricsOf` (one named branch, validated against
+  live locations), `BranchMetrics` (every live branch, last closing, `no_closing` as a state),
+  `BranchMetricsRange` (every live branch over a calendar window) and `ResolvePeriodOf` (the
+  branch-explicit selector). Both modes landed in one commit because they are one read with two period
+  axes and the range test proves the shared arithmetic: a range covering a settlement's own instants
+  publishes that settlement's own figures.
+- **Slice 2 — the HTTP surface**: `GET /api/closings/branches/{branch}/metrics`,
+  `GET /api/closings/branches/metrics` and its `?from&to` mode, mounted on the `NewWithMetrics` mux.
+- **Slice 3 — the parser and the screen**: the shared metrics parser widened to admit the `range` pair,
+  `metricsConsolidatedAPI.ts`, `MetricsConsolidated.tsx`, its stylesheet and the navigation gate.
+- **Slice 4 — documentation**: this document and the design folder.
+
+Commit 1 is over the ~400-line working figure because splitting it would have separated a mode from the
+arithmetic it shares, which is the one place this vertical must not let two numbers exist.

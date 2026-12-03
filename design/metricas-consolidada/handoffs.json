@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "02-renglon-por-sucursal.html",
+  "handoffs": {
+    "02-renglon-por-sucursal.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-03T17:58:29.668Z",
+      "startedAt": "2026-12-03T17:58:33.634Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/metricas-consolidada.md",
+      "note": "Empezando: T1 del servidor, resolver el período de otra sucursal bajo la credencial del Almacén"
+    }
+  }
+}
