@@ -10,8 +10,11 @@ const json = (body: string, status = 200, type = 'application/json') =>
 const closedPeriod = { kind: 'settlement', closing_id: 4, from: '2026-10-20T12:00:00Z',
   to: '2026-11-01T12:00:00Z', label: 'Rendición #4' };
 const allPeriod = { kind: 'all', closing_id: null, from: null, to: null, label: 'Todo el historial' };
-const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T00:00:00Z',
-  to: '2026-11-12T23:59:59Z', label: 'Del 12/11/2026 al 12/11/2026' };
+// The range period as the server publishes it: the two instants of the window -- the midnight and the last
+// second of the day in Bolivia, which fall on another day in UTC -- and the label of the days those instants
+// cover in Bolivia (S1, S3).
+const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T04:00:00Z',
+  to: '2026-11-13T03:59:59Z', label: 'Del 12/11/2026 al 12/11/2026' };
 const sales = { total: '1000.00', batteries: '800.00', cash: '1000.00', card: '0.00',
   transfer: '0.00', qr: '0.00', commission: '36.00', sales: 2, units: 3 };
 // A drawer that was counted 100 short of its own expectation: the figure states the count and the line
@@ -172,10 +175,11 @@ describe('the administrator consolidated metrics screen', () => {
       ? lastClosingBody() : json(JSON.stringify([rangeRow(2, 'Sucursal A')]))));
     await waitFor(() => expect(urls()).toEqual(['/api/closings/branches/metrics']));
     await chooseRange('2026-11-12', '2026-11-12');
-    // Both bounds are the typed days: the window starts at the day's first second and ends at the last
-    // one, so the label the server publishes states the very days the operator chose.
+    // Both bounds are the typed days in the Bolivian calendar: the window starts at the day's first second
+    // and ends at its last one, with the −04:00 offset written into the text so the server reads the window
+    // the operator meant and the label names those very days (S1, S2).
     await waitFor(() => expect(urls()).toContain(
-      '/api/closings/branches/metrics?from=2026-11-12T00:00:00Z&to=2026-11-12T23:59:59Z'));
+      '/api/closings/branches/metrics?from=2026-11-12T00:00:00-04:00&to=2026-11-12T23:59:59-04:00'));
     expect(await screen.findByText('Del 12/11/2026 al 12/11/2026')).toBeInTheDocument();
     const block = branch('Sucursal A');
     expect(within(block).getByText('Rango de fechas')).toBeInTheDocument();

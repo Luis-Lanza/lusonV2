@@ -203,10 +203,15 @@ arithmetic it shares, which is the one place this vertical must not let two numb
 
 Recorded here so they are not rediscovered as surprises.
 
-1. **The range's days are UTC.** The window is composed as `00:00:00Z` .. `23:59:59Z`, so an operator in
-   Argentina (UTC−3) asking for "hasta el 15" gets a window that ends at 20:59 local. Correct in UTC and
-   wrong for the people using it. The fix is a time zone decision (the installation's own, not the
-   browser's), and it is not taken here.
+1. **The range's days are Bolivia's, and were UTC before.** The window is composed as
+   `00:00:00-04:00` .. `23:59:59-04:00` and the label is rendered in the same fixed offset, so an
+   operator asking for "hasta el 15" reads the 15th to its Bolivian midnight. This limit used to say the
+   opposite — that the window ended at 20:59 local and that the fix was an open time-zone decision. The
+   decision was taken («tiene que ser zona bolivia», `odd/tasks/rango-hora-bolivia.md` L1) and the offset
+   is a **fixed −04:00, never a named-zone lookup**: the production image is `FROM scratch` with no
+   `time/tzdata`, so `time.LoadLocation` would pass on a developer machine and fail in production. What
+   remains open is not the zone but the *configuration* of it: the offset is a constant, so an
+   installation in another zone would need a code change.
 2. **"Ver el detalle completo" is a disclosure, not navigation.** No per-branch detail screen exists in
    this vertical; the affordance expands the readings the row already carries. If a detail screen is
    wanted, the affordance becomes a link and the row stops carrying the extra figures.
@@ -218,12 +223,11 @@ Recorded here so they are not rediscovered as surprises.
    `useInventory.test.ts` was outside the delivery's surfaces. The screen reads through its own factory,
    so the admission is defensive only.
 5. **The range read requires `from` and `to` as RFC3339 with the colons unencoded.**
-   `?from=2026-11-01T00:00:00Z&to=2026-12-31T23:59:59Z` answers 200; the same instants sent as
+   `?from=2026-11-01T00:00:00-04:00&to=2026-12-31T23:59:59-04:00` answers 200; the same instants sent as
    `%3A` answer 400 `invalid_request`, because `metricsRangeQuery` splits on `&` and `=` before
    `time.Parse` ever sees the value. The web client uses `encodeURI`, which leaves `:` alone, so the
    pair agrees today — but `encodeURIComponent` on the same values would break it, and no test pins
-   that this is deliberate. Verified against a running server (`878c755`), not inferred from the
-   source.
+   that this is deliberate. Verified against a running server, not inferred from the source.
 
 - **L12** La pantalla quedó revisada en local por el humano, sobre un servidor real de la rama
   (`878c755`, `127.0.0.1:8082`, base `local-trial` sembrada sólo con catálogo y stock). Las dos
@@ -234,3 +238,10 @@ Recorded here so they are not rediscovered as surprises.
   unidades). Se observa una redundancia de redacción, no un defecto: el badge «Nunca rindió» y el
   estado «sin rendición cerrada» nombran el mismo hecho dos veces. El límite 1 (días en UTC) y el
   límite 5 (los dos puntos del rango) quedan confirmados contra el servidor, no sólo leídos.
+
+- **L13** «tiene que ser zona bolivia» — la decisión de zona horaria que el límite 1 declaraba abierta
+  quedó tomada y aplicada: la ventana del rango es el día boliviano (`00:00:00-04:00` ..
+  `23:59:59-04:00`) y el rótulo se renderiza en el mismo offset fijo. Detalle, evidencia y el porqué del
+  offset fijo en vez de `LoadLocation` en `odd/tasks/rango-hora-bolivia.md` (S1-S6, L1-L4). El límite 1
+  se reescribió para decir lo que ahora es cierto y lo que sigue abierto: la zona ya no es una decisión,
+  pero el offset sigue siendo una constante de código.

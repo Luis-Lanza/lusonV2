@@ -160,7 +160,9 @@ export interface ConsolidatedRow {
  * La ventana del modo calendario, en los dos días que el operador escribe y en los dos instantes que la
  * pantalla pide. La regla es la de la pantalla (`windowOf`): el día de inicio a las cero horas y el de fin
  * en el **último segundo** de su día, porque el servidor lee la ventana como un intervalo semiabierto y el
- * rótulo que publica tiene que nombrar exactamente los días que el operador eligió.
+ * rótulo que publica tiene que nombrar exactamente los días que el operador eligió. Los días son los de
+ * Bolivia, así que el desfase viaja escrito en el texto (`-04:00`, fijo y nunca buscado por nombre): la
+ * pantalla y la prueba piden la misma ventana.
  */
 export interface RangeWindow {
   readonly desde: string;
@@ -170,7 +172,7 @@ export interface RangeWindow {
 }
 
 export function rangeWindow(desde: string, hasta: string): RangeWindow {
-  return { desde, hasta, from: `${desde}T00:00:00Z`, to: `${hasta}T23:59:59Z` };
+  return { desde, hasta, from: `${desde}T00:00:00-04:00`, to: `${hasta}T23:59:59-04:00` };
 }
 
 /** La ruta de la lectura del rango, con los dos instantes de la ventana ya escritos. */
