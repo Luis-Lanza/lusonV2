@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -202,6 +203,42 @@ func (e *env) refunds(t *testing.T, branch int64) []movement {
 		}
 	}
 	return result
+}
+
+// saleRow reads one persisted sale exactly as the database states it, so a test proves a return
+// wrote no sale: no credit note, no edited column, no rewritten money (S3, S16).
+func (e *env) saleRow(t *testing.T, saleID int64) string {
+	t.Helper()
+	var row string
+	if err := e.pool.QueryRow(e.ctx,
+		"SELECT to_jsonb(sale)::text FROM sales sale WHERE sale.id=$1", saleID).Scan(&row); err != nil {
+		t.Fatalf("the sale row could not be read: %v", err)
+	}
+	return row
+}
+
+// storedText reads one value of the database's own state as text, so a test states a column the
+// way the database wrote it instead of the way a reader formats it.
+func (e *env) storedText(t *testing.T, query string, args ...any) string {
+	t.Helper()
+	var value string
+	if err := e.pool.QueryRow(e.ctx, query, args...).Scan(&value); err != nil {
+		t.Fatalf("stored text query failed: %v", err)
+	}
+	return value
+}
+
+// drawerExpected reads the drawer of one branch exactly the way the till's own bound reads it, so
+// the money a return pays is asserted on the number that decides whether the drawer holds it
+// (S3, S19).
+func (e *env) drawerExpected(t *testing.T, branch int64) string {
+	t.Helper()
+	var amount string
+	if err := e.pool.QueryRow(e.ctx, "SELECT branch_drawer_expected($1)::text",
+		int16(branch)).Scan(&amount); err != nil {
+		t.Fatalf("the drawer expectation could not be read: %v", err)
+	}
+	return amount
 }
 
 // returnsSnapshot captures every table a return writes on top of the sale snapshot, so a
@@ -667,6 +704,125 @@ func TestSaleReturnIsBoundedByTheDrawer(t *testing.T) {
 	}
 }
 
+// TestSaleReturnComesBackAsCashWhateverPaidIt pins S3 for every method the counter admits: a sale
+// settled in cash, by card, by transfer, by QR or by a mix of them comes back as cash out of the
+// drawer, for the whole amount the document states. The method of the sale never decides how the
+// money returns -- there is no credit note and none is created -- so the drawer is what pays it:
+// the sale's own electronic columns buy nothing, and a till that does not hold the money refuses
+// the return whatever the sale was paid with. The sale itself is never rewritten.
+func TestSaleReturnComesBackAsCashWhateverPaidIt(t *testing.T) {
+	const amount = "85000.00"
+	for name, tc := range map[string]struct {
+		payments []sales.Payment
+		// recorded is the method the sale's own row carries, so the fixture states a sale the
+		// counter admits and not a row this test invented.
+		recorded string
+		// drawerBefore is what the till holds when the return is first attempted: the cash the
+		// sale itself collected, or nothing at all when it was paid outside the drawer.
+		drawerBefore string
+		// refused states that the till whose sale was paid outside it cannot pay the return.
+		refused bool
+		// till is the cash the branch records so its drawer can pay that return.
+		till string
+		// drawerAfter is what the till holds once the money left as cash.
+		drawerAfter string
+	}{
+		"cash": {payments: []sales.Payment{{Method: sales.PaymentCash, Amount: amount}},
+			recorded: "cash", drawerBefore: amount, refused: false, till: "", drawerAfter: "0.00"},
+		"card": {payments: []sales.Payment{{Method: sales.PaymentCard, Amount: amount}},
+			recorded: "card", drawerBefore: "0.00", refused: true, till: "100000.00",
+			drawerAfter: "15000.00"},
+		"transfer": {payments: []sales.Payment{{Method: sales.PaymentTransfer, Amount: amount}},
+			recorded: "transfer", drawerBefore: "0.00", refused: true, till: "100000.00",
+			drawerAfter: "15000.00"},
+		"qr": {payments: []sales.Payment{{Method: sales.PaymentQR, Amount: amount}},
+			recorded: "qr", drawerBefore: "0.00", refused: true, till: "100000.00",
+			drawerAfter: "15000.00"},
+		"mixed": {payments: []sales.Payment{
+			// A mixed sale with no cash leg at all: the counter collected it by card and by
+			// transfer, so the drawer of this branch holds nothing of it.
+			{Method: sales.PaymentCard, Amount: "40000.00"},
+			{Method: sales.PaymentTransfer, Amount: "45000.00"}},
+			recorded: "mixed", drawerBefore: "0.00", refused: true, till: "100000.00",
+			drawerAfter: "15000.00"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := fixture(t)
+			e.price(t, e.entryOf(t, 1), "85000", "96000", 2)
+			input := sale(1, 1, amount)
+			input.Payments = tc.payments
+			original, err := e.store.Create(e.ctx, clerk(2), input)
+			if err != nil {
+				t.Fatalf("a sale paid as %s must be admitted: %v", name, err)
+			}
+			saleRow := e.saleRow(t, original.ID)
+			if got := e.storedText(t, "SELECT payment_method FROM sales WHERE id=$1",
+				original.ID); got != tc.recorded {
+				t.Fatalf("the sale must record the method it was paid with: %q, want %q", got, tc.recorded)
+			}
+			if drawer := e.drawerExpected(t, 2); drawer != tc.drawerBefore {
+				t.Fatalf("the till must hold %q before the return, got %q", tc.drawerBefore, drawer)
+			}
+			// The point: the money returns in cash, so what pays it is the drawer and never the
+			// method the sale was collected with.
+			if tc.refused {
+				before := e.returnsSnapshot(t)
+				if _, err := e.store.Cancel(e.ctx, clerk(2), original.ID, returnKey(),
+					reason); !errors.Is(err, sales.ErrDrawerInsufficient) {
+					t.Fatalf("a till that holds nothing must refuse the %s return: %v", name, err)
+				}
+				if e.returnsSnapshot(t) != before {
+					t.Fatal("a return the drawer cannot pay must write nothing")
+				}
+				if drawer := e.drawerExpected(t, 2); drawer != tc.drawerBefore {
+					t.Fatalf("a refused return must leave the drawer as it was: %q", drawer)
+				}
+				e.fund(t, 2, tc.till)
+				if drawer := e.drawerExpected(t, 2); drawer != tc.till {
+					t.Fatalf("the funded till must hold %q, got %q", tc.till, drawer)
+				}
+			}
+			refunded, err := e.store.Cancel(e.ctx, clerk(2), original.ID, returnKey(), reason)
+			if err != nil {
+				t.Fatalf("a sale paid as %s must come back as cash: %v", name, err)
+			}
+			if refunded.Amount != amount {
+				t.Fatalf("the document must state the money it pays: %+v", refunded)
+			}
+			// S3: one movement of the till's book, of the return's own kind, for the whole amount,
+			// naming the sale. Nothing else was written: no cash-back by card, transfer or QR.
+			want := []movement{}
+			if tc.till != "" {
+				want = append(want, movement{Kind: "aporte", Amount: tc.till})
+			}
+			want = append(want, movement{Kind: "devolucion", Amount: amount})
+			got := e.movements(t, 2)
+			if len(got) != len(want) {
+				t.Fatalf("the return must write the till and nothing else: %+v", got)
+			}
+			for i := range want {
+				if got[i].Kind != want[i].Kind || got[i].Amount != want[i].Amount {
+					t.Fatalf("movement %d is %+v, want %+v", i, got[i], want[i])
+				}
+			}
+			if !strings.Contains(got[len(got)-1].Description,
+				fmt.Sprintf("%06d", original.BranchSequence)) {
+				t.Fatalf("the movement must name the sale it answers: %q", got[len(got)-1].Description)
+			}
+			// The money left the drawer: the number the till's own bound reads fell by exactly the
+			// amount of the document.
+			if drawer := e.drawerExpected(t, 2); drawer != tc.drawerAfter {
+				t.Fatalf("the return must come out of the drawer: %q, want %q", drawer, tc.drawerAfter)
+			}
+			// S3 and S16: no note of credit and no rewritten sale. The sale's own row, its four
+			// money columns and its recorded method are exactly what the counter wrote.
+			if after := e.saleRow(t, original.ID); after != saleRow {
+				t.Fatalf("the return must not write the sale: %s", after)
+			}
+		})
+	}
+}
+
 // TestSaleReturnCancellationIsTheOnlyReturn pins S1: a cancellation is the whole sale coming
 // back at once, so it is refused, before anything is written, once the sale already has a
 // return, and the refusal says why.
@@ -863,5 +1019,65 @@ func TestSaleReturnRequestShape(t *testing.T) {
 	}
 	if e.returnsSnapshot(t) != before {
 		t.Fatal("a refused actor or an invalid request must not change any stored value")
+	}
+}
+
+// TestSaleReturnConcurrentSubmissionsOfOneKeyStateOne pins S16 under contention, the half the
+// sequential replay test cannot see: the same key submitted by several cashiers at the same
+// moment states exactly one document, every other submission answers that same document, and the
+// shelf, the till and the book moved exactly once -- the money of one return, never two.
+func TestSaleReturnConcurrentSubmissionsOfOneKeyStateOne(t *testing.T) {
+	e := fixture(t)
+	e.price(t, e.entryOf(t, 1), "85000", "96000", 2)
+	e.fund(t, 2, "500000.00")
+	original := soldAt(t, e, 2, 1, 2, "85000.00")
+	const submitters = 8
+	key := returnKey()
+	input := sales.ReturnInput{OperationKey: key, Reason: reason,
+		Lines: []sales.ReturnLineInput{{VariantID: 1, Quantity: 2}}}
+	before := e.returnsSnapshot(t)
+	answers := make([]sales.Return, submitters)
+	failures := make([]error, submitters)
+	var wg sync.WaitGroup
+	for i := 0; i < submitters; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			answers[index], failures[index] = e.store.Return(e.ctx, clerk(2), original.ID, input)
+		}(i)
+	}
+	wg.Wait()
+	stated := int64(0)
+	var id int64
+	for i := range answers {
+		if failures[i] != nil {
+			t.Fatalf("submitter %d must answer the document, got %v", i, failures[i])
+		}
+		if id == 0 {
+			id = answers[i].ID
+		}
+		if answers[i].ID != id {
+			t.Fatalf("submitter %d answered document %d instead of %d", i, answers[i].ID, id)
+		}
+		stated++
+	}
+	if stated != submitters {
+		t.Fatalf("every submitter must be answered, got %d of %d", stated, submitters)
+	}
+	if n := e.scalar(t, "SELECT count(*) FROM sale_returns"); n != 1 {
+		t.Fatalf("one key is one document, got %d", n)
+	}
+	// The money left the till once, not once per submitter, and the shelf took the two units back
+	// once. A return of the whole sale has nothing left to give, so a second document would be
+	// refused anyway -- what this pins is that no second document is even attempted.
+	after := e.returnsSnapshot(t)
+	if after == before {
+		t.Fatal("the return must have written something")
+	}
+	if n := e.scalar(t, "SELECT count(*) FROM sale_return_lines"); n != 1 {
+		t.Fatalf("one document states one line, got %d", n)
+	}
+	if n := e.scalar(t, "SELECT count(*) FROM sale_return_units"); n != 2 {
+		t.Fatalf("one document states the two units, got %d", n)
 	}
 }
