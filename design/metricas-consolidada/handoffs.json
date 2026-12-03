@@ -3,13 +3,13 @@
   "chosen": "02-renglon-por-sucursal.html",
   "handoffs": {
     "02-renglon-por-sucursal.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-03T17:58:29.668Z",
       "startedAt": "2026-12-03T17:58:33.634Z",
-      "implementedAt": null,
+      "implementedAt": "2026-12-03T21:05:22.584Z",
       "feature": "odd/tasks/metricas-consolidada.md",
-      "note": "Empezando: T1 del servidor, resolver el período de otra sucursal bajo la credencial del Almacén"
+      "note": "Implementado y verificado: backend (4 rutas), parser compartido ampliado al par range, pantalla en #/metricas-sucursales con gate de almacén, y 141 E2E verdes en navegador real"
     }
   }
 }

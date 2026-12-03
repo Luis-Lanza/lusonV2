@@ -86,15 +86,16 @@ become the place where two screens disagree about one number.
 
 | ID | Specs | Route | Commit |
 |----|-------|-------|--------|
-| T1 | S1, S3, S5, S8, S12 | inline + worker (`gentle-ai-worker`, wiring O1) | uncommitted: store read, branch-explicit selector, admin HTTP route |
-| T2 | S1, S2, S5, S10, S12 | inline | |
-| T3 | S5, S5b, S6, S11 | inline | |
-| T4 | S1, S7, S8, S9 | inline | |
-| T5 | S10, S11, S12 | inline | |
+| T1 | S1, S3, S5, S8, S12 | inline + worker (`gentle-ai-worker`, wiring O1) | `84c801c` store read, branch-explicit selector; `8945fe3` admin HTTP route |
+| T2 | S1, S2, S5, S10, S12 | inline | `84c801c`, `8945fe3` |
+| T3 | S5, S5b, S6, S11 | inline | `fd8285f` |
+| T4 | S1, S7, S8, S9 | inline | `84c801c`, `8945fe3` |
+| T5 | S10, S11, S12 | inline | `fd8285f` |
 
-Routing is provisional and unproven: T1 must first find out how much of the period resolution is
-actor-scoped, because the numbers are already parameterized by branch but the selector they are
-resolved against is not (see L5). Nothing is committed.
+Routing was provisional and is now settled: T1 found that the numbers were already parameterized
+by branch and the real coupling was the **selector** (`ResolvePeriod`, branch-only), which is why
+`ResolvePeriodOf` is the branch-explicit twin (see L5, L9, L11). The browser proof is `0842283` and
+the documentation is `2cef8d7` and `878c755`.
 
 ## Log
 
@@ -216,3 +217,20 @@ Recorded here so they are not rediscovered as surprises.
 4. **`apps/web/src/useInventory.ts` admits the two new paths but no test exercises that admission.**
    `useInventory.test.ts` was outside the delivery's surfaces. The screen reads through its own factory,
    so the admission is defensive only.
+5. **The range read requires `from` and `to` as RFC3339 with the colons unencoded.**
+   `?from=2026-11-01T00:00:00Z&to=2026-12-31T23:59:59Z` answers 200; the same instants sent as
+   `%3A` answer 400 `invalid_request`, because `metricsRangeQuery` splits on `&` and `=` before
+   `time.Parse` ever sees the value. The web client uses `encodeURI`, which leaves `:` alone, so the
+   pair agrees today — but `encodeURIComponent` on the same values would break it, and no test pins
+   that this is deliberate. Verified against a running server (`878c755`), not inferred from the
+   source.
+
+- **L12** La pantalla quedó revisada en local por el humano, sobre un servidor real de la rama
+  (`878c755`, `127.0.0.1:8082`, base `local-trial` sembrada sólo con catálogo y stock). Las dos
+  sucursales aparecen en su estado `no_closing` y la pantalla lo dice con palabras — «Nunca rindió»,
+  «sin cierre», «sin tasa», «nadie contó todavía» —, que es S9 cumplida y no un vacío inexplicado. La
+  base tiene `sales = 0`, `branch_closings = 0` y 552 balances con stock: el modo «último cierre» no
+  tiene nada que publicar porque no hay rendiciones, y el modo rango sí publica stock (2855 y 2868
+  unidades). Se observa una redundancia de redacción, no un defecto: el badge «Nunca rindió» y el
+  estado «sin rendición cerrada» nombran el mismo hecho dos veces. El límite 1 (días en UTC) y el
+  límite 5 (los dos puntos del rango) quedan confirmados contra el servidor, no sólo leídos.
