@@ -88,7 +88,9 @@ const saleBody = {
   }],
 };
 
-type Handler = (url: string, init: RequestInit) => Response | undefined;
+// A handler answers the reply of a URL, or a promise of it when a test has to hold one read open
+// while another lands: the deferred answer is part of the fixture, not a second harness.
+type Handler = (url: string, init: RequestInit) => Response | Promise<Response> | undefined;
 function harness(handler: Handler) {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
@@ -98,7 +100,7 @@ function harness(handler: Handler) {
     calls.push({ url, init });
     const reply = handler(url, init);
     if (!reply) throw new Error('Unexpected mocked URL: ' + url);
-    return reply;
+    return await reply;
   });
   return {
     fetcher, calls,
