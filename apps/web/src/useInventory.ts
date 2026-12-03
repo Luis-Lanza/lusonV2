@@ -608,9 +608,15 @@ export function useInventory() {
     // load is never a read.
     const fundBooks = method === 'GET' && path === '/api/admin/branches/balances';
     const fundLoad = method === 'POST' && /^\/api\/admin\/branches\/[1-9]\d*\/funds$/.test(path);
+    // The administrator's consolidated read is one literal with two modes told apart by the query alone: the
+    // last-closing read states no query and the calendar one states exactly its two bounds. Both are the one
+    // passive GET they are, and neither is a branch id, so the closed list admits them by name (S1, S5b).
+    const consolidatedMetrics = method === 'GET'
+      && (path === '/api/closings/branches/metrics'
+        || /^\/api\/closings\/branches\/metrics\?from=[^&]+&to=[^&]+$/.test(path));
     const allowed = scope === 'password' ? path === '/api/auth/password' && method === 'POST'
       : method === 'DELETE' ? /^\/api\/admin\/(accounts|branches)\/[1-9]\d*$/.test(path)
-      : commission || fundBooks || fundLoad || /^\/api\/admin\/(accounts(?:\/[1-9]\d*(?:\/password)?)?|branches)$/.test(path);
+      : commission || fundBooks || fundLoad || consolidatedMetrics || /^\/api\/admin\/(accounts(?:\/[1-9]\d*(?:\/password)?)?|branches)$/.test(path);
     if (!allowed || signal.aborted || privateOwner(scope) !== owner) throw new Error('La sesión cambió. Cerrá esta pantalla.');
     const controller = new AbortController();
     const abort = () => controller.abort();

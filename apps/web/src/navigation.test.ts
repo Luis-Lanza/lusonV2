@@ -46,6 +46,20 @@ describe('T6 private navigation and existing transfer paths', () => {
       expect(readNavigation()).toEqual(hash === '/#/compras' ? { section: 'purchases' } : { section: 'inventory' });
     }
   });
+  it('gives the consolidated metrics of every branch a hash of its own', () => {
+    expect(navigationHash({ section: 'metricsConsolidated' })).toBe('#/metricas-sucursales');
+    writeNavigation({ section: 'metricsConsolidated' });
+    expect(window.location.hash).toBe('#/metricas-sucursales');
+    expect(readNavigation()).toEqual({ section: 'metricsConsolidated' });
+    // The consolidated screen never swallows the branch's own metrics, and neither swallows the other:
+    // a path below either is not a screen of this application.
+    window.history.replaceState(null, '', '/#/metricas');
+    expect(readNavigation()).toEqual({ section: 'metrics' });
+    for (const hash of ['/#/metricas-sucursales/2', '/#/metricas-sucursales-sucursal']) {
+      window.history.replaceState(null, '', hash);
+      expect(readNavigation()).toEqual({ section: 'inventory' });
+    }
+  });
   it('gives the warehouse settlement workspace and the branch decision their own hashes', () => {
     expect(navigationHash({ section: 'settlements' })).toBe('#/rendiciones');
     expect(navigationHash({ section: 'settlementDecision' })).toBe('#/rendicion');

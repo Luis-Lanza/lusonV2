@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import Metrics from './Metrics';
+import Metrics, { isBranchAnswer } from './Metrics';
+import { parseMetricsAnswer } from './metricsAPI';
 
 const json = (body: string, status = 200) =>
   new Response(body, { status, headers: { 'Content-Type': 'application/json' } });
@@ -116,6 +117,14 @@ const currentBody = () => JSON.stringify({
 const historyBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   periods, period: allPeriod, source: 'history', sales, cash: null, fund: null, materials: null,
   top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
+});
+// The calendar window of the administrator's consolidated read: it is a period of that screen and of no
+// other, so a branch answer that states it is a period this route never answers (S8, S5b).
+const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T00:00:00Z',
+  to: '2026-11-13T00:00:00Z', label: 'Del 12/11/2026 al 13/11/2026' };
+const rangeBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  periods: [rangePeriod], period: rangePeriod, source: 'range', sales, cash: null, fund: null,
+  materials: null, top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
 });
 
 type Route = (token: string) => Response;
@@ -572,6 +581,25 @@ describe('branch metrics screen', () => {
     // The stamp says which cut the window starts at, and that it moves with every sale.
     expect(await screen.findByText(/se mueve con cada venta/)).toBeInTheDocument();
     expect(screen.getByText(/Desde el corte del/)).toBeInTheDocument();
+  });
+
+  it('refuses a range answer whole instead of drawing it as a period of the branch', async () => {
+    // The fourth kind of the shared contract is the administrator's window and never a branch period:
+    // `/api/metrics` refuses one, so an answer that names it is not this route's answer. The screen's own
+    // domain says so before any figure is composed (S8, S5b).
+    expect(isBranchAnswer(parseMetricsAnswer(rangeBody()))).toBe(false);
+    const { calls } = setup(token => {
+      if (token !== 'all') throw new Error('Unexpected mocked period: ' + token);
+      return json(rangeBody());
+    }, notFound);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Respuesta inválida del servidor.');
+    // Nothing of the window reaches the screen: no figures, no stamp and no money of another period.
+    expect(screen.queryByRole('region', { name: 'Lo que dejó el período' })).toBeNull();
+    expect(screen.queryByText('Bs 4.286.400,00')).toBeNull();
+    expect(screen.queryByText(/Del 12\/11\/2026/)).toBeNull();
+    await waitFor(() => expect(calls())
+      .toEqual(['/api/metrics?period=current', '/api/metrics?period=all']));
   });
 
   it('refuses a payload the server could not have written and offers the same retry', async () => {

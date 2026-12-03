@@ -36,15 +36,23 @@ export const metricsErrorMessages: Record<MetricsErrorCode, string> = {
   aborted: 'La operación se interrumpió. Revisá la conexión e intentá de nuevo.',
 };
 
-/** Where the numbers of the period came from, and the only thing that decides whether they move. */
-export type MetricsSource = 'settlement' | 'live' | 'history';
-const metricsSources: readonly MetricsSource[] = ['settlement', 'live', 'history'];
+/**
+ * Where the numbers of the period came from, and the only thing that decides whether they move. A range
+ * is an origin of its own: it is a stretch of the calendar the administrator named, so it never borrows
+ * the name of a document it did not read (S5b).
+ */
+export type MetricsSource = 'settlement' | 'live' | 'history' | 'range';
+const metricsSources: readonly MetricsSource[] = ['settlement', 'live', 'history', 'range'];
 
-/** A period of the selector: the window since the last cut, a closed settlement, the live one, or
- * the whole history. The window is not a settlement: it is computed from the last closed cut and
- * never opens or freezes anything (S3, S4). */
-export type MetricsPeriodKind = 'current' | 'settlement' | 'open' | 'all';
-const metricsPeriodKinds: readonly MetricsPeriodKind[] = ['current', 'settlement', 'open', 'all'];
+/**
+ * A period of the selector: the window since the last cut, a closed settlement, the live one, the whole
+ * history, or the calendar window of the administrator's consolidated read. A window -- computed from the
+ * last closed cut or named as two instants -- is not a settlement: it opens and freezes nothing (S3, S4,
+ * S5b).
+ */
+export type MetricsPeriodKind = 'current' | 'settlement' | 'open' | 'all' | 'range';
+const metricsPeriodKinds: readonly MetricsPeriodKind[] = ['current', 'settlement', 'open', 'all',
+  'range'];
 
 export interface MetricsPeriod {
   readonly kind: MetricsPeriodKind;
@@ -419,6 +427,15 @@ function periodValue(value: unknown): MetricsPeriod {
     if (record.closing_id !== null || record.to !== null) return invalidResponse();
     return Object.freeze({ kind, closing_id: null, from: timestamp(record.from), to: null, label });
   }
+  if (kind === 'range') {
+    // The calendar window of the consolidated read names no document, and both of its bounds are the
+    // request's: a window nobody stated, or one without width, is not a stretch of time (S5b).
+    if (record.closing_id !== null) return invalidResponse();
+    const from = timestamp(record.from);
+    const to = timestamp(record.to);
+    if (Date.parse(from) >= Date.parse(to)) return invalidResponse();
+    return Object.freeze({ kind, closing_id: null, from, to, label });
+  }
   const closing_id = count(record.closing_id, Number.MAX_SAFE_INTEGER);
   if (closing_id < 1) return invalidResponse();
   const from = timestamp(record.from);
@@ -447,7 +464,16 @@ function sameMetricsPeriod(left: MetricsPeriod, right: MetricsPeriod): boolean {
 function periodsValue(value: unknown): readonly MetricsPeriod[] {
   if (!Array.isArray(value) || value.length === 0) return invalidResponse();
   const periods = value.map(periodValue);
-  if (periods[periods.length - 1].kind !== 'all') return invalidResponse();
+  // A range is a whole selector by itself: the window the administrator named is the only period that
+  // read offers, so a list that kept it beside a settlement of somebody's history -- or beside a second
+  // range -- is not a selector any of these reads wrote (S5b). The rule the branch's selector already had
+  // stands unchanged: a settlement, a live period and the window since the last cut end with `all`.
+  const range = periods.some(period => period.kind === 'range');
+  if (range) {
+    if (periods.length !== 1) return invalidResponse();
+  } else if (periods[periods.length - 1].kind !== 'all') {
+    return invalidResponse();
+  }
   const seen = new Set<string>();
   let live = 0;
   let previousClosing = Number.POSITIVE_INFINITY;
@@ -478,10 +504,12 @@ function sourceValue(value: unknown, kind: MetricsPeriodKind): MetricsSource {
   if (typeof value !== 'string' || !metricsSources.includes(value as MetricsSource)) {
     return invalidResponse();
   }
-  // The origin is decided by the period: frozen settlement, live settlement, whole history. An
-  // answer that pairs them differently is describing another period than the one it names.
+  // The origin is decided by the period: frozen settlement, live settlement, whole history, calendar
+  // window. An answer that pairs them differently is describing another period than the one it names --
+  // and a range is a matched pair, so neither a window with a settlement's origin nor a settlement, a
+  // live period or a history with a range's origin is admitted (S5b).
   const expected: MetricsSource = kind === 'settlement' ? 'settlement'
-    : kind === 'all' ? 'history' : 'live';
+    : kind === 'all' ? 'history' : kind === 'range' ? 'range' : 'live';
   if (value !== expected) return invalidResponse();
   return expected;
 }
@@ -820,9 +848,10 @@ export function parseMetricsAnswer(raw: string): MetricsAnswer {
   const source = sourceValue(record.source, period.kind);
   const sales = salesValue(record.sales);
   const history = source === 'history';
-  // A drawer and an envelope are closed one settlement at a time: the accumulated history and the
-  // window since the last cut have nothing to state, and a settlement always states both (S9, S5).
-  const actaLess = history || period.kind === 'current';
+  // A drawer and an envelope are closed one settlement at a time: the accumulated history, the window
+  // since the last cut and the administrator's calendar window have nothing to state, and a settlement
+  // always states both (S9, S5, S5b).
+  const actaLess = history || period.kind === 'current' || period.kind === 'range';
   if (actaLess !== (record.cash === null) || actaLess !== (record.fund === null)) return invalidResponse();
   const cash = record.cash === null ? null : cashValue(record.cash);
   const fund = record.fund === null ? null : fundValue(record.fund);
@@ -876,12 +905,27 @@ export class MetricsAPIError extends Error {
   }
 }
 
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
+/** The one content type this contract publishes its answers with, on success and on refusal alike. */
+export const metricsJSONContentType = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
 
-function transportFailure(error: unknown, signal?: AbortSignal): MetricsAPIError {
+/**
+ * Classifies a failed request as the interruption it was or as the network it never reached. Every read of
+ * this contract -- the branch's own and the administrator's consolidated one -- names its failures with it,
+ * so the two screens can never disagree about what an unreachable server is called.
+ */
+export function metricsTransportFailure(error: unknown, signal?: AbortSignal): MetricsAPIError {
   const aborted = signal?.aborted === true
     || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
   return new MetricsAPIError(aborted ? 'aborted' : 'network', null);
+}
+
+/**
+ * Whether a published instant is the RFC3339 text this contract writes. The request builders judge their
+ * bounds with the very rule the answers are judged with, so a window the client cannot express is refused
+ * before it ever leaves the screen.
+ */
+export function metricsInstantIsValid(value: string): boolean {
+  try { timestamp(value); return true; } catch { return false; }
 }
 
 export function createMetricsAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
@@ -900,10 +944,10 @@ export function createMetricsAPI(fetch: typeof globalThis.fetch = globalThis.fet
         raw = await reply.text();
       } catch (error) {
         if (error instanceof MetricsAPIError) throw error;
-        throw transportFailure(error, signal);
+        throw metricsTransportFailure(error, signal);
       }
       const malformed = () => new MetricsAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
+      if (!metricsJSONContentType.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
       if (reply.status !== 200) {
         let code: MetricsErrorCode;
         try { code = parseMetricsError(raw, reply.status); } catch { throw malformed(); }

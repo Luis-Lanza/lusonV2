@@ -117,6 +117,16 @@ const historyBody = (overrides: Record<string, unknown> = {}) => JSON.stringify(
   periods, period: allPeriod, source: 'history', sales, cash: null, fund: null, materials: null,
   top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
 });
+// The calendar window of the administrator's consolidated read (S5b): one period that names the two
+// instants and the days they cover, its own origin, and no drawer, envelope or sheet because a range is
+// no acta. It is the fourth kind the shared contract publishes, and the branch's own route never answers
+// it.
+const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T00:00:00Z',
+  to: '2026-11-13T00:00:00Z', label: 'Del 12/11/2026 al 13/11/2026' };
+const rangeBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  periods: [rangePeriod], period: rangePeriod, source: 'range', sales, cash: null, fund: null,
+  materials: null, top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
+});
 
 describe('metrics wire contract', () => {
   it('parses a closed settlement to the exact numbers the acta states', () => {
@@ -611,6 +621,44 @@ describe('metrics wire contract', () => {
       top_models: [{ ...productModel, units: 0 }],
     })],
     ['an account the history cannot state', historyBody({ cash })],
+    // The widening of the shared selector for the administrator's window relaxes nothing: a settlement,
+    // a live period and a history still end with the whole history (S4).
+    ['a selector that does not end with the whole history', settlementBody({
+      periods: [closed, live],
+    })],
+    ['a selector that repeats the history', settlementBody({ periods: [closed, allPeriod, allPeriod] })],
+    ['a settlement that states a range as its origin', settlementBody({ source: 'range' })],
+    ['a range that states a settlement as its origin', rangeBody({ source: 'settlement' })],
+    ['a range that states the history as its origin', rangeBody({ source: 'history' })],
+    ['a range that names a closing document', rangeBody({
+      periods: [{ ...rangePeriod, closing_id: 4 }], period: { ...rangePeriod, closing_id: 4 },
+    })],
+    ['a range without its lower bound', rangeBody({
+      periods: [{ ...rangePeriod, from: null }], period: { ...rangePeriod, from: null },
+    })],
+    ['a range without its upper bound', rangeBody({
+      periods: [{ ...rangePeriod, to: null }], period: { ...rangePeriod, to: null },
+    })],
+    ['a range whose bounds are the same instant', rangeBody({
+      periods: [{ ...rangePeriod, to: rangePeriod.from }], period: { ...rangePeriod, to: rangePeriod.from },
+    })],
+    ['a range that ends before it starts', rangeBody({
+      periods: [{ ...rangePeriod, from: '2026-11-14T00:00:00Z' }],
+      period: { ...rangePeriod, from: '2026-11-14T00:00:00Z' },
+    })],
+    ['a range whose bound is not an instant', rangeBody({
+      periods: [{ ...rangePeriod, from: '2026-11-12' }], period: { ...rangePeriod, from: '2026-11-12' },
+    })],
+    ['a range without its label', rangeBody({
+      periods: [{ ...rangePeriod, label: '' }], period: { ...rangePeriod, label: '' },
+    })],
+    ['a range that shares the selector with a settlement', rangeBody({
+      periods: [closed, rangePeriod],
+    })],
+    ['a range that states a counted drawer', rangeBody({ cash })],
+    ['a range that states an envelope', rangeBody({ fund })],
+    ['a range that states a material sheet', rangeBody({ materials })],
+    ['a range answer with an extra field', rangeBody({ extra: 1 })],
     ['a drawer of today that does not close', settlementBody({
       today: { ...today, expected: '2257900.00' },
     })],
@@ -724,8 +772,33 @@ describe('metrics wire contract', () => {
   it('reads only the two period tokens the route admits', () => {
     expect(metricsPath('4')).toBe('/api/metrics?period=4');
     expect(metricsPath('all')).toBe('/api/metrics?period=all');
-    for (const token of ['', '0', '04', ' 4', '4 ', 'pending', '-1', '4.0']) {
+    // A range is a period of the administrator's consolidated read and never a token of this route.
+    for (const token of ['', '0', '04', ' 4', '4 ', 'pending', '-1', '4.0', 'range']) {
       expect(() => metricsPath(token)).toThrow('Consulta de métricas inválida.');
     }
+  });
+
+  it('reads the calendar window of the consolidated read as a period of its own', () => {
+    const answer = parseMetricsAnswer(rangeBody());
+    // One entry, and it is the window: a range never shares the selector with a settlement of the
+    // branch's history, because a calendar stretch is not a document someone signed (S5b).
+    expect(answer.periods).toHaveLength(1);
+    expect(answer.period).toEqual(rangePeriod);
+    expect(answer.source).toBe('range');
+    // A range has no acta: the three accounts are null, which is the honest reading of a window that
+    // nobody counted, and never a zero (S9).
+    expect(answer.cash).toBeNull();
+    expect(answer.fund).toBeNull();
+    expect(answer.materials).toBeNull();
+    // The numbers of the window and the branch's live readings are still stated.
+    expect(answer.sales.total_cents).toBe(428640000n);
+    expect(answer.stock).toEqual({ units: 214 });
+    expect(answer.fund_today.balance_cents).toBe(33000000n);
+  });
+
+  it('names the range as the token of the window it is', () => {
+    // The token of a period is the closing it names or, when it names none, its kind: a range has no
+    // document to point at, so the selector can only ever ask for it by that word.
+    expect(metricsPeriodToken(parseMetricsAnswer(rangeBody()).period)).toBe('range');
   });
 });
