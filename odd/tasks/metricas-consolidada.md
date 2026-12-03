@@ -191,6 +191,28 @@ The delivery is published in reviewable slices, not one block. Measured on `feat
 - **Slice 3 — the parser and the screen**: the shared metrics parser widened to admit the `range` pair,
   `metricsConsolidatedAPI.ts`, `MetricsConsolidated.tsx`, its stylesheet and the navigation gate.
 - **Slice 4 — documentation**: this document and the design folder.
+- **Slice 5 — `0842283`, the browser proof**: four Playwright specs plus the `consolidado` project that
+  collects them. The folder needed a project of its own because `flujos` runs on the branch session and
+  this screen's owner is the warehouse.
 
 Commit 1 is over the ~400-line working figure because splitting it would have separated a mode from the
 arithmetic it shares, which is the one place this vertical must not let two numbers exist.
+
+## Known limits of this delivery
+
+Recorded here so they are not rediscovered as surprises.
+
+1. **The range's days are UTC.** The window is composed as `00:00:00Z` .. `23:59:59Z`, so an operator in
+   Argentina (UTC−3) asking for "hasta el 15" gets a window that ends at 20:59 local. Correct in UTC and
+   wrong for the people using it. The fix is a time zone decision (the installation's own, not the
+   browser's), and it is not taken here.
+2. **"Ver el detalle completo" is a disclosure, not navigation.** No per-branch detail screen exists in
+   this vertical; the affordance expands the readings the row already carries. If a detail screen is
+   wanted, the affordance becomes a link and the row stops carrying the extra figures.
+3. **A `no_closing` block publishes no secondary facts.** The seeded contract publishes no purchases or
+   stock for a branch with no closing, so the block states the notice instead of a facts line. The chosen
+   artboard shows numbers in that position; the three figures it invents there cannot be published
+   honestly without a rule for them.
+4. **`apps/web/src/useInventory.ts` admits the two new paths but no test exercises that admission.**
+   `useInventory.test.ts` was outside the delivery's surfaces. The screen reads through its own factory,
+   so the admission is defensive only.
