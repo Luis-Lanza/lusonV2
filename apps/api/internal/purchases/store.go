@@ -493,6 +493,25 @@ func (s *Store) ResolvePeriod(ctx context.Context, actor auth.Identity, selectio
 	return periods, period, nil
 }
 
+// ResolvePeriodOf reads the selector of the named branch, exactly as ResolvePeriod reads the selector of
+// the actor's own branch: the same list and the same choice, so the administrator's consolidated read and
+// the branch's own screen can never offer two sets of periods for one branch. The authority to read a
+// branch that is not the session's own is checked by the caller and not here -- this method resolves a
+// list of periods and publishes no number of the branch -- so a caller that forwards a branch from a
+// request keeps that guard, and ResolvePeriod stays the branch-scoped read of the branch it belongs to.
+func (s *Store) ResolvePeriodOf(ctx context.Context, branch int16,
+	selection PeriodSelection) ([]Period, Period, error) {
+	periods, err := loadPeriods(ctx, s.pool, branch)
+	if err != nil {
+		return nil, Period{}, err
+	}
+	period, ok := chosenPeriod(periods, selection)
+	if !ok {
+		return nil, Period{}, ErrInvalid
+	}
+	return periods, period, nil
+}
+
 // loadPeriods reads the selector of one branch: the pending balance first, then every closed
 // settlement newest first, then the live settlement when the branch has one, then the whole
 // history. A period is a settlement and never a calendar month, so the identifier of a closed

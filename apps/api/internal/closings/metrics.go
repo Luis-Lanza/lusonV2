@@ -275,6 +275,55 @@ func (s *Store) Metrics(ctx context.Context, actor auth.Identity, period Metrics
 	return s.periodMetrics(ctx, closing)
 }
 
+// MetricsOf reads one period of the branch the caller names, and it is the administrator's read: the
+// warehouse settles branches and answers for all of them, so it is the one identity allowed to ask for
+// a branch that is not its own (S1, S2, S3). Everything it publishes is the branch's own read --
+// Metrics over that branch -- so the consolidated screen and the branch's screen can never state two
+// numbers for one period (S4).
+//
+// It is a read of one branch and never of the installation: the branch is validated against the live
+// locations before a single number is read, a branch the installation does not have is not an empty
+// answer, and a retired one is refused by name. A branch account reaching this method is refused,
+// because reading another branch is the administrator's authority and not a branch's.
+func (s *Store) MetricsOf(ctx context.Context, actor auth.Identity, branchID int64,
+	period MetricsPeriod) (Metrics, error) {
+	if !warehouseAdmin(actor) {
+		return Metrics{}, ErrForbidden
+	}
+	if err := checkBranch(ctx, s.pool, branchID); err != nil {
+		return Metrics{}, err
+	}
+	branch := int16(branchID)
+	if period.History {
+		if period.ClosingID != nil || period.Window {
+			return Metrics{}, ErrInvalid
+		}
+		return s.historyMetrics(ctx, int64(branch))
+	}
+	if period.Window {
+		// The computed window is a stretch of time of the branch and never a document: a closing id
+		// beside it would be two periods in one request, which this read does not answer.
+		if period.ClosingID != nil {
+			return Metrics{}, ErrInvalid
+		}
+		return s.windowMetrics(ctx, int64(branch))
+	}
+	if period.ClosingID == nil || *period.ClosingID < 1 {
+		return Metrics{}, ErrInvalid
+	}
+	// The settlement is read through the branch's own reader, which admits the administrator on a
+	// branch that is not its own and refuses a closing of another branch as not found: the branch in
+	// the request is the scope and never a hint beside a document somebody else owns.
+	closing, err := s.Read(ctx, actor, *period.ClosingID)
+	if err != nil {
+		return Metrics{}, err
+	}
+	if closing.BranchID != branchID {
+		return Metrics{}, ErrNotFound
+	}
+	return s.periodMetrics(ctx, closing)
+}
+
 // branchAccount admits only the completed account of a branch: the warehouse administrator owns
 // no drawer, so it has no metrics of its own to read here.
 func branchAccount(actor auth.Identity) bool {
@@ -1067,3 +1116,261 @@ func materialMetrics(lines []MaterialLine) (*MetricsMaterials, error) {
 // capacityPattern admits the rendered capacity of a model: the whole or fractional ampere-hours
 // the catalogue stores, without a padded fraction, a sign or a trailing zero.
 var capacityPattern = regexp.MustCompile(`^\d{1,9}(\.\d{1,6})?$`)
+
+// BranchMetricsMode is how a consolidated read chooses the period of each branch it publishes. The two
+// modes answer two different questions and are never mixed in one answer, because a settlement's cut and
+// a calendar boundary are different instants and a screen that confused them would compare two periods
+// while claiming it compared one (S5).
+type BranchMetricsMode string
+
+const (
+	// MetricsModeLastClosing publishes, for every branch, the most recent settlement that branch signed.
+	// Each row carries its own cut, so the list compares results and never pretends the branches settled
+	// the same days.
+	MetricsModeLastClosing BranchMetricsMode = "last_closing"
+	// MetricsModeRange publishes, for every branch, what it did inside one stated calendar window,
+	// whether or not it closed a settlement in it (S5b). It is the only mode that compares one stretch of
+	// time across branches.
+	MetricsModeRange BranchMetricsMode = "range"
+)
+
+// BranchMetricsState is why a row publishes a read or does not: a branch with no closing in the chosen
+// mode is a state of its own and never a zero somebody invented (S9).
+type BranchMetricsState string
+
+const (
+	// BranchNoClosing is a branch that never closed a settlement: its last-closing read does not exist.
+	BranchNoClosing BranchMetricsState = "no_closing"
+	// BranchWithMetrics is a row that publishes the branch's own read of the chosen period.
+	BranchWithMetrics BranchMetricsState = "metrics"
+)
+
+// BranchMetrics is one row of the consolidated read of every branch. BranchID and BranchName state which
+// branch the row belongs to -- the directory's own names, so the screen never invents one -- and Metrics is
+// that branch's own read of the chosen period, or nil with State naming why it has none. ClosingID is the
+// settlement the row was read from in the last-closing mode, and nil in the range mode, which names no
+// document. The row's figures are never recomputed here: they are the branch's own answer, so the
+// consolidated screen and the branch's screen cannot state two numbers for one fact (S4, S10).
+type BranchMetrics struct {
+	BranchID   int64
+	BranchName string
+	State      BranchMetricsState
+	ClosingID  *int64
+	Metrics    *Metrics
+}
+
+// BranchMetrics reads one period of every live branch in a single answer, which is what the administrator's
+// consolidated screen draws (S1, S2, S10, S12). The branch list is enumerated from the live locations at
+// read time, never from a fixture or a constant, so a branch created after this read exists appears with no
+// code change and a retired one disappears while keeping its history readable through its own screens (S2,
+// S10). The warehouse is not a branch and has no row: it owns no drawer.
+//
+// Every row is the branch's own read -- MetricsOf over that branch -- so this function adds no arithmetic of
+// its own. It resolves only which period each branch is read at, and that is the whole of its work.
+func (s *Store) BranchMetrics(ctx context.Context, actor auth.Identity, mode BranchMetricsMode) ([]BranchMetrics, error) {
+	if ctx == nil || s == nil || s.pool == nil {
+		return nil, ErrUnavailable
+	}
+	if !warehouseAdmin(actor) {
+		return nil, ErrForbidden
+	}
+	if err := checkAccount(ctx, s.pool, actor); err != nil {
+		return nil, err
+	}
+	if mode != MetricsModeLastClosing {
+		// The range mode is its own read and is not implemented as a variation of this one: a window that
+		// is not a settlement is not the same question, and answering it here would be the second
+		// arithmetic this vertical forbids (S5b).
+		return nil, ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	// The directory of live branches, in branch order: the same rows the administration panel lists, read
+	// from the table so the answer grows with the installation instead of with this file.
+	rows, err := s.pool.Query(ctx, `SELECT id,name FROM locations
+ WHERE id>$1 AND deleted_at IS NULL ORDER BY id`, int16(warehouseLocationID))
+	if err != nil {
+		return nil, fail(ctx)
+	}
+	branches := make([]struct {
+		id   int64
+		name string
+	}, 0, 4)
+	for rows.Next() {
+		var branch struct {
+			id   int64
+			name string
+		}
+		if err := rows.Scan(&branch.id, &branch.name); err != nil {
+			rows.Close()
+			return nil, fail(ctx)
+		}
+		branches = append(branches, branch)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fail(ctx)
+	}
+	rows.Close()
+	result := make([]BranchMetrics, 0, len(branches))
+	for _, branch := range branches {
+		row := BranchMetrics{BranchID: branch.id, BranchName: branch.name, State: BranchNoClosing}
+		// The branch's own last closing, resolved from its own history, so the row can never name a
+		// settlement that branch does not have.
+		closingID, err := s.lastClosedSettlement(ctx, int16(branch.id))
+		switch {
+		case errors.Is(err, ErrNotFound):
+			// A branch that never closed a settlement is published as that state, with no metrics at all:
+			// a zero would read as a period in which nothing happened (S9).
+		case err != nil:
+			return nil, err
+		default:
+			read, err := s.MetricsOf(ctx, actor, branch.id, MetricsPeriod{ClosingID: &closingID})
+			if err != nil {
+				return nil, err
+			}
+			row.State, row.ClosingID, row.Metrics = BranchWithMetrics, &closingID, &read
+		}
+		result = append(result, row)
+	}
+	return result, nil
+}
+
+// lastClosedSettlement resolves the newest closed settlement of one branch, which is the period the
+// last-closing mode reads.
+func (s *Store) lastClosedSettlement(ctx context.Context, branch int16) (int64, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx, `SELECT id FROM branch_closings
+ WHERE branch_location_id=$1 AND status='closed' ORDER BY cut_at DESC,id DESC LIMIT 1`, branch).Scan(&id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return 0, ErrNotFound
+	case err != nil:
+		return 0, fail(ctx)
+	}
+	return id, nil
+}
+
+// metricsSourceRange is a calendar window the administrator named: it has no acta, so it states money and
+// volume and no drawer, exactly like the computed window, and it is its own origin so a reader always knows
+// the number came from a range and not from a document (S5, S5b).
+const metricsSourceRange = "range"
+
+// BranchMetricsRange reads one calendar window of every live branch in a single answer, which is the range
+// mode of the consolidated screen (S5b). Every branch is enumerated from the live locations at read time, so
+// the answer grows with the installation, and every row is built from the same primitives the branch's own
+// reads use -- `salesFacts`, `topModels`, `stockUnits`, `fundTodayMetrics` over a stated window -- so a range
+// and a settlement covering the same instants cannot state two different numbers (S5b).
+//
+// A range is not a settlement and this read does not pretend otherwise: there is no drawer count, no cash
+// difference and no fund at closing, because those are counted in an acta and a range is not one. The three
+// are null, which is the honest reading of a question that has no acta behind it (S5, S9).
+func (s *Store) BranchMetricsRange(ctx context.Context, actor auth.Identity, from, to time.Time) ([]BranchMetrics, error) {
+	if ctx == nil || s == nil || s.pool == nil {
+		return nil, ErrUnavailable
+	}
+	if !warehouseAdmin(actor) {
+		return nil, ErrForbidden
+	}
+	// The window is half-open -- [from, to) -- exactly like the settlement whose window this mode mirrors, so
+	// an instant belongs to one range and never to two, and a range that covers a settlement's own window
+	// publishes that settlement's own numbers.
+	if from.IsZero() || to.IsZero() || !from.Before(to) {
+		return nil, ErrInvalid
+	}
+	if err := checkAccount(ctx, s.pool, actor); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	rows, err := s.pool.Query(ctx, `SELECT id,name FROM locations
+ WHERE id>$1 AND deleted_at IS NULL ORDER BY id`, int16(warehouseLocationID))
+	if err != nil {
+		return nil, fail(ctx)
+	}
+	branches := make([]struct {
+		id   int64
+		name string
+	}, 0, 4)
+	for rows.Next() {
+		var branch struct {
+			id   int64
+			name string
+		}
+		if err := rows.Scan(&branch.id, &branch.name); err != nil {
+			rows.Close()
+			return nil, fail(ctx)
+		}
+		branches = append(branches, branch)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, fail(ctx)
+	}
+	rows.Close()
+	result := make([]BranchMetrics, 0, len(branches))
+	for _, branch := range branches {
+		// One read-only snapshot per branch, so the money, the ranking, the shelf and the envelope of that
+		// branch describe one instant and the row cannot contradict itself.
+		tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{
+			IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+		if err != nil {
+			return nil, fail(ctx)
+		}
+		read, err := rangeMetrics(ctx, tx, branch.id, from, to)
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+		if err != nil {
+			cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = tx.Rollback(cleanup)
+			done()
+			if errors.Is(err, ErrUnavailable) || errors.Is(err, ErrInvalid) {
+				return nil, err
+			}
+			return nil, fail(ctx)
+		}
+		result = append(result, BranchMetrics{BranchID: branch.id, BranchName: branch.name,
+			State: BranchWithMetrics, Metrics: &read})
+	}
+	return result, nil
+}
+
+// rangeMetrics reads one calendar window of one branch from the same primitives every other read of this
+// vertical uses, so the mode adds no arithmetic: the money and the volume of sales, the ranking, the shelf of
+// today and the second money box are the readings the branch already has, over a window instead of a
+// document.
+func rangeMetrics(ctx context.Context, q querier, branch int64, from, to time.Time) (Metrics, error) {
+	sales, err := salesFacts(ctx, q, branch, &from, &to)
+	if err != nil {
+		return Metrics{}, err
+	}
+	// The commission of a window is not settled: it is read as zero and the row states no rate, exactly as
+	// the whole-history read does, because a commission is frozen when a settlement is proposed and a range
+	// proposes nothing (S5, S19).
+	sales.Commission = Money("0.00")
+	if err := sales.valid(); err != nil {
+		return Metrics{}, err
+	}
+	top, err := topModels(ctx, q, branch, &from, &to)
+	if err != nil {
+		return Metrics{}, err
+	}
+	stock, err := stockUnits(ctx, q, branch)
+	if err != nil {
+		return Metrics{}, err
+	}
+	today, err := todayMetrics(ctx, q, branch)
+	if err != nil {
+		return Metrics{}, err
+	}
+	// The drawer and the envelope of today are the live state of the branch and are not a property of the
+	// window: they are published as the branch's own live reading, never as a range figure, and the three
+	// accounts a range cannot state stay null (S5, S9).
+	fundToday, err := fundTodayMetrics(ctx, q, branch)
+	if err != nil {
+		return Metrics{}, err
+	}
+	return Metrics{Source: metricsSourceRange, Sales: sales, Top: top, Stock: stock, Today: today,
+		FundToday: fundToday}, nil
+}

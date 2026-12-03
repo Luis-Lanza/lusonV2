@@ -1,12 +1,14 @@
 package closings_test
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"luson/api/internal/auth"
 	"luson/api/internal/catalog"
 	"luson/api/internal/closings"
 	"luson/api/internal/purchases"
@@ -1686,4 +1688,195 @@ func TestMetricsRefusesABatteryShareAboveThePeriodTotal(t *testing.T) {
 
 	_, err = e.store.Metrics(e.ctx, identity(2), closings.MetricsPeriod{ClosingID: &id})
 	refused(t, err, closings.ErrUnavailable)
+}
+
+// TestTheWarehouseReadsEveryBranchMetrics is the consolidated read (S1, S2, S3 of
+// odd/tasks/metricas-consolidada.md): the administrator reads the metrics of a branch it does not
+// belong to, and the numbers are the branch's own -- not a second calculation that could disagree
+// with what the branch sees. A branch account is still refused, because reading another branch is
+// the administrator's authority and never a branch's.
+func TestTheWarehouseReadsEveryBranchMetrics(t *testing.T) {
+	e := fixture(t)
+	id := e.closeFirstSettlement(t, "500.00")
+	// What the branch itself sees is the reference: the consolidated read must publish it unchanged.
+	want := metricsOf(t, e, id)
+	for _, read := range []closings.MetricsPeriod{
+		{ClosingID: &id},
+		{History: true},
+		{Window: true},
+	} {
+		got, err := e.store.MetricsOf(e.ctx, warehouse(), 2, read)
+		if err != nil {
+			t.Fatalf("the warehouse could not read branch 2 (history=%v window=%v): %v",
+				read.History, read.Window, err)
+		}
+		if read.ClosingID != nil && !reflect.DeepEqual(got, want) {
+			t.Fatalf("the consolidated read of a settlement is not the branch's own:\n got %+v\nwant %+v",
+				got, want)
+		}
+		if read.History && got.Source != "history" {
+			t.Fatalf("the whole history states its own source, got %q", got.Source)
+		}
+	}
+	// A branch account still reads its own and no other, exactly as before this read existed.
+	_, err := e.store.MetricsOf(e.ctx, identity(2), 3, closings.MetricsPeriod{History: true})
+	refused(t, err, closings.ErrForbidden)
+	// The authority is the administrator's, not any account's: a forged identity is refused.
+	forged := auth.Identity{AccountID: 1, Location: auth.Location{ID: 2}}
+	_, err = e.store.MetricsOf(e.ctx, forged, 2, closings.MetricsPeriod{History: true})
+	refused(t, err, closings.ErrForbidden)
+	// A branch the installation does not have is not an empty answer.
+	_, err = e.store.MetricsOf(e.ctx, warehouse(), 999, closings.MetricsPeriod{History: true})
+	refused(t, err, closings.ErrNotFound)
+	// A period of another branch is refused, so the branch in the request is the scope and never a
+	// hint beside a closing somebody else owns.
+	other := e.closeSettlementOf(t, 3)
+	_, err = e.store.MetricsOf(e.ctx, warehouse(), 2, closings.MetricsPeriod{ClosingID: &other})
+	refused(t, err, closings.ErrNotFound)
+}
+
+// TestTheWarehouseReadsEveryBranchAtOnce is the consolidated screen's one call (S1, S2, S5, S10, S12):
+// the administrator asks once and gets one row per live branch, each carrying that branch's own read of
+// its own last closing. The list is enumerated from the live locations at read time, so a branch created
+// after this delivery appears with no code change and a retired one disappears -- the very scalability the
+// request names. A branch with no closing is published as that state and never as an invented zero.
+func TestTheWarehouseReadsEveryBranchAtOnce(t *testing.T) {
+	e := fixture(t)
+	id := e.closeFirstSettlement(t, "500.00")
+	// A second branch closes its own settlement, at its own cut: the two periods are different documents
+	// and the answer must state each branch's own.
+	other := e.closeSettlementOf(t, 3)
+	rows, err := e.store.BranchMetrics(e.ctx, warehouse(), closings.MetricsModeLastClosing)
+	if err != nil {
+		t.Fatalf("the consolidated read failed: %v", err)
+	}
+	// One row per live branch, in branch order, and the warehouse is not one of them.
+	if len(rows) != 2 {
+		t.Fatalf("the installation has two branches, got %d rows: %+v", len(rows), rows)
+	}
+	if rows[0].BranchID != 2 || rows[1].BranchID != 3 {
+		t.Fatalf("the rows are not the live branches in order: %+v", rows)
+	}
+	if rows[0].BranchName == "" || rows[1].BranchName == "" {
+		t.Fatalf("each row states the branch it belongs to: %+v", rows)
+	}
+	// Each row is that branch's own read of its own last closing, exactly as the branch's screen sees it.
+	wantTwo := metricsOf(t, e, id)
+	if !reflect.DeepEqual(*rows[0].Metrics, wantTwo) {
+		t.Fatalf("branch 2's row is not its own read:\n got %+v\nwant %+v", *rows[0].Metrics, wantTwo)
+	}
+	if rows[0].ClosingID == nil || *rows[0].ClosingID != id {
+		t.Fatalf("branch 2's row names its own closing %d: %+v", id, rows[0])
+	}
+	if rows[1].ClosingID == nil || *rows[1].ClosingID != other {
+		t.Fatalf("branch 3's row names its own closing %d: %+v", other, rows[1])
+	}
+	// A branch that never closed says so instead of publishing zeros: branch 3 in a fresh installation.
+	fresh := fixture(t)
+	rows, err = fresh.store.BranchMetrics(fresh.ctx, warehouse(), closings.MetricsModeLastClosing)
+	if err != nil {
+		t.Fatalf("the consolidated read of a fresh installation failed: %v", err)
+	}
+	for _, row := range rows {
+		if row.Metrics != nil || row.ClosingID != nil || row.State != closings.BranchNoClosing {
+			t.Fatalf("a branch without a closing is published as its state: %+v", row)
+		}
+	}
+	// A branch account reads no consolidated view at all: it is the administrator's authority.
+	_, err = fresh.store.BranchMetrics(fresh.ctx, identity(2), closings.MetricsModeLastClosing)
+	refused(t, err, closings.ErrForbidden)
+}
+
+// TestTheRangeModeAgreesWithTheActa is the consistency this mode lives or dies by (S5b): a calendar range
+// covering exactly one closed settlement's own instants must publish the same money and the same volume of
+// purchases that the acta of that settlement states. If the two disagree there are two arithmetics of one
+// period, and the consolidated screen would be the third opinion nobody asked for.
+//
+// The mode also states honestly what a range cannot have: no drawer count, no cash difference and no fund
+// at closing, because those are counted in a settlement and a range is not one (S5).
+func TestTheRangeModeAgreesWithTheActa(t *testing.T) {
+	e := fixture(t)
+	// The settlement of this test has money of every source in it: the first closing of a fresh branch
+	// settles over a window of zero width, which is a real state of the domain and proves nothing about a
+	// range. So the branch closes a first settlement, sells afterwards -- one sale per payment method plus
+	// an expense -- and the warehouse proposes the second one, which the branch accepts. The acta of that
+	// second settlement therefore covers a window that actually contains activity.
+	e.closeFirstSettlement(t, "500.00")
+	e.sell(t, 1, 2, "100.00", sales.PaymentCash)
+	e.sell(t, 2, 1, "50.00", sales.PaymentCard)
+	id := e.closeWindow(t, drawerOf("700.00"))
+	acta := metricsOf(t, e, id)
+	if acta.Sales.Sales < 1 {
+		t.Fatalf("this test needs an acta with sales, got %+v", acta.Sales)
+	}
+
+	// The range is the settlement's own window: [period_start, cut_at).
+	from, to := actaRangeOf(t, e, id)
+	if !from.Before(to) {
+		t.Fatalf("this test needs a window of non-zero width: %v .. %v", from, to)
+	}
+	rows, err := e.store.BranchMetricsRange(e.ctx, warehouse(), from, to)
+	if err != nil {
+		t.Fatalf("the range read failed: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("the installation has two branches, got %d rows", len(rows))
+	}
+	row := rows[0]
+	if row.BranchID != 2 || row.State != closings.BranchWithMetrics || row.Metrics == nil {
+		t.Fatalf("branch 2 must publish its range: %+v", row)
+	}
+	got := *row.Metrics
+	// The money of the window is the acta's own money, term by term.
+	if got.Sales.Total != acta.Sales.Total {
+		t.Fatalf("the range's sales total is not the acta's: got %q want %q",
+			got.Sales.Total, acta.Sales.Total)
+	}
+	if got.Sales.Cash != acta.Sales.Cash || got.Sales.Card != acta.Sales.Card ||
+		got.Sales.Transfer != acta.Sales.Transfer || got.Sales.QR != acta.Sales.QR {
+		t.Fatalf("the range's payment methods are not the acta's: %+v want %+v",
+			got.Sales, acta.Sales)
+	}
+	if got.Sales.Sales != acta.Sales.Sales || got.Sales.Units != acta.Sales.Units {
+		t.Fatalf("the range's volume is not the acta's: %+v want %+v", got.Sales, acta.Sales)
+	}
+	// A range is a window and never a document, so it says so: no drawer, no envelope, no material sheet.
+	if got.Source != "range" {
+		t.Fatalf("a range states its own source, got %q", got.Source)
+	}
+	if got.Cash != nil || got.Fund != nil || got.Materials != nil {
+		t.Fatalf("a range has no drawer, no envelope and no material sheet: %+v", got)
+	}
+	// The stock is of today and is stated whatever the window.
+	if got.Stock.Units != acta.Stock.Units {
+		t.Fatalf("the range's shelf is not the branch's own: got %d want %d",
+			got.Stock.Units, acta.Stock.Units)
+	}
+	// Purchases of the window are the same volume the acta counted, and the fund of today is the same
+	// second box: a range reads money, never a box it cannot close.
+	if got.FundToday.Documents != acta.FundToday.Documents ||
+		got.FundToday.UsedUnits != acta.FundToday.UsedUnits ||
+		got.FundToday.ScrapMilli != acta.FundToday.ScrapMilli {
+		t.Fatalf("the range's purchases are not the acta's: %+v want %+v",
+			got.FundToday, acta.FundToday)
+	}
+	// A window with no end, a window with no start and an inverted window are refusals, not empty answers.
+	if _, err := e.store.BranchMetricsRange(e.ctx, warehouse(), to, from); !errors.Is(err, closings.ErrInvalid) {
+		t.Fatalf("an inverted window is invalid, got %v", err)
+	}
+	// A branch account asks for nothing here: it is the administrator's read.
+	if _, err := e.store.BranchMetricsRange(e.ctx, identity(2), from, to); !errors.Is(err, closings.ErrForbidden) {
+		t.Fatalf("a branch reads no consolidated range, got %v", err)
+	}
+}
+
+// actaRangeOf reads the instants of one closed settlement, which is the window its own acta covers.
+func actaRangeOf(t *testing.T, e *env, id int64) (time.Time, time.Time) {
+	t.Helper()
+	var from, to time.Time
+	if err := e.pool.QueryRow(e.ctx, `SELECT period_start,cut_at FROM branch_closings
+ WHERE id=$1`, id).Scan(&from, &to); err != nil {
+		t.Fatalf("the window of settlement %d could not be read: %v", id, err)
+	}
+	return from, to
 }
