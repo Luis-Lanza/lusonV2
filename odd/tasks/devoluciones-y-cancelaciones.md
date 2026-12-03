@@ -84,7 +84,13 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   `b4046ad` (los dos flujos) y `8ae2045` (los dos defectos que el navegador encontró: la fila que olvidaba su
   estado y la garantía que se seguía ofreciendo).
 - **T6** Cierre: documentación de la vertical, evidencia por tarea, verificación independiente de la línea de
-  riesgo del serial y la del dinero. — Spec: S6, S17. Commit: (pendiente).
+  riesgo del serial y la del dinero. — Spec: S6, S17. Commit: `7017986` (el documento y el plan de publicación);
+  la verificación independiente de cierre es la de L20 y los cuatro defectos que encontró quedaron corregidos en
+  `081` y `082`.
+- **T7** Los tres huecos de prueba que L25 dejó abiertos y la vertical no cerró: S3 con un documento pagado por
+  transferencia, QR y mixto (hoy sólo está probado con tarjeta), S8 —la devolución cae en el período abierto y el
+  acta cerrada no se reescribe— y S9 —la comisión del período no se mueve—. — Spec: S3, S8, S9. Commits: ver el
+  `## Log` de esta tarea al pie del documento.
 
 ## Log
 
@@ -242,3 +248,38 @@ del mes, y sólo desde el historial de ventas del cajero de la sucursal.
   guardas, el que necesita revisión real—; **C** `082`+`083`+`084` —plata final, la garantía del serial y el último
   lector—; **D** store, HTTP y contrato congelado; **E** pantalla, e2e y los arreglos de cierre (métricas, acta,
   libros y copias). Cinco PRs, cada uno con su propio mensaje y su propia evidencia.
+- **L30** Los tres huecos de L25, cerrados por T7 en la rama `test/close-return-gaps` (cuatro cortes, sin pushear).
+  **S3** deja de estar probado con una sola venta con tarjeta: `TestSaleReturnComesBackAsCashWhateverPaidIt`
+  (`apps/api/internal/sales/returns_test.go`, cinco subtests —efectivo, tarjeta, transferencia, QR y mixto—)
+  prueba que la plata vuelve **siempre en efectivo del cajón** sea cual fuere el medio, que la venta no se
+  reescribe y que no se crea ninguna nota de crédito; el retiro de la caja refusa la devolución con
+  `ErrDrawerInsufficient` aunque la venta se haya cobrado por transferencia, y el cajón baja exactamente el
+  monto del documento. **S8** deja de sostenerse "por construcción":
+  `TestSaleReturnLandsInTheOpenPeriodAndNeverRewritesAClosedActa` (`internal/closings/store_test.go`) vende
+  dentro de la ventana de un acta, la cierra, devuelve esa misma venta, y comprueba que el movimiento
+  `devolucion` **no nombra ningún acta** (`closing_id NULL`), que el acta cerrada lee **idéntica** después
+  —comparada entera, `reflect.DeepEqual`, además de sus cinco columnas de plata—, y que la plata sale del
+  cajón del período abierto (`Effective -100.00`, `Expected 500.00` sobre una apertura de 600.00). **S9**
+  también: `TestSaleReturnLeavesTheCommissionOfThePeriodAlone` arma el mismo período dos veces, con y sin la
+  devolución, y compara las dos ofertas contra la aritmética declarada —base 2 x 100.00 = 200.00, 12.50%
+  = 25.00 de comisión, `SalesTotal 200.00` en las dos— mientras el cajón sí distingue: 700.00 sin la
+  devolución y 600.00 con ella. Se sumó además el **replay concurrente de la misma clave de operación** que
+  L25 declaraba ausente: `TestSaleReturnConcurrentSubmissionsOfOneKeyStateOne` somete la misma clave ocho
+  veces a la vez y prueba que se declara **un** documento, que los otros siete responden ese mismo documento,
+  y que la góndola y el cajón se mueven una sola vez.
+- **L31** Lo que **no** se pudo observar, escrito para no confundirlo con una prueba: los tres huecos son
+  comportamientos que ya existían —`080` escribe el movimiento con `closing_id NULL` desde el trigger del
+  documento, y `periodTotals` deriva la comisión sólo de las filas de `sales`—, así que **no hubo RED** en
+  S3, S8 ni S9: alcanzarlo exigía editar producción o una migración, que esta unidad no toca. Los tests fijan
+  la conducta con constantes explícitas y diferenciales (la base de 200.00 y no 100.00 neto de la devolución,
+  la comisión de 25.00, el efecto de cajón de -100.00, el `ExpectedCash` de 600.00 del acta cerrada), así que
+  un cambio de política los rompe. Verificación: `sales` 31.0s y `closings` 67.5s con la fixture efímera del
+  repositorio, `gofmt -l ./internal ./cmd` sin salida, `go vet` en 0, y `WarrantyCases.test.tsx` 37/37 para el
+  test del front que también entró en este corte (una respuesta mockeada publicaba `in_transit` con historial
+  vacío, que el parser rechaza porque la fase de un caso es la fase de su último evento).
+- **L32** Corte y entrega: rama `test/close-return-gaps` sobre `master` (`eaf2eab`), cuatro commits —
+  `6969ad1` (front), `0a854e6` (S3 y el replay concurrente), `e51f0be` (S8 y S9) y `3f1d0a8` (los documentos
+  ODD)—, 476 líneas de test y documento. Nada se pusheó: el push, el PR y el merge siguen siendo del humano.
+  Con esto la vertical no arrastra ningún hueco de prueba declarado, salvo la salvedad de F7 (la unicidad del
+  serial es de la base desde `083`-`084`) y el flake de `TransferPending`/`AccountAdministration`, que es ajeno
+  y sigue sin dueño.

@@ -88,7 +88,9 @@ const saleBody = {
   }],
 };
 
-type Handler = (url: string, init: RequestInit) => Response | undefined;
+// A handler answers the reply of a URL, or a promise of it when a test has to hold one read open
+// while another lands: the deferred answer is part of the fixture, not a second harness.
+type Handler = (url: string, init: RequestInit) => Response | Promise<Response> | undefined;
 function harness(handler: Handler) {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
@@ -98,7 +100,7 @@ function harness(handler: Handler) {
     calls.push({ url, init });
     const reply = handler(url, init);
     if (!reply) throw new Error('Unexpected mocked URL: ' + url);
-    return reply;
+    return await reply;
   });
   return {
     fetcher, calls,
@@ -1058,5 +1060,56 @@ describe('the branch tray on the warranty invalidation', () => {
     // The open case is read again as well: the detail is not left stating the phase the tray lost.
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Marta Giménez' })).toBeInTheDocument());
     expect(h.posts()).toHaveLength(0);
+  });
+});
+
+describe('the branch guarantee tray: the notice of an act', () => {
+  it('survives the re-read of the case the same act triggers (S4, S19)', async () => {
+    // The act: the branch sends the case to the warehouse, and the server answers the moved case. The
+    // screen states the notice of that act and re-reads the tray and the case -- and the case's own
+    // re-read is what the participant invalidation re-triggers at any moment. The notice is the
+    // operator's only confirmation that the departure happened, so it cannot depend on which of those
+    // two reads lands first.
+    let detailReads = 0;
+    let releaseDetail: (() => void) | null = null;
+    const h = harness((url, init) => {
+      if (url === '/api/warranty-cases') return tray([row()]);
+      if (url === '/api/warranty-cases/1') {
+        detailReads += 1;
+        const body = json(receivedCase({ loans: [loan()] }));
+        // The second read of the case is held open, so the invalidation lands while the screen is
+        // already waiting for the same case: the state the notice has to survive.
+        if (detailReads === 2) {
+          return new Promise<Response>(resolve => {
+            releaseDetail = () => resolve(body);
+          });
+        }
+        return body;
+      }
+      if (url === '/api/sales/12') return json(saleBody);
+      if (url === '/api/warranty-cases/1/advance' && init.method === 'POST') {
+        // The phase of a case is the phase its last event states, so the moved case publishes the
+        // departure in its history as well.
+        return json(receivedCase({ phase: 'in_transit', loans: [loan()],
+          events: [event({ ordinal: 1, phase: 'received' }), event({ ordinal: 2, phase: 'in_transit' })] }));
+      }
+      return undefined;
+    });
+    renderScreen(h);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000001' }));
+    await screen.findByRole('heading', { name: 'Marta Giménez' });
+    fireEvent.change(screen.getByLabelText('Motivo del envío'), { target: { value: 'Sale al Almacén' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar al Almacén' }));
+
+    // The notice of the act, stated.
+    const notice = await screen.findByText('C-2-000001 sale de la sucursal hacia el Almacén.');
+    expect(notice).toBeInTheDocument();
+
+    // The other side's invalidation lands while that re-read is in flight, and the case is read again:
+    // the notice is still the branch's answer about what it just did.
+    act(() => notifyWarrantyInvalidation());
+    if (releaseDetail !== null) (releaseDetail as () => void)();
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText('C-2-000001 sale de la sucursal hacia el Almacén.')).toBeInTheDocument();
   });
 });

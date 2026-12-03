@@ -5407,3 +5407,189 @@ func TestTheActaRefusesATextItsKindDoesNotWrite(t *testing.T) {
 		t.Fatalf("a refused read wrote a settlement: %d open", opened)
 	}
 }
+
+// newestSaleOf reads the last sale the counter of a branch issued, so a test returns the sale it
+// stated and never guesses an identity value.
+func (e *env) newestSaleOf(t *testing.T, branch int64) int64 {
+	t.Helper()
+	var sale int64
+	if err := e.pool.QueryRow(e.ctx, `SELECT id FROM sales WHERE branch_location_id=$1
+ ORDER BY id DESC LIMIT 1`, branch).Scan(&sale); err != nil {
+		t.Fatalf("the last sale of branch %d could not be read: %v", branch, err)
+	}
+	return sale
+}
+
+// bringBack returns a sale through the point of sale's own door, which is what states the document
+// and lets the database write the money of the till: the ledger row of a return is never written by
+// hand here, it is the effect of the document the branch stated.
+func (e *env) bringBack(t *testing.T, sale int64, lines ...sales.ReturnLineInput) sales.Return {
+	t.Helper()
+	returned, err := e.sales.Return(e.ctx, identity(2), sale, sales.ReturnInput{
+		OperationKey: fmt.Sprintf("sale-return-t7-%d", serials.Add(1)),
+		Reason:       "Cliente devuelve la batería",
+		Lines:        lines,
+	})
+	if err != nil {
+		t.Fatalf("the sale %d could not be returned: %v", sale, err)
+	}
+	return returned
+}
+
+// TestSaleReturnLandsInTheOpenPeriodAndNeverRewritesAClosedActa pins S8 and L4(a): a sale inside an
+// acta that is already signed comes back today, its money leaves the drawer of the open period, the
+// return names no settlement at all, and the closed acta states afterwards exactly the numbers it
+// was signed with -- the sale of its window is history, not a moving part.
+func TestSaleReturnLandsInTheOpenPeriodAndNeverRewritesAClosedActa(t *testing.T) {
+	e := fixture(t)
+	// The first acta leaves 500.00 in the drawer, which is what the next period inherits.
+	e.closeFirstSettlement(t, "500.00")
+	// The sale is issued before the settlement opens, so it belongs to the acta that is about to be
+	// signed: 500.00 of opening plus 100.00 collected in cash is the 600.00 the warehouse counts.
+	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
+	sold := e.newestSaleOf(t, 2)
+	closedID := e.closeWindow(t, drawerOf("600.00"))
+	before, err := e.store.Read(e.ctx, warehouse(), closedID)
+	if err != nil {
+		t.Fatalf("the closed settlement must be readable: %v", err)
+	}
+	// The acta as it was signed: 100.00 sold and collected in cash, 12.50 of commission on that one
+	// battery line, no expense, and the drawer the count declared.
+	if before.SalesTotal != "100.00" || before.CashSales != "100.00" ||
+		before.CommissionAmount != "12.50" || before.CashExpenses != "0.00" ||
+		before.ExpectedCash != closings.Signed("600.00") {
+		t.Fatalf("the acta must settle the sale of its window: %+v", before)
+	}
+	// The branch returns that very sale now: the period of the sale is closed, so the money comes out
+	// of today's drawer and the document names no settlement.
+	returned := e.bringBack(t, sold, sales.ReturnLineInput{VariantID: 1, Quantity: 1})
+	if returned.SaleID != sold || returned.Amount != "100.00" {
+		t.Fatalf("the return must answer the sale of the closed acta: %+v", returned)
+	}
+	if n := e.scalar(t, `SELECT count(*) FROM branch_cash_movements
+ WHERE branch_location_id=2 AND kind='devolucion'`); n != 1 {
+		t.Fatalf("a return writes one movement of the till, got %d", n)
+	}
+	if amount := e.text(t, `SELECT amount::text FROM branch_cash_movements
+ WHERE branch_location_id=2 AND kind='devolucion'`); amount != "100.00" {
+		t.Fatalf("the movement must state the money of the document: %q", amount)
+	}
+	// (b) The money is imputed to the open period: the row belongs to no settlement.
+	if named := e.text(t, `SELECT coalesce(closing_id::text,'') FROM branch_cash_movements
+ WHERE branch_location_id=2 AND kind='devolucion'`); named != "" {
+		t.Fatalf("a return belongs to the open period and to no acta, but it names settlement %q", named)
+	}
+	// (a) The closed acta is not rewritten: neither the five money columns nor anything else the read
+	// publishes moved, because its window is history and the return happened after its cut.
+	after, err := e.store.Read(e.ctx, warehouse(), closedID)
+	if err != nil {
+		t.Fatalf("the closed settlement must still be readable: %v", err)
+	}
+	if after.SalesTotal != "100.00" || after.CashSales != "100.00" ||
+		after.CommissionAmount != "12.50" || after.CashExpenses != "0.00" ||
+		after.ExpectedCash != closings.Signed("600.00") {
+		t.Fatalf("a closed acta is history and never rewritten: %+v", after)
+	}
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("the whole document of a closed acta must read the same after the return:\n%+v\n%+v",
+			before, after)
+	}
+	// (c) The money left today's drawer: the live period opens with the 600.00 its previous closure
+	// left, it sold nothing of its own, and its only effect is the return, so it expects 500.00.
+	live, err := e.store.Open(e.ctx, warehouse(), 2)
+	if err != nil {
+		t.Fatalf("the period of today could not be opened: %v", err)
+	}
+	metrics := metricsOf(t, e, live.ID)
+	if metrics.Cash == nil {
+		t.Fatalf("the live period states its drawer: %+v", metrics)
+	}
+	if metrics.Cash.Opening != "600.00" || metrics.Cash.Sales != "0.00" ||
+		metrics.Cash.Expenses != "0.00" {
+		t.Fatalf("the return of a closed period is neither a sale nor an expense of this one: %+v",
+			metrics.Cash)
+	}
+	if metrics.Cash.Effective != closings.Signed("-100.00") ||
+		metrics.Cash.Expected != closings.Signed("500.00") {
+		t.Fatalf("the return must come out of the drawer of the open period: %+v", metrics.Cash)
+	}
+	// The sale of the closed acta is untouched: the return answers it and never edits it (S16).
+	if got := e.text(t, `SELECT total::text FROM sales WHERE id=$1`, sold); got != "100.00" {
+		t.Fatalf("the sale of a closed acta must read as it was sold: %q", got)
+	}
+}
+
+// TestSaleReturnLeavesTheCommissionOfThePeriodAlone pins S9 and L4(b): the commission of a period is
+// what its battery lines sold, so a return inside the period moves the drawer and never the base the
+// commission is paid on nor the amount the period offers. The same period is built twice -- with and
+// without the return -- and both offers are compared against the arithmetic the fixture states.
+func TestSaleReturnLeavesTheCommissionOfThePeriodAlone(t *testing.T) {
+	// offerOfSellingTwice builds one period of this branch: the first acta leaves 500.00 in the drawer,
+	// two batteries of 100.00 are collected in cash (200.00 of battery lines), and the warehouse
+	// proposes the period at the 12.50% the fixture configures. With broughtBack stated, one of the two
+	// units comes back inside the very same period before the proposal.
+	offerOfSellingTwice := func(t *testing.T, broughtBack bool) closings.Closing {
+		t.Helper()
+		e := fixture(t)
+		e.closeFirstSettlement(t, "500.00")
+		e.sell(t, 1, 2, "100.00", sales.PaymentCash)
+		counted := "700.00"
+		if broughtBack {
+			sold := e.newestSaleOf(t, 2)
+			e.bringBack(t, sold, sales.ReturnLineInput{VariantID: 1, Quantity: 1})
+			// The unit came back and the till paid 100.00 for it: 500.00 inherited plus 200.00
+			// collected minus 100.00 paid is the 600.00 the warehouse counts.
+			counted = "600.00"
+		}
+		opened, err := e.store.Open(e.ctx, warehouse(), 2)
+		if err != nil {
+			t.Fatalf("the period could not be opened: %v", err)
+		}
+		e.countAll(t, opened.ID)
+		if _, err := e.store.SaveCash(e.ctx, warehouse(), opened.ID,
+			draft(counted, "0.00", "250.00")); err != nil {
+			t.Fatalf("the cash draft could not be saved: %v", err)
+		}
+		proposed, err := e.store.Propose(e.ctx, warehouse(), opened.ID)
+		if err != nil {
+			t.Fatalf("the period could not be proposed: %v", err)
+		}
+		return proposed
+	}
+	control := offerOfSellingTwice(t, false)
+	returned := offerOfSellingTwice(t, true)
+	// The proof that the return of the second period is in it and moved the drawer: 700.00 without it,
+	// 600.00 with it, the same 100.00 the document states.
+	if control.CashEffective != closings.Signed("0.00") ||
+		control.ExpectedCash != closings.Signed("700.00") {
+		t.Fatalf("the control period must hold no movement at all: %+v", control)
+	}
+	if returned.CashEffective != closings.Signed("-100.00") ||
+		returned.ExpectedCash != closings.Signed("600.00") {
+		t.Fatalf("the returned period must state the return as its money: %+v", returned)
+	}
+	// S9: the offer of both periods is the arithmetic of the two battery lines and nothing else --
+	// 2 x 100.00 = 200.00 of base, 200.00 x 12.50% = 25.00 of commission, 200.00 sold in all. The
+	// return's 100.00 did not lower the base, it did not lower the amount, and the sales of the period
+	// are still the two that were sold.
+	for name, settlement := range map[string]closings.Closing{
+		"without_the_return": control,
+		"with_the_return":    returned,
+	} {
+		round := settlement.LatestRound()
+		if round == nil {
+			t.Fatalf("%s: the period must offer a commission: %+v", name, settlement.Rounds)
+		}
+		offer := round.Payload
+		if offer.SalesTotal != "200.00" {
+			t.Fatalf("%s: the period sold 2 x 100.00: %+v", name, offer)
+		}
+		if offer.CommissionBase == nil || *offer.CommissionBase != "200.00" {
+			t.Fatalf("%s: the base of the commission is the 2 x 100.00 of battery lines: %+v",
+				name, offer)
+		}
+		if offer.CommissionRatePercent != "12.50" || offer.CommissionAmount != "25.00" {
+			t.Fatalf("%s: 200.00 x 12.50%% is 25.00 of commission: %+v", name, offer)
+		}
+	}
+}
