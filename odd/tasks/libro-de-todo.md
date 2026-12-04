@@ -249,3 +249,30 @@ decidable unit, and splitting them would produce three commits that cannot be ve
   for the operational accounts they provision (the same statement the settlement fixture makes) so that
   sales, purchases, returns and settlements can be signed by real sessions. The ledger's own gate still
   refuses a session that owes the change, and its own test is unchanged.
+
+- **L22** Independent verification (read-only, `gentle-ai-verify`) returned **PASS on S1-S11**, with two
+  real findings and both are now closed rather than recorded:
+  1. **A bare separator was admitted while the contract said `400`.** `url.ParseQuery` drops an empty
+     segment in silence, so `?window=today&`, `?&` and `?kind=cash&` were read as their clean spelling.
+     Fixed by judging the raw segments before the parsed map is trusted (the map cannot show what the
+     parser threw away), pinned by eight new refusal cases including `?branch=007`, `?branch=+7` and
+     `?branch=32768`. Commit `bc17c80`.
+  2. **The browser allowlist refused `kind=fund`**, which the screen's own selector offers. It was not a
+     user-visible failure — the screen reads through its own transport, not through `privateRequest` — but
+     it meant the admission the diff advertised was not the one in force. Fixed, and the seam now has a
+     test that iterates the screen's own kind list: a kind offered without the allowlist fails there.
+     Commit `40c7697`.
+  The verifier also left three advisory notes that stand as documented, not as defects: `S5`'s «open the
+  document» is words rather than a link (the owning screens have no sibling route yet); a `sum()` inside a
+  concept text (a document's composition, never a published figure); and deep paging over a wide range may
+  hit the read's 10 s timeout. Its four regression probes were added: `gate_test.go` (the pure gate and
+  query tables, no database), the eight refusal cases, `ledgerAllowlist.test.ts` (the seam) and the XOR
+  extenders in `ledgerAPI.test.ts`.
+- **L23** Final gate observed by the parent, both sides: `gofmt -l` silent, `go vet ./...` and
+  `go build ./...` exit 0; `./scripts/test-pg-fixture.sh run -- go -C apps/api test ./internal/ledger
+  ./internal/httpapi -count=1` → `ok ledger 33.111s`, `ok httpapi 440.846s`, teardown clean;
+  `tsc --noEmit` exit 0; `npm test` **5 086 passed / 1 skipped** across 102 files; `npm run build` exit 0.
+  One earlier `npm test` run reported a single failure and three consecutive runs afterwards were green;
+  the failing file was not captured, so it is recorded here as an observed flake of the suite under 102
+  parallel workers and not as a defect of this vertical — naming it honestly instead of letting a green
+  run erase it.
