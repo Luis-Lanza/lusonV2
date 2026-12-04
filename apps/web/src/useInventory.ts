@@ -614,9 +614,21 @@ export function useInventory() {
     const consolidatedMetrics = method === 'GET'
       && (path === '/api/closings/branches/metrics'
         || /^\/api\/closings\/branches\/metrics\?from=[^&]+&to=[^&]+$/.test(path));
+    // The administrator's ledger is one more literal this browser admits for the administration, and it is
+    // admitted with the exact shapes its screen composes: the three filters, the page and its size. A named
+    // branch and a named kind are the only optional keys (an absent one is `all`), the two bounds exist only
+    // beside `window=range` and are the fixed Bolivia instants, and nothing else is a request this screen
+    // makes -- so every other spelling is refused before any read leaves the browser (S1, S6, S7).
+    // An instant of this contract is an RFC3339 moment in the Bolivia offset. Its colons arrive either
+    // escaped (`%3A`, the spelling `encodeURIComponent` produces and the one the screen sends) or literal
+    // (`:`, the spelling the server also reads), and both are the same instant, so both are admitted and
+    // nothing else is: no other byte of an instant has two spellings.
+    const ledgerInstant = String.raw`\d{4}-\d{2}-\d{2}T\d{2}(?::|%3A)\d{2}(?::|%3A)\d{2}-04(?::|%3A)00`;
+    const ledger = method === 'GET' && (path === '/api/ledger'
+      || new RegExp(String.raw`^/api/ledger\?(?:(?:branch=[1-9]\d{0,4})&)?(?:(?:kind=(?:sale|purchase|transfer|settlement|cash|adjustment|stock_entry))&)?(?:window=(?:today|yesterday|week)&page=[1-9]\d{0,6}&page_size=(?:10|25|50)|window=range&from=${ledgerInstant}&to=${ledgerInstant}&page=[1-9]\d{0,6}&page_size=(?:10|25|50))$`).test(path));
     const allowed = scope === 'password' ? path === '/api/auth/password' && method === 'POST'
       : method === 'DELETE' ? /^\/api\/admin\/(accounts|branches)\/[1-9]\d*$/.test(path)
-      : commission || fundBooks || fundLoad || consolidatedMetrics || /^\/api\/admin\/(accounts(?:\/[1-9]\d*(?:\/password)?)?|branches)$/.test(path);
+      : commission || fundBooks || fundLoad || consolidatedMetrics || ledger || /^\/api\/admin\/(accounts(?:\/[1-9]\d*(?:\/password)?)?|branches)$/.test(path);
     if (!allowed || signal.aborted || privateOwner(scope) !== owner) throw new Error('La sesión cambió. Cerrá esta pantalla.');
     const controller = new AbortController();
     const abort = () => controller.abort();
