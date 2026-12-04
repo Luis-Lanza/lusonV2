@@ -28,8 +28,12 @@ What this sync added over the previous file: the 15 section stylesheets that gre
 | `apps/web/src/transfer-receipt.css` | 205 | receipt modal, matched/different preview cells, step block, footer |
 | `apps/web/src/transfer-received.css` | 132 | received detail, matched/difference cells, table foot, skeleton |
 | `apps/web/src/transfer-transit.css` | 146 | transit detail and in-transit pill |
+| `apps/web/src/TransferUnifiedReconciliation.css` | 1 | one import-level rule; contributes no token |
+| `apps/web/src/metrics-consolidated.css` | 112 | the warehouse's consolidated metrics screen: read-only pill, period bar, one card per branch with a four-figure seam band, the idle branch, the expanded detail |
+| `apps/web/src/warranty-cases.css` | 179 | the branch's warranty tray: phase tabs, list, detail, the monospace document code, the timeline and its pill family |
+| `apps/web/src/warehouse-warranty.css` | 69 | the warehouse warranty desk: four pressable figures on a 1px seam, crossings, the used-stock table |
 
-No Tailwind `@theme` block, no `tailwind.config.*`, no token file and no component-library folder exist: `style.css` only does `@import "tailwindcss"` and then writes plain CSS. The six custom properties below are the whole token layer.
+No Tailwind `@theme` block, no `tailwind.config.*`, no token file and no component-library folder exist: `style.css` only does `@import "tailwindcss"` and then writes plain CSS. The eight custom properties below are the whole declared token layer.
 
 ## Delta since the 2026-11-22 sync
 
@@ -63,11 +67,11 @@ The three files that grew are `style.css` (+23 lines: the `.cash-*` cash workspa
 
 ## Colors
 
-**69 distinct representations, 367 occurrences**: 67 hex values (including the `#0000` transparent keyword) plus 2 `rgb()` forms. Six are declared as custom properties; the rest are literal (documented here with an alias). `#fff` and the `white` keyword are recorded as `#FFFFFF`; hex case is normalized to upper case; alpha suffixes are kept exactly as written.
+**69 distinct representations**: 67 hex values (including the `#0000` transparent keyword) plus 2 `rgb()` forms. Eight are declared as custom properties; the rest are literal (documented here with an alias). `#fff` and the `white` keyword are recorded as `#FFFFFF`; hex case is normalized to upper case; alpha suffixes are kept exactly as written.
 
 ### Custom properties declared in the source
 
-All six live in the `:root` block of `apps/web/src/style.css` (lines 8–13) and are the only CSS custom properties across `apps/web/src/*.css`.
+Six live in the `:root` block of `apps/web/src/style.css` (lines 8–13) and are the visual token layer. Two more, local to the settlement workspace, were declared in `closings.css:14`. Those eight are every custom property the stylesheets declare.
 
 | Token | Value | Source | Used for |
 |---|---|---|---|
@@ -77,6 +81,12 @@ All six live in the `:root` block of `apps/web/src/style.css` (lines 8–13) and
 | `--page` | `#F8F6F4` | `apps/web/src/style.css` | canvas, table head, quiet surfaces |
 | `--border` | `#DED7DA` | `apps/web/src/style.css` | decorative dividers, panel edges |
 | `--muted` | `#6B6267` | `apps/web/src/style.css` | secondary text, labels, quiet marks |
+| `--closing-sticky-top` | `72px` | `apps/web/src/closings.css:14` | the settlement rail's stick point under the 56px bar |
+| `--closing-bar-room` | `96px`, redeclared `140px` in the mobile query | `apps/web/src/closings.css:14` | the room the sticky action bar reserves so it never covers a row |
+
+### Custom property referenced but never declared
+
+`apps/web/src/warehouse-warranty.css:21` and `:33` use `var(--ink)`, and no stylesheet declares `--ink`. It is the one dangling reference in the tree: the two rules silently inherit instead of painting `#242124`. Recorded as a project defect, not as a token; an artboard must write the literal `#242124`, never `var(--ink)`. See *Defects found*.
 
 ### Literal values (documentation aliases, not custom properties)
 
@@ -174,7 +184,9 @@ The table below holds every color representation the sources write out literally
 
 ## Typography
 
-One family, declared once: `Inter, sans-serif` (`apps/web/src/style.css:4`). The app ships Inter as local files of `@fontsource/inter` (`apps/web/package.json:15`) — the bundle contains its `.woff` files, so the product never asks a CDN for a glyph. An artboard is one self-contained file that may not reference those files, so it falls back to the declared generic `sans-serif`: it renders a different face and its measured text widths are approximate, which is why no artboard claims to reproduce the product's exact metrics. Textarea and `kbd` rules only ever say `font-family: inherit`.
+**Two families** since 2026-12-04. The body family is declared once: `Inter, sans-serif` (`apps/web/src/style.css:4`). The app ships Inter as local files of `@fontsource/inter` (`apps/web/package.json:15`) — the bundle contains its `.woff` files, so the product never asks a CDN for a glyph. The second is a **monospace stack**, `ui-monospace, SFMono-Regular, Menlo, monospace`, which marks a document code a person reads or dictates: `.warranty-open` (`warranty-cases.css:57`) and `.warranty-doc` (`warranty-cases.css:72`, 12.5px/600, wine). It is a system stack, so it downloads nothing; a code is never set in Inter, because `0` and `O` must not be confusable. Textarea and `kbd` rules only ever say `font-family: inherit`.
+
+An artboard is one self-contained file that may not reference those files, so it falls back to the declared generics `sans-serif` and `monospace`: it renders a different face and its measured text widths are approximate, which is why no artboard claims to reproduce the product's exact metrics.
 
 Base size `14px` on `:root`. **16 numeric sizes plus `inherit`** appear:
 
@@ -184,7 +196,7 @@ Base size `14px` on `:root`. **16 numeric sizes plus `inherit`** appear:
 | `11px` | 98 | captions, table heads, tags, meta, the evidence link | `small`, `th` (style.css:28, 141) |
 | `11.5px` | 1 | kind chip | `.stock-chip` (style.css:129) |
 | `12px` | 160 | labels, secondary body, nav, cash meta | `.side-nav a` (style.css:65), `.cash-motive-note` (style.css:1156) |
-| `12.5px` | 1 | kind explanation line | `.stock-kind-line` (style.css:125) |
+| `12.5px` | 1 table entry, 5 uses | kind explanation line, a document code, the warranty reason and note | `.stock-kind-line` (style.css:125), `.warranty-doc` (warranty-cases.css:72) |
 | `13px` | 84 | body, inputs, table cells, the cash table | `table`, `.search-field input` (style.css:140, 99), `.cash-table` (style.css:1141) |
 | `13.5px` | 1 | kind choice title | `.stock-kind-choice strong` (style.css:117) |
 | `14px` | 18 | root size, compact headings | `:root` (style.css:7) |
@@ -195,14 +207,14 @@ Base size `14px` on `:root`. **16 numeric sizes plus `inherit`** appear:
 | `20px` | 14 | mobile h1, totals | `.stock-totals dd` (stock-entry.css:40) |
 | `22px` | 17 | page h1, dialog h2 | `h1` (style.css:86) |
 | `24px` | 12 | login h1, detail total | `.transfer-receipt-overview dd` (style.css:584) |
-| `26px` | 2 | the figure a measuring screen leads with | `.metrics-amount`, `.cash-band-value.cash-lead` (style.css:985) |
+| `26px` | 3 | the figure a measuring screen leads with | `.metrics-amount`, `.cash-band-value.cash-lead` (style.css:985), `.warranty-desk-figure-value` (warehouse-warranty.css:21) |
 | `inherit` | 1 | receipt cell note | `.receipt-preview-table small` (transfer-receipt.css:103) |
 
 Weights: `400` (14), `500` (13), `600` (125), `700` (30).
 
 Line heights: 15 values — fixed `14px`, `16px`, `18px`, `19px`, `20px`, `22px`, `24px`, `32px`, plus ratios `1`, `1.3`, `1.35`, `1.4`, `1.5`, `1.55`, `1.6`. Dense rows use the fixed 16/18 px values; prose uses 1.5–1.6.
 
-Letter spacing: 8 values — `0`, `-.015em` (`h1`), `-.02em` (amounts, mobile h1), `-.025em` (login h1), `.03em` (table heads), `.04em` (uppercase labels), `.06em`, `.08em`.
+Letter spacing: **9 values** — `0`, `-.01em` (the 15px `h3` of a consolidated branch card, `metrics-consolidated.css:12`), `-.015em` (`h1`), `-.02em` (amounts, mobile h1), `-.025em` (login h1), `.03em` (table heads), `.04em` (uppercase labels), `.06em`, `.08em`.
 
 Numerals: `font-variant-numeric: tabular-nums` on every quantity, unit total, price, date and metrics figure (`td:nth-child(n+5)`, `.stock-totals dd`, `.metrics-amount`, `.closing-*`).
 
@@ -244,7 +256,7 @@ Compound paddings are combinations of the scale: `5px 12px`, `7px 11px`, `8px 12
 |---|---|---|
 | `0` | 16 | `.side-nav a, .side-nav button` — navigation strips meet square (style.css:65) |
 | `2px` | 1 | `.received-original > summary:focus-visible` (transfer-received.css:91) |
-| `3px` | 17 | `.polarity`, `.badge`, `.tag` chips (style.css:146, 149) |
+| `3px` | 17 | `.polarity`, `.badge`, `.tag` chips (style.css:146, 149). Also `warranty-cases.css:57` on a **button**, where the product otherwise uses 4px: recorded as an inconsistency, not a token |
 | `4px` | 85 | `button`, `input`, `.results` (style.css:20, 24, 138), `.stock-entry-panel` (stock-entry.css:9) |
 | `6px` | 26 | `.stock-kind-line`, `.transfer-decision-modal`, dialog bodies (style.css:124, 622) |
 | `8px` | 41 | `.login-intro .logo` (style.css:46), mobile cards and panel radius (stock-entry.css:53, 67), `.closing-balances` cells (closings.css:184) |
@@ -266,7 +278,11 @@ Compound paddings are combinations of the scale: `5px 12px`, `7px 11px`, `8px 12
 | `0 20px 50px #24212433` | 3 | `.transfer-review` (style.css:384), `.unified-modal` (TransferUnifiedReconciliation.css:1) |
 | `0 16px 48px rgb(0 0 0 / 20%)` | 2 | `.transfer-decision-modal` (style.css:622) |
 | `0 -2px 10px #2421240D` | 1 | `.closing-bar` sticky action bar (closings.css:148) |
+| `inset 0 0 0 2px var(--wine)` | 1 | `.warranty-desk-figure[aria-pressed="true"]` — the warehouse desk's pressed figure, a heavier ring than the 1px choice ring because the whole cell is the control (warehouse-warranty.css:17) |
+| `0 0 0 3px var(--tint)` | 1 | `.warranty-timeline li[data-kind="release"]::before` — a tint halo around the release marker, the only outward ring in the product (warranty-cases.css:98) |
 | `none` | 1 | reset on a nested cell inside an elevated surface (style.css:412) |
+
+**12 values plus the `none` reset.** The two new rings are both selections of a whole cell rather than a control inside a row: the pressed desk figure needs more weight than the 1px choice ring, and the release marker needs to read as the moment the case left the building.
 
 ## Layout and breakpoints
 
@@ -281,8 +297,8 @@ Compound paddings are combinations of the scale: `5px 12px`, `7px 11px`, `8px 12
 | Control target | `44px` minimum on interactive controls | `button` (style.css:20), `.stock-add` (stock-entry.css:28), `.closing-bar-action button` (closings.css:155) |
 | Dense row height | `40px` head, `44px` body | `th`, `td` (style.css:141–143) |
 | Mobile shell | `390px` max width, bottom nav `64px`, `112px` / `140px` clearance | `.warehouse`, `.bottom-nav` (style.css:161, 217), third mobile destination (stock-entry.css:59–61) |
-| Breakpoints | `1279`, `1150`, `1100`, `1050`, `820`, `767`, `600`, `min-width:601` | media queries across the 16 files; `767px` is the desktop→mobile shell switch |
-| Motion query | one `prefers-reduced-motion: no-preference` guard | transfer-received.css:67 |
+| Breakpoints | `1279`, `1150`, `1100`, `1050`, `1023`, `820`, `767`, `600`, `min-width:601`, `min-width:1050` | media queries across the 20 files; `767px` is the desktop→mobile shell switch. `1023px` is the consolidated branch band folding from four figures to two (`metrics-consolidated.css`), `min-width:1050px` is a transfer panel going two-column |
+| Motion query | two guards: `prefers-reduced-motion: no-preference` (transfer-received.css:67) turns motion **on**; `prefers-reduced-motion: reduce` (`system.html`, warranty work) turns it **off** | both directions are handled, never only the opt-in |
 
 ## Component rules
 
@@ -310,9 +326,53 @@ Compound paddings are combinations of the scale: `5px 12px`, `7px 11px`, `8px 12
 - **Kind mark.** `.cash-kind` is a badge, not a control: `2px 6px`, 3px radius, 11px, and one warm pair per kind — gasto `#FFF0F0`/`#FFDAD6`/`#BA1A1A`, aporte `#ECFDF5`/`#A7F3D0`/`#047857`, recaudación `#FFFBEF`/`#E8CF86`/`#805400`, corrección `tint`/`#D9B3C1`/wine. The label is always written out; the color never carries the meaning alone. Source: style.css:1158–1166.
 - **Cash form.** `.cash-form` is a 8px-gap grid; `label` is 12px/600 `muted` with `.04em`; `input`, `select` and `textarea` take the full width at `min-height:44px`, the textarea `min-height:64px` and vertical resize. The quiet inline action `.cash-fix` is `min-height:44px`, transparent until hover (`tint`), and drops its underline when disabled. Source: style.css:1167–1180.
 - **Mobile shell.** At `767px` the sidebar and top bar disappear for a `390px` warehouse column with a sticky 12px 16px mobile header and a bottom nav; `Ingresos` becomes the third destination and the bar grows to `min-height:64px`. Source: style.css:161–220, stock-entry.css:59–61.
-- **Table on narrow screens.** At `600px` the head is clipped to a screen-reader-only element and each row becomes an 8px-radius card with `data-label` cells. Source: stock-entry.css:63–71, catalog-prices.css:103–110.
+- **Table on narrow screens.** At `600px` the head is clipped to a screenreader-only element and each row becomes an 8px-radius card with `data-label` cells. Source: stock-entry.css:63–71, catalog-prices.css:103–110.
+- **Seam band.** The product's newest measuring pattern, and the one to reuse: a `grid` of equal cells whose `gap: 1px` on a `--border` background **is** the divider, so no cell draws an edge of its own. Each cell is white with `16px 18px` or `16px 20px` padding, a 11–11.5px `muted` label above and a 22px/700/`-.02em` tabular figure below; the leading cell may reach `26px`. It folds from four columns to two at `1023px`. Rejected alternative: four separate cards, which read as four unrelated facts. Source: `.metrics-band` (style.css:969), `.consolidated-figures` (metrics-consolidated.css), `.warranty-desk-figures` (warehouse-warranty.css:11).
+- **Pressable figure.** The seam band's cell becomes a control when the figure *is* the filter: `min-height: 44px`, hover to `page`, and `aria-pressed="true"` paints `tint` with `inset 0 0 0 2px var(--wine)`. The value turns wine only for the one figure that is the desk's business (`.hot`). The label, never the colour, says what the figure is. Source: `.warranty-desk-figure` (warehouse-warranty.css:14–24).
+- **Read-only declaration.** A screen that cannot act says so once, in a pill, and then never paints an action: `.consolidated-readonly` is a white 999px pill with a `border` edge and 12px `muted` text, beside the `h1`. The absence of a primary button is the other half of the message. Source: metrics-consolidated.css:21–23.
+- **Branch card.** The consolidated screen's unit: a white 8px-radius card with a `page` head (14px 20px, name + branch age), the seam band as its figures, a foot of secondary facts at 12.5px `muted` with their numbers in wine, and one detail button. A branch with nothing to read states words where the others state numbers (`.idle`), in 15px/600 `muted` — never a zero. Source: `.consolidated-branch*` (metrics-consolidated.css).
+- **Work list and detail.** The warranty tray's shape: filter bar (phase tabs as 44px `aria-pressed` buttons + a labelled select) over a table, with the detail panel on the right in one column and stacked on narrow screens. The active row is `tint` with `inset 3px 0 0 var(--wine)` — the same marker `closings.css` uses for a row that needs the reader. Source: `.warranty-filters`, `.warranty-row.active`, `.warranty-detail` (warranty-cases.css:20–40, 55, 69).
+- **Status pill family.** Four named pills, one per state, each a 999px chip at 11px/600: `quiet` (`page`/`muted`/`border`), `wine` (`tint`/`wine`), `ok` (`#ECFDF5`/`#047857`/`#A7F3D0`), `warn` (`#FFFBEF`/`#805400`/`#E8CF86`). Every one of them already existed elsewhere in the product; the tray only names the set. The label is always written. Source: `.warranty-pill` (warranty-cases.css:64–67).
+- **Document code.** A code a person reads aloud or types (`C-2-000003`, `GAR-000123`) is set in the monospace stack at 12.5px/600 in wine, inside a 3px-radius white button when it is also the way in. Source: `.warranty-open`, `.warranty-doc` (warranty-cases.css:56–58, 72–73).
+- **Timeline marker.** `.warranty-timeline` marks each fact with a 50% dot on a `border` line; the fact that closes the case (`[data-kind="release"]`) paints the dot wine and adds the `0 0 0 3px var(--tint)` halo. Source: warranty-cases.css:90–100.
+
+## Design system sync — 2026-12-04
+
+Sources read, all under `apps/web/src`: the same 17 files the 2026-11-23 sync covered plus `metrics-consolidated.css`, `warranty-cases.css` and `warehouse-warranty.css`. Extraction: every `#hex`, `rgb()`, `font-size`, `font-weight`, `font-family`, `border-radius`, `box-shadow`, `letter-spacing`, declared `--property`, `@media`, and every `padding`/`gap`/`margin` length, then a set comparison against the previous tables.
+
+| Group | Count now | Delta |
+| --- | --- | --- |
+| Colors | 69 representations | 0 |
+| Type sizes | 16 + `inherit` | 0 |
+| Weights | 4 | 0 |
+| Font families | 2 | +1 monospace |
+| Radii | 10 | 0 |
+| Spacing scale steps | 21 | 0 |
+| Shadows | 12 + `none` | +2 |
+| Letter spacing | 9 | +1 |
+| Custom properties | 8 declared | +2 |
+| Breakpoints | 10 | +2 |
+| Reduced-motion guards | 2 | +1 |
+| Component rules added | 9 | seam band, pressable figure, read-only pill, branch card, work list + detail, status pills, document code, timeline marker |
+
+Not a proposed starter: every value was read from the sources. One defect reported (`var(--ink)`), no source file edited.
 
 ## Artboard self-check
+
+### `design/libro-de-todo/` (2026-12-04)
+
+Run on the three directions after they were written, by extracting every `#hex`, every `font-family`, every `font-size`, every `border-radius` and every `box-shadow` from the three files and comparing them with the tables above; then rendered in Chromium at 1440 and 390 px and read from the screenshots.
+
+- **Colors**: exactly the system set, and identical in all three boards — `wine`, `hover`, `tint`, `page`, `border`, `muted`, `ink`, `surface`, `soft-shadow`, the three status pairs (`received-*`, `warning-*`, `reject-ink`/`shortage-*`). **Zero colours outside the tables.** The `#fff` shorthand was found in the three `:root` blocks and replaced with `#FFFFFF`, because the system records the surface as the literal, not the keyword.
+- **Font family**: `sans-serif` on `body` (the declared generic, since an artboard may not load `@fontsource/inter`) and the new `ui-monospace, SFMono-Regular, Menlo, monospace` stack for document codes only. No downloaded font.
+- **Type sizes**: `11`, `12`, `12.5`, `13`, `15`, `18`, `22` px. All in the 16-size scale.
+- **Radii**: `3`, `4`, `6`, `8`, `999` px. All in the 10-value set.
+- **Shadows**: `0 1px 2px #2421240D` (panel rest), `inset 3px 0 0 var(--wine)` (the open line in `01`), `inset 0 0 0 1px var(--wine)` (the pressed day in `02`). All source shadows.
+- **`var(--ink)`**: the three boards **declare** `--ink: #242124` in their own `:root`, so their use of `var(--ink)` resolves. They deliberately do not copy the source's dangling reference: the defect recorded above is the source's, and a board that resolved to the inherited colour would have rendered the wrong weight silently.
+- **Deviations found in the rendered screenshots and fixed before reporting**: (1) `Limpiar filtros`, `Abrir la venta` and `Abrir la transferencia` were painted with the browser's default grey — no `background`/`border` was set, so `border-radius` and `min-height` applied to a UA-default control. Fixed with the system's secondary button (white surface, `--muted` boundary, `tint` on hover, wine focus ring), and the boundary moved from `--border` (1.35:1, decorative only) to `--muted` as the component rules require. (2) `01` repeated the word «Hoy» nine times under every hour while the list header already said «Hoy en todas las sucursales» — the repeated day was removed and the hour took the 13px/600 `ink` weight, which also cut the row from 64 to 56 px. (3) `01`'s transfer detail showed a two-column table for three facts; it now carries a series column. (4) `02`'s sale detail omitted the guarantee number the product always prints with a sale.
+- **Checked, clean**: no horizontal overflow at 1440 or 390 px in any of the three; every board keeps the identifier, the kind and the amount visible when the row stacks at narrow width.
+
+### `design/ingresos-proveedor/` (previous)
 
 Run on the three directions in `design/ingresos-proveedor/` after they were written, by extracting every `#hex`, every `font-family`, every `font-size`, every `border-radius` and every `box-shadow` from the three files and comparing them with the tables above. Results, as measured:
 

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-una-sola-lista.html",
+  "handoffs": {
+    "01-una-sola-lista.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-04T11:00:17.427Z",
+      "startedAt": "2026-12-04T11:00:23.242Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/libro-de-todo.md"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "title": "Libro de todo: lo que ocurre en cada sucursal",
+  "brief": "Pantalla de solo lectura para el Almacén (administrador): un listado cronológico de todo lo que ocurre en todas las sucursales (ventas, compras, transferencias, rendiciones, caja, ajustes, ingresos), filtrable por sucursal, por tipo y por tiempo (hoy por defecto), con el detalle del documento al abrir un renglón. Sin totales, sin saldos y sin comparación entre sucursales: esos números viven en la rendición.",
+  "feature": "odd/tasks/libro-de-todo.md",
+  "artboards": [
+    {
+      "file": "01-una-sola-lista.html",
+      "title": "Una sola lista de todo",
+      "tradeoff": "Es la dirección que responde literalmente al pedido: una línea de tiempo única, con la sucursal como dato del renglón, así el orden cronológico entre sucursales se lee de un tirón y el detalle se despliega en el lugar sin perder el hilo; a cambio, al mezclar todas las sucursales la lectura «qué hizo la Sucursal B hoy» exige pasar el filtro antes de poder leer, y con nueve tipos de hecho en la misma columna el ojo tiene que apoyarse en el chip para no confundir un gasto con una venta.",
+      "width": 1440,
+      "height": 1420
+    },
+    {
+      "file": "02-dia-por-sucursal.html",
+      "title": "El día, sucursal por sucursal",
+      "tradeoff": "Cada sucursal es un bloque con su propia cronología y su encabezado dice cuántos hechos tuvo y hasta qué hora, así que «leer una sucursal» es inmediato y escalar a una sucursal nueva es agregar un bloque sin tocar nada; a cambio se pierde el orden cronológico global —el hecho de las 18:04 del bloque A no queda alineado con el de las 18:04 del bloque B— y comparar dos sucursales obliga a recorrer bloques enteros en vez de una sola lista.",
+      "width": 1440,
+      "height": 1740
+    },
+    {
+      "file": "03-listado-y-detalle.html",
+      "title": "Renglón y detalle al costado",
+      "tradeoff": "El detalle vive en un riel fijo al costado, con la lista siempre visible, así que recorrer muchos renglones seguidos no mueve la pantalla ni pierde la posición y el filtro de rango explícito queda a la vista; a cambio el riel se come 400px de ancho útil y en pantallas angostas obliga a apilar, con lo que el beneficio de no perder la lista desaparece justo cuando el listado es más largo.",
+      "width": 1440,
+      "height": 1130
+    }
+  ]
+}
