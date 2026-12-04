@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import TransferDate from './shared/TransferDate';
 import { formatMoney, moneyCents } from './pointOfSaleModel';
 import {
-  LedgerAPIError, createLedgerAPI, ledgerPath, ledgerProblem,
+  LedgerAPIError, createLedgerAPI, ledgerPath, ledgerProblem, ledgerUnitUnit,
   type LedgerAnswer, type LedgerKind, type LedgerLine, type LedgerQuery,
 } from './ledgerAPI';
 import './ledger.css';
@@ -25,25 +25,30 @@ const ledgerWindowOptions: readonly (readonly [LedgerWindowToken, string])[] = [
   ['today', 'Hoy'], ['yesterday', 'Ayer'], ['week', 'Esta semana'], ['range', 'Un rango…'],
 ];
 
-/** The seven kinds of the contract in the product's own words, plus the one option that names none. */
+/** The eight kinds of the contract in the product's own words, plus the one option that names none. */
 const ledgerKindOptions: readonly (readonly [LedgerKind | 'all', string])[] = [
   ['all', 'Todo'], ['sale', 'Ventas'], ['purchase', 'Compras'], ['transfer', 'Transferencias'],
   ['settlement', 'Rendiciones'], ['cash', 'Caja'], ['adjustment', 'Ajustes'], ['stock_entry', 'Ingresos'],
+  ['fund', 'Fondo de compras'],
 ];
 
 /** The kind of one line: the singular the shelf, the counter and the acta already write. */
 const ledgerKindNames: Readonly<Record<LedgerKind, string>> = {
   sale: 'Venta', purchase: 'Compra', transfer: 'Transferencia', settlement: 'Rendición', cash: 'Caja',
-  adjustment: 'Ajuste', stock_entry: 'Ingreso',
+  adjustment: 'Ajuste', stock_entry: 'Ingreso', fund: 'Fondo',
 };
 
 /**
  * The words of a document's state. The state is the document's own token and its vocabulary arrives with
- * each document's source (T4-T7); the one the specs need now is the cancelled document, which is a document
- * whose state says cancelled and never a negative entry (S4). A token this map does not know is printed as
- * it arrived instead of being guessed into a word the server never published.
+ * each document's source: the cancellation the specs need (S4), the sale that stands, the two states of a
+ * purchase and its reversal, and the four states of a settlement. A token this map does not know is
+ * printed as it arrived instead of being guessed into a word the server never published.
  */
-const ledgerStateNames: Readonly<Record<string, string>> = { cancelled: 'Anulada' };
+const ledgerStateNames: Readonly<Record<string, string>> = {
+  cancelled: 'Anulada', issued: 'Emitida',
+  registered: 'Registrada', reversed: 'Anulada', reversal: 'Contra-documento',
+  open: 'Abierta', proposed: 'Propuesta', rejected: 'Rechazada', closed: 'Cerrada',
+};
 
 /** The page size every read of this screen asks for: the contract's own default. */
 const ledgerPageSize = 25;
@@ -150,6 +155,20 @@ function signedAmount(published: string) {
 }
 
 /**
+ * The signed units of a stock entry: `+ 4 unidades` for a count that found more and `− 3 unidades` for one
+ * that found less. A quantity is never formatted as money and never added to one (T7): it is a different
+ * fact of a different column, and the unit is the one the server stated.
+ */
+function signedQuantity(published: string, counted: string) {
+  const out = published.startsWith('-');
+  const units = out ? published.slice(1) : published;
+  const word = counted === ledgerUnitUnit ? (units === '1' ? 'unidad' : 'unidades') : counted;
+  return <span className={out ? 'ledger-amount ledger-quantity out' : 'ledger-amount ledger-quantity in'}>
+    {`${out ? '−' : '+'} ${units} ${word}`}
+  </span>;
+}
+
+/**
  * The branches the selector can offer: every branch this answer names -- the one its filter resolved and the
  * ones its lines belong to -- in the directory's own names. A branch with no line in the window is not in the
  * answer at all, which is the limitation the screen states in words instead of hiding (see the note under
@@ -174,15 +193,35 @@ function documentFacts(line: LedgerLine): string {
   return parts.join(' · ');
 }
 
-/** Where the detail of a document lives, and that this list does not write it again (S5). */
-const documentNote = 'El libro todavía no publica documentos de este tipo, así que este renglón no tiene más '
-  + 'detalle que su código y su estado. Cuando ese origen esté conectado, el detalle va a abrir el documento '
-  + 'que ya existe: este libro no lo vuelve a escribir.';
+/**
+ * Where the detail of each document lives, in the screen that already serves it (S5). The list never
+ * re-implements a document: it names the surface that owns it, and every family this contract publishes
+ * has one.
+ */
+const documentNotes: Readonly<Record<string, string>> = {
+  sale: 'La venta se abre en el historial de ventas de la sucursal que la emitió: este libro no la vuelve '
+    + 'a escribir y acá se leen su código, su estado y el cliente que la pagó.',
+  purchase: 'La compra se abre en la pantalla Compras de la sucursal que la registró: este libro no la '
+    + 'vuelve a escribir.',
+  transfer: 'La transferencia se abre en la pantalla Transferencias de las sucursales que la movieron: '
+    + 'este libro no la vuelve a escribir y no publica su ciclo completo.',
+  settlement: 'La rendición se abre en la pantalla de Rendición de cuentas: el acta es el documento que la '
+    + 'sucursal firma, y este libro no la reescribe ni publica sus totales.',
+};
+
+/** The words of a document this screen does not know how to open yet: never an invented detail (S5). */
+const unknownDocumentNote = 'Este libro no vuelve a escribir el documento: su detalle vive en la pantalla '
+  + 'que ya lo sirve, y este renglón publica sólo su código y su estado.';
 
 /** Where the detail of a cash movement lives: the branch's own drawer screen, which this list does not
  *  re-implement (S5). */
-const cashNote = 'El detalle propio del cajón vive en la pantalla Caja de la sucursal: este libro no lo '
-  + 'vuelve a escribir, y acá el movimiento se lee como lo publica el servidor.';
+const cashNote = 'El detalle propio del cajón vive en la pantalla Caja de la sucursal, y el de una '
+  + 'devolución en el historial de ventas que la registró: este libro no lo vuelve a escribir, y acá el '
+  + 'movimiento se lee como lo publica el servidor.';
+
+/** The purchase fund is its own book: its movements are read beside the purchases they paid for (S5). */
+const fundNote = 'El libro del fondo de compras se lee en la pantalla de Compras y en la rendición que lo '
+  + 'cierra: este libro no lo vuelve a escribir ni publica su saldo.';
 
 /** Where the detail of any other entry lives, in the same words and without inventing one (S5). */
 const entryNote = 'El detalle propio de este movimiento vive en la pantalla de la sucursal que lo registró: '
@@ -198,12 +237,16 @@ function LineDetail({ line }: { line: LedgerLine }) {
       <div><dt>Firmado por</dt><dd>{line.author}</dd></div>
       <div><dt>Cuándo</dt><dd><TransferDate value={line.at} /></dd></div>
       <div>
-        <dt>{document ? 'Documento' : 'Efecto en la caja'}</dt>
-        <dd>{document ? documentFacts(line) : signedAmount(line.amount ?? '')}</dd>
+        {/* A quantity entry moves stock and not money, so the label states which effect the line carries
+            instead of calling every entry a drawer movement (T7). */}
+        <dt>{document ? 'Documento' : line.quantity !== null ? 'Efecto en el stock' : 'Efecto en la caja'}</dt>
+        <dd>{document ? documentFacts(line) : line.quantity !== null
+          ? signedQuantity(line.quantity, line.unit ?? ledgerUnitUnit)
+          : signedAmount(line.amount ?? '')}</dd>
       </div>
     </dl>
-    <p className="ledger-detail-note">{document ? documentNote
-      : line.kind === 'cash' ? cashNote : entryNote}</p>
+    <p className="ledger-detail-note">{document ? documentNotes[line.kind] ?? unknownDocumentNote
+      : line.kind === 'cash' ? cashNote : line.kind === 'fund' ? fundNote : entryNote}</p>
   </>;
 }
 
@@ -244,7 +287,9 @@ function LedgerRow({ line, withDay, expanded, onToggle }: {
             <span className="ledger-code">{line.code ?? ''}</span>
             {line.state !== null && <span className="ledger-state">{stateName(line.state)}</span>}
           </>
-          : signedAmount(line.amount ?? '')}
+          : line.quantity !== null
+            ? signedQuantity(line.quantity, line.unit ?? ledgerUnitUnit)
+            : signedAmount(line.amount ?? '')}
       </span>
     </button>
     {expanded && <div className="ledger-detail" id={detailID}><LineDetail line={line} /></div>}

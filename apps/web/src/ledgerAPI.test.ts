@@ -17,7 +17,7 @@ const answer = () => ({
     id: 'cash-118', at: '2026-03-14T18:42:10-04:00',
     branch: { id: 2, name: 'Sucursal A' },
     kind: 'cash', class: 'entry', concept: 'Gasto: pilas para la radio', author: 'sucursal-a',
-    amount: '-25.50', code: null, state: null,
+    amount: '-25.50', quantity: null, unit: null, code: null, state: null,
   }],
 });
 
@@ -29,7 +29,7 @@ const entry = () => answer().lines[0];
 const document = (overrides: Record<string, unknown> = {}) => ({
   id: 'sale-88', at: '2026-03-14T18:04:00-04:00', branch: { id: 2, name: 'Sucursal A' },
   kind: 'sale', class: 'document', concept: 'Venta en efectivo', author: 'sucursal-a',
-  amount: null, code: 'V-2-000418', state: 'cancelled', ...overrides,
+  amount: null, quantity: null, unit: null, code: 'V-2-000418', state: 'cancelled', ...overrides,
 });
 
 /** Every refusal is the same words: an answer this client cannot trust is refused whole (S3, S4). */
@@ -60,6 +60,29 @@ describe('the ledger answer', () => {
 
   it('refuses a document with no state', () => {
     expect(refuse(withLine(document({ state: null })))).toThrow(metricsInvalidResponseMessage);
+  });
+
+  it('parses a quantity entry and refuses the money shape beside it', () => {
+    // T7: a stock entry states whole units with their unit and no amount, and the two shapes are never
+    // confused -- an amount beside a quantity, a quantity in the money field, a missing unit and an
+    // unknown unit are all refused whole.
+    const entryQuantity = { ...entry(), id: 'adjustment-6', kind: 'adjustment',
+      concept: 'Ajuste: Conteo del turno', amount: null, quantity: '4', unit: 'unit' };
+    const body = { ...answer(), filter: { branch: 2, branch_name: 'Sucursal A', kind: 'all' },
+      lines: [entryQuantity] };
+    expect(parseLedgerAnswer(JSON.stringify(body))).toEqual(body);
+    expect(refuse(withLine({ ...entryQuantity, amount: '4.00' }))).toThrow(metricsInvalidResponseMessage);
+    expect(refuse(withLine({ ...entryQuantity, unit: null }))).toThrow(metricsInvalidResponseMessage);
+    expect(refuse(withLine({ ...entryQuantity, unit: 'kg' }))).toThrow(metricsInvalidResponseMessage);
+    expect(refuse(withLine({ ...entryQuantity, quantity: '4.0' }))).toThrow(metricsInvalidResponseMessage);
+    expect(refuse(withLine({ ...entryQuantity, quantity: '-0' }))).toThrow(metricsInvalidResponseMessage);
+    expect(refuse(withLine({ ...entryQuantity, code: 'A-1' }))).toThrow(metricsInvalidResponseMessage);
+  });
+
+  it('refuses a money entry that also carries a quantity', () => {
+    expect(refuse(withLine({ ...entry(), quantity: '4', unit: 'unit' })))
+      .toThrow(metricsInvalidResponseMessage);
+    expect(refuse(withLine({ ...entry(), unit: 'unit' }))).toThrow(metricsInvalidResponseMessage);
   });
 
   it('refuses the signed zero amount', () => {

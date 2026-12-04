@@ -17,14 +17,21 @@ const windowOf = (overrides: Record<string, unknown> = {}) => ({
 const cashEntry = (overrides: Record<string, unknown> = {}) => ({
   id: 'cash-118', at: '2026-03-14T18:42:10-04:00', branch: { id: 2, name: 'Sucursal A' },
   kind: 'cash', class: 'entry', concept: 'Gasto: pilas para la radio', author: 'sucursal-a',
-  amount: '-25.50', code: null, state: null, ...overrides,
+  amount: '-25.50', quantity: null, unit: null, code: null, state: null, ...overrides,
 });
 
 /** A document: a code and a state and no amount, which is how a cancellation is published (S4). */
 const saleDocument = (overrides: Record<string, unknown> = {}) => ({
   id: 'sale-88', at: '2026-03-14T18:04:00-04:00', branch: { id: 2, name: 'Sucursal A' },
   kind: 'sale', class: 'document', concept: 'Venta en efectivo', author: 'marcela',
-  amount: null, code: 'V-2-000418', state: 'cancelled', ...overrides,
+  amount: null, quantity: null, unit: null, code: 'V-2-000418', state: 'cancelled', ...overrides,
+});
+
+/** A stock entry: a signed quantity and its unit, and no money at all (T7). */
+const adjustmentEntry = (overrides: Record<string, unknown> = {}) => ({
+  id: 'adjustment-6', at: '2026-03-14T17:20:00-04:00', branch: { id: 2, name: 'Sucursal A' },
+  kind: 'adjustment', class: 'entry', concept: 'Ajuste: Conteo del turno', author: 'sucursal-a',
+  amount: null, quantity: '4', unit: 'unit', code: null, state: null, ...overrides,
 });
 
 const answerOf = (lines: readonly unknown[], overrides: Record<string, unknown> = {}) => ({
@@ -85,6 +92,21 @@ describe('the ledger screen', () => {
     expect(sale).not.toHaveTextContent('Bs');
   });
 
+  it('states the signed units of a stock entry and never reads them as money', async () => {
+    // T7: an adjustment moves whole units, so the row states them with their unit, formats no `Bs` and
+    // carries no money figure at all -- the two shapes are never confused on this screen either.
+    setup(() => json(answerOf([adjustmentEntry()])));
+    const row = await screen.findByRole('listitem');
+    expect(row).toHaveTextContent('Ajuste');
+    expect(row).toHaveTextContent('Ajuste: Conteo del turno');
+    expect(row).toHaveTextContent('+ 4 unidades');
+    expect(row).not.toHaveTextContent('Bs');
+    expect(row.textContent).not.toContain('−');
+    fireEvent.click(rows()[0]);
+    const detail = rows()[0].nextElementSibling as HTMLElement;
+    expect(detail).toHaveTextContent('+ 4 unidades');
+  });
+
   it('reads a cancelled document as a document whose state says cancelled', async () => {
     setup(() => json(answerOf([saleDocument({ state: 'cancelled' })])));
     const row = await screen.findByRole('listitem');
@@ -136,12 +158,15 @@ describe('the ledger screen', () => {
     expect(first.nextElementSibling?.className).not.toBe('ledger-detail');
   });
 
-  it('does not fake a detail for a document the ledger does not publish yet', async () => {
+  it('names the screen that owns each document instead of re-implementing its detail', async () => {
     setup(() => json(answerOf([saleDocument()])));
     await screen.findAllByRole('listitem');
     fireEvent.click(rows()[0]);
     const detail = rows()[0].nextElementSibling as HTMLElement;
-    expect(detail).toHaveTextContent(/todavía no publica documentos de este tipo/);
+    // S5: the detail of a document is the document that already exists, so the line names the surface
+    // that serves it and states only its code and its state.
+    expect(detail).toHaveTextContent(/historial de ventas/);
+    expect(detail).toHaveTextContent(/no la vuelve a escribir/);
     // Never an empty table: a document with no source has no table to be empty.
     expect(detail.querySelector('table')).toBeNull();
   });
@@ -212,10 +237,11 @@ describe('the ledger screen', () => {
     const branch = within(form).getByLabelText('Sucursal') as HTMLSelectElement;
     expect(within(branch).getAllByRole('option').map(option => option.textContent))
       .toEqual(['Todas las sucursales', 'Sucursal A']);
-    // The seven kinds of the contract, in the product's words, and today as the default window.
+    // The eight kinds of the contract, in the product's words, and today as the default window.
     const kind = within(form).getByLabelText('Qué') as HTMLSelectElement;
     expect(within(kind).getAllByRole('option').map(option => option.textContent)).toEqual(['Todo',
-      'Ventas', 'Compras', 'Transferencias', 'Rendiciones', 'Caja', 'Ajustes', 'Ingresos']);
+      'Ventas', 'Compras', 'Transferencias', 'Rendiciones', 'Caja', 'Ajustes', 'Ingresos',
+      'Fondo de compras']);
     const when = within(form).getByLabelText('Cuándo') as HTMLSelectElement;
     expect(within(when).getAllByRole('option').map(option => option.textContent))
       .toEqual(['Hoy', 'Ayer', 'Esta semana', 'Un rango…']);

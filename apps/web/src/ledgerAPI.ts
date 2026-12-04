@@ -16,19 +16,23 @@ import {
   metricsTransportFailure, type MetricsErrorCode,
 } from './metricsAPI';
 
-/** The seven kinds the list mixes and the kind filter names, in the contract's own tokens (S7). */
+/** The eight kinds the list mixes and the kind filter names, in the contract's own tokens (S7). */
 export type LedgerKind = 'sale' | 'purchase' | 'transfer' | 'settlement' | 'cash' | 'adjustment'
-  | 'stock_entry';
+  | 'stock_entry' | 'fund';
 const ledgerKinds: readonly LedgerKind[] = ['sale', 'purchase', 'transfer', 'settlement', 'cash',
-  'adjustment', 'stock_entry'];
+  'adjustment', 'stock_entry', 'fund'];
 
 /**
  * The two classes one list mixes and keeps distinguishable at a glance (S4): a document has a code, a
- * state and may be cancelled; an entry has no code and carries a signed amount. A cancelled document is
- * a document whose state says cancelled -- never a negative entry.
+ * state and may be cancelled; an entry has no code and states its own effect -- money with its sign, or
+ * whole units with their unit. A cancelled document is a document whose state says cancelled -- never a
+ * negative entry.
  */
 export type LedgerClass = 'document' | 'entry';
 const ledgerClasses: readonly LedgerClass[] = ['document', 'entry'];
+
+/** The units a stock entry is counted in: whole units of a variant, the only unit the contract publishes. */
+export const ledgerUnitUnit = 'unit';
 
 /** The window the answer was read for, as the server placed it on the Bolivia calendar (S7). */
 export interface LedgerWindow {
@@ -45,8 +49,10 @@ export interface LedgerFilter {
 }
 
 /**
- * One line of the ledger: the six facts S3 allows and nothing else. `amount` is the signed effect of an
- * entry and `null` on a document; `code` and `state` are the document's and `null` on an entry.
+ * One line of the ledger: the six facts S3 allows and nothing else. `amount` is the signed money of a
+ * money entry, `quantity` and `unit` the signed whole units of a stock entry, and `code` and `state` the
+ * document's -- exactly one of those three shapes is stated and the other two are null. A quantity is
+ * never published in the money field (T7), which is why it has fields of its own.
  */
 export interface LedgerLine {
   readonly id: string;
@@ -57,6 +63,8 @@ export interface LedgerLine {
   readonly concept: string;
   readonly author: string;
   readonly amount: string | null;
+  readonly quantity: string | null;
+  readonly unit: string | null;
   readonly code: string | null;
   readonly state: string | null;
 }
@@ -99,6 +107,12 @@ const ledgerMaxBranch = 32767;
 
 /** Money is canonical text of `numeric(12,2)`: two decimals, never a binary float and never a padded zero. */
 const ledgerAmountShape = /^-?(0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
+
+/**
+ * A quantity is canonical text of a whole number: digits with an optional sign, never a decimal part and
+ * never a padded zero. It is what a stock entry moves, and it is never an amount (T7).
+ */
+const ledgerQuantityShape = /^-?(0|[1-9][0-9]{0,9})$/;
 
 /**
  * Every instant of this contract is published in Bolivia's own offset, written as the fixed `-04:00` and
@@ -235,6 +249,18 @@ function amount(value: unknown): string {
   return published;
 }
 
+/** The signed whole units a stock entry moved, and never the signed zero of a balance. */
+function quantity(value: unknown): string {
+  const published = text(value);
+  if (!ledgerQuantityShape.test(published) || published === '-0') return invalidResponse();
+  return published;
+}
+
+/** The unit a quantity is counted in: the one token the contract publishes today. */
+function unit(value: unknown): string {
+  return member(value, [ledgerUnitUnit] as const);
+}
+
 function filterBranch(value: unknown): number | 'all' {
   // The server writes "all" as the JSON string it is; anything else has to be a branch of the directory.
   return value === 'all' ? 'all' : branchID(value);
@@ -260,7 +286,7 @@ function filterKind(value: unknown): LedgerKind | 'all' {
 /** One line, judged whole: its class decides which of its facts it may state (S4). */
 function lineValue(value: unknown, filter: LedgerFilter, window: LedgerWindow): LedgerLine {
   const record = fields(value, ['id', 'at', 'branch', 'kind', 'class', 'concept', 'author', 'amount',
-    'code', 'state']);
+    'quantity', 'unit', 'code', 'state']);
   const id = text(record.id);
   const at = instant(record.at);
   // The window is half-open: the instant it starts at belongs to it and the one it ends at does not.
@@ -274,23 +300,31 @@ function lineValue(value: unknown, filter: LedgerFilter, window: LedgerWindow): 
   const concept = text(record.concept);
   const author = text(record.author);
   const stated = record.amount === null ? null : amount(record.amount);
+  const units = record.quantity === null ? null : quantity(record.quantity);
+  const counted = record.unit === null ? null : unit(record.unit);
   const code = record.code === null ? null : text(record.code);
   const state = record.state === null ? null : text(record.state);
   if (lineClass === 'entry') {
-    // An entry happens once and carries the signed amount; a code or a state beside it would be a document
-    // this server did not publish, and a missing amount would say it moved nothing.
-    if (stated === null || code !== null || state !== null) return invalidResponse();
+    // An entry happens once and states its effect: money with its sign, or whole units with their unit.
+    // A code or a state beside either would be a document this server did not publish, a missing effect
+    // would say it moved nothing, and an amount that could be read as a quantity (or the other way
+    // round) is exactly the confusion the shape forbids.
+    if (code !== null || state !== null) return invalidResponse();
+    const moneyShape = stated !== null && units === null && counted === null;
+    const quantityShape = stated === null && units !== null && counted !== null;
+    if (!moneyShape && !quantityShape) return invalidResponse();
   } else {
-    // A document states its code and its state and no amount: a cancelled document is a document whose
-    // state says cancelled, never a negative entry (S4).
-    if (stated !== null || code === null || state === null) return invalidResponse();
+    // A document states its code and its state and no amount and no quantity: a cancelled document is a
+    // document whose state says cancelled, never a negative entry (S4).
+    if (stated !== null || units !== null || counted !== null) return invalidResponse();
+    if (code === null || state === null) return invalidResponse();
   }
   // A page the server filtered is the page it publishes: a line of another branch or another kind would
   // read as a line the filter did not apply to.
   if (typeof filter.branch === 'number' && branch.id !== filter.branch) return invalidResponse();
   if (filter.kind !== 'all' && kind !== filter.kind) return invalidResponse();
-  return Object.freeze({ id, at, branch, kind, class: lineClass, concept, author, amount: stated, code,
-    state });
+  return Object.freeze({ id, at, branch, kind, class: lineClass, concept, author, amount: stated,
+    quantity: units, unit: counted, code, state });
 }
 
 /**

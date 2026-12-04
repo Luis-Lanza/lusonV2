@@ -91,6 +91,9 @@
 /* Direction is carried by the sign and by the colour, never by the colour alone. */
 .ledger-amount.in { color: #047857; }
 .ledger-amount.out { color: #991515; }
+/* A quantity is a signed whole number of units and never money (T7): it carries its own unit beside the
+   direction, and a reader can never mistake it for a `Bs` figure. */
+.ledger-quantity { font-variant-numeric: tabular-nums; }
 /* A document states its code and its state, and no amount at all (S4). */
 .ledger-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
   font-weight: 600; color: var(--wine); overflow-wrap: anywhere; }
