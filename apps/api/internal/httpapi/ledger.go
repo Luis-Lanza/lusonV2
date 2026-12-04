@@ -285,7 +285,7 @@ func ledgerQuery(raw string) (ledgerFilter, error) {
 func validLedgerKind(kind string) bool {
 	switch kind {
 	case ledger.KindSale, ledger.KindPurchase, ledger.KindTransfer, ledger.KindSettlement,
-		ledger.KindCash, ledger.KindAdjustment, ledger.KindEntry:
+		ledger.KindCash, ledger.KindAdjustment, ledger.KindEntry, ledger.KindFund:
 		return true
 	}
 	return false
@@ -380,19 +380,23 @@ type ledgerLineBranchDTO struct {
 }
 
 // ledgerLineDTO is one line of the ledger: the six facts of S3 and nothing else. Amount is the signed
-// effect of an entry and is null on a document, Code and State are the document's and are null on an
-// entry.
+// effect of a money entry, Quantity and Unit the signed units of a stock entry, and Code and State the
+// document's; exactly one of those three shapes is stated and the other two are null. A quantity is never
+// published in the money field, which is why it travels in a field of its own with the unit it is counted
+// in (T7).
 type ledgerLineDTO struct {
-	ID      string              `json:"id"`
-	At      string              `json:"at"`
-	Branch  ledgerLineBranchDTO `json:"branch"`
-	Kind    string              `json:"kind"`
-	Class   string              `json:"class"`
-	Concept string              `json:"concept"`
-	Author  string              `json:"author"`
-	Amount  *string             `json:"amount"`
-	Code    *string             `json:"code"`
-	State   *string             `json:"state"`
+	ID       string              `json:"id"`
+	At       string              `json:"at"`
+	Branch   ledgerLineBranchDTO `json:"branch"`
+	Kind     string              `json:"kind"`
+	Class    string              `json:"class"`
+	Concept  string              `json:"concept"`
+	Author   string              `json:"author"`
+	Amount   *string             `json:"amount"`
+	Quantity *string             `json:"quantity"`
+	Unit     *string             `json:"unit"`
+	Code     *string             `json:"code"`
+	State    *string             `json:"state"`
 }
 
 // ledgerDTO is the whole answer of the read. Beside the list it publishes the window it was read for, the
@@ -435,22 +439,32 @@ func ledgerAnswer(filter ledgerFilter, from, until time.Time, page ledger.Page) 
 	}
 	answer.Lines = make([]ledgerLineDTO, 0, len(page.Lines))
 	for _, line := range page.Lines {
-		var amount *string
+		var amount, quantity, unit *string
 		if line.Amount != nil {
 			signed := string(*line.Amount)
 			amount = &signed
 		}
+		if line.Quantity != nil {
+			units := string(*line.Quantity)
+			quantity = &units
+		}
+		if line.Unit != nil {
+			counted := *line.Unit
+			unit = &counted
+		}
 		answer.Lines = append(answer.Lines, ledgerLineDTO{
-			ID:      line.ID,
-			At:      ledgerInstant(line.At),
-			Branch:  ledgerLineBranchDTO{ID: line.Branch.ID, Name: line.Branch.Name},
-			Kind:    line.Kind,
-			Class:   line.Class,
-			Concept: line.Concept,
-			Author:  line.Author,
-			Amount:  amount,
-			Code:    line.Code,
-			State:   line.State,
+			ID:       line.ID,
+			At:       ledgerInstant(line.At),
+			Branch:   ledgerLineBranchDTO{ID: line.Branch.ID, Name: line.Branch.Name},
+			Kind:     line.Kind,
+			Class:    line.Class,
+			Concept:  line.Concept,
+			Author:   line.Author,
+			Amount:   amount,
+			Quantity: quantity,
+			Unit:     unit,
+			Code:     line.Code,
+			State:    line.State,
 		})
 	}
 	return answer, nil

@@ -9,11 +9,14 @@ The list publishes **no arithmetic of its own**: no period total, no running bal
 balance and no cross-branch comparison. Those live in the settlement, which is the document the
 branches sign.
 
-This delivery publishes **cash movements** of every branch (S1). Sales, purchases, transfers,
-settlements, stock adjustments, stock entries and the purchase fund arrive with their own
-sources, one at a time: until then a kind that is not wired publishes `total: 0` and no line,
-and that absence is why a screen must say the kind is not published yet instead of reading it as
-"nothing happened in this branch".
+This delivery publishes **every branch's** cash movements, sales (with their returns), purchases,
+transfers, settlements, stock adjustments and purchase-fund movements (S1). One kind is
+deliberately NOT published: `stock_entry`. A stock ingress is the **warehouse's** document (021
+refuses any other location and the ingress store pins location 1) and the warehouse is not a
+branch, so a stock entry can never be a line of a branch. The kind stays in the filter's closed
+vocabulary, and asking for it answers `total: 0` like any other filter that matched nothing --
+which is why a screen says the kind is not published instead of reading the count as "nothing
+happened in this branch".
 
 ## Authorization
 
@@ -54,7 +57,7 @@ a typo is refused instead of silently ignored.
 | Parameter | Values | Refusals |
 |---|---|---|
 | `branch` | absent or `all`: every **live** branch · `<id>`: that branch | `400` for anything that is not a canonical id, for `0`, for `1` (the warehouse is not a branch) and for a padded or signed spelling; `404 not_found` for an id that names no location |
-| `kind` | absent or `all`: every kind · `sale`, `purchase`, `transfer`, `settlement`, `cash`, `adjustment`, `stock_entry` | `400` for any other word |
+| `kind` | absent or `all`: every kind · `sale`, `purchase`, `transfer`, `settlement`, `cash`, `adjustment`, `stock_entry`, `fund` | `400` for any other word |
 | `window` | absent (`today`), `today`, `yesterday`, `week`, `range` | `400` for any other word |
 | `from`, `to` | accepted **only** with `window=range`, where both are required, RFC3339, `from` strictly before `to` | `400` for a bound without the other, for a bound beside another window, for an instant that does not parse and for a window that is empty or inverted |
 | `page` | absent (`1`), `1` … `1000000` | `400` outside that range |
@@ -101,7 +104,18 @@ it is what lets a line at 23:30 Bolivia belong to the day it happened in instead
     {"id": "cash-118", "at": "2026-03-14T18:42:10-04:00",
      "branch": {"id": 2, "name": "Sucursal A"},
      "kind": "cash", "class": "entry", "concept": "Gasto: pilas para la radio",
-     "author": "sucursal-a", "amount": "-25.50", "code": null, "state": null}
+     "author": "sucursal-a", "amount": "-25.50", "quantity": null, "unit": null,
+     "code": null, "state": null},
+    {"id": "adjustment-4", "at": "2026-03-14T17:20:00-04:00",
+     "branch": {"id": 2, "name": "Sucursal A"},
+     "kind": "adjustment", "class": "entry", "concept": "Ajuste: Conteo del turno",
+     "author": "sucursal-a", "amount": null, "quantity": "4", "unit": "unit",
+     "code": null, "state": null},
+    {"id": "sale-88", "at": "2026-03-14T18:04:00-04:00",
+     "branch": {"id": 2, "name": "Sucursal A"},
+     "kind": "sale", "class": "document", "concept": "Venta 418 · Efectivo",
+     "author": "marcela", "amount": null, "quantity": null, "unit": null,
+     "code": "2-000418", "state": "issued"}
   ]
 }
 ```
@@ -127,21 +141,62 @@ the last one still states how many lines matched.
 | `class` | `document` or `entry` |
 | `concept` | what a reader understands without opening it: the kind's word plus the row's own description (`Gasto: …`, `Aporte: …`, `Recaudación: …`) |
 | `author` | who signed it, resolved from the account at read time and never stored on the row, so a renamed account reads as its current name |
-| `amount` | for an **entry**: the signed effect, two decimals, positive into the drawer and negative out of it; `null` on a document |
+| `amount` | for a **money entry**: the signed effect, two decimals, positive into the drawer (or the fund) and negative out of it; `null` on a quantity entry and on a document |
+| `quantity`, `unit` | for a **quantity entry** (a stock adjustment): the signed whole units it moved and the unit they are counted in (`unit` today); `null` on a money entry and on a document |
 | `code`, `state` | for a **document**: its code and its state; `null` on an entry |
 
-A `document` states a code and a state and **no amount**; an `entry` states an amount and no code.
-A cancelled document is published as a document whose state says cancelled — never as a negative
-entry. The sign of a cash row is the sign the drawer already reads: the table stores a positive
-amount and never a sign, and a correction carries the opposite direction of the movement it
-answers.
+A `document` states a code and a state and **no amount and no quantity**; an `entry` states **one
+effect** — money with its sign, or whole units with their unit — and no code and no state. A
+quantity is never published in the money field, and the read fails closed on a row that states both
+or neither, so a quantity and an amount can never be confused. A cancelled document is published as
+a document whose state says cancelled — never as a negative entry. The sign of a cash row is the
+sign the drawer already reads: the table stores a positive amount and never a sign, and a
+correction carries the opposite direction of the movement it answers.
+
+### The families, one by one
+
+| Kind | Class | Code | State | Concept |
+|---|---|---|---|---|
+| `cash` | entry (money) | — | — | the kind's word (plus the row's own description; an expense without a note states the label of its motive) |
+| `fund` | entry (money) | — | — | the fund kind's word plus the book's own description |
+| `sale` | document | the sale's `warranty_number` | `issued` · `cancelled` | `Venta <sequence> · <payment method>` |
+| `sale` (a `devolucion` of it) | entry (money) | — | — | `Devolución: <motive>` |
+| `purchase` | document | `#<id>` | `registered` · `reversed` · `reversal` | `Compra: <units> usadas, <n> chatarra` |
+| `settlement` | document | `#<id>` | `open` · `proposed` · `rejected` · `closed` | `Rendición <id>` |
+| `transfer` | document | `TR-<id>` | `pending` … `received` · `cancelled` | the kind's word plus `TR-<id>` |
+| `adjustment` | entry (quantity) | — | — | `Ajuste: <motive>` · `Contra-ajuste: <motive>` |
+
+A **`cancelacion`** is the sale's own state and is never a line of its own: the sale is published
+once, as a document whose state says `cancelled` and which carries no amount (S4). A
+**`devolucion`** is money leaving the drawer while the sale stands, so it is published as an entry
+with a negative signed amount and the id `return-<id>`; the sale it answers stays `issued`.
+
+A **reversal** (a purchase's counter-document, an adjustment's counter-entry) is published as its
+own state and never as a negative amount. A **settlement's** `aporte` and `recaudación` are the
+settlement's money: they are rows of the drawer's book that name a settlement, and the cash source
+leaves them out (`closing_id IS NULL`) so the same money is never counted twice. The settlement
+itself publishes no amount.
+
+The **money of a return** is likewise published exactly once. Since 080 the document that states a
+return also writes its own row of the drawer's book, so the cash source leaves those rows out
+(`kind <> 'devolucion'`): a `devolucion` is the entry `return-<id>` and nothing else, and a
+`cancelacion` is the sale's cancelled state and nothing else — S4 says a cancelled document is
+never restated as a negative entry.
+
+The **transfer** line is placed in the branch the fact happened in among the branches the filter
+names, so a transfer between two branches answers each of them and is one line of one answer.
+
+The instant of a **settlement** line is the instant the document became a fact: when it closed once
+it is closed, and the cut of its period while it is still open.
 
 ## What this contract deliberately does not publish
 
 - No sum of amounts, no period total, no per-kind total and no running balance: the only number
   beside the list is how many lines the filter matched.
 - No cross-branch figure and no comparison between branches.
-- No stock balance and no per-product movement history (that is a `kardex`, a different vertical).
+- No stock balance and no per-product movement history (that is a `kardex`, a different vertical):
+  a stock adjustment states the net units its document moved, and no path of any quantity is
+  reconstructed.
 - No product lines, purchase items, movement reasons or transfer lifecycle: those belong to the
   document the line opens.
 

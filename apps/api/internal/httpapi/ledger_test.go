@@ -15,6 +15,7 @@ import (
 	"luson/api/internal/auth"
 	"luson/api/internal/config"
 	"luson/api/internal/ledger"
+	"luson/api/internal/pricing"
 	"luson/api/internal/testpg"
 )
 
@@ -27,10 +28,11 @@ import (
 // screen could quietly read, and a set with no money total, no balance and no cross-branch figure is what
 // keeps the list from publishing arithmetic nobody asked for (S8).
 var (
-	ledgerWireKeys       = []string{"window", "filter", "page", "page_size", "total", "lines"}
-	ledgerWindowKeys     = []string{"from", "to", "label"}
-	ledgerFilterKeys     = []string{"branch", "branch_name", "kind"}
-	ledgerLineKeys       = []string{"id", "at", "branch", "kind", "class", "concept", "author", "amount", "code", "state"}
+	ledgerWireKeys   = []string{"window", "filter", "page", "page_size", "total", "lines"}
+	ledgerWindowKeys = []string{"from", "to", "label"}
+	ledgerFilterKeys = []string{"branch", "branch_name", "kind"}
+	ledgerLineKeys   = []string{"id", "at", "branch", "kind", "class", "concept", "author",
+		"amount", "quantity", "unit", "code", "state"}
 	ledgerLineBranchKeys = []string{"id", "name"}
 )
 
@@ -57,13 +59,15 @@ type ledgerAnswerWire struct {
 			ID   int64  `json:"id"`
 			Name string `json:"name"`
 		} `json:"branch"`
-		Kind    string  `json:"kind"`
-		Class   string  `json:"class"`
-		Concept string  `json:"concept"`
-		Author  string  `json:"author"`
-		Amount  *string `json:"amount"`
-		Code    *string `json:"code"`
-		State   *string `json:"state"`
+		Kind     string  `json:"kind"`
+		Class    string  `json:"class"`
+		Concept  string  `json:"concept"`
+		Author   string  `json:"author"`
+		Amount   *string `json:"amount"`
+		Quantity *string `json:"quantity"`
+		Unit     *string `json:"unit"`
+		Code     *string `json:"code"`
+		State    *string `json:"state"`
 	} `json:"lines"`
 }
 
@@ -355,7 +359,10 @@ func TestTheBranchFilterRunsInTheServer(t *testing.T) {
 	f.cash(t, created, "aporte", "50.00", "fondo inicial", now.Add(-30*time.Minute))
 	window := ledgerRange(now.Add(-6*time.Hour), now.Add(time.Hour))
 
-	one := f.answer(t, window+"&branch=2")
+	// The cash family is asked for on its own, so the count below is the cash this test wrote and not the
+	// fund openings the fixture states for every branch (the fund is a family of its own, published by its
+	// own source). The branch filter is proven over every family separately, below.
+	one := f.answer(t, window+"&branch=2&kind=cash")
 	if one.Total != 2 || len(one.Lines) != 2 {
 		t.Fatalf("branch=2 must publish its own two lines and its own total, got %d of %d",
 			len(one.Lines), one.Total)
@@ -372,7 +379,7 @@ func TestTheBranchFilterRunsInTheServer(t *testing.T) {
 		t.Fatalf("the page of the read was not published: %d of %d", one.Page, one.PageSize)
 	}
 
-	all := f.answer(t, window+"&branch=all")
+	all := f.answer(t, window+"&branch=all&kind=cash")
 	if all.Total != 4 || len(all.Lines) != 4 {
 		t.Fatalf("branch=all must publish the total of every live branch, got %d of %d",
 			len(all.Lines), all.Total)
@@ -388,8 +395,33 @@ func TestTheBranchFilterRunsInTheServer(t *testing.T) {
 		t.Fatal("the line of a branch created after this delivery is missing from branch=all")
 	}
 
+	// The branch filter runs in the server over EVERY family, not only over the cash the table above
+	// states: the fund opening of each branch is scoped the same way, and the total of one branch is the
+	// total of its own lines (S6).
+	every := f.answer(t, window+"&branch=2")
+	if every.Filter.BranchName == nil {
+		t.Fatalf("branch=2 must be resolved: %+v", every.Filter)
+	}
+	funded := 0
+	for _, line := range every.Lines {
+		if line.Branch.ID != 2 {
+			t.Fatalf("a line outside branch=2 was published: %+v", line)
+		}
+		if line.Kind == ledger.KindFund {
+			funded++
+		}
+	}
+	if funded == 0 {
+		t.Fatalf("the branch's fund is a family of its own and is scoped by the branch: %+v", every.Lines)
+	}
+	if every.Total != int64(len(every.Lines)) {
+		t.Fatalf("the total must count the whole filtered set of the branch, got %d of %d",
+			len(every.Lines), every.Total)
+	}
+
 	// The kind filter is the server's too: the same window asked for the stock entries the ledger does not
-	// wire yet publishes nothing, and never a second list that a reader could mistake for activity.
+	// wire -- a stock ingress is the warehouse's document and the warehouse is not a branch -- publishes
+	// nothing, and never a second list that a reader could mistake for activity.
 	none := f.answer(t, window+"&kind=stock_entry")
 	if none.Total != 0 || len(none.Lines) != 0 {
 		t.Fatalf("an unwired kind published %d lines", len(none.Lines))
@@ -501,7 +533,11 @@ func TestTheAnswerPublishesExactlyTheAgreedKeys(t *testing.T) {
 	f := ledgerFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	f.cash(t, 2, "aporte", "100.00", "cambio", now.Add(-time.Hour))
-	w := f.serve(t, f.request(1, "GET", ledgerPath+ledgerRange(now.Add(-6*time.Hour), now.Add(time.Hour)), ""))
+	// One family, so the frozen key sets below describe one line and not the fixture's own openings: the
+	// shape of an entry is the shape of every entry, and the quantity field of the other class of entry is
+	// proven by TestTheAnswerPublishesEveryWiredFamily.
+	w := f.serve(t, f.request(1, "GET", ledgerPath+
+		ledgerRange(now.Add(-6*time.Hour), now.Add(time.Hour))+"&kind=cash", ""))
 	if w.Code != http.StatusOK {
 		t.Fatalf("the ledger read answered %d: %s", w.Code, w.Body.String())
 	}
@@ -512,7 +548,7 @@ func TestTheAnswerPublishesExactlyTheAgreedKeys(t *testing.T) {
 		t.Fatal("the window publishes no label")
 	}
 	filter := ledgerObject(t, top["filter"], ledgerFilterKeys)
-	if string(filter["branch"]) != `"all"` || string(filter["kind"]) != `"all"` {
+	if string(filter["branch"]) != `"all"` || string(filter["kind"]) != `"cash"` {
 		t.Fatalf("the filter does not publish its own values: %s", top["filter"])
 	}
 	var lines []json.RawMessage
@@ -524,6 +560,10 @@ func TestTheAnswerPublishesExactlyTheAgreedKeys(t *testing.T) {
 	if string(line["amount"]) != `"100.00"` || string(line["code"]) != "null" || string(line["state"]) != "null" {
 		t.Fatalf("an entry publishes its signed amount and no document facts: %s", lines[0])
 	}
+	// A money entry states no quantity and no unit: the two shapes cannot be confused on the wire.
+	if string(line["quantity"]) != "null" || string(line["unit"]) != "null" {
+		t.Fatalf("a money entry published a quantity: %s", lines[0])
+	}
 	if string(line["class"]) != `"entry"` || string(line["kind"]) != `"cash"` {
 		t.Fatalf("an entry publishes its class and kind: %s", lines[0])
 	}
@@ -532,5 +572,219 @@ func TestTheAnswerPublishesExactlyTheAgreedKeys(t *testing.T) {
 	var total float64
 	if json.Unmarshal(top["total"], &total) != nil || total != 1 {
 		t.Fatalf("the total is not the count of the filtered set: %s", top["total"])
+	}
+}
+
+// ---------------------------------------------------------------------------------
+// The remaining kind families over the wire (T3-T7)
+// ---------------------------------------------------------------------------------
+
+// sell issues one real sale through the point of sale's own HTTP contract, so the ledger publishes a
+// document the counter wrote and not a row this fixture invented.
+func (f *ledgerHTTPFixture) sell(t *testing.T, branch, variant int64, unitPrice string) int64 {
+	t.Helper()
+	var entry int64
+	if err := f.p.QueryRow(f.ctx, `SELECT catalog_entry_id FROM catalog_variants WHERE id=$1`,
+		int32(variant)).Scan(&entry); err != nil {
+		t.Fatalf("the catalogue entry of variant %d could not be read: %v", variant, err)
+	}
+	if _, err := f.prices.Write(f.ctx, auth.Identity{AccountID: 1, Location: auth.Location{ID: 1}},
+		pricing.WriteInput{CatalogEntryID: entry, MinPrice: pricing.Money(unitPrice),
+			SuggestedPrice: pricing.Money(unitPrice), BranchIDs: []int64{branch}}); err != nil {
+		t.Fatalf("the price of variant %d could not be stated: %v", variant, err)
+	}
+	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=existing+5
+ WHERE location_id=$1 AND variant_id=$2`, int16(branch), int32(variant)); err != nil {
+		t.Fatalf("the stock of variant %d could not be stated: %v", variant, err)
+	}
+	body := fmt.Sprintf(`{"payments":[{"method":"cash","amount":%q}],`+
+		`"customer":{"name":"Cliente del libro","phone":"700-00000","document":"V-123",`+
+		`"address":"Av. Colón 1234"},"lines":[{"variant_id":%d,"quantity":1,`+
+		`"unit_price":%q,"units":[{"serial_number":%q,"warranty_months":6}]}]}`,
+		unitPrice, variant, unitPrice, "LIB-"+testpg.Random(t)[:12])
+	if w := f.serve(t, f.request(int(branch), "POST", "/api/sales", body)); w.Code != 201 {
+		t.Fatalf("the sale of branch %d must be issued: %d %s", branch, w.Code, w.Body.String())
+	}
+	var sale int64
+	if err := f.p.QueryRow(f.ctx, `SELECT id FROM sales WHERE branch_location_id=$1
+ ORDER BY id DESC LIMIT 1`, int16(branch)).Scan(&sale); err != nil {
+		t.Fatalf("the sale of branch %d could not be read back: %v", branch, err)
+	}
+	return sale
+}
+
+// returnOf states one return of a sale through the counter's own HTTP contract: a partial return of
+// the whole line, or the cancellation of the sale.
+func (f *ledgerHTTPFixture) returnOf(t *testing.T, branch, sale, variant int64, kind, unitPrice string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"kind":%q,"operation_key":%q,"reason":"Devolución del libro"`,
+		kind, "http-return-"+testpg.Random(t)[:20])
+	if kind == "devolucion" {
+		body += fmt.Sprintf(`,"lines":[{"variant_id":%d,"quantity":1}]`, variant)
+	}
+	body += "}"
+	if w := f.serve(t, f.request(int(branch), "POST",
+		fmt.Sprintf("/api/sales/%d/returns", sale), body)); w.Code != 201 {
+		t.Fatalf("the %s of sale %d must be stated: %d %s", kind, sale, w.Code, w.Body.String())
+	}
+	_ = unitPrice
+}
+
+// TestTheAnswerPublishesEveryWiredFamily proves the remaining families over the wire (T3-T7): each
+// family publishes its own line class, an entry states an amount OR a quantity with its unit and a
+// document states a code and a state, and a quantity is never published in the money field.
+func TestTheAnswerPublishesEveryWiredFamily(t *testing.T) {
+	f := ledgerFixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	window := ledgerRange(now.Add(-6*time.Hour), now.Add(time.Hour))
+	f.cash(t, 2, "aporte", "40.00", "cambio del libro", now.Add(-time.Hour))
+	// The warehouse counts its own stock first: an adjustment of location 1 is the warehouse's document,
+	// and the warehouse is not a branch (L14), so the ledger never publishes it.
+	if w := f.serve(t, f.request(1, "POST", "/api/stock-adjustments",
+		`{"operation_key":"http-ledger-adjustment-0","reason":"Conteo del Almacén",`+
+			`"detail":"","lines":[{"variant_id":2,"counted_quantity":1}]}`)); w.Code != 201 {
+		t.Fatalf("the warehouse's adjustment must be recorded: %d %s", w.Code, w.Body.String())
+	}
+	if warehouse := f.answer(t, window+"&kind=adjustment"); warehouse.Total != 0 || len(warehouse.Lines) != 0 {
+		t.Fatalf("an adjustment of the warehouse must not be published: %+v", warehouse.Lines)
+	}
+	// The branch counts its own shelf: since 075 an adjustment is the branch's own document (S10).
+	if w := f.serve(t, f.request(2, "POST", "/api/stock-adjustments",
+		`{"operation_key":"http-ledger-adjustment-1","reason":"Conteo del libro",`+
+			`"detail":"","lines":[{"variant_id":1,"counted_quantity":3}]}`)); w.Code != 201 {
+		t.Fatalf("the branch adjustment must be recorded: %d %s", w.Code, w.Body.String())
+	}
+
+	answer := f.answer(t, window)
+	if answer.Total != int64(len(answer.Lines)) {
+		t.Fatalf("the total must count the whole filtered set, got %d of %d", len(answer.Lines), answer.Total)
+	}
+	var adjusted, money int
+	for _, line := range answer.Lines {
+		switch line.Kind {
+		case ledger.KindAdjustment:
+			adjusted++
+			if line.Class != "entry" || line.Quantity == nil || line.Unit == nil {
+				t.Fatalf("an adjustment states its signed units and their unit: %+v", line)
+			}
+			if *line.Unit != ledger.UnitUnit {
+				t.Fatalf("a quantity is counted in whole units, got %q", *line.Unit)
+			}
+			// T7: a quantity is never published in the money field.
+			if line.Amount != nil {
+				t.Fatalf("a quantity claimed a money amount: %+v", line)
+			}
+			if line.Code != nil || line.State != nil {
+				t.Fatalf("an entry states no document facts: %+v", line)
+			}
+		case ledger.KindCash:
+			money++
+			if line.Amount == nil || line.Quantity != nil || line.Unit != nil {
+				t.Fatalf("a cash movement states money and never a quantity: %+v", line)
+			}
+		}
+	}
+	if adjusted != 1 || money == 0 {
+		t.Fatalf("the answer publishes the adjustment and the cash of the fixture: %+v", answer.Lines)
+	}
+	// The kind filter of a quantity family answers only that family.
+	only := f.answer(t, window+"&kind=adjustment")
+	if only.Total != 1 || len(only.Lines) != 1 || only.Lines[0].Kind != ledger.KindAdjustment {
+		t.Fatalf("kind=adjustment must publish its own line, got %d of %d", len(only.Lines), only.Total)
+	}
+}
+
+// TestACancelledSaleIsOneDocumentOverTheWire proves S4 through the handler: a sale that came back whole
+// is published once, as a document whose state says cancelled, with its warranty number as its code and
+// with no amount at all -- never as a second negative entry.
+func TestACancelledSaleIsOneDocumentOverTheWire(t *testing.T) {
+	f := ledgerFixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	sale := f.sell(t, 2, 1, "96000.00")
+	f.returnOf(t, 2, sale, 1, "cancelacion", "96000.00")
+	answer := f.answer(t, ledgerRange(now.Add(-6*time.Hour), now.Add(time.Hour)))
+
+	var documents, entries int
+	for _, line := range answer.Lines {
+		if line.Kind != ledger.KindSale {
+			continue
+		}
+		switch line.Class {
+		case "document":
+			documents++
+			if line.State == nil || *line.State != "cancelled" {
+				t.Fatalf("the cancelled sale states cancelled, got %v", line.State)
+			}
+			if line.Amount != nil {
+				t.Fatalf("a cancelled sale is never a negative entry, got %v", *line.Amount)
+			}
+			if line.Code == nil || *line.Code != fmt.Sprintf("2-%06d", branchSequence(t, f, sale)) {
+				t.Fatalf("the sale publishes the warranty number as its code, got %v", line.Code)
+			}
+		case "entry":
+			entries++
+		}
+	}
+	if documents != 1 || entries != 0 {
+		t.Fatalf("a cancelled sale is one document and no entry of its family, got %d and %d",
+			documents, entries)
+	}
+}
+
+// branchSequence reads the sequence the database allocated for one sale, so a test never composes the
+// warranty number itself.
+func branchSequence(t *testing.T, f *ledgerHTTPFixture, sale int64) int64 {
+	t.Helper()
+	var sequence int64
+	if err := f.p.QueryRow(f.ctx, `SELECT branch_sequence FROM sales WHERE id=$1`, sale).Scan(&sequence); err != nil {
+		t.Fatalf("the sequence of sale %d could not be read: %v", sale, err)
+	}
+	return sequence
+}
+
+// TestADevolucionIsAnEntryOverTheWire proves the other half of the decision through the handler: the
+// money leaving the drawer while the sale stands is an entry with a negative amount, no code, and the
+// sale itself stays published as issued.
+func TestADevolucionIsAnEntryOverTheWire(t *testing.T) {
+	f := ledgerFixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	sale := f.sell(t, 2, 1, "96000.00")
+	f.returnOf(t, 2, sale, 1, "devolucion", "96000.00")
+	answer := f.answer(t, ledgerRange(now.Add(-6*time.Hour), now.Add(time.Hour)))
+
+	var returned *struct {
+		amount string
+		code   *string
+		state  *string
+	}
+	for i, line := range answer.Lines {
+		if strings.HasPrefix(line.ID, "return-") {
+			var code, state *string
+			if line.Code != nil {
+				code = line.Code
+			}
+			if line.State != nil {
+				state = line.State
+			}
+			returned = &struct {
+				amount string
+				code   *string
+				state  *string
+			}{amount: *line.Amount, code: code, state: state}
+			if line.Kind != ledger.KindSale || line.Class != "entry" {
+				t.Fatalf("a devolución is an entry of the sale family: %+v", answer.Lines[i])
+			}
+		}
+		if line.Class == "document" && line.Kind == ledger.KindSale {
+			if line.State == nil || *line.State != "issued" {
+				t.Fatalf("the sale of a devolución keeps standing, got %v", line.State)
+			}
+		}
+	}
+	if returned == nil {
+		t.Fatalf("the devolución must be published: %+v", answer.Lines)
+	}
+	if returned.amount != "-96000.00" || returned.code != nil || returned.state != nil {
+		t.Fatalf("a devolución states a negative amount and no document facts: %+v", returned)
 	}
 }

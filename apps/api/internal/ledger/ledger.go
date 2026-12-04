@@ -15,7 +15,9 @@ import (
 
 // The filter's own vocabulary of kinds (S7). It is the closed list a query admits and the token each
 // source publishes, and it never widens by itself: a new kind of activity arrives with its own source
-// and its own token (T3-T7).
+// and its own token (T3-T7). The purchase fund is the last one to arrive: it is a book of its own,
+// never a row of the drawer's ledger, so its money is published under a token of its own instead of
+// being restated as cash the branch never held.
 const (
 	KindSale       = "sale"
 	KindPurchase   = "purchase"
@@ -24,6 +26,7 @@ const (
 	KindCash       = "cash"
 	KindAdjustment = "adjustment"
 	KindEntry      = "stock_entry"
+	KindFund       = "fund"
 )
 
 // The two classes the one list mixes and keeps distinguishable at a glance (S4): a document has a code,
@@ -78,6 +81,16 @@ func isAdministrator(actor auth.Identity) bool {
 // installation.
 type Money string
 
+// Quantity is the signed whole number of units a stock entry moved, stated as canonical text for the
+// same reason money is: a number is never a binary float on the wire, and a reader can never confuse it
+// with a money amount because it carries the unit it is counted in (T7).
+type Quantity string
+
+// The unit a quantity of stock is counted in. There is one today -- the whole unit of a variant -- and
+// it is a closed token and never a translated word, so the screen is what names it in the branch's own
+// language.
+const UnitUnit = "unit"
+
 // Branch is one branch of the installation. The warehouse is location 1 and is never a branch.
 type Branch struct {
 	ID   int64
@@ -105,8 +118,13 @@ type Line struct {
 	// Author is the person the fact is signed by, resolved from the account at read time and never
 	// stored on the row: a renamed account reads as its current name.
 	Author string
-	// Amount is the signed effect of an entry, nil on a document.
+	// Amount is the signed effect of a money entry, nil on a document and nil on a quantity entry.
 	Amount *Money
+	// Quantity is the signed whole units a stock entry moved, nil on a money entry and on a document:
+	// a quantity is never published in the money field (T7).
+	Quantity *Quantity
+	// Unit is the unit Quantity is counted in (UnitUnit today), nil exactly when Quantity is nil.
+	Unit *string
 	// Code is the document's code, nil on an entry.
 	Code *string
 	// State is the document's state, nil on an entry.
