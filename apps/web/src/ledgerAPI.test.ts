@@ -85,6 +85,22 @@ describe('the ledger answer', () => {
     expect(refuse(withLine({ ...entry(), unit: 'unit' }))).toThrow(metricsInvalidResponseMessage);
   });
 
+  it('refuses an entry that states neither money nor a quantity, and one that states both', () => {
+    // The two halves of the exclusive choice, on the side the server also enforces: an entry that says
+    // nothing about what moved is not a fact, and one that claims money AND units would let a screen print
+    // either of two numbers for one row.
+    expect(refuse(withLine({ ...entry(), amount: null, quantity: null, unit: null })))
+      .toThrow(metricsInvalidResponseMessage);
+    expect(refuse(withLine({ ...entry(), amount: '4.00', quantity: '4', unit: 'unit' })))
+      .toThrow(metricsInvalidResponseMessage);
+    // A quantity is not a document: a code beside it would make the line claim both classes at once.
+    expect(refuse(withLine({ ...entry(), amount: null, quantity: '4', unit: 'unit', code: 'A-1' })))
+      .toThrow(metricsInvalidResponseMessage);
+    // The unit travels with the quantity and never alone.
+    expect(refuse(withLine({ ...entry(), quantity: '4', unit: null })))
+      .toThrow(metricsInvalidResponseMessage);
+  });
+
   it('refuses the signed zero amount', () => {
     expect(refuse(withLine({ ...entry(), amount: '-0.00' }))).toThrow(metricsInvalidResponseMessage);
   });

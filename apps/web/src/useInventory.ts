@@ -625,7 +625,7 @@ export function useInventory() {
     // nothing else is: no other byte of an instant has two spellings.
     const ledgerInstant = String.raw`\d{4}-\d{2}-\d{2}T\d{2}(?::|%3A)\d{2}(?::|%3A)\d{2}-04(?::|%3A)00`;
     const ledger = method === 'GET' && (path === '/api/ledger'
-      || new RegExp(String.raw`^/api/ledger\?(?:(?:branch=[1-9]\d{0,4})&)?(?:(?:kind=(?:sale|purchase|transfer|settlement|cash|adjustment|stock_entry))&)?(?:window=(?:today|yesterday|week)&page=[1-9]\d{0,6}&page_size=(?:10|25|50)|window=range&from=${ledgerInstant}&to=${ledgerInstant}&page=[1-9]\d{0,6}&page_size=(?:10|25|50))$`).test(path));
+      || new RegExp(String.raw`^/api/ledger\?(?:(?:branch=[1-9]\d{0,4})&)?(?:(?:kind=(?:sale|purchase|transfer|settlement|cash|adjustment|stock_entry|fund))&)?(?:window=(?:today|yesterday|week)&page=[1-9]\d{0,6}&page_size=(?:10|25|50)|window=range&from=${ledgerInstant}&to=${ledgerInstant}&page=[1-9]\d{0,6}&page_size=(?:10|25|50))$`).test(path));
     const allowed = scope === 'password' ? path === '/api/auth/password' && method === 'POST'
       : method === 'DELETE' ? /^\/api\/admin\/(accounts|branches)\/[1-9]\d*$/.test(path)
       : commission || fundBooks || fundLoad || consolidatedMetrics || ledger || /^\/api\/admin\/(accounts(?:\/[1-9]\d*(?:\/password)?)?|branches)$/.test(path);
