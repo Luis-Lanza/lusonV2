@@ -147,3 +147,23 @@ answers.
 
 A refused request writes nothing: the ledger is read-only in every path, and no query this
 contract refuses leaves a row, a counter or a session behind.
+
+## The query is decoded before it is judged
+
+Every value is percent-decoded once, then judged by the rules above. This is not a convenience: RFC3339
+states its instants with colons, and a colon in a query value is the one byte every standard encoder
+escapes, so a server that read the raw query and never unescaped it would accept only the spelling a
+hand-written `curl` produces and answer `400` to `URLSearchParams` and to `encodeURIComponent` alike.
+
+Both spellings of the same instant name the same window:
+
+- `?window=range&from=2026-03-14T00:00:00-04:00&to=2026-03-15T00:00:00-04:00`
+- `?window=range&from=2026-03-14T00%3A00%3A00-04%3A00&to=2026-03-15T00%3A00%3A00-04%3A00`
+
+Decoding does not widen the contract: a broken escape (`%zz`), an unterminated one, a NUL (`%00`), a
+repeated key and a key with no value are all still `400`. And a `+` written literally still means a space
+while `%2B` means a plus, which is why an instant stated in a positive offset keeps its offset.
+
+The screen sends the escaped spelling, because that is what `encodeURIComponent` produces. The browser's
+own admission of this path (`useInventory.ts`) accepts an instant with either spelling and refuses every
+other offset, so the two are pinned on both sides.

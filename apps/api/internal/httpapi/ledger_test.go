@@ -192,6 +192,50 @@ func ledgerRange(from, until time.Time) string {
 	return fmt.Sprintf("?window=range&from=%s&to=%s", from.UTC().Format(time.RFC3339), until.UTC().Format(time.RFC3339))
 }
 
+// TestTheRangeAcceptsThePercentEncodedSpellingOfAnInstant proves the query is decoded before it is judged.
+// RFC3339 states its instants with colons, and a colon in a query value is the one byte every standard
+// encoder percent-encodes; a server that reads RawQuery and never unescapes it therefore accepts only the
+// spelling a browser happens not to produce, and every conforming client is answered 400. The two
+// spellings name the same instants and must both be read, while a NUL or a broken escape stays refused.
+func TestTheRangeAcceptsThePercentEncodedSpellingOfAnInstant(t *testing.T) {
+	f := ledgerFixture(t)
+	from := time.Date(2026, 3, 14, 0, 0, 0, 0, time.UTC)
+	until := from.AddDate(0, 0, 1)
+	moment := from.Add(12 * time.Hour)
+	id := f.cash(t, 2, "aporte", "30.00", "cambio del mediodia", moment)
+
+	// The same two instants, with every colon percent-encoded, as URLSearchParams and encodeURIComponent
+	// state them. The parentheses are the spelling a conforming client sends.
+	encoded := fmt.Sprintf("?window=range&from=%s&to=%s",
+		url.QueryEscape(from.Format(time.RFC3339)), url.QueryEscape(until.Format(time.RFC3339)))
+	if !strings.Contains(encoded, "%3A") {
+		t.Fatalf("the fixture does not exercise the escaped spelling: %s", encoded)
+	}
+	answer := f.answer(t, encoded)
+	if answer.Total != 1 || len(answer.Lines) != 1 || answer.Lines[0].ID != fmt.Sprintf("cash-%d", id) {
+		t.Fatalf("the percent-encoded range read %d of %d lines", len(answer.Lines), answer.Total)
+	}
+	// A plus sign is a positive offset and never a space: an instant written in +02:00 keeps its offset.
+	positive := fmt.Sprintf("?window=range&from=%s&to=%s",
+		url.QueryEscape("2026-03-14T00:00:00+02:00"), url.QueryEscape("2026-03-15T00:00:00+02:00"))
+	if got := f.serve(t, f.request(1, "GET", ledgerPath+positive, "")).Code; got != 200 {
+		t.Fatalf("a range written in a positive offset answered %d", got)
+	}
+	// And the refusals a decoded query must still make: a NUL and an unterminated escape.
+	for _, query := range []string{
+		"?window=range&from=2026-03-14T00%3A00%3A00Z%00&to=2026-03-15T00:00:00Z",
+		"?window=range&from=2026-03-14T00%3A00%3A00Z%zz&to=2026-03-15T00:00:00Z",
+		"?window=range&from=2026-03-14T00:00:00Z&to=2026-03-15T00:00:00Z&kind=cash%00",
+	} {
+		before := f.snapshot(t)
+		w := f.serve(t, f.request(1, "GET", ledgerPath+query, ""))
+		closingFailureBody(t, w, 400, `{"error":"invalid_request"}`)
+		if f.snapshot(t) != before {
+			t.Fatalf("a refused ledger request changed stored state")
+		}
+	}
+}
+
 func TestLedgerConstructor(t *testing.T) {
 	cfg := transferConfig(t)
 	store := ledger.New(&pgxpool.Pool{})

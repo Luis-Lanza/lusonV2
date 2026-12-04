@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -187,14 +188,31 @@ func ledgerQuery(raw string) (ledgerFilter, error) {
 	if len(raw) > ledgerQueryCeiling {
 		return invalid()
 	}
+	// The query is DECODED before it is judged, which is the only reading that accepts every conforming
+	// client: RFC3339 states its instants with colons and a colon in a query value is the one byte every
+	// standard encoder escapes, so a server that read RawQuery and never unescaped it would accept only the
+	// spelling a browser happens not to produce and answer 400 to `URLSearchParams` and to
+	// `encodeURIComponent` alike. `url.ParseQuery` also keeps `+` meaning a space and `%2B` meaning a plus,
+	// which is what lets an instant written in a positive offset keep its offset.
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		// A broken escape (`%zz`), an unterminated one or a stray separator is the contract's own refusal and
+		// never a cleaned value read beside it.
+		return invalid()
+	}
 	var from, to *time.Time
-	seen := make(map[string]bool, 7)
-	for _, part := range strings.Split(raw, "&") {
-		key, value, ok := strings.Cut(part, "=")
-		if !ok || value == "" || seen[key] {
+	for key, published := range values {
+		// A repeated key states the filter twice, and a bare separator states a key with no value: neither is
+		// a filter a client asked for, so both are refused instead of resolved by picking one.
+		if len(published) != 1 || published[0] == "" {
 			return invalid()
 		}
-		seen[key] = true
+		value := published[0]
+		// A decoded value is judged by the same rules a literal one is: the NUL a `%00` decodes into is not
+		// text this contract writes.
+		if strings.ContainsRune(value, 0) {
+			return invalid()
+		}
 		switch key {
 		case "branch":
 			if value == "all" {
