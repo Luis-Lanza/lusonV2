@@ -3,12 +3,13 @@
   "chosen": "01-una-sola-lista.html",
   "handoffs": {
     "01-una-sola-lista.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-04T11:00:17.427Z",
       "startedAt": "2026-12-04T11:00:23.242Z",
-      "implementedAt": null,
-      "feature": "odd/tasks/libro-de-todo.md"
+      "implementedAt": "2026-12-04T17:19:41.018Z",
+      "feature": "odd/tasks/libro-de-todo.md",
+      "note": "Implemented: one chronological list, three server-side filters, six facts per line, detail unfolding under the line, and the footnote that says what is not published."
     }
   }
 }

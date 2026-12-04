@@ -276,3 +276,32 @@ decidable unit, and splitting them would produce three commits that cannot be ve
   the failing file was not captured, so it is recorded here as an observed flake of the suite under 102
   parallel workers and not as a defect of this vertical — naming it honestly instead of letting a green
   run erase it.
+
+- **L24** El gate que faltaba estaba en el arnés, no en la pantalla. El E2E del libro abría el hash con la
+  sesión de la **sucursal A** —la que el `config` declara para todo el run— y la aplicación caía al
+  inventario, así que cinco specs fallaban esperando el `h1` que la pantalla sí pinta. El consolidado ya
+  resolvía esto con `test.use({ storageState: warehouseSessionState })`; el libro ahora lo declara igual.
+  Sólo después de eso se pudo ver lo demás, y lo demás también eran defectos de las pruebas nuevas:
+  1. La lista se buscaba por el nombre accesible `/movimiento/i`, pero la `<ol>` se rotula con su `<h2>`
+     («Hoy · todas las sucursales»). Ahora hay un `ledgerList()` en el arnés, anclado en el `aria-labelledby`
+     que la pantalla ya declara.
+  2. La prueba de S8 prohibía la palabra «saldo» en todo el `body`, incluida la nota al pie que dice en
+     palabras que este libro no lo publica: la prueba prohibía la declaración que S8 **exige**. Ahora la nota
+     se afirma como presente y las prohibiciones corren fuera de ella; además se cuenta que haya exactamente
+     un importe con pesos por renglón con importe y ni una cifra agregada.
+  3. La prueba de S4 se salteaba **siempre**: el proyecto `libro` corre antes que `flujos`, así que la base
+     todavía no tenía hoy ninguna venta cancelada. Ahora se fabrica su propio hecho —vende una batería y
+     cancela la venta entera por `POST /api/sales/{id}/returns`, `kind: cancelacion`— y afirma el documento
+     anulado con estado y sin importe, en el contrato y en la pantalla. `test.skip` se fue: la regla central
+     de la vertical tiene cobertura real.
+  Gate observado: proyecto `libro` **10 passed / 0 skipped** (4.7 s), suite completa **147 passed / 2
+  skipped**, exit 0, teardown limpio (`test-e2e: nothing this run created is left behind`).
+
+- **L25** El primer caso de S4 que se fabricaba su hecho encontró un defecto **viejo y real fuera de esta
+  vertical**: `apps/web/e2e/cash/harness.ts` publicaba `kindLabels` sin `devolucion`, y la pantalla de Caja
+  publica la devolución de una venta como tipo propio desde la migración 080 (`cashKindLabels` de
+  `cashAPI.ts` sí la tiene). La prueba de Caja esperaba el nombre de la pantalla y recibía `undefined`, así
+  que pasaba solamente mientras el período en curso no tuviera ninguna devolución: un mapa incompleto en el
+  arnés escondía el tipo que la pantalla sí escribe. Una cancelación en el mismo run lo volvió un rojo real,
+  y se corrigió el arnés —el mapa es ahora el de la pantalla—, no la prueba ni la pantalla.
+  Gate observado tras el arreglo: suite completa **148 passed / 1 skipped**, exit 0, 1.9 m, teardown limpio.
