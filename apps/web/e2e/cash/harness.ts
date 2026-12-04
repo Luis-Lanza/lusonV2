@@ -65,9 +65,18 @@ export function signedText(cents: number): string {
   return moneyText(0);
 }
 
-/** El nombre con el que la pantalla escribe cada tipo del libro (S8). */
+/**
+ * El nombre con el que la pantalla escribe cada tipo del libro (S8).
+ *
+ * `devolucion` está desde antes de esta vertical en la pantalla de Caja —el cajón publica la devolución de
+ * una venta como tipo propio desde la migración 080— y su prueba lo esperaba `undefined`: el mapa no lo
+ * tenía, así que un período con una devolución se leía como un tipo sin nombre. La prueba de S4 del libro
+ * cancelaba una venta en el mismo run y convirtió ese hueco en un rojo real. Es el mapa completo, y el que
+ * la pantalla usa (`cashKindLabels`).
+ */
 export const kindLabels: Readonly<Record<string, string>> = Object.freeze({
   gasto: 'Gasto', aporte: 'Aporte', recaudacion: 'Recaudación', correccion: 'Corrección',
+  devolucion: 'Devolución',
 });
 
 // ---------------------------------------------------------------------------------
