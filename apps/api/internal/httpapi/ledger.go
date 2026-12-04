@@ -196,9 +196,19 @@ func ledgerQuery(raw string) (ledgerFilter, error) {
 	// which is what lets an instant written in a positive offset keep its offset.
 	values, err := url.ParseQuery(raw)
 	if err != nil {
-		// A broken escape (`%zz`), an unterminated one or a stray separator is the contract's own refusal and
-		// never a cleaned value read beside it.
+		// A broken escape (`%zz`) or an unterminated one is the contract's own refusal and never a cleaned
+		// value read beside it.
 		return invalid()
+	}
+	// A bare separator is refused even though `url.ParseQuery` drops it in silence: `?window=today&`, `?&`
+	// and `?kind=cash&` all parse to the same map as their clean spelling, and the contract says they are
+	// refused. The empty segment is visible only in the raw string -- the map cannot show what the parser
+	// threw away -- so the segments are judged before the map is trusted. A segment that carries no `=` is
+	// likewise a key with no value and is refused by the loop below.
+	for _, segment := range strings.Split(raw, "&") {
+		if segment == "" {
+			return invalid()
+		}
 	}
 	var from, to *time.Time
 	for key, published := range values {

@@ -500,6 +500,16 @@ func TestEveryLedgerRefusalIsAnInvalidRequest(t *testing.T) {
 		{"a repeated key", "?page=1&page=1"},
 		{"a bare separator", "?page"},
 		{"an empty value", "?kind="},
+		// A trailing, leading or doubled separator is the same refusal: `url.ParseQuery` drops the empty
+		// segment in silence, so a query the contract refuses would otherwise be read as its clean spelling.
+		{"a trailing separator", "?window=today&"},
+		{"a leading separator", "?&window=today"},
+		{"a doubled separator", "?window=today&&page=1"},
+		{"nothing but a separator", "?&"},
+		{"a separator beside a kind", "?kind=cash&"},
+		{"a branch written with padding", "?branch=007"},
+		{"a branch written with a sign", "?branch=+7"},
+		{"a branch beyond the column", "?branch=32768"},
 	}
 	for _, c := range cases {
 		before := f.snapshot(t)
