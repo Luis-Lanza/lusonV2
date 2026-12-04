@@ -72,7 +72,7 @@ with "hoy" as the default, not the settlement period.
 |----|-------|-------|--------|
 | T0 | S3, S5, S8 | inline | design: `design/libro-de-todo/` — direction 01 chosen (L12) |
 | T1 | S1, S2, S6, S7, S9, S10 | inline + worker | closed: `internal/ledger` + `/api/ledger`, cash movements wired |
-| T2 | S3, S4, S5, S8 | inline | |
+| T2 | S3, S4, S5, S8 | worker | closed: the screen, `ledgerAPI.ts` + `Ledger.tsx` |
 | T3 | S2, S6, S9, S11 | inline | |
 | T4 | S2, S6, S9 | inline | |
 | T5 | S5, S8, S9 | inline | |
@@ -196,3 +196,28 @@ call when publishing.
 Slice 1 landed as `01c285b` (2 019 lines, of which 934 are the two test files). It is over the
 ~400-line review slice on purpose: the route, its gate, its query contract and its window rule are one
 decidable unit, and splitting them would produce three commits that cannot be verified alone.
+
+- **L16** T2 delivered: `apps/web/src/ledgerAPI.ts` (strict transport), `Ledger.tsx` (the screen),
+  `ledger.css`, their two test files, the route `#/libro-de-todo`, the admin gate in `App.tsx`, and the
+  closed allowlist entry in `useInventory.ts`. Verified by the parent: `tsc --noEmit` exit 0;
+  `npm test` **5 080 passed / 1 skipped** across 101 files; `npm run lint` 0 errors (300 pre-existing
+  warnings); `npm run build` exit 0.
+- **L17** **A real defect found and closed, not worked around.** The worker reported that my instruction
+  to `encodeURIComponent` the instants contradicted the landed handler, and it was right: the handler
+  read `r.URL.RawQuery` and never percent-decoded it, so `%3A` reached `time.Parse` and every conforming
+  client was answered `400`. The worker's first answer was to send raw colons from a closed-charset
+  guard — a correct client-side compensation for a server defect, which is exactly the shape of the
+  «known limit 5» the consolidated metrics vertical shipped with. **The cause was fixed instead**: the
+  handler now decodes the query once (`url.ParseQuery`) and judges the decoded values, so both spellings
+  name the same window, `+` still means a space and `%2B` a plus, and a broken escape, a NUL, a repeated
+  key and an empty value stay `400`. Pinned by a new server test
+  (`TestTheRangeAcceptsThePercentEncodedSpellingOfAnInstant`, RED observed first: `400`, then green) and
+  by the client's own round-trip test, which now asserts the escaped spelling instead of its absence.
+  The browser allowlist gained the escaped instant beside the literal one and still refuses every other
+  offset, so the admission did not widen.
+- **L18** Limitation the screen states in its own words rather than hiding: the branch selector offers
+  «Todas las sucursales» plus the branches the current answer names, because the answer publishes one
+  branch and not a directory. A branch with no line in the window cannot be selected, and the screen says
+  so under the filter bar. The alternative — a second widened request or a new endpoint — was rejected for
+  this slice; if it proves annoying in use, the fix is the directory already served at
+  `/api/admin/branches`.
