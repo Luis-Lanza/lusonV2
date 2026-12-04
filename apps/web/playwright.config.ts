@@ -67,6 +67,13 @@ export default defineConfig({
       testMatch: /metrics-consolidated\/.*\.spec\.ts/,
       dependencies: ['sesiones'],
     },
+    // El libro de todo del Almacén (odd/tasks/libro-de-todo.md): su dueño es la sesión de la administración,
+    // como el consolidado, así que tiene proyecto propio y se declara antes de `flujos` por la misma razón.
+    {
+      name: 'libro',
+      testMatch: /ledger\/.*\.spec\.ts/,
+      dependencies: ['sesiones'],
+    },
     // El resto del producto, un directorio por grupo de pantallas (odd/tasks/e2e-all-flows.md).
     {
       name: 'flujos',
