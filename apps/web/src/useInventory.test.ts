@@ -274,3 +274,52 @@ describe('T6 shared controller private ownership', () => {
   expect(result.current.authNotice).toBe('Contraseña actualizada. Iniciá sesión nuevamente.');
  });
 });
+
+describe('the ledger read of the warehouse administrator', () => {
+ const ledgerRead = '/api/ledger?window=today&page=1&page_size=25';
+ const ledgerRange = '/api/ledger?branch=2&kind=cash&window=range&from=2026-03-14T00:00:00-04:00&to=2026-03-15T00:00:00-04:00&page=3&page_size=50';
+ // The screen sends the colons escaped, which is what `encodeURIComponent` produces for an instant; the
+ // literal spelling is the one the server also reads. Both name the same window and both are admitted.
+ const ledgerRangeEncoded = '/api/ledger?branch=2&kind=cash&window=range&from=2026-03-14T00%3A00%3A00-04%3A00&to=2026-03-15T00%3A00%3A00-04%3A00&page=3&page_size=50';
+ it('admits the ledger literal and the two query shapes the screen composes', async () => {
+  const fetcher = t6Setup((url) => url.startsWith('/api/ledger') ? Promise.resolve(new Response('[]')) : undefined);
+  const { result } = renderHook(() => useInventory()); await waitFor(() => expect(result.current.data).not.toBeNull());
+  const owner = result.current.privateOwner('admin')!;
+  const read = (path: string) => result.current.privateRequest(owner, 'admin', path, new AbortController().signal);
+  // The screen states three filters, a page and its size; the branch and the kind travel only when they
+  // name one (S6, S7). Both shapes and the bare literal are the one passive GET this section reads.
+  await expect(read('/api/ledger')).resolves.toBe('[]');
+  await expect(read(ledgerRead)).resolves.toBe('[]');
+  await expect(read(ledgerRange)).resolves.toBe('[]');
+  await expect(read(ledgerRangeEncoded)).resolves.toBe('[]');
+  // A shape the screen never composes is refused before any request leaves the browser.
+  for (const path of ['/api/ledger/', '/api/ledger?window=hoy', '/api/ledger?window=today&page=1&page_size=7',
+   '/api/ledger?window=range&page=1&page_size=25', '/api/ledger?window=today&page=1&page_size=25&extra=1',
+    // An instant whose every colon is escaped but whose offset is not a Bolivia one is another window.
+    '/api/ledger?window=range&from=2026-03-14T00%3A00%3A00Z&to=2026-03-15T00%3A00%3A00Z&page=1&page_size=25',
+    '/api/ledger?window=range&from=2026-03-14T00%3A00%3A00-03%3A00&to=2026-03-15T00%3A00%3A00-03%3A00&page=1&page_size=25',
+   '/api/ledger?window=today&from=2026-03-14T00:00:00-04:00&page=1&page_size=25']) {
+   const before = fetcher.mock.calls.length;
+   await expect(read(path), path).rejects.toThrow('La sesión cambió');
+   expect(fetcher.mock.calls, path).toHaveLength(before);
+  }
+  expect(fetcher.mock.calls.filter(([url]) => String(url).startsWith('/api/ledger')).map(([url]) => String(url)))
+   .toEqual(['/api/ledger', ledgerRead, ledgerRange, ledgerRangeEncoded]);
+ });
+ it('still refuses the ledger for a branch account, which never owns the administrator scope', async () => {
+  const branch = { authenticated: true, csrf_token: 'c'.repeat(43), expires_at: '2030-01-01T00:00:00Z',
+   identity: { account_id: 2, username: 'sucursal', display_name: 'Sucursal A', must_change_password: false,
+    location: { id: 2, name: 'Sucursal A' } } };
+  const fetcher = t6Setup((url) => url === '/api/auth/session' ? Promise.resolve(new Response(JSON.stringify(branch)))
+   : url.startsWith('/api/inventory?') ? Promise.resolve(new Response(JSON.stringify({ location: { id: 2, name: 'Sucursal A' },
+    page: 1, page_size: 10, total_variants: 0, items: [] })))
+   : url.startsWith('/api/ledger') ? Promise.resolve(new Response('[]')) : undefined);
+  const { result } = renderHook(() => useInventory()); await waitFor(() => expect(result.current.data).not.toBeNull());
+  expect(result.current.privateOwner('admin')).toBeNull();
+  const before = fetcher.mock.calls.length;
+  await expect(result.current.privateRequest('owner-of-somebody-else', 'admin', ledgerRead, new AbortController().signal))
+   .rejects.toThrow('La sesión cambió');
+  expect(fetcher.mock.calls).toHaveLength(before);
+  expect(fetcher.mock.calls.some(([url]) => String(url).startsWith('/api/ledger'))).toBe(false);
+ });
+});

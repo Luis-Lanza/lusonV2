@@ -82,8 +82,9 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 </style></head>
 <body><main>
 <h1>Sistema visual · Luson</h1>
-<p class="lead">Sincronizado de los 16 archivos CSS de <code>apps/web/src</code> (3 191 líneas). Valores reales del proyecto, no un sistema inicial propuesto. La tabla completa con la fuente de cada valor está en <code>design/system.md</code>.</p>
-<p class="lead">69 representaciones de color (6 propiedades personalizadas + 62 literales + la palabra clave transparente) · 1 familia tipográfica · 16 tamaños + inherit · 4 pesos · 21 pasos de espaciado en la escala · 10 radios · 9 sombras y el reinicio <code>none</code>.</p>
+<p class="lead">Sincronizado de los <strong>20 archivos CSS</strong> de <code>apps/web/src</code> (3 818 líneas). Valores reales del proyecto, no un sistema inicial propuesto. La tabla completa con la fuente de cada valor está en <code>design/system.md</code>.</p>
+<p class="lead">69 representaciones de color (8 propiedades personalizadas + literales + la palabra clave transparente) · <strong>2 familias tipográficas</strong> · 16 tamaños + inherit · 4 pesos · 21 pasos de espaciado en la escala · 10 radios · <strong>12 sombras</strong> y el reinicio <code>none</code> · 9 interletrados · 10 breakpoints.</p>
+<p class="lead">Lo que cambió el 2026-12-04: nada de color, tamaño, peso ni radio. Aparecieron la familia monoespaciada del código de documento, dos anillos de selección, un interletrado, dos propiedades de layout del cierre y dos breakpoints. Se encontró además un defecto del proyecto: <code>warehouse-warranty.css</code> usa <code>var(</code> seguido de <code>--ink</code> y esa propiedad no está declarada en ninguna hoja.</p>
 
 <h2>Colores</h2>
 <p>Cada muestra lleva su alias de documentación y el valor literal. Los seis tokens del proyecto son <code>--wine</code>, <code>--hover</code>, <code>--tint</code>, <code>--page</code>, <code>--border</code> y <code>--muted</code>; el resto son valores literales y el alias no es una propiedad CSS nueva.</p>
@@ -166,7 +167,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 </div>
 
 <h2>Tipografía</h2>
-<p>Una sola familia declarada: <code>Inter, sans-serif</code> (<code>style.css:4</code>). Inter no se descarga: estas láminas usan el respaldo genérico <code>sans-serif</code>. Base 14px. Las cifras de cantidades y totales llevan <code>font-variant-numeric: tabular-nums</code>; los rótulos en mayúscula usan <code>letter-spacing:.04em</code> y la cabecera de tabla <code>.03em</code>; el <code>h1</code> usa <code>-.015em</code> y las cifras grandes <code>-.02em</code>.</p>
+<p><strong>Dos familias</strong>. El cuerpo es <code>Inter, sans-serif</code> (<code>style.css:4</code>); Inter no se descarga: estas láminas usan el respaldo genérico <code>sans-serif</code>. La segunda es una pila monoespaciada del sistema, <code>ui-monospace, SFMono-Regular, Menlo, monospace</code>, que marca un código que una persona lee o dicta (<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--wine);font-weight:600">C-2-000003</span>): nunca se compone en Inter, porque el 0 y la O no pueden confundirse. Base 14px. Las cifras de cantidades y totales llevan <code>font-variant-numeric: tabular-nums</code>; los rótulos en mayúscula usan <code>letter-spacing:.04em</code> y la cabecera de tabla <code>.03em</code>; el <code>h1</code> usa <code>-.015em</code> y las cifras grandes <code>-.02em</code>.</p>
 <table><caption class="muted" style="text-align:left;padding-bottom:8px">Tamaños y su papel en el producto</caption>
 <thead><tr><th scope="col">Tamaño</th><th scope="col">Muestra</th><th scope="col">Uso</th></tr></thead>
 <tbody><tr><th scope="row">10px</th><td class="sample" style="font-size:10px">Transferencia recibida · 7 unidades</td><td class="muted">badge móvil</td></tr>
@@ -188,7 +189,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 <div class="row"><span style="font-weight:400">400 normal</span><span style="font-weight:500">500 medio</span><span style="font-weight:600">600 seminegrita</span><span style="font-weight:700">700 negrita</span></div>
 
 <h2>Espaciado</h2>
-<p>Escala reutilizable tomada de <code>padding</code>, <code>gap</code> y <code>margin</code>. La barra mide el valor. Fuera de la escala quedan ajustes ópticos de una sola vez (11, 36, 42, 50, 54, 80, 112, 140 y los solapamientos negativos).</p>
+<p>Escala reutilizable tomada de <code>padding</code>, <code>gap</code> y <code>margin</code>. La barra mide el valor. Fuera de la escala quedan ajustes ópticos de una sola vez (11, 26, 34, 36, 42, 44, 50, 54, 80, 96, 112, 140 y los solapamientos negativos).</p>
 <div class="space-row"><code>1px</code><span class="bar" style="width:8px"></span></div>
 <div class="space-row"><code>2px</code><span class="bar" style="width:16px"></span></div>
 <div class="space-row"><code>3px</code><span class="bar" style="width:24px"></span></div>
@@ -226,6 +227,8 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 <h2>Sombras</h2>
 <div class="sh"><span class="shbox" style="box-shadow:0 1px 2px #2421240d"></span><code>0 1px 2px #2421240d</code><small class="muted">reposo de paneles y tarjetas</small></div>
 <div class="sh"><span class="shbox" style="box-shadow:inset 0 0 0 1px var(--wine)"></span><code>inset 0 0 0 1px var(--wine)</code><small class="muted">elección presionada</small></div>
+<div class="sh"><span class="shbox" style="box-shadow:inset 0 0 0 2px var(--wine)"></span><code>inset 0 0 0 2px var(--wine)</code><small class="muted">figura presionada (toda la celda es el control)</small></div>
+<div class="sh"><span class="shbox" style="box-shadow:0 0 0 3px var(--tint)"></span><code>0 0 0 3px var(--tint)</code><small class="muted">halo del hito que cierra el caso</small></div>
 <div class="sh"><span class="shbox" style="box-shadow:inset 2px 0 0 var(--wine)"></span><code>inset 2px 0 0 var(--wine)</code><small class="muted">fila desplegada</small></div>
 <div class="sh"><span class="shbox" style="box-shadow:inset 3px 0 0 #E8CF86"></span><code>inset 3px 0 0 #E8CF86</code><small class="muted">fila modificada</small></div>
 <div class="sh"><span class="shbox" style="box-shadow:inset 3px 0 0 var(--wine)"></span><code>inset 3px 0 0 var(--wine)</code><small class="muted">fila fuera de alcance</small></div>
@@ -294,6 +297,33 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 </div>
 
 <div class="demo" style="margin-top:16px">
+<h3>Banda de costura y figura presionada</h3>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden">
+<div style="display:grid;gap:2px;align-content:start;min-height:44px;padding:16px 18px;background:#FFFFFF"><span style="color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase">En curso</span><span style="font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums">3</span><span style="color:var(--muted);font-size:12px">casos abiertos</span></div>
+<div style="display:grid;gap:2px;align-content:start;min-height:44px;padding:16px 18px;background:var(--tint);box-shadow:inset 0 0 0 2px var(--wine)"><span style="color:var(--wine);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase">Esperando al Almacén</span><span style="color:#242124;font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums">2</span><span style="color:var(--muted);font-size:12px">presionada</span></div>
+<div style="display:grid;gap:2px;align-content:start;min-height:44px;padding:16px 18px;background:#FFFFFF"><span style="color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase">Listos para entregar</span><span style="color:var(--wine);font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums">1</span><span style="color:var(--muted);font-size:12px">cifra caliente</span></div>
+<div style="display:grid;gap:2px;align-content:start;min-height:44px;padding:16px 18px;background:#FFFFFF"><span style="color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase">Cerrados hoy</span><span style="font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums">4</span><span style="color:var(--muted);font-size:12px">4 casos</span></div>
+</div>
+<p class="muted">El separador es el <code>gap:1px</code> sobre fondo <code>--border</code>: ninguna celda dibuja su propio borde. La celda presionada se pinta <code>--tint</code> con anillo vino de 2px, más pesado que el de 1px de una elección dentro de una fila, porque acá toda la celda es el control. La cifra en vino se reserva para la única que es el negocio del día, y siempre la etiqueta dice qué es.</p>
+</div>
+
+<div class="demo" style="margin-top:16px">
+<h3>Píldoras de estado, código de documento y píldora de solo lectura</h3>
+<div class="row" style="gap:8px">
+<span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--page);color:var(--muted);border:1px solid var(--border);font-size:11px;font-weight:600">Sin abrir</span>
+<span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--tint);color:var(--wine);font-size:11px;font-weight:600">En el Almacén</span>
+<span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;font-size:11px;font-weight:600">Entregada</span>
+<span style="display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:#FFFBEF;color:#805400;border:1px solid #E8CF86;font-size:11px;font-weight:600">Diferencia</span>
+<span style="border:1px solid var(--border);border-radius:999px;background:#FFFFFF;color:var(--muted);font-size:12px;padding:4px 11px;white-space:nowrap">Solo lectura</span>
+</div>
+<div class="row">
+<button type="button" style="min-height:32px;padding:4px 8px;font-size:12.5px;font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--wine);background:#FFFFFF;border:1px solid var(--border);border-radius:3px">GAR-000123</button>
+<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine)">C-2-000003</span>
+</div>
+<p class="muted">Cuatro píldoras, una por estado, cada una con su etiqueta escrita: el color nunca carga solo el significado. El código de documento va en monoespaciada, porque se dicta por teléfono. La píldora de solo lectura declara lo que la pantalla no puede hacer, y por eso al lado no hay ningún botón relleno de vino.</p>
+</div>
+
+<div class="demo" style="margin-top:16px">
 <h3>Cáscara de escritorio</h3>
 <div class="shell"><nav aria-label="Navegación de muestra"><p>Ingresos</p><span>Inventario</span><span>Transferencias <span class="badge">0</span></span><span>Ajustes</span></nav><section><h4>Nuevo ingreso de stock</h4><p class="muted">Barra superior 56px · sidebar 240px · contenido 80px 24px 24px 40px · paneles blancos con borde decorativo y sombra de reposo.</p><div class="swatchline"><span class="tag">ALMACÉN / INGRESOS</span><span class="tag ok">Aplicado</span></div></section></div>
 </div>
@@ -311,5 +341,5 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 <tr><td>border sobre surface</td><td>1,35:1</td><td>solo divisor decorativo</td></tr>
 </tbody></table>
 
-<footer>Luson · sistema visual sincronizado el 2026-11-20. Sin URLs externas, sin fuentes descargadas, sin imágenes. Movimiento desactivado con <code>prefers-reduced-motion</code>.</footer>
+<footer>Luson · sistema visual sincronizado el 2026-12-04. Sin URLs externas, sin fuentes descargadas, sin imágenes. Movimiento desactivado con <code>prefers-reduced-motion</code>.</footer>
 </main></body></html>

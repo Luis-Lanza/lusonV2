@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Libro de todo · el día por sucursal · Luson</title>
+<style>
+  :root{
+    --wine:#7A1F3D; --hover:#5B162D; --tint:#F5E8ED; --page:#F8F6F4;
+    --border:#DED7DA; --muted:#6B6267; --ink:#242124; --surface:#FFFFFF;
+    --received-ink:#047857; --received-bg:#ECFDF5; --received-border:#A7F3D0;
+    --warning-ink:#805400; --warning-bg:#FFFBEF; --warning-border:#E8CF86;
+    --reject-ink:#991515; --shortage-bg:#FFF0F0; --shortage-border:#FFDAD6;
+    --soft-shadow:#2421240D; --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--page); color:var(--ink); font:14px/1.45 sans-serif; -webkit-font-smoothing:antialiased}
+
+  .app{display:grid; grid-template-columns:240px 1fr; min-height:100vh}
+  .sidebar{background:var(--surface); border-right:1px solid var(--border); padding:16px 12px}
+  .brand{display:flex; align-items:center; gap:8px; padding:4px 12px 20px; font-weight:700}
+  .brand span{width:22px; height:22px; border-radius:6px; background:var(--wine); display:grid; place-items:center; color:#FFFFFF; font-size:12px}
+  .side-nav{list-style:none; margin:0; padding:0; display:grid; gap:4px}
+  .side-nav button{display:flex; align-items:center; gap:8px; width:100%; padding:9px 12px; border:0; border-left:2px solid transparent;
+    border-radius:0; background:none; color:var(--ink); font:inherit; font-size:13px; text-align:left; cursor:pointer}
+  .side-nav button:hover{background:var(--page)}
+  .side-nav button[aria-current="page"]{background:var(--tint); color:var(--wine); font-weight:600; border-left-color:var(--wine)}
+  .side-nav .role{margin:20px 12px 6px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+  .identity{margin-top:24px; padding:12px; background:var(--page); border-radius:4px; font-size:12px; color:var(--muted)}
+  .identity b{display:block; color:var(--ink); font-size:13px}
+
+  .app-header{height:56px; background:var(--surface); border-bottom:1px solid var(--border);
+    display:flex; align-items:center; justify-content:space-between; padding:0 24px 0 40px}
+  .app-header strong{font-size:18px; font-weight:600}
+  .app-header .where{display:flex; align-items:center; gap:6px; color:var(--muted); font-size:12px}
+  .app-header .where b{color:var(--ink); font-weight:600}
+
+  main{padding:80px 24px 48px 40px}
+  .workspace{display:flex; flex-direction:column; gap:16px; max-width:1600px; min-width:0}
+
+  .topline{display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap}
+  .heading{display:grid; gap:4px; min-width:0}
+  .heading small{text-transform:uppercase; letter-spacing:.04em; color:var(--muted); font-size:11px; font-weight:600}
+  h1{margin:0; font-size:22px; font-weight:600; letter-spacing:-.015em}
+  .lede{margin:0; color:var(--muted); font-size:13px; line-height:18px; max-width:78ch}
+  .readonly{border:1px solid var(--border); border-radius:999px; background:var(--surface);
+    color:var(--muted); font-size:12px; padding:4px 11px; white-space:nowrap; align-self:flex-start}
+
+  /* filters are the same three, but the time axis is a strip of days */
+  .filters{display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap;
+    padding:14px 16px; background:var(--surface); border:1px solid var(--border); border-radius:8px}
+  .field{display:grid; gap:4px}
+  .field label{color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase}
+  .field select{font:inherit; font-size:13px; color:var(--ink); background:var(--surface);
+    border:1px solid var(--muted); border-radius:4px; padding:7px 10px; min-height:44px; min-width:250px}
+  .spacer{flex:1 1 auto}
+
+  .days{display:flex; gap:4px; flex-wrap:wrap; align-items:center}
+  .days button{min-height:44px; padding:8px 12px; font-size:12px; font-weight:600; color:var(--muted);
+    background:var(--surface); border:1px solid var(--muted); border-radius:4px; cursor:pointer}
+  .days button[aria-pressed="true"]{color:var(--wine); background:var(--tint); border-color:var(--wine);
+    box-shadow:inset 0 0 0 1px var(--wine)}
+
+  .list-head{display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap}
+  .list-head h2{margin:0; color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase}
+  .list-count{color:var(--muted); font-size:12px}
+
+  /* one block per branch, each with its own quiet chronology */
+  .branch{background:var(--surface); border:1px solid var(--border); border-radius:8px; overflow:hidden}
+  .branch-head{display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+    padding:14px 20px; background:var(--page); border-bottom:1px solid var(--border)}
+  .branch-id{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; min-width:0}
+  .branch-id h3{margin:0; font-size:15px; font-weight:700; letter-spacing:-.01em}
+  .branch-id span{color:var(--muted); font-size:12px}
+  .branch-facts{display:flex; gap:22px; flex-wrap:wrap; color:var(--muted); font-size:12.5px}
+  .branch-facts b{color:var(--wine); font-weight:600; font-variant-numeric:tabular-nums}
+
+  .timeline{list-style:none; margin:0; padding:0}
+  .timeline li{border-bottom:1px solid var(--border)}
+  .timeline li:last-child{border-bottom:0}
+  .line{display:grid; grid-template-columns:64px minmax(0,1fr) 130px 148px; gap:16px; align-items:center;
+    width:100%; padding:10px 20px; border:0; background:none; font:inherit; text-align:left;
+    color:var(--ink); cursor:pointer}
+  .line:hover{background:var(--page)}
+  .line:focus-visible{outline:2px solid var(--wine); outline-offset:-2px}
+  .line[aria-expanded="true"]{background:var(--tint); box-shadow:inset 3px 0 0 var(--wine)}
+  .when{color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums}
+  .what{min-width:0}
+  .concept{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap; font-size:13px; font-weight:600}
+  .concept .code{font-family:var(--mono); font-size:12.5px; color:var(--wine)}
+  .meta{margin-top:2px; color:var(--muted); font-size:12px; overflow-wrap:anywhere}
+  .chip{display:inline-flex; align-items:center; padding:2px 9px; border-radius:999px; background:var(--page);
+    border:1px solid var(--border); color:var(--muted); font-size:11px; font-weight:600; white-space:nowrap}
+  .state{display:block; margin-top:4px; color:var(--muted); font-size:11px}
+  .amounts{text-align:right; font-variant-numeric:tabular-nums}
+  .amount{font-size:13px; font-weight:600}
+  .in{color:var(--received-ink)} .out{color:var(--reject-ink)}
+  .author{display:block; margin-top:2px; color:var(--muted); font-size:11px}
+
+  .detail{padding:0 20px 16px; background:var(--tint)}
+  .detail-inner{background:var(--surface); border:1px solid var(--border); border-radius:4px; padding:16px}
+  .detail-top{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px}
+  .detail-top h4{margin:0; font-size:15px; font-weight:700}
+  .pill{display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:600}
+  .pill.ok{background:var(--received-bg); color:var(--received-ink); border:1px solid var(--received-border)}
+  .detail p{margin:0 0 8px; color:var(--muted); font-size:12.5px; line-height:18px}
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  th,td{text-align:left; padding:8px 10px; border-bottom:1px solid var(--border)}
+  thead th{text-transform:uppercase; font-size:11px; letter-spacing:.03em; color:var(--muted); background:var(--page); height:40px}
+  tbody tr:last-child td{border-bottom:0}
+  .num{text-align:right; font-variant-numeric:tabular-nums}
+  .detail-link{display:flex; justify-content:flex-end; margin-top:10px}
+  .detail-link button{min-height:44px; background:var(--surface); border:1px solid var(--muted);
+    border-radius:4px; color:var(--ink); font:inherit; font-size:13px; padding:8px 12px; cursor:pointer}
+  .detail-link button:hover{background:var(--tint)}
+  .detail-link button:focus-visible{outline:2px solid var(--wine); outline-offset:3px}
+
+  /* a branch with nothing in the window says so with words, never with zeroes */
+  .idle{padding:14px 20px; border-top:1px solid var(--warning-border); background:var(--warning-bg);
+    color:var(--warning-ink); font-size:12.5px; line-height:18px}
+
+  .note{margin-top:4px; padding-top:14px; border-top:1px solid var(--border); color:var(--muted);
+    font-size:12px; line-height:18px; max-width:840px}
+  .note strong{color:var(--wine); font-weight:600}
+
+  @media (max-width:900px){
+    .app{grid-template-columns:1fr}
+    .sidebar{display:none}
+    main{padding:24px 16px 48px}
+    .line{grid-template-columns:56px minmax(0,1fr); row-gap:6px; padding:10px 16px}
+    .kind-cell{grid-column:2}
+    .amounts{grid-column:2; text-align:left; display:flex; align-items:baseline; gap:10px}
+    .author{display:inline}
+    .detail{padding:0 12px 12px}
+    .branch-head{padding:12px 16px}
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span>A</span> Luson</div>
+    <nav aria-label="Navegación del Almacén">
+      <p class="role">Almacén</p>
+      <ul class="side-nav">
+        <li><button type="button">Inventario</button></li>
+        <li><button type="button">Transferencias</button></li>
+        <li><button type="button">Ingresos</button></li>
+        <li><button type="button">Ajustes</button></li>
+        <li><button type="button">Catálogo</button></li>
+        <li><button type="button">Rendiciones</button></li>
+        <li><button type="button">Compras</button></li>
+        <li><button type="button">Garantías</button></li>
+        <li><button type="button">Métricas de sucursales</button></li>
+        <li><button type="button" aria-current="page">Libro de todo</button></li>
+      </ul>
+      <p class="role">Mi cuenta</p>
+      <ul class="side-nav"><li><button type="button">Mi contraseña</button></li></ul>
+    </nav>
+    <div class="identity"><b>Norma Vásquez</b> Almacén · administración</div>
+  </aside>
+
+  <div>
+    <header class="app-header">
+      <strong>Libro de todo</strong>
+      <span class="where">Ubicación asignada: <b>Almacén</b></span>
+    </header>
+
+    <main>
+      <section class="workspace" aria-labelledby="ledger-title">
+        <div class="topline">
+          <div class="heading">
+            <small>Almacén · solo lectura</small>
+            <h1 id="ledger-title">Libro de todo</h1>
+            <p class="lede">Qué pasó en cada sucursal, en el orden en que pasó. Se elige el día y se lee
+              sucursal por sucursal, cada una con su propia cronología.</p>
+          </div>
+          <p class="readonly">Solo lectura</p>
+        </div>
+
+        <form class="filters" onsubmit="return false">
+          <div class="field">
+            <label for="f-branch">Sucursal</label>
+            <select id="f-branch">
+              <option>Todas las sucursales</option>
+              <option>Sucursal A</option>
+              <option>Sucursal B</option>
+              <option>Sucursal C</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-kind">Qué</label>
+            <select id="f-kind">
+              <option>Todo</option>
+              <option>Ventas</option>
+              <option>Compras</option>
+              <option>Transferencias</option>
+              <option>Rendiciones</option>
+              <option>Caja</option>
+              <option>Ajustes</option>
+              <option>Ingresos</option>
+            </select>
+          </div>
+          <div class="field" style="flex:1 1 100%">
+            <label id="days-label">Día</label>
+            <div class="days" role="group" aria-labelledby="days-label">
+              <button type="button" aria-pressed="true">Hoy · 04/12</button>
+              <button type="button" aria-pressed="false">Ayer · 03/12</button>
+              <button type="button" aria-pressed="false">Semana</button>
+              <button type="button" aria-pressed="false">Otro rango…</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="list-head">
+          <h2 id="list-title">Hoy, 04 de diciembre</h2>
+          <p class="list-count" aria-live="polite">9 movimientos en 4 sucursales</p>
+        </div>
+
+        <div>
+          <section class="branch" aria-labelledby="b-a">
+            <div class="branch-head">
+              <div class="branch-id"><h3 id="b-a">Sucursal A</h3><span>desde marzo de 2026</span></div>
+              <div class="branch-facts"><span><b>4</b> movimientos</span><span>último: <b>18:04</b></span></div>
+            </div>
+            <ul class="timeline">
+              <li>
+                <button type="button" class="line" aria-expanded="true">
+                  <span class="when">18:04</span>
+                  <span class="what">
+                    <span class="concept"><span class="code">V-2-000418</span> Venta en efectivo</span>
+                    <span class="meta">2 baterías usadas de 60 Ah · comprador mostrador</span>
+                  </span>
+                  <span class="kind-cell"><span class="chip">Venta</span><span class="state">Cobrada</span></span>
+                  <span class="amounts"><span class="amount">Bs 1.240,00</span><span class="author">Marcela</span></span>
+                </button>
+              </li>
+              <li>
+                <div class="detail">
+                  <div class="detail-inner">
+                    <div class="detail-top"><h4>Venta V-2-000418</h4><span class="pill ok">Cobrada</span></div>
+                    <p>Cobrada en efectivo a las 18:04 por Marcela Quiroga. Dos unidades con su número de
+                      serie; la garantía se emitió con la venta.</p>
+                    <table>
+                      <thead><tr><th scope="col">Producto</th><th scope="col">Serie</th><th scope="col">Garantía</th><th scope="col" class="num">Importe</th></tr></thead>
+                      <tbody>
+                        <tr><td>TOYO · NS60L 60 Ah</td><td><span class="code" style="font-family:var(--mono); color:var(--wine); font-size:12.5px">TY-4471</span></td><td><span class="code" style="font-family:var(--mono); color:var(--wine); font-size:12.5px">2-000418</span></td><td class="num">Bs 620,00</td></tr>
+                        <tr><td>TOYO · NS60R 60 Ah</td><td><span class="code" style="font-family:var(--mono); color:var(--wine); font-size:12.5px">TY-4472</span></td><td><span class="code" style="font-family:var(--mono); color:var(--wine); font-size:12.5px">2-000419</span></td><td class="num">Bs 620,00</td></tr>
+                      </tbody>
+                    </table>
+                    <div class="detail-link"><button type="button">Abrir la venta</button></div>
+                  </div>
+                </div>
+              </li>
+              <li>
+                <button type="button" class="line" aria-expanded="false">
+                  <span class="when">17:41</span>
+                  <span class="what">
+                    <span class="concept">Recaudación al Almacén</span>
+                    <span class="meta">Entrega del acta del turno de la mañana</span>
+                  </span>
+                  <span class="kind-cell"><span class="chip">Caja</span><span class="state">Movimiento</span></span>
+                  <span class="amounts"><span class="amount out">− Bs 4.000,00</span><span class="author">Marcela</span></span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="line" aria-expanded="false">
+                  <span class="when">16:12</span>
+                  <span class="what">
+                    <span class="concept"><span class="code">T-2-000087</span> Transferencia a Sucursal B</span>
+                    <span class="meta">Despachada, en tránsito</span>
+                  </span>
+                  <span class="kind-cell"><span class="chip">Transferencia</span><span class="state">Despachada</span></span>
+                  <span class="amounts"><span class="amount">3 unidades</span><span class="author">Diego</span></span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="line" aria-expanded="false">
+                  <span class="when">09:47</span>
+                  <span class="what">
+                    <span class="concept">Aporte de fondo de compras</span>
+                    <span class="meta">Carga del Almacén para el turno</span>
+                  </span>
+                  <span class="kind-cell"><span class="chip">Caja</span><span class="state">Movimiento</span></span>
+                  <span class="amounts"><span class="amount in">+ Bs 3.000,00</span><span class="author">Norma</span></span>
+                </button>
+              </li>
+            </ul>
+          </section>
+
+          <section class="branch" aria-labelledby="b-b" style="margin-top:14px">
+            <div class="branch-head">
+              <div class="branch-id"><h3 id="b-b">Sucursal B</h3><span>desde abril de 2026</span></div>
+              <div class="branch-facts"><span><b>2</b> movimientos</span><span>último: <b>15:28</b></span></div>
+            </div>
+            <ul class="timeline">
+              <li>
+                <button type="button" class="line" aria-expanded="false">
+                  <span class="when">15:28</span>
+                  <span class="what">
+                    <span class="concept">Gasto: flete de usadas</span>
+                    <span class="meta">Comprobante cargado por la sucursal</span>
+                  </span>
+                  <span class="kind-cell"><span class="chip">Caja</span><span class="state">Movimiento</span></span>
+                  <span class="amounts"><span class="amount out">− Bs 180,00</span><span class="author">Yolanda</span></span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="line" aria-expanded="false">
+                  <span class="when">14:03</span>
+                  <span class="what">
+                    <span class="concept"><span class="code">C-2-000003</span> Venta anulada</span>
+                    <span class="meta">Anulación con devolución de las unidades al stock</span>
+                  </span>
+                  <span class="kind-cell"><span class="chip">Venta</span><span class="state" style="color:var(--reject-ink); font-weight:600">Anulada</span></span>
+                  <span class="amounts"><span class="amount">Bs 620,00</span><span class="author">Yolanda</span></span>
+                </button>
+              </li>
+            </ul>
+          </section>
+
+          <section class="branch" aria-labelledby="b-c" style="margin-top:14px">
+            <div class="branch-head">
+              <div class="branch-id"><h3 id="b-c">Sucursal C</h3><span>desde septiembre de 2026</span></div>
+              <div class="branch-facts"><span><b>2</b> movimientos</span><span>último: <b>13:20</b></span></div>
+            </div>
+            <ul class="timeline">
+              <li>
+                <button type="button" class="line" aria-expanded="false">
+                  <span class="when">13:20</span>
+                  <span class="what">
+                    <span class="concept">Ajuste de stock: 4 unidades contadas de más</span>
+                    <span class="meta">Conteo del Almacén sobre el depósito</span>
+                  </span>
+                  <span class="kind-cell"><span class="chip">Ajuste</span><span class="state">Movimiento</span></span>
+                  <span class="amounts"><span class="amount in">+ 4 unidades</span><span class="author">Rubén</span></span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="line" aria-expanded="false">
+                  <span class="when">11:55</span>
+                  <span class="what">
+                    <span class="concept">Compra de usadas: 12 baterías</span>
+                    <span class="meta">DISTRIBUIDORA NORTE · neto del período de compras</span>
+                  </span>
+                  <span class="kind-cell"><span class="chip">Compra</span><span class="state">Registrada</span></span>
+                  <span class="amounts"><span class="amount out">− Bs 2.150,00</span><span class="author">Rubén</span></span>
+                </button>
+              </li>
+            </ul>
+          </section>
+
+          <section class="branch" aria-labelledby="b-d" style="margin-top:14px">
+            <div class="branch-head">
+              <div class="branch-id"><h3 id="b-d">Sucursal D</h3><span>creada el 02/12/2026</span></div>
+              <div class="branch-facts"><span>sin movimientos</span></div>
+            </div>
+            <p class="idle">La Sucursal D existe en el sistema desde el 2 de diciembre y todavía no
+              registró nada hoy. No hay cifras que mostrar, y un cero no sería una cifra: sería una
+              mentira cómoda.</p>
+          </section>
+        </div>
+
+        <p class="note"><strong>Qué no dice este libro:</strong> ningún total, ningún saldo y ninguna
+          comparación entre sucursales. Cada renglón es un hecho con su documento; los números que se
+          firman siguen viviendo en la rendición, que es el documento que la sucursal firma.</p>
+      </section>
+    </main>
+  </div>
+</div>
+</body>
+</html>

@@ -14,6 +14,7 @@ import (
 	"luson/api/internal/config"
 	"luson/api/internal/httpapi"
 	"luson/api/internal/inventory"
+	"luson/api/internal/ledger"
 	"luson/api/internal/otherproducts"
 	"luson/api/internal/pricing"
 	"luson/api/internal/purchases"
@@ -168,6 +169,12 @@ func run() (result error) {
 	// own path, and its two stock writes cross the boundary a case keeps between the shelf
 	// and its custody.
 	api, err = httpapi.NewWithWarrantyCases(api, service, httpCfg, warrantycase.New(pool))
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
+	// The warehouse administrator's ledger mounts last: it reads every branch in one chronological list,
+	// it owns only its own path, and every composed surface keeps its exact behavior.
+	api, err = httpapi.NewWithLedger(api, service, httpCfg, ledger.New(pool))
 	if err != nil {
 		return errors.New("API initialization failed")
 	}

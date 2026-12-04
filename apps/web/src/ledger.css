@@ -1,0 +1,132 @@
+/* Libro de todo, warehouse side (design/libro-de-todo/01-una-sola-lista.html). Only the app's own tokens are
+   used: the wine of the product, the tint of the open line, the page canvas, the decorative border and the
+   muted text, plus the two status pairs the rest of the shell already states -- money in is the received
+   green and money out the reject red -- so a row reads the same here as on the screens that own the facts.
+   The screen only reads: no rule here paints a primary action. */
+
+.ledger-workspace { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ledger-workspace h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.015em;
+  overflow-wrap: anywhere; }
+.ledger-workspace h2 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase; }
+.ledger-workspace p { margin: 0; }
+.ledger-workspace dl { margin: 0; }
+
+.ledger-topline { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  flex-wrap: wrap; }
+.ledger-heading { display: grid; gap: 4px; min-width: 0; }
+.ledger-breadcrumb { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; }
+.ledger-lede { color: var(--muted); font-size: 13px; line-height: 18px; max-width: 78ch; }
+/* The screen cannot act, so it says it once. The absence of a primary button is the other half. */
+.ledger-readonly { align-self: flex-start; border: 1px solid var(--border); border-radius: 999px;
+  background: #FFFFFF; color: var(--muted); font-size: 12px; padding: 4px 11px; white-space: nowrap; }
+
+/* The three filters, in one bar: the branch, the kind and the window, and nothing else (S7). */
+.ledger-filters { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 14px 16px;
+  background: #FFFFFF; border: 1px solid var(--border); border-radius: 8px; }
+.ledger-field { display: grid; gap: 4px; }
+.ledger-field label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; }
+.ledger-field select, .ledger-field input { min-height: 44px; max-width: 100%; }
+.ledger-field select { min-width: 220px; }
+.ledger-field input { min-width: 150px; }
+.ledger-spacer { flex: 1 1 auto; }
+.ledger-reset { min-height: 44px; background: #FFFFFF; border: 1px solid var(--muted); border-radius: 4px;
+  color: #242124; font-size: 13px; padding: 8px 12px; cursor: pointer; }
+.ledger-reset:hover { background: var(--tint); }
+.ledger-reset:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+
+/* The limitation of the branch selector, said where it is acted on. */
+.ledger-limit { color: var(--muted); font-size: 12px; line-height: 18px; max-width: 90ch; }
+
+.ledger-status { display: grid; gap: 8px; }
+.ledger-status > p { color: var(--muted); font-size: 13px; }
+.ledger-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px;
+  border: 1px solid #FFDAD6; border-radius: 4px; background: #FFF0F0; color: #991515; font-size: 13px; }
+.ledger-problem button { min-height: 44px; color: #991515; border-color: #CCAAAA; background: #FFFFFF; }
+/* No results is not an empty catalogue: the filters stay, the words say what the window holds and the way
+   back is right beside them. */
+.ledger-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px;
+  border: 1px dashed var(--border); border-radius: 8px; background: #FFFFFF; color: var(--muted);
+  font-size: 13px; }
+
+/* What the list holds, in words: the total of the filtered set, never the length of the page (S6). */
+.ledger-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+  flex-wrap: wrap; }
+.ledger-list-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ledger-paged { color: var(--muted); font-size: 12px; }
+
+/* One chronological list across every branch. An ordered list, because time is the only ordering (S3). */
+.ledger-list { margin: 0; padding: 0; list-style: none; background: #FFFFFF;
+  border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 2px #2421240D;
+  overflow: hidden; }
+.ledger-item { border-bottom: 1px solid var(--border); }
+.ledger-item:last-child { border-bottom: 0; }
+.ledger-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 132px 150px; gap: 16px;
+  align-items: center; width: 100%; padding: 0; border: 0; background: none; color: #242124;
+  font: inherit; text-align: left; cursor: pointer; }
+.ledger-row:hover { background: var(--page); }
+.ledger-row:focus-visible { outline: 2px solid var(--wine); outline-offset: -2px; }
+.ledger-row[aria-expanded="true"] { background: var(--tint); box-shadow: inset 3px 0 0 var(--wine); }
+
+.ledger-when { display: grid; gap: 2px; padding: 10px 0 10px 16px; font-variant-numeric: tabular-nums; }
+.ledger-day { color: var(--muted); font-size: 11px; }
+.ledger-time { font-size: 13px; font-weight: 600; }
+
+.ledger-what { display: grid; gap: 2px; padding: 10px 0; min-width: 0; }
+.ledger-concept { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.ledger-meta { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.ledger-separator { color: var(--muted); }
+
+.ledger-kind { padding: 10px 0; }
+.ledger-chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
+  background: var(--page); border: 1px solid var(--border); color: var(--muted); font-size: 11px;
+  font-weight: 600; white-space: nowrap; }
+.ledger-chip.doc { background: #FFFFFF; color: #242124; }
+
+.ledger-figure { display: grid; gap: 2px; padding: 10px 16px 10px 0; text-align: right;
+  font-variant-numeric: tabular-nums; }
+.ledger-amount { font-size: 13px; font-weight: 600; white-space: nowrap; }
+/* Direction is carried by the sign and by the colour, never by the colour alone. */
+.ledger-amount.in { color: #047857; }
+.ledger-amount.out { color: #991515; }
+/* A quantity is a signed whole number of units and never money (T7): it carries its own unit beside the
+   direction, and a reader can never mistake it for a `Bs` figure. */
+.ledger-quantity { font-variant-numeric: tabular-nums; }
+/* A document states its code and its state, and no amount at all (S4). */
+.ledger-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+  font-weight: 600; color: var(--wine); overflow-wrap: anywhere; }
+.ledger-state { color: var(--muted); font-size: 11px; }
+
+/* The detail unfolds under its own line: not a modal and not another screen (S5). */
+.ledger-detail { padding: 0 16px 16px 94px; background: var(--tint); }
+.ledger-detail-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px 16px; padding: 14px 16px; background: #FFFFFF; border: 1px solid var(--border);
+  border-radius: 4px; }
+.ledger-detail-facts dt { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; }
+.ledger-detail-facts dd { margin: 2px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.ledger-detail-note { margin-top: 10px; color: var(--muted); font-size: 12.5px; line-height: 18px;
+  max-width: 84ch; }
+
+.ledger-pager { display: flex; align-items: center; gap: 10px; justify-content: flex-end; padding: 8px 12px;
+  background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
+.ledger-pager button { min-height: 44px; font-size: 12px; }
+.ledger-current-page { color: var(--wine); font-size: 12px; font-weight: 600; padding: 0 6px; }
+
+/* What the list does not say, in words (S8). */
+.ledger-note { padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px;
+  line-height: 18px; max-width: 90ch; }
+.ledger-note strong { color: var(--wine); font-weight: 600; }
+
+/* Narrow: the row stacks and still shows the moment, the concept, the kind and the amount without hover. */
+@media (max-width: 900px) {
+  .ledger-row { grid-template-columns: 64px minmax(0, 1fr) auto; row-gap: 6px; }
+  .ledger-when { grid-column: 1; grid-row: 1; }
+  .ledger-what { grid-column: 2; grid-row: 1; padding-bottom: 0; }
+  .ledger-kind { grid-column: 2; grid-row: 2; padding: 0 0 10px; }
+  .ledger-figure { grid-column: 3; grid-row: 1 / 3; padding-left: 0; }
+  .ledger-detail { padding: 0 12px 12px; }
+  .ledger-detail-facts { grid-template-columns: minmax(0, 1fr); }
+}
