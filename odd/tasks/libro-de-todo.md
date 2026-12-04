@@ -73,11 +73,11 @@ with "hoy" as the default, not the settlement period.
 | T0 | S3, S5, S8 | inline | design: `design/libro-de-todo/` — direction 01 chosen (L12) |
 | T1 | S1, S2, S6, S7, S9, S10 | inline + worker | closed: `internal/ledger` + `/api/ledger`, cash movements wired |
 | T2 | S3, S4, S5, S8 | worker | closed: the screen, `ledgerAPI.ts` + `Ledger.tsx` |
-| T3 | S2, S6, S9, S11 | inline | |
-| T4 | S2, S6, S9 | inline | |
-| T5 | S5, S8, S9 | inline | |
-| T6 | S2, S6, S9, S11 | inline | |
-| T7 | S10, S11 | inline | |
+| T3 | closed: cash completed (L15, L15b) + the purchase fund as its own kind |
+| T4 | closed: sales as documents, a devolución as a negative entry, a cancelación only as the sale's state |
+| T5 | closed: purchases and settlements as documents, reversals as their own state |
+| T6 | closed: transfers as documents, never money |
+| T7 | closed: adjustments as signed quantities; `stock_entry` deliberately not wired (never a branch fact) |
 
 Routing is provisional: T1 delivers two independent units of server work (the admin read seam and
 the branch scope), and the writer rule may move them to parallel writers once their Allowed edit
@@ -221,3 +221,31 @@ decidable unit, and splitting them would produce three commits that cannot be ve
   so under the filter bar. The alternative — a second widened request or a new endpoint — was rejected for
   this slice; if it proves annoying in use, the fix is the directory already served at
   `/api/admin/branches`.
+
+- **L19** T3-T7 delivered: eight sources in `ledgerSources()` — cash, sale, return, purchase,
+  settlement, transfer, adjustment and the purchase fund — with the money-XOR-quantity extension the
+  quantity families needed. Verified by the parent: `gofmt`/`vet`/`build` clean; `./scripts/test-pg-fixture.sh
+  run -- go -C apps/api test ./internal/ledger ./internal/httpapi -count=1` → `ok ledger 10.867s`,
+  `ok httpapi 320.513s`, teardown clean; `tsc --noEmit` exit 0; `vitest` 35 passed on the two ledger
+  files; `npm test` **5 083 passed / 1 skipped**; `npm run build` exit 0.
+- **L20** Four findings from wiring the sources, recorded because each changes what the ledger means:
+  1. **`stock_entry` is never a branch fact, so it has no source.** `CreateEntry` requires
+     `warehouseAdmin` and writes `location_id = warehouseLocationID` (verified at
+     `apps/api/internal/stockentries/store.go:110,157`), and the warehouse is never a branch (L14). The
+     kind stays admitted by the filter and answers like any empty filter; a source would return nothing
+     for ever. `stock_entry` is therefore the one kind of S3's eight that this list cannot publish, and
+     the doc says so in those words.
+  2. **A devolución writes its own drawer row too** (migration 080), so the money leaving the till exists
+     twice — as that row and as the return document. The cash source excludes `kind <> 'devolucion'`, and
+     that same predicate also excludes a cancelación's drawer row, which is exactly what S4 requires: a
+     cancelled sale is a document whose state says cancelled, never a negative entry.
+  3. **A transfer between two branches is one line per answer**, not one per participant: the line id is
+     `transfer-<id>`, so `branch=all` shows it once and asking for either branch shows it once. If a
+     reviewer wants it under both branches in the same answer, the id has to become pair-scoped, and that
+     is a contract change, not a bug fix.
+  4. **A settlement's line instant is `coalesce(closed_at, cut_at)`**, because the first settlement of a
+     branch has `period_start` = 2019-12-31, far outside any window a reader asks for.
+- **L21** Known limit, stated rather than hidden: the ledger's store tests clear `must_change_password`
+  for the operational accounts they provision (the same statement the settlement fixture makes) so that
+  sales, purchases, returns and settlements can be signed by real sessions. The ledger's own gate still
+  refuses a session that owes the change, and its own test is unchanged.
