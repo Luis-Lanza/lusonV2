@@ -42,10 +42,10 @@ labels them with, and the specs that pin both.
 
 | ID | Specs | Route | Commit |
 |----|-------|-------|--------|
-| T1 | S1, S2, S5 | inline + worker | client: `windowOf` composes `-04:00` |
-| T2 | S1, S3, S4, S5 | inline + worker | server: label rendered in the fixed Bolivia offset |
-| T3 | S3, S5 | inline + worker | web harness + Go test helper read the published instants |
-| T4 | S6 | inline + worker | boundary test: 21:30 on the last day is inside the window |
+| T1 | S1, S2, S5 | inline + worker | client: `windowOf` composes `-04:00` — closed |
+| T2 | S1, S3, S4, S5 | inline + worker | server: label rendered in the fixed Bolivia offset — closed |
+| T3 | S3, S5 | inline + worker | web harness + Go test helper read the published instants — closed |
+| T4 | S6 | inline + worker | boundary test: 21:30 on the last day is inside the window — closed |
 
 ## Log
 
@@ -69,3 +69,9 @@ labels them with, and the specs that pin both.
   `timeZone: 'America/La_Paz'` and the words «(hora Bolivia)», and `closingModel.ts`,
   `WarehouseWarrantyCases.tsx` and `WarrantyCases.tsx` do the same. The range read is the one place
   that did not.
+
+- **L5** Delivered and merged: **PR #35**, merge commit `7157905`, 2026-12-04T10:37:47Z. Branch
+  `fix/rango-hora-bolivia` deleted (local and remote). The single commit `ae4792a` holds all four
+  tasks: 7 files, +218/−35, touching `httpapi/metrics.go` + `metrics_test.go`,
+  `MetricsConsolidated.tsx` + `.test.tsx`, the e2e `harness.ts`, and the two ODD documents. CI on the
+  pull request: `frontend`, `go`, `go-postgresql` all SUCCESS. T1–T4 closed by that commit.
