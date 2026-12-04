@@ -48,6 +48,12 @@ const (
 	metricsRangeDayLayout = "02/01/2006"
 )
 
+// metricsRangeZone is the calendar the range mode states its days in: Bolivia's, written as a fixed offset and
+// never looked up by name. The production image is built from scratch with no time/tzdata, so
+// time.LoadLocation would fail there while passing on a machine that has /usr/share/zoneinfo. Bolivia has not
+// observed daylight saving since 1932, so one offset is the whole rule (S1, S4).
+var metricsRangeZone = time.FixedZone("America/La_Paz", -4*60*60)
+
 // The computed period this read publishes first: the window from the cut of the last closed
 // settlement of the branch to the instant of the read (S3, S4). Its kind and its token are the same
 // word, and it is this contract's own period -- never a fourth kind of the Compras selector, which
@@ -326,18 +332,19 @@ func metricsRangeQuery(raw string) (time.Time, time.Time, error) {
 
 // metricsRangeSelector is the whole selector of a range read: one period that names the window and nothing
 // else, so a row cannot offer a settlement it did not read. The period states both bounds as the instants the
-// request stated and labels them with the calendar days they cover, which is the one thing a reader of a
-// range needs and a settlement's cut cannot give -- a cut is an instant of a document and a range is a
+// request stated and labels them with the Bolivia calendar days they cover, which is the one thing a reader of
+// a range needs and a settlement's cut cannot give -- a cut is an instant of a document and a range is a
 // stretch of the calendar (S5, S5b). The days are rendered from the same instants that are published beside
-// them, so the words and the numbers can never disagree.
+// them and in the fixed Bolivia offset those days are read in, so the words and the numbers can never disagree
+// (S1, S3).
 func metricsRangeSelector(from, to time.Time) ([]purchases.Period, purchases.Period, error) {
 	start, end := from, to
 	if start.IsZero() || end.IsZero() || !start.Before(end) {
 		return nil, purchases.Period{}, purchases.ErrInvalid
 	}
 	period := purchases.Period{Kind: metricsRangeKind, From: &start, To: &end,
-		Label: "Del " + start.UTC().Format(metricsRangeDayLayout) + " al " +
-			end.UTC().Format(metricsRangeDayLayout)}
+		Label: "Del " + start.In(metricsRangeZone).Format(metricsRangeDayLayout) + " al " +
+			end.In(metricsRangeZone).Format(metricsRangeDayLayout)}
 	return []purchases.Period{period}, period, nil
 }
 
@@ -692,10 +699,11 @@ func metricsPeriodEntry(period purchases.Period) (purchasePeriodDTO, error) {
 }
 
 // metricsRangePeriodRecord publishes the calendar window of a range read (S5b): its two bounds as the
-// instants the request stated, the words of the days they cover, and no settlement, because a range names no
-// document. The label is rebuilt here instead of trusted, so a period whose words disagree with its own
-// bounds is a shape this contract never wrote and fails closed instead of printing two versions of one
-// window.
+// instants the request stated, the words of the Bolivia days they cover, and no settlement, because a range
+// names no document. The label is rebuilt here instead of trusted, so a period whose words disagree with its
+// own bounds is a shape this contract never wrote and fails closed instead of printing two versions of one
+// window. The days are Bolivia's -- the fixed offset and never a named-zone lookup -- so the words name the same
+// days the instants cover for the operator who typed them (S1, S3, S4).
 func metricsRangePeriodRecord(period purchases.Period) (purchasePeriodDTO, error) {
 	unavailable := func() (purchasePeriodDTO, error) {
 		return purchasePeriodDTO{}, purchases.ErrUnavailable
@@ -712,8 +720,8 @@ func metricsRangePeriodRecord(period purchases.Period) (purchasePeriodDTO, error
 	if !ok {
 		return unavailable()
 	}
-	expected := "Del " + period.From.UTC().Format(metricsRangeDayLayout) + " al " +
-		period.To.UTC().Format(metricsRangeDayLayout)
+	expected := "Del " + period.From.In(metricsRangeZone).Format(metricsRangeDayLayout) + " al " +
+		period.To.In(metricsRangeZone).Format(metricsRangeDayLayout)
 	if period.Label != expected {
 		return unavailable()
 	}

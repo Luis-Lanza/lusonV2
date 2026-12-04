@@ -57,15 +57,20 @@ function dayStart(day: string): number | null {
 }
 
 /**
- * The window the typed days name, as the two RFC3339 instants the read takes. The server's own window is
- * half-open at the second it is given, so the upper bound is the LAST second of the day the operator chose:
- * the period the answer publishes then labels exactly those two days, and the words on the screen and the
- * instants behind them can never disagree. Null is the refusal the screen states without asking anything.
+ * The window the typed days name, as the two RFC3339 instants the read takes. The days are Bolivia's, so the
+ * window is the Bolivia calendar day: from 00:00:00 to 23:59:59 of `America/La_Paz` (UTC−4). The server's own
+ * window is half-open at the second it is given, so the upper bound is the LAST second of the day the operator
+ * chose: the period the answer publishes then labels exactly those two days, and the words on the screen and
+ * the instants behind them can never disagree. Null is the refusal the screen states without asking anything.
+ *
+ * The offset travels written into the text, never as a browser-local or UTC default, so the server reads the
+ * window the operator meant and never has to guess a zone. It is the fixed −04:00 and not a named-zone lookup
+ * on purpose: Bolivia has observed no daylight saving since 1932, so one offset is the whole rule.
  */
 function windowOf(desde: string, hasta: string): ConsolidatedSelection | null {
   if (dayStart(desde) === null || dayStart(hasta) === null) return null;
-  const from = `${desde}T00:00:00Z`;
-  const to = `${hasta}T23:59:59Z`;
+  const from = `${desde}T00:00:00-04:00`;
+  const to = `${hasta}T23:59:59-04:00`;
   // A window has to have width, and the day it starts on is read first: `2026-11-13 . . . 2026-11-12`.
   return Date.parse(from) < Date.parse(to) ? { mode: 'range', from, to } : null;
 }

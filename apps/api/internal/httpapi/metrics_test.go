@@ -1989,15 +1989,18 @@ func TestTheWarehouseReadsEveryBranchAtOnceOverHTTP(t *testing.T) {
 }
 
 // rangeLabelOf is the exact words the range period states for a window -- «Del 01/12/2026 al 15/12/2026» --
-// derived from the day of each bound as the RFC3339 text the answer publishes states it, so the assertion
-// reads the contract's own words from the document instead of restating a date layout.
+// derived from each bound as the RFC3339 text the answer publishes states it, so the assertion reads the
+// contract's own words from the document instead of restating a date layout. The day of a bound is the one it
+// covers in Bolivia, which is where the range states its days: a bound published as `2026-12-01T03:00:00Z`
+// belongs to the 30th, and slicing the UTC text would name the wrong day for four hours of every day (S1, S3).
 func rangeLabelOf(t *testing.T, from, to string) string {
 	t.Helper()
 	day := func(moment string) string {
-		if len(moment) < len("2006-01-02") || moment[4] != '-' || moment[7] != '-' {
+		parsed, err := time.Parse(time.RFC3339Nano, moment)
+		if err != nil {
 			t.Fatalf("the range of the fixture is not an instant: %q", moment)
 		}
-		return moment[8:10] + "/" + moment[5:7] + "/" + moment[0:4]
+		return parsed.In(metricsRangeZone).Format(metricsRangeDayLayout)
 	}
 	return "Del " + day(from) + " al " + day(to)
 }
@@ -2165,5 +2168,84 @@ func TestTheWarehouseReadsEveryBranchRangeOverHTTP(t *testing.T) {
 	plain := consolidatedRows(t, f.serve(t, f.request(1, "GET", "/api/closings/branches/metrics", "")), 200)
 	if len(plain) != 2 || plain[0].State == "" || plain[1].State == "" {
 		t.Fatalf("the literal path must answer the last-closing array: %+v", plain)
+	}
+}
+
+// saleAt moves a sale's own clock, which is the instant every window of this read filters on. A sale is
+// immutable by trigger, so the guard that freezes its row is disabled for the shortest possible window,
+// exactly as the sale fixture of this repository already does to backdate one.
+func (f *metricsHTTPFixture) saleAt(t *testing.T, saleID int64, at time.Time) {
+	t.Helper()
+	if _, err := f.p.Exec(f.ctx, "ALTER TABLE sales DISABLE TRIGGER protect_sales"); err != nil {
+		t.Fatal("the sale-clock fixture could not open")
+	}
+	defer func() {
+		if _, err := f.p.Exec(f.ctx, "ALTER TABLE sales ENABLE TRIGGER protect_sales"); err != nil {
+			t.Fatal("the sale-clock fixture could not be closed")
+		}
+	}()
+	if _, err := f.p.Exec(f.ctx, "UPDATE sales SET created_at=$1 WHERE id=$2", at, saleID); err != nil {
+		t.Fatalf("the sale could not be moved to %s: %v", at, err)
+	}
+}
+
+// TestARangeReadsTheLastHoursOfTheBolivianDay pins the boundary of the calendar window (S1, S2, S3, S6): the
+// days the operator typed are Bolivia's, so a sale at 21:30 of the last day is inside the window -- the four
+// hours between the close of that day's read in UTC and its Bolivian midnight, which the previous window never
+// read. The window is composed exactly as the screen composes it, with the fixed offset written into the text.
+func TestARangeReadsTheLastHoursOfTheBolivianDay(t *testing.T) {
+	f := metricsFixture(t)
+	_, product := f.metricsProduct(t, 3, "Agua acidulada")
+	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=3,reserved=0
+ WHERE location_id=3 AND variant_id=$1`, product); err != nil {
+		t.Fatalf("the stock of the product could not be stated: %v", err)
+	}
+	sale := saleCreatedWire(t, f.serve(t, f.request(3, "POST", "/api/sales",
+		saleProductBody(product, 3, "1900.00"))))
+	// The sale happened at 21:30 of the 30th in Bolivia, which is 01:30 of December the 1st in UTC: the exact
+	// hours a window closed at the UTC end of the day never reached.
+	f.saleAt(t, sale.ID, time.Date(2026, time.November, 30, 21, 30, 0, 0, metricsRangeZone))
+	// One read of the row of the branch that sold, in the window the screen composes for «desde 2026-11-01
+	// hasta 2026-11-30»: the two Bolivia days with their offset written into the text.
+	type rangeRead struct {
+		Sales struct {
+			Total string `json:"total"`
+			Sales int64  `json:"sales"`
+			Units int64  `json:"units"`
+		} `json:"sales"`
+		Period struct {
+			Label string `json:"label"`
+		} `json:"period"`
+	}
+	read := func(query string) rangeRead {
+		t.Helper()
+		rows := consolidatedRows(t, f.serve(t, f.request(1, "GET",
+			"/api/closings/branches/metrics?"+query, "")), 200)
+		if len(rows) != 2 || rows[0].BranchID != 2 || rows[1].BranchID != 3 || rows[1].Metrics == nil {
+			t.Fatalf("%s must answer every live branch in branch order: %+v", query, rows)
+		}
+		var row rangeRead
+		if json.Unmarshal(*rows[1].Metrics, &row) != nil {
+			t.Fatalf("the range row is not decodable: %s", *rows[1].Metrics)
+		}
+		return row
+	}
+	window := read("from=2026-11-01T00:00:00-04:00&to=2026-11-30T23:59:59-04:00")
+	if window.Sales.Total != "5700.00" || window.Sales.Sales != 1 || window.Sales.Units != 3 {
+		t.Fatalf("the range must read the sale of 21:30 of its last Bolivian day: %+v", window.Sales)
+	}
+	// The words name the Bolivia days the instants cover, and never the UTC ones (S3).
+	if window.Period.Label != "Del 01/11/2026 al 30/11/2026" {
+		t.Fatalf("the range must state its Bolivia days, got %q", window.Period.Label)
+	}
+	// And the boundary really moved: the very same sale is outside the window the screen composed before, so
+	// the assertion above is about the four hours that were never read and not about a window that moved for
+	// another reason (S6).
+	before := read("from=2026-11-01T00:00:00Z&to=2026-11-30T23:59:59Z")
+	if before.Sales.Total != "0.00" || before.Sales.Sales != 0 || before.Sales.Units != 0 {
+		t.Fatalf("a window closed at the UTC end of the day cannot read the sale: %+v", before.Sales)
+	}
+	if before.Period.Label != "Del 31/10/2026 al 30/11/2026" {
+		t.Fatalf("the UTC window names other Bolivia days: %q", before.Period.Label)
 	}
 }
