@@ -78,6 +78,7 @@ with "hoy" as the default, not the settlement period.
 | T5 | closed: purchases and settlements as documents, reversals as their own state |
 | T6 | closed: transfers as documents, never money |
 | T7 | closed: adjustments as signed quantities; `stock_entry` deliberately not wired (never a branch fact) |
+| T8 | S1-S8 | inline | closed: the browser suite of the screen (`apps/web/e2e/ledger/`, project `libro`), `6ac0407` |
 
 Routing is provisional: T1 delivers two independent units of server work (the admin read seam and
 the branch scope), and the writer rule may move them to parallel writers once their Allowed edit
