@@ -70,7 +70,8 @@ with "hoy" as the default, not the settlement period.
 
 | ID | Specs | Route | Commit |
 |----|-------|-------|--------|
-| T1 | S1, S2, S6, S7, S9, S10 | inline | |
+| T0 | S3, S5, S8 | inline | design: `design/libro-de-todo/` — direction 01 chosen (L12) |
+| T1 | S1, S2, S6, S7, S9, S10 | inline + worker | closed: `internal/ledger` + `/api/ledger`, cash movements wired |
 | T2 | S3, S4, S5, S8 | inline | |
 | T3 | S2, S6, S9, S11 | inline | |
 | T4 | S2, S6, S9 | inline | |
@@ -122,3 +123,76 @@ surfaces are disjoint and known. Nothing is committed yet.
   publishes only `POST`); `GET /api/inventory` accepts any `location_id` without an actor check,
   guarded only in the browser (`apps/web/src/useInventory.ts:508-513`) — the precedent this vertical
   must not repeat (S9).
+
+- **L10** «bien comencemos la siguiente vertical, considerando gentle desgin tambien» — start the
+  vertical with the design first, before any code. Design done per that instruction:
+  `design/libro-de-todo/` with three directions (`01-una-sola-lista.html` one chronological list with
+  the detail unfolding under the line, `02-dia-por-sucursal.html` one block per branch with its own
+  chronology, `03-listado-y-detalle.html` a table with the detail in a rail at the side), a manifest
+  in `design/libro-de-todo/design.json` pointing `feature` at this document, and the three rendered at
+  1440 and 390 px with no horizontal overflow. **No artboard is chosen yet**: the choice is the
+  human's, and every line below stays pending until it is made. `design/system.md` was re-synced first
+  because it was older than 8 changed stylesheets; the sync found the colour, size, weight, radius and
+  spacing layers unchanged, added the monospace document-code family, two selection rings, one letter
+  spacing, two settlement layout properties and two breakpoints, and reported one real project defect:
+  `warehouse-warranty.css:21,33` uses `var(--ink)` and no stylesheet declares it.
+
+- **L11** Design constraints this vertical's screens must honour, taken from the specs and visible in
+  all three directions: the screen states «Solo lectura» once and paints no primary action (S1); the
+  branch filter, the kind filter and the time filter are the only three and they run in the server
+  (S6, S7); the list publishes no total, no balance and no cross-branch figure, and the footnote says
+  in words what it does not say (S8); a branch with nothing in the window states words, never a zero
+  (`02`, the idle Sucursal D) — the same rule the consolidated metrics screen already follows; the six
+  visible facts of a line are moment, branch, kind, concept, author and amount-or-code (S3); and a
+  cancelled document is published as a document whose state says cancelled, never as a negative entry
+  (S4).
+
+- **L12** «01 · Una sola lista de todo» — the direction is chosen: one chronological list across every
+  branch, with the branch as a fact of the line and the document unfolding under it. Handed off to
+  implementation as T0 (`design/libro-de-todo/01-una-sola-lista.html`); the other two boards stay as
+  alternatives and are not implemented. Consequences the implementation inherits from the chosen
+  board, all of them already in the specs: the six visible facts of a line (S3); the detail is the
+  document that exists, opened under the line rather than re-implemented (S5); no total, no balance
+  and no cross-branch figure, with a footnote saying so in words (S8); and because the list mixes
+  every branch, the branch filter is the reader's only way to isolate one — which is why it must run
+  in the server (S6) and not be a browser-side narrowing of a page that already arrived.
+
+- **L13** T1 delivered: `apps/api/internal/ledger` (contract, one read, the cash-book source) and
+  `apps/api/internal/httpapi/ledger.go` (`NewWithLedger`, the one literal `/api/ledger`, the strict
+  query, the Bolivia half-open window, the published keys), mounted last in `cmd/server/main.go`,
+  documented in `apps/api/docs/ledger.md`. Verified by the parent on real PostgreSQL:
+  `./scripts/test-pg-fixture.sh run -- go -C apps/api test ./internal/ledger ./internal/httpapi -count=1`
+  → `ok ledger 3.387s`, `ok httpapi 280.973s`, teardown clean; `gofmt -l` silent, `go vet ./...` and
+  `go build ./...` exit 0.
+- **L14** Two decisions T1 had to take that the specs did not settle, recorded so they are not silently
+  re-litigated:
+  1. **`branch=1` (the warehouse) is `400`**, not a branch: the filter names branches and the warehouse is
+     not one. `branch=all` and an absent `branch` are the same read, and `filter.branch_name` is `null`
+     for `all` instead of an invented label.
+  2. **The cash source reads `branch_cash_ledger`, the signed view**, instead of signing
+     `branch_cash_movements` in Go. A correction carries the opposite direction of the movement it
+     answers, and the view already states it; restating the sign here would create a second place where
+     the drawer's direction is decided.
+- **L15** Known overlap T5 must resolve, deliberately NOT taken in T1: rows with `closing_id IS NOT NULL`
+  (a settlement's own aporte/recaudación) are published as cash entries today, so when the settlement
+  source is wired the same money would appear twice. The fix then is a `closing_id IS NULL` in the cash
+  source, and choosing it now would have hidden the settlement's money instead of the duplicate.
+  Also pending for T2/T3: since migration 061 an expense's note may be empty while its motive carries the
+  meaning, so `Gasto` alone is published today; the refinement is
+  `coalesce(nullif(btrim(description),''), category_label)`.
+
+## Slice boundaries
+
+The vertical is bigger than one reviewable slice, so its commits are planned as slices a reviewer can
+take alone, in this order. They are NOT chained pull requests yet: the delivery shape is the human's
+call when publishing.
+
+| Slice | Commits | What a reviewer reads |
+| --- | --- | --- |
+| 1. The read seam | `feat(ledger)` — `internal/ledger`, `httpapi/ledger.go`, the wiring, `docs/ledger.md`, the tests | one new route, its gate, its query contract and its window rule; no existing surface touched except the composition line in `cmd/server/main.go` |
+| 2. The line and its detail | T2 — the screen, its six facts, the two classes, the footnote that says what is not published | the web slice, against the design chosen in L12 |
+| 3. The remaining kinds | T3-T7, one commit per kind family | each source statement and its own concept vocabulary |
+
+Slice 1 landed as `01c285b` (2 019 lines, of which 934 are the two test files). It is over the
+~400-line review slice on purpose: the route, its gate, its query contract and its window rule are one
+decidable unit, and splitting them would produce three commits that cannot be verified alone.
