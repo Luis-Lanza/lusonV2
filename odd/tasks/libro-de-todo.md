@@ -306,3 +306,17 @@ decidable unit, and splitting them would produce three commits that cannot be ve
   arnés escondía el tipo que la pantalla sí escribe. Una cancelación en el mismo run lo volvió un rojo real,
   y se corrigió el arnés —el mapa es ahora el de la pantalla—, no la prueba ni la pantalla.
   Gate observado tras el arreglo: suite completa **148 passed / 1 skipped**, exit 0, 1.9 m, teardown limpio.
+
+- **L26** Un defecto que sólo el navegador contra datos reales podía mostrar: la pantalla publicaba
+  `in_transit` —el token crudo en inglés— en el mismo renglón donde las demás líneas dicen «Anulada» o
+  «Registrada». `ledgerStateNames` cubría las ventas, las compras y las rendiciones, pero **no el ciclo de
+  una transferencia**, que el contrato publica como `pending … received · cancelled`
+  (`apps/api/docs/ledger.md`, tabla de familias). Ningún test de unidad lo veía porque el fixture sólo
+  ejercía `cancelled`; el E2E tampoco, porque afirmaba la palabra «anulada» y nada más.
+  Cerrado con RED primero: un test que recorre **todos** los estados que el contrato publica (12 tokens, de
+  las cuatro familias) y exige el nombre de la pantalla y la ausencia del token. El arreglo extiende el mapa
+  con los cinco estados de la transferencia y ordena el resto por familia. El contrato ahora tiene una
+  sección «Reading a state» que declara que el token es del servidor y el nombre es de la pantalla, y que un
+  estado nuevo entra en la tabla y se nombra en toda pantalla que lo lea.
+  Gate observado: `tsc` 0; `Ledger.test.tsx` 13/13; `npm test` **5 087 passed / 1 skipped** (era 5 086);
+  verificación de navegador contra la instancia de demo, 18/18 comprobaciones.

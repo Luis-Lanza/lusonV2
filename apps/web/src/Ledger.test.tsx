@@ -118,6 +118,28 @@ describe('the ledger screen', () => {
     expect(row).not.toHaveTextContent('Bs');
   });
 
+  it('names every state the contract publishes, and never prints its token', async () => {
+    // The contract publishes five states of a transfer (`pending`, `approved`, `in_transit`, `received`,
+    // `cancelled`) and four of a settlement. A token the map does not know is printed as it arrived, which
+    // is how `in_transit` ended up on screen beside «Anulada» and «Registrada»: two vocabularies in one
+    // list. Every state of the contract reads in the product's own words.
+    const states = ['pending', 'approved', 'in_transit', 'received', 'cancelled',
+      'open', 'proposed', 'rejected', 'closed', 'registered', 'reversed', 'reversal'];
+    const named: Record<string, string> = {
+      pending: 'Pendiente', approved: 'Aprobada', in_transit: 'En tránsito', received: 'Recibida',
+      cancelled: 'Anulada', open: 'Abierta', proposed: 'Propuesta', rejected: 'Rechazada',
+      closed: 'Cerrada', registered: 'Registrada', reversed: 'Anulada', reversal: 'Contra-documento',
+    };
+    for (const state of states) {
+      setup(() => json(answerOf([saleDocument({ state })])));
+      const row = await screen.findByRole('listitem');
+      expect(row).toHaveTextContent(named[state]);
+      // And the raw token is not what the reader sees, ever.
+      expect(row).not.toHaveTextContent(state);
+      cleanup();
+    }
+  });
+
   it('states the total of the filtered set and offers the next page instead of implying the page is it', async () => {
     const lines = Array.from({ length: 25 }, (_, index) => cashEntry({
       id: `cash-${index + 1}`, at: `2026-03-14T18:${String(index).padStart(2, '0')}:00-04:00`,

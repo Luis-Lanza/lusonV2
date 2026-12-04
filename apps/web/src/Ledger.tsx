@@ -45,9 +45,16 @@ const ledgerKindNames: Readonly<Record<LedgerKind, string>> = {
  * printed as it arrived instead of being guessed into a word the server never published.
  */
 const ledgerStateNames: Readonly<Record<string, string>> = {
-  cancelled: 'Anulada', issued: 'Emitida',
+  // A sale, and the cancellation that answers it: the same word, because the state is the same fact.
+  issued: 'Emitida', cancelled: 'Anulada',
+  // A purchase and its counter-document.
   registered: 'Registrada', reversed: 'Anulada', reversal: 'Contra-documento',
+  // A settlement, through its four states.
   open: 'Abierta', proposed: 'Propuesta', rejected: 'Rechazada', closed: 'Cerrada',
+  // A transfer, through its whole cycle: the five states the transfers contract persists. `pending` to
+  // `received` are a journey and its two ends, and the branch that reads this list must not meet an
+  // English token where the rest of the screen writes Spanish.
+  pending: 'Pendiente', approved: 'Aprobada', in_transit: 'En tránsito', received: 'Recibida',
 };
 
 /** The page size every read of this screen asks for: the contract's own default. */

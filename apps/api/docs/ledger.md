@@ -189,6 +189,15 @@ names, so a transfer between two branches answers each of them and is one line o
 The instant of a **settlement** line is the instant the document became a fact: when it closed once
 it is closed, and the cut of its period while it is still open.
 
+### Reading a state
+
+`state` is the document's own token, and the table above is the whole closed list of them per family.
+The token is the server's fact; the screen reads it in the product's own words and **never prints the
+token beside them** — one list cannot mix «Anulada», «Registrada» and `in_transit` in the same column.
+A state a client does not know is printed as it arrived rather than guessed into a word this contract
+never published, which is the reason the list is stated here: a state added to a family is added to
+this table and named on every screen that reads it.
+
 ## What this contract deliberately does not publish
 
 - No sum of amounts, no period total, no per-kind total and no running balance: the only number
