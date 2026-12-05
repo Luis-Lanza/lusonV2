@@ -20,6 +20,13 @@ services:
       LUSON_WEB_DIR: /srv/web
     ports:
       - "127.0.0.1:${LUSON_HTTPS_PORT:?Explicit loopback HTTPS port required}:8443"
+    # Same probe as the image: the binary asks its own listener, no shell needed.
+    healthcheck:
+      test: [CMD, /usr/local/bin/server, healthcheck]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     secrets: [database_url, tls_cert, tls_key]
     depends_on:
       db:

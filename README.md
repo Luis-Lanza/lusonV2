@@ -233,9 +233,20 @@ out of scope for L05. No pixel-perfect claim is made.
    listener opening. The server itself terminates TLS; forwarded headers are
    not trusted and no third deployment service is assumed.
 
+`GET /api/health` is the service probe, registered beside the auth contract. It
+needs no session, sets no cookie and writes nothing to the database: it answers
+`{"status":"ok"}` with 200 only when PostgreSQL answers a ping bounded to two
+seconds, and `{"status":"unavailable"}` with 503 otherwise, and it publishes no
+DSN, build version, row count or migration state. The runtime image is
+`scratch` — no shell, `curl` or `wget` — so the probe is the server binary itself:
+`server healthcheck` requests the local listener derived from `LUSON_ORIGIN` and
+`LUSON_LISTEN` over the configured certificate, and exits 0 on the healthy
+document, 1 on every other answer. The image declares `HEALTHCHECK` with that
+probe and the `app` service of `compose.yaml` declares the same one.
+
 The server calls `bootstrap.Initialize(ctx, pool, profile)` once on startup.
-It does not provision accounts, overwrite balances, serve fake business/health
-responses or expose public registration, public recovery or direct inventory write routes.
+It does not provision accounts, overwrite balances, invent business responses
+or expose public registration, public recovery or direct inventory write routes.
 Protected account administration uses the separate authenticated admin contract.
 Transfer mutations use their separate authenticated API contract.
 Compiled public assets are composed outside the API mux; unknown paths never

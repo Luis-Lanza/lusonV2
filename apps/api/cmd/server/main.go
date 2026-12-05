@@ -35,6 +35,11 @@ import (
 )
 
 func run() (result error) {
+	// A scratch image has no shell or HTTP client, so the container probe is this
+	// same binary: one subcommand, no new configuration knob.
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		return healthcheck()
+	}
 	if len(os.Args) != 1 {
 		return errors.New("arguments are not accepted")
 	}
@@ -109,6 +114,13 @@ func run() (result error) {
 		return errors.New("realtime startup unavailable")
 	}
 	api, err := httpapi.NewWithStockEntries(service, httpCfg, inventory.New(pool), transfers.New(pool), stockentries.New(pool), broker, stockadjustments.New(pool))
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
+	// The health probe mounts beside the auth contract: it needs no session, it
+	// owns only its own path, every composed surface keeps its exact behavior, and
+	// the answer comes from the database ping alone.
+	api, err = httpapi.NewWithHealth(api, pool)
 	if err != nil {
 		return errors.New("API initialization failed")
 	}
