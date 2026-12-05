@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -143,7 +145,26 @@ func TestStartupAtHeadReappliesNothing(t *testing.T) {
 func ownedDatabase(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
 	pool := testpg.Open(t)
-	return pool, pool.Config().ConnString()
+	cc := pool.Config().ConnConfig
+	// The isolation target is never the shared fixture database: a startup that points
+	// there migrates it, and every other package's audit then sees a schema that this
+	// test wrote.
+	if cc.Database == "luson_test" {
+		t.Fatal("the startup target must not be the shared fixture database")
+	}
+	// `Config().ConnString()` would name the ADMIN database: pgx keeps the string it
+	// parsed while testpg repoints the parsed config. The DSN is rebuilt from the fields
+	// the pool really uses, and the transport is the fixture's choice, not this test's.
+	target := url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(cc.User, cc.Password),
+		Host:   net.JoinHostPort(cc.Host, strconv.FormatUint(uint64(cc.Port), 10)),
+		Path:   "/" + cc.Database,
+	}
+	if original, err := url.Parse(pool.Config().ConnString()); err == nil && original.RawQuery != "" {
+		target.RawQuery = original.RawQuery
+	}
+	return pool, target.String()
 }
 
 // startOwned runs the real startup entry point and closes what it opened before
