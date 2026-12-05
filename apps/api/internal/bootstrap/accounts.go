@@ -32,6 +32,10 @@ func Provision(ctx context.Context, pool *pgxpool.Pool, credentials []Credential
 	if err := db.Check(ctx, pool); err != nil {
 		return err
 	}
+	locations, err := catalog.LoadLocations()
+	if err != nil {
+		return err
+	}
 	hashes := make([]string, 3)
 	for i, c := range credentials {
 		var err error
@@ -48,7 +52,7 @@ func Provision(ctx context.Context, pool *pgxpool.Pool, credentials []Credential
 		if count != 0 {
 			return errors.New("existing accounts present; provisioning refused")
 		}
-		for _, location := range catalog.Locations() {
+		for _, location := range locations {
 			var name string
 			if err := tx.QueryRow(ctx, "SELECT name FROM locations WHERE id=$1", location.ID).Scan(&name); err != nil {
 				return errors.New("three existing locations required")

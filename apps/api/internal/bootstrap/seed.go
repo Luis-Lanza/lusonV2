@@ -1,22 +1,36 @@
-// Package bootstrap owns explicitly gated, one-time trial data initialization.
+// Package bootstrap owns the explicitly gated first installation of a database:
+// the fictional local-trial seed and the documented import of the versioned source.
 package bootstrap
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"luson/api/fixtures"
 	"luson/api/internal/catalog"
 	"luson/api/internal/config"
 	"luson/api/internal/db"
 )
 
-const stockOrigin = "fictional-local-trial-v1"
+// The two provenances an installation may declare, and the only two migration 085
+// admits. Each names the act that seeded the stock and its version, never a customer, a
+// branch, an operator or a date: those are not the origin of stock.
+const (
+	// stockOriginTrial is the fictional local trial: invented quantities, honest only
+	// for an installation that says it is a trial.
+	stockOriginTrial = "fictional-local-trial-v1"
+	// stockOriginImport is the first installation of a deployment from the versioned
+	// files: the catalog and the locations this repository versions, with the zero
+	// balance matrix, so nothing observed and nothing invented starts the stock.
+	stockOriginImport = "versioned-catalog-import-v1"
+)
+
+// knownOrigins is what a complete installation may declare. A third procedure has to add
+// its own value to migration 085 as well, and this list is where a check notices.
+func knownOrigins() []string { return []string{stockOriginTrial, stockOriginImport} }
 
 // Initialize is the later server's entry point. Production applies only schema;
 // it cannot silently acquire fictional balances. Schema and seed each have
@@ -34,48 +48,49 @@ func Initialize(ctx context.Context, pool *pgxpool.Pool, profile config.Profile)
 	return nil
 }
 
-// Seed never repairs partial datasets or overwrites operational quantities.
+// Seed never repairs partial datasets or overwrites operational quantities. It writes the
+// fictional provenance, so it refuses an installation that declares the import's.
 func Seed(ctx context.Context, pool *pgxpool.Pool, profile config.Profile) error {
 	if profile != config.LocalTrial {
 		return errors.New("fictional initialization requires explicit local-trial profile")
 	}
-	source, err := catalog.Load()
+	source, err := catalog.LoadSource()
 	if err != nil {
 		return err
 	}
 	return db.Locked(ctx, pool, func(tx pgx.Tx) error {
-		initialized, err := state(ctx, tx, source)
+		initialized, err := state(ctx, tx, source, stockOriginTrial)
 		if err != nil {
 			return err
 		}
 		if initialized {
 			return nil
 		}
-		for _, location := range catalog.Locations() {
+		for _, location := range source.Locations {
 			if _, err := tx.Exec(ctx, "INSERT INTO locations(id,name) VALUES($1,$2)", location.ID, location.Name); err != nil {
 				return err
 			}
 		}
-		for _, entry := range source.Entries {
+		for _, entry := range source.Catalog.Entries {
 			if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,brand,model,capacity_ah) VALUES($1,$2,$3,$4::numeric)", entry.ID, entry.Brand, entry.Model, string(entry.Capacity)); err != nil {
 				return err
 			}
 		}
-		for _, variant := range source.Variants() {
+		for _, variant := range source.Catalog.Variants() {
 			if _, err := tx.Exec(ctx, "INSERT INTO catalog_variants(id,catalog_entry_id,polarity) VALUES($1,$2,$3)", variant.ID, variant.CatalogID, string(variant.Polarity)); err != nil {
 				return err
 			}
-			for _, location := range catalog.Locations() {
+			for _, location := range source.Locations {
 				existing := trialQuantity(location.ID, variant.ID)
 				if _, err := tx.Exec(ctx, "INSERT INTO inventory_balances(location_id,variant_id,existing,reserved) VALUES($1,$2,$3,0)", location.ID, variant.ID, existing); err != nil {
 					return err
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO initialization_metadata(id,source_sha256,fixture_sha256,stock_origin) VALUES(1,$1,$2,$3)", source.SourceSHA, fixtureHash(), stockOrigin); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO initialization_metadata(id,source_sha256,fixture_sha256,stock_origin) VALUES(1,$1,$2,$3)", source.Catalog.SourceSHA, catalog.FixtureSHA256(), stockOriginTrial); err != nil {
 			return err
 		}
-		_, err = state(ctx, tx, source)
+		_, err = state(ctx, tx, source, stockOriginTrial)
 		return err
 	})
 }
@@ -83,21 +98,25 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, profile config.Profile) error
 // trialQuantity is fictional, deterministic, varied and deliberately includes
 // zero stock. Each location has a distinct quantity for every variant.
 func trialQuantity(locationID, variantID int) int64 { return int64((variantID*7 + locationID*11) % 31) }
-func fixtureHash() string {
-	hash := sha256.Sum256(fixtures.Catalog)
-	return hex.EncodeToString(hash[:])
-}
 
-// Check accepts a fully empty schema or a complete initialized dataset;
-// abnormal partial data is an error, not an invitation to backfill it.
+// Check accepts a fully empty schema or a complete initialized dataset; abnormal
+// partial data is an error, not an invitation to backfill it. Either provenance an
+// installation may declare is accepted, because both are complete installations.
 func Check(ctx context.Context, pool *pgxpool.Pool) error {
-	source, err := catalog.Load()
+	source, err := catalog.LoadSource()
 	if err != nil {
 		return err
 	}
-	return db.Locked(ctx, pool, func(tx pgx.Tx) error { _, err := state(ctx, tx, source); return err })
+	return db.Locked(ctx, pool, func(tx pgx.Tx) error {
+		_, err := state(ctx, tx, source, knownOrigins()...)
+		return err
+	})
 }
-func state(ctx context.Context, tx pgx.Tx, source catalog.Catalog) (bool, error) {
+
+// state reports whether the dataset is a complete installation that declares one of the
+// accepted provenances. The dataset itself is the same for both procedures: the versioned
+// catalog, the versioned locations and a balance row for every pair.
+func state(ctx context.Context, tx pgx.Tx, source catalog.Source, origins ...string) (bool, error) {
 	counts := map[string]int{}
 	// Names are fixed internal identifiers, never caller-controlled SQL.
 	for _, table := range []string{"initialization_metadata", "locations", "catalog_entries", "catalog_variants", "inventory_balances"} {
@@ -115,7 +134,7 @@ func state(ctx context.Context, tx pgx.Tx, source catalog.Catalog) (bool, error)
 		}
 		return false, nil
 	}
-	if counts["locations"] < len(catalog.Locations()) {
+	if counts["locations"] < len(source.Locations) {
 		return false, errors.New("initialized dataset incomplete in locations")
 	}
 	if counts["initialization_metadata"] != 1 {
@@ -125,17 +144,17 @@ func state(ctx context.Context, tx pgx.Tx, source catalog.Catalog) (bool, error)
 	if err := tx.QueryRow(ctx, "SELECT source_sha256,fixture_sha256,stock_origin FROM initialization_metadata WHERE id=1").Scan(&sourceSHA, &fixtureSHA, &origin); err != nil {
 		return false, err
 	}
-	if sourceSHA != source.SourceSHA || fixtureSHA != fixtureHash() || origin != stockOrigin {
+	if sourceSHA != source.Catalog.SourceSHA || fixtureSHA != catalog.FixtureSHA256() || !slices.Contains(origins, origin) {
 		return false, errors.New("initialization provenance differs from embedded fixture")
 	}
-	rows, err := observe(ctx, tx, source)
+	rows, err := observe(ctx, tx, source.Catalog)
 	if err != nil {
 		return false, err
 	}
-	if err := verifyFixture(source, rows); err != nil {
+	if err := verifyFixture(source.Catalog, rows); err != nil {
 		return false, err
 	}
-	for _, location := range catalog.Locations() {
+	for _, location := range source.Locations {
 		var name string
 		if err := tx.QueryRow(ctx, "SELECT name FROM locations WHERE id=$1", location.ID).Scan(&name); err != nil {
 			return false, err

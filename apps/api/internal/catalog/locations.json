@@ -1,0 +1,7 @@
+{
+  "locations": [
+    {"id": 1, "name": "Almacén"},
+    {"id": 2, "name": "Sucursal A"},
+    {"id": 3, "name": "Sucursal B"}
+  ]
+}
