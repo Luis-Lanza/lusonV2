@@ -36,6 +36,7 @@ Export **paths and nonsecret settings only**:
 | `LUSON_ORIGIN` | Exact trusted HTTPS browser origin including nondefault port |
 | `LUSON_HTTPS_PORT` | Explicit nonzero unoccupied host port |
 | `LUSON_APP_UID`, `LUSON_APP_GID` | Optional matching **nonzero** host IDs; defaults1000:1000 |
+| `LUSON_STARTUP_TIMEOUT_SECONDS` | Optional startup budget in whole seconds, `1`–`3600`; default `90`. Budgets the connect and schema-apply steps only. |
 
 Compose publishes **127.0.0.1 only**. A local trusted origin may use localhost or
 127.0.0.1 with a matching certificate SAN. Existing HTTPS policy permits the
@@ -48,6 +49,45 @@ Internal PostgreSQL transport is on the private Docker network; the browser
 transport terminates TLS in Go. PostgreSQL TLS/runtime-role provisioning is not
 implemented. Do not put the URL/password into command arguments, environment,
 shell history, source, screenshots, logs or Compose config dumps.
+
+## Startup budget, a first boot and a downgrade
+
+The container's first start against an empty database applies every embedded
+migration. That work happens inside `LUSON_STARTUP_TIMEOUT_SECONDS` (default
+`90`), which bounds exactly two steps: the first connection and the schema
+application. It is measured, not estimated: on the reference host all 85
+migrations of `apps/api/migrations` take 0.139–0.164 s on a cold empty database,
+and the whole first startup 0.24 s. Raise the variable on slower hardware; it is
+the only knob that matters for a slow first boot, and `compose.yaml` does not set
+it, so the documented default applies.
+
+A budget that runs out ends the process with exit status 1 and one line naming
+the stage, never a driver diagnostic:
+
+```text
+startup timeout exhausted: connect stage did not finish within 90s
+startup timeout exhausted: initialize stage did not finish within 90s
+```
+
+Because the runtime image is `scratch`, that line is all the diagnosis there is:
+read it with `docker compose logs app`. A malformed or out-of-range value is
+refused earlier, with `invalid startup timeout configuration`, before TLS loads
+and before the database is touched.
+
+**Redeploying an older image against an already-migrated database refuses to
+start, by design.** The server compares the applied rows of `schema_migrations`
+against the migrations embedded in its own binary; a database ahead of the binary
+is a refusal, as is an applied migration whose SQL checksum changed. An older
+binary cannot know what a later migration did, so serving from it would answer
+queries against a schema it was not written for. There is no downgrade flag and
+no automatic rollback: to go backwards, restore the backup taken before the
+upgrade and deploy the image that matches it. This is exactly why the upgrade
+direction — a newer image against an older database — must be rehearsed on
+restored data before a real deployment.
+
+An already-migrated database starts without reapplying anything: `db.Apply` reads
+the applied set first and applies only what follows it, so a restart against a
+database at head does no schema work and rewrites no tracking row.
 
 ### Go file-provider rules
 

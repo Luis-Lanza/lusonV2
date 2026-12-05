@@ -342,7 +342,9 @@ mutations must also apply the origin/CSRF guard; middleware alone is not CSRF.
   additionally a **process-local** two-hash concurrency cap (not shared across
   processes); PostgreSQL limits remain persistent/shared. No proxy trust is
   configured. Authentication behind a proxy would share that proxy's IP budget.
-- Runtime timeouts:5s headers,10s reads,15s writes,60s idle;8KiB headers.
+- Runtime timeouts:5s headers,10s reads,15s writes,60s idle;8KiB headers, and a
+  90 s default startup budget for connecting and applying the pending schema
+  (`LUSON_STARTUP_TIMEOUT_SECONDS`, see [startup budget](#startup-budget-and-schema-version)).
   Database owner access remains administrative authority, not an application
   security boundary. Runtime-role provisioning is not implemented. Go strings
   cannot guarantee secret-memory erasure; the CLI clears temporary byte input
@@ -445,6 +447,65 @@ can commit. Both acquire the same transaction-scoped PostgreSQL advisory lock,
 so concurrent starters serialize safely. One `schema_migrations` table records
 versions and SQL checksums. Changed, unknown, or noncontiguous applied migrations
 are refused rather than silently reapplied.
+
+## Startup budget and schema version
+
+The server spends one declared budget on the only two startup steps long enough
+to run out of one: connecting to PostgreSQL and applying the embedded schema. It
+is `LUSON_STARTUP_TIMEOUT_SECONDS`.
+
+| | |
+| --- | --- |
+| Variable | `LUSON_STARTUP_TIMEOUT_SECONDS` |
+| Accepted | Exactly a whole number of seconds, `1`–`3600`. No sign, unit suffix, fraction, exponent, whitespace or leading zero. |
+| Absent | The documented default, `90` seconds. |
+| Refused | `invalid startup timeout configuration`, before TLS is loaded, before any listener exists and before the database is touched. |
+
+**The default is measured, not guessed.** On the fixture host (`postgres:17.9-bookworm`
+on a Docker bridge, cold empty database, all 85 migrations of `apps/api/migrations`
+pending) applying the whole embedded schema takes **0.139–0.164 s** over five
+samples of `db.Apply` in `go test ./internal/db`, and the complete first startup
+through the server's own entry point — first connection included — takes
+**0.24 s** in `go test ./cmd/server`. The 30 s fixed timeout this replaced was
+therefore not tight on that host: it was 125× the measured work. The default is
+still raised above it for the boot that is not that host — a first production
+boot with a cold volume and slower disks, and a second starter queued behind the
+schema advisory lock while the first one applies everything — to 90 s, 360× the
+measured work, which still ends inside the window the image's own health check
+allows before the container is reported unhealthy.
+
+An exhausted budget is a **named** failure and never a driver diagnostic:
+
+```text
+startup timeout exhausted: connect stage did not finish within 90s
+startup timeout exhausted: initialize stage did not finish within 90s
+```
+
+The stage is `connect` (DNS, TCP, TLS, login) or `initialize` (the schema and
+seed transaction). A budget that is *not* exhausted changes nothing: every other
+startup refusal keeps its own fixed text, so a reachable database that refuses an
+installation never looks like a timeout. Nothing from the driver, the DSN or the
+key material travels with either message.
+
+A database already at head starts **without reapplying anything**: `db.Apply`
+reads `schema_migrations` first and applies only the versions after it, and a
+startup against a database at head leaves every version, name, checksum and
+application timestamp identical. That is asserted by comparing the whole table
+before and after, not assumed.
+
+### Why a downgrade refuses to start, on purpose
+
+`db.readApplied` compares the applied rows against the embedded set row by row,
+and a tracking set **larger** than the embedded one is an error, not a warning.
+Deploying an older image against an already-migrated database therefore fails to
+start. This is deliberate: an older binary was written against a schema that no
+longer exists, it cannot know what a later migration changed, and starting it
+anyway would serve a process whose queries contradict the database. The same
+rule, from the other side, refuses an applied migration whose SQL **checksum**
+changed. To move backwards, restore a database backup taken before the upgrade
+and deploy the image that matches it; there is no automatic rollback and no
+"apply anyway" flag, because a silent one would be a correctness bug with a
+friendly name.
 
 ## Data and provenance
 

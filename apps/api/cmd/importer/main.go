@@ -20,9 +20,11 @@ import (
 )
 
 // budget bounds the whole command: the schema application of an empty database plus one
-// transaction. It is the budget the server already gives its own startup, and the
-// procedure is not a race with a listener: nobody is waiting for it.
-const budget = 60 * time.Second
+// transaction. It is deliberately more than the server's own default startup budget
+// (`config.DefaultStartupBudget`, 90 s), because this is the one step nobody races: no
+// listener is waiting for it. It is not read from the environment: an operator tuning the
+// server's startup budget must not silently shorten the act that installs the schema.
+const budget = 5 * time.Minute
 
 func main() { os.Exit(execute(os.Args[1:], os.Stdout, os.Stderr)) }
 

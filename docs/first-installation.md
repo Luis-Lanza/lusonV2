@@ -131,7 +131,14 @@ complete installations; an installation that declares anything else is refused.
 ## After the installation
 
 1. Start the service (`docker compose up -d app`). The server applies schema only under
-   `production`; it never seeds and never invents balances.
+   `production`; it never seeds and never invents balances. That first schema application
+   happens inside the declared startup budget, `LUSON_STARTUP_TIMEOUT_SECONDS`, which
+   defaults to `90` seconds; the measured cost of all 85 migrations on a cold empty
+   database is 0.139–0.164 s on the reference host, so the default is margin for slower
+   hardware rather than a requirement. A budget that runs out exits 1 with one line naming
+   the stage (`startup timeout exhausted: initialize stage did not finish within 90s`); the
+   `scratch` image has no shell, so `docker compose logs app` is where that line lives. See
+   [startup budget](../README.md#startup-budget-and-schema-version).
 2. Log in once with the first administrator. The session reports
    `must_change_password: true`, and the provisional password cannot administer anything:
    state a new password, then the account holds administrator authority.
@@ -142,6 +149,14 @@ complete installations; an installation that declares anything else is refused.
 `bootstrap-accounts` (the interactive three-account CLI of the local trial) is **not** part
 of this procedure: it refuses a database that already holds accounts, so a deployment
 installs either the first administrator or the trial's three accounts, never both.
+
+A **downgrade is refused on purpose**, and an operator has to plan for it: every migration
+is applied and sealed in `schema_migrations` with its SQL checksum, so an image built
+before the current schema refuses to start against a database that has moved past it. That
+is the correct answer — the older binary does not know what the later migration changed —
+and there is no override. Going back means restoring the backup taken before the upgrade
+and deploying the image that matches that backup, which is why a backup is a precondition
+of the upgrade and not a later nicety.
 
 ## What this procedure does not cover
 

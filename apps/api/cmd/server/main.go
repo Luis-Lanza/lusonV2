@@ -6,9 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"luson/api/internal/auth"
-	"luson/api/internal/bootstrap"
 	"luson/api/internal/catalogadmin"
 	"luson/api/internal/closings"
 	"luson/api/internal/config"
@@ -47,6 +45,13 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("invalid database configuration")
 	}
+	// The startup budget is read where a bad value still costs nothing: before TLS
+	// is loaded, before any listener exists and before the database is touched. An
+	// unreadable budget is refused here, never discovered mid-migration.
+	budget, err := config.LoadStartupBudget()
+	if err != nil {
+		return err
+	}
 	httpCfg, err := config.ParseAuth(cfg.Profile, os.Getenv("LUSON_ORIGIN"), os.Getenv("LUSON_LISTEN"), os.Getenv("LUSON_TLS_CERT"), os.Getenv("LUSON_TLS_KEY"))
 	if err != nil {
 		return err
@@ -59,16 +64,16 @@ func run() (result error) {
 	defer stop()
 	ctx, cancelLifetime := context.WithCancel(ctx)
 	defer cancelLifetime()
-	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
+	startup, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	pool, err := pgxpool.New(startup, cfg.DatabaseURL)
+	// The budget owns only the startup steps that need PostgreSQL. Its cost grows
+	// with the pending migrations, and its exhaustion is reported by stage; every
+	// later phase runs on the process lifetime, not on a startup deadline.
+	pool, err := startDatabase(startup, cfg.DatabaseURL, cfg.Profile, budget)
 	if err != nil {
-		return errors.New("database unavailable")
+		return err
 	}
 	defer pool.Close()
-	if err := bootstrap.Initialize(startup, pool, cfg.Profile); err != nil {
-		return errors.New("database initialization refused")
-	}
 	service, err := auth.New(pool, nil)
 	if err != nil {
 		return errors.New("authentication initialization failed")
