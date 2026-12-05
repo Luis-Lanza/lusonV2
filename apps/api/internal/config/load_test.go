@@ -12,7 +12,7 @@ const testURL = "postgres://generated:fixture-only@localhost/trial"
 
 func cleanEnv(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{"LUSON_DATABASE_URL", "LUSON_DATABASE_URL_FILE", "LUSON_PROFILE", "LUSON_APP_UID", "LUSON_APP_GID"} {
+	for _, key := range []string{"LUSON_DATABASE_URL", "LUSON_DATABASE_URL_FILE", "LUSON_PROFILE", "LUSON_APP_UID", "LUSON_APP_GID", "LUSON_ADMIN_USERNAME", "LUSON_ADMIN_PASSWORD_FILE"} {
 		old, present := os.LookupEnv(key)
 		t.Cleanup(func() {
 			if present {
@@ -33,6 +33,95 @@ func privateURL(t *testing.T, content string, mode os.FileMode) string {
 		t.Fatal(err)
 	}
 	return path
+}
+
+// A generated password, never an operational credential.
+const testPassword = "generated-fixture-password"
+
+func privatePassword(t *testing.T, content string, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "admin-password")
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The first administrator's password is read through the same private machinery as
+// the DSN: a file, never an environment value.
+func TestLoadAdmin(t *testing.T) {
+	for _, c := range []struct{ name, content string }{
+		{"no terminal newline", testPassword},
+		{"one terminal newline", testPassword + "\n"},
+		{"interior spaces", "correct horse battery"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cleanEnv(t)
+			t.Setenv("LUSON_ADMIN_USERNAME", "administrador")
+			t.Setenv("LUSON_ADMIN_PASSWORD_FILE", privatePassword(t, c.content, 0600))
+			admin, err := LoadAdmin()
+			if err != nil || admin.Username != "administrador" || admin.Password != strings.TrimSuffix(c.content, "\n") {
+				t.Fatalf("private administrator secret: %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadAdminRefusalsSanitized(t *testing.T) {
+	for _, scenario := range []string{
+		"missing-username", "empty-username", "padded-username", "missing-file-variable",
+		"empty-file-variable", "missing-file", "permissions", "oversize", "symlink",
+		"directory", "empty-file", "two-newlines", "carriage", "nul", "padding",
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			cleanEnv(t)
+			path := privatePassword(t, testPassword, 0600)
+			t.Setenv("LUSON_ADMIN_USERNAME", "administrador")
+			t.Setenv("LUSON_ADMIN_PASSWORD_FILE", path)
+			switch scenario {
+			case "missing-username":
+				_ = os.Unsetenv("LUSON_ADMIN_USERNAME")
+			case "empty-username":
+				t.Setenv("LUSON_ADMIN_USERNAME", "")
+			case "padded-username":
+				t.Setenv("LUSON_ADMIN_USERNAME", " administrador")
+			case "missing-file-variable":
+				_ = os.Unsetenv("LUSON_ADMIN_PASSWORD_FILE")
+			case "empty-file-variable":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", "")
+			case "missing-file":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", path+"-absent")
+			case "permissions":
+				if err := os.Chmod(path, 0640); err != nil {
+					t.Fatal(err)
+				}
+			case "oversize":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", privatePassword(t, strings.Repeat("x", 4097), 0600))
+			case "symlink":
+				link := path + "-link"
+				if err := os.Symlink(path, link); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", link)
+			case "directory":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", filepath.Dir(path))
+			case "empty-file":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", privatePassword(t, "", 0600))
+			case "two-newlines":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", privatePassword(t, testPassword+"\n\n", 0600))
+			case "carriage":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", privatePassword(t, testPassword+"\r\n", 0600))
+			case "nul":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", privatePassword(t, testPassword+"\x00", 0600))
+			case "padding":
+				t.Setenv("LUSON_ADMIN_PASSWORD_FILE", privatePassword(t, testPassword+" ", 0600))
+			}
+			_, err := LoadAdmin()
+			if err == nil || err.Error() != "invalid administrator configuration" {
+				t.Fatal("must reject with fixed sanitized error")
+			}
+		})
+	}
 }
 
 func TestLoadEnvironment(t *testing.T) {
