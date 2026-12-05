@@ -275,6 +275,45 @@ describe('T6 shared controller private ownership', () => {
  });
 });
 
+describe('the consolidated read of the warehouse administrator', () => {
+ const metrics = '/api/closings/branches/metrics';
+ const metricsRange = '/api/closings/branches/metrics?from=2026-11-01T00:00:00-04:00&to=2026-12-31T23:59:59-04:00';
+ it('admits the literal and the two-bound window the screen composes, and nothing else', async () => {
+  const fetcher = t6Setup((url) => url.startsWith(metrics) ? Promise.resolve(new Response('{}')) : undefined);
+  const { result } = renderHook(() => useInventory()); await waitFor(() => expect(result.current.data).not.toBeNull());
+  const owner = result.current.privateOwner('admin')!;
+  const read = (path: string) => result.current.privateRequest(owner, 'admin', path, new AbortController().signal);
+  // The last-closing read states no query; the calendar one states exactly its two bounds (S1, S5b).
+  await expect(read(metrics)).resolves.toBe('{}');
+  await expect(read(metricsRange)).resolves.toBe('{}');
+  // A shape the screen never composes is refused before any read leaves the browser.
+  for (const path of [`${metrics}/`, `${metrics}?`, `${metrics}?from=2026-11-01T00:00:00-04:00`,
+   `${metrics}?from=2026-11-01T00:00:00-04:00&to=2026-12-31T23:59:59-04:00&extra=1`]) {
+   const before = fetcher.mock.calls.length;
+   await expect(read(path), path).rejects.toThrow('La sesión cambió');
+   expect(fetcher.mock.calls, path).toHaveLength(before);
+  }
+  expect(fetcher.mock.calls.filter(([url]) => String(url).startsWith(metrics)).map(([url]) => String(url)))
+   .toEqual([metrics, metricsRange]);
+ });
+ it('still refuses the consolidated read for a branch account, which never owns the administrator scope', async () => {
+  const branch = { authenticated: true, csrf_token: 'c'.repeat(43), expires_at: '2030-01-01T00:00:00Z',
+   identity: { account_id: 2, username: 'sucursal', display_name: 'Sucursal A', must_change_password: false,
+    location: { id: 2, name: 'Sucursal A' } } };
+  const fetcher = t6Setup((url) => url === '/api/auth/session' ? Promise.resolve(new Response(JSON.stringify(branch)))
+   : url.startsWith('/api/inventory?') ? Promise.resolve(new Response(JSON.stringify({ location: { id: 2, name: 'Sucursal A' },
+    page: 1, page_size: 10, total_variants: 0, items: [] })))
+   : url.startsWith(metrics) ? Promise.resolve(new Response('{}')) : undefined);
+  const { result } = renderHook(() => useInventory()); await waitFor(() => expect(result.current.data).not.toBeNull());
+  expect(result.current.privateOwner('admin')).toBeNull();
+  const before = fetcher.mock.calls.length;
+  await expect(result.current.privateRequest('owner-of-somebody-else', 'admin', metricsRange, new AbortController().signal))
+   .rejects.toThrow('La sesión cambió');
+  expect(fetcher.mock.calls).toHaveLength(before);
+  expect(fetcher.mock.calls.some(([url]) => String(url).startsWith(metrics))).toBe(false);
+ });
+});
+
 describe('the ledger read of the warehouse administrator', () => {
  const ledgerRead = '/api/ledger?window=today&page=1&page_size=25';
  const ledgerRange = '/api/ledger?branch=2&kind=cash&window=range&from=2026-03-14T00:00:00-04:00&to=2026-03-15T00:00:00-04:00&page=3&page_size=50';
