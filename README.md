@@ -78,6 +78,9 @@ contract below is historical; account IDs are now independent of location IDs.
 
 Start with [local deployment](docs/local-deployment.md) for configuration and
 [historical L05 checks](docs/l05-checks.md) for the original deployment evidence.
+The deployment guide also states the operational defaults `compose.yaml` declares:
+`restart: unless-stopped` on both services, bounded `json-file` logs (10 MiB × 3 per
+container) and the per-request log on by default.
 The [transfer UI publication task](odd/tasks/publish-transfer-ui.md) records the
 bounded verification and publication work; it is not a general deployment guide.
 
@@ -421,7 +424,9 @@ Schema only is what the **server's startup** does under `production`. The first
 installation of a production database is a separate, explicit act:
 `apps/api/cmd/importer` writes the versioned places, the versioned catalog with its zero
 balance matrix and the first administrator, and it refuses a database that already holds
-accounts. See [first installation](docs/first-installation.md).
+accounts. The importer is built into the runtime image beside the server, from the same
+commit, so a first installation needs no second build and no mounted binary.
+See [first installation](docs/first-installation.md).
 
 From `apps/api`:
 
@@ -463,7 +468,7 @@ is `LUSON_STARTUP_TIMEOUT_SECONDS`.
 
 **The default is measured, not guessed.** On the fixture host (`postgres:17.9-bookworm`
 on a Docker bridge, cold empty database, all 85 migrations of `apps/api/migrations`
-pending) applying the whole embedded schema takes **0.139–0.164 s** over five
+pending) applying the whole embedded schema takes **281 ms** over five
 samples of `db.Apply` in `go test ./internal/db`, and the complete first startup
 through the server's own entry point — first connection included — takes
 **0.24 s** in `go test ./cmd/server`. The 30 s fixed timeout this replaced was

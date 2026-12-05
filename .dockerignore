@@ -20,9 +20,13 @@
 !apps/web/package-lock.json
 !apps/web/index.html
 !apps/web/tsconfig.json
+!apps/web/tsconfig.e2e.json
+!apps/web/playwright.config.ts
 !apps/web/vite.config.ts
 !apps/web/src/
 !apps/web/src/**
+!apps/web/e2e/
+!apps/web/e2e/**
 # Defense in depth after source inclusions.
 **/*_test.go
 **/*.test.ts
@@ -44,3 +48,9 @@
 **/dist/**
 **/evidence/**
 **/runtime/**
+# A Go file whose name contains one of those words is source, not a credential: the
+# build needs internal/auth/credential_reset.go. Tests stay out of the context.
+!apps/api/cmd/**/*.go
+!apps/api/internal/**/*.go
+!apps/api/fixtures/**/*.go
+**/*_test.go

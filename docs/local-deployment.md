@@ -37,6 +37,7 @@ Export **paths and nonsecret settings only**:
 | `LUSON_HTTPS_PORT` | Explicit nonzero unoccupied host port |
 | `LUSON_APP_UID`, `LUSON_APP_GID` | Optional matching **nonzero** host IDs; defaults1000:1000 |
 | `LUSON_STARTUP_TIMEOUT_SECONDS` | Optional startup budget in whole seconds, `1`–`3600`; default `90`. Budgets the connect and schema-apply steps only. |
+| `LUSON_REQUEST_LOG` | Optional per-request log switch. Compose defaults it to `1`; an explicitly **empty** value turns it off, and any non-empty value, `"0"` included, turns it on. |
 
 Compose publishes **127.0.0.1 only**. A local trusted origin may use localhost or
 127.0.0.1 with a matching certificate SAN. Existing HTTPS policy permits the
@@ -56,7 +57,7 @@ The container's first start against an empty database applies every embedded
 migration. That work happens inside `LUSON_STARTUP_TIMEOUT_SECONDS` (default
 `90`), which bounds exactly two steps: the first connection and the schema
 application. It is measured, not estimated: on the reference host all 85
-migrations of `apps/api/migrations` take 0.139–0.164 s on a cold empty database,
+migrations of `apps/api/migrations` take 281 ms on a cold empty database,
 and the whole first startup 0.24 s. Raise the variable on slower hardware; it is
 the only knob that matters for a slow first boot, and `compose.yaml` does not set
 it, so the documented default applies.
@@ -144,10 +145,72 @@ docker compose exec app /usr/local/bin/migrate check
 
 This interactive procedure belongs to the **trial**. A deployment installs the
 first administrator with `cmd/importer` instead, and it cannot then run this CLI:
-both refuse a database that already holds accounts. The importer is not baked
-into the runtime image yet, so it is built from the deployed commit and mounted
-for its one run; [first installation](first-installation.md) states the exact
-command and every refusal.
+both refuse a database that already holds accounts. The importer ships in the same
+image as the server, built from the same commit, so the first installation needs no
+second build and no mounted binary; [first installation](first-installation.md)
+states the exact command and every refusal.
+
+## Operational defaults of the running services
+
+Both services in `compose.yaml` declare the same operational bounds, and `app` adds the
+per-request log. They are part of the candidate and are what an operator of this
+deployment actually gets; none of them changes a table, a route or a response.
+
+### Restart policy
+
+`app` and `db` declare `restart: unless-stopped`. A process that exits on its own — a
+crash, an OOM kill, a fatal startup refusal — is started again by Docker with the named
+`pgdata` volume reused, not recreated, and a host reboot brings both back with no human
+involved. A container stopped or killed on purpose (`docker compose stop app`, `docker
+kill app`, `docker compose down`) stays down: `unless-stopped` remembers the manual stop
+across a daemon restart, and only `docker compose start`/`up` brings it back. That is the
+measured behavior of this candidate, not an assumption: a crash-looping `app` was
+restarted by Docker repeatedly, and a killed one was not. Docker's restart policy acts on
+the container **exiting**. A container whose process is still alive but no longer
+answering its health probe is reported `unhealthy` and is **not** restarted by Docker
+itself; that state is what an operator or an external monitor reads from `docker compose
+ps` and the container's health log, and the crash it usually precedes is what the policy
+covers. The probe is the image's own binary asking its own listener
+(`/usr/local/bin/server healthcheck`), so it works in a `scratch` image with no shell, no
+`curl` and no `wget`.
+
+### Bounded logs
+
+Compose declares the `json-file` driver explicitly, with `max-size: 10m` and
+`max-file: "3"` for each service. The operator gets **at most three log files per
+container in total** — the current one and its rotations — each at most 10 MiB, so no
+service can fill the disk with logs and the total is bounded at **30 MiB per container**
+(60 MiB for `app` and `db` together). The oldest file is discarded first; a rotated file
+is history that has already left the window, not an audit trail and not a backup.
+Rotation touches only Docker's log files, never the database volume. `docker compose
+logs app` reads whatever is inside the window, so startup refusals, the request log and
+PostgreSQL logs are all reachable there; a line older than that window is gone, which is
+why the per-request log below is for operating the service and not for reconstruction.
+The 30 MiB is the size of the stored JSON records, so the request text `docker compose
+logs` prints is a fraction of it.
+
+### Request log
+
+The server records one line when a request arrives and one when it ends, to stderr, and
+`compose.yaml` turns it on for every deployment (`LUSON_REQUEST_LOG`, default `1`). Each
+line carries the method, the escaped path **without the query string**, the status the
+handler answered and the time it took; never a header, a body, a cookie or a credential,
+so a session token cannot leak through it. This is the instrument that makes a failing
+first installation or a slow screen visible: a request that never ended shows its start
+and no end, and a slow one shows the duration nobody has to guess.
+
+It stays a choice. **The local trial can keep its own:**
+
+```sh
+LUSON_REQUEST_LOG= docker compose up -d app
+```
+
+An explicitly empty value turns the instrument off; leaving it unset, or setting any
+non-empty value including `"0"`, leaves it on, because the server reads presence and
+the compose default is `1`. Turning it off changes no other behavior: it is a wrapper
+around the same handler, so responses, cookies and static assets are identical either
+way. Turning it on is why the candidate's logs now show the first request of a first
+installation.
 
 Do not dump configuration or database/account/session values to shared output.
 Ordinary `docker compose up -d --force-recreate db app` preserves the named
