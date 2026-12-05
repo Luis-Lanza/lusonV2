@@ -557,7 +557,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
 
       {warrantyNoticeAvailable(record) && <form className="warranty-action" onSubmit={submitNotice}>
         <h4>Avisar al cliente</h4>
-        <p className="warranty-note">El aviso lo registra la sucursal que recibió la unidad. Habilita la liberación a stock que autoriza el Almacén.</p>
+        <p className="warranty-note">El aviso lo registra la sucursal que recibió la unidad y queda en el historial del caso. Es condición para que el Almacén autorice la liberación a stock cuando el caso tenga una unidad vendible que liberar.</p>
         <label htmlFor={`notice-note-${record.id}`}>Qué se le dijo al cliente</label>
         <textarea id={`notice-note-${record.id}`} value={notice.note} maxLength={500} required rows={3}
           onChange={event => setNotice(current => ({ ...current, note: event.target.value }))} />
