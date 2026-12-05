@@ -229,6 +229,36 @@ Recorded here so they are not rediscovered as surprises.
    pair agrees today — but `encodeURIComponent` on the same values would break it, and no test pins
    that this is deliberate. Verified against a running server, not inferred from the source.
 
+## Disposición (2026-12-05)
+
+Los cinco límites quedan cerrados como lo que son, para que ninguno se lea como deuda viva.
+
+**4 y 5 — cerrados con su prueba**, y ninguno de los dos era un defecto:
+
+- ④ La admisión de los dos paths nuevos en `useInventory` está fijada por el bloque `describe('the
+  consolidated read of the warehouse administrator')` de `apps/web/src/useInventory.test.ts`: admite el
+  literal y la ventana de dos bounds, y rechaza antes de cualquier request las cuatro formas que la
+  pantalla no compone (barra final, `?` solo, un bound solo, una clave ajena). Es cobertura de una
+  admisión que ya existía: no hubo RED posible sin cambiar la conducta, y no se cambió.
+- ⑤ El rango **es deliberadamente crudo** y ahora está fijado. `metricsRangeQuery`
+  (`apps/api/internal/httpapi/metrics.go:296`) declara en su comentario que los bytes se leen como llegan
+  y nunca se decodifican, y `apps/web/src/metricsConsolidatedAPI.test.ts:137-141` afirma la URL exacta con
+  los dos puntos literales y el porqué. La asimetría con el libro de todo —que sí decodifica
+  (`apps/api/internal/httpapi/ledger.go:197`)— es real: aquel contrato admite las dos grafías y éste una
+  sola. Se deja así porque éste está escrito y fijado; querer la otra grafía es una S nueva con su RED,
+  no un descuido.
+
+**1, 2 y 3 — alcance declarado, no deuda**, cada uno con su condición de reapertura:
+
+- ① La zona es una constante `−04:00`. Se reabre si se instala fuera de Bolivia; la salida ya está elegida
+  (constante y no `LoadLocation`, porque la imagen es `FROM scratch`).
+- ② No hay pantalla de detalle por sucursal. Se reabre si el Almacén la pide: el affordance pasa a link y
+  la fila deja de cargar las cifras.
+- ③ Un bloque `no_closing` no publica las tres cifras secundarias. Se reabre con una regla de compras y
+  stock para una sucursal sin rendición; sin esa regla, publicarlas sería inventarlas.
+
+Ninguno de los cinco bloquea nada y ninguno espera una respuesta del humano.
+
 - **L12** La pantalla quedó revisada en local por el humano, sobre un servidor real de la rama
   (`878c755`, `127.0.0.1:8082`, base `local-trial` sembrada sólo con catálogo y stock). Las dos
   sucursales aparecen en su estado `no_closing` y la pantalla lo dice con palabras — «Nunca rindió»,

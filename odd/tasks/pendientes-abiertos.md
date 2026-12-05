@@ -52,10 +52,11 @@ map's own wording; one line each: verdict, the measured reason, and the evidence
    (`apps/api/internal/httpapi/transfer_unified_reconciliations_seam_test.go:17-18`), and the frontend
    job of `verify.yml` never supplies the capture (`.github/workflows/verify.yml:39-42`, and the
    go-postgresql job's note at `:105-110`: "still reports as skipped, because the capture it wants would
-   have to be transported out of this job as an artifact"). It is the human's decision and not this
-   unit's: wiring it is a delivery change in `.github/` plus a cross-job artifact from the PostgreSQL
-   fixture, which is exactly what this unit's forbidden surfaces exclude. Nothing here can be tested
-   against a capture the repository does not have.
+   have to be transported out of this job as an artifact"). **The paragraph that used to close this item
+   — "it is the human's decision and not this unit's: wiring it is a delivery change in `.github/`…" —
+   was written before L3 and is void.** The human decided, and L3 wired it: `make test-pg-seam` runs the
+   export inside the `go-postgresql` job, where the fixture is live, so no capture ever crosses jobs and
+   the frontend job keeps its own strict half. Nothing in this item waits on anyone.
 
 2. **`legacy_writer_test.go` is alive in transfers, and 151 test setups do not re-seed** — still true,
    closed as not worth paying: test-only, no product effect. Measured: the file is present with its
@@ -151,6 +152,32 @@ map's own wording; one line each: verdict, the measured reason, and the evidence
    and `apps/web/src/transferCart.ts:149` are not this debt: they mirror the server's documented 1..190
    of `transfer_request_items` (migration 003), a bound the server really has.
 
+## Closure (2026-12-05)
+
+Written so that nothing above reads as a live front. The triage's eight items are disposed, not pending:
+
+- **1 and 4 — resolved.** The seam runs in `verify.yml` (L3: `make test-pg-seam` inside the
+  `go-postgresql` job, where the fixture is live) and `text_value` carries its byte bound in the schema
+  (079).
+- **5 and 6 — no defect.** `043` has run on every database at head and its checksum freezes it; the
+  `dae74ce` merge is history, and the three defects a review would have caught were found and fixed later
+  on the same files.
+- **2, 3 and 7 — closed, deliberately not paid.** Each reason is still true and none has a product
+  effect: a 19-file test refactor with nothing to assert, three signatures that would go from `boolean` to
+  `value is string` where every validator already refuses a non-string, and a period selector whose borrow
+  costs no permission and no wrong number. Reopening any of them means paying for a refactor, not fixing a
+  bug; the measurement that justifies leaving them is item by item above.
+- **T2 / S4 — closed for lack of a target, not for lack of an answer.** The preflight ran on 2026-11-29
+  against the only database that exists — development, migration 77, with `076` already applied — and
+  reported `nothing to report`: 384 open claims over 500 distinct serials, zero serials folding into one.
+  There is no production database with real data (the human confirmed "etapa de desarrollo, no
+  producción"), so there is nothing left to run the file against. It reopens the day a database holding
+  real rows has not applied `076` yet; the procedure is already written where the script lives —
+  `scripts/README.md`, "A serial with two open claims" — and a second copy is not created on purpose: one
+  authority per rule.
+
+Nothing in this file waits on the parent.
+
 ## Log
 
 L1 (verbatim): «okey comencemos a corregir todos, con sus respectivos test y playwright»
@@ -197,3 +224,10 @@ passed, 1 skipped (the opt-in seam); `go build ./...`, `go vet ./...` and `gofmt
 clean; `tsc -p tsconfig.json --noEmit` clean; `npm run lint` exit 0 with the 297 pre-existing warnings
 and none in the files this entry touched. No migration, no `.github/` file and no Playwright cycle was
 run: the fixture and the browser cycle belong to the parent.
+
+L4: the document reconciled against the tree on 2026-12-05, without touching code. Item 1's closing
+paragraph still argued that the seam "is the human's decision and not this unit's" and described the
+wiring as a forbidden surface, contradicting its own RESOLVED heading and L3; it is marked void and
+replaced with what L3 measured. `## Closure (2026-12-05)` gives all eight items a disposition so none of
+them reads as a live front, and names the one that is genuinely open and why it cannot be closed here:
+the production run of the `076` preflight.

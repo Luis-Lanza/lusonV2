@@ -73,7 +73,7 @@ with "hoy" as the default, not the settlement period.
 | T0 | S3, S5, S8 | inline | design: `design/libro-de-todo/` — direction 01 chosen (L12) |
 | T1 | S1, S2, S6, S7, S9, S10 | inline + worker | closed: `internal/ledger` + `/api/ledger`, cash movements wired |
 | T2 | S3, S4, S5, S8 | worker | closed: the screen, `ledgerAPI.ts` + `Ledger.tsx` |
-| T3 | closed: cash completed (L15, L15b) + the purchase fund as its own kind |
+| T3 | | inline | closed: cash completed (L15, L27) + the purchase fund as its own kind |
 | T4 | closed: sales as documents, a devolución as a negative entry, a cancelación only as the sale's state |
 | T5 | closed: purchases and settlements as documents, reversals as their own state |
 | T6 | closed: transfers as documents, never money |
@@ -320,3 +320,12 @@ decidable unit, and splitting them would produce three commits that cannot be ve
   estado nuevo entra en la tabla y se nombra en toda pantalla que lo lea.
   Gate observado: `tsc` 0; `Ledger.test.tsx` 13/13; `npm test` **5 087 passed / 1 skipped** (era 5 086);
   verificación de navegador contra la instancia de demo, 18/18 comprobaciones.
+
+- **L27** Cerrado el pendiente que L15 dejó anotado para T5, y que ninguna entrada registraba: la fuente de
+  caja deja afuera las contraasignaciones de una rendición con `WHERE ledger.closing_id IS NULL`
+  (`apps/api/internal/ledger/store.go:346`, en la rama de caja y con el comentario que la nombra «the L15
+  rule»), y `apps/api/internal/ledger/store_test.go:839-864` fija el resultado: la caja **no** publica esos
+  movimientos y la rendición los publica **una sola vez**. No había defecto en el árbol — el arreglo de T5
+  se hizo y estaba probado —, faltaba el registro. La fila de T3 citaba `L15b`, una entrada que nunca
+  existió, y la tabla tenía dos celdas donde el resto tiene cuatro; las dos cosas se corrigen acá.
+  Verificado el 2026-12-05 leyendo el código y el test, no el documento.
