@@ -2,7 +2,9 @@
 
 Feature: `feat/production-readiness` · Base: `4aba050` (master) + PR #37 · Risk: item 5 (entrega y entorno: `Dockerfile`, `compose.yaml`, arranque y migraciones) e item 2 (sesión, autorización y rol de base) y, desde T4, item 1 (una migración nueva escribe el origen del stock)
 
-Una auditoría de solo lectura del 2026-12-05 midió lo que separa este `master` —verde, con las verticales cerradas— de una primera instancia desplegable: cinco bloqueantes y siete riesgos operativos, con `path:line` por afirmación. Los riesgos operativos van en `## Tasks` como tareas propias, después de los bloqueantes. Lo que ya está bien queda anotado al final para que nadie lo rehaga.
+Una auditoría de solo lectura del 2026-12-05 midió lo que separa este `master` —verde, con las verticales cerradas— de una primera instancia desplegable: cinco bloqueantes y siete riesgos operativos, con `path:line` por afirmación. Los riesgos operativos van en `S8. El despliegue se puede respaldar y la restauración está probada. Hoy los documentos **exigen** un respaldo como precondición de la actualización, y nada en el repositorio produce uno: el volumen de `pgdata` es un volumen nombrado, y un volumen no es un respaldo (`docs/local-deployment.md:99`). Check: un comando documentado toma un respaldo de la base del despliegue sin exponer material privado en claro; restaurarlo sobre una base vacía reproduce los conteos de las tablas de la instalación y el sistema queda operable —login incluido—; un respaldo truncado o alterado se rechaza en vez de restaurarse a medias; y la retención que el operador debe aplicar está declarada.
+
+## Tasks` como tareas propias, después de los bloqueantes. Lo que ya está bien queda anotado al final para que nadie lo rehaga.
 
 ## Specs
 
@@ -29,6 +31,9 @@ T4 [S1] Primera instalación: importador de archivos versionados (sedes y catál
 T5 [S6, S7] Publicación en la interfaz de la tailnet, origen HTTPS declarado y documento de qué certificado usar — route pending, **diferida** por decisión del humano (L5): se declara ahora, se implementa cuando Tailscale entre.
 T6 [riesgos] Operación observable: `restart: unless-stopped` en los dos servicios, retención de logs, y el log de requests encendido por defecto en producción (`LUSON_REQUEST_LOG` no lo pone nadie hoy, `compose.yaml`).
 T7 [riesgos] CI que construye la imagen y valida el compose: hoy un `Dockerfile` roto se mergea verde porque `verify.yml` no lo toca.
+
+T8 [S8] Respaldo y restauración probados, con la retención declarada — route pending.
+T9 [deuda medida el 2026-12-06] Hacer rápido el paquete `internal/httpapi`: mide 506 s en la máquina de desarrollo y cruzó el timeout de 10 minutos en el runner de CI, donde murió por `panic` y dejó bases de test vivas que hicieron fallar a `realtime` y `transfers`. El timeout del Makefile se subió a 25 m para que un paquete lento se reporte como lento y no como caída; la salida de verdad es que el paquete deje de crear y migrar una base por test (una base plantilla migrada una vez y `CREATE DATABASE … TEMPLATE`), o que se parta. Route pending.
 
 ## Log
 
