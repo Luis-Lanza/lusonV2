@@ -176,7 +176,7 @@ func (s *Store) Create(ctx context.Context, actor auth.Identity, input CreateInp
 		if _, err := tx.Exec(ctx, `INSERT INTO proforma_lines(proforma_id,ordinal,catalog_entry_id,quantity,unit_price)
  VALUES($1,$2,$3,$4,$5)`, id, int16(line.Ordinal), int32(line.CatalogEntryID),
 			line.Quantity, string(unit)); err != nil {
-			return Proforma{}, mapFailure(ctx, err)
+			return Proforma{}, s.lineRefusal(ctx, quoted, err)
 		}
 	}
 	proforma, err := load(ctx, tx, id, 0)
@@ -618,6 +618,212 @@ func loadLines(ctx context.Context, q querier, header Proforma) ([]Line, error) 
 		return nil, ErrUnavailable
 	}
 	return lines, nil
+}
+
+// Catalog reads the sellable catalogue of the branch being quoted: every entry of the
+// catalogue that can be quoted -- batteries and other products, each described by its own
+// identity -- with the branch's suggested price and the minimum a quote can never go under.
+// An entry the branch holds no price for is listed once with Priced false and no amounts, so
+// the counter shows the row with its action disabled instead of hiding it. Stock is not part of
+// this read: a quote reserves nothing (S4), so an entry the branch cannot sell right now is
+// still quotable.
+//
+// The scope is the session's, never the argument: a clerk reads the catalogue of its own
+// branch whatever branchID says, and the warehouse administrator -- which keeps no price list
+// of its own -- names an active branch above location 1. The warehouse is never a quoted
+// branch, and a retired one has no prices to quote.
+func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64, q CatalogQuery) (CatalogPage, error) {
+	result := CatalogPage{Page: q.Page, PageSize: q.PageSize, Items: []CatalogItem{}}
+	if ctx == nil || s == nil || s.pool == nil {
+		return CatalogPage{}, ErrUnavailable
+	}
+	if !admitted(actor) {
+		return CatalogPage{}, ErrForbidden
+	}
+	// Every rejected page or filter stops here, before the first statement.
+	if !ValidCatalogQuery(q) {
+		return CatalogPage{}, ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	branch := int16(0)
+	if warehouseAdmin(actor) {
+		// The warehouse quotes a branch it names: it has no list of its own, and it is never
+		// the branch whose prices are read.
+		if err := checkAssignment(ctx, s.pool, actor); err != nil {
+			return CatalogPage{}, err
+		}
+		if branchID == warehouseLocationID {
+			return CatalogPage{}, ErrWarehouseQuoted
+		}
+		if branchID < 1 || branchID > maxBranchID {
+			return CatalogPage{}, ErrInvalid
+		}
+		if err := s.pool.QueryRow(ctx, `SELECT id FROM locations
+ WHERE id=$1 AND deleted_at IS NULL AND id>$2`, int16(branchID), int16(warehouseLocationID)).Scan(&branch); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return CatalogPage{}, ErrInactiveBranch
+			}
+			return CatalogPage{}, fail(ctx)
+		}
+	} else {
+		// A clerk reads its own branch and nothing else, whichever branch its request names.
+		resolved, err := resolveBranch(ctx, s.pool, actor)
+		if err != nil {
+			return CatalogPage{}, err
+		}
+		branch = resolved
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return CatalogPage{}, fail(ctx)
+	}
+	defer func() {
+		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		_ = tx.Rollback(cleanup)
+	}()
+	args := []any{branch, literalPattern(q.Search)}
+	if tx.QueryRow(ctx, "SELECT count(*)"+catalogFilter, args...).Scan(&result.Total) != nil {
+		return CatalogPage{}, fail(ctx)
+	}
+	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
+	rows, err := tx.Query(ctx, `SELECT e.id,e.kind,coalesce(e.brand,''),coalesce(e.model,''),
+  e.capacity_ah::text,coalesce(e.name,''),coalesce(p.suggested_price::text,''),
+  coalesce(p.min_price::text,'')`+catalogFilter+` ORDER BY e.id LIMIT $3 OFFSET $4`, args...)
+	if err != nil {
+		return CatalogPage{}, fail(ctx)
+	}
+	// The rows are read before their typed fields, so the products of the page are one statement
+	// and never an N+1 lookup per row.
+	type listed struct {
+		entry              int64
+		kind               string
+		brand              string
+		model              string
+		name               string
+		suggested, minimum string
+		capacity           *string
+	}
+	selected := make([]listed, 0, q.PageSize)
+	products := make([]int32, 0, q.PageSize)
+	for rows.Next() {
+		var row listed
+		if rows.Scan(&row.entry, &row.kind, &row.brand, &row.model, &row.capacity, &row.name,
+			&row.suggested, &row.minimum) != nil {
+			rows.Close()
+			return CatalogPage{}, fail(ctx)
+		}
+		if catalog.Kind(row.kind) == catalog.OtherKind {
+			products = append(products, int32(row.entry))
+		}
+		selected = append(selected, row)
+		if len(selected) > q.PageSize {
+			rows.Close()
+			return CatalogPage{}, ErrUnavailable
+		}
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return CatalogPage{}, fail(ctx)
+	}
+	fields, err := catalog.ReadFields(ctx, tx, products)
+	if err != nil {
+		return CatalogPage{}, ErrUnavailable
+	}
+	previous := int64(0)
+	for _, row := range selected {
+		if row.entry < 1 || row.entry > math.MaxInt32 || row.entry <= previous {
+			return CatalogPage{}, ErrUnavailable
+		}
+		previous = row.entry
+		item := CatalogItem{CatalogEntryID: row.entry, Kind: catalog.Kind(row.kind)}
+		// The pair of the branch is present on both columns or on neither: the price list writes
+		// it that way, so a half-written pair means the row is not what this contract wrote.
+		switch {
+		case row.suggested == "" && row.minimum == "":
+			item.Priced = false
+			item.SuggestedPriceCents, item.MinPriceCents = 0, 0
+		case row.suggested != "" && row.minimum != "":
+			suggested, suggestedOK := centsOf(Money(row.suggested))
+			minimum, minimumOK := centsOf(Money(row.minimum))
+			if !suggestedOK || !minimumOK ||
+				Money(row.suggested).String() != row.suggested ||
+				Money(row.minimum).String() != row.minimum ||
+				suggested < minimum || suggested > MaxCents || minimum > MaxCents {
+				return CatalogPage{}, ErrUnavailable
+			}
+			item.Priced = true
+			item.SuggestedPriceCents, item.MinPriceCents = suggested, minimum
+		default:
+			return CatalogPage{}, ErrUnavailable
+		}
+		switch item.Kind {
+		case catalog.BatteryKind:
+			// A battery is quoted as the battery it is: brand, model and capacity, with no
+			// polarity, because the branch price belongs to the battery.
+			if row.brand == "" || row.model == "" || row.capacity == nil || row.name != "" {
+				return CatalogPage{}, ErrUnavailable
+			}
+			capacity, err := catalog.ParseDecimal(*row.capacity)
+			if err != nil {
+				return CatalogPage{}, ErrUnavailable
+			}
+			item.Name = catalog.BatteryName(row.brand, row.model)
+			item.Detail = string(capacity) + " Ah"
+		case catalog.OtherKind:
+			// An other product is its free name and the summary of its typed fields.
+			if row.name == "" || row.capacity != nil || row.brand != "" || row.model != "" {
+				return CatalogPage{}, ErrUnavailable
+			}
+			item.Name = row.name
+			item.Detail = catalog.ProductDetail(row.name, fields[int(row.entry)])
+		default:
+			return CatalogPage{}, ErrUnavailable
+		}
+		result.Items = append(result.Items, item)
+	}
+	if tx.Commit(ctx) != nil {
+		return CatalogPage{}, fail(ctx)
+	}
+	return result, nil
+}
+
+// catalogFilter is shared by the count and the page, so both answer the same question. The
+// branch is the read scope, the search is a literal substring of the identity of the entry, and
+// the pair is joined through the branch: an entry without a price row there is still one row,
+// with no pair at all, because the branch must show it blocked instead of hiding it.
+const catalogFilter = ` FROM catalog_entries e
+ LEFT JOIN branch_prices p ON p.catalog_entry_id=e.id AND p.branch_location_id=$1
+ WHERE ($2='' OR e.brand ILIKE $2 ESCAPE '\' OR e.model ILIKE $2 ESCAPE '\'
+  OR e.name ILIKE $2 ESCAPE '\')
+ AND e.kind IN ('battery','other')
+ AND e.deleted_at IS NULL`
+
+// lineRefusal publishes the refusal of one line insert. The database's LV114 names the entry it
+// refused but not the floor it compared against, so the floor is read back from the quoted
+// branch's price list: the boundary can then say how far the stated price is from the list. The
+// failed statement left the transaction aborted, so the read is a new one on the pool, and a
+// floor that cannot be read keeps the refusal as the database stated it instead of inventing
+// one.
+func (s *Store) lineRefusal(ctx context.Context, quoted int16, err error) error {
+	mapped := mapFailure(ctx, err)
+	var below *BelowMinimum
+	if !errors.As(mapped, &below) || below.MinPriceCents > 0 ||
+		below.CatalogEntryID < 1 || below.CatalogEntryID > math.MaxInt32 {
+		return mapped
+	}
+	var minimum string
+	if s.pool.QueryRow(ctx, `SELECT min_price::text FROM branch_prices
+ WHERE branch_location_id=$1 AND catalog_entry_id=$2`, quoted,
+		int32(below.CatalogEntryID)).Scan(&minimum) != nil {
+		return mapped
+	}
+	cents, canonical := centsOf(Money(minimum))
+	if !canonical || Money(minimum).String() != minimum {
+		return mapped
+	}
+	return &BelowMinimum{CatalogEntryID: below.CatalogEntryID, MinPriceCents: cents}
 }
 
 // literalPattern turns a free search into a literal substring, so % and _ in the operator's

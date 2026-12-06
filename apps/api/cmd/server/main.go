@@ -15,6 +15,7 @@ import (
 	"luson/api/internal/ledger"
 	"luson/api/internal/otherproducts"
 	"luson/api/internal/pricing"
+	"luson/api/internal/proformas"
 	"luson/api/internal/purchases"
 	"luson/api/internal/realtime"
 	"luson/api/internal/sales"
@@ -141,6 +142,13 @@ func run() (result error) {
 	// The branch point of sale mounts on the composed API right after the price list, so
 	// both factories keep their own contract and every route they own keeps its behavior.
 	api, err = httpapi.NewWithSales(api, service, httpCfg, sales.New(pool))
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
+	// The quote document mounts beside the point of sale: it is the other printable
+	// document of a branch, it owns only its own path, and it moves nothing the sale
+	// moves -- no stock, no cash, no metrics and no closing.
+	api, err = httpapi.NewWithProformas(api, service, httpCfg, proformas.New(pool))
 	if err != nil {
 		return errors.New("API initialization failed")
 	}

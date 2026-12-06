@@ -82,8 +82,14 @@ func (e *NotPriced) Error() string {
 func (e *NotPriced) Unwrap() error { return ErrNotPriced }
 
 // BelowMinimum is the refusal of a line that states less than the quoted branch's stored
-// minimum for that entry.
-type BelowMinimum struct{ CatalogEntryID int64 }
+// minimum for that entry. MinPriceCents is the floor the database compared against, read back
+// from the quoted branch's price list, so the boundary can name the amount the operator has to
+// reach instead of only the entry; a refusal that could not read it keeps a zero floor and
+// still names its own cause.
+type BelowMinimum struct {
+	CatalogEntryID int64
+	MinPriceCents  int64
+}
 
 func (e *BelowMinimum) Error() string {
 	return "catalogue entry " + itoa(e.CatalogEntryID) + " is priced below the minimum of the quoted branch"
@@ -310,6 +316,38 @@ type Page struct {
 	Proformas []Summary
 }
 
+// CatalogQuery is the frozen filter of the branch catalogue: a literal search over the
+// identity of the entry and one page. The branch is deliberately not part of it, because the
+// actor decides which catalogue it reads -- a clerk reads its own and the warehouse names the
+// branch it quotes -- so a query can never widen the scope of a session.
+type CatalogQuery struct {
+	Search   string
+	Page     int
+	PageSize int
+}
+
+// CatalogItem is one sellable entry of a branch as a quote reads it: the catalogue entry (a
+// battery or an other product) with its identity and the branch's price pair. An entry the
+// branch holds no price for is listed once with Priced false and no amounts at all, because
+// the counter must show the row with its action disabled instead of hiding it.
+type CatalogItem struct {
+	CatalogEntryID      int64
+	Kind                catalog.Kind
+	Name                string
+	Detail              string
+	Priced              bool
+	SuggestedPriceCents int64
+	MinPriceCents       int64
+}
+
+// CatalogPage is one page of the branch catalogue plus the total the same filter counted.
+type CatalogPage struct {
+	Page     int
+	PageSize int
+	Total    int64
+	Items    []CatalogItem
+}
+
 // VoidInput is one annulment: the motive is mandatory and the note is the operator's own
 // explanation. Both are trimmed and bounded before they reach the document.
 type VoidInput struct {
@@ -426,6 +464,12 @@ func LineTotal(unitCents, quantity int64) (int64, error) {
 func ValidPage(page, pageSize int) bool {
 	return page >= 1 && page <= MaxPage &&
 		(pageSize == 10 || pageSize == DefaultPageSize || pageSize == 50)
+}
+
+// ValidCatalogQuery admits the catalogue filter: one page of the frozen read contract and a
+// search inside the bound of this domain, so nothing else becomes a SQL parameter.
+func ValidCatalogQuery(q CatalogQuery) bool {
+	return ValidPage(q.Page, q.PageSize) && boundedText(q.Search, 0, maxSearch)
 }
 
 // ValidListQuery admits the history filter. An unknown state or an impossible quoted

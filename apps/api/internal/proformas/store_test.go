@@ -196,6 +196,198 @@ func TestStoreClerkQuotesOnlyItsOwnBranch(t *testing.T) {
 	}
 }
 
+// TestStoreCatalogReadsTheQuotedBranchesCatalogue proves the read behind the quotation screen:
+// every sellable entry of the branch once, each with the branch's suggested price and minimum,
+// and the entries the branch holds no price for listed with no amounts at all instead of hidden,
+// because the screen must show them with their action disabled.
+func TestStoreCatalogReadsTheQuotedBranchesCatalogue(t *testing.T) {
+	ctx, _, store := fixture(t)
+	page, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("the branch catalogue must be readable: %v", err)
+	}
+	if page.Page != 1 || page.PageSize != 10 || page.Total != 95 || len(page.Items) != 10 {
+		t.Fatalf("the catalogue must page the entries of the branch: %+v", page)
+	}
+	first := page.Items[0]
+	if first.CatalogEntryID != 1 || !first.Priced || first.Kind != catalog.BatteryKind ||
+		first.Name != "CAR · NS40ZL" || first.Detail != "35 Ah" ||
+		first.MinPriceCents != 200_000 || first.SuggestedPriceCents != 250_000 {
+		t.Fatalf("a priced entry must carry the pair of the branch: %+v", first)
+	}
+	if second := page.Items[1]; second.CatalogEntryID != 2 || !second.Priced ||
+		second.MinPriceCents != 500_000 || second.SuggestedPriceCents != 600_000 {
+		t.Fatalf("the second priced entry must carry its own pair: %+v", second)
+	}
+	// Everything else in this branch has no price row: it is still one row, with no amounts.
+	previous := first.CatalogEntryID
+	for _, item := range page.Items[1:] {
+		if item.CatalogEntryID <= previous {
+			t.Fatalf("the catalogue must be ascending: %+v", page.Items)
+		}
+		previous = item.CatalogEntryID
+	}
+	for _, item := range page.Items[2:] {
+		if item.Priced || item.MinPriceCents != 0 || item.SuggestedPriceCents != 0 ||
+			item.Name == "" || item.Detail == "" || item.Kind != catalog.BatteryKind {
+			t.Fatalf("an entry without a price belongs to the page, unpriced: %+v", item)
+		}
+	}
+	// The pages keep counting, and a page beyond the last one is legitimately empty.
+	second, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 2, PageSize: 50})
+	if err != nil || second.Total != 95 || len(second.Items) != 45 || second.Items[0].CatalogEntryID != 51 {
+		t.Fatalf("the second page must keep counting: %v/%+v", err, second)
+	}
+	if last, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 10, PageSize: 10}); err != nil ||
+		last.Total != 95 || len(last.Items) != 5 {
+		t.Fatalf("the last page must hold the remainder: %v/%d", err, last.Total)
+	}
+	if empty, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 11, PageSize: 10}); err != nil ||
+		empty.Total != 95 || len(empty.Items) != 0 {
+		t.Fatalf("a page beyond the last one is empty: %v/%d", err, empty.Total)
+	}
+	// The search is a literal substring of the identity of the entry.
+	search, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 50, Search: "toyo"})
+	if err != nil || search.Total == 0 || len(search.Items) != int(search.Total) {
+		t.Fatalf("the identity search must answer its entries: %v/%d", err, search.Total)
+	}
+	for _, item := range search.Items {
+		if !strings.Contains(item.Name, "TOYO") {
+			t.Fatalf("the search must answer the identity it names: %+v", item)
+		}
+	}
+	if wildcard, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Search: "%"}); err != nil ||
+		wildcard.Total != 0 || len(wildcard.Items) != 0 {
+		t.Fatalf("a wildcard in the search is a literal, not a pattern: %v/%d", err, wildcard.Total)
+	}
+	// An impossible page is refused before the database is touched.
+	if _, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 20}); !errors.Is(err, proformas.ErrInvalid) {
+		t.Fatalf("an impossible page size must be refused, got %v", err)
+	}
+	if _, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Search: strings.Repeat("x", 129)}); !errors.Is(err, proformas.ErrInvalid) {
+		t.Fatalf("a search above the bound must be refused, got %v", err)
+	}
+}
+
+// TestStoreCatalogScopesTheActor proves S3 on the read: a clerk gets the catalogue of its own
+// branch whatever branch it names, the warehouse names the active branch it quotes, and the
+// warehouse is never a quoted branch because it keeps no sale price.
+func TestStoreCatalogScopesTheActor(t *testing.T) {
+	ctx, p, store := fixture(t)
+	// A clerk asking for another branch reads its own: branch 3 holds a different pair for the
+	// same entry and no pair at all for the second one.
+	own, err := store.Catalog(ctx, clerk(3), 2, proformas.CatalogQuery{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("the clerk catalogue must be readable: %v", err)
+	}
+	if own.Items[0].MinPriceCents != 110_000 || own.Items[0].SuggestedPriceCents != 130_000 {
+		t.Fatalf("a clerk must be scoped to its own branch: %+v", own.Items[0])
+	}
+	if own.Items[1].Priced {
+		t.Fatalf("that branch holds no price for the second entry: %+v", own.Items[1])
+	}
+	// The warehouse reads the pair of the branch it names.
+	chosen, err := store.Catalog(ctx, warehouse(), 2, proformas.CatalogQuery{Page: 1, PageSize: 10})
+	if err != nil || chosen.Items[0].MinPriceCents != 200_000 || chosen.Items[0].SuggestedPriceCents != 250_000 {
+		t.Fatalf("the warehouse must read the pair of the chosen branch: %v/%+v", err, chosen.Items[0])
+	}
+	// The warehouse has no list of its own: it has to name a branch, and it is never the quoted
+	// branch itself.
+	if _, err := store.Catalog(ctx, warehouse(), 0, proformas.CatalogQuery{Page: 1, PageSize: 10}); !errors.Is(err, proformas.ErrInvalid) {
+		t.Fatalf("the warehouse must name the quoted branch, got %v", err)
+	}
+	if _, err := store.Catalog(ctx, warehouse(), 1, proformas.CatalogQuery{Page: 1, PageSize: 10}); !errors.Is(err, proformas.ErrWarehouseQuoted) {
+		t.Fatalf("the warehouse must never be the quoted branch, got %v", err)
+	}
+	// A branch that does not exist, or one that was retired, has no prices to quote.
+	if _, err := store.Catalog(ctx, warehouse(), 99, proformas.CatalogQuery{Page: 1, PageSize: 10}); !errors.Is(err, proformas.ErrInactiveBranch) {
+		t.Fatalf("an unknown branch must be refused as inactive, got %v", err)
+	}
+	var retired int16
+	if err := p.QueryRow(ctx, `SELECT create_branch_funded('Sucursal Retirada','0.00','0.00',1)`).Scan(&retired); err != nil {
+		t.Fatalf("the retired branch fixture failed: %v", err)
+	}
+	if _, err := p.Exec(ctx, `UPDATE locations SET deleted_at=now() WHERE id=$1`, retired); err != nil {
+		t.Fatalf("the retired branch could not be retired: %v", err)
+	}
+	if _, err := store.Catalog(ctx, warehouse(), int64(retired), proformas.CatalogQuery{Page: 1, PageSize: 10}); !errors.Is(err, proformas.ErrInactiveBranch) {
+		t.Fatalf("a retired branch must be refused, got %v", err)
+	}
+	// A clerk naming a retired branch is not refused: its own branch is the answer, always.
+	if resolved, err := store.Catalog(ctx, clerk(2), int64(retired), proformas.CatalogQuery{Page: 1, PageSize: 10}); err != nil ||
+		resolved.Items[0].MinPriceCents != 200_000 {
+		t.Fatalf("a clerk must read its own branch whatever it names: %v/%+v", err, resolved.Items[0])
+	}
+	// Every other identity is refused.
+	for name, actor := range map[string]auth.Identity{
+		"warehouse_must_change_password": {AccountID: 1, Location: auth.Location{ID: 1}, MustChangePassword: true},
+		"clerk_must_change_password":     {AccountID: 2, Location: auth.Location{ID: 2}, MustChangePassword: true},
+		"warehouse_at_a_branch":          {AccountID: 2, Location: auth.Location{ID: 1}},
+		"branch_at_the_warehouse":        {AccountID: 1, Location: auth.Location{ID: 2}},
+		"unassigned":                     {AccountID: 99, Location: auth.Location{ID: 9}},
+	} {
+		if _, err := store.Catalog(ctx, actor, 2, proformas.CatalogQuery{Page: 1, PageSize: 10}); !errors.Is(err, proformas.ErrForbidden) {
+			t.Errorf("%s must not read the catalogue, got %v", name, err)
+		}
+	}
+}
+
+// TestStoreCatalogReadsAProductByItsOwnIdentity proves the catalogue covers everything the
+// branch quotes: an other product is one row with its own name and detail and its own pair,
+// never a battery column and never a stock row.
+func TestStoreCatalogReadsAProductByItsOwnIdentity(t *testing.T) {
+	ctx, p, store := fixture(t)
+	var entry int64
+	if err := p.QueryRow(ctx, `INSERT INTO catalog_entries(kind,name) VALUES('other','Agua acidulada')
+ RETURNING id`).Scan(&entry); err != nil {
+		t.Fatalf("the product fixture failed: %v", err)
+	}
+	if _, err := p.Exec(ctx, `INSERT INTO branch_prices(branch_location_id,catalog_entry_id,min_price,suggested_price,updated_by_account_id)
+ VALUES(2,$1,800.00,1000.00,1)`, entry); err != nil {
+		t.Fatalf("the product price fixture failed: %v", err)
+	}
+	page, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 25, Search: "agua"})
+	if err != nil {
+		t.Fatalf("the product must be in the catalogue: %v", err)
+	}
+	if page.Total != 1 || len(page.Items) != 1 {
+		t.Fatalf("the search must answer the one product: %+v", page)
+	}
+	item := page.Items[0]
+	if item.CatalogEntryID != entry || item.Kind != catalog.OtherKind || !item.Priced ||
+		item.Name != "Agua acidulada" || item.Detail != "Agua acidulada" ||
+		item.MinPriceCents != 80_000 || item.SuggestedPriceCents != 100_000 {
+		t.Fatalf("the product row must be its own identity and pair: %+v", item)
+	}
+}
+
+// TestStoreBelowMinimumCarriesTheFloor proves S8 on the refusal itself: it names the entry and
+// the frozen minimum the stated price has to reach, and it leaves nothing written.
+func TestStoreBelowMinimumCarriesTheFloor(t *testing.T) {
+	ctx, p, store := fixture(t)
+	input := branchQuote(2)
+	input.Lines[0].UnitPriceCents = 199_999
+	_, err := store.Create(ctx, clerk(2), input)
+	var refused *proformas.BelowMinimum
+	if !errors.As(err, &refused) || refused.CatalogEntryID != 1 || refused.MinPriceCents != 200_000 {
+		t.Fatalf("the refusal must name the entry and its floor, got %#v", err)
+	}
+	// The floor is the quoted branch's own, not another branch's and not the suggested price.
+	other := branchQuote(3)
+	other.Lines[0].UnitPriceCents = 109_999
+	_, err = store.Create(ctx, clerk(3), other)
+	if !errors.As(err, &refused) || refused.MinPriceCents != 110_000 {
+		t.Fatalf("the refusal must carry the quoted branch's floor, got %#v", err)
+	}
+	// A refused line writes nothing at all.
+	if n := scalar(t, ctx, p, "SELECT count(*) FROM proformas"); n != 0 {
+		t.Fatalf("the refused quotes must write no document, found %d", n)
+	}
+	if n := scalar(t, ctx, p, "SELECT count(*) FROM proforma_lines"); n != 0 {
+		t.Fatalf("the refused quotes must write no line, found %d", n)
+	}
+}
+
 // TestStoreRefusesBelowTheQuotedMinimum proves S8: a line under the quoted branch's
 // minimum is refused by the database and leaves neither a document nor a line behind.
 func TestStoreRefusesBelowTheQuotedMinimum(t *testing.T) {
