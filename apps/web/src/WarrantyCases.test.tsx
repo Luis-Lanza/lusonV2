@@ -207,6 +207,26 @@ describe('the branch guarantee tray', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Registrar aviso' })).not.toBeInTheDocument());
   });
 
+  it('el aviso no promete una liberación que un caso sin unidad vendible nunca va a tener (L45)', async () => {
+    // La fábrica no cubrió la unidad: se va al pool de usadas (LW025) y no existe ninguna liberación. La nota
+    // del formulario se lee igual, porque a la hora de avisar el veredicto todavía puede no estar; lo que no
+    // puede es afirmar que este aviso habilita un acto que este caso no va a tener.
+    const notCovered = { ...stockBoundCase(), verdict: 'not_covered', events: phasesToResolved() };
+    const h = harness((url) => {
+      if (url === '/api/warranty-cases') return tray([row({ id: 2, case_number: 'C-2-000002', phase: 'resolved' })]);
+      if (url === '/api/warranty-cases/2') return json(notCovered);
+      if (url === '/api/sales/12') return json(saleBody);
+      return undefined;
+    });
+    renderScreen(h);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000002' }));
+    expect(await screen.findByLabelText('Qué se le dijo al cliente')).toBeInTheDocument();
+    // La condición se nombre, y la promesa de «habilita la liberación» no está.
+    expect(screen.getByText(/Es condición para que el Almacén autorice la liberación a stock cuando el caso tenga una unidad vendible que liberar/))
+      .toBeInTheDocument();
+    expect(screen.queryByText(/Habilita la liberación a stock que autoriza el Almacén/)).not.toBeInTheDocument();
+  });
+
   it('marks a failed used battery and scales the case with another loan, never a second case (S7)', async () => {
     const failed = loan({ fate: 'failed', fate_decided_at: '2026-03-09T12:00:00Z' });
     const second = loan({ ordinal: 2, model: 'NS40L', quantity: 1, source_location_id: 2,
