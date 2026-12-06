@@ -147,12 +147,28 @@ making the frontend job wait for the whole database suite.
 ## Continuous integration
 
 `.github/workflows/verify.yml` runs on every push to `master` and every pull
-request, in three jobs. The frontend job installs from the lockfile with `npm ci`
+request, in four jobs. The frontend job installs from the lockfile with `npm ci`
 and runs lint, typecheck, the Vitest suite, the R05 ownership and isolation
 suites, and the production build. The Go job runs `gofmt`, `go vet ./...` and
-`go build ./...`. The database job runs `make test-pg` against the audited
-fixture and then, in one more fixture cycle, the Go to TypeScript seam pair:
-the export, and the Vitest spec that reads it strictly.
+`go build ./...`. The image job runs `make image-check` (below). The database
+job runs `make test-pg` against the audited fixture and then, in one more
+fixture cycle, the Go to TypeScript seam pair: the export, and the Vitest spec
+that reads it strictly.
+
+The image job is the delivery check, and it exists because the absence of it was
+measured: until it was added this workflow built the Go binaries, the suites and
+the web bundle but never the image, so a `Dockerfile` that could not compile
+stayed green. `make image-check` runs the two checks a deployment depends on and
+nothing else: it resolves `compose.yaml` with placeholder configuration (`docker
+compose config --quiet`, so a variable the file demands is supplied and a file
+that no longer parses is red) and it builds the runtime image through compose
+(`docker compose build app`, the same context, target and tag the operator
+runs). It catches **an image that does not build and a compose file that does not
+resolve**. It catches nothing else: it starts no container, so it proves no
+runtime behaviour — health, restart policy, request logging, a login — and it
+applies no migration. Run the deployment itself, per
+[the local deployment notes](docs/local-deployment.md), for those. No secret, no
+database and no registry login are needed: the base images are public.
 
 `go test ./...` is deliberately **not** part of it. Every PostgreSQL-backed test
 requires `LUSON_TEST_PG_MANIFEST` to name a parent-owned fixture whose root path

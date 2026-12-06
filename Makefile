@@ -10,7 +10,7 @@ GO_TEST := go -C apps/api test -count=1
 # The one package that must not share the fixture with the parallel suite.
 ADMISSION := luson/api/internal/testpg
 
-.PHONY: test-pg test-pg-seam test-pg-up test-pg-down test-pg-status
+.PHONY: test-pg test-pg-seam test-pg-up test-pg-down test-pg-status image-check
 
 # One command: fixture up, whole Go suite, fixture down even on failure. The
 # test cache is disabled: the fixture is external state, not a build input.
@@ -60,3 +60,52 @@ test-pg-seam:
 	@LUSON_UNIFIED_SEAM_EXPORT=1 $(TEST_PG) run -- sh -euc '$(GO_TEST) ./internal/httpapi -run "^TestURHTTPCodecSeam$$" -v' >$(SEAM_CAPTURE) 2>&1 || { echo "the capture is the only record of that run:"; cat $(SEAM_CAPTURE); rm -f $(SEAM_CAPTURE); exit 1; }
 	@grep -q '^LUSON_UNIFIED_SEAM=' $(SEAM_CAPTURE) || { echo "$(SEAM_CAPTURE) carries no LUSON_UNIFIED_SEAM= line, so the export skipped and the capture cannot be consumed: removing it"; rm -f $(SEAM_CAPTURE); exit 1; }
 	@echo "capture: $(SEAM_CAPTURE)"
+
+# The delivery check: build the runtime image and resolve compose.yaml. Until
+# this target existed, verify.yml built Go, ran the suites and built the web
+# bundle but never the image, so a Dockerfile that did not compile merged green
+# (T6 measured exactly that: the web stage was missing the e2e typecheck inputs
+# and .dockerignore excluded a file the API stage needs).
+#
+# Two checks, both of them real. `config --quiet` proves the file the operator
+# runs interpolates and validates as written; it demands its variables with
+# `:?`, so they are supplied here as placeholders. Placeholder *paths* get real
+# stub files (mode 600, under $(TMPDIR), removed on every exit path) rather than
+# names that do not exist: whether `config` reads those files is a Compose
+# version detail, and this check must report a broken compose file, not a
+# Compose build that tightened secret validation. The stubs are empty on
+# purpose -- `config` never parses a secret, and nothing here starts a
+# container.
+#
+# `docker compose build app` rather than a bare `docker build`: compose is the
+# file the operator runs, so the build arguments, context, target and image tag
+# are the ones the deployment actually uses instead of a second copy of them
+# here. It builds the final (scratch) stage, so a broken earlier stage fails.
+# The build cache is content-addressed per instruction, so an edit to the
+# Dockerfile, .dockerignore or any copied file always invalidates it; CI runners
+# start cold, which is where the false green used to live.
+#
+# The build does not prove behaviour: it starts no container, reads no health
+# endpoint, applies no migration. Those are T1, T2 and T6 evidence, not this.
+IMAGE_CHECK_TMP ?= $(or $(TMPDIR),/tmp)
+
+image-check:
+	@set -eu; \
+	tmp=$$(mktemp -d "$(IMAGE_CHECK_TMP)/luson-image-check.XXXXXX"); \
+	trap 'rm -rf "$$tmp"' EXIT HUP INT TERM; \
+	umask 077; \
+	for stub in database_password database_url tls_cert tls_key; do : >"$$tmp/$$stub"; done; \
+	compose_env() { \
+		LUSON_PROFILE=production \
+		LUSON_ORIGIN=https://luson.invalid \
+		LUSON_HTTPS_PORT=8443 \
+		LUSON_DB_PASSWORD_FILE="$$tmp/database_password" \
+		LUSON_DATABASE_URL_FILE="$$tmp/database_url" \
+		LUSON_TLS_CERT_FILE="$$tmp/tls_cert" \
+		LUSON_TLS_KEY_FILE="$$tmp/tls_key" \
+		docker compose "$$@"; \
+	}; \
+	compose_env config --quiet; \
+	echo 'compose.yaml resolves with placeholder configuration'; \
+	compose_env build app; \
+	echo 'the runtime image builds'

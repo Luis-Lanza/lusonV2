@@ -87,6 +87,39 @@ jobs:
       # the failure mode this workflow exists to prevent, so the Go suite runs
       # where its fixture lives.
 
+  # The delivery check. Until this job existed, this workflow built the Go
+  # binaries, ran the suites and built the web bundle but never built the
+  # container image and never resolved compose.yaml, so a Dockerfile that did
+  # not compile merged green. That is measured, not supposed: T6 found the web
+  # stage missing the e2e inputs its own `npm run build` typechecks and a
+  # .dockerignore rule excluding a Go file the API stage needs, and no test in
+  # the repository could see either.
+  #
+  # One job, one target. `make image-check` is what a developer runs, and it
+  # does the two things nothing else here does: it interpolates and validates
+  # compose.yaml with placeholder configuration, and it builds the runtime
+  # stage through compose, so the context, target and tag are the deployment's
+  # own rather than a second copy kept in the workflow. No database, no
+  # fixture, no uid juggling, no registry login and no secret: the base images
+  # are public and the runner already has Docker.
+  #
+  # Hosted runners are ephemeral, so the build is cold on every run. A measured
+  # cold cycle of the build is 33s on a 16-core desktop with a warm host network
+  # cache, and a four-vCPU runner starts with nothing warm, so the cap below
+  # leaves generous headroom while still turning a build that hangs into a red
+  # job. Splitting it across jobs would multiply that cold cost, not hide it.
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # A single step, unqualified: the target already fails the job on either
+      # check, and `set -eu` inside it means a green step means both resolved.
+      - name: make image-check
+        run: make image-check
+
   # The database-backed suites. Until this job existed nothing in CI ran `go
   # test` against PostgreSQL, so a pull request that broke a migration stayed
   # green. It runs `make test-pg`, the same single entry point a developer runs:
