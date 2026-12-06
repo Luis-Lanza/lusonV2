@@ -33,6 +33,7 @@ T6 [riesgos] Operación observable: `restart: unless-stopped` en los dos servici
 T7 [riesgos] CI que construye la imagen y valida el compose: hoy un `Dockerfile` roto se mergea verde porque `verify.yml` no lo toca.
 
 T8 [S8] Respaldo y restauración probados, con la retención declarada — route pending.
+T9 [deuda medida el 2026-12-06] Hacer rápido el paquete `internal/httpapi`: mide 506 s en la máquina de desarrollo y cruzó el timeout de 10 minutos en el runner de CI, donde murió por `panic` y dejó bases de test vivas que hicieron fallar a `realtime` y `transfers`. El timeout del Makefile se subió a 25 m para que un paquete lento se reporte como lento y no como caída; la salida de verdad es que el paquete deje de crear y migrar una base por test (una base plantilla migrada una vez y `CREATE DATABASE … TEMPLATE`), o que se parta. Route pending.
 
 ## Log
 

@@ -6,7 +6,15 @@
 # the admission pins uid 1000 and /home/luis/.local/share, so the job creates
 # that identity instead of relaxing apps/api/internal/testpg.
 TEST_PG := ./scripts/test-pg-fixture.sh
-GO_TEST := go -C apps/api test -count=1
+# The suite is heavy and the CI runner is a two-core box: one package
+# (internal/httpapi) measures about 8.5 minutes here and crossed Go's default
+# 10-minute test timeout on the runner, panicking mid-package. A panic skips every
+# t.Cleanup, so that package's databases stayed behind and the audits of realtime and
+# transfers tripped afterwards -- one root cause, three red packages. This timeout is
+# a harness limit, not an assertion: raising it reports a slow package as slow
+# instead of as a crash, and the debt of making that package fast is recorded in
+# odd/tasks/produccion.md (T9).
+GO_TEST := go -C apps/api test -count=1 -timeout 25m
 # The one package that must not share the fixture with the parallel suite.
 ADMISSION := luson/api/internal/testpg
 
