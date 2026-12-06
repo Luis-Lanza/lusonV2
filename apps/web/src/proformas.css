@@ -1,0 +1,235 @@
+/* Quote screens: the branch counter's sibling and the history of its documents.
+   Layout only. Colours, radii, shadows, the focus ring and the 44px touch targets reuse
+   the tokens and values already declared in style.css, so no new colour value enters
+   the application (S15). */
+.proformas { display: grid; gap: 16px; min-width: 0; max-width: 1700px; width: 100%; }
+.proformas-heading { display: grid; gap: 8px; justify-items: start; }
+.proformas-heading small { color: var(--muted); font-size: 11px; letter-spacing: .04em; }
+.proformas-heading h1 { margin: 0; }
+.proformas-heading p { color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 82ch; }
+.proformas-heading p strong { color: #242124; }
+.proformas-new { min-height: 44px; }
+.proformas-panel { display: grid; gap: 16px; align-content: start; min-width: 0; padding: 24px;
+  background: #fff; border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 2px #2421240d; }
+.proformas-panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+  gap: 12px; min-width: 0; }
+.proformas-panel-head h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  font-size: 18px; font-weight: 600; margin: 0; }
+.proformas-step { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; }
+.proformas-tag { display: inline-block; flex-shrink: 0; padding: 4px 8px; background: var(--page);
+  border: 1px solid var(--border); border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: 0; text-transform: none; }
+.proformas-hint { color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.proformas-message { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--muted);
+  font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.proformas-message button { min-height: 44px; padding: 8px 12px; border-color: var(--muted); }
+.proformas-note { padding: 10px 12px; background: var(--tint); border-radius: 4px; color: var(--wine);
+  font-size: 12.5px; line-height: 1.55; }
+.proformas-note strong { font-weight: 700; }
+
+/* The warehouse's first step: one pressable cell per branch, each naming its own list. */
+.proformas-bands { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px;
+  background: var(--border); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.proformas-band { display: grid; gap: 4px; align-content: start; justify-items: start; min-height: 44px;
+  padding: 14px 18px; background: #fff; border: 0; border-radius: 0; text-align: left; white-space: normal; }
+.proformas-band:hover:not(:disabled) { background: var(--page); }
+.proformas-band[aria-pressed="true"] { background: var(--tint); box-shadow: inset 0 0 0 2px var(--wine); }
+.proformas-band b { font-size: 15px; font-weight: 600; }
+.proformas-band small { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.45; }
+.proformas-band-when { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.proformas-band:disabled { background: var(--page); cursor: not-allowed; }
+.proformas-band:disabled b { color: var(--muted); }
+
+/* The quotation screen: catalogue on the left, the rail on the right. */
+.proformas-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px;
+  align-items: start; min-width: 0; }
+.proformas-rail { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }
+.proformas-scope { padding: 10px 12px; background: var(--tint); border-radius: 4px; }
+.proformas-scope strong { display: block; color: var(--wine); font-size: 12px; }
+.proformas-scope small { display: block; margin-top: 4px; color: var(--wine); font-size: 12px; line-height: 1.5; }
+.proformas-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.proformas-tabs button { min-height: 44px; padding: 8px 12px; border-color: var(--border); color: var(--muted);
+  font-size: 12px; font-weight: 500; }
+.proformas-tabs button[aria-pressed="true"] { background: var(--tint); border-color: var(--muted);
+  color: var(--wine); font-weight: 600; }
+.proformas-search { display: grid; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.proformas-search input { width: 100%; min-height: 44px; padding: 10px 12px; border-color: var(--muted);
+  color: #242124; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.proformas-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.proformas-card { display: grid; gap: 10px; align-content: start; padding: 14px; background: #fff;
+  border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 1px 2px #2421240d; }
+.proformas-card h3 { font-size: 14px; font-weight: 600; }
+.proformas-card.unpriced { background: var(--page); border-style: dashed; }
+.proformas-card.unpriced .proformas-price { color: var(--muted); }
+.proformas-card button { min-height: 44px; }
+.proformas-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.proformas-figures { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.proformas-price { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.proformas-banner { padding: 10px 12px; background: #fff0f0; border: 1px solid #ffdad6; border-radius: 4px;
+  color: #991515; font-size: 12px; line-height: 1.5; }
+
+/* The lines of the quotation: quantity, typed price, the floor and the suggested warning. */
+.proformas-lines { display: grid; gap: 10px; }
+.proformas-line { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 4px; }
+.proformas-line-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.proformas-line-head strong { font-size: 13px; }
+.proformas-line-head small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.proformas-num { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.proformas-line-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;
+  align-items: end; }
+.proformas-line-controls label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
+.proformas-line-controls input { width: 100%; min-height: 44px; padding: 4px 8px; border-color: var(--muted);
+  color: #242124; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+.proformas-qty { display: flex; align-items: center; gap: 6px; }
+.proformas-qty button { min-width: 44px; min-height: 44px; padding: 4px 10px; line-height: 1; }
+.proformas-qty input { width: 62px; min-height: 44px; text-align: center; }
+.proformas-floor { color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.proformas-floor.adjusted { color: #805400; }
+.proformas-remove { justify-self: start; min-height: 44px; padding: 4px 10px; border-color: var(--border);
+  color: var(--muted); font-size: 12px; }
+.proformas-totals { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border);
+  font-variant-numeric: tabular-nums; }
+.proformas-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.proformas-grand { font-size: 20px; font-weight: 700; color: var(--wine); align-items: baseline; }
+.proformas-client { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.proformas-client label:first-child { grid-column: 1 / -1; }
+.proformas-client label, .proformas-validity label { display: grid; gap: 4px; min-width: 0; color: var(--muted);
+  font-size: 12px; }
+.proformas-client input, .proformas-validity input { width: 100%; min-height: 44px; padding: 8px 12px;
+  border-color: var(--muted); color: #242124; font-size: 13px; }
+.proformas-validity { display: grid; gap: 8px; }
+.proformas-dates { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+  color: var(--muted); font-size: 12px; }
+.proformas-dates b, .proformas-serie b { color: #242124; font-variant-numeric: tabular-nums; }
+.proformas-serie { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;
+  color: var(--muted); font-size: 12px; }
+.proformas-serie b { color: var(--wine); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.proformas-emit { width: 100%; min-height: 44px; }
+.proformas-status { min-height: 20px; color: var(--wine); font-size: 13px; line-height: 1.6;
+  overflow-wrap: anywhere; }
+.proformas-issued { background: #ecfdf5; border-color: #a7f3d0; }
+.proformas-issued h2 { color: #047857; font-size: 14px; font-weight: 600; }
+.proformas-issued-number { color: #047857; font-size: 16px; font-weight: 700;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.proformas-issued small { color: #047857; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.proformas-issued-actions { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.proformas-pdf { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 8px 12px; border: 1px solid var(--wine); border-radius: 4px;
+  background: var(--wine); color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; }
+.proformas-pdf:hover { background: var(--hover); }
+.proformas-quiet { min-height: 44px; padding: 8px 12px; border-color: var(--border); color: var(--wine);
+  font-size: 12px; font-weight: 600; }
+.proformas-danger { min-height: 44px; padding: 8px 12px; border-color: #ccaaaa; color: #991515;
+  font-weight: 600; background: #fff; }
+.proformas-danger:hover:not(:disabled) { background: #fff0f0; }
+
+/* History: the list, the selected row and the detail beside it. */
+.proformas-history-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px;
+  align-items: start; min-width: 0; }
+.proformas-filters { display: grid; grid-template-columns: minmax(0, 1fr) 220px 180px; gap: 12px;
+  align-items: end; min-width: 0; }
+.proformas-filters label { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; }
+.proformas-filters input, .proformas-filters select { width: 100%; min-height: 44px; padding: 10px 12px;
+  border-color: var(--muted); color: #242124; font-size: 13px; }
+.proformas-table-wrap { overflow-x: auto; min-width: 0; }
+.proformas-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.proformas-table th, .proformas-table td { height: auto; padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle;
+  white-space: normal; overflow-wrap: anywhere; }
+.proformas-table th { background: var(--page); color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .03em; text-transform: uppercase; }
+.proformas-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.proformas-table time { display: block; font-size: 12px; color: var(--muted); }
+.proformas-table small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.proformas-doc { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 6px;
+  border: 0; background: none; color: var(--wine); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px; font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+.proformas-doc:hover:not(:disabled) { background: var(--tint); }
+.proformas-doc-static { margin: 0; color: var(--wine); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+.proformas-history-row.active td { background: var(--tint); }
+.proformas-history-row.active td:first-child { box-shadow: inset 3px 0 0 var(--wine); }
+.proformas-history-row.voided td { color: var(--muted); }
+.proformas-history-row.voided .proformas-doc { color: var(--muted); text-decoration: line-through; }
+.proformas-motive { overflow-wrap: anywhere; }
+.proformas-pill { display: inline-block; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--page); color: var(--muted); font-size: 11px; font-weight: 600; }
+.proformas-pill.ok { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.proformas-expired { color: #805400; }
+.proformas-outcome { padding: 10px 12px; background: var(--tint); border-radius: 4px; color: var(--wine);
+  font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+
+/* The selected document beside the list. */
+.proformas-detail { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }
+.proformas-detail-title { font-size: 18px; font-weight: 600; }
+.proformas-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.proformas-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0;
+  padding: 12px; background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
+.proformas-facts dt { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+.proformas-facts dd { margin: 3px 0 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; }
+.proformas-facts time { display: block; color: #242124; font-size: 13px; }
+.proformas-detail-lines { display: grid; gap: 8px; }
+.proformas-detail-line { display: flex; justify-content: space-between; gap: 10px; padding-bottom: 8px;
+  border-bottom: 1px solid var(--border); font-size: 13px; }
+.proformas-detail-line b { overflow-wrap: anywhere; }
+.proformas-detail-line small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.proformas-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.proformas-total span { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; }
+.proformas-total b { color: var(--wine); font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.proformas-voided-facts { display: grid; gap: 6px; padding: 12px; background: #fff0f0;
+  border: 1px solid #ccaaaa; border-radius: 4px; }
+.proformas-voided-facts h3 { color: #991515; font-size: 13px; }
+.proformas-voided-facts p { color: #991515; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.proformas-voided-facts small { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.proformas-detail-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.proformas-void-block { display: grid; gap: 10px; padding: 14px; background: #fff0f0;
+  border: 1px solid #ccaaaa; border-radius: 4px; }
+.proformas-void-block h3 { color: #991515; font-size: 13px; }
+.proformas-void-block p { color: #991515; font-size: 12px; line-height: 1.5; }
+.proformas-void-block label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.proformas-void-block input, .proformas-void-block textarea { width: 100%; min-height: 44px; padding: 10px 12px;
+  border-color: var(--muted); color: #242124; font-family: inherit; font-size: 13px; font-weight: 400;
+  letter-spacing: 0; text-transform: none; }
+.proformas-void-block textarea { min-height: 76px; resize: vertical; }
+.proformas-void-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.proformas-panel .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px;
+  background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
+.proformas-panel .page-controls { flex-wrap: wrap; }
+.proformas-panel .pager :is(button, select) { min-height: 44px; }
+.proformas-panel .pager :is(button, select) { padding: 8px 12px; }
+.proformas :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--wine);
+  outline-offset: 3px; }
+
+@media (max-width: 1100px) {
+  .proformas-layout, .proformas-history-layout { grid-template-columns: minmax(0, 1fr); }
+  .proformas-rail, .proformas-detail { position: static; }
+  .proformas-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .proformas-filters .proformas-tabs { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .proformas-panel { padding: 16px; border-radius: 8px; }
+  .proformas-bands { grid-template-columns: minmax(0, 1fr); }
+  .proformas-cards { grid-template-columns: minmax(0, 1fr); }
+  .proformas-filters { grid-template-columns: minmax(0, 1fr); }
+  .proformas-line-controls { grid-template-columns: minmax(0, 1fr); }
+  .proformas-client { grid-template-columns: minmax(0, 1fr); }
+  .proformas-client label:first-child { grid-column: auto; }
+  .proformas-detail-actions, .proformas-void-buttons { grid-template-columns: minmax(0, 1fr); }
+  /* A 390px history keeps the number, the client, the total and the state visible: the issue
+     moment, the quoted branch and the expiry are the three facts that leave the row. */
+  .proformas-table .proformas-col-when, .proformas-table .proformas-col-branch,
+  .proformas-table .proformas-col-expires { display: none; }
+  .proformas-table { table-layout: fixed; font-size: 12px; }
+  .proformas-table th, .proformas-table td { padding: 8px 6px; }
+  .proformas-table th:nth-child(1), .proformas-table td:nth-child(1) { width: 30%; }
+  .proformas-table th:nth-child(4), .proformas-table td:nth-child(4) { width: 26%; }
+  .proformas-table th:nth-child(5), .proformas-table td:nth-child(5) { width: 22%; }
+  .proformas-table th:nth-child(7), .proformas-table td:nth-child(7) { width: 22%; }
+  .proformas-table .num { white-space: normal; }
+}
