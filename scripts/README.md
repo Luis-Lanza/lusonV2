@@ -169,6 +169,85 @@ and releasing never erases a pid written by the next holder. The lock itself is
 kernel state, so it cannot go stale and a killed invocation never blocks the
 next one.
 
+## `backup-database.sh` and `restore-database.sh`
+
+The documented backup and restore of a deployment database, and the answer to the
+precondition every deployment document used to state without providing it. The
+procedure an operator reads is
+[the deployment guide](../docs/local-deployment.md#backup-and-restore); these are
+the two commands it runs.
+
+```sh
+scripts/backup-database.sh --output ~/luson-backups
+scripts/restore-database.sh --input ~/luson-backups/luson-<UTC time>.dump --sha256 <digest>
+```
+
+| Command | What it does |
+| --- | --- |
+| `backup-database.sh` | `pg_dump --format=custom` of one database of the running deployment, written to an existing directory the operator names, as `<database>-<UTC timestamp>.dump`, mode `0600`, never replacing an existing file, read back as a complete archive before it is kept, and its SHA-256 printed. Standard output is the path; everything else is on standard error. |
+| `restore-database.sh` | `pg_restore --clean --if-exists --single-transaction --exit-on-error` of such a file into an existing database. **Destructive**: it replaces the data of the target. It refuses a file that is not a complete custom-format archive, refuses a file whose SHA-256 does not match `--sha256` when that is given, and refuses to run unless the operator types the target database's name at the terminal. Standard output is empty; the refusals and the summary are on standard error. |
+
+Both connect through the PostgreSQL client tools **inside the container that already
+holds the connection** — the `db` service of `compose.yaml` by default, or the
+container an active test-fixture manifest names with `--manifest` — so no DSN,
+password or role reaches a command line, an environment variable of the caller's
+shell, a log line or the terminal. `--manifest` exists for
+`backup-restore-roundtrip.sh`; an operator does not use it.
+
+`backup-database.sh --output` must name a directory that exists and is outside this
+repository: the file holds the whole business dataset in clear text, and a dump inside
+a build context is one `git add` away from being committed. Neither command deletes
+anything; retention is the operator's policy, stated in the deployment guide.
+
+Defaults and environment:
+
+* compose mode reads `POSTGRES_USER` and `POSTGRES_DB` from the live `db` container and
+  requires that service to be running; it needs the same exported configuration the
+  deployment uses, because `docker compose` interpolates `compose.yaml` before it does
+  anything;
+* `--database <name>` targets another database of the same container (the tests use
+  it); a restore refuses a database that does not exist, because it replaces one and
+  never creates one;
+* the restore additionally refuses to run while the `app` service of the same compose
+  project is up (`docker compose stop app` first).
+
+## `backup-restore-roundtrip.sh`
+
+The test behind `make test-backup`, run through the fixture like every other
+database-backed check:
+
+```sh
+./scripts/test-pg-fixture.sh run -- ./scripts/backup-restore-roundtrip.sh
+make test-backup
+```
+
+It proves the round trip instead of asserting that two commands exist. One fixture
+cycle installs a real dataset with `cmd/importer` into a fresh database, and then:
+
+1. takes a backup with `backup-database.sh` and requires a timestamped file, mode
+   `0600`, a reported SHA-256 that matches the file, and a second backup in the same
+   directory refused without touching any existing file;
+2. restores it with `restore-database.sh` into a fresh **empty** database, typing the
+   confirmation at a terminal that `script(1)` allocates, and requires the row counts of
+   every installation table and of `schema_migrations`, the digest of the whole
+   installation and the count of `public` tables to be identical, `migrate check` to
+   accept the result, and a real login through the running server to answer `200` with
+   account `1` of `Almacén` and `must_change_password`;
+3. requires a dump truncated to half its bytes and a dump with 4 KiB of zeros written
+   over it to be **refused** with the target unchanged;
+4. forces a failure after the data was copied — an event trigger in the target refuses
+   every `CREATE INDEX`, which `pg_restore` emits after the data — and requires the
+   restore to fail as one transaction **rolled back**, with the target's counts and
+   digest unchanged;
+5. requires a wrong `--sha256`, a missing terminal (`setsid`) and a confirmation that
+   does not name the database to be refused, each with the target unchanged.
+
+Everything it creates lives in one `mktemp -d` directory outside the worktree — dumps,
+the throwaway TLS certificate, the generated administrator password, the `web` directory
+the server needs — and is removed on every exit path, including a failure or a signal.
+It needs `docker` (through the fixture), `go`, `jq`, `curl`, `openssl` and the `script`
+and `setsid` pair from util-linux.
+
 ## `preflight-warranty-open-claims.sql`
 
 A read-only question to answer **before** migration `076` is applied, of a
