@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mostrador con rail · Proformas · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6}
+body{margin:0}
+h1,h2,h3,p,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em}
+h2{font-size:18px;font-weight:600}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.6}
+ul{list-style:none;padding:0}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px}
+button:hover{background:var(--tint)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border:1px solid var(--muted);color:var(--muted);min-height:0;padding:6px 10px}
+button[disabled],button.quiet[disabled],.tabs button[disabled]{color:#595459;border-color:#AAA5AA;background:#EFEDEF;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px}
+textarea{min-height:64px;resize:vertical}
+label{display:grid;gap:8px;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.skip{position:fixed;top:-100px;background:var(--surface);color:var(--wine);padding:12px;z-index:10}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;display:flex;align-items:center;gap:8px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity strong{font-size:13px}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+main{margin-left:240px;padding:24px;max-width:1700px}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading p{color:var(--muted);margin-top:6px;max-width:70ch;font-size:13px}
+.heading p strong{color:var(--ink)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;box-shadow:0 1px 2px #2421240D}
+.kinds{display:flex;gap:6px}
+.kinds button{border:1px solid var(--muted);color:var(--muted);font-size:12px;min-height:0;padding:7px 11px}
+.kinds button[aria-pressed="true"]{background:var(--tint);border-color:var(--muted);color:var(--wine);font-weight:600}
+.search{display:grid;grid-template-columns:1fr auto;gap:12px;margin:12px 0 16px;align-items:end}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;align-items:start}
+.card{border:1px solid var(--border);border-radius:8px;padding:14px;background:var(--surface);display:grid;gap:10px;align-content:start;box-shadow:0 1px 2px #2421240D}
+.card h3{font-size:14px}
+.card .meta{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px}
+.tag{display:inline-block;border:1px solid var(--border);background:var(--page);padding:3px 7px;border-radius:3px;font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.tag.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.chip{display:inline-block;background:var(--tint);color:var(--wine);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600}
+.card .figures{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+.card .price{font-variant-numeric:tabular-nums;font-size:17px;font-weight:700}
+.card .stock{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted);text-align:right}
+.card.unsellable{background:var(--page);border-style:dashed}
+.card.unsellable .price{color:var(--muted)}
+.banner{background:var(--short-bg);border:1px solid var(--short-border);color:var(--short-ink);padding:10px 12px;border-radius:4px;font-size:12px;line-height:1.5;font-weight:400;letter-spacing:0;text-transform:none}
+.rail{position:sticky;top:16px;display:grid;gap:12px}
+.rail-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.lines{display:grid;gap:10px;margin-top:12px}
+.line{border:1px solid var(--border);border-radius:4px;padding:12px;display:grid;gap:8px}
+.line .head{display:flex;justify-content:space-between;gap:8px;align-items:start}
+.line .head strong{font-size:13px}
+.line .head small{display:block;margin-top:2px}
+.num{font-variant-numeric:tabular-nums;font-weight:600}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end}
+.row2 label{gap:4px}
+.row2 input{min-height:34px;font-variant-numeric:tabular-nums;padding:4px 8px;text-align:right}
+.row2 label:first-child input{text-align:center}
+.floor{font-size:12px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none}
+.floor.adjusted{color:var(--warn-ink)}
+.totals{border-top:1px solid var(--border);padding-top:12px;display:grid;gap:6px;font-variant-numeric:tabular-nums}
+.totals .row{display:flex;justify-content:space-between;font-size:13px;font-weight:400;letter-spacing:0;text-transform:none}
+.totals .grand{font-size:20px;font-weight:700;color:var(--wine);align-items:baseline}
+.client{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.client label:first-child{grid-column:1/-1}
+.validity{display:grid;grid-template-columns:1fr;gap:8px;margin-top:12px}
+.dates{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none}
+.dates b{color:var(--ink);font-variant-numeric:tabular-nums}
+.note{background:var(--tint);border-radius:6px;padding:10px 12px;font-size:12.5px;color:var(--wine);line-height:1.5;font-weight:400;letter-spacing:0;text-transform:none;margin-top:12px}
+.status{margin:0;color:var(--wine);min-height:20px;font-size:12px;font-weight:400;letter-spacing:0;text-transform:none}
+.issued{border:1px solid var(--ok-border);background:var(--ok-bg);border-radius:4px;padding:14px;display:grid;gap:8px}
+.issued h3{color:var(--ok-ink);font-size:14px}
+.issued .doc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--ok-ink)}
+.issued small{color:var(--ok-ink);font-weight:400}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}.rail{position:static}}
+@media(max-width:767px){aside.nav{position:static;width:auto;border-right:0;border-bottom:1px solid var(--border)}
+aside.nav .identity{display:none}
+nav{display:flex;flex-wrap:wrap}
+.top,main{margin-left:0}
+.top{height:auto;flex-wrap:wrap;gap:2px 12px}
+main{padding:16px}
+.cards{grid-template-columns:1fr}}
+</style>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" data-demo>⇄ Transferencias</button>
+      <button type="button" data-demo>🛒 Punto de venta</button>
+      <button type="button" data-demo>▤ Historial de ventas</button>
+      <button type="button" class="active" aria-current="page">✎ Proformas</button>
+      <button type="button" data-demo>▤ Historial de proformas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>sucursala</strong><small>Sucursal A · Encargado</small></div>
+</aside>
+<header class="top"><strong>Proformas</strong><span>Sucursal A <small>/ Cotización en curso</small></span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="eyebrow">Sucursal A · Cotización</p>
+      <h1>Nueva proforma</h1>
+      <p>Se cotiza con los precios de Sucursal A y no por debajo del mínimo de cada producto. La proforma <strong>no descuenta stock</strong>: la mercadería se reserva recién cuando se vende.</p>
+    </div>
+  </div>
+
+  <div class="layout">
+    <section aria-labelledby="productos">
+      <div class="panel">
+        <div class="rail-head">
+          <h2 id="productos" style="font-size:18px">Qué cotizar</h2>
+          <span class="tag">6 productos · 5 con precio</span>
+        </div>
+        <div class="kinds" style="margin-top:12px" role="group" aria-label="Filtrar por tipo de producto">
+          <button type="button" aria-pressed="true" data-demo>Baterías · 5</button>
+          <button type="button" aria-pressed="false" data-demo>Otros productos · 1</button>
+        </div>
+        <div class="search">
+          <label>Buscar<input type="search" placeholder="Marca, modelo, capacidad o producto"></label>
+          <label>Polaridad<select style="width:130px"><option>Todas</option><option>L</option><option>R</option></select></label>
+        </div>
+        <div class="cards">
+          <article class="card">
+            <h3>CAR NS40ZL</h3>
+            <div class="meta"><span class="tag">35 Ah</span><span class="tag">L</span><span class="tag">Mín. Bs 85.000</span></div>
+            <div class="figures"><span class="price">Bs 96.000,00</span><span class="stock">12 disp.</span></div>
+            <button type="button" class="primary" data-demo>Agregar a la proforma</button>
+          </article>
+          <article class="card">
+            <h3>TOYO NS60L</h3>
+            <div class="meta"><span class="tag">45 Ah</span><span class="tag">L</span><span class="tag">Mín. Bs 100.000</span></div>
+            <div class="figures"><span class="price">Bs 118.000,00</span><span class="stock">7 disp.</span></div>
+            <button type="button" class="primary" data-demo>Agregar a la proforma</button>
+          </article>
+          <article class="card">
+            <h3>VOLTA N120</h3>
+            <div class="meta"><span class="tag">120 Ah</span><span class="tag">R</span><span class="tag">Mín. Bs 240.000</span></div>
+            <div class="figures"><span class="price">Bs 260.000,00</span><span class="stock">3 disp.</span></div>
+            <button type="button" class="primary" data-demo>Agregar a la proforma</button>
+          </article>
+          <article class="card">
+            <h3>Agua acidulada</h3>
+            <div class="meta"><span class="tag">Otro producto</span><span class="tag">Envase 1 L</span></div>
+            <div class="figures"><span class="price">Bs 8.000,00</span><span class="stock">24 disp.</span></div>
+            <button type="button" class="primary" data-demo>Agregar a la proforma</button>
+          </article>
+          <article class="card unsellable">
+            <h3>HYBRID BT54L</h3>
+            <div class="meta"><span class="tag">54 Ah</span><span class="tag">L</span></div>
+            <div class="figures"><span class="price">Bs —</span><span class="stock">4 disp.</span></div>
+            <div class="banner" id="noprice">Sin precio en Sucursal A. No se puede cotizar hasta que el Almacén lo cargue.</div>
+            <button type="button" disabled aria-describedby="noprice">Agregar a la proforma</button>
+          </article>
+          <article class="card">
+            <h3>BOSCH S4 90D</h3>
+            <div class="meta"><span class="tag">90 Ah</span><span class="tag">R</span><span class="tag">Agotada</span></div>
+            <div class="figures"><span class="price">Bs 320.000,00</span><span class="stock">0 disp.</span></div>
+            <button type="button" class="primary" data-demo>Agregar a la proforma</button>
+            <small class="muted">Sin stock hoy. Igual se puede cotizar.</small>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <aside class="rail" aria-labelledby="cotizacion">
+      <div class="panel">
+        <div class="rail-head">
+          <h2 id="cotizacion" style="font-size:18px">Cotización en curso</h2>
+          <span class="tag">3 líneas</span>
+        </div>
+        <form style="margin-top:0">
+          <div class="lines">
+            <div class="line">
+              <div class="head"><div><strong>CAR NS40ZL</strong><small>35 Ah · L</small></div><span class="num">Bs 192.000,00</span></div>
+              <div class="row2">
+                <label>Cantidad<input value="2" inputmode="numeric"></label>
+                <label>Precio unit.<input value="96.000,00" inputmode="decimal"></label>
+              </div>
+              <span class="floor">Mínimo autorizado Bs 85.000,00</span>
+            </div>
+            <div class="line">
+              <div class="head"><div><strong>TOYO NS60L</strong><small>45 Ah · L</small></div><span class="num">Bs 112.000,00</span></div>
+              <div class="row2">
+                <label>Cantidad<input value="1" inputmode="numeric"></label>
+                <label>Precio unit.<input value="112.000,00" inputmode="decimal"></label>
+              </div>
+              <span class="floor adjusted">Mínimo autorizado Bs 100.000,00 · Bs 6.000,00 por debajo del sugerido</span>
+            </div>
+            <div class="line">
+              <div class="head"><div><strong>Agua acidulada</strong><small>Envase 1 L</small></div><span class="num">Bs 32.000,00</span></div>
+              <div class="row2">
+                <label>Cantidad<input value="4" inputmode="numeric"></label>
+                <label>Precio unit.<input value="8.000,00" inputmode="decimal"></label>
+              </div>
+              <span class="floor">Mínimo autorizado Bs 7.000,00</span>
+            </div>
+          </div>
+
+          <div class="totals" style="margin-top:12px">
+            <div class="row grand"><span>Total cotizado</span><span>Bs 336.000,00</span></div>
+          </div>
+
+          <div class="client">
+            <label>Cliente<input value="Marta Giménez" autocomplete="off"></label>
+            <label>Teléfono<input value="381 555 0198" inputmode="tel"></label>
+            <label>Documento<input value="27.884.310" inputmode="numeric"></label>
+          </div>
+
+          <div class="validity">
+            <label>Válida por (días)<input value="15" inputmode="numeric"></label>
+            <div class="dates"><span>Se emite hoy <b>06/12/2026</b></span><span>Vence <b>21/12/2026</b></span></div>
+          </div>
+
+          <div class="note">Los precios quedan congelados al emitir: si la lista cambia la semana que viene, esta proforma sigue diciendo lo mismo hasta que vence.</div>
+
+          <button type="button" class="primary" data-demo style="width:100%;margin-top:12px">Emitir proforma y descargar PDF</button>
+          <p class="status" role="status" aria-live="polite">Listo para emitir. Todavía no se emitió nada.</p>
+        </form>
+      </div>
+
+      <div class="issued" aria-labelledby="emitida">
+        <h3 id="emitida">Emitida hace un rato</h3>
+        <span class="doc">PF-2-000011</span>
+        <small>06/12/2026 09:18 · Marta Giménez · Bs 118.000,00 · vence 21/12/2026</small>
+        <button type="button" data-demo style="width:100%">Descargar PDF</button>
+      </div>
+    </aside>
+  </div>
+</main>
+<script>
+document.querySelectorAll('[data-demo]').forEach(function(button){
+  button.addEventListener('click',function(){
+    var status=document.querySelector('.status');
+    if(status){status.textContent='Acción de demostración: '+button.textContent.trim();}
+  });
+});
+document.querySelectorAll('.kinds button').forEach(function(tab){
+  tab.addEventListener('click',function(){
+    document.querySelectorAll('.kinds button').forEach(function(other){other.setAttribute('aria-pressed',String(other===tab));});
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+{
+  "title": "Proformas: cotizaciones para sucursal y almacén",
+  "brief": "Pantalla de cotización para la sucursal y para el Almacén (que primero elige la sucursal), el PDF A4 de la proforma y el historial con anulación. Una proforma no descuenta stock, no cobra y no genera garantía.",
+  "feature": "odd/tasks/proformas.md",
+  "artboards": [
+    {
+      "file": "01-mostrador-con-rail.html",
+      "title": "Mostrador con rail",
+      "tradeoff": "La sucursal ya conoce esta forma: catálogo a la izquierda y cotización fija a la derecha. El rail es angosto, así que una cotización larga obliga a recorrerlo.",
+      "width": 1440,
+      "height": 1393
+    },
+    {
+      "file": "02-documento-planilla.html",
+      "title": "Documento y planilla",
+      "tradeoff": "La cotización es el documento y se ve entera de un vistazo, y el papel sale como se ve en pantalla. Más espacio para una cotización de dos líneas.",
+      "width": 1440,
+      "height": 1459
+    },
+    {
+      "file": "03-busqueda-primero.html",
+      "title": "Búsqueda primero",
+      "tradeoff": "Lo más rápido para quien ya sabe qué cotiza, todo con teclado y tres bloques apilados. El catálogo y lo cotizado compiten por la misma columna.",
+      "width": 1440,
+      "height": 1240
+    },
+    {
+      "file": "04-proforma-a4.html",
+      "title": "Proforma en A4",
+      "tradeoff": "El papel compartido: dice en el cuerpo que no es comprobante y no lleva bloque de formas de pago.",
+      "width": 880,
+      "height": 1295
+    },
+    {
+      "file": "05-almacen-sucursal-primero.html",
+      "title": "Almacén: la sucursal va primero",
+      "tradeoff": "El Almacén elige para qué sucursal cotiza y hereda esa lista; sin ese paso no puede cotizar. Agrega un paso obligatorio antes de trabajar.",
+      "width": 1440,
+      "height": 1426
+    },
+    {
+      "file": "06-historial-y-anulacion.html",
+      "title": "Historial y anulación",
+      "tradeoff": "La anulación vive en el detalle, al costado de la lista, así que nunca se anula a ciegas. Consume una columna fija del ancho.",
+      "width": 1440,
+      "height": 953
+    }
+  ]
+}

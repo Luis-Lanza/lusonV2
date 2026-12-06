@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proforma en A4 · Proformas · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF}
+body{margin:0;padding:32px 16px 48px;display:grid;justify-items:center;gap:16px}
+h1,h2,p{margin:0}
+ul{margin:0;padding:0;list-style:none}
+.caption{max-width:210mm;width:100%;color:var(--muted);font-size:12px;line-height:1.6}
+.caption strong{color:var(--ink)}
+.sheet{width:210mm;min-height:297mm;background:var(--surface);border:1px solid var(--border);
+padding:18mm 16mm;display:flex;flex-direction:column;gap:18px;box-shadow:0 20px 50px #24212433}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+padding-bottom:16px;border-bottom:1px solid var(--border)}
+.brand{display:flex;gap:10px;align-items:center}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px 10px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{display:block;color:var(--wine);font-size:18px;line-height:1.2}
+.brand small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.doctype{text-align:right}
+.doctype span{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.number{font-size:22px;font-weight:700;color:var(--wine);font-variant-numeric:tabular-nums;margin-top:4px;display:block;white-space:nowrap}
+.stamp{background:var(--tint);border:1px solid #D9B3C1;border-radius:4px;padding:10px 14px;
+display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.stamp strong{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wine)}
+.stamp span{font-size:11px;color:var(--wine)}
+.meta{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.meta div{border:1px solid var(--border);border-radius:4px;padding:10px 12px}
+.meta dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.meta dd{margin:4px 0 0;font-size:13px;font-weight:600}
+.meta dd.expiry{color:var(--wine)}
+.client{background:var(--tint);border:1px solid #D9B3C1;border-radius:4px;padding:12px 14px}
+.client h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wine);margin-bottom:8px}
+.client dl{margin:0;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.client dt{font-size:11px;color:var(--muted)}
+.client dd{margin:2px 0 0;font-size:13px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12px}
+caption{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-bottom:8px}
+th{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);
+border-bottom:1px solid var(--border);padding:0 8px 8px 0;font-weight:600}
+td{padding:10px 8px 10px 0;border-bottom:1px solid var(--border);vertical-align:top}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:0}
+th:first-child,td:first-child{width:54px;padding-right:14px}
+td strong{display:block;font-size:13px}
+td small{display:block;color:var(--muted);font-size:11px;font-weight:400}
+.settle{margin-left:auto;width:60%;min-width:280px}
+.settle h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.settle dl{margin:0;display:grid;gap:4px}
+.settle dl div{display:flex;justify-content:space-between;gap:16px;font-size:12px;font-variant-numeric:tabular-nums}
+.settle dt{color:var(--muted)}
+.settle dd{margin:0;font-weight:600}
+.settle-total{border-top:1px solid var(--border);padding-top:8px;margin-top:6px;align-items:baseline}
+.settle-total dt{color:var(--ink);font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.settle-total dd{font-size:20px;color:var(--wine)}
+.pay-note{font-size:11px;color:var(--muted);line-height:1.6;margin-top:6px;max-width:60%}
+footer{margin-top:auto;padding-top:16px;border-top:1px solid var(--border);display:grid;gap:8px}
+footer p{font-size:11px;line-height:1.7;color:var(--muted)}
+.sign{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:20px}
+.sign div{border-top:1px solid var(--muted);padding-top:6px;font-size:11px;color:var(--muted)}
+@media(max-width:840px){body{padding:16px 12px 32px}
+.sheet{width:100%;min-height:0;padding:20px 16px}
+.meta,.client dl,.sign{grid-template-columns:1fr;gap:10px}
+.pay-note{max-width:none}
+.settle{width:100%;min-width:0}
+th:first-child,td:first-child{width:auto;padding-right:8px}}
+@media print{body{padding:0;background:var(--surface)}
+.caption{display:none}
+.sheet{border:0;box-shadow:none;width:auto;min-height:auto;padding:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<body>
+<p class="caption">Proforma emitida por Sucursal A, tal como sale del servidor: se descarga como
+<strong>proforma-PF-2-000012.pdf</strong> y se imprime en una hoja A4. Los importes salen congelados del documento de
+cotización, nunca recalculados al imprimir. No tiene bloque de formas de pago porque no se cobró nada: la única cifra
+de cierre es la que está sobre la línea de totales. El número lleva el prefijo <strong>PF</strong> para que nunca se confunda con el de una
+venta, y la leyenda de arriba dice en el papel que esto no es un comprobante.</p>
+
+<article class="sheet" aria-labelledby="titulo">
+  <header class="head">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">L</span>
+      <div><strong>Luson</strong><small>Sucursal A · Av. Cristo Redentor 4520 · 3 345 678</small></div>
+    </div>
+    <div class="doctype">
+      <span id="titulo">Cotización</span>
+      <strong class="number">PF-2-000012</strong>
+    </div>
+  </header>
+
+  <div class="stamp">
+    <strong>Cotización</strong>
+    <span>No es comprobante de venta ni factura fiscal · no reserva mercadería</span>
+  </div>
+
+  <dl class="meta">
+    <div><dt>Sucursal</dt><dd>Sucursal A</dd></div>
+    <div><dt>Emitida</dt><dd>06/12/2026 · 10:04</dd></div>
+    <div><dt>Válida hasta</dt><dd class="expiry">21/12/2026</dd></div>
+  </dl>
+
+  <section class="client" aria-labelledby="cliente">
+    <h2 id="cliente">Cliente</h2>
+    <dl>
+      <div><dt>Nombre</dt><dd>Marta Giménez</dd></div>
+      <div><dt>Teléfono</dt><dd>381 555 0198</dd></div>
+      <div><dt>Documento</dt><dd>27.884.310</dd></div>
+    </dl>
+  </section>
+
+  <table>
+    <caption>Productos cotizados</caption>
+    <thead>
+      <tr>
+        <th scope="col">Cant.</th>
+        <th scope="col">Producto</th>
+        <th scope="col">Detalle</th>
+        <th scope="col" class="num">Precio unit.</th>
+        <th scope="col" class="num">Subtotal</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="num">2</td>
+        <td><strong>CAR NS40ZL</strong><small>Batería</small></td>
+        <td>35 Ah · L</td>
+        <td class="num">Bs 96.000,00</td>
+        <td class="num">Bs 192.000,00</td>
+      </tr>
+      <tr>
+        <td class="num">1</td>
+        <td><strong>TOYO NS60L</strong><small>Batería</small></td>
+        <td>45 Ah · L</td>
+        <td class="num">Bs 112.000,00</td>
+        <td class="num">Bs 112.000,00</td>
+      </tr>
+      <tr>
+        <td class="num">4</td>
+        <td><strong>Agua acidulada</strong><small>Otro producto</small></td>
+        <td>Envase 1 L</td>
+        <td class="num">Bs 8.000,00</td>
+        <td class="num">Bs 32.000,00</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <section class="settle" aria-labelledby="total-cotizado">
+    <dl>
+      <div class="settle-total"><dt id="total-cotizado">Total cotizado</dt><dd>Bs 336.000,00</dd></div>
+    </dl>
+    <p class="pay-note">Sin formas de pago: esta cotización no registra ningún cobro.</p>
+  </section>
+
+  <footer>
+    <p>Los precios de cada línea son los de Sucursal A al momento de emitir y quedaron congelados en este documento.
+    Pasada la fecha de validez hay que pedir una cotización nueva: la lista de precios puede haber cambiado.</p>
+    <p>La mercadería no está reservada. La disponibilidad se confirma al momento de la venta.</p>
+    <p>Este documento no es una factura fiscal ni un comprobante de venta.</p>
+    <div class="sign">
+      <div>Firma del vendedor</div>
+      <div>Conformidad del cliente</div>
+    </div>
+  </footer>
+</article>
+</body>
+</html>

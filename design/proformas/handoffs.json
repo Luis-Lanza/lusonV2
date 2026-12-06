@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-mostrador-con-rail.html",
+  "handoffs": {
+    "01-mostrador-con-rail.html": {
+      "status": "sent",
+      "queued": false,
+      "sentAt": "2026-12-06T18:33:54.482Z",
+      "startedAt": null,
+      "implementedAt": null,
+      "feature": "odd/tasks/proformas.md"
+    }
+  }
+}
