@@ -9,10 +9,12 @@ storage at `/var/lib/postgresql/data`. No Vite, proxy or additional runtime.
 This is an authorized **fictional local HTTPS trial**, not real operational
 stock, certificate issuance, account defaults, backups or network rollout.
 [L05 checks](l05-checks.md) distinguish source checks from pending runtime checks.
-The `production` profile applies empty schema only. There is **no legitimate
-catalog/location/stock importer** in this slice: a clean production database
-cannot bootstrap the three accounts until separate legitimate provisioning
-exists. Do not switch profiles to disguise trial stock as operational data.
+The `production` profile applies empty schema only, and a clean production
+database is installed by the separate, documented importer
+([first installation](first-installation.md)): the versioned places, the versioned
+catalog with the zero balance matrix and the first administrator. That procedure
+creates no listener and no route, so nothing here becomes reachable without a
+session, and switching profiles never disguises trial stock as operational data.
 
 ## Prepare private configuration outside the repository
 
@@ -49,7 +51,8 @@ shell history, source, screenshots, logs or Compose config dumps.
 
 ### Go file-provider rules
 
-All three binaries use `config.LoadEnv`. Exactly one **present** variable among
+Every binary uses `config.LoadEnv`, and the importer also reads its administrator
+secret through the same private machinery. Exactly one **present** variable among
 `LUSON_DATABASE_URL` and `LUSON_DATABASE_URL_FILE` is accepted: even two empty
 variables are an error. Environment DSNs are retained only for backward-
 compatible generated tests; operational database passwords use files.
@@ -61,6 +64,13 @@ embedded NUL, empty value or surrounding whitespace is accepted. The remaining
 raw URL must pass PostgreSQL URL/driver parsing. Parent directories must remain
 private and controlled. The open inode is checked after a NOFOLLOW/nonblocking
 open; every loader failure uses fixed sanitized text, not paths or driver errors.
+
+The first administrator of a deployment uses the same machinery: the username in
+`LUSON_ADMIN_USERNAME` and the password in a private `LUSON_ADMIN_PASSWORD_FILE`
+with those exact rules. There is no environment password provider, because an
+environment value is readable from `docker inspect`, a process listing and a
+crash dump, and this is the credential of the administrator of the whole
+deployment.
 
 Standalone Compose file secrets are bind mounts: Docker documents that their
 `uid`, `gid`, and `mode` attributes are ignored. **Do not assume0444 remapping.**
@@ -91,6 +101,13 @@ resets an existing balance. Optional explicit inspection:
 ```sh
 docker compose exec app /usr/local/bin/migrate check
 ```
+
+This interactive procedure belongs to the **trial**. A deployment installs the
+first administrator with `cmd/importer` instead, and it cannot then run this CLI:
+both refuse a database that already holds accounts. The importer is not baked
+into the runtime image yet, so it is built from the deployed commit and mounted
+for its one run; [first installation](first-installation.md) states the exact
+command and every refusal.
 
 Do not dump configuration or database/account/session values to shared output.
 Ordinary `docker compose up -d --force-recreate db app` preserves the named

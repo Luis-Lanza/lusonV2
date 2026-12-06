@@ -13,6 +13,17 @@ import (
 
 const maxDatabaseURLBytes = 4096
 
+// maxSecretBytes bounds every private secret file this package reads. It is a bound
+// on the read, not the policy of a value: the password rules are authentication's.
+const maxSecretBytes = 4096
+
+// Admin is the first administrator's login. The username comes from the
+// environment; the password only ever comes from a private file.
+type Admin struct {
+	Username string
+	Password string
+}
+
 func privateOwner(uid uint32) bool { return uid == uint32(os.Getuid()) }
 
 // LoadEnv accepts exactly one PRESENT provider. Errors intentionally contain
@@ -39,7 +50,7 @@ func LoadEnv() (Config, error) {
 		}
 	}
 	if file {
-		data, err := readPrivateURL(path)
+		data, err := readPrivateSecret(path, maxDatabaseURLBytes)
 		if err != nil {
 			return fail()
 		}
@@ -59,7 +70,43 @@ func LoadEnv() (Config, error) {
 	return cfg, nil
 }
 
-func readPrivateURL(path string) ([]byte, error) {
+// LoadAdmin reads the first administrator of a first installation: the username from
+// LUSON_ADMIN_USERNAME and the password from the private file
+// LUSON_ADMIN_PASSWORD_FILE. There is no environment password provider, because an
+// environment value is readable from `docker inspect`, a process listing and a crash
+// dump, and the administrator of a deployment is the credential that matters most.
+//
+// Errors carry neither the path, the contents nor the environment value, the same way
+// the database configuration refuses them.
+func LoadAdmin() (Admin, error) {
+	fail := func() (Admin, error) {
+		return Admin{}, errors.New("invalid administrator configuration")
+	}
+	username, present := os.LookupEnv("LUSON_ADMIN_USERNAME")
+	if !present || username == "" || strings.TrimSpace(username) != username {
+		return fail()
+	}
+	path, present := os.LookupEnv("LUSON_ADMIN_PASSWORD_FILE")
+	if !present || path == "" {
+		return fail()
+	}
+	data, err := readPrivateSecret(path, maxSecretBytes)
+	if err != nil {
+		return fail()
+	}
+	// One terminal newline is the editor's, not the password's. Any other control
+	// character or surrounding whitespace makes the file ambiguous, and an operator
+	// cannot see a hidden password to notice it.
+	password := strings.TrimSuffix(string(data), "\n")
+	if password == "" || len(password) > maxSecretBytes || strings.TrimSpace(password) != password || strings.ContainsAny(password, "\r\n\x00") {
+		return fail()
+	}
+	return Admin{username, password}, nil
+}
+
+// readPrivateSecret reads one bounded secret from a private file: a regular,
+// unswappable, current-UID-owned file with exactly 0600 permission bits.
+func readPrivateSecret(path string, limit int) ([]byte, error) {
 	refused := errors.New("private provider refused")
 	before, err := os.Lstat(path)
 	if err != nil || !before.Mode().IsRegular() {
@@ -71,18 +118,18 @@ func readPrivateURL(path string) ([]byte, error) {
 	if err != nil {
 		return nil, refused
 	}
-	f := os.NewFile(uintptr(fd), "private database configuration")
+	f := os.NewFile(uintptr(fd), "private configuration")
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 || !os.SameFile(before, info) || info.Size() < 1 || info.Size() > maxDatabaseURLBytes {
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 || !os.SameFile(before, info) || info.Size() < 1 || info.Size() > int64(limit) {
 		return nil, refused
 	}
 	owner, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || !privateOwner(owner.Uid) {
 		return nil, refused
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxDatabaseURLBytes+1))
-	if err != nil || len(data) > maxDatabaseURLBytes || int64(len(data)) != info.Size() {
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil || len(data) > limit || int64(len(data)) != info.Size() {
 		return nil, refused
 	}
 	return data, nil

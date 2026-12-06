@@ -188,7 +188,8 @@ L01–L04 independently passed; their PostgreSQL bindings are historical and
 retired. L05 added compiled same-origin assets, private file configuration and
 two-service Compose. Its independent fictional local deployment verification
 passed real HTTPS/browser/persistence checks, not operational acceptance.
-Transfers and a real-stock importer were outside that historical slice.
+Transfers were outside that historical slice, and so was any importer: the
+versioned first installation documented today is later work.
 
 The L05 verifier passed all seven commands: 107 frontend tests with
 no skips, Go webui/config and three CLI packages, vet, typecheck, build and the
@@ -205,6 +206,19 @@ out of scope for L05. No pixel-perfect claim is made.
 
 ## Authentication setup
 
+There are two first installations and a deployment uses exactly one of them.
+
+- **A deployment** installs the versioned places, the versioned catalog with its zero
+  balance matrix and the **first administrator** (account `1` of `Almacén`) with
+  `apps/api/cmd/importer`, documented in
+  [first installation](docs/first-installation.md). It creates no listener and no route:
+  the first login is the ordinary login route.
+- **The fictional local trial** keeps the interactive procedure below: three accounts, one
+  per location, from a private terminal.
+
+The two refuse each other. `bootstrap-accounts` requires no existing account, so a
+migrated database installs either the first administrator or the trial's three accounts.
+
 1. Initialize/check the database as described below. Migration002 adds only
    `auth_accounts`, `auth_sessions` and `auth_throttle`; migration001 and stock
    initialization remain unchanged.
@@ -220,9 +234,9 @@ out of scope for L05. No pixel-perfect claim is made.
    UTF-8 bytes without NUL. There are no operational defaults. Provisioning is
    all-three transactional, requires all three existing locations, and refuses
    existing complete **or partial** accounts; replay never changes accounts or
-   balances. The CLI does not initialize trial data. Production schema-only
-   initialization cannot create accounts until legitimate locations exist;
-   real-stock importing was outside the historical L01–L05 slice.
+   balances. The CLI does not initialize trial data. It needs the three
+   locations, so it runs against a trial install and never against a deployment
+   whose first administrator is already installed.
 4. Set explicit `LUSON_ORIGIN`, `LUSON_LISTEN` and `LUSON_WEB_DIR` (the compiled
    `apps/web/dist` directory), then run `go run ./cmd/server`.
    For an explicit `local-trial` only, `http://localhost:8080` and
@@ -401,6 +415,12 @@ Set `LUSON_PROFILE` explicitly to one of:
 | `production` | Apply schema only; never insert fictional balances. |
 | `local-trial` | Apply schema and atomically seed the fictional opening dataset once. |
 
+Schema only is what the **server's startup** does under `production`. The first
+installation of a production database is a separate, explicit act:
+`apps/api/cmd/importer` writes the versioned places, the versioned catalog with its zero
+balance matrix and the first administrator, and it refuses a database that already holds
+accounts. See [first installation](docs/first-installation.md).
+
 From `apps/api`:
 
 ```sh
@@ -413,7 +433,10 @@ rejected. CLI errors deliberately omit driver details because those can expose
 connection data. `check` verifies migration tracking and accepts either a wholly
 empty data schema or a complete initialized dataset; it never repairs or seeds.
 The historical foundation workflow above does not cover reset, drop, backfill
-or real-stock import.
+or real-stock import: the versioned importer
+([first installation](docs/first-installation.md)) installs the places, the
+catalog and the first administrator, and states every quantity as zero until a
+counted, audited operation says otherwise.
 
 For server integration, `bootstrap.Initialize(ctx, pool, profile)` is the
 entry point. `db.Apply` and `bootstrap.Seed` are separate transactional functions.
@@ -427,7 +450,7 @@ are refused rather than silently reapplied.
 
 | Contract | Implementation |
 | --- | --- |
-| Locations | `Almacén`, `Sucursal A`, `Sucursal B` |
+| Locations | `Almacén`, `Sucursal A`, `Sucursal B`, from `internal/catalog/locations.json` |
 | Source | External `/tmp/marca modelo amperaje.xlsx`, sheet `baae de datos` |
 | Catalog | 95 exact entries, 11 brands; all brands including MOTO and Solar rows |
 | Variants | 190 explicit L/R pairs, regardless of L/R-looking model suffixes |
@@ -462,7 +485,10 @@ mod 31`: varied 0–30, with zeros in every location and distinct quantities for
 each location/variant. They are not physical stock observations or values taken
 from mockups. Reserved starts at zero; there are no phantom transfer holds.
 `initialization_metadata.stock_origin = 'fictional-local-trial-v1'` records this
-provenance internally. It is not an application demo label.
+provenance internally, and `versioned-catalog-import-v1` (migration085) records the other
+installation this repository knows: the import of the versioned catalog and places with
+the zero matrix, which states no quantity at all. Neither value is an application demo
+label, and neither names a customer, a branch, an operator or a date.
 
 Seeding refuses any partial existing dataset. On replay it checks catalog,
 variants, locations, counts, source SHA, and fixture fingerprint, but **never

@@ -67,7 +67,11 @@ func run() error {
 		return result, nil
 	}
 	credentials := make([]bootstrap.Credentials, 3)
-	for i, location := range catalog.Locations() {
+	locations, err := catalog.LoadLocations()
+	if err != nil {
+		return fmt.Errorf("the versioned locations are invalid")
+	}
+	for i, location := range locations {
 		username, err := read(location.Name + " username (hidden): ")
 		if err != nil {
 			return err

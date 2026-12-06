@@ -1,0 +1,153 @@
+# First installation of a deployment
+
+`cmd/importer` is the documented procedure that turns a **clean, migrated database** into
+an installation a branch can log in to. It writes, in one transaction:
+
+- the three places of a first installation (`Almacén`, `Sucursal A`, `Sucursal B`);
+- the 95 batteries and their 190 explicit polarities of the versioned catalog;
+- the balance matrix: one row per place and variant, every quantity stated as `0`;
+- the provenance of the import (`initialization_metadata`);
+- the **first administrator**: account `1`, the warehouse's account.
+
+The first login is the existing authenticated route (`POST /api/auth/login`). The
+procedure opens **no listener** and creates **no route**: nothing new is exposed on the
+network, and nothing it writes is reachable without a session.
+
+It does **not** write physical stock. Zero is not an observation: it is the state of an
+installation that has not counted anything yet. Counts, purchases and stock entries are
+later, audited operations of the running system.
+
+## The versioned source
+
+Both halves of the installation are files in this repository, embedded in the binary at
+build time, and read by one function (`catalog.LoadSource`):
+
+| Half | File | Content |
+| --- | --- | --- |
+| Catalog | `apps/api/fixtures/catalog.json` | 95 entries, 11 brands, source SHA-256 `b48e97ce…` |
+| Places | `apps/api/internal/catalog/locations.json` | identities 1, 2, 3 with their names |
+
+`internal/catalog/locations.json` is the only authority for which places exist at
+installation time; the same file is what the local-trial seed writes, so the seed and the
+importer cannot disagree. A place is identified by its number: `1` is the warehouse and a
+branch is every identity after it. A later branch is allocated by `create_branch_funded`,
+never by editing this file. Editing the file is a source change like any other: the
+schema's own rules (`migration 001`) still hold, and an identity that is missing,
+repeated, displaced or unnamed is refused by the decoder before a connection is opened.
+
+## Preconditions
+
+- A PostgreSQL 17 deployment with an empty `luson` database (Compose's `db` service, or
+  any PostgreSQL the DSN names).
+- A private DSN file (mode `0600`, owned by the runtime user) exactly as the deployment
+  guide describes.
+- A private administrator password file (mode `0600`, owned by the runtime user),
+  containing 12–128 UTF-8 bytes without NUL and with no surrounding whitespace. One
+  terminal newline is accepted and is not part of the password.
+- The username for the first administrator, in `LUSON_ADMIN_USERNAME`: ASCII
+  `[a-zA-Z0-9_.-]`, 3–64 bytes.
+
+`config` refuses a password file that is not a regular, last-component non-symlink file
+owned by this process with exactly `0600`. There is no environment provider for the
+password: an environment value is readable from `docker inspect`, a process listing and a
+crash dump, and this is the credential of the administrator of the whole deployment.
+
+## The procedure
+
+The importer is **not** baked into the runtime image yet, and the image is `scratch`
+without a shell. Build it from the same commit as the image and run it once, attached to
+the deployment network, with the private files the deployment already uses:
+
+```sh
+# 1. from the repository root, build the importer of the deployed commit
+CGO_ENABLED=0 go -C apps/api build -trimpath -o /tmp/luson-importer ./cmd/importer
+
+# 2. the database of the deployment must be up (and nothing else needs to be)
+docker compose up -d db
+
+# 3. one installation, in one transaction
+docker compose run --rm --no-deps --entrypoint /importer \
+  -v /tmp/luson-importer:/importer:ro \
+  -v "$LUSON_ADMIN_PASSWORD_FILE:/run/secrets/admin_password:ro" \
+  -e LUSON_ADMIN_USERNAME="$LUSON_ADMIN_USERNAME" \
+  -e LUSON_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
+  app
+```
+
+`docker compose run app` already carries `LUSON_PROFILE`, `LUSON_DATABASE_URL_FILE` and
+the `database_url` secret, so the DSN stays in its private file and never reaches a
+command line. The two extra mounts are the binary of this one run and the administrator
+password. Both files must be readable by the runtime user (`${LUSON_APP_UID:-1000}`) with
+mode `0600`; the binary is `0555`.
+
+For a database that is reachable directly (no Compose), the same command runs from a
+checkout of the deployed commit:
+
+```sh
+export LUSON_PROFILE=production
+export LUSON_DATABASE_URL_FILE=/run/secrets/database_url
+export LUSON_ADMIN_USERNAME=…
+export LUSON_ADMIN_PASSWORD_FILE=/run/secrets/admin_password
+go -C apps/api run ./cmd/importer
+```
+
+Exit codes: `0` the installation was written, `1` the installation was refused, `2` the
+usage or the configuration was refused before anything was attempted. The command prints
+one fixed line per outcome; a driver diagnostic, a path and a value are never echoed.
+
+## What a second run does
+
+Nothing. The procedure refuses **by name** — `existing accounts present; installation
+refused` — and writes no row. An account is the record that this installation already ran
+or that an operator administers the deployment, and the procedure never writes beside one.
+Run it twice and the database is the same database: no duplicated location, battery,
+variant, balance or account.
+
+## Every refusal, and what is left behind
+
+| Refusal | When | Rows left |
+| --- | --- | --- |
+| Malformed, unknown field, duplicate key, missing place | decoding the versioned file | none: no connection is opened |
+| Invalid administrator login or password | before the transaction | none |
+| Existing account | first statement of the transaction | none |
+| Partial dataset (a place or a battery with no installation) | before any write | none |
+| Database error, constraint or injected failure | inside the transaction | none: one transaction |
+
+The whole installation is one transaction under the same advisory lock the schema and the
+seed use, so a refusal is retried by fixing the cause, never by cleaning up after it.
+
+## Provenance
+
+`initialization_metadata.stock_origin` records how the stock was seeded, and the import
+writes `versioned-catalog-import-v1` (migration `085`, beside the trial's
+`fictional-local-trial-v1`): the import of the catalog and the places this repository
+versions, with the zero matrix. It names the act and its version — never a customer, a
+branch, an operator or a date, because those are not the origin of stock. A future change
+of what an import writes needs a new value, not a rewritten one.
+
+`migrate check` and the server's startup accept either provenance, because both are
+complete installations; an installation that declares anything else is refused.
+
+## After the installation
+
+1. Start the service (`docker compose up -d app`). The server applies schema only under
+   `production`; it never seeds and never invents balances.
+2. Log in once with the first administrator. The session reports
+   `must_change_password: true`, and the provisional password cannot administer anything:
+   state a new password, then the account holds administrator authority.
+3. Create every other operator through the authenticated administration contract. The
+   first administrator is account `1` of `Almacén`; a branch operator belongs to its
+   branch.
+
+`bootstrap-accounts` (the interactive three-account CLI of the local trial) is **not** part
+of this procedure: it refuses a database that already holds accounts, so a deployment
+installs either the first administrator or the trial's three accounts, never both.
+
+## What this procedure does not cover
+
+The importer is not in the runtime image (the `Dockerfile` is the image work of the
+deployment vertical, not of this task), so it is built and mounted for one run. It does
+not publish a port, terminate TLS or reach the network: Tailscale publication, the
+certificate of the `*.ts.net` name and the loopback-only publication today are declared in
+`README.md` and are implemented when that work enters. Backups, physical stock counts and
+the application database role are outside this procedure.

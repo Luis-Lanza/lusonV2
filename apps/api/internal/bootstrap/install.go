@@ -1,0 +1,119 @@
+package bootstrap
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"luson/api/internal/auth"
+	"luson/api/internal/catalog"
+	"luson/api/internal/db"
+)
+
+// Admin is the first administrator of an installation: the account 1 of the warehouse,
+// the only account a procedure that builds a database may create. The username comes from
+// configuration and the password only ever from a private file; every later operator is
+// created by the authenticated administration contract.
+type Admin struct {
+	Username string
+	Password string
+}
+
+// ErrAccountsExist is the named refusal of a database that already holds accounts. An
+// account is the record that this installation already ran, or that an operator
+// administers the deployment: the procedure writes nothing beside one, so a second run
+// neither duplicates a row nor overwrites the account it finds.
+var ErrAccountsExist = errors.New("existing accounts present; installation refused")
+
+// ErrAdminCredentials is the named refusal of a login the authentication contract would
+// not accept, so the operator learns which of the two inputs is wrong without a database
+// round trip and without the value being echoed.
+var ErrAdminCredentials = errors.New("administrator credentials are invalid")
+
+// Import is the documented first installation of a clean deployment, in one transaction:
+// the versioned locations, the versioned catalog, the zero balance matrix this procedure
+// writes itself, the provenance of the import and the first administrator.
+//
+// It opens no listener and creates no route: the first login is the existing authenticated
+// route's act. Only the schema has to exist (db.Apply); every other fact is decided here.
+// A refusal -- a source the versioned file would not admit, an existing account, a partial
+// dataset, a database error -- leaves zero rows behind, so a refused installation is
+// retried by fixing the cause, never by cleaning up after it.
+func Import(ctx context.Context, pool *pgxpool.Pool, source catalog.Source, admin Admin) error {
+	// The source first: an installation is the versioned file's catalog and places, and a
+	// source that file would refuse is refused before a connection is asked for anything.
+	if err := source.Validate(); err != nil {
+		return err
+	}
+	if !auth.ValidCredentials(admin.Username, admin.Password) {
+		return ErrAdminCredentials
+	}
+	// The expensive hash runs before the lock, so the transaction holds it only for SQL.
+	hash, err := auth.HashPassword(admin.Password)
+	if err != nil {
+		return ErrAdminCredentials
+	}
+	return db.Locked(ctx, pool, func(tx pgx.Tx) error {
+		// The accounts come first and by name: an existing one is the record of a previous
+		// run, or of an operator this procedure must not touch.
+		var accounts int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM auth_accounts").Scan(&accounts); err != nil {
+			return err
+		}
+		if accounts != 0 {
+			return ErrAccountsExist
+		}
+		// The dataset, before touching it: empty here means empty everywhere.
+		initialized, err := state(ctx, tx, source, stockOriginImport)
+		if err != nil {
+			return err
+		}
+		if initialized {
+			return errors.New("a complete installation is already present; installation refused")
+		}
+		// The locations first: the insert trigger that fans out a branch's zero balances is
+		// inert while the installation metadata is absent, so nothing is written behind the
+		// statements below and the matrix is this procedure's own.
+		for _, location := range source.Locations {
+			if _, err := tx.Exec(ctx, "INSERT INTO locations(id,name) VALUES($1,$2)", location.ID, location.Name); err != nil {
+				return err
+			}
+		}
+		for _, entry := range source.Catalog.Entries {
+			if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,brand,model,capacity_ah) VALUES($1,$2,$3,$4::numeric)", entry.ID, entry.Brand, entry.Model, string(entry.Capacity)); err != nil {
+				return err
+			}
+		}
+		for _, variant := range source.Catalog.Variants() {
+			if _, err := tx.Exec(ctx, "INSERT INTO catalog_variants(id,catalog_entry_id,polarity) VALUES($1,$2,$3)", variant.ID, variant.CatalogID, string(variant.Polarity)); err != nil {
+				return err
+			}
+			for _, location := range source.Locations {
+				// Zero is stated, never omitted: a missing pair is invisible to the
+				// inventory reads, and an invented quantity is what the trial states.
+				if _, err := tx.Exec(ctx, "INSERT INTO inventory_balances(location_id,variant_id,existing,reserved) VALUES($1,$2,0,0)", location.ID, variant.ID); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO initialization_metadata(id,source_sha256,fixture_sha256,stock_origin) VALUES(1,$1,$2,$3)", source.Catalog.SourceSHA, catalog.FixtureSHA256(), stockOriginImport); err != nil {
+			return err
+		}
+		// The first administrator is the warehouse's account: the trigger allocates the
+		// identity, the same way the administration contract states every later operator,
+		// and an empty table makes it 1, which is the only identity the warehouse admits.
+		var id int64
+		if err := tx.QueryRow(ctx, `INSERT INTO auth_accounts(username,location_id,password_hash,must_change_password,enabled)
+ VALUES($1,$2,$3,true,true) RETURNING id`, admin.Username, source.Locations[0].ID, hash).Scan(&id); err != nil {
+			return err
+		}
+		if id != int64(source.Locations[0].ID) {
+			return errors.New("the first administrator must be the warehouse account")
+		}
+		// The installation verifies itself with the check every later startup runs, so a
+		// dataset this procedure produced is accepted by `migrate check` and by the server.
+		_, err = state(ctx, tx, source, stockOriginImport)
+		return err
+	})
+}
