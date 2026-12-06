@@ -10,15 +10,15 @@ const json = (body: unknown, status = 200) => new Response(
 
 const item = (overrides: Record<string, unknown> = {}) => ({
   catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL', detail: '35 Ah',
-  priced: true, suggested_price: '96000.00', min_price: '85000.00', ...overrides,
+  priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12, ...overrides,
 });
 const unpriced = {
   catalog_entry_id: 5, kind: 'battery', name: 'HYBRID · BT54L', detail: '54 Ah',
-  priced: false, suggested_price: null, min_price: null,
+  priced: false, suggested_price: null, min_price: null, available: 4,
 };
 const product = {
   catalog_entry_id: 9, kind: 'other', name: 'Agua acidulada', detail: 'Envase 1 L',
-  priced: true, suggested_price: '1500.00', min_price: '1200.00',
+  priced: true, suggested_price: '1500.00', min_price: '1200.00', available: 24,
 };
 const catalogBody = (items: readonly unknown[] = [item(), unpriced, product], total = 3) => JSON.stringify({
   page: 1, page_size: 25, total, items,
@@ -151,6 +151,38 @@ describe('the branch quotation screen', () => {
     // The quote catalogue of a clerk is its own branch: the read names no branch at all.
     expect(h.reads().every(call => !call.url.includes('branch='))).toBe(true);
     expect(h.calls.some(call => call.url.startsWith('/api/catalog/prices'))).toBe(false);
+  });
+
+  it('shows the free quantity beside the price, and a three-digit one as it comes', async () => {
+    const h = harness({ catalog: () => json(catalogBody([item(), product], 3)) });
+    await branchScreen(h);
+    expect(within(cardOf('CAR · NS40ZL')).getByText('12 disp.')).toBeInTheDocument();
+    expect(within(cardOf('Agua acidulada')).getByText('24 disp.')).toBeInTheDocument();
+  });
+
+  it('prints a three-digit free quantity without grouping it as money', async () => {
+    const h = harness({ catalog: () => json(catalogBody([item({ available: 120 })], 1)) });
+    await branchScreen(h);
+    expect(within(cardOf('CAR · NS40ZL')).getByText('120 disp.')).toBeInTheDocument();
+  });
+
+  it('still quotes an entry the branch has none of today, and says so without a hold', async () => {
+    const h = harness({ catalog: () => json(catalogBody([item({ available: 0 })], 1)) });
+    await branchScreen(h);
+    const card = cardOf('CAR · NS40ZL');
+    expect(within(card).getByText('0 disp.')).toBeInTheDocument();
+    expect(within(card).getByText('Hoy no hay disponibles en Sucursal A. Igual se puede cotizar.')).toBeInTheDocument();
+    // The free quantity is information, never a reservation of the goods.
+    expect(within(card).queryByText(/reserv|apart|guard/i)).not.toBeInTheDocument();
+    const addButton = within(card).getByRole('button', { name: 'Agregar a la proforma' });
+    expect(addButton).toBeEnabled();
+    fireEvent.click(addButton);
+    expect((screen.getByLabelText('Cantidad de CAR · NS40ZL') as HTMLInputElement).value).toBe('1');
+    completeClient();
+    fireEvent.click(emit());
+    expect(await screen.findByText('PF-2-000012')).toBeInTheDocument();
+    expect(sentBody(h.writes()[0].init).lines).toEqual([
+      { catalog_entry_id: 1, quantity: 1, unit_price: '96000.00' }]);
   });
 
   it('refuses an entry the branch holds no price for, in words instead of a zero', async () => {

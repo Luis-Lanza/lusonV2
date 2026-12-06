@@ -16,13 +16,13 @@ const json = (body: unknown, status = 200) => new Response(
 
 const catalogItem = (overrides: Record<string, unknown> = {}) => ({
   catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL', detail: '35 Ah',
-  priced: true, suggested_price: '96000.00', min_price: '85000.00', ...overrides,
+  priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12, ...overrides,
 });
 const catalogBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   page: 1, page_size: 10, total: 2, items: [
     catalogItem(),
     { catalog_entry_id: 3, kind: 'battery', name: 'HYBRID · BT54L', detail: '54 Ah',
-      priced: false, suggested_price: null, min_price: null },
+      priced: false, suggested_price: null, min_price: null, available: 4 },
   ], ...overrides,
 });
 
@@ -84,10 +84,23 @@ describe('decoding the catalogue of the quoted branch', () => {
     const page: QuoteCatalogPage = parseQuoteCatalogPage(catalogBody());
     expect(page.total).toBe(2);
     expect(page.items[0]).toEqual({ catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL',
-      detail: '35 Ah', priced: true, suggested_price: '96000.00', min_price: '85000.00' });
+      detail: '35 Ah', priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12 });
     expect(page.items[1].priced).toBe(false);
     expect(page.items[1].suggested_price).toBeNull();
     expect(page.items[1].min_price).toBeNull();
+  });
+
+  it('reads the free quantity as a required whole number, never as a negative one', () => {
+    const { available: _dropped, ...withoutStock } = catalogItem();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [withoutStock] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ available: -1 })] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ available: '12' })] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ available: 1.5 })] }))).toThrow();
+    // Zero is a real answer and a three-digit quantity is admitted: the read is information only.
+    const page = parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ available: 0 }),
+      catalogItem({ catalog_entry_id: 3, name: 'TOYO · NS60L', available: 120 })] }));
+    expect(page.items[0].available).toBe(0);
+    expect(page.items[1].available).toBe(120);
   });
 
   it('refuses a page that contradicts itself', () => {

@@ -362,7 +362,13 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
             <div className="proformas-figures">
               <span className="proformas-price">{entry.priced && entry.suggested_price !== null
                 ? formatMoney(moneyCents(entry.suggested_price)) : 'Bs —'}</span>
+              <span className="proformas-stock">{`${entry.available} disp.`}</span>
             </div>
+            {/* The free quantity is information, never a hold: nothing was reserved and the card
+                is still quotable at zero, exactly like the artboard. */}
+            {entry.priced && entry.available === 0 && <p className="proformas-hint">
+              {`Hoy no hay disponibles en ${branchName}. Igual se puede cotizar.`}
+            </p>}
             {!entry.priced && <p className="proformas-banner" id={reasonID}>
               {`Sin precio en ${branchName}. No se puede cotizar hasta que el Almacén lo cargue.`}</p>}
             <button type="button" className="primary" disabled={!entry.priced || busy || issued !== null}

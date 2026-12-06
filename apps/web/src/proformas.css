@@ -67,6 +67,8 @@
 .proformas-meta { display: flex; flex-wrap: wrap; gap: 6px; }
 .proformas-figures { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .proformas-price { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.proformas-stock { color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap;
+  font-variant-numeric: tabular-nums; }
 .proformas-banner { padding: 10px 12px; background: #fff0f0; border: 1px solid #ffdad6; border-radius: 4px;
   color: #991515; font-size: 12px; line-height: 1.5; }
 

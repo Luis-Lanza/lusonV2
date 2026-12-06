@@ -63,6 +63,11 @@ export interface QuoteCatalogItem {
   readonly priced: boolean;
   readonly suggested_price: string | null;
   readonly min_price: string | null;
+  /**
+   * The free quantity of the branch, informational only: it is shown beside the price and it
+   * never decides whether the entry can be quoted, because a quote reserves nothing (S4).
+   */
+  readonly available: number;
 }
 
 export interface QuoteCatalogPage {
@@ -330,7 +335,7 @@ export function quoteSheetPath(id: number): string {
 /** One entry of the branch catalogue: a pair, or the honest absence of both amounts. */
 function catalogItem(value: unknown): QuoteCatalogItem {
   const record = fields(value, ['catalog_entry_id', 'kind', 'name', 'detail', 'priced',
-    'suggested_price', 'min_price']);
+    'suggested_price', 'min_price', 'available']);
   const catalog_entry_id = integer(record.catalog_entry_id, 1, maxQuoteID);
   if (typeof record.priced !== 'boolean') return invalidResponse();
   let suggested_price: string | null = null;
@@ -346,6 +351,8 @@ function catalogItem(value: unknown): QuoteCatalogItem {
   return Object.freeze({
     catalog_entry_id, kind: quoteKindOf(record.kind), name: text(record.name), detail: text(record.detail),
     priced: record.priced, suggested_price, min_price,
+    // A free quantity is a whole number and never a negative one; zero is a real answer.
+    available: integer(record.available, 0, Number.MAX_SAFE_INTEGER),
   });
 }
 
