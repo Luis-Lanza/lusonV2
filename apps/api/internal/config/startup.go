@@ -13,18 +13,20 @@ import (
 const StartupBudgetEnv = "LUSON_STARTUP_TIMEOUT_SECONDS"
 
 // DefaultStartupBudget is what an installation that declares nothing waits for.
-// It is not a guess. Measured on the fixture host (postgres:17.9-bookworm on a
-// Docker bridge, `go test ./internal/db` and `./cmd/server` against the fixture),
-// a clean database at the head of apps/api/migrations applies all 85 pending
-// migrations in 0.139-0.164 s over five samples, and the whole first startup,
-// first connection included, in 0.24 s. The previous fixed 30 s was therefore not
-// tight on that host: it was 125x the measured work.
+// It is not a guess. Measured against an isolated database created by the test
+// fixture (postgres:17.9-bookworm on a Docker bridge), a clean database at the
+// head of apps/api/migrations applies all 85 pending migrations in 281 ms, and
+// the whole first startup, first connection included, in 0.24 s. An earlier
+// measurement of 0.139-0.164 s was taken with a DSN that named the shared test
+// database instead of an isolated one, so it timed the wrong target and is
+// retired. The previous fixed 30 s was therefore not tight: it was 107x the
+// measured work.
 //
 // The default is still raised above 30 s, because the boot that is not that host
 // is the one that matters: a first production boot with a cold Docker volume, no
 // shared page cache and slower disks, and a second starter queued behind the
 // schema advisory lock while the first one applies everything. 90 s is that
-// margin for 360x the measured work, and it still ends inside the window the
+// margin for 320x the measured work, and it still ends inside the window the
 // image's own health check already allows before the container is reported
 // unhealthy (start period 30 s plus 3 x 30 s).
 const DefaultStartupBudget = 90 * time.Second
