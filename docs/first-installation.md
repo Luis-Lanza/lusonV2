@@ -40,7 +40,15 @@ repeated, displaced or unnamed is refused by the decoder before a connection is 
 - A PostgreSQL 17 deployment with an empty `luson` database (Compose's `db` service, or
   any PostgreSQL the DSN names).
 - A private DSN file (mode `0600`, owned by the runtime user) exactly as the deployment
-  guide describes.
+  guide describes: it names the application role and it states its transport mode. For
+  the `db` service of `compose.yaml` that mode is `sslmode=disable`, because that
+  service serves no TLS on the private network; a database that terminates TLS states
+  `require`, `verify-ca` or `verify-full`. In `production` a URL that states no mode is
+  refused before anything is attempted, and the importer exits `2` with the named line
+  the deployment guide quotes. The role is not the image's `luson` superuser: see
+  [the application role](database-role.md) for its grants and the one-time step that
+  creates it. Create the role **before** this procedure runs — the schema is applied by
+  the identity that holds this DSN, so the objects it creates belong to it.
 - A private administrator password file (mode `0600`, owned by the runtime user),
   containing 12–128 UTF-8 bytes without NUL and with no surrounding whitespace. One
   terminal newline is accepted and is not part of the password.
@@ -54,20 +62,21 @@ crash dump, and this is the credential of the administrator of the whole deploym
 
 ## The procedure
 
-The importer is **not** baked into the runtime image yet, and the image is `scratch`
-without a shell. Build it from the same commit as the image and run it once, attached to
-the deployment network, with the private files the deployment already uses:
+The importer ships in the runtime image, beside the server and built from the same commit
+in the same `scratch` image. The image has no shell, so the installer is that binary and
+the deployment never builds a second one: build the image once, then run the importer
+once, attached to the deployment network, with the private files the deployment already
+uses:
 
 ```sh
-# 1. from the repository root, build the importer of the deployed commit
-CGO_ENABLED=0 go -C apps/api build -trimpath -o /tmp/luson-importer ./cmd/importer
+# 1. from the repository root, build the image of the deployed commit (server + importer)
+docker compose build app
 
 # 2. the database of the deployment must be up (and nothing else needs to be)
 docker compose up -d db
 
 # 3. one installation, in one transaction
-docker compose run --rm --no-deps --entrypoint /importer \
-  -v /tmp/luson-importer:/importer:ro \
+docker compose run --rm --no-deps --entrypoint /usr/local/bin/importer \
   -v "$LUSON_ADMIN_PASSWORD_FILE:/run/secrets/admin_password:ro" \
   -e LUSON_ADMIN_USERNAME="$LUSON_ADMIN_USERNAME" \
   -e LUSON_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
@@ -76,12 +85,12 @@ docker compose run --rm --no-deps --entrypoint /importer \
 
 `docker compose run app` already carries `LUSON_PROFILE`, `LUSON_DATABASE_URL_FILE` and
 the `database_url` secret, so the DSN stays in its private file and never reaches a
-command line. The two extra mounts are the binary of this one run and the administrator
-password. Both files must be readable by the runtime user (`${LUSON_APP_UID:-1000}`) with
-mode `0600`; the binary is `0555`.
+command line. The one extra mount is the administrator password; it is not a Compose
+secret because it is used by this single run and by nothing else. That file must be
+readable by the runtime user (`${LUSON_APP_UID:-1000}`) with mode `0600`.
 
-For a database that is reachable directly (no Compose), the same command runs from a
-checkout of the deployed commit:
+The same command runs from a checkout of the deployed commit for a database that is
+reachable directly (no Compose):
 
 ```sh
 export LUSON_PROFILE=production
@@ -90,6 +99,10 @@ export LUSON_ADMIN_USERNAME=…
 export LUSON_ADMIN_PASSWORD_FILE=/run/secrets/admin_password
 go -C apps/api run ./cmd/importer
 ```
+
+Because the importer is the binary of the same image, a deployment cannot run an
+importer from another commit without also running a server from that commit: one image,
+one version, one act.
 
 Exit codes: `0` the installation was written, `1` the installation was refused, `2` the
 usage or the configuration was refused before anything was attempted. The command prints
@@ -131,7 +144,18 @@ complete installations; an installation that declares anything else is refused.
 ## After the installation
 
 1. Start the service (`docker compose up -d app`). The server applies schema only under
-   `production`; it never seeds and never invents balances.
+   `production`; it never seeds and never invents balances. Start it **after** the import:
+   the running server needs the places the import writes, so a server started against a
+   database with no installation refuses to start (`realtime startup unavailable`) and
+   its `restart: unless-stopped` policy keeps retrying until the installation exists.
+   That first schema application happens inside the declared startup budget,
+   `LUSON_STARTUP_TIMEOUT_SECONDS`, which defaults to `90` seconds; the measured cost of
+   all 85 migrations on a cold empty database is 281 ms on the reference host, so
+   the default is margin for slower hardware rather than a requirement. A budget that runs
+   out exits 1 with one line naming
+   the stage (`startup timeout exhausted: initialize stage did not finish within 90s`); the
+   `scratch` image has no shell, so `docker compose logs app` is where that line lives. See
+   [startup budget](../README.md#startup-budget-and-schema-version).
 2. Log in once with the first administrator. The session reports
    `must_change_password: true`, and the provisional password cannot administer anything:
    state a new password, then the account holds administrator authority.
@@ -143,11 +167,21 @@ complete installations; an installation that declares anything else is refused.
 of this procedure: it refuses a database that already holds accounts, so a deployment
 installs either the first administrator or the trial's three accounts, never both.
 
+A **downgrade is refused on purpose**, and an operator has to plan for it: every migration
+is applied and sealed in `schema_migrations` with its SQL checksum, so an image built
+before the current schema refuses to start against a database that has moved past it. That
+is the correct answer — the older binary does not know what the later migration changed —
+and there is no override. Going back means restoring the backup taken before the upgrade
+and deploying the image that matches that backup, which is why a backup is a precondition
+of the upgrade and not a later nicety.
+
 ## What this procedure does not cover
 
-The importer is not in the runtime image (the `Dockerfile` is the image work of the
-deployment vertical, not of this task), so it is built and mounted for one run. It does
-not publish a port, terminate TLS or reach the network: Tailscale publication, the
-certificate of the `*.ts.net` name and the loopback-only publication today are declared in
-`README.md` and are implemented when that work enters. Backups, physical stock counts and
-the application database role are outside this procedure.
+The importer travels in the image and is not a service: it is run with `--rm` for one
+act and writes nothing to disk, so it does not publish a port, terminate TLS or reach
+the network except PostgreSQL. The restart policy, log rotation and the request log of
+the running service are described in the [deployment guide](local-deployment.md).
+Tailscale publication, the certificate of the `*.ts.net` name and the loopback-only
+publication today are declared in `README.md` and are implemented when that work
+enters. Backups, physical stock counts and the application database role are outside
+this procedure.

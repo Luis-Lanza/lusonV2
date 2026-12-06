@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -246,4 +247,51 @@ func TestLoadOwnerPolicy(t *testing.T) {
 	if !privateOwner(uint32(os.Getuid())) || privateOwner(uint32(os.Getuid()+1)) {
 		t.Fatal("only current UID is permitted")
 	}
+}
+
+// The production profile is refused at load time, by name, when the URL states no
+// transport mode: the refusal is the one error this package does not flatten into
+// its fixed sanitized text, because it has to tell an operator what to add.
+func TestLoadProductionTransportMode(t *testing.T) {
+	t.Run("unstated is refused by name", func(t *testing.T) {
+		cleanEnv(t)
+		t.Setenv("LUSON_PROFILE", "production")
+		t.Setenv("LUSON_DATABASE_URL", testURL)
+		cfg, err := LoadEnv()
+		if !errors.Is(err, ErrMissingSSLMode) {
+			t.Fatalf("unstated transport mode must be named: %v", err)
+		}
+		if err.Error() != ErrMissingSSLMode.Error() {
+			t.Fatalf("the named refusal travels unwrapped: %v", err)
+		}
+		if cfg != (Config{}) {
+			t.Fatal("a refused configuration carries no settings")
+		}
+		for _, leaked := range []string{"localhost", "postgres://", "fixture-only", "generated"} {
+			if strings.Contains(err.Error(), leaked) {
+				t.Fatalf("the refusal echoes %q: %s", leaked, err)
+			}
+		}
+	})
+	t.Run("stated is accepted", func(t *testing.T) {
+		cleanEnv(t)
+		t.Setenv("LUSON_PROFILE", "production")
+		raw := testURL + "?sslmode=disable"
+		t.Setenv("LUSON_DATABASE_URL_FILE", privateURL(t, raw+"\n", 0600))
+		cfg, err := LoadEnv()
+		if err != nil || cfg.DatabaseURL != raw || cfg.Profile != Production {
+			t.Fatalf("a stated transport mode is accepted: %v", err)
+		}
+	})
+	// Every other refusal keeps the fixed sanitized text: naming one field must not
+	// turn the loader into a reporter of the rest.
+	t.Run("other refusals stay sanitized", func(t *testing.T) {
+		cleanEnv(t)
+		t.Setenv("LUSON_PROFILE", "production")
+		t.Setenv("LUSON_DATABASE_URL_FILE", privateURL(t, testURL+"?sslmode=disable&connect_timeout=sensitive", 0600))
+		_, err := LoadEnv()
+		if err == nil || err.Error() != "invalid database configuration" {
+			t.Fatalf("a driver-level refusal keeps its fixed text: %v", err)
+		}
+	})
 }

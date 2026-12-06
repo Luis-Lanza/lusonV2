@@ -78,6 +78,11 @@ contract below is historical; account IDs are now independent of location IDs.
 
 Start with [local deployment](docs/local-deployment.md) for configuration and
 [historical L05 checks](docs/l05-checks.md) for the original deployment evidence.
+[The application role](docs/database-role.md) states the database identity a
+deployment connects as and the one-time step that creates it.
+The deployment guide also states the operational defaults `compose.yaml` declares:
+`restart: unless-stopped` on both services, bounded `json-file` logs (10 MiB × 3 per
+container) and the per-request log on by default.
 The [transfer UI publication task](odd/tasks/publish-transfer-ui.md) records the
 bounded verification and publication work; it is not a general deployment guide.
 
@@ -144,12 +149,28 @@ making the frontend job wait for the whole database suite.
 ## Continuous integration
 
 `.github/workflows/verify.yml` runs on every push to `master` and every pull
-request, in three jobs. The frontend job installs from the lockfile with `npm ci`
+request, in four jobs. The frontend job installs from the lockfile with `npm ci`
 and runs lint, typecheck, the Vitest suite, the R05 ownership and isolation
 suites, and the production build. The Go job runs `gofmt`, `go vet ./...` and
-`go build ./...`. The database job runs `make test-pg` against the audited
-fixture and then, in one more fixture cycle, the Go to TypeScript seam pair:
-the export, and the Vitest spec that reads it strictly.
+`go build ./...`. The image job runs `make image-check` (below). The database
+job runs `make test-pg` against the audited fixture and then, in one more
+fixture cycle, the Go to TypeScript seam pair: the export, and the Vitest spec
+that reads it strictly.
+
+The image job is the delivery check, and it exists because the absence of it was
+measured: until it was added this workflow built the Go binaries, the suites and
+the web bundle but never the image, so a `Dockerfile` that could not compile
+stayed green. `make image-check` runs the two checks a deployment depends on and
+nothing else: it resolves `compose.yaml` with placeholder configuration (`docker
+compose config --quiet`, so a variable the file demands is supplied and a file
+that no longer parses is red) and it builds the runtime image through compose
+(`docker compose build app`, the same context, target and tag the operator
+runs). It catches **an image that does not build and a compose file that does not
+resolve**. It catches nothing else: it starts no container, so it proves no
+runtime behaviour — health, restart policy, request logging, a login — and it
+applies no migration. Run the deployment itself, per
+[the local deployment notes](docs/local-deployment.md), for those. No secret, no
+database and no registry login are needed: the base images are public.
 
 `go test ./...` is deliberately **not** part of it. Every PostgreSQL-backed test
 requires `LUSON_TEST_PG_MANIFEST` to name a parent-owned fixture whose root path
@@ -342,9 +363,13 @@ mutations must also apply the origin/CSRF guard; middleware alone is not CSRF.
   additionally a **process-local** two-hash concurrency cap (not shared across
   processes); PostgreSQL limits remain persistent/shared. No proxy trust is
   configured. Authentication behind a proxy would share that proxy's IP budget.
-- Runtime timeouts:5s headers,10s reads,15s writes,60s idle;8KiB headers.
-  Database owner access remains administrative authority, not an application
-  security boundary. Runtime-role provisioning is not implemented. Go strings
+- Runtime timeouts:5s headers,10s reads,15s writes,60s idle;8KiB headers, and a
+  90 s default startup budget for connecting and applying the pending schema
+  (`LUSON_STARTUP_TIMEOUT_SECONDS`, see [startup budget](#startup-budget-and-schema-version)).
+  Database access uses the application role, not the image's administrative
+  superuser: [the application role](docs/database-role.md) states its grants, why it
+  is not the superuser and what an operator has to create. Role creation is not
+  automated. Go strings
   cannot guarantee secret-memory erasure; the CLI clears temporary byte input
   but must retain credentials in memory until the transaction finishes.
 
@@ -408,6 +433,15 @@ Supply the path to a private `LUSON_DATABASE_URL_FILE` for operational use.
 Generated isolated tests retain environment `LUSON_DATABASE_URL` compatibility.
 Do not put a password/DSN in this repository, logs, command arguments, or shared
 shell history. File rules and Compose ownership are in the deployment guide.
+In the `production` profile the URL must also **state its transport mode**: a URL
+without an explicit `sslmode` is refused at startup, by name, before any
+connection is attempted, because the driver's own default (`prefer`) silently
+falls back to plaintext. Stating `sslmode=disable` is a legitimate answer for a
+database on the same private network; the rule is no silent default, not TLS
+everywhere. The `local-trial` profile keeps accepting the URLs it always accepted.
+The same URL names the application role, which is not the database superuser; see
+[the application role](docs/database-role.md) for its grants and the one-time
+step that creates it.
 Set `LUSON_PROFILE` explicitly to one of:
 
 | Profile | `initialize` behavior |
@@ -419,7 +453,9 @@ Schema only is what the **server's startup** does under `production`. The first
 installation of a production database is a separate, explicit act:
 `apps/api/cmd/importer` writes the versioned places, the versioned catalog with its zero
 balance matrix and the first administrator, and it refuses a database that already holds
-accounts. See [first installation](docs/first-installation.md).
+accounts. The importer is built into the runtime image beside the server, from the same
+commit, so a first installation needs no second build and no mounted binary.
+See [first installation](docs/first-installation.md).
 
 From `apps/api`:
 
@@ -445,6 +481,65 @@ can commit. Both acquire the same transaction-scoped PostgreSQL advisory lock,
 so concurrent starters serialize safely. One `schema_migrations` table records
 versions and SQL checksums. Changed, unknown, or noncontiguous applied migrations
 are refused rather than silently reapplied.
+
+## Startup budget and schema version
+
+The server spends one declared budget on the only two startup steps long enough
+to run out of one: connecting to PostgreSQL and applying the embedded schema. It
+is `LUSON_STARTUP_TIMEOUT_SECONDS`.
+
+| | |
+| --- | --- |
+| Variable | `LUSON_STARTUP_TIMEOUT_SECONDS` |
+| Accepted | Exactly a whole number of seconds, `1`–`3600`. No sign, unit suffix, fraction, exponent, whitespace or leading zero. |
+| Absent | The documented default, `90` seconds. |
+| Refused | `invalid startup timeout configuration`, before TLS is loaded, before any listener exists and before the database is touched. |
+
+**The default is measured, not guessed.** On the fixture host (`postgres:17.9-bookworm`
+on a Docker bridge, cold empty database, all 85 migrations of `apps/api/migrations`
+pending) applying the whole embedded schema takes **281 ms** over five
+samples of `db.Apply` in `go test ./internal/db`, and the complete first startup
+through the server's own entry point — first connection included — takes
+**0.24 s** in `go test ./cmd/server`. The 30 s fixed timeout this replaced was
+therefore not tight on that host: it was 125× the measured work. The default is
+still raised above it for the boot that is not that host — a first production
+boot with a cold volume and slower disks, and a second starter queued behind the
+schema advisory lock while the first one applies everything — to 90 s, 360× the
+measured work, which still ends inside the window the image's own health check
+allows before the container is reported unhealthy.
+
+An exhausted budget is a **named** failure and never a driver diagnostic:
+
+```text
+startup timeout exhausted: connect stage did not finish within 90s
+startup timeout exhausted: initialize stage did not finish within 90s
+```
+
+The stage is `connect` (DNS, TCP, TLS, login) or `initialize` (the schema and
+seed transaction). A budget that is *not* exhausted changes nothing: every other
+startup refusal keeps its own fixed text, so a reachable database that refuses an
+installation never looks like a timeout. Nothing from the driver, the DSN or the
+key material travels with either message.
+
+A database already at head starts **without reapplying anything**: `db.Apply`
+reads `schema_migrations` first and applies only the versions after it, and a
+startup against a database at head leaves every version, name, checksum and
+application timestamp identical. That is asserted by comparing the whole table
+before and after, not assumed.
+
+### Why a downgrade refuses to start, on purpose
+
+`db.readApplied` compares the applied rows against the embedded set row by row,
+and a tracking set **larger** than the embedded one is an error, not a warning.
+Deploying an older image against an already-migrated database therefore fails to
+start. This is deliberate: an older binary was written against a schema that no
+longer exists, it cannot know what a later migration changed, and starting it
+anyway would serve a process whose queries contradict the database. The same
+rule, from the other side, refuses an applied migration whose SQL **checksum**
+changed. To move backwards, restore a database backup taken before the upgrade
+and deploy the image that matches it; there is no automatic rollback and no
+"apply anyway" flag, because a silent one would be a correctness bug with a
+friendly name.
 
 ## Data and provenance
 
@@ -495,8 +590,8 @@ variants, locations, counts, source SHA, and fixture fingerprint, but **never
 compares or resets existing/reserved values to the trial formula**. Deleted
 balance rows cause an error, not a reseed. SQL triggers seal catalog, variants,
 locations, and initialization metadata against mutation. Database owner-level
-administration is not a security boundary; later runtime role provisioning is
-outside L01.
+administration is not a security boundary; L01 predates [the application
+role](database-role.md), which is what a deployment connects as.
 
 The tests cover exact source counts/decimals, configuration safety, invalid
 quantities, schema/seed rollback, SQL constraints, migration drift, production

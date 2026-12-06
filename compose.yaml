@@ -4,6 +4,9 @@ services:
       context: .
       dockerfile: Dockerfile
     image: luson-local:latest
+    # A crashed process or a rebooted host comes back without a human; an intentional
+    # stop (docker compose stop/down) stays stopped.
+    restart: unless-stopped
     user: "${LUSON_APP_UID:-1000}:${LUSON_APP_GID:-1000}"
     read_only: true
     cap_drop: [ALL]
@@ -12,12 +15,21 @@ services:
       LUSON_APP_UID: "${LUSON_APP_UID:-1000}"
       LUSON_APP_GID: "${LUSON_APP_GID:-1000}"
       LUSON_PROFILE: "${LUSON_PROFILE:?Explicit production or local-trial profile required}"
+      # The private URL file states its own transport mode, and in production the
+      # server refuses to start if it does not. This service reaches `db` over the
+      # private `luson` network, which serves no TLS, so the honest value here is
+      # `sslmode=disable`: the rule is no silent default, not TLS everywhere. The
+      # URL also names the application role, never the `luson` superuser.
       LUSON_DATABASE_URL_FILE: /run/secrets/database_url
       LUSON_ORIGIN: "${LUSON_ORIGIN:?Explicit HTTPS origin required}"
       LUSON_LISTEN: 0.0.0.0:8443
       LUSON_TLS_CERT: /run/secrets/tls_cert
       LUSON_TLS_KEY: /run/secrets/tls_key
       LUSON_WEB_DIR: /srv/web
+      # One line per request start and one per end, on stderr, for every deployment of this
+      # file. The local trial keeps its own choice: an explicitly empty value turns it off
+      # (any non-empty value, "0" included, turns it on).
+      LUSON_REQUEST_LOG: "${LUSON_REQUEST_LOG-1}"
     ports:
       - "127.0.0.1:${LUSON_HTTPS_PORT:?Explicit loopback HTTPS port required}:8443"
     # Same probe as the image: the binary asks its own listener, no shell needed.
@@ -27,6 +39,14 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 3
+    # json-file never grows without a bound: at most 3 log files of 10 MiB in total
+    # (the current one and its rotations), so at most 30 MiB of request history per
+    # container, oldest discarded first.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     secrets: [database_url, tls_cert, tls_key]
     depends_on:
       db:
@@ -34,6 +54,14 @@ services:
     networks: [luson]
   db:
     image: postgres:17.9-bookworm
+    restart: unless-stopped
+    # `luson` is the administrative superuser of this database, created by the image
+    # from the password file below. It installs the application role, takes backups
+    # and intervenes; the app never connects as it (docs/database-role.md).
+    # No TLS is served on this private network, and this line says so instead of
+    # leaving it to the image default: the application's `sslmode=disable` is then a
+    # statement about a mode both ends declare, not an assumption about one.
+    command: [postgres, -c, ssl=off]
     environment:
       POSTGRES_USER: luson
       POSTGRES_DB: luson
@@ -41,6 +69,11 @@ services:
     secrets: [database_password]
     volumes:
       - pgdata:/var/lib/postgresql/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     healthcheck:
       test: [CMD-SHELL, "pg_isready -U luson -d luson"]
       interval: 2s
@@ -51,6 +84,12 @@ services:
 secrets:
   database_password:
     file: "${LUSON_DB_PASSWORD_FILE:?External private password file required}"
+  # The application DSN the app and the importer read. It must state both the
+  # application role and the transport mode, for example:
+  #   postgres://luson_app:<url-encoded password>@db:5432/luson?sslmode=disable
+  # `sslmode=disable` because `db` serves no TLS on the private network; a database
+  # outside this file that terminates TLS states require/verify-ca/verify-full.
+  # Never write the password into this comment or any other default value.
   database_url:
     file: "${LUSON_DATABASE_URL_FILE:?External private URL file required}"
   tls_cert:
