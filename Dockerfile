@@ -26,5 +26,9 @@ COPY --from=api --chown=0:0 --chmod=0555 /out/ /usr/local/bin/
 COPY --from=web --chown=0:0 --chmod=0555 /build/web/dist/ /srv/web/
 USER 1000:1000
 ENV LUSON_WEB_DIR=/srv/web
+# The runtime image has no shell, curl or wget: the probe is this binary asking
+# its own listener. Exit 0 is the healthy document, 1 any other answer.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["/usr/local/bin/server", "healthcheck"]
 EXPOSE 8443
 ENTRYPOINT ["/usr/local/bin/server"]
