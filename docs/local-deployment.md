@@ -44,11 +44,43 @@ Compose publishes **127.0.0.1 only**. A local trusted origin may use localhost o
 container listener `0.0.0.0:8443`; the loopback-only HTTP development policy is
 unchanged, not broadened for Docker. Never disable TLS trust in a browser.
 
-The DSN file contains a URL for the `luson` database/user at Compose hostname
-`db`, port5432, with its privately supplied password URL-encoded correctly.
-Internal PostgreSQL transport is on the private Docker network; the browser
-transport terminates TLS in Go. PostgreSQL TLS/runtime-role provisioning is not
-implemented. Do not put the URL/password into command arguments, environment,
+The DSN file contains a URL for the `luson` database at Compose hostname `db`,
+port5432, naming the **application role** and **stating its transport mode**:
+
+```text
+postgres://<application role>:<url-encoded password>@db:5432/luson?sslmode=disable
+```
+
+Both halves are required. In `production` the server, the importer and `migrate` refuse
+a URL that states no transport mode, by name, before TLS is loaded, before any listener
+exists and before any connection is attempted:
+
+```text
+a production database URL must state sslmode (for example sslmode=disable for a database on the same private network without TLS)
+```
+
+The three administrative CLIs (`bootstrap-accounts`, `recover-warehouse`,
+`transfer-recovery`) refuse the same URL before opening anything too, but they print
+their fixed `invalid database configuration` line instead: they flatten every loader
+refusal into one text, and the field name is reported by the binaries a deployment
+starts with.
+
+The rule is **no silent default**, not "TLS or nothing". The `db` service of this file
+serves no TLS on the private `luson` network, so `sslmode=disable` is the honest
+statement of what this candidate does and it is what the URL file must say. A database
+reached outside this Compose that terminates TLS states `require`, `verify-ca` or
+`verify-full` instead. Nothing is inherited from the driver, whose own default is
+`prefer` — a mode that falls back to plaintext on its own, which is exactly the
+unstated choice the refusal exists to prevent. The `local-trial` profile is unchanged:
+it accepts every URL it accepted before, because that profile exists for a local
+database.
+
+The role is **not** the image's `luson` superuser. [The application role](database-role.md)
+states what it needs, why it is not the superuser, what an operator has to create and what
+is not automated. Create it before the first startup: whoever holds the DSN applies the
+schema, so the schema must belong to the application role from the beginning.
+
+Do not put the URL/password into command arguments, environment,
 shell history, source, screenshots, logs or Compose config dumps.
 
 ## Startup budget, a first boot and a downgrade

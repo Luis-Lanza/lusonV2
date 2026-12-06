@@ -78,6 +78,8 @@ contract below is historical; account IDs are now independent of location IDs.
 
 Start with [local deployment](docs/local-deployment.md) for configuration and
 [historical L05 checks](docs/l05-checks.md) for the original deployment evidence.
+[The application role](docs/database-role.md) states the database identity a
+deployment connects as and the one-time step that creates it.
 The deployment guide also states the operational defaults `compose.yaml` declares:
 `restart: unless-stopped` on both services, bounded `json-file` logs (10 MiB × 3 per
 container) and the per-request log on by default.
@@ -364,8 +366,10 @@ mutations must also apply the origin/CSRF guard; middleware alone is not CSRF.
 - Runtime timeouts:5s headers,10s reads,15s writes,60s idle;8KiB headers, and a
   90 s default startup budget for connecting and applying the pending schema
   (`LUSON_STARTUP_TIMEOUT_SECONDS`, see [startup budget](#startup-budget-and-schema-version)).
-  Database owner access remains administrative authority, not an application
-  security boundary. Runtime-role provisioning is not implemented. Go strings
+  Database access uses the application role, not the image's administrative
+  superuser: [the application role](docs/database-role.md) states its grants, why it
+  is not the superuser and what an operator has to create. Role creation is not
+  automated. Go strings
   cannot guarantee secret-memory erasure; the CLI clears temporary byte input
   but must retain credentials in memory until the transaction finishes.
 
@@ -429,6 +433,15 @@ Supply the path to a private `LUSON_DATABASE_URL_FILE` for operational use.
 Generated isolated tests retain environment `LUSON_DATABASE_URL` compatibility.
 Do not put a password/DSN in this repository, logs, command arguments, or shared
 shell history. File rules and Compose ownership are in the deployment guide.
+In the `production` profile the URL must also **state its transport mode**: a URL
+without an explicit `sslmode` is refused at startup, by name, before any
+connection is attempted, because the driver's own default (`prefer`) silently
+falls back to plaintext. Stating `sslmode=disable` is a legitimate answer for a
+database on the same private network; the rule is no silent default, not TLS
+everywhere. The `local-trial` profile keeps accepting the URLs it always accepted.
+The same URL names the application role, which is not the database superuser; see
+[the application role](docs/database-role.md) for its grants and the one-time
+step that creates it.
 Set `LUSON_PROFILE` explicitly to one of:
 
 | Profile | `initialize` behavior |
@@ -577,8 +590,8 @@ variants, locations, counts, source SHA, and fixture fingerprint, but **never
 compares or resets existing/reserved values to the trial formula**. Deleted
 balance rows cause an error, not a reseed. SQL triggers seal catalog, variants,
 locations, and initialization metadata against mutation. Database owner-level
-administration is not a security boundary; later runtime role provisioning is
-outside L01.
+administration is not a security boundary; L01 predates [the application
+role](database-role.md), which is what a deployment connects as.
 
 The tests cover exact source counts/decimals, configuration safety, invalid
 quantities, schema/seed rollback, SQL constraints, migration drift, production

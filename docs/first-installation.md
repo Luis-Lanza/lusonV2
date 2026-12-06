@@ -40,7 +40,15 @@ repeated, displaced or unnamed is refused by the decoder before a connection is 
 - A PostgreSQL 17 deployment with an empty `luson` database (Compose's `db` service, or
   any PostgreSQL the DSN names).
 - A private DSN file (mode `0600`, owned by the runtime user) exactly as the deployment
-  guide describes.
+  guide describes: it names the application role and it states its transport mode. For
+  the `db` service of `compose.yaml` that mode is `sslmode=disable`, because that
+  service serves no TLS on the private network; a database that terminates TLS states
+  `require`, `verify-ca` or `verify-full`. In `production` a URL that states no mode is
+  refused before anything is attempted, and the importer exits `2` with the named line
+  the deployment guide quotes. The role is not the image's `luson` superuser: see
+  [the application role](database-role.md) for its grants and the one-time step that
+  creates it. Create the role **before** this procedure runs — the schema is applied by
+  the identity that holds this DSN, so the objects it creates belong to it.
 - A private administrator password file (mode `0600`, owned by the runtime user),
   containing 12–128 UTF-8 bytes without NUL and with no surrounding whitespace. One
   terminal newline is accepted and is not part of the password.

@@ -15,6 +15,11 @@ services:
       LUSON_APP_UID: "${LUSON_APP_UID:-1000}"
       LUSON_APP_GID: "${LUSON_APP_GID:-1000}"
       LUSON_PROFILE: "${LUSON_PROFILE:?Explicit production or local-trial profile required}"
+      # The private URL file states its own transport mode, and in production the
+      # server refuses to start if it does not. This service reaches `db` over the
+      # private `luson` network, which serves no TLS, so the honest value here is
+      # `sslmode=disable`: the rule is no silent default, not TLS everywhere. The
+      # URL also names the application role, never the `luson` superuser.
       LUSON_DATABASE_URL_FILE: /run/secrets/database_url
       LUSON_ORIGIN: "${LUSON_ORIGIN:?Explicit HTTPS origin required}"
       LUSON_LISTEN: 0.0.0.0:8443
@@ -50,6 +55,13 @@ services:
   db:
     image: postgres:17.9-bookworm
     restart: unless-stopped
+    # `luson` is the administrative superuser of this database, created by the image
+    # from the password file below. It installs the application role, takes backups
+    # and intervenes; the app never connects as it (docs/database-role.md).
+    # No TLS is served on this private network, and this line says so instead of
+    # leaving it to the image default: the application's `sslmode=disable` is then a
+    # statement about a mode both ends declare, not an assumption about one.
+    command: [postgres, -c, ssl=off]
     environment:
       POSTGRES_USER: luson
       POSTGRES_DB: luson
@@ -72,6 +84,12 @@ services:
 secrets:
   database_password:
     file: "${LUSON_DB_PASSWORD_FILE:?External private password file required}"
+  # The application DSN the app and the importer read. It must state both the
+  # application role and the transport mode, for example:
+  #   postgres://luson_app:<url-encoded password>@db:5432/luson?sslmode=disable
+  # `sslmode=disable` because `db` serves no TLS on the private network; a database
+  # outside this file that terminates TLS states require/verify-ca/verify-full.
+  # Never write the password into this comment or any other default value.
   database_url:
     file: "${LUSON_DATABASE_URL_FILE:?External private URL file required}"
   tls_cert:
