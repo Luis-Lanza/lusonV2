@@ -327,9 +327,16 @@ type CatalogQuery struct {
 }
 
 // CatalogItem is one sellable entry of a branch as a quote reads it: the catalogue entry (a
-// battery or an other product) with its identity and the branch's price pair. An entry the
-// branch holds no price for is listed once with Priced false and no amounts at all, because
-// the counter must show the row with its action disabled instead of hiding it.
+// battery or an other product) with its identity, the branch's price pair and how much of it
+// the branch has free right now. An entry the branch holds no price for is listed once with
+// Priced false and no amounts at all, because the counter must show the row with its action
+// disabled instead of hiding it, and it keeps its availability: an unpriced product still has
+// stock.
+//
+// Available is the branch's own free quantity of the entry, summed over its variants, and it is
+// informational only. A quote writes nothing, reserves nothing and blocks nothing, so a quote
+// for an entry with nothing free today is legitimate and is never refused for it: the number
+// tells the quoter what the shelf holds now, not what the paper holds for the client.
 type CatalogItem struct {
 	CatalogEntryID      int64
 	Kind                catalog.Kind
@@ -338,6 +345,7 @@ type CatalogItem struct {
 	Priced              bool
 	SuggestedPriceCents int64
 	MinPriceCents       int64
+	Available           int64
 }
 
 // CatalogPage is one page of the branch catalogue plus the total the same filter counted.

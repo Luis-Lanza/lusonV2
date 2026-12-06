@@ -359,6 +359,122 @@ func TestStoreCatalogReadsAProductByItsOwnIdentity(t *testing.T) {
 		item.MinPriceCents != 80_000 || item.SuggestedPriceCents != 100_000 {
 		t.Fatalf("the product row must be its own identity and pair: %+v", item)
 	}
+	// A product the branch holds no balance row for is not a failure: it has nothing free, and
+	// the catalogue says so instead of hiding the row.
+	if item.Available != 0 {
+		t.Fatalf("an entry with no balance row has nothing free, got %d", item.Available)
+	}
+}
+
+// TestStoreCatalogPublishesTheBranchesAvailability proves the availability of the catalogue is
+// a read of the quoted branch's own shelf: the free quantity of the entry summed over its
+// variants, reduced by what the branch reserved, unaffected by another branch's movement, zero
+// when the branch holds no row, and never a refusal -- a quote for something out of stock today
+// is legitimate, because a quote reserves nothing.
+func TestStoreCatalogPublishesTheBranchesAvailability(t *testing.T) {
+	ctx, p, store := fixture(t)
+	free := func(branch, entry int64) int64 {
+		return scalar(t, ctx, p, `SELECT coalesce(sum(b.available),0) FROM catalog_variants v
+ JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=$1
+ WHERE v.catalog_entry_id=$2`, int16(branch), int32(entry))
+	}
+	entry := func(page proformas.CatalogPage, id int64) proformas.CatalogItem {
+		for _, item := range page.Items {
+			if item.CatalogEntryID == id {
+				return item
+			}
+		}
+		t.Fatalf("entry %d is not on the page: %+v", id, page.Items)
+		return proformas.CatalogItem{}
+	}
+	page, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("the branch catalogue must be readable: %v", err)
+	}
+	// The free quantity of the entry is the sum of its variants in this branch, and the second
+	// entry -- the one whose price the branch does not hold -- keeps its own availability.
+	if got, want := entry(page, 1).Available, free(2, 1); got != want || got <= 0 {
+		t.Fatalf("the entry must read the free quantity of the branch: %d want %d", got, want)
+	}
+	if got, want := entry(page, 2).Available, free(2, 2); got != want || got <= 0 {
+		t.Fatalf("an unpriced entry keeps its availability: %d want %d", got, want)
+	}
+	// What the branch reserved is not free: the ledger derives available as existing minus
+	// reserved, so a reservation in this branch reduces the number.
+	var existing, reserved int64
+	if p.QueryRow(ctx, `SELECT existing,reserved FROM inventory_balances
+ WHERE location_id=2 AND variant_id=1`).Scan(&existing, &reserved) != nil {
+		t.Fatal("balance read failed")
+	}
+	if existing < reserved+1 {
+		t.Fatalf("the fixture expects stock to reserve, got %d/%d", existing, reserved)
+	}
+	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET reserved=reserved+1
+ WHERE location_id=2 AND variant_id=1`); err != nil {
+		t.Fatalf("the reservation fixture failed: %v", err)
+	}
+	reservedPage, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10})
+	if err != nil || entry(reservedPage, 1).Available != entry(page, 1).Available-1 {
+		t.Fatalf("a reservation in this branch must reduce the free quantity: %v/%d",
+			err, entry(reservedPage, 1).Available)
+	}
+	// Another branch is another shelf: a sale there decrements its own existing, and the
+	// catalogue of this branch does not move.
+	var elsewhere int64
+	if p.QueryRow(ctx, `SELECT existing FROM inventory_balances
+ WHERE location_id=3 AND variant_id=1`).Scan(&elsewhere) != nil || elsewhere < 1 {
+		t.Fatalf("the fixture expects stock in the other branch, got %d", elsewhere)
+	}
+	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=existing-1
+ WHERE location_id=3 AND variant_id=1`); err != nil {
+		t.Fatalf("the other branch movement fixture failed: %v", err)
+	}
+	after, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10})
+	if err != nil || entry(after, 1).Available != entry(reservedPage, 1).Available {
+		t.Fatalf("another branch's movement must not change this shelf: %v/%d",
+			err, entry(after, 1).Available)
+	}
+	// The warehouse reads the free quantity of the branch it names, never of its own location.
+	if chosen, err := store.Catalog(ctx, warehouse(), 3, proformas.CatalogQuery{Page: 1, PageSize: 10}); err != nil ||
+		entry(chosen, 1).Available != free(3, 1) {
+		t.Fatalf("the warehouse must read the availability of the quoted branch: %v", err)
+	}
+	// An entry whose variants hold no balance row at all has nothing free, and the row is still
+	// one row of the page.
+	var bare int64
+	if err := p.QueryRow(ctx, `INSERT INTO catalog_entries(kind,name) VALUES('other','Traba de batería')
+ RETURNING id`).Scan(&bare); err != nil {
+		t.Fatalf("the bare entry fixture failed: %v", err)
+	}
+	if _, err := p.Exec(ctx, `INSERT INTO catalog_variants(catalog_entry_id) VALUES($1)`, bare); err != nil {
+		t.Fatalf("the bare variant fixture failed: %v", err)
+	}
+	search, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Search: "traba"})
+	if err != nil || search.Total != 1 || len(search.Items) != 1 || search.Items[0].Available != 0 {
+		t.Fatalf("an entry with no balance row has nothing free: %v/%+v", err, search.Items)
+	}
+	// Nothing is reserved by reading, and nothing has moved: the quote of an entry with nothing
+	// free is still legitimate.
+	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=0,reserved=0
+ WHERE location_id=2 AND variant_id IN (SELECT id FROM catalog_variants WHERE catalog_entry_id=1)`); err != nil {
+		t.Fatalf("the empty shelf fixture failed: %v", err)
+	}
+	empty, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10})
+	if err != nil || entry(empty, 1).Available != 0 {
+		t.Fatalf("the branch must read its empty shelf as zero: %v/%d", err, entry(empty, 1).Available)
+	}
+	created, err := store.Create(ctx, clerk(2), branchQuote(0))
+	if err != nil {
+		t.Fatalf("a quote for an entry with nothing free must be issued: %v", err)
+	}
+	if created.TotalCents != 400_000 || created.Lines[0].MinPriceCents != 200_000 {
+		t.Fatalf("the quote of an empty shelf is the same document: %+v", created)
+	}
+	if leftExisting, leftReserved := scalar(t, ctx, p, `SELECT existing FROM inventory_balances
+ WHERE location_id=2 AND variant_id=1`), scalar(t, ctx, p, `SELECT reserved FROM inventory_balances
+ WHERE location_id=2 AND variant_id=1`); leftExisting != 0 || leftReserved != 0 {
+		t.Fatalf("quoting must move no stock: %d/%d", leftExisting, leftReserved)
+	}
 }
 
 // TestStoreBelowMinimumCarriesTheFloor proves S8 on the refusal itself: it names the entry and

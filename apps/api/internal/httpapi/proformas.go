@@ -587,9 +587,11 @@ type proformaPageDTO struct {
 }
 
 // proformaCatalogItemDTO is one entry of the catalogue of the quoted branch: its identity, the
-// branch's price pair and whether that branch holds a pair at all. An entry without a price row
-// in that branch is a row too -- `priced` is false and both amounts are JSON null -- because the
-// screen shows it with its action disabled instead of hiding it.
+// branch's price pair and whether that branch holds a pair at all, plus how much of it the branch
+// has free right now. An entry without a price row in that branch is a row too -- `priced` is
+// false and both amounts are JSON null, and it keeps its availability, because an unpriced
+// product still has stock -- and the screen shows it with its action disabled instead of hiding
+// it.
 type proformaCatalogItemDTO struct {
 	CatalogEntryID int64        `json:"catalog_entry_id"`
 	Kind           catalog.Kind `json:"kind"`
@@ -598,6 +600,10 @@ type proformaCatalogItemDTO struct {
 	Priced         bool         `json:"priced"`
 	SuggestedPrice *string      `json:"suggested_price"`
 	MinPrice       *string      `json:"min_price"`
+	// Available is how much of the entry the quoted branch has free right now, summed over its
+	// variants. It is informational only: the screen says "sin stock hoy, igual se puede
+	// cotizar" and this number is what it reads, but nothing is reserved by publishing it.
+	Available int64 `json:"available"`
 }
 
 // proformaCatalogPageDTO is one page of the catalogue plus the total the same filter counted.
@@ -631,12 +637,16 @@ func proformaCatalogRecord(page proformas.CatalogPage) (proformaCatalogPageDTO, 
 			item.CatalogEntryID <= previous ||
 			(item.Kind != catalog.BatteryKind && item.Kind != catalog.OtherKind) ||
 			!proformaText(item.Name) || item.Name == "" || !proformaText(item.Detail) ||
-			item.Detail == "" {
+			item.Detail == "" ||
+			// The availability is a count of pieces the branch has free: a negative one is not a
+			// shelf this installation can hold, so the page is not published at all.
+			item.Available < 0 {
 			return unavailable()
 		}
 		previous = item.CatalogEntryID
 		record := proformaCatalogItemDTO{CatalogEntryID: item.CatalogEntryID, Kind: item.Kind,
-			Name: item.Name, Detail: item.Detail, Priced: item.Priced}
+			Name: item.Name, Detail: item.Detail, Priced: item.Priced,
+			Available: item.Available}
 		if item.Priced {
 			suggested, suggestedOK := proformaMoneyText(item.SuggestedPriceCents)
 			minimum, minOK := proformaMoneyText(item.MinPriceCents)
@@ -1094,11 +1104,12 @@ func (a *API) proformaSheet(store *proformas.Store) http.HandlerFunc {
 }
 
 // proformaCatalog serves the sellable catalogue of the branch being quoted: every entry with the
-// branch's suggested price and minimum, and the entries that branch holds no price for once,
-// with `priced: false` and no amounts. The branch comes from the session and never from the
-// query: a clerk reads its own branch whatever it names, and the warehouse must name the active
-// branch it quotes because it keeps no list of its own. Stock is not part of this read, because
-// a quote reserves nothing.
+// branch's suggested price and minimum, how much of it that branch has free right now, and the
+// entries it holds no price for once, with `priced: false` and no amounts. The branch comes from
+// the session and never from the query: a clerk reads its own branch whatever it names, and the
+// warehouse must name the active branch it quotes because it keeps no list of its own. The
+// availability is a read: no route refuses a quote for a zero, because a quote reserves nothing
+// and quoting something the shelf is out of today is legitimate.
 func (a *API) proformaCatalog(store *proformas.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !method(w, r, http.MethodGet) {

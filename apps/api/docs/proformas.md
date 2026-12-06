@@ -304,9 +304,9 @@ price and the minimum a quote can never go under (S10).
   "total": 95,
   "items": [
     {"catalog_entry_id": 1, "kind": "battery", "name": "CAR · NS40ZL", "detail": "35 Ah",
-     "priced": true, "suggested_price": "96000.00", "min_price": "85000.00"},
+     "priced": true, "suggested_price": "96000.00", "min_price": "85000.00", "available": 4},
     {"catalog_entry_id": 3, "kind": "battery", "name": "HYBRID · NS40ZL", "detail": "35 Ah",
-     "priced": false, "suggested_price": null, "min_price": null}
+     "priced": false, "suggested_price": null, "min_price": null, "available": 0}
   ]
 }
 ```
@@ -318,8 +318,15 @@ price and the minimum a quote can never go under (S10).
   screen shows the row with its action disabled instead of hiding it.
 - A priced row belongs to the branch being quoted, its `min_price` is the floor of that branch
   and its `suggested_price` is never under it.
-- The read carries **no stock**: a quote reserves nothing (S4), so an entry the branch cannot
-  sell right now is still quotable, and nothing here decides availability.
+- `available` is how much of that entry the quoted branch has **free right now**: the ledger's
+  own `available` (existing minus reserved) summed over the entry's variants, and `0` when the
+  branch holds no balance row for it. The screen reads it to say “sin stock hoy, igual se puede
+  cotizar”. An unpriced entry keeps its `available`, because an unpriced product still has stock.
+- `available` is **informational only, and it does not reserve anything**. Quoting still writes
+  nothing, reserves nothing and touches no stock (S4), so a number on the screen never means a
+  piece was held for a client, and **no route refuses a quote because of a zero**: quoting
+  something the shelf is out of today is legitimate, and the paper already says the goods are
+  not reserved.
 - Scope is the session's: a clerk naming another branch (or a retired one) still reads its own,
   and the warehouse is refused a branch that is missing, retired, inactive or the warehouse
   itself (`1`).

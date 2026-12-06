@@ -690,7 +690,10 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
 	rows, err := tx.Query(ctx, `SELECT e.id,e.kind,coalesce(e.brand,''),coalesce(e.model,''),
   e.capacity_ah::text,coalesce(e.name,''),coalesce(p.suggested_price::text,''),
-  coalesce(p.min_price::text,'')`+catalogFilter+` ORDER BY e.id LIMIT $3 OFFSET $4`, args...)
+  coalesce(p.min_price::text,''),
+  coalesce((SELECT sum(b.available) FROM catalog_variants v
+   JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=$1
+   WHERE v.catalog_entry_id=e.id),0)`+catalogFilter+` ORDER BY e.id LIMIT $3 OFFSET $4`, args...)
 	if err != nil {
 		return CatalogPage{}, fail(ctx)
 	}
@@ -704,13 +707,14 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 		name               string
 		suggested, minimum string
 		capacity           *string
+		available          int64
 	}
 	selected := make([]listed, 0, q.PageSize)
 	products := make([]int32, 0, q.PageSize)
 	for rows.Next() {
 		var row listed
 		if rows.Scan(&row.entry, &row.kind, &row.brand, &row.model, &row.capacity, &row.name,
-			&row.suggested, &row.minimum) != nil {
+			&row.suggested, &row.minimum, &row.available) != nil {
 			rows.Close()
 			return CatalogPage{}, fail(ctx)
 		}
@@ -737,7 +741,15 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 			return CatalogPage{}, ErrUnavailable
 		}
 		previous = row.entry
-		item := CatalogItem{CatalogEntryID: row.entry, Kind: catalog.Kind(row.kind)}
+		// The availability is the branch's own free quantity: the ledger derives available as
+		// existing minus reserved, so the sum of the entry's variants is the whole entry, and a
+		// missing balance row is the honest zero instead of a failure. Nothing here reserves it:
+		// a quote reads the shelf, it does not hold it.
+		if row.available < 0 {
+			return CatalogPage{}, ErrUnavailable
+		}
+		item := CatalogItem{CatalogEntryID: row.entry, Kind: catalog.Kind(row.kind),
+			Available: row.available}
 		// The pair of the branch is present on both columns or on neither: the price list writes
 		// it that way, so a half-written pair means the row is not what this contract wrote.
 		switch {

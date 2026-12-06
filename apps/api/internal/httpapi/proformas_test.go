@@ -599,14 +599,20 @@ func proformaCatalogWire(t *testing.T, w *httptest.ResponseRecorder) proformaCat
 		t.Fatal("catalogue items are not an array")
 	}
 	for _, item := range items {
-		if len(item) != 7 {
+		if len(item) != 8 {
 			t.Fatalf("catalogue item whitelist changed: %s", item)
 		}
 		for _, key := range []string{"catalog_entry_id", "kind", "name", "detail", "priced",
-			"suggested_price", "min_price"} {
+			"suggested_price", "min_price", "available"} {
 			if _, ok := item[key]; !ok {
 				t.Fatalf("catalogue item whitelist incomplete: %s", key)
 			}
+		}
+		// The availability is a count of pieces the branch has free right now: informational,
+		// never a reservation, and never negative.
+		var available int64
+		if json.Unmarshal(item["available"], &available) != nil || available < 0 {
+			t.Fatalf("available must be a non-negative count: %s", item["available"])
 		}
 		var kind string
 		if json.Unmarshal(item["kind"], &kind) != nil ||
@@ -631,9 +637,10 @@ func proformaCatalogWire(t *testing.T, w *httptest.ResponseRecorder) proformaCat
 				t.Fatalf("%s must be canonical money text or null", key)
 			}
 		}
-		// The catalogue of a quote is not the point-of-sale catalogue: it carries no stock and
-		// no action, because a quote moves nothing (S4).
-		for _, key := range []string{"existing", "reserved", "available", "sellable", "variant_id"} {
+		// The catalogue of a quote is not the point-of-sale catalogue: it publishes the branch's
+		// free quantity and never the ledger's own columns or an action, and a quote moves
+		// nothing (S4).
+		for _, key := range []string{"existing", "reserved", "sellable", "variant_id"} {
 			if _, ok := item[key]; ok {
 				t.Fatalf("the quoted catalogue must not carry %s", key)
 			}
@@ -957,6 +964,41 @@ func TestProformaHTTPCatalog(t *testing.T) {
 	}
 	if chosen.Items[1].Priced {
 		t.Fatalf("that branch holds no price for the second entry: %+v", chosen.Items[1])
+	}
+	// The availability is the quoted branch's own free quantity, summed over the entry's
+	// variants, and an unpriced entry keeps its own: an unpriced product still has stock.
+	free := func(branch, entryID int64) int64 {
+		var quantity int64
+		if f.p.QueryRow(f.ctx, `SELECT coalesce(sum(b.available),0) FROM catalog_variants v
+ JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=$1
+ WHERE v.catalog_entry_id=$2`, int16(branch), int32(entryID)).Scan(&quantity) != nil {
+			t.Fatal("availability read failed")
+		}
+		return quantity
+	}
+	if first.Available != free(2, entry) || first.Available <= 0 {
+		t.Fatalf("the catalogue must publish the branch's own free quantity: %d want %d",
+			first.Available, free(2, entry))
+	}
+	if blocked.Available != free(2, unpriced) || blocked.Available <= 0 {
+		t.Fatalf("an unpriced entry keeps its availability: %d want %d",
+			blocked.Available, free(2, unpriced))
+	}
+	// The number is a read: a quote for an entry the branch has nothing of is still issued, and
+	// the quote moves no stock at all.
+	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=0,reserved=0
+ WHERE location_id=2 AND variant_id IN (SELECT id FROM catalog_variants WHERE catalog_entry_id=$1)`, entry); err != nil {
+		t.Fatalf("the empty shelf fixture failed: %v", err)
+	}
+	if empty := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page_size=10", ""))); empty.Items[0].Available != 0 {
+		t.Fatalf("the branch must read its empty shelf as zero: %+v", empty.Items[0])
+	}
+	issued := proformaIssuedWire(t, f.serve(t, f.request(2, "POST", "/api/proformas", proformaBody(entry, 1, "96000.00"))))
+	if issued.Total != "96000.00" || issued.Number != "PF-2-000001" {
+		t.Fatalf("a quote for something with nothing free must be issued: %+v", issued)
+	}
+	if available := free(2, entry); available != 0 {
+		t.Fatalf("quoting must move no stock: %d", available)
 	}
 	// The query is the frozen one: an unknown key or an impossible page size is refused.
 	f.rejected(t, f.request(2, "GET", "/api/proformas/catalog?page_size=20", ""), 400, "invalid_request")
