@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"luson/api/internal/auth"
 	"luson/api/internal/auth/testpg"
 	"luson/api/internal/bootstrap"
@@ -41,7 +42,7 @@ func TestAuthProductionTLSRefusal(t *testing.T) {
 	previous := os.Args
 	os.Args = []string{"server"}
 	defer func() { os.Args = previous }()
-	t.Setenv("LUSON_DATABASE_URL", "postgres://test:"+testpg.Random(t)+"@127.0.0.1:1/test")
+	t.Setenv("LUSON_DATABASE_URL", "postgres://test:"+testpg.Random(t)+"@127.0.0.1:1/test?sslmode=disable")
 	t.Setenv("LUSON_PROFILE", "production")
 	t.Setenv("LUSON_ORIGIN", "https://example.test")
 	t.Setenv("LUSON_LISTEN", "127.0.0.1:8443")
@@ -144,5 +145,64 @@ func TestAuthRuntimeTLS(t *testing.T) {
 	cookies := response.Cookies()
 	if len(cookies) != 1 || cookies[0].Name != "luson_prelogin" || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
 		t.Fatal("runtime HTTPS session cookie protection failed")
+	}
+}
+
+// ownedEnv unsets the configuration variables of a test process and restores them
+// afterwards, so an ambient value cannot decide what a startup sees.
+func ownedEnv(t *testing.T, keys ...string) {
+	t.Helper()
+	for _, key := range keys {
+		previous, present := os.LookupEnv(key)
+		t.Cleanup(func() {
+			if present {
+				_ = os.Setenv(key, previous)
+				return
+			}
+			_ = os.Unsetenv(key)
+		})
+		_ = os.Unsetenv(key)
+	}
+}
+
+// A production startup whose URL states no transport mode is refused by name,
+// before the certificate is loaded and before any connection is attempted. The
+// ordering is observed here, not assumed: the DSN names a listener this test owns,
+// and nothing that listener could accept is ever offered to it.
+func TestProductionTransportModeRefusedBeforeNetwork(t *testing.T) {
+	ownedEnv(t, "LUSON_DATABASE_URL", "LUSON_DATABASE_URL_FILE", "LUSON_PROFILE", "LUSON_ORIGIN", "LUSON_LISTEN", "LUSON_TLS_CERT", "LUSON_TLS_KEY")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal("owned listener failed")
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	previous := os.Args
+	os.Args = []string{"server"}
+	defer func() { os.Args = previous }()
+	t.Setenv("LUSON_PROFILE", "production")
+	// The listener is real and reachable; only the stated mode is missing.
+	t.Setenv("LUSON_DATABASE_URL", "postgres://test:"+testpg.Random(t)+"@"+listener.Addr().String()+"/test")
+	// TLS that cannot load: reaching it first would mean the configuration was not
+	// refused where it claims to be.
+	t.Setenv("LUSON_ORIGIN", "https://example.test")
+	t.Setenv("LUSON_LISTEN", "127.0.0.1:8443")
+	t.Setenv("LUSON_TLS_CERT", "missing-test-certificate")
+	t.Setenv("LUSON_TLS_KEY", "missing-test-key")
+	if err := run(); !errors.Is(err, config.ErrMissingSSLMode) {
+		t.Fatalf("an unstated transport mode must be refused by name first: %v", err)
+	}
+	// An expired deadline turns the check into a read of the accept queue: a dialed
+	// socket that completed its handshake is waiting there, and an untouched
+	// listener answers with the deadline instead of blocking.
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now()); err != nil {
+		t.Fatal("owned listener deadline failed")
+	}
+	conn, err := listener.Accept()
+	if err == nil {
+		_ = conn.Close()
+		t.Fatal("a refused configuration still opened a connection")
+	}
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("accept queue inspection failed: %v", err)
 	}
 }

@@ -43,7 +43,10 @@ func run() (result error) {
 	}
 	cfg, err := config.LoadEnv()
 	if err != nil {
-		return errors.New("invalid database configuration")
+		// The loader's own text travels: it is fixed and sanitized, and the one
+		// refusal that names a field (a production URL without an explicit sslmode)
+		// is only useful if the operator reads it. Nothing here was opened yet.
+		return err
 	}
 	// The startup budget is read where a bad value still costs nothing: before TLS
 	// is loaded, before any listener exists and before the database is touched. An

@@ -9,7 +9,7 @@ import (
 )
 
 // A parser-only fixture, never a provisioned DSN or an operational credential.
-const testURL = "postgres://generated:fixture-only@localhost/trial"
+const testURL = "postgres://generated:fixture-only@localhost/trial?sslmode=disable"
 
 func cleanEnv(t *testing.T) {
 	t.Helper()
@@ -68,7 +68,7 @@ func TestExecute(t *testing.T) {
 		{
 			name: "an unreachable database refuses without a driver diagnostic",
 			env: map[string]string{
-				"LUSON_DATABASE_URL":        "postgres://generated:fixture-only@127.0.0.1:1/trial",
+				"LUSON_DATABASE_URL":        "postgres://generated:fixture-only@127.0.0.1:1/trial?sslmode=disable",
 				"LUSON_ADMIN_USERNAME":      "administrador",
 				"LUSON_ADMIN_PASSWORD_FILE": privatePassword(t, "generated-fixture-password", 0600),
 			},

@@ -61,6 +61,12 @@ func LoadEnv() (Config, error) {
 	}
 	cfg, err := Parse(raw, os.Getenv("LUSON_PROFILE"))
 	if err != nil {
+		// The one refusal this loader does not flatten: an operator has to be told
+		// which field a production URL is missing. It names a parameter, never a
+		// path, a value or a driver diagnostic.
+		if errors.Is(err, ErrMissingSSLMode) {
+			return Config{}, ErrMissingSSLMode
+		}
 		return fail()
 	}
 	// The URL parser alone does not validate PostgreSQL connection options.

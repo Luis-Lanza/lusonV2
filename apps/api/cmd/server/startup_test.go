@@ -66,7 +66,7 @@ func TestStartupBudgetRefusedBeforeDatabase(t *testing.T) {
 			defer func() { os.Args = previous }()
 			// A database that cannot be reached and TLS files that cannot be loaded:
 			// only a refused budget reached before either of them gets its own name.
-			t.Setenv("LUSON_DATABASE_URL", "postgres://test:"+testpg.Random(t)+"@127.0.0.1:1/test")
+			t.Setenv("LUSON_DATABASE_URL", "postgres://test:"+testpg.Random(t)+"@127.0.0.1:1/test?sslmode=disable")
 			t.Setenv("LUSON_PROFILE", "production")
 			t.Setenv("LUSON_ORIGIN", "https://example.test")
 			t.Setenv("LUSON_LISTEN", "127.0.0.1:8443")
