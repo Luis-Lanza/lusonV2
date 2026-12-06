@@ -1,7 +1,7 @@
 # Manual transfer runtime
 
 ## Current direct warehouse shipment readiness
-User authorized W3 update after W1/W2 source commits. Current independently verified deployed commit: `89681469c9a58468013eee75778dcbe1a1d74f12`, branch `feature/transfer-dispatch-receipt`, URL `https://localhost:4322`. Direct feature continuity: `odd/tasks/direct-warehouse-transfers.md`; W3 done, W4 human acceptance pending.
+User authorized W3 update after W1/W2 source commits. Current independently verified deployed commit: `89681469c9a58468013eee75778dcbe1a1d74f12`, branch `feature/transfer-dispatch-receipt`, URL `https://localhost:4322`. Direct feature continuity: `odd/tasks/direct-warehouse-transfers.md`; W3 done, W4 human acceptance pending. **Corrected 2026-12-06:** the last clause was stale — W4 was accepted on that same commit and is recorded, with the human's words, in `odd/tasks/direct-warehouse-transfers.md` (W4); only this sentence still said otherwise.
 
 Admission `mv5gvor2-7-qbl9` PASS before build/cutover; parent exact committed Git archive image build PASS while old APP ran. Image `sha256:bcac586de3b4b68d6595234e33933d8a21283daa4327bb33fcc99a10fd188e4c`; APP `3fef3421605c37e53d3a88e252282288aa6dd2c61ddd0934bec5227b13841e5f`, old c0ec660 APP retained stopped under `luson-dev-a06-631ebb73-app-retained-c0ec660`. Full launch configuration/Env/mounts/security preserved except image/revision/generated hostname; same DB StartedAt/volume/network and credentials. Startup once is sole migration010 entry point; no database reset/restart, account bootstrap or product mutations. Exclusive private0600 noncredential manifest `transfer-runtime-89681469c9a5.private.json`; build/operation artifacts retained privately.
 

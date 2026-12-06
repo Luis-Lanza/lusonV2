@@ -1,5 +1,7 @@
 # Transfer discrepancy resolution
 
+> **Reconciled 2026-12-06.** Closed document. `- [~]` marks a line closed as superseded, never as completed: the restitution flow this vertical delivered was later removed from the product, so the integrated verification it schedules has no surface left to verify.
+
 ## Objective and accepted intent
 Resolve a received transfer discrepancy caused by an incorrectly recorded dispatch when units are explicitly confirmed retained at origin. C4 count correction remains closed and its destination-only history stays intact.
 
@@ -32,7 +34,7 @@ User explicitly authorized local work-unit commits for this vertical after verif
 - [x] R5b3: Real inventory-controller integration, mutual count/restitution invalidation and exactly-once confirmation effects with deterministic tests. **Verified and committed**: `f43ec7d3803728c3885972c1991729c9d383cb3e` (`feat(transfers): wire restitution into inventory lifecycle`).
 - [x] R6a: Integrate restitution detail UI, endpoint roles, proposals/decisions and immutable history with deterministic tests. **Verified and committed**: `ae1e646299a90e43d5b94ff0f3897b8420af8767` (`feat(transfers): add received restitution detail workflow`).
 - [x] R6b: Document restitution operator workflow and verification limits after UI integration. **Verified and committed**: `9ca5329901a4cd562a7d54c750981c930b071ccc` (`docs(transfers): document received restitution workflow`).
-- [ ] R7: Integrated verification and user-owned manual acceptance preparation; runtime rollout only after separate authorization. **In progress: reconcile integrated verification and user-owned acceptance boundary**.
+- [~] R7 — **superseded 2026-12-06**: the integrated verification and the user-owned acceptance this line prepares cannot be performed on the flow it names, because the restitution client was removed from the product (`apps/web/README.md:199-206`) and `createTransferAPI` no longer exposes `proposeRestitution`/`decideRestitution`. What that flow did leave behind is the manual acceptance recorded in `odd/acceptance/transfer-live/report.md`, which is evidence of a live system, not of this line. The runtime rollout this line guards was never claimed and is not claimed now. Historical text follows unchanged: **In progress: reconcile integrated verification and user-owned acceptance boundary**.
 
 ## Acceptance criteria and checks
 - Recorded 5 / effective receipt 4 / retained 1 yields source +1 once, destination unchanged, originals unchanged.
