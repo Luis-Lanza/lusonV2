@@ -1,0 +1,452 @@
+package proformas_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"luson/api/internal/auth"
+	"luson/api/internal/bootstrap"
+	"luson/api/internal/catalog"
+	"luson/api/internal/config"
+	"luson/api/internal/proformas"
+	"luson/api/internal/testpg"
+)
+
+// fixture provisions the isolated database exactly like the branch price store does: the
+// admitted trial catalogue, the three provisioned accounts and the price list the quote
+// freezes. Without an admitted LUSON_TEST_PG_MANIFEST every test below fails closed at
+// testpg.Open, which is the expected local outcome.
+func fixture(t *testing.T) (context.Context, *pgxpool.Pool, *proformas.Store) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	t.Cleanup(cancel)
+	p := testpg.Open(t)
+	if err := bootstrap.Initialize(ctx, p, config.LocalTrial); err != nil {
+		t.Fatal("test initialization failed")
+	}
+	credentials := make([]bootstrap.Credentials, 3)
+	for i := range credentials {
+		credentials[i] = bootstrap.Credentials{Username: "u" + testpg.Random(t)[:20], Password: testpg.Random(t)}
+	}
+	if err := bootstrap.Provision(ctx, p, credentials); err != nil {
+		t.Fatal("test account provisioning failed")
+	}
+	// Entry 1 is priced differently in the two branches, so a frozen price always says
+	// which branch's list it came from; entry 2 has no price in branch 3, which is the
+	// entry the branch cannot quote.
+	if _, err := p.Exec(ctx, `INSERT INTO branch_prices(branch_location_id,catalog_entry_id,min_price,suggested_price,updated_by_account_id) VALUES
+ (2,1,2000.00,2500.00,1),(2,2,5000.00,6000.00,1),(3,1,1100.00,1300.00,1)`); err != nil {
+		t.Fatal("the price fixture failed")
+	}
+	return ctx, p, proformas.New(p)
+}
+
+// warehouse is the completed warehouse administrator identity (account 1 at location 1).
+func warehouse() auth.Identity {
+	return auth.Identity{AccountID: 1, Location: auth.Location{ID: 1}}
+}
+
+// clerk is the completed identity of one branch: the branch id is its own account id in
+// the admitted fixture.
+func clerk(branch int) auth.Identity {
+	return auth.Identity{AccountID: branch, Location: auth.Location{ID: branch}}
+}
+
+// branchQuote is one admitted document for the given quoted branch: one line of two units of
+// entry 1 at the price branch 2 holds for it.
+func branchQuote(quoted int64) proformas.CreateInput {
+	return proformas.CreateInput{
+		QuotedBranchLocationID: quoted,
+		ValidDays:              15,
+		Customer:               proformas.Customer{Name: "Ana Pérez", Phone: "70012345", Document: "CI-123"},
+		Lines:                  []proformas.LineInput{{CatalogEntryID: 1, Quantity: 2, UnitPriceCents: 200_000}},
+	}
+}
+
+// scalar reads one number from the database, never from the store's own answer.
+func scalar(t *testing.T, ctx context.Context, p *pgxpool.Pool, query string, args ...any) int64 {
+	t.Helper()
+	var n int64
+	if err := p.QueryRow(ctx, query, args...).Scan(&n); err != nil {
+		t.Fatalf("scalar query failed: %v", err)
+	}
+	return n
+}
+
+// TestStoreCreateFreezesTheQuotedBranchesPrices proves a created quote is the database's
+// own document: the number is the origin's series, the minimum of the quoted branch is
+// resolved and frozen with the line, the subtotal and the total are derived in integer
+// cents, and a later change of the price list never rewrites the printed quote.
+func TestStoreCreateFreezesTheQuotedBranchesPrices(t *testing.T) {
+	ctx, p, store := fixture(t)
+	created, err := store.Create(ctx, clerk(2), branchQuote(0))
+	if err != nil {
+		t.Fatalf("the branch clerk must be able to quote: %v", err)
+	}
+	if created.Number != "PF-2-000001" {
+		t.Fatalf("the first quote of branch 2 must be PF-2-000001, got %s", created.Number)
+	}
+	if created.OriginLocationID != 2 || created.QuotedBranchLocationID != 2 ||
+		created.OriginName != "Sucursal A" || created.QuotedBranchName != "Sucursal A" {
+		t.Fatalf("the clerk quotes its own branch as origin and quoted branch: %+v", created)
+	}
+	if created.Status != proformas.StatusIssued || created.ValidDays != proformas.DefaultValidDays {
+		t.Fatalf("the quote must be issued for the default validity: %s/%d", created.Status, created.ValidDays)
+	}
+	// The validity is the life the document states, always in the future.
+	if !created.ValidUntil.After(created.IssuedAt.Add(13*24*time.Hour)) ||
+		!created.ValidUntil.Before(created.IssuedAt.Add(17*24*time.Hour)) {
+		t.Fatalf("the quote must expire fifteen days after issue: %s → %s", created.IssuedAt, created.ValidUntil)
+	}
+	if created.TotalCents != 400_000 || len(created.Lines) != 1 {
+		t.Fatalf("the total must be the money of the lines in cents: %d/%d", created.TotalCents, len(created.Lines))
+	}
+	line := created.Lines[0]
+	if line.Ordinal != 1 || line.CatalogEntryID != 1 || line.Kind != catalog.BatteryKind ||
+		line.Name == "" || line.Detail == "" || line.Quantity != 2 ||
+		line.UnitPriceCents != 200_000 || line.MinPriceCents != 200_000 || line.SubtotalCents != 400_000 {
+		t.Fatalf("the line must be frozen in integer cents: %+v", line)
+	}
+	// The price list changes after the quote was issued: the printed quote keeps its own
+	// prices, and the new floor is what a new quote is judged against.
+	if _, err := p.Exec(ctx, `UPDATE branch_prices SET min_price=900000.00,suggested_price=900000.00
+ WHERE branch_location_id=2 AND catalog_entry_id=1`); err != nil {
+		t.Fatalf("the price list must be updatable: %v", err)
+	}
+	read, err := store.Read(ctx, clerk(2), created.ID)
+	if err != nil {
+		t.Fatalf("the issued quote must be readable: %v", err)
+	}
+	if read.Lines[0].MinPriceCents != 200_000 || read.Lines[0].UnitPriceCents != 200_000 ||
+		read.TotalCents != 400_000 || read.Number != created.Number {
+		t.Fatalf("the quote must keep the prices it was issued with: %+v", read)
+	}
+	if _, err := store.Create(ctx, clerk(2), branchQuote(0)); !errors.Is(err, proformas.ErrBelowMinimum) {
+		t.Fatalf("the new floor must judge a new quote, got %v", err)
+	}
+}
+
+// TestStoreWarehouseQuotesTheChosenBranch proves S3: the warehouse administrator quotes
+// an active branch it names and the document carries that branch's prices, while the
+// warehouse is never a quoted branch itself.
+func TestStoreWarehouseQuotesTheChosenBranch(t *testing.T) {
+	ctx, p, store := fixture(t)
+	created, err := store.Create(ctx, warehouse(), branchQuote(2))
+	if err != nil {
+		t.Fatalf("the warehouse must be able to quote a branch: %v", err)
+	}
+	if created.Number != "PF-1-000001" || created.OriginLocationID != 1 || created.QuotedBranchName != "Sucursal A" {
+		t.Fatalf("the warehouse has its own series and quotes the chosen branch: %+v", created)
+	}
+	if created.Lines[0].MinPriceCents != 200_000 {
+		t.Fatalf("the line must freeze the quoted branch's price, got %d", created.Lines[0].MinPriceCents)
+	}
+	// The warehouse keeps no sale price, so it is never a quoted branch.
+	if _, err := store.Create(ctx, warehouse(), branchQuote(1)); !errors.Is(err, proformas.ErrWarehouseQuoted) {
+		t.Fatalf("the warehouse must never be the quoted branch, got %v", err)
+	}
+	// A quote without a branch means nothing: the warehouse has to name one.
+	if _, err := store.Create(ctx, warehouse(), branchQuote(0)); !errors.Is(err, proformas.ErrInvalid) {
+		t.Fatalf("the warehouse must name the quoted branch, got %v", err)
+	}
+	// A retired branch is not a branch whose prices can be quoted.
+	var retired int16
+	if err := p.QueryRow(ctx, `SELECT create_branch_funded('Sucursal Retirada','0.00','0.00',1)`).Scan(&retired); err != nil {
+		t.Fatalf("the retired branch fixture failed: %v", err)
+	}
+	if _, err := p.Exec(ctx, `UPDATE locations SET deleted_at=now() WHERE id=$1`, retired); err != nil {
+		t.Fatalf("the retired branch could not be retired: %v", err)
+	}
+	if _, err := store.Create(ctx, warehouse(), branchQuote(int64(retired))); !errors.Is(err, proformas.ErrInactiveBranch) {
+		t.Fatalf("a retired branch must be refused, got %v", err)
+	}
+	if n := scalar(t, ctx, p, "SELECT count(*) FROM proformas"); n != 1 {
+		t.Fatalf("the refused quotes must write nothing, found %d", n)
+	}
+}
+
+// TestStoreClerkQuotesOnlyItsOwnBranch proves the branch authority: a clerk never names
+// another branch, and it never reads one either, while the warehouse reads every quote.
+func TestStoreClerkQuotesOnlyItsOwnBranch(t *testing.T) {
+	ctx, _, store := fixture(t)
+	if _, err := store.Create(ctx, clerk(2), branchQuote(3)); !errors.Is(err, proformas.ErrForbidden) {
+		t.Fatalf("a clerk must not quote another branch, got %v", err)
+	}
+	// Naming its own branch is the same document.
+	own, err := store.Create(ctx, clerk(2), branchQuote(2))
+	if err != nil {
+		t.Fatalf("a clerk quoting its own branch must be admitted: %v", err)
+	}
+	other, err := store.Create(ctx, clerk(3), branchQuote(0))
+	if err != nil {
+		t.Fatalf("the second branch must be able to quote: %v", err)
+	}
+	if _, err := store.Read(ctx, clerk(2), other.ID); !errors.Is(err, proformas.ErrNotFound) {
+		t.Fatalf("a clerk must not read another branch's quote, got %v", err)
+	}
+	if _, err := store.Read(ctx, warehouse(), other.ID); err != nil {
+		t.Fatalf("the warehouse must read every quote: %v", err)
+	}
+	if read, err := store.Read(ctx, clerk(2), own.ID); err != nil || read.Number != own.Number {
+		t.Fatalf("a clerk must read its own quote: %v", err)
+	}
+}
+
+// TestStoreRefusesBelowTheQuotedMinimum proves S8: a line under the quoted branch's
+// minimum is refused by the database and leaves neither a document nor a line behind.
+func TestStoreRefusesBelowTheQuotedMinimum(t *testing.T) {
+	ctx, p, store := fixture(t)
+	input := branchQuote(2)
+	input.Lines[0].UnitPriceCents = 199_999
+	_, err := store.Create(ctx, clerk(2), input)
+	if !errors.Is(err, proformas.ErrBelowMinimum) {
+		t.Fatalf("a price under the quoted minimum must be refused, got %v", err)
+	}
+	var refused *proformas.BelowMinimum
+	if !errors.As(err, &refused) || refused.CatalogEntryID != 1 {
+		t.Fatalf("the refusal must name the quoted entry, got %#v", err)
+	}
+	if n := scalar(t, ctx, p, "SELECT count(*) FROM proformas"); n != 0 {
+		t.Fatalf("a refused quote must write no document, found %d", n)
+	}
+	if n := scalar(t, ctx, p, "SELECT count(*) FROM proforma_lines"); n != 0 {
+		t.Fatalf("a refused quote must write no line, found %d", n)
+	}
+}
+
+// TestStoreRefusesAnEntryWithoutAPriceInTheQuotedBranch proves S10's floor of the other
+// side: an entry the quoted branch holds no price for is not quotable, because there is no
+// real list price to print.
+func TestStoreRefusesAnEntryWithoutAPriceInTheQuotedBranch(t *testing.T) {
+	ctx, p, store := fixture(t)
+	input := branchQuote(0)
+	input.Lines[0] = proformas.LineInput{CatalogEntryID: 2, Quantity: 1, UnitPriceCents: 100_000}
+	_, err := store.Create(ctx, clerk(3), input)
+	if !errors.Is(err, proformas.ErrNotPriced) {
+		t.Fatalf("an entry without a price in the quoted branch must be refused, got %v", err)
+	}
+	var refused *proformas.NotPriced
+	if !errors.As(err, &refused) || refused.CatalogEntryID != 2 {
+		t.Fatalf("the refusal must name the entry, got %#v", err)
+	}
+	if n := scalar(t, ctx, p, "SELECT count(*) FROM proformas"); n != 0 {
+		t.Fatalf("a refused quote must write no document, found %d", n)
+	}
+}
+
+// TestStoreVoidKeepsTheDocumentReadable proves S14: annulling keeps the document and its
+// lines readable as annulled with the motive the operator stated, and a quote is annulled
+// once.
+func TestStoreVoidKeepsTheDocumentReadable(t *testing.T) {
+	ctx, p, store := fixture(t)
+	created, err := store.Create(ctx, clerk(2), branchQuote(0))
+	if err != nil {
+		t.Fatalf("the clerk must be able to quote: %v", err)
+	}
+	voided, err := store.Void(ctx, clerk(2), created.ID,
+		proformas.VoidInput{Motive: "Error de digitación", Note: "el cliente pidió otro producto"})
+	if err != nil {
+		t.Fatalf("a clerk must annul its own quote: %v", err)
+	}
+	if voided.Status != proformas.StatusVoided || voided.VoidMotive != "Error de digitación" ||
+		voided.VoidNote != "el cliente pidió otro producto" || voided.VoidedAt == nil ||
+		voided.VoidedByAccountID != 2 {
+		t.Fatalf("the annulment must be recorded on the document: %+v", voided)
+	}
+	if voided.Number != created.Number || voided.TotalCents != created.TotalCents ||
+		len(voided.Lines) != 1 || voided.Lines[0].MinPriceCents != 200_000 {
+		t.Fatalf("annulling must not rewrite the document: %+v", voided)
+	}
+	// An annulled quote is still there, and it says so.
+	read, err := store.Read(ctx, clerk(2), created.ID)
+	if err != nil {
+		t.Fatalf("an annulled quote must stay readable: %v", err)
+	}
+	if read.Status != proformas.StatusVoided || read.VoidMotive != "Error de digitación" || len(read.Lines) != 1 {
+		t.Fatalf("the annulled quote must be reported as annulled: %+v", read)
+	}
+	if n := scalar(t, ctx, p, "SELECT count(*) FROM proformas WHERE id=$1", created.ID); n != 1 {
+		t.Fatal("annulling must keep the row")
+	}
+	// Annulling twice is refused, and another branch cannot annul it at all.
+	if _, err := store.Void(ctx, clerk(2), created.ID, proformas.VoidInput{Motive: "Otra vez"}); !errors.Is(err, proformas.ErrAlreadyVoided) {
+		t.Fatalf("a quote must be annulled once, got %v", err)
+	}
+	if _, err := store.Void(ctx, clerk(3), created.ID, proformas.VoidInput{Motive: "Otra vez"}); !errors.Is(err, proformas.ErrNotFound) {
+		t.Fatalf("another branch must not annul a quote it cannot see, got %v", err)
+	}
+	// The motive is mandatory.
+	live, err := store.Create(ctx, clerk(2), branchQuote(0))
+	if err != nil {
+		t.Fatalf("the second quote must be issued: %v", err)
+	}
+	if _, err := store.Void(ctx, clerk(2), live.ID, proformas.VoidInput{Motive: "   "}); !errors.Is(err, proformas.ErrInvalid) {
+		t.Fatalf("an annulment without a motive must be refused, got %v", err)
+	}
+	// The warehouse annuls any quote.
+	if voided, err = store.Void(ctx, warehouse(), live.ID, proformas.VoidInput{Motive: "Precio vencido"}); err != nil ||
+		voided.Status != proformas.StatusVoided || voided.VoidedByAccountID != 1 {
+		t.Fatalf("the warehouse must annul any quote: %v/%+v", err, voided)
+	}
+}
+
+// TestStoreList proves the history every authority reads: the branch sees its own, the
+// warehouse sees every one, the state, the quoted branch and the client are filters, and
+// the page is newest first.
+func TestStoreList(t *testing.T) {
+	ctx, _, store := fixture(t)
+	first, err := store.Create(ctx, clerk(2), branchQuote(0))
+	if err != nil {
+		t.Fatalf("the first quote must be issued: %v", err)
+	}
+	secondInput := branchQuote(0)
+	secondInput.Customer.Name = "Bruno Díaz"
+	second, err := store.Create(ctx, clerk(2), secondInput)
+	if err != nil {
+		t.Fatalf("the second quote must be issued: %v", err)
+	}
+	third, err := store.Create(ctx, clerk(3), branchQuote(0))
+	if err != nil {
+		t.Fatalf("the third quote must be issued: %v", err)
+	}
+	fourth, err := store.Create(ctx, warehouse(), branchQuote(3))
+	if err != nil {
+		t.Fatalf("the warehouse quote must be issued: %v", err)
+	}
+	if _, err := store.Void(ctx, clerk(2), first.ID, proformas.VoidInput{Motive: "Error de digitación"}); err != nil {
+		t.Fatalf("the first quote must be annullable: %v", err)
+	}
+	page, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("the branch history must be readable: %v", err)
+	}
+	if page.Total != 2 || len(page.Proformas) != 2 {
+		t.Fatalf("the branch sees its own two quotes, got %d/%d", page.Total, len(page.Proformas))
+	}
+	// Newest first: the second document of the branch leads.
+	if page.Proformas[0].ID != second.ID || page.Proformas[1].ID != first.ID {
+		t.Fatalf("the history must be newest first: %+v", page.Proformas)
+	}
+	if page.Proformas[1].Status != proformas.StatusVoided || page.Proformas[1].VoidMotive != "Error de digitación" {
+		t.Fatalf("the annulled row must read as annulled: %+v", page.Proformas[1])
+	}
+	// The warehouse sees the four documents.
+	if all, err := store.List(ctx, warehouse(), proformas.ListQuery{Page: 1, PageSize: 10}); err != nil ||
+		all.Total != 4 || len(all.Proformas) != 4 {
+		t.Fatalf("the warehouse must see every quote: %v/%d", err, all.Total)
+	}
+	// The state filter.
+	if voided, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 25, Status: "voided"}); err != nil ||
+		voided.Total != 1 || voided.Proformas[0].ID != first.ID {
+		t.Fatalf("the annulled filter must answer one row: %v/%d", err, voided.Total)
+	}
+	if live, err := store.List(ctx, warehouse(), proformas.ListQuery{Page: 1, PageSize: 50, Status: "issued"}); err != nil ||
+		live.Total != 3 {
+		t.Fatalf("the issued filter must answer three rows: %v/%d", err, live.Total)
+	}
+	// The quoted branch filter: documents that quote branch 3, whoever issued them.
+	if quoted, err := store.List(ctx, warehouse(), proformas.ListQuery{Page: 1, PageSize: 50, QuotedBranchLocationID: 3}); err != nil ||
+		quoted.Total != 2 {
+		t.Fatalf("the quoted branch filter must answer two rows: %v/%d", err, quoted.Total)
+	}
+	if branch, err := store.List(ctx, clerk(3), proformas.ListQuery{Page: 1, PageSize: 50, QuotedBranchLocationID: 3}); err != nil ||
+		branch.Total != 1 || branch.Proformas[0].ID != third.ID {
+		t.Fatalf("a clerk filters its own quoted branch: %v/%d", err, branch.Total)
+	}
+	// A clerk never reads the history of another branch, not even by asking for it.
+	if _, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 50, QuotedBranchLocationID: 3}); !errors.Is(err, proformas.ErrForbidden) {
+		t.Fatalf("a clerk must not filter another branch, got %v", err)
+	}
+	// The client search is the number and the three client data, literally.
+	if search, err := store.List(ctx, warehouse(), proformas.ListQuery{Page: 1, PageSize: 50, Search: "bruno"}); err != nil ||
+		search.Total != 1 || search.Proformas[0].ID != second.ID {
+		t.Fatalf("the client search must answer one row: %v/%d", err, search.Total)
+	}
+	if search, err := store.List(ctx, warehouse(), proformas.ListQuery{Page: 1, PageSize: 50, Search: fourth.Number}); err != nil ||
+		search.Total != 1 || search.Proformas[0].ID != fourth.ID {
+		t.Fatalf("the number search must answer its document: %v/%d", err, search.Total)
+	}
+	// An impossible page is refused before the database is touched.
+	if _, err := store.List(ctx, warehouse(), proformas.ListQuery{Page: 1, PageSize: 20}); !errors.Is(err, proformas.ErrInvalid) {
+		t.Fatalf("an impossible page size must be refused, got %v", err)
+	}
+}
+
+// TestStoreAuthorities proves the two authorities of S1 and nothing else: the two
+// admitted identities issue quotes, and every other identity is refused.
+func TestStoreAuthorities(t *testing.T) {
+	ctx, p, store := fixture(t)
+	created, err := store.Create(ctx, clerk(2), branchQuote(0))
+	if err != nil {
+		t.Fatalf("the fixture quote must be issued: %v", err)
+	}
+	refused := map[string]auth.Identity{
+		"warehouse_must_change_password": {AccountID: 1, Location: auth.Location{ID: 1}, MustChangePassword: true},
+		"clerk_must_change_password":     {AccountID: 2, Location: auth.Location{ID: 2}, MustChangePassword: true},
+		"warehouse_at_a_branch":          {AccountID: 2, Location: auth.Location{ID: 1}},
+		"branch_at_the_warehouse":        {AccountID: 1, Location: auth.Location{ID: 2}},
+		"unassigned":                     {AccountID: 99, Location: auth.Location{ID: 9}},
+	}
+	for name, actor := range refused {
+		if _, err := store.Create(ctx, actor, branchQuote(0)); !errors.Is(err, proformas.ErrForbidden) {
+			t.Errorf("%s must not quote, got %v", name, err)
+		}
+		if _, err := store.Read(ctx, actor, created.ID); !errors.Is(err, proformas.ErrForbidden) {
+			t.Errorf("%s must not read a quote, got %v", name, err)
+		}
+		if _, err := store.List(ctx, actor, proformas.ListQuery{Page: 1, PageSize: 25}); !errors.Is(err, proformas.ErrForbidden) {
+			t.Errorf("%s must not read the history, got %v", name, err)
+		}
+		if _, err := store.Void(ctx, actor, created.ID, proformas.VoidInput{Motive: "Error"}); !errors.Is(err, proformas.ErrForbidden) {
+			t.Errorf("%s must not annul a quote, got %v", name, err)
+		}
+	}
+	// A clerk whose branch assignment does not match the session is refused by the
+	// database's own authority, not only by the Go guard: the session claims branch 3 but
+	// account 3 is bound to branch 3, so a session bound to another location is refused
+	// before a row is written.
+	if _, err := store.Create(ctx, auth.Identity{AccountID: 3, Location: auth.Location{ID: 2}}, branchQuote(2)); !errors.Is(err, proformas.ErrForbidden) {
+		t.Fatalf("a session bound to another branch must be refused, got %v", err)
+	}
+	if n := scalar(t, ctx, p, "SELECT count(*) FROM proformas"); n != 1 {
+		t.Fatalf("the refused actors must write nothing, found %d", n)
+	}
+}
+
+// TestStoreQuotesAProductByItsOwnIdentity proves a quote covers everything the branch
+// sells: an other product is quoted by its own identity and frozen at its own price, with
+// no serial number and no warranty term, because nothing was sold.
+func TestStoreQuotesAProductByItsOwnIdentity(t *testing.T) {
+	ctx, p, store := fixture(t)
+	var entry int64
+	if err := p.QueryRow(ctx, `INSERT INTO catalog_entries(kind,name) VALUES('other','Agua acidulada')
+ RETURNING id`).Scan(&entry); err != nil {
+		t.Fatalf("the product fixture failed: %v", err)
+	}
+	if _, err := p.Exec(ctx, `INSERT INTO catalog_variants(catalog_entry_id) VALUES($1)`, entry); err != nil {
+		t.Fatalf("the product variant fixture failed: %v", err)
+	}
+	if _, err := p.Exec(ctx, `INSERT INTO branch_prices(branch_location_id,catalog_entry_id,min_price,suggested_price,updated_by_account_id)
+ VALUES(2,$1,800.00,1000.00,1)`, entry); err != nil {
+		t.Fatalf("the product price fixture failed: %v", err)
+	}
+	created, err := store.Create(ctx, clerk(2), proformas.CreateInput{
+		Customer: proformas.Customer{Name: "Ana Pérez"},
+		Lines:    []proformas.LineInput{{CatalogEntryID: entry, Quantity: 3, UnitPriceCents: 80_000}},
+	})
+	if err != nil {
+		t.Fatalf("a product must be quotable: %v", err)
+	}
+	line := created.Lines[0]
+	if line.Kind != catalog.OtherKind || line.Name != "Agua acidulada" || line.Detail != "Agua acidulada" ||
+		line.UnitPriceCents != 80_000 || line.MinPriceCents != 80_000 || line.SubtotalCents != 240_000 {
+		t.Fatalf("the product line must be described by its own identity: %+v", line)
+	}
+	if !strings.HasPrefix(created.Number, "PF-2-") {
+		t.Fatalf("the product quote keeps the origin's series: %s", created.Number)
+	}
+}
