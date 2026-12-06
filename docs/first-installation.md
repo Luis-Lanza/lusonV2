@@ -39,6 +39,13 @@ repeated, displaced or unnamed is refused by the decoder before a connection is 
 
 - A PostgreSQL 17 deployment with an empty `luson` database (Compose's `db` service, or
   any PostgreSQL the DSN names).
+- **A backup before anything that touches a database which already holds data.** This
+  procedure refuses a database with accounts, so a first installation cannot overwrite
+  an installation. The *upgrade* of a deployment, and the rehearsal of that upgrade on
+  restored data, begin with a dump instead: a refused upgrade is undone by restoring
+  the backup taken before it, never by reversing a migration
+  ([backup and restore](local-deployment.md#backup-and-restore) states the commands, the
+  destructive warning and the retention policy).
 - A private DSN file (mode `0600`, owned by the runtime user) exactly as the deployment
   guide describes: it names the application role and it states its transport mode. For
   the `db` service of `compose.yaml` that mode is `sslmode=disable`, because that
@@ -184,4 +191,7 @@ the running service are described in the [deployment guide](local-deployment.md)
 Tailscale publication, the certificate of the `*.ts.net` name and the loopback-only
 publication today are declared in `README.md` and are implemented when that work
 enters. Backups, physical stock counts and the application database role are outside
-this procedure.
+this procedure — but a backup is no longer only a precondition somebody else owns:
+[backup and restore](local-deployment.md#backup-and-restore) documents the two
+commands, their measured cost, what they do not cover and the retention the operator
+has to apply.

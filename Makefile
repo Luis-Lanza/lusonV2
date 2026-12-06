@@ -18,7 +18,7 @@ GO_TEST := go -C apps/api test -count=1 -timeout 25m
 # The one package that must not share the fixture with the parallel suite.
 ADMISSION := luson/api/internal/testpg
 
-.PHONY: test-pg test-pg-seam test-pg-up test-pg-down test-pg-status image-check
+.PHONY: test-pg test-pg-seam test-backup test-pg-up test-pg-down test-pg-status image-check
 
 # One command: fixture up, whole Go suite, fixture down even on failure. The
 # test cache is disabled: the fixture is external state, not a build input.
@@ -68,6 +68,27 @@ test-pg-seam:
 	@LUSON_UNIFIED_SEAM_EXPORT=1 $(TEST_PG) run -- sh -euc '$(GO_TEST) ./internal/httpapi -run "^TestURHTTPCodecSeam$$" -v' >$(SEAM_CAPTURE) 2>&1 || { echo "the capture is the only record of that run:"; cat $(SEAM_CAPTURE); rm -f $(SEAM_CAPTURE); exit 1; }
 	@grep -q '^LUSON_UNIFIED_SEAM=' $(SEAM_CAPTURE) || { echo "$(SEAM_CAPTURE) carries no LUSON_UNIFIED_SEAM= line, so the export skipped and the capture cannot be consumed: removing it"; rm -f $(SEAM_CAPTURE); exit 1; }
 	@echo "capture: $(SEAM_CAPTURE)"
+
+# The backup and restore round trip, one fixture cycle of its own. It proves the
+# documented operator commands instead of asserting they exist: a real installation is
+# dumped, restored into a fresh empty database with identical row counts and an
+# identical installation digest, accepted by `migrate check` and signed in to through
+# the running server; and then a truncated dump, a corrupted dump, a wrong SHA-256, a
+# missing terminal and a confirmation that does not name the database are each
+# refused, with the target unchanged, plus a restore that fails after the data was
+# copied rolling back. See README.md, "Backup and restore", and
+# scripts/README.md, "backup-database.sh".
+#
+# It builds the importer, `migrate` and the server from this commit, so it needs `go`
+# as well as the fixture's own requirements, plus `curl`, `openssl` and the `script` /
+# `setsid` pair from util-linux for the terminal confirmation. It is not part of the
+# `go-postgresql` CI job: `make test-pg` is what CI runs, and this is an operator-side
+# check run on demand. Nothing is written inside the worktree: the dumps, the
+# throwaway certificate and the generated password live in one `mktemp -d` directory
+# outside it that is removed on every exit path, and the fixture tears its own
+# container down behind the run.
+test-backup:
+	$(TEST_PG) run -- ./scripts/backup-restore-roundtrip.sh
 
 # The delivery check: build the runtime image and resolve compose.yaml. Until
 # this target existed, verify.yml built Go, ran the suites and built the web

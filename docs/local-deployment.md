@@ -7,7 +7,9 @@ origin; **db** is PostgreSQL17.9 with unpublished ports and persistent named
 storage at `/var/lib/postgresql/data`. No Vite, proxy or additional runtime.
 
 This is an authorized **fictional local HTTPS trial**, not real operational
-stock, certificate issuance, account defaults, backups or network rollout.
+stock, certificate issuance, account defaults or network rollout. Backups are a
+documented and tested procedure of this deployment; see
+[Backup and restore](#backup-and-restore).
 [L05 checks](l05-checks.md) distinguish source checks from pending runtime checks.
 The `production` profile applies empty schema only, and a clean production
 database is installed by the separate, documented importer
@@ -114,9 +116,10 @@ is a refusal, as is an applied migration whose SQL checksum changed. An older
 binary cannot know what a later migration did, so serving from it would answer
 queries against a schema it was not written for. There is no downgrade flag and
 no automatic rollback: to go backwards, restore the backup taken before the
-upgrade and deploy the image that matches it. This is exactly why the upgrade
-direction — a newer image against an older database — must be rehearsed on
-restored data before a real deployment.
+upgrade and deploy the image that matches it ([backup and restore](#backup-and-restore)
+states the commands, the destructive warning and the ordering rule). This is
+exactly why the upgrade direction — a newer image against an older database —
+must be rehearsed on restored data before a real deployment.
 
 An already-migrated database starts without reapplying anything: `db.Apply` reads
 the applied set first and applies only what follows it, so a restart against a
@@ -152,6 +155,172 @@ The image defaults1000:1000; optional identity settings reject zero or a mismatc
 with the running process. TLS files must also be readable by that identity.
 The PostgreSQL image's root entrypoint reads its separate password file before
 switching to its PostgreSQL user; the DB URL secret is mounted only into app.
+
+## Backup and restore
+
+Two commands, run from the repository root with the configuration the deployment
+exports. Both act on the `db` service of this file, through the PostgreSQL client
+tools inside that container, so no DSN or password is read here, printed, or put
+on a command line or into this shell's environment.
+
+| Command | Effect |
+| --- | --- |
+| `./scripts/backup-database.sh --output <directory>` | writes one dump of the `luson` database |
+| `./scripts/restore-database.sh --input <file> [--sha256 <hex>]` | **replaces** the data of the `luson` database |
+
+They are the only supported way back. The named `pgdata` volume is not a backup:
+it is the database itself, so it fails with it.
+
+### Taking a backup
+
+```sh
+mkdir -p ~/luson-backups && chmod 700 ~/luson-backups   # outside this repository
+./scripts/backup-database.sh --output ~/luson-backups
+```
+
+It prints the path it wrote on standard output, and the size, the archive entry
+count and the SHA-256 on standard error. The file is
+`<directory>/luson-<UTC time>.dump`, mode `0600`, in `pg_dump`'s custom format —
+the format a restore applies as one whole transaction, not plain SQL that can
+stop half way.
+
+**That file holds the whole business dataset in clear text.** It is not
+encrypted by this command: treat it as the data itself and keep it where you
+would keep the database. It carries no password and no DSN; those live only in
+the private files this deployment mounts.
+
+The command is safe against the live service: `pg_dump` reads one consistent
+snapshot, so trade during the backup is included once or not at all, and nothing
+is stopped. It refuses to overwrite an existing file, writes under a partial name
+and renames only after reading the archive back, so a file with its final name is
+a complete archive. It never deletes anything.
+
+The output directory is the operator's choice: it must exist, it must be outside
+this repository (a dump inside a build context is one `git add` away from being
+committed), and mode `0700` is what a directory of them deserves.
+
+### Restoring a backup — destructive
+
+**The restore replaces the data of the target database.** Every row stored now is
+discarded, and every row written after the dump was taken is lost. Nothing is
+merged.
+
+```sh
+docker compose stop app                        # nothing writes while it happens
+./scripts/restore-database.sh \
+  --input ~/luson-backups/luson-20261206T010057Z.dump \
+  --sha256 <the SHA-256 that backup printed>
+docker compose up -d app
+```
+
+`--sha256` is optional and recommended. A dump can be damaged on disk after it
+was written and the archive carries no checksum of its own, so a file whose
+digest differs is refused before anything is read. Record the digest the backup
+prints, next to the file.
+
+The command then:
+
+1. reads the file back as a complete custom-format archive. A truncated file, a
+   plain `.sql` dump or another format is refused **before any connection to the
+   database is opened**;
+2. prints what it is about to discard and asks you to **type the database name**
+   (`luson`) at the terminal; anything else aborts. There is no `--yes`: a
+   pipeline, a `cron` entry or a stray keypress cannot answer that question, and
+   no terminal means no restore;
+3. runs the whole restore as **one transaction**. One failing statement rolls
+   everything back and the database is left exactly as it was, so a restore never
+   leaves half of the data behind.
+
+The target database must already exist — a restore replaces a database, it never
+creates one. After a wiped volume, start `db` once (`docker compose up -d db`,
+which creates `luson` and the `luson` superuser from the password file) and, if
+the volume is gone, re-create the application role **before** the restore: the
+dump keeps object ownership and grants, so it names that role. That is
+[the application role](database-role.md), the one part of the deployment the dump
+does not carry, and a missing role fails the restore loudly instead of being
+invented.
+
+**The ordering rule of this deployment**: restore the backup taken **before** an
+upgrade, then deploy the image built from the same commit as that backup. The
+restore puts back the schema version the dump was taken from; a newer image
+applies the migrations after it, and an older image refuses to start (see the
+downgrade rule above). Restoring a dump and then deploying an older image is
+exactly the downgrade this deployment refuses.
+
+Operator sessions are whatever the dump carried: sign in again once the service
+is up. Sessions created after the dump are gone.
+
+### Retention: the operator's policy, never a default action
+
+**These commands delete nothing, on purpose.** A script cannot know the value of a
+dump: only a person knows whether last month's copy is the evidence of a business
+dispute. Rotation is a policy, not a default action. This is the policy this
+deployment recommends:
+
+* Take one backup **before every upgrade** and keep it until the upgrade is
+  verified *and* the next pre-upgrade backup exists. A downgrade is refused, so
+  that file is the only way back to the schema you left.
+* Keep the two most recent backups on the host and at least one copy **off the
+  host** — another disk or another machine. A dump on the same disk as `pgdata`
+  does not survive the failure it exists for.
+* If you rotate by age, delete dumps older than the window you chose (30 days is a
+  common floor) *after* verifying that the newest one restores, and never delete
+  the newest one. Do it from your own schedule, never from
+  `scripts/backup-database.sh`.
+* Verify the recorded SHA-256 before a restore. Nothing inside the archive checks
+  its own data.
+
+### What the backup does not cover
+
+* **Database roles and their passwords.** The dump carries ownership and grants,
+  never a role's password; [the application role](database-role.md) is a separate
+  one-time step.
+* **The rest of the `pgdata` volume**: PostgreSQL's own configuration, the WAL and
+  any other database of the same cluster. One backup is one database.
+* **The image.** Rebuild it from the same commit; a tag is not a digest.
+* **The TLS certificate and key and every other private file** this deployment
+  mounts: the password file, the DSN file, `LUSON_ORIGIN` and the rest of the
+  exported configuration.
+* **Anything written after the dump.** It is a point-in-time logical dump, not a
+  WAL archive: there is no point-in-time recovery, so the recovery point objective
+  is the age of the newest backup. A daily backup brings back at most the state of
+  the previous one, and up to a day of work is gone.
+* **Logs**, which are rotated and bounded by design (above).
+
+### Measured cost
+
+Measured on the reference host against an installation of exactly this size —
+3 places, 95 catalog entries, 190 variants, 570 balance rows, 1 provenance row,
+1 account, 85 applied migrations, 69 tables — by the repository's own round-trip
+test (`make test-backup`, one fixture cycle of **16 s** including building the
+binaries and installing the dataset):
+
+| Step | Measured |
+| --- | --- |
+| `pg_dump` of that installation | **0.12–0.15 s**: 714 802 bytes, 970 archive entries |
+| the whole backup command (connect, dump, read back, rename, digest) | **0.35 s** |
+| the documented restore (`--clean`, one transaction) | **0.41 s** |
+
+**What an operator should expect:** for a database this size the data movement is
+under a second, so recovery time is dominated by the steps around it — stopping
+`app`, typing the confirmation, starting `app` again and one login. Budget
+**minutes** for a deployment of this size, and re-measure as the data grows: this
+is a floor, not a promise, and the size the backup prints is the number to watch.
+
+### Every refusal, and what it leaves behind
+
+| Refusal | Cause | Data left |
+| --- | --- | --- |
+| `the output directory does not exist` / `is inside this repository` | the dump was pointed at a directory that is missing or belongs to the build context | nothing written |
+| `refusing to overwrite the existing file` | the target name already exists, including the same second | the existing file is untouched |
+| `cannot be read back as a complete custom-format archive` | the write failed or the file could not be read after writing | the partial file is removed; no backup is kept |
+| `is not a complete custom-format archive` (restore) | truncated file, plain `.sql` dump, another format | nothing read from the database |
+| `does not have the SHA-256 it was given` | the file is not the one the digest names | nothing read from the database |
+| `no terminal to confirm on` | the restore ran unattended | nothing written |
+| `the confirmation did not name <database>` | the answer was anything else | nothing written |
+| `the restore failed inside one transaction and was rolled back` | a statement failed mid-restore | the database is exactly as before |
+| `the app service of this compose project is running` | a server is reading and writing the tables | nothing written |
+| `database <name> does not exist` | the target was removed or was never created | nothing written |
 
 ## Build, initialize and provision
 
@@ -248,8 +417,9 @@ Do not dump configuration or database/account/session values to shared output.
 Ordinary `docker compose up -d --force-recreate db app` preserves the named
 volume; stop services without removing storage when ending a local session.
 There is intentionally **no volume-deletion, pruning or data-reset recipe**.
-A persistent volume is not a backup; operational backup/recovery remains later
-work. The test harness never uses an operational volume or Compose project.
+A persistent volume is not a backup: [backup and restore](#backup-and-restore) is
+the documented and tested procedure, and it is the only supported way back. The
+test harness never uses an operational volume or Compose project.
 
 ## Image and public-directory boundary
 

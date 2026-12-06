@@ -541,6 +541,52 @@ and deploy the image that matches it; there is no automatic rollback and no
 "apply anyway" flag, because a silent one would be a correctness bug with a
 friendly name.
 
+## Backup and restore
+
+A named volume is not a backup: it is the database, and it fails with it. Two commands do
+it, and [the deployment guide](docs/local-deployment.md#backup-and-restore) states the
+whole procedure, the measured cost, what it does not cover and the retention the operator
+has to apply.
+
+```sh
+# the backup, into a directory the operator chooses (outside this repository, mode 0700)
+mkdir -p ~/luson-backups && chmod 700 ~/luson-backups
+./scripts/backup-database.sh --output ~/luson-backups
+
+# DESTRUCTIVE: replaces the data of the target database
+docker compose stop app
+./scripts/restore-database.sh --input ~/luson-backups/luson-<UTC time>.dump \
+  --sha256 <the digest that backup printed>
+docker compose up -d app
+```
+
+The dump is `pg_dump`'s custom format — what a restore applies whole, never plain SQL that
+can stop half way — mode `0600`, named after the database and the UTC time, never
+overwriting an existing file, and read back as a complete archive before it is kept. **It
+holds the whole business dataset in clear text**: treat it as the data itself. The
+restore refuses a truncated or corrupted archive before it connects to anything, verifies
+the recorded SHA-256 when one is given, asks for the database name typed at the terminal,
+refuses to run unattended or behind a running `app`, and applies everything in one
+transaction, so a failure leaves the database exactly as it was. Neither command deletes
+a backup: rotation is the operator's policy, not a default action.
+
+This is what the downgrade rule above points at. A downgrade is refused on purpose, so the
+backup taken before an upgrade is the only way back: **restore the backup taken before the
+upgrade, then deploy the image built from the same commit as that backup.**
+
+`make test-backup` proves the round trip against the repository's own PostgreSQL fixture.
+It installs a real dataset with `cmd/importer` (3 places, 95 catalog entries, 190
+variants, 570 balance rows, 1 provenance row, 1 account, 85 migrations), dumps it,
+restores it into a fresh empty database, and requires identical row counts of every
+installation table and of `schema_migrations`, an identical digest of the whole
+installation, `migrate check` passing and a real login as account `1` of `Almacén`
+through the running server. It then requires a truncated dump and a corrupted dump to be
+refused with the database untouched, a restore that fails after the data was copied to be
+rolled back, a wrong SHA-256 to be refused, and the restore to refuse a missing terminal
+and a confirmation that does not name the database. Measured there, for that size:
+**0.12–0.15 s** for the dump (714 802 bytes, 970 archive entries) and **0.41 s** for the
+restore.
+
 ## Data and provenance
 
 | Contract | Implementation |
@@ -598,4 +644,5 @@ quantities, schema/seed rollback, SQL constraints, migration drift, production
 seed rejection, replay preservation, incomplete-data refusal, and eight
 concurrent initializers. L05 independently passed durable-volume recreation and
 real browser checks for the isolated fictional trial (see historical status above).
-The isolated tmpfs test container and named deployment volume are not backups.
+The isolated tmpfs test container and named deployment volume are not backups;
+[backup and restore](#backup-and-restore) is the procedure that is.
