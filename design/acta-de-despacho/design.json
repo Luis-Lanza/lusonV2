@@ -1,0 +1,28 @@
+{
+  "title": "Acta de despacho de transferencia",
+  "brief": "El papel que se imprime al despachar una transferencia y que la sucursal destino firma a mano, más el bloque que muestra en pantalla el mismo contenido sin bajar el PDF. El sistema genera el documento y lo puede volver a generar siempre; no captura firmas ni guarda el papel firmado.",
+  "feature": "odd/tasks/acta-de-despacho.md",
+  "artboards": [
+    {
+      "file": "01-acta-familia-a4.html",
+      "title": "El acta en la familia de la proforma",
+      "tradeoff": "La forma que la sucursal ya conoce: marca, referencia, tres hechos, tabla y firmas al pie. Es la menos llamativa de las tres y deja las firmas chicas, con la aclaración escrita sobre la misma línea.",
+      "width": 880,
+      "height": 1295
+    },
+    {
+      "file": "02-acta-con-ruta-a4.html",
+      "title": "El acta con la ruta primero",
+      "tradeoff": "Se lee como un acta de tránsito: la ruta origen → destino manda y hay lugar real para escribir, con observaciones y un bloque de firma con nombre, carnet y hora. Ocupa más alto, así que una transferencia larga pide más hojas que la dirección 1.",
+      "width": 880,
+      "height": 1295
+    },
+    {
+      "file": "03-detalle-con-acta.html",
+      "title": "El acta dentro del detalle",
+      "tradeoff": "Muestra el contenido del acta en la misma pantalla, sin bajar el PDF, y no repite las líneas: son las de la tabla de arriba. Alarga el detalle de la transferencia y pide plegarse cuando la mercadería lleva días en tránsito.",
+      "width": 1440,
+      "height": 1240
+    }
+  ]
+}

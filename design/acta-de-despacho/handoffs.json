@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-acta-familia-a4.html",
+  "handoffs": {
+    "01-acta-familia-a4.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-07T04:23:33.042Z",
+      "startedAt": "2026-12-07T04:24:57.739Z",
+      "implementedAt": "2026-12-07T06:18:41.619Z",
+      "feature": "odd/tasks/acta-de-despacho.md",
+      "note": "Implemented: the A4 acta (internal/transferact), the download route, and the detail block. Verified green on the full Go gate; no local server running to preview."
+    }
+  }
+}

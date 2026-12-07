@@ -17,6 +17,20 @@ export class RestitutionAPIError extends Error {
     public readonly uncertainRestitution = false) { super(code); this.name = 'RestitutionAPIError'; }
 }
 export interface TransferReadOptions { signal?: AbortSignal; passive?: boolean }
+/**
+ * The stable download of the dispatch acta (acta de despacho) of one transfer. The route is the
+ * paper the server already renders; the screen only links to it, never fetches it.
+ */
+export function transferDispatchActPath(id: string): string {
+  return `${transferDetailPath(id)}/dispatch-act.pdf`;
+}
+/**
+ * The file name of that download: the reference the transfer already has (S7), exactly as the
+ * server names the file (`acta-TR-418.pdf`), so the anchor and the response agree.
+ */
+export function transferDispatchActFileName(reference: string): string {
+  return `acta-${reference}.pdf`;
+}
 export interface TransferCreateResult { record: TransferRecord; replayed: boolean }
 const serverCodes: Record<number, readonly TransferErrorCode[]> = {
   400: ['invalid_request'], 401: ['unauthenticated'], 403: ['forbidden'], 404: ['not_found'],

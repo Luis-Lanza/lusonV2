@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acta de despacho, la ruta primero · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF}
+body{margin:0;padding:32px 16px 48px;display:grid;justify-items:center;gap:16px}
+h1,h2,p,dl,dd{margin:0}
+ul{margin:0;padding:0;list-style:none}
+.caption{max-width:210mm;width:100%;color:var(--muted);font-size:12px;line-height:1.6}
+.caption strong{color:var(--ink)}
+.sheet{width:210mm;min-height:297mm;background:var(--surface);border:1px solid var(--border);
+padding:16mm 15mm;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 50px #24212433}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:12px;
+padding-bottom:10px;border-bottom:1px solid var(--border)}
+.topline span{font-size:11px;color:var(--muted)}
+.topline strong{color:var(--wine);font-weight:600}
+.title{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.title h1{font-size:22px;letter-spacing:-.015em;color:var(--ink)}
+.title p{font-size:12px;color:var(--muted);margin-top:4px}
+.code{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--wine);
+padding:4px 9px;border:1px solid var(--border);border-radius:3px;white-space:nowrap}
+.route{display:grid;grid-template-columns:1fr 44px 1fr;align-items:stretch;gap:0}
+.stop{border:1px solid var(--border);border-radius:4px;border-top:3px solid var(--wine);
+padding:10px 12px;display:grid;gap:3px;align-content:start}
+.stop h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.stop strong{font-size:16px;color:var(--ink)}
+.stop small{font-size:11px;color:var(--muted);line-height:1.55}
+.arrow{display:grid;place-items:center;color:var(--muted);font-size:15px;letter-spacing:-.02em}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);
+border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.facts div{background:var(--surface);padding:9px 11px}
+.facts dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.facts dd{margin-top:4px;font-size:13px;font-weight:600}
+.facts dd.sent{color:var(--wine)}
+table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
+caption{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-bottom:8px}
+th{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);
+border-bottom:1px solid var(--border);padding:0 8px 7px 0;font-weight:600}
+td{padding:7px 8px 7px 0;border-bottom:1px solid var(--border);vertical-align:top}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:0}
+th:first-child,td:first-child{width:54px;padding-right:14px}
+th:nth-child(2){width:58%}
+td strong{display:block;font-size:13px}
+td small{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
+.tfoot{display:flex;justify-content:space-between;gap:16px;align-items:baseline;
+border-top:1px solid var(--border);padding-top:8px;font-size:12px;color:var(--muted)}
+.tfoot b{font-size:20px;color:var(--wine);font-variant-numeric:tabular-nums;font-weight:700;margin-left:8px}
+.blanks{display:grid;gap:6px}
+.blanks h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.line{border-bottom:1px solid var(--border);height:28px}
+.signs{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+.signs section{border:1px solid var(--border);border-radius:4px;padding:10px 12px;display:grid;gap:8px}
+.signs h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wine)}
+.signature{border-bottom:1px solid var(--muted);height:46px;position:relative}
+.signature span{position:absolute;bottom:3px;left:0;font-size:10px;color:var(--muted)}
+.fields{display:grid;gap:6px}
+.field{display:grid;grid-template-columns:88px 1fr;gap:6px;align-items:end}
+.field dt{font-size:10px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.field dd{border-bottom:1px solid var(--border);height:15px}
+footer{margin-top:auto;display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--border)}
+footer p{font-size:11px;line-height:1.65;color:var(--muted)}
+footer .pager{display:flex;justify-content:space-between;font-size:11px;color:var(--muted)}
+@media(max-width:840px){body{padding:16px 12px 32px}
+table{table-layout:auto}th:nth-child(2){width:auto}
+.sheet{width:100%;min-height:0;padding:20px 16px}
+.route,.facts,.signs{grid-template-columns:1fr}
+.arrow{height:22px;transform:rotate(90deg)}
+.field{grid-template-columns:1fr}
+.field dt{margin-top:4px}}
+@media print{body{padding:0;background:var(--surface)}
+.caption{display:none}
+.sheet{border:0;box-shadow:none;width:auto;min-height:auto;padding:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<body>
+<p class="caption">Dirección 2, <strong>la ruta primero</strong>: el papel se lee como un acta de tránsito, no como una
+cotización. Arriba manda lo único que hay que entender de un vistazo —de qué sucursal sale y a cuál llega— y abajo hay
+lugar de verdad para escribir: observaciones con renglones y un bloque de firma con nombre, carnet y hora, en vez de una
+línea suelta. El trade-off: ocupa más alto —el bloque de firma se lleva casi un tercio de la hoja—, así que una
+transferencia larga pide más hojas que en la dirección 1.</p>
+
+<article class="sheet" aria-labelledby="titulo">
+  <div class="topline">
+    <span><strong>Luson</strong> · acta de despacho entre sucursales</span>
+    <span>Emitida por el sistema al confirmar el despacho</span>
+  </div>
+
+  <div class="title">
+    <div>
+      <h1 id="titulo">Acta de despacho</h1>
+      <p>Salida de mercadería entre sucursales del mismo negocio. No es comprobante de venta ni factura fiscal.</p>
+    </div>
+    <code class="code">TR-418</code>
+  </div>
+
+  <div class="route">
+    <section class="stop" aria-label="Sucursal que entrega">
+      <h2>Sale de</h2>
+      <strong>Sucursal A</strong>
+      <small>Av. Cristo Redentor 4520 · 3 345 678</small>
+    </section>
+    <div class="arrow" aria-hidden="true">→</div>
+    <section class="stop" aria-label="Sucursal que recibe">
+      <h2>Llega a</h2>
+      <strong>Sucursal B</strong>
+      <small>Calle 6 de Agosto 120 · 3 344 210<br>Recibe quien firma abajo · Sucursal B</small>
+    </section>
+  </div>
+
+  <dl class="facts">
+    <div><dt>Despachada</dt><dd class="sent">06/12/2026 · 10:04</dd></div>
+    <div><dt>Huso</dt><dd>Hora de Bolivia</dd></div>
+    <div><dt>Tipo</dt><dd>Pedido de stock</dd></div>
+    <div><dt>Despachó</dt><dd>Marta Giménez</dd></div>
+  </dl>
+
+  <table>
+    <caption>Mercadería que sale</caption>
+    <thead>
+      <tr>
+        <th scope="col">Cant.</th>
+        <th scope="col">Producto</th>
+        <th scope="col">Detalle</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td class="num">12</td><td><strong>ULTRACELL U1R-550</strong><small>Batería</small></td><td>100 Ah · L</td></tr>
+      <tr><td class="num">8</td><td><strong>TOYO NS60L</strong><small>Batería</small></td><td>45 Ah · L</td></tr>
+      <tr><td class="num">6</td><td><strong>CAR NS40ZL</strong><small>Batería</small></td><td>35 Ah · L</td></tr>
+      <tr><td class="num">4</td><td><strong>BOSCH S4 75D23L</strong><small>Batería</small></td><td>65 Ah · R</td></tr>
+      <tr><td class="num">4</td><td><strong>VARTA A3</strong><small>Batería</small></td><td>28 Ah · R</td></tr>
+    </tbody>
+  </table>
+  <p class="tfoot"><span>5 líneas despachadas · sin importes: esta acta no registra plata</span>
+    <span>Total de unidades <b>34</b></span></p>
+
+  <section class="blanks" aria-labelledby="obs">
+    <h2 id="obs">Observaciones del despacho y de la recepción</h2>
+    <div class="line"></div>
+    <div class="line"></div>
+    <div class="line"></div>
+  </section>
+
+  <div class="signs">
+    <section aria-labelledby="entrega">
+      <h2 id="entrega">Entregado por</h2>
+      <div class="signature" aria-hidden="true"><span>firma</span></div>
+      <dl class="fields">
+        <div class="field"><dt>Nombre</dt><dd></dd></div>
+        <div class="field"><dt>Carnet</dt><dd></dd></div>
+        <div class="field"><dt>Hora</dt><dd></dd></div>
+      </dl>
+    </section>
+    <section aria-labelledby="recibe">
+      <h2 id="recibe">Recibido conforme</h2>
+      <div class="signature" aria-hidden="true"><span>firma</span></div>
+      <dl class="fields">
+        <div class="field"><dt>Nombre</dt><dd></dd></div>
+        <div class="field"><dt>Carnet</dt><dd></dd></div>
+        <div class="field"><dt>Hora</dt><dd></dd></div>
+      </dl>
+    </section>
+  </div>
+
+  <footer>
+    <p>El despacho se registró en el sistema el 06/12/2026 a las 10:04, con las 34 unidades de estas 5 líneas. Esta acta
+    dice lo que salió: los faltantes, sobrantes o diferencias que el destino registre al recibir se cargan en el sistema y
+    no modifican este documento.</p>
+    <p>Una copia de esta acta se puede volver a descargar en cualquier momento desde el detalle de la transferencia
+    TR-418, por la sucursal que entrega, la que recibe y el Almacén.</p>
+    <div class="pager"><span>Luson · acta de despacho</span><span>Página 1 de 1</span></div>
+  </footer>
+</article>
+</body>
+</html>
