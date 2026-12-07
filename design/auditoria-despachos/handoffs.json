@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-tabla-y-rango.html",
+  "handoffs": {
+    "01-tabla-y-rango.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-07T17:59:07.568Z",
+      "startedAt": "2026-12-07T17:59:10.599Z",
+      "implementedAt": "2026-12-07T20:22:52.338Z",
+      "feature": "odd/tasks/auditoria-despachos.md",
+      "previewUrl": "http://127.0.0.1:8082/"
+    }
+  }
+}

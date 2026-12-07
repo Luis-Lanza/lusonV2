@@ -1,0 +1,28 @@
+{
+  "title": "Auditoría de despachos",
+  "brief": "Pantalla de solo lectura para el Almacén que audita todas las transferencias de todas las sucursales, en cualquier estado y también entre dos sucursales ajenas, con filtros de estado, origen, destino y rango de fechas de creación, y el acta de despacho como única acción de cada renglón.",
+  "feature": "odd/tasks/auditoria-despachos.md",
+  "artboards": [
+    {
+      "file": "01-tabla-y-rango.html",
+      "title": "Una tabla y un rango",
+      "tradeoff": "Es densa y se recorre de un tirón: once transferencias entran en una pantalla y el rango de fechas manda sobre todo lo demás; a cambio nada se destaca, y encontrar un número concreto exige leer columna por columna.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-por-dia-como-libro.html",
+      "title": "Por día, como un libro",
+      "tradeoff": "Se lee como el cuaderno de lo que pasó: cada día tiene su cabecera con transferencias, líneas y unidades, y el riel de filtros deja el libro a la vista; a cambio es peor para encontrar un número puntual, porque hay que ubicar primero el día y después el renglón.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-la-ruta-primero.html",
+      "title": "La ruta primero",
+      "tradeoff": "La ruta origen → destino se lee de un tirón y el estado, las fechas y los números la rodean, con el acta al final de cada bloque; a cambio entran muchas menos transferencias por pantalla que en una tabla.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}
