@@ -118,6 +118,27 @@ describe('T5 the acta block once the transfer was dispatched', () => {
     expect(cell).not.toHaveTextContent('Ana Creadora');
   });
 
+  it('falls back to the account username when the dispatcher has no display name, as the paper does', () => {
+    // The accounts a fresh installation creates have no display name; the PDF prints the username
+    // rather than an empty line, so the block prints the same fact (S6).
+    const nameless = activity.map(entry => entry.action === 'dispatch'
+      ? { ...entry, actor: { ...entry.actor, display_name: '', username: 'sucursal.b' } } : entry);
+    render(<TransferDispatchAct record={record('in_transit', { activity: nameless })} />);
+    const cell = fact('Despachó');
+    expect(cell).toHaveTextContent('sucursal.b');
+    expect(cell).toHaveTextContent(`${names[1]} · Pedido de stock`);
+    expect(cell).not.toHaveTextContent('No registrado');
+    expect(panel()).not.toHaveTextContent('Sin persona registrada en el despacho');
+  });
+
+  it('prefers the display name when the account has both, ignoring surrounding blanks', () => {
+    const spaced = activity.map(entry => entry.action === 'dispatch'
+      ? { ...entry, actor: { ...entry.actor, display_name: '  Marta Giménez  ', username: 'sucursal.b' } } : entry);
+    render(<TransferDispatchAct record={record('in_transit', { activity: spaced })} />);
+    expect(fact('Despachó')).toHaveTextContent('Marta Giménez');
+    expect(fact('Despachó')).not.toHaveTextContent('sucursal.b');
+  });
+
   it('says the lines of the acta are the table above and closes with the unit total', () => {
     render(<TransferDispatchAct record={record('in_transit')} />);
     expect(panel()).toHaveTextContent('Las 2 líneas del acta son las de la tabla de arriba');

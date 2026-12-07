@@ -37,14 +37,21 @@ function boliviaStamp(value: string): string | null {
 
 /**
  * Who dispatched and from which branch. The person is not a field of the transfer: it is the
- * one `dispatch` entry of the published activity. A dispatched transfer that somehow lost that
- * entry still renders the block and says the fact is not recorded, never a blank cell.
+ * one `dispatch` entry of the published activity.
+ *
+ * The name is resolved exactly as the paper resolves it in `apps/api/internal/transferact`
+ * (`dispatcherOf`): the actor's display name, and when that is empty after trimming, the
+ * account's username -- the accounts a fresh installation creates have no display name, and the
+ * PDF prints the username instead of leaving the dispatcher line blank. Keep the two sides in
+ * step: a screen that read only the display name would say "not recorded" about a paper that
+ * names the person (S6). "No registrado" is only for a dispatched transfer with no `dispatch`
+ * activity at all, never for a nameless account, so the cell is never blank.
  */
 function dispatcher(record: TransferRecord): { name: string; location: string; recorded: boolean } {
   const entry = record.activity?.find(e => e.action === 'dispatch');
-  const name = entry?.actor.display_name || '';
-  const location = entry?.location_name || '';
-  return name ? { name, location, recorded: true }
+  if (!entry) return { name: 'No registrado', location: record.origin_location_name, recorded: false };
+  const name = entry.actor.display_name.trim() || entry.actor.username.trim();
+  return name ? { name, location: entry.location_name, recorded: true }
     : { name: 'No registrado', location: record.origin_location_name, recorded: false };
 }
 
