@@ -37,8 +37,9 @@ const (
 
 	lineHeight = 4.6
 	// tableRowHeight is the height of one dispatched row: the product name and, under it, its
-	// kind. A row is written in one block, so it is never split across pages.
-	tableRowHeight  = 6.0
+	// kind, with air above the rule that closes the row. A row is written in one block, so it is
+	// never split across pages.
+	tableRowHeight  = 8.5
 	tableHeadHeight = 6.0
 
 	dateTimeLayout = "02/01/2006 · 15:04"
@@ -89,9 +90,10 @@ const (
 	// senderHeight is the height of the line that names who dispatched.
 	senderHeight = 7.0
 	// totalBlockHeight is the height reserved for the two closing totals, and observationHeight the
-	// least height of the box that is filled by hand, so neither is split by a page break.
+	// fixed height of the box that is filled by hand -- a writing box, not a page filler. Both are
+	// reserved before they are drawn, so neither is split by a page break.
 	totalBlockHeight  = 13.5
-	observationHeight = 24.0
+	observationHeight = 42.0
 
 	noteFontSize   = 7.0
 	noteLineHeight = 3.8
@@ -246,8 +248,8 @@ func drawDispatcher(pdf *fpdf.Fpdf, text func(string) string, fit func(string, f
 		{value: doc.DispatcherName, gap: 1.1, bold: true, size: 9},
 		{value: "· " + doc.DispatcherLocation + " · transferencia", gap: 1.4, size: 7.5,
 			red: mutedRed, green: mutedGreen, blue: mutedBlue},
-		{value: doc.Reference, gap: 0.1, bold: true, size: 9, red: wineRed, green: wineGreen, blue: wineBlue},
-		{value: ", " + string(doc.Kind), size: 7.5, red: mutedRed, green: mutedGreen, blue: mutedBlue},
+		{value: doc.Reference + ",", gap: 1.3, bold: true, size: 9, red: wineRed, green: wineGreen, blue: wineBlue},
+		{value: string(doc.Kind), size: 7.5, red: mutedRed, green: mutedGreen, blue: mutedBlue},
 	})
 	pdf.SetTextColor(0, 0, 0)
 	pdf.SetY(y + senderHeight)
@@ -289,21 +291,23 @@ func drawRow(pdf *fpdf.Fpdf, text func(string) string, fit func(string, float64)
 
 	pdf.SetTextColor(0, 0, 0)
 	pdf.SetFont("Arial", "", 8)
-	pdf.SetXY(marginLeft, y+1.4)
-	pdf.CellFormat(columns[0].width, 3.6, strconv.FormatInt(line.Quantity, 10), "", 0, "R", false, 0, "")
+	pdf.SetXY(marginLeft, y+1)
+	pdf.CellFormat(columns[0].width, 3.8, strconv.FormatInt(line.Quantity, 10), "", 0, "R", false, 0, "")
 
+	// The name and its kind are two lines with air between them, and the kind keeps a margin above
+	// the rule that closes the row, so neither line ever touches the separator.
 	pdf.SetFont("Arial", "B", 8)
-	pdf.SetXY(productX+1, y+0.2)
-	pdf.CellFormat(columns[1].width-2, 3.6, fit(line.ProductName, columns[1].width-3), "", 0, "L", false, 0, "")
+	pdf.SetXY(productX+1, y+1)
+	pdf.CellFormat(columns[1].width-2, 3.8, fit(line.ProductName, columns[1].width-3), "", 0, "L", false, 0, "")
 	pdf.SetTextColor(mutedRed, mutedGreen, mutedBlue)
 	pdf.SetFont("Arial", "", 6)
-	pdf.SetXY(productX+1, y+2.5)
-	pdf.CellFormat(columns[1].width-2, 2.4, fit(string(line.Kind), columns[1].width-3), "", 0, "L", false, 0, "")
+	pdf.SetXY(productX+1, y+4.6)
+	pdf.CellFormat(columns[1].width-2, 3.2, fit(string(line.Kind), columns[1].width-3), "", 0, "L", false, 0, "")
 
 	pdf.SetTextColor(0, 0, 0)
 	pdf.SetFont("Arial", "", 8)
-	pdf.SetXY(detailX, y+1.4)
-	pdf.CellFormat(columns[2].width-1, 3.6, fit(line.Detail, columns[2].width-2), "", 0, "L", false, 0, "")
+	pdf.SetXY(detailX, y+1)
+	pdf.CellFormat(columns[2].width-1, 3.8, fit(line.Detail, columns[2].width-2), "", 0, "L", false, 0, "")
 
 	pdf.SetDrawColor(ruleRed, ruleGreen, ruleBlue)
 	pdf.SetLineWidth(0.2)

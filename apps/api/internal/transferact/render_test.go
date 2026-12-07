@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-pdf/fpdf"
 
 	"luson/api/internal/transferact"
 )
@@ -24,6 +27,113 @@ var textOp = regexp.MustCompile(`\(([^()]*)\)\s*Tj`)
 
 // pageLabel matches the page counter of the footer, read from the decoded drawn text.
 var pageLabel = regexp.MustCompile(`Página (\d+) de (\d+)`)
+
+// positioned matches every drawn text with the coordinates the content stream places it at, so
+// the geometry of the sheet can be asserted and not only its words.
+var positioned = regexp.MustCompile(`BT ([\d.-]+) ([\d.-]+) Td \(([^()]*)\)\s*Tj`)
+
+// stroke matches one stroked horizontal rule of the sheet.
+var stroke = regexp.MustCompile(`([\d.-]+) ([\d.-]+) m ([\d.-]+) ([\d.-]+) l S`)
+
+// strokedBox matches one stroked rectangle of the sheet.
+var strokedBox = regexp.MustCompile(`([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+) re S`)
+
+// millimetres converts one PDF unit (1/72 inch) to the millimetre the layout speaks.
+const millimetres = 25.4 / 72.0
+
+// glyph is one drawn text with the millimetre coordinates it was drawn at, counted from the
+// bottom-right origin of the PDF page.
+type glyph struct {
+	x    float64
+	y    float64
+	text string
+}
+
+// glyphs is every drawn text of the document with its position, in drawing order.
+func glyphs(data []byte) []glyph {
+	matches := positioned.FindAllSubmatch(data, -1)
+	out := make([]glyph, 0, len(matches))
+	for _, match := range matches {
+		x, errX := strconv.ParseFloat(string(match[1]), 64)
+		y, errY := strconv.ParseFloat(string(match[2]), 64)
+		if errX != nil || errY != nil {
+			continue
+		}
+		out = append(out, glyph{x: x * millimetres, y: y * millimetres, text: string(match[3])})
+	}
+	return out
+}
+
+// find returns the first glyph drawing value.
+func find(t *testing.T, drawn []glyph, value string) glyph {
+	t.Helper()
+	for _, item := range drawn {
+		if item.text == value {
+			return item
+		}
+	}
+	t.Fatalf("the sheet does not draw %q", value)
+	return glyph{}
+}
+
+// nextRuleBelow is the first stroked rule under a glyph, which is the rule that closes its row.
+func nextRuleBelow(t *testing.T, data []byte, y float64) float64 {
+	t.Helper()
+	best := -1.0
+	for _, match := range stroke.FindAllSubmatch(data, -1) {
+		top, errTop := strconv.ParseFloat(string(match[2]), 64)
+		bottom, errBottom := strconv.ParseFloat(string(match[4]), 64)
+		if errTop != nil || errBottom != nil || top != bottom {
+			continue
+		}
+		rule := top * millimetres
+		if rule < y && rule > best {
+			best = rule
+		}
+	}
+	if best < 0 {
+		t.Fatal("the sheet draws no rule under the row")
+	}
+	return best
+}
+
+// rectangle is one stroked box of the sheet in millimetres, counted from the bottom of the page.
+type rectangle struct {
+	top    float64
+	bottom float64
+}
+
+// boxes is every stroked box of the given width, in drawing order.
+func boxes(data []byte, width float64) []rectangle {
+	var found []rectangle
+	for _, match := range strokedBox.FindAllSubmatch(data, -1) {
+		y, errY := strconv.ParseFloat(string(match[2]), 64)
+		w, errW := strconv.ParseFloat(string(match[3]), 64)
+		h, errH := strconv.ParseFloat(string(match[4]), 64)
+		if errY != nil || errW != nil || errH != nil || math.Abs(w*millimetres-width) > 0.5 {
+			continue
+		}
+		top, bottom := y*millimetres, (y+h)*millimetres
+		if bottom > top {
+			top, bottom = bottom, top
+		}
+		found = append(found, rectangle{top: top, bottom: bottom})
+	}
+	return found
+}
+
+// findPrefix returns the first glyph whose text starts with value, which is how a wrapped line of
+// the sheet is located.
+func findPrefix(t *testing.T, drawn []glyph, value string) glyph {
+	t.Helper()
+	for _, item := range drawn {
+		if strings.HasPrefix(item.text, value) {
+			return item
+		}
+	}
+	t.Fatalf("the sheet does not draw a line starting with %q", value)
+	return glyph{}
+}
 
 func pageCount(data []byte) int { return len(pagePattern.FindAll(data, -1)) }
 
@@ -278,15 +388,15 @@ func TestRenderPaginatesTheLongestAct(t *testing.T) {
 	const lines = 190
 	data := renderOK(t, longDocument(lines))
 
-	// 33 rows fit under the facts of the first page and 38 under the header of every later one,
-	// and the last page still holds its closing block, so the longest act is six sheets.
-	const wantPages = 6
+	// 23 rows fit under the facts of the first page and 27 under the header of every later one,
+	// and the last page still holds its closing block, so the longest act is eight sheets.
+	const wantPages = 8
 	pages := pageCount(data)
 	if pages != wantPages {
 		t.Fatalf("%d lines rendered on %d page(s), want %d", lines, pages, wantPages)
 	}
-	if !bytes.Contains(data, []byte("/Count 6")) {
-		t.Fatal("the page tree does not declare the six pages")
+	if !bytes.Contains(data, []byte("/Count 8")) {
+		t.Fatal("the page tree does not declare the eight pages")
 	}
 
 	// Every row is drawn exactly once and in order: a row split by a page break would lose or
@@ -356,9 +466,9 @@ func TestRenderPaginatesTheLongestAct(t *testing.T) {
 }
 
 // TestRenderKeepsAShortActOnOnePage pins that pagination never invents a second sheet: an act of
-// twenty rows and its closing block still fit on one A4 sheet.
+// twelve rows and its closing block still fit on one A4 sheet.
 func TestRenderKeepsAShortActOnOnePage(t *testing.T) {
-	for _, lines := range []int{1, 10, 20} {
+	for _, lines := range []int{1, 8, 12} {
 		data := renderOK(t, longDocument(lines))
 		if got := pageCount(data); got != 1 {
 			t.Errorf("%d lines rendered on %d page(s), want exactly one", lines, got)
@@ -368,6 +478,121 @@ func TestRenderKeepsAShortActOnOnePage(t *testing.T) {
 		}
 	}
 }
+
+// TestRenderGivesTheRowRoomForItsKind pins the row geometry: the product name and the kind under
+// it are two separate lines with air between them, and the kind never sits on the rule that closes
+// the row, which is what the artboard draws.
+func TestRenderGivesTheRowRoomForItsKind(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	sheet := glyphs(data)
+
+	name := find(t, sheet, "ULTRACELL \xb7 U1R-550")
+	kind := find(t, sheet, "Bater\xeda")
+	if name.y <= kind.y {
+		t.Fatalf("the kind is drawn above its product: name at %.2f, kind at %.2f", name.y, kind.y)
+	}
+	if got := name.y - kind.y; got < 2.6 {
+		t.Errorf("the name and its kind are %.2fmm apart, want at least 2.6mm of air", got)
+	}
+	rule := nextRuleBelow(t, data, kind.y)
+	if got := kind.y - rule; got < 1.6 {
+		t.Errorf("the kind is %.2fmm above the rule that closes its row, want at least 1.6mm", got)
+	}
+	// The row is visibly taller than the rule that closes it.
+	if got := rule; got >= name.y {
+		t.Errorf("the row rule at %.2f is not under the product name at %.2f", got, name.y)
+	}
+}
+
+// TestRenderTightensTheReferenceToItsComma pins the sender line: the reference and the comma that
+// follows it are drawn with no gap between them, so the line reads "TR-418, Pedido de stock" and
+// never "TR-418 , Pedido de stock".
+func TestRenderTightensTheReferenceToItsComma(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	sheet := glyphs(data)
+
+	at := slices.IndexFunc(sheet, func(item glyph) bool {
+		return item.text == "\xb7 Sucursal A \xb7 transferencia"
+	})
+	if at < 0 || at+2 >= len(sheet) {
+		t.Fatalf("the sender line is missing from the sheet: %v", sheet[:min(len(sheet), 6)])
+	}
+	// The comma belongs to the run of the reference, so no space can ever land before it.
+	reference, kind := sheet[at+1], sheet[at+2]
+	if reference.text != "TR-418," || kind.text != "Pedido de stock" {
+		t.Fatalf("the sender line reads %q %q, want the reference with its comma, then the kind",
+			reference.text, kind.text)
+	}
+	for _, item := range sheet {
+		if strings.HasPrefix(item.text, ",") {
+			t.Fatalf("the comma is drawn on its own, so a gap precedes it: %q", item.text)
+		}
+	}
+	// One space separates the comma from the kind, measured in the font it is drawn in.
+	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.SetFont("Arial", "B", 9)
+	width := pdf.GetStringWidth(reference.text)
+	if gap := kind.x - (reference.x + width); gap < 0.5 || gap > 1.8 {
+		t.Fatalf("the kind starts %.2fmm after the reference, want the width of one space", gap)
+	}
+	if !strings.Contains(drawn(data), "TR-418, Pedido de stock") {
+		t.Fatalf("the drawn text does not read \"TR-418, Pedido de stock\": %s", drawn(data))
+	}
+}
+
+// TestRenderFixesTheObservationsBox pins the closing layout: the box that is filled by hand has a
+// fixed height on a page with room, so it never swallows half of the sheet, and the empty space
+// lives between the box and the notes pinned at the foot.
+func TestRenderFixesTheObservationsBox(t *testing.T) {
+	for _, lines := range []int{1, 3, 8} {
+		found := boxes(renderOK(t, longDocument(lines)), contentWidthMM)
+		if len(found) != 1 {
+			t.Fatalf("%d lines draw %d observation boxes, want exactly one", lines, len(found))
+		}
+		if height := found[0].top - found[0].bottom; height < 40 || height > 45 {
+			t.Errorf("%d lines give the observations box %.1fmm, want 40 to 45mm", lines, height)
+		}
+	}
+	// The notes and the two signatures are pinned at the foot, not right under the box: the empty
+	// space of a short act lives between them.
+	data := renderOK(t, smallDocument())
+	box := boxes(data, contentWidthMM)[0]
+	if height := box.top - box.bottom; height < 40 || height > 45 {
+		t.Fatalf("the observations box measures %.1fmm, want 40 to 45mm", height)
+	}
+	note := findPrefix(t, glyphs(data), "Esta acta deja constancia")
+	empty := box.bottom - note.y
+	if empty < 20 {
+		t.Fatalf("only %.1fmm separate the observations box from the notes, want the empty space of the sheet there", empty)
+	}
+}
+
+// TestRenderMovesTheClosingBlockToItsOwnPage pins what an act too long for one page does: the rows
+// fill the sheet, and when the closing block no longer fits it moves to a second page that lists no
+// rows, so the table heading is never drawn over an empty table.
+func TestRenderMovesTheClosingBlockToItsOwnPage(t *testing.T) {
+	data := renderOK(t, longDocument(20))
+	if got := pageCount(data); got != 2 {
+		t.Fatalf("20 lines rendered on %d page(s), want two", got)
+	}
+	if got := bytes.Count(data, []byte("Detalle")); got != 1 {
+		t.Fatalf("the table heading rendered %d times, want only on the page that lists rows", got)
+	}
+	if got := bytes.Count(data, []byte("Salida de mercader")); got != 2 {
+		t.Fatalf("the stamp band rendered %d times on two pages", got)
+	}
+	if !bytes.Contains(data, []byte("P\xe1gina 2 de 2")) {
+		t.Fatal("the closing page is not numbered")
+	}
+	last := bytes.LastIndex(data, []byte("PRODUCTO-020"))
+	if bytes.Index(data, []byte("Total de unidades")) < last {
+		t.Fatal("the closing block is drawn before the last line of the act")
+	}
+}
+
+// contentWidthMM is the width of the text column of the sheet, restated so the test measures the
+// same box the layout draws.
+const contentWidthMM = 210 - 12 - 12
 
 // tail returns the last n bytes of the document, for failure messages.
 func tail(data []byte, n int) string {

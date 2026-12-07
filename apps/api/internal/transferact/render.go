@@ -100,21 +100,20 @@ func Render(doc Document) ([]byte, error) {
 	footer := footerHeight(pdf, text, doc)
 	closing := 3 + totalBlockHeight + 4 + observationHeight + footer
 	if pdf.GetY()+closing > pageHeightMM-marginBottom {
-		newPage()
+		// The closing block moves to a page that lists no rows, so the table heading is not drawn
+		// over an empty table: the header and the stamp band still identify the sheet.
+		pdf.AddPage()
+		pdf.SetY(marginTop)
 	}
 	drawTotal(pdf, text, fit, doc)
 
-	// The box that is filled by hand grows to fill the sheet, and the notes and the two signatures
-	// are pinned to its foot. The reservation above guarantees they start below the box, so
-	// neither is split by a page break and the paper never ends on a bare figure.
-	footerY := pageHeightMM - marginBottom - footer
+	// The box that is filled by hand follows the totals at its fixed height, and the notes and the
+	// two signatures are pinned to the foot of the sheet, so the empty space of a short act lives
+	// between the box and them. The reservation above guarantees the box ends before the notes, so
+	// neither block is split by a page break and the paper never ends on a bare figure.
 	boxY := pdf.GetY() + 4
-	boxHeight := footerY - boxY - 6
-	if boxHeight < observationHeight {
-		boxHeight = observationHeight
-	}
-	drawObservations(pdf, text, boxY, boxHeight)
-	drawFooter(pdf, text, doc, footerY)
+	drawObservations(pdf, text, boxY, observationHeight)
+	drawFooter(pdf, text, doc, pageHeightMM-marginBottom-footer)
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
