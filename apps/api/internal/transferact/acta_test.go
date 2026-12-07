@@ -193,16 +193,65 @@ func TestFromRefusesAMissingDispatcher(t *testing.T) {
 		t.Errorf("From(no activity) = %v, want ErrNoDispatcher", err)
 	}
 
-	blank := dispatchedRecord()
-	blank.Activity[2].Actor.DisplayName = "   "
-	if _, err := transferact.From(blank); !errors.Is(err, transferact.ErrNoDispatcher) {
-		t.Errorf("From(blank dispatcher) = %v, want ErrNoDispatcher", err)
+	// Only a person with neither a display name nor a username has no name to print.
+	nameless := dispatchedRecord()
+	nameless.Activity[2].Actor.DisplayName = "   "
+	nameless.Activity[2].Actor.Username = ""
+	if _, err := transferact.From(nameless); !errors.Is(err, transferact.ErrNoDispatcher) {
+		t.Errorf("From(blank display name and username) = %v, want ErrNoDispatcher", err)
+	}
+
+	spaces := dispatchedRecord()
+	spaces.Activity[2].Actor.DisplayName = ""
+	spaces.Activity[2].Actor.Username = "   "
+	if _, err := transferact.From(spaces); !errors.Is(err, transferact.ErrNoDispatcher) {
+		t.Errorf("From(blank username) = %v, want ErrNoDispatcher", err)
 	}
 
 	blankBranch := dispatchedRecord()
 	blankBranch.Activity[2].LocationName = ""
 	if _, err := transferact.From(blankBranch); !errors.Is(err, transferact.ErrNoDispatcher) {
 		t.Errorf("From(blank dispatch branch) = %v, want ErrNoDispatcher", err)
+	}
+}
+
+// TestFromNamesTheDispatcherByUsername pins the read contract of
+// docs/personal-transfer-activity.md: an empty display_name is legal for the bootstrap accounts and
+// the username is what the screen shows instead. The act prints the person who dispatched, so it
+// never refuses a dispatch made by an account that has no full name typed yet.
+func TestFromNamesTheDispatcherByUsername(t *testing.T) {
+	record := dispatchedRecord()
+	record.Activity[2].Actor.DisplayName = ""
+	record.Activity[2].Actor.Username = "marta"
+
+	doc, err := transferact.From(record)
+	if err != nil {
+		t.Fatalf("From returned error for a dispatched transfer without a display name: %v", err)
+	}
+	if doc.DispatcherName != "marta" {
+		t.Errorf("dispatcher = %q, want the username marta", doc.DispatcherName)
+	}
+	if doc.DispatcherLocation != "Sucursal A" {
+		t.Errorf("dispatch branch = %q, want Sucursal A", doc.DispatcherLocation)
+	}
+
+	// A whitespace display name is the same case as an empty one.
+	spaces := dispatchedRecord()
+	spaces.Activity[2].Actor.DisplayName = "   "
+	spaces.Activity[2].Actor.Username = "encargado"
+	named, err := transferact.From(spaces)
+	if err != nil {
+		t.Fatalf("From returned error for a blank display name: %v", err)
+	}
+	if named.DispatcherName != "encargado" {
+		t.Errorf("dispatcher = %q, want the username encargado", named.DispatcherName)
+	}
+
+	// A display name that exists still wins over the username.
+	both := dispatchedRecord()
+	both.Activity[2].Actor.Username = "marta"
+	if named, err := transferact.From(both); err != nil || named.DispatcherName != "Marta Giménez" {
+		t.Errorf("From(display name and username) = %q, %v, want Marta Giménez", named.DispatcherName, err)
 	}
 }
 

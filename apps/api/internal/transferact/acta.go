@@ -8,8 +8,12 @@
 // its own record, and the lines of a transfer are immutable once created (S10).
 //
 // The person who dispatched is not a column of the header: it is the transfer activity whose
-// action is "dispatch", the same private evidence the detail already publishes. A dispatched
-// transfer whose dispatch activity is missing is refused instead of printed with a blank name.
+// action is "dispatch", the same private evidence the detail already publishes. The person is the
+// display name of the account, and its username when the account has no display name: an empty
+// display_name is legal for the bootstrap accounts (docs/personal-transfer-activity.md), so the act
+// prints the username rather than refusing a dispatch that really happened. Only a dispatch with no
+// person at all is refused -- no dispatch activity, or one whose account carries neither a display
+// name nor a username -- instead of printed with a blank name.
 //
 // The paper carries catalogue identity and quantity only (S9, S16). A transfer moves no money and
 // stores no serial, and the branches of this system have a name and nothing else, so the act
@@ -94,11 +98,14 @@ type Totals struct {
 // branches, the Bolivian dispatch instant, the person who dispatched from which branch, the
 // transfer kind, what left and the two totals.
 type Document struct {
-	Reference          string
-	BusinessName       string
-	OriginName         string
-	DestinationName    string
-	DispatchedAt       time.Time
+	Reference       string
+	BusinessName    string
+	OriginName      string
+	DestinationName string
+	DispatchedAt    time.Time
+	// DispatcherName is the person of the dispatch activity: the display name of the account, or
+	// its username when the display name is empty. An empty display_name is legal for the bootstrap
+	// accounts, so the username is the fallback and not a refusal.
 	DispatcherName     string
 	DispatcherLocation string
 	Kind               Kind
@@ -130,7 +137,7 @@ func From(record transfers.Request) (Document, error) {
 	if strings.TrimSpace(record.Origin.Name) == "" || strings.TrimSpace(record.Destination.Name) == "" {
 		return Document{}, invalid("transferencia %s: falta el nombre de una sucursal", name)
 	}
-	dispatcher, err := dispatcherOf(record, name)
+	person, place, err := dispatcherOf(record, name)
 	if err != nil {
 		return Document{}, err
 	}
@@ -159,29 +166,41 @@ func From(record transfers.Request) (Document, error) {
 		OriginName:         record.Origin.Name,
 		DestinationName:    record.Destination.Name,
 		DispatchedAt:       record.DispatchedAt.In(bolivia),
-		DispatcherName:     dispatcher.Actor.DisplayName,
-		DispatcherLocation: dispatcher.LocationName,
+		DispatcherName:     person,
+		DispatcherLocation: place,
 		Kind:               kind,
 		Lines:              lines,
 		Totals:             totals,
 	}, nil
 }
 
-// dispatcherOf finds the person of the dispatch activity. It is the one record of the transfer
-// history that says who dispatched and from which branch, and it is unique: the activity table
-// keys one "dispatch" operation per transfer.
-func dispatcherOf(record transfers.Request, name string) (transfers.Activity, error) {
+// dispatcherOf finds the person of the dispatch activity and the branch they dispatched from. It is
+// the one record of the transfer history that says who dispatched and from where, and it is unique:
+// the activity table keys one "dispatch" operation per transfer.
+//
+// The person is the display name of the account, or its username when the display name is empty.
+// An empty display_name is legal in this product -- the bootstrap accounts are created without one
+// (migration 014 leaves it as the empty default) and docs/personal-transfer-activity.md makes the
+// username the fallback the screen shows -- so refusing it would make the act impossible to print on
+// a fresh install for a dispatch that really happened. ErrNoDispatcher is kept for the case that has
+// no person at all: no dispatch activity, or an activity whose account carries neither a display
+// name nor a username. Do not turn the empty display name back into a refusal.
+func dispatcherOf(record transfers.Request, name string) (string, string, error) {
 	for _, entry := range record.Activity {
 		if entry.Action != actionDispatch {
 			continue
 		}
-		if strings.TrimSpace(entry.Actor.DisplayName) == "" || strings.TrimSpace(entry.LocationName) == "" {
-			return transfers.Activity{}, invalidWith(ErrNoDispatcher,
+		person := strings.TrimSpace(entry.Actor.DisplayName)
+		if person == "" {
+			person = strings.TrimSpace(entry.Actor.Username)
+		}
+		if person == "" || strings.TrimSpace(entry.LocationName) == "" {
+			return "", "", invalidWith(ErrNoDispatcher,
 				"la transferencia %s tiene un despacho sin persona o sin sucursal", name)
 		}
-		return entry, nil
+		return person, entry.LocationName, nil
 	}
-	return transfers.Activity{}, invalidWith(ErrNoDispatcher,
+	return "", "", invalidWith(ErrNoDispatcher,
 		"la transferencia %s no registra quién la despachó", name)
 }
 

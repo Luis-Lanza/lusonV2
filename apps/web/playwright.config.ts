@@ -82,6 +82,16 @@ export default defineConfig({
       testMatch: /proformas\/.*\.spec\.ts/,
       dependencies: ['suministro'],
     },
+    // El acta de despacho (odd/tasks/acta-de-despacho.md, T6): el papel de una transferencia despachada, sus
+    // tres audiencias —origen, destino y el Almacén que audita— y la negativa de todo lo que todavía no
+    // salió. Cada spec arma su propia mercadería y su propio stock con los actos de la suite, así que no
+    // necesita el piso de stock de los flujos: depende sólo de las sesiones, y se declara antes de `flujos`
+    // por la misma razón que la proforma.
+    {
+      name: 'acta',
+      testMatch: /acta-despacho\/.*\.spec\.ts/,
+      dependencies: ['sesiones'],
+    },
     // El resto del producto, un directorio por grupo de pantallas (odd/tasks/e2e-all-flows.md).
     {
       name: 'flujos',

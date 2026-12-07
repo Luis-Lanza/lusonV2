@@ -309,6 +309,35 @@ func TestRenderPinsTheSheet(t *testing.T) {
 	}
 }
 
+// TestRenderNamesTheDispatcherByUsername pins the paper of the same contract: a dispatch made by an
+// account without a full name prints its username, never an empty gap, never "No registrado" and
+// never a refusal.
+func TestRenderNamesTheDispatcherByUsername(t *testing.T) {
+	record := dispatchedRecord()
+	record.Activity[2].Actor.DisplayName = ""
+	record.Activity[2].Actor.Username = "marta"
+	doc, err := transferact.From(record)
+	if err != nil {
+		t.Fatalf("From returned error for a dispatched transfer without a display name: %v", err)
+	}
+	data := renderOK(t, doc)
+	text := drawn(data)
+
+	if !strings.Contains(text, "Despachó marta") {
+		t.Errorf("the sender line does not name the username:\n%s", text)
+	}
+	// The name is drawn: no blank sender, no placeholder.
+	if strings.Contains(text, "Despachó ·") {
+		t.Errorf("the sender line leaves the name empty:\n%s", text)
+	}
+	if strings.Contains(text, "No registrado") {
+		t.Errorf("the sheet prints a placeholder instead of the person:\n%s", text)
+	}
+	if strings.Contains(text, "Marta Giménez") {
+		t.Errorf("the sheet prints a display name the account does not have:\n%s", text)
+	}
+}
+
 // TestRenderCarriesNoMoneyOrSerials pins S9 and S16 on the paper: no amount, no currency
 // symbol, no serial number, no address and no phone, because the system has none of them for a
 // transfer.
