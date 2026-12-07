@@ -3,12 +3,13 @@
   "chosen": "01-mostrador-con-rail.html",
   "handoffs": {
     "01-mostrador-con-rail.html": {
-      "status": "sent",
+      "status": "in_progress",
       "queued": false,
       "sentAt": "2026-12-06T18:33:54.482Z",
-      "startedAt": null,
+      "startedAt": "2026-12-06T18:34:17.977Z",
       "implementedAt": null,
-      "feature": "odd/tasks/proformas.md"
+      "feature": "odd/tasks/proformas.md",
+      "note": "Implementando T1-T3: esquema, dominio y el render del papel A4."
     }
   }
 }

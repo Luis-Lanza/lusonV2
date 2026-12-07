@@ -74,6 +74,14 @@ export default defineConfig({
       testMatch: /ledger\/.*\.spec\.ts/,
       dependencies: ['sesiones'],
     },
+    // La proforma (odd/tasks/proformas.md, T8): su dueño es la sucursal que cotiza y el Almacén que cotiza
+    // para una sucursal, así que el grupo corre con el mismo piso de stock que los otros flujos y se declara
+    // antes de `flujos` para que su directorio no herede ninguna de las sesiones de la expresión de allá.
+    {
+      name: 'proformas',
+      testMatch: /proformas\/.*\.spec\.ts/,
+      dependencies: ['suministro'],
+    },
     // El resto del producto, un directorio por grupo de pantallas (odd/tasks/e2e-all-flows.md).
     {
       name: 'flujos',
