@@ -314,3 +314,127 @@
     width: 100%;
   }
 }
+
+/* T5: the acta de despacho inside the transfer detail. The block shows what the paper carries so
+   nobody has to download it to know (S6); every value is a token of the house and the block
+   never prints money (S9). */
+.transfer-acta {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 16px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  overflow-wrap: anywhere;
+}
+.transfer-acta-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+.transfer-acta-head > div { min-width: 0; }
+.transfer-acta h2 { font-size: 18px; line-height: 24px; font-weight: 600; }
+.transfer-acta-head p { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.transfer-acta-reason { max-width: 60ch; }
+.transfer-acta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.transfer-acta-tag {
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.transfer-acta .transfer-acta-download,
+.transfer-acta .transfer-acta-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--wine);
+  border-radius: 4px;
+  background: var(--wine);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.transfer-acta .transfer-acta-download:hover { background: var(--hover); border-color: var(--hover); }
+.transfer-acta .transfer-acta-actions button:disabled {
+  border-color: #AAA5AA;
+  background: #EFEDEF;
+  color: #595459;
+}
+.transfer-acta-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+.transfer-acta-facts > div { min-width: 0; padding: 14px 16px; background: white; }
+.transfer-acta-facts dt {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.transfer-acta-facts dd {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-acta-facts dd.transfer-acta-stamp { color: var(--wine); }
+.transfer-acta-facts small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.transfer-acta-quiet { display: grid; gap: 6px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.transfer-acta-quiet b { color: #242124; font-weight: 600; }
+.transfer-acta-frozen {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.transfer-acta-frozen b { color: #242124; }
+@media (max-width: 767px) {
+  .transfer-acta { padding: 16px; }
+  .transfer-acta-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .transfer-acta-actions { width: 100%; }
+  .transfer-acta .transfer-acta-download,
+  .transfer-acta .transfer-acta-actions button { flex: 1 1 auto; }
+}
+@media (max-width: 600px) {
+  .transfer-acta-actions { align-items: stretch; flex-direction: column; }
+  .transfer-acta-tag { align-self: flex-start; }
+  .transfer-acta-facts > div { padding: 12px; }
+  .transfer-acta-facts dd { font-size: 14px; }
+}

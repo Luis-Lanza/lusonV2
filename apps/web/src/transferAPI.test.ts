@@ -1,6 +1,6 @@
 import { identityOf } from './model';
 import { describe, expect, it, vi } from 'vitest';
-import { createTransferAPI, TransferAPIError } from './transferAPI';
+import { createTransferAPI, transferDispatchActFileName, transferDispatchActPath, TransferAPIError } from './transferAPI';
 import { parseTransferRecord, type TransferCreateInput } from './transferModel';
 
 const wire = {
@@ -607,6 +607,17 @@ describe('T3 decision replies must prove the confirmed line identity', () => {
       await expect(createTransferAPI(fetch).decide(parseTransferRecord(JSON.stringify(wire)), action, 'memory_csrf'))
         .rejects.toMatchObject({ code: 'invalid_response', status: 200, uncertainCreation: false, uncertainDecision: true });
       expect(fetch).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
+describe('T5 dispatch acta download path', () => {
+  it('names the paper route and the file after the transfer reference, without fetching', () => {
+    expect(transferDispatchActPath('418')).toBe('/api/transfers/418/dispatch-act.pdf');
+    expect(transferDispatchActFileName('TR-418')).toBe('acta-TR-418.pdf');
+    // A rejected route identifier is refused locally, exactly like every other detail path.
+    for (const badID of ['0', '01', '1/accept', '1?x=1']) {
+      expect(() => transferDispatchActPath(badID)).toThrow();
     }
   });
 });

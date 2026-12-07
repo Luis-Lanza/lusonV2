@@ -11,6 +11,7 @@ import type { useTransferUnifiedReconciliations } from './useTransferUnifiedReco
 import type { TransferModalFocusBinding } from './transferModalFocus';
 import { projectUnifiedReceived } from './transferUnifiedReconciliationView';
 import TransferActivity from './TransferActivity';
+import TransferDispatchAct from './TransferDispatchAct';
 import { Icon } from './icons';
 import './transfer-detail.css';
 import './transfer-approved.css';
@@ -223,6 +224,7 @@ export default function TransferDetail(props: TransferDetailProps) {
       <footer><p>{!pendingApprover && <>Pendiente de aprobación de {record.approver_location_name}.<br /></>}
         {proposal ? 'Esta propuesta todavía no reserva ni mueve stock. ' : ''}Al aprobar se reservan las cantidades, sin mover stock.</p>{props.actions?.(stock)}</footer>
     </section>
+    <TransferDispatchAct record={record} />
     {historyOpen && <section id="pending-transfer-history" className="transfer-history pending" aria-label={transitHistoryLabel}>
       <h2>{transitHistoryLabel}</h2>
       <TransferActivity activity={record.activity} />
@@ -248,6 +250,7 @@ export default function TransferDetail(props: TransferDetailProps) {
       <footer><p>{closedParticipant ? <>{direct ? 'El envío completo fue cancelado' : `La ${subject.toLowerCase()} completa fue ${transferStatusLabel(record).toLowerCase()}`}. {closedImpact}</> : <>Las {transferQuantityTotal(record).toString()} baterías están reservadas en {record.origin_location_name}. Pendiente de despacho{session.identity.location.id !== record.origin_location_id && <> desde {record.origin_location_name}</>}.</>}</p>
         {props.actions?.(stock)}</footer>
     </section>
+    <TransferDispatchAct record={record} />
     {historyOpen && <section id="approved-transfer-history" className={`transfer-history ${record.status}`} aria-label={transitHistoryLabel}>
       <h2>{transitHistoryLabel}</h2>
       <TransferActivity activity={record.activity} />
@@ -273,6 +276,7 @@ export default function TransferDetail(props: TransferDetailProps) {
       <footer><p>Pendiente de recepción en {record.destination_location_name}. El stock todavía no fue acreditado.</p>
         {props.actions?.(stock)}</footer>
     </section>
+    <TransferDispatchAct record={record} />
     {historyOpen && <section id="transit-transfer-history" className="transfer-history in_transit" aria-label={transitHistoryLabel}>
       <h2>{transitHistoryLabel}</h2>
       <TransferActivity activity={record.activity} />
@@ -438,5 +442,6 @@ export default function TransferDetail(props: TransferDetailProps) {
         </ol>
       </section>}
     </div></div>
+    <TransferDispatchAct record={record} />
   </div>;
 }
