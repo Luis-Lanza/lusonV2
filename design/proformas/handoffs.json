@@ -3,13 +3,13 @@
   "chosen": "01-mostrador-con-rail.html",
   "handoffs": {
     "01-mostrador-con-rail.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-06T18:33:54.482Z",
       "startedAt": "2026-12-06T18:34:17.977Z",
-      "implementedAt": null,
+      "implementedAt": "2026-12-07T02:53:16.120Z",
       "feature": "odd/tasks/proformas.md",
-      "note": "Implementando T1-T3: esquema, dominio y el render del papel A4."
+      "note": "Implementado: pantalla de sucursal y de almacén, historial con anulación y el A4. Verificado de punta a punta."
     }
   }
 }
