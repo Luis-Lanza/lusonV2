@@ -198,11 +198,44 @@ func TestTransferActOverPostgreSQL(t *testing.T) {
 	// The same row and the same guard for the account that audits it: the warehouse does download it.
 	transferActDownload(t, f, 1, warehouseActa, fromWarehouse.Reference)
 
-	// A dispatch that records no dispatcher cannot print the paper, and the client can do nothing
-	// about it: the refusal is the house envelope's outage, never a paper with a blank line.
+	// A dispatched transfer really happened, so it always has a paper: an account created without a
+	// display name is named by its username, exactly as the screen names it, and the act is a
+	// download like any other (S6).
 	if _, err := f.p.Exec(f.ctx, `UPDATE auth_accounts SET display_name='' WHERE id=2`); err != nil {
-		t.Fatalf("the anonymous dispatcher of the fixture could not be set: %v", err)
+		t.Fatalf("the nameless dispatcher of the fixture could not be set: %v", err)
 	}
-	anonymous := transferActDispatched(t, f, 3, 2, "transfer-act-key-0003")
-	expectTransferError(t, f.request(t, 2, "GET", "/api/transfers/"+anonymous.ID+transferActPath, ""), 503, "service_unavailable")
+	var dispatcherUsername string
+	if err := f.p.QueryRow(f.ctx, `SELECT username FROM auth_accounts WHERE id=2`).Scan(&dispatcherUsername); err != nil {
+		t.Fatalf("the dispatcher's username could not be read: %v", err)
+	}
+	nameless := transferActDispatched(t, f, 3, 2, "transfer-act-key-0003")
+	namelessPaper := transferActDownload(t, f, 2, "/api/transfers/"+nameless.ID+transferActPath, nameless.Reference)
+	if drawn := receiptDrawn(namelessPaper); !strings.Contains(drawn, dispatcherUsername) {
+		t.Fatalf("the act of a nameless account does not draw the username %q:\n%s", dispatcherUsername, drawn)
+	}
+
+	// The state that really has no person -- a dispatch whose own activity is gone -- cannot print a
+	// paper, and the client can do nothing about it: the refusal is the house envelope's outage.
+	transferActDropDispatchActivity(t, f, transferActID(t, nameless.ID))
+	expectTransferError(t, f.request(t, 2, "GET", "/api/transfers/"+nameless.ID+transferActPath, ""), 503, "service_unavailable")
+}
+
+// transferActDropDispatchActivity states the one dispatched shape the product never writes: the
+// transfer left its origin but the activity that says who dispatched is gone, so the paper has no
+// person at all. The history is append-only, so the fixture disables its own trigger for the one
+// delete and restores it before the route is asked anything.
+func transferActDropDispatchActivity(t *testing.T, f *transferHTTPFixture, id int64) {
+	t.Helper()
+	if _, err := f.p.Exec(f.ctx, `ALTER TABLE transfer_personal_activity
+ DISABLE TRIGGER protect_transfer_personal_activity`); err != nil {
+		t.Fatalf("the fixture could not state a dispatch without its activity: %v", err)
+	}
+	_, deleteErr := f.p.Exec(f.ctx, `DELETE FROM transfer_personal_activity WHERE request_id=$1 AND action='dispatch'`, id)
+	if _, restore := f.p.Exec(f.ctx, `ALTER TABLE transfer_personal_activity
+ ENABLE TRIGGER protect_transfer_personal_activity`); restore != nil {
+		t.Fatalf("the fixture could not restore the history's protection: %v", restore)
+	}
+	if deleteErr != nil {
+		t.Fatalf("the fixture could not remove the dispatch activity: %v", deleteErr)
+	}
 }
