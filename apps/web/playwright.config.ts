@@ -92,6 +92,18 @@ export default defineConfig({
       testMatch: /acta-despacho\/.*\.spec\.ts/,
       dependencies: ['sesiones'],
     },
+    // La auditoría de despachos del Almacén (odd/tasks/auditoria-despachos.md, T5): la pantalla que lee las
+    // transferencias de todas las sucursales, incluidas las que se movieron entre dos sucursales sin pasar por
+    // el Almacén, y la única acción que ofrece —el acta de lo que ya salió. Su dueña es la sesión de la
+    // administración, como el libro y el consolidado, así que tiene proyecto propio y se declara antes de
+    // `flujos` por la misma razón: el directorio nuevo no debe heredar la sesión de la sucursal A que la
+    // expresión de `flujos` declara. Tampoco hereda el piso de stock: cada spec arma sus propias
+    // transferencias con los actos del acta, que es de donde reusa el arnés.
+    {
+      name: 'auditoría',
+      testMatch: /auditoria-despachos\/.*\.spec\.ts/,
+      dependencies: ['sesiones'],
+    },
     // El resto del producto, un directorio por grupo de pantallas (odd/tasks/e2e-all-flows.md).
     {
       name: 'flujos',

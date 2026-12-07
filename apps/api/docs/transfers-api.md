@@ -57,6 +57,10 @@ never registers transfers: those routes remain 404 for legacy callers.
 | `/api/transfers/{id}/unified-reconciliations/accept` | POST | Immutable persisted reconciliation acceptance operation, 200 first/replay |
 | `/api/transfers/{id}/unified-reconciliations/reject` | POST | Immutable persisted reconciliation rejection operation, 200 first/replay |
 
+The warehouse's read-only audit of **every** transfer of the installation — including the ones it is
+not a party to — lives on its own warehouse-only route, `GET /api/warehouse/transfers`, never here:
+see [warehouse dispatch audit](warehouse-transfer-audit.md) for its guard, filters and answer.
+
 Unsupported methods return 405 with exact `Allow: GET, POST` for the collection
 and `Allow: GET` for numeric detail and the exact static counts route. HEAD is
 not implicitly enabled; `/api/transfers/counts/` is not an alias.

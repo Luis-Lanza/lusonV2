@@ -60,6 +60,19 @@ describe('T6 private navigation and existing transfer paths', () => {
       expect(readNavigation()).toEqual({ section: 'inventory' });
     }
   });
+  it('gives the audit of every dispatch a hash of its own, beside the ledger', () => {
+    expect(navigationHash({ section: 'dispatchAudit' })).toBe('#/auditoria-despachos');
+    writeNavigation({ section: 'dispatchAudit' });
+    expect(window.location.hash).toBe('#/auditoria-despachos');
+    expect(readNavigation()).toEqual({ section: 'dispatchAudit' });
+    // Neither the audit nor the ledger swallows the other, and a path below either is not a screen.
+    window.history.replaceState(null, '', '/#/libro-de-todo');
+    expect(readNavigation()).toEqual({ section: 'ledger' });
+    for (const hash of ['/#/auditoria-despachos/431', '/#/auditoria-despachos-almacen']) {
+      window.history.replaceState(null, '', hash);
+      expect(readNavigation()).toEqual({ section: 'inventory' });
+    }
+  });
   it('gives the warehouse settlement workspace and the branch decision their own hashes', () => {
     expect(navigationHash({ section: 'settlements' })).toBe('#/rendiciones');
     expect(navigationHash({ section: 'settlementDecision' })).toBe('#/rendicion');

@@ -206,6 +206,12 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("API initialization failed")
 	}
+	// The warehouse's dispatch audit mounts after the ledger, on the same permission: it reads every
+	// transfer of every branch in one list, it owns only its own path, and it writes nothing at all.
+	api, err = httpapi.NewWithWarehouseTransfers(api, service, httpCfg, transfers.New(pool))
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
 	handler, err := webui.New(os.Getenv("LUSON_WEB_DIR"), api)
 	if err != nil {
 		return errors.New("invalid public asset directory")

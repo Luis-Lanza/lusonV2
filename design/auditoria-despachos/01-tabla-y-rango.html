@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auditoría de despachos · una tabla y un rango · Luson</title>
+<style>
+  /* Dirección 1 · Una tabla y un rango.
+     Sólo tokens de design/system.md: los seis del :root de style.css, los pares de estado que el
+     producto ya usa (recibida, aprobada, en tránsito, rechazada/anulada, deshabilitado) y las
+     sombras/radios de la tabla. Ningún color fuera de las tablas del sistema. */
+  :root{
+    --wine:#7A1F3D; --hover:#5B162D; --tint:#F5E8ED; --page:#F8F6F4;
+    --border:#DED7DA; --muted:#6B6267; --ink:#242124; --surface:#FFFFFF;
+    --received-ink:#047857; --received-bg:#ECFDF5; --received-border:#A7F3D0;
+    --approved-ink:#22633B; --approved-bg:#EDF7F0;
+    --transit-ink:#624A53; --transit-bg:#F4ECEF; --transit-border:#DDBCC7;
+    --reject-ink:#991515; --shortage-bg:#FFF0F0; --shortage-border:#FFDAD6;
+    --disabled-ink:#595459; --disabled-bg:#EFEDEF; --disabled-border:#AAA5AA;
+    --skeleton:#F2EEF0; --soft-shadow:#2421240D;
+    --mono:ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--page); color:var(--ink); font:14px/1.45 sans-serif; -webkit-font-smoothing:antialiased}
+  .sr-only{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
+    clip:rect(0 0 0 0); white-space:nowrap; border:0}
+
+  .screen{max-width:1560px; margin:0 auto; padding:32px 40px 56px; display:flex; flex-direction:column;
+    gap:16px; min-width:0}
+  h1,h2,h3,p,dl,dd{margin:0}
+
+  /* Encabezado: el lugar, el título y la declaración de solo lectura. */
+  .topline{display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap}
+  .heading{display:grid; gap:4px; min-width:0}
+  .crumb{color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase}
+  h1{font-size:22px; font-weight:600; letter-spacing:-.015em; line-height:28px; overflow-wrap:anywhere}
+  .lede{color:var(--muted); font-size:13px; line-height:18px; max-width:96ch}
+  .readonly{align-self:flex-start; border:1px solid var(--border); border-radius:999px; background:var(--surface);
+    color:var(--muted); font-size:12px; padding:4px 11px; white-space:nowrap}
+
+  /* La franja de filtros: estado, origen, destino y el rango de fechas. Manda la pantalla. */
+  .filters{display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; padding:14px 16px;
+    background:var(--surface); border:1px solid var(--border); border-radius:8px}
+  .field{display:grid; gap:4px; min-width:0}
+  .field label{color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase}
+  .field select, .field input{font:inherit; font-size:13px; color:var(--ink); background:var(--surface);
+    border:1px solid var(--muted); border-radius:4px; padding:7px 10px; min-height:44px; max-width:100%}
+  .field select{min-width:190px}
+  .field.date input{min-width:150px; font-variant-numeric:tabular-nums}
+  .field select:focus-visible, .field input:focus-visible{outline:2px solid var(--wine); outline-offset:3px}
+  .spacer{flex:1 1 auto}
+  .reset{min-height:44px; font:inherit; font-size:13px; color:var(--ink); background:var(--surface);
+    border:1px solid var(--muted); border-radius:4px; padding:8px 12px; cursor:pointer}
+  .reset:hover{background:var(--tint)}
+  .reset:focus-visible{outline:2px solid var(--wine); outline-offset:3px}
+
+  .filter-note{color:var(--muted); font-size:12px; line-height:18px; max-width:112ch}
+  .filter-note strong{color:var(--ink); font-weight:600}
+
+  .list-head{display:flex; align-items:baseline; justify-content:space-between; gap:16px; flex-wrap:wrap}
+  .list-head h2{color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase}
+  .list-count{color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums}
+
+  /* La tabla densa: una fila por transferencia, el acta al final de cada fila. */
+  .grid-wrap{background:var(--surface); border:1px solid var(--border); border-radius:4px;
+    box-shadow:0 1px 2px var(--soft-shadow); overflow-x:auto}
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  caption{text-align:left}
+  .grid thead th{height:40px; padding:0 10px; background:var(--page); border-bottom:1px solid var(--border);
+    color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.03em; text-transform:uppercase;
+    text-align:left; white-space:nowrap}
+  .grid tbody th, .grid tbody td{padding:6px 10px; border-bottom:1px solid var(--border); vertical-align:middle}
+  .grid tbody tr:last-child th, .grid tbody tr:last-child td{border-bottom:0}
+  .grid tbody tr:hover th, .grid tbody tr:hover td{background:var(--page)}
+  .grid th:first-child, .grid td:first-child{padding-left:16px}
+  .grid th:last-child, .grid td:last-child{padding-right:16px}
+  .grid tbody th{text-align:left; font-weight:400}
+  .code{font-family:var(--mono); font-size:12.5px; font-weight:600; color:var(--wine); white-space:nowrap}
+  .grid .num{text-align:right; font-variant-numeric:tabular-nums}
+  .when{color:var(--ink); font-variant-numeric:tabular-nums; white-space:nowrap}
+  .none{color:var(--muted)}
+  .branch{overflow-wrap:anywhere}
+
+  /* Tipo y estado: la etiqueta siempre escrita, el color nunca solo. */
+  .kind{display:inline-flex; align-items:center; padding:3px 10px; border-radius:999px; background:var(--tint);
+    color:var(--wine); font-size:11.5px; font-weight:600; white-space:nowrap}
+  .pill{display:inline-flex; align-items:center; padding:2px 9px; border-radius:999px; font-size:11px;
+    font-weight:600; white-space:nowrap; border:1px solid var(--border); background:var(--page); color:var(--muted)}
+  .pill.ok{background:var(--received-bg); border-color:var(--received-border); color:var(--received-ink)}
+  .pill.approved{background:var(--approved-bg); border-color:var(--received-border); color:var(--approved-ink)}
+  .pill.transit{background:var(--transit-bg); border-color:var(--transit-border); color:var(--transit-ink)}
+  .pill.rejected{background:var(--shortage-bg); border-color:var(--shortage-border); color:var(--reject-ink)}
+
+  /* El acta, con el tratamiento ya elegido: vino cuando hay despacho, deshabilitado con su razón. */
+  .acta-cell{text-align:right; white-space:nowrap}
+  .acta-action{display:grid; gap:4px; justify-items:end}
+  .grid .acta-cell button{min-height:44px; padding:0 12px; font:inherit; font-size:12.5px; font-weight:600;
+    border-radius:4px; border:1px solid var(--wine); background:var(--wine); color:#FFFFFF; cursor:pointer}
+  .grid .acta-cell button:hover{background:var(--hover); border-color:var(--hover)}
+  .grid .acta-cell button:focus-visible{outline:2px solid var(--wine); outline-offset:3px}
+  .grid .acta-cell button:disabled{background:var(--disabled-bg); border-color:var(--disabled-border);
+    color:var(--disabled-ink); cursor:not-allowed}
+  .acta-reason{color:var(--muted); font-size:11px; font-weight:400; line-height:15px; white-space:normal;
+    text-align:right; max-width:22ch}
+
+  /* Paginado del contrato: 25 por página, la más reciente primero. */
+  .pager{display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+    padding:10px 16px; background:var(--page); border:1px solid var(--border); border-radius:4px;
+    color:var(--muted); font-size:11px; line-height:16px}
+  .pager .controls{display:flex; align-items:center; gap:6px}
+  .pager button{min-height:44px; min-width:44px; font:inherit; font-size:12px; color:var(--ink);
+    background:var(--surface); border:1px solid var(--muted); border-radius:4px; padding:5px 10px; cursor:pointer}
+  .pager button:hover:not(:disabled){background:var(--tint)}
+  .pager button:focus-visible{outline:2px solid var(--wine); outline-offset:3px}
+  .pager button:disabled{background:var(--disabled-bg); border-color:var(--disabled-border);
+    color:var(--disabled-ink); cursor:not-allowed}
+  .current-page{padding:7px 11px; background:var(--wine); color:#FFFFFF; font-size:12px; font-weight:700;
+    border-radius:3px}
+
+  .note{border-top:1px solid var(--border); padding-top:14px; color:var(--muted); font-size:12px;
+    line-height:18px; max-width:112ch}
+  .note strong{color:var(--wine); font-weight:600}
+
+  /* Los otros dos estados de la pantalla, mostrados sólo en esta dirección. */
+  .states{display:grid; gap:12px; border-top:1px solid var(--border); padding-top:16px}
+  .states h2{color:var(--muted); font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase}
+  .states-grid{display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px}
+  .state-card{background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:16px;
+    display:grid; gap:10px; align-content:start}
+  .state-card h3{font-size:13px; font-weight:600}
+  .state-card p{color:var(--muted); font-size:12px; line-height:18px}
+  .state-card .theirs{border-top:1px dashed var(--border); padding-top:10px}
+  .skeleton{display:grid; gap:10px}
+  .skeleton span{display:block; height:12px; border-radius:3px; background:var(--skeleton)}
+  .skeleton span:nth-child(1){width:74%}
+  .skeleton span:nth-child(2){width:91%}
+  .skeleton span:nth-child(3){width:58%}
+  .empty-box{border:1px dashed var(--border); border-radius:8px; padding:14px; display:grid; gap:10px;
+    justify-items:start}
+  .empty-box p{color:var(--muted); font-size:13px; line-height:18px}
+  .empty-box b{color:var(--ink); font-weight:600}
+
+  /* Angosto: cada fila es una ficha con sus etiquetas, y nunca se pierde la referencia ni el acta. */
+  @media (max-width:1080px){
+    .screen{padding:24px 20px 48px}
+    .grid-wrap{overflow-x:visible}
+    .grid thead{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0)}
+    .grid, .grid tbody, .grid tbody tr, .grid tbody th, .grid tbody td{display:block; width:100%}
+    .grid tbody tr{padding:12px 14px; border-bottom:1px solid var(--border)}
+    .grid tbody tr:last-child{border-bottom:0}
+    .grid tbody tr:hover th, .grid tbody tr:hover td{background:none}
+    .grid tbody th, .grid tbody td{padding:3px 0; border:0; display:grid;
+      grid-template-columns:104px minmax(0, 1fr); gap:10px; align-items:baseline}
+    .grid tbody th::before, .grid tbody td::before{content:attr(data-label); color:var(--muted);
+      font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase}
+    /* Un chip dentro de una celda de rejilla no debe estirarse hasta el borde de la ficha. */
+    .grid tbody th > *, .grid tbody td > *{justify-self:start; max-width:100%}
+    .grid tbody tr:hover{background:var(--page)}
+    .grid .num, .grid .acta-cell{text-align:left}
+    .grid td:first-child, .grid th:first-child{padding-left:0}
+    .grid td:last-child{padding-right:0}
+    .acta-action{justify-items:start}
+    .acta-reason{text-align:left; max-width:100%}
+    .states-grid{grid-template-columns:minmax(0, 1fr)}
+  }
+  @media (max-width:560px){
+    .screen{padding:20px 16px 40px}
+    .field{width:100%}
+    .field select, .field input{width:100%; min-width:0}
+    .filters .spacer{display:none}
+    .filters .reset{width:100%}
+    .grid tbody th, .grid tbody td{grid-template-columns:minmax(0, 1fr); gap:2px}
+    .grid tbody th::before, .grid tbody td::before{font-size:10px}
+    .pager{flex-direction:column; align-items:flex-start}
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{transition:none !important; animation:none !important; scroll-behavior:auto !important}
+  }
+</style>
+</head>
+<body>
+<main class="screen" aria-labelledby="page-title">
+  <div class="topline">
+    <div class="heading">
+      <small class="crumb">Almacén · transferencias de todas las sucursales</small>
+      <h1 id="page-title">Auditoría de despachos</h1>
+      <p class="lede">Todas las transferencias de todas las sucursales, en cualquier estado, incluidas las que se
+        movieron entre dos sucursales sin pasar por el Almacén. Se leen y no se tocan: la única acción de cada
+        renglón es descargar el acta de lo que ya salió.</p>
+    </div>
+    <p class="readonly">Solo lectura</p>
+  </div>
+
+  <form class="filters" aria-label="Filtros de la auditoría de despachos" onsubmit="return false">
+    <div class="field">
+      <label for="f-estado">Estado</label>
+      <select id="f-estado">
+        <option selected>Todos</option>
+        <option>Pendiente</option>
+        <option>Aprobada</option>
+        <option>Rechazada</option>
+        <option>En tránsito</option>
+        <option>Recibida</option>
+        <option>Anulada</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-origen">Sucursal de origen</label>
+      <select id="f-origen">
+        <option selected>Todas las sucursales</option>
+        <option>Almacén</option>
+        <option>Sucursal A</option>
+        <option>Sucursal B</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-destino">Sucursal de destino</label>
+      <select id="f-destino">
+        <option selected>Todas las sucursales</option>
+        <option>Almacén</option>
+        <option>Sucursal A</option>
+        <option>Sucursal B</option>
+      </select>
+    </div>
+    <div class="field date">
+      <label for="f-desde">Desde</label>
+      <input id="f-desde" type="date" value="2026-12-01">
+    </div>
+    <div class="field date">
+      <label for="f-hasta">Hasta</label>
+      <input id="f-hasta" type="date" value="2026-12-07">
+    </div>
+    <span class="spacer"></span>
+    <button type="button" class="reset">Limpiar filtros</button>
+  </form>
+
+  <p class="filter-note">El rango de fechas filtra por la fecha de <strong>creación</strong> de la transferencia,
+    no por la de despacho: así entra también la que nunca se despachó. La fecha de despacho se muestra como dato
+    en su columna y no se filtra.</p>
+
+  <div class="list-head">
+    <h2 id="list-title">Todas las transferencias · 01/12/2026 – 07/12/2026</h2>
+    <p class="list-count" aria-live="polite">11 transferencias · 3 sucursales</p>
+  </div>
+
+  <div class="grid-wrap">
+    <table class="grid" aria-labelledby="list-title">
+      <caption class="sr-only">Transferencias de todas las sucursales en cualquier estado, de la más reciente a la
+        más antigua por fecha de creación, con el botón del acta de despacho en cada renglón.</caption>
+      <thead>
+        <tr>
+          <th scope="col">Referencia</th>
+          <th scope="col">Tipo</th>
+          <th scope="col">Estado</th>
+          <th scope="col">Origen</th>
+          <th scope="col">Destino</th>
+          <th scope="col">Creada</th>
+          <th scope="col">Despachada</th>
+          <th scope="col" class="num">Líneas</th>
+          <th scope="col" class="num">Unidades</th>
+          <th scope="col">Acta</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-431</span></th>
+          <td data-label="Tipo"><span class="kind">Otros productos</span></td>
+          <td data-label="Estado"><span class="pill ok">Recibida</span></td>
+          <td data-label="Origen" class="branch">Almacén</td>
+          <td data-label="Destino" class="branch">Sucursal A</td>
+          <td data-label="Creada" class="when">07/12/2026 · 08:52</td>
+          <td data-label="Despachada" class="when">07/12/2026 · 10:14</td>
+          <td data-label="Líneas" class="num">3</td>
+          <td data-label="Unidades" class="num">18</td>
+          <td data-label="Acta" class="acta-cell">
+            <button type="button" class="acta" aria-label="Descargar el acta de TR-431 en PDF">Descargar el acta (PDF)</button>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-430</span></th>
+          <td data-label="Tipo"><span class="kind">Baterías</span></td>
+          <td data-label="Estado"><span class="pill transit">En tránsito</span></td>
+          <td data-label="Origen" class="branch">Sucursal A</td>
+          <td data-label="Destino" class="branch">Sucursal B</td>
+          <td data-label="Creada" class="when">07/12/2026 · 07:36</td>
+          <td data-label="Despachada" class="when">07/12/2026 · 09:05</td>
+          <td data-label="Líneas" class="num">5</td>
+          <td data-label="Unidades" class="num">34</td>
+          <td data-label="Acta" class="acta-cell">
+            <button type="button" class="acta" aria-label="Descargar el acta de TR-430 en PDF">Descargar el acta (PDF)</button>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-429</span></th>
+          <td data-label="Tipo"><span class="kind">Baterías</span></td>
+          <td data-label="Estado"><span class="pill">Anulada</span></td>
+          <td data-label="Origen" class="branch">Sucursal B</td>
+          <td data-label="Destino" class="branch">Almacén</td>
+          <td data-label="Creada" class="when">06/12/2026 · 17:41</td>
+          <td data-label="Despachada" class="when"><span class="none">—</span><span class="sr-only">Sin despacho</span></td>
+          <td data-label="Líneas" class="num">2</td>
+          <td data-label="Unidades" class="num">6</td>
+          <td data-label="Acta" class="acta-cell">
+            <span class="acta-action">
+              <button type="button" disabled>Descargar el acta (PDF)</button>
+              <small class="acta-reason">Se anuló sin despachar</small>
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-428</span></th>
+          <td data-label="Tipo"><span class="kind">Otros productos</span></td>
+          <td data-label="Estado"><span class="pill rejected">Rechazada</span></td>
+          <td data-label="Origen" class="branch">Sucursal B</td>
+          <td data-label="Destino" class="branch">Sucursal A</td>
+          <td data-label="Creada" class="when">06/12/2026 · 15:12</td>
+          <td data-label="Despachada" class="when"><span class="none">—</span><span class="sr-only">Sin despacho</span></td>
+          <td data-label="Líneas" class="num">1</td>
+          <td data-label="Unidades" class="num">4</td>
+          <td data-label="Acta" class="acta-cell">
+            <span class="acta-action">
+              <button type="button" disabled>Descargar el acta (PDF)</button>
+              <small class="acta-reason">Rechazada: nunca salió</small>
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-427</span></th>
+          <td data-label="Tipo"><span class="kind">Baterías</span></td>
+          <td data-label="Estado"><span class="pill approved">Aprobada</span></td>
+          <td data-label="Origen" class="branch">Almacén</td>
+          <td data-label="Destino" class="branch">Sucursal B</td>
+          <td data-label="Creada" class="when">06/12/2026 · 11:03</td>
+          <td data-label="Despachada" class="when"><span class="none">—</span><span class="sr-only">Sin despacho</span></td>
+          <td data-label="Líneas" class="num">4</td>
+          <td data-label="Unidades" class="num">22</td>
+          <td data-label="Acta" class="acta-cell">
+            <span class="acta-action">
+              <button type="button" disabled>Descargar el acta (PDF)</button>
+              <small class="acta-reason">Aprobada, sin despachar</small>
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-426</span></th>
+          <td data-label="Tipo"><span class="kind">Baterías</span></td>
+          <td data-label="Estado"><span class="pill ok">Recibida</span></td>
+          <td data-label="Origen" class="branch">Sucursal A</td>
+          <td data-label="Destino" class="branch">Almacén</td>
+          <td data-label="Creada" class="when">05/12/2026 · 16:28</td>
+          <td data-label="Despachada" class="when">05/12/2026 · 18:02</td>
+          <td data-label="Líneas" class="num">6</td>
+          <td data-label="Unidades" class="num">40</td>
+          <td data-label="Acta" class="acta-cell">
+            <button type="button" class="acta" aria-label="Descargar el acta de TR-426 en PDF">Descargar el acta (PDF)</button>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-425</span></th>
+          <td data-label="Tipo"><span class="kind">Otros productos</span></td>
+          <td data-label="Estado"><span class="pill">Pendiente</span></td>
+          <td data-label="Origen" class="branch">Sucursal A</td>
+          <td data-label="Destino" class="branch">Sucursal B</td>
+          <td data-label="Creada" class="when">05/12/2026 · 09:15</td>
+          <td data-label="Despachada" class="when"><span class="none">—</span><span class="sr-only">Sin despacho</span></td>
+          <td data-label="Líneas" class="num">2</td>
+          <td data-label="Unidades" class="num">9</td>
+          <td data-label="Acta" class="acta-cell">
+            <span class="acta-action">
+              <button type="button" disabled>Descargar el acta (PDF)</button>
+              <small class="acta-reason">Pendiente de aprobación</small>
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-424</span></th>
+          <td data-label="Tipo"><span class="kind">Baterías</span></td>
+          <td data-label="Estado"><span class="pill transit">En tránsito</span></td>
+          <td data-label="Origen" class="branch">Sucursal B</td>
+          <td data-label="Destino" class="branch">Sucursal A</td>
+          <td data-label="Creada" class="when">04/12/2026 · 18:02</td>
+          <td data-label="Despachada" class="when">05/12/2026 · 08:20</td>
+          <td data-label="Líneas" class="num">3</td>
+          <td data-label="Unidades" class="num">15</td>
+          <td data-label="Acta" class="acta-cell">
+            <button type="button" class="acta" aria-label="Descargar el acta de TR-424 en PDF">Descargar el acta (PDF)</button>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-423</span></th>
+          <td data-label="Tipo"><span class="kind">Baterías</span></td>
+          <td data-label="Estado"><span class="pill ok">Recibida</span></td>
+          <td data-label="Origen" class="branch">Almacén</td>
+          <td data-label="Destino" class="branch">Sucursal B</td>
+          <td data-label="Creada" class="when">04/12/2026 · 10:44</td>
+          <td data-label="Despachada" class="when">04/12/2026 · 13:10</td>
+          <td data-label="Líneas" class="num">7</td>
+          <td data-label="Unidades" class="num">48</td>
+          <td data-label="Acta" class="acta-cell">
+            <button type="button" class="acta" aria-label="Descargar el acta de TR-423 en PDF">Descargar el acta (PDF)</button>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-422</span></th>
+          <td data-label="Tipo"><span class="kind">Otros productos</span></td>
+          <td data-label="Estado"><span class="pill">Anulada</span></td>
+          <td data-label="Origen" class="branch">Sucursal A</td>
+          <td data-label="Destino" class="branch">Almacén</td>
+          <td data-label="Creada" class="when">03/12/2026 · 17:25</td>
+          <td data-label="Despachada" class="when"><span class="none">—</span><span class="sr-only">Sin despacho</span></td>
+          <td data-label="Líneas" class="num">1</td>
+          <td data-label="Unidades" class="num">3</td>
+          <td data-label="Acta" class="acta-cell">
+            <span class="acta-action">
+              <button type="button" disabled>Descargar el acta (PDF)</button>
+              <small class="acta-reason">Se anuló sin despachar</small>
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <th scope="row" data-label="Referencia"><span class="code">TR-421</span></th>
+          <td data-label="Tipo"><span class="kind">Baterías</span></td>
+          <td data-label="Estado"><span class="pill ok">Recibida</span></td>
+          <td data-label="Origen" class="branch">Sucursal B</td>
+          <td data-label="Destino" class="branch">Almacén</td>
+          <td data-label="Creada" class="when">03/12/2026 · 08:10</td>
+          <td data-label="Despachada" class="when">03/12/2026 · 10:35</td>
+          <td data-label="Líneas" class="num">4</td>
+          <td data-label="Unidades" class="num">26</td>
+          <td data-label="Acta" class="acta-cell">
+            <button type="button" class="acta" aria-label="Descargar el acta de TR-421 en PDF">Descargar el acta (PDF)</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="pager">
+    <span>Renglones 1 a 11 de 11 · de la más reciente a la más antigua por fecha de creación</span>
+    <span class="controls">
+      <button type="button" aria-label="Página anterior" disabled>‹<span> Anterior</span></button>
+      <span class="current-page" aria-current="page">1</span>
+      <button type="button" aria-label="Página siguiente" disabled><span>Siguiente </span>›</button>
+      <span>25 por página</span>
+    </span>
+  </div>
+
+  <p class="note"><strong>Qué no hace esta pantalla:</strong> no aprueba, no despacha, no recibe y no anula.
+    Ningún renglón cambia el estado de una transferencia; el único botón de la pantalla descarga el acta de un
+    despacho que ya ocurrió. Por eso el acta está deshabilitada —con su razón escrita al lado— en todo lo que no
+    llegó a salir de su sucursal: sin despacho no hay papel que firmar.</p>
+
+  <section class="states" aria-labelledby="states-title">
+    <h2 id="states-title">Los otros dos estados de la pantalla</h2>
+    <div class="states-grid">
+      <div class="state-card">
+        <h3>Cargando</h3>
+        <p role="status">Consultando las transferencias de todas las sucursales…</p>
+        <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+        <p class="theirs">La franja de filtros y el rango elegido quedan a la vista: se ve qué se está consultando,
+          no una pantalla en blanco.</p>
+      </div>
+      <div class="state-card">
+        <h3>Sin coincidencias</h3>
+        <div class="empty-box">
+          <p><b>Ninguna transferencia coincide con estos filtros.</b> Estado: En tránsito · Origen: Almacén ·
+            Del 01/12/2026 al 07/12/2026.</p>
+          <button type="button" class="reset">Limpiar filtros</button>
+        </div>
+        <p class="theirs">Los filtros no se borran solos: la pantalla dice cuáles están puestos y ofrece la vuelta
+          en el mismo lugar.</p>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

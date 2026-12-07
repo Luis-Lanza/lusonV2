@@ -2592,3 +2592,65 @@ describe('the consolidated metrics of every branch', () => {
     expect(consolidatedCalls(mock)).toHaveLength(0);
   });
 });
+
+// S1, S5, S10 · la auditoría de despachos es del Almacén y de nadie más: una sucursal no la ve en la barra
+// lateral, no la alcanza con un hash escrito y no puede pedir su lectura ni una vez.
+describe('warehouse dispatch audit section', () => {
+  const auditAnswer = (url: string) => {
+    const params = new URL(url, 'http://localhost').searchParams;
+    return transferResponse({ page: Number(params.get('page') ?? '1'),
+      page_size: Number(params.get('page_size') ?? '25'), status: params.get('status') ?? 'all',
+      total_count: '1', records: [{ id: '431', reference: 'TR-431', kind: 'request_stock',
+        status: 'received', origin_location_id: 1, origin_location_name: 'Almacén',
+        destination_location_id: 2, destination_location_name: 'Sucursal A',
+        created_at: '2026-12-07T12:52:00Z', dispatched_at: '2026-12-07T14:14:00Z',
+        line_count: '3', units: '18' }] });
+  };
+  const auditCalls = (mock: ReturnType<typeof setup>) =>
+    mock.mock.calls.filter(([url]) => String(url).startsWith('/api/warehouse/transfers'));
+
+  it('offers the audit to the warehouse and opens the real section, reading it once with a GET', async () => {
+    const mock = setup(session, url => url.startsWith('/api/warehouse/transfers')
+      ? Promise.resolve(auditAnswer(url)) : undefined);
+    render(<App />);
+    await inventory();
+    const navigation = screen.getByRole('navigation', { name: 'Navegación principal' });
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Auditoría de despachos' }));
+    await screen.findByRole('heading', { name: 'Auditoría de despachos' });
+    expect(window.location.hash).toBe('#/auditoria-despachos');
+    expect(screen.getByText('Luson Auditoría de despachos')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Descargar el acta de TR-431 en PDF' }))
+      .toHaveAttribute('href', '/api/transfers/431/dispatch-act.pdf');
+    expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Auditoría de despachos' })).toHaveAttribute('aria-current', 'page');
+    expect(auditCalls(mock)).toHaveLength(1);
+    expect(auditCalls(mock)[0][1]).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+    // Nothing of the screen writes: the only request of it is the read and the acta is an anchor.
+    expect(mock.mock.calls.some(([, init]) => init?.method !== undefined && init.method !== 'GET')).toBe(false);
+    passiveCounts(mock);
+  });
+
+  it('hides the audit from a branch and refuses a typed hash without asking for it', async () => {
+    window.history.replaceState(null, '', '/#/auditoria-despachos');
+    const mock = setup({ ...session, identity: { ...identity, account_id: 2, location: metadata.locations[1] } });
+    render(<App />);
+    await inventory();
+    expect(screen.queryByRole('button', { name: 'Auditoría de despachos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Auditoría de despachos' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
+    expect(auditCalls(mock)).toHaveLength(0);
+  });
+
+  it('restores a typed #/auditoria-despachos hash for the warehouse with a single read', async () => {
+    window.history.replaceState(null, '', '/#/auditoria-despachos');
+    const mock = setup(session, url => url.startsWith('/api/warehouse/transfers')
+      ? Promise.resolve(auditAnswer(url)) : undefined);
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Auditoría de despachos' });
+    expect(screen.getByRole('button', { name: 'Auditoría de despachos' })).toHaveAttribute('aria-current', 'page');
+    expect(auditCalls(mock)).toHaveLength(1);
+    expect(mock.mock.calls.some(([, init]) => init?.method !== undefined && init.method !== 'GET')).toBe(false);
+    passiveCounts(mock);
+  });
+});
