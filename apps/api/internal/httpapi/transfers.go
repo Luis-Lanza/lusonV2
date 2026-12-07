@@ -508,6 +508,7 @@ func (a *API) registerTransfers(mux *http.ServeMux, store *transfers.Store) {
 	mux.HandleFunc("/api/transfers/{id}/cancel", a.transferCancellation(store))
 	mux.HandleFunc("/api/transfers/{id}/receive", a.transferReceive(store))
 	mux.HandleFunc("/api/transfers/{id}/dispatch", a.transferDispatch(store))
+	mux.HandleFunc("/api/transfers/{id}"+transferActPath, a.transferAct(store))
 	mux.HandleFunc("/api/transfers/{id}/approve", a.transferDecision(store, true))
 	mux.HandleFunc("/api/transfers/{id}/reject", a.transferDecision(store, false))
 	mux.HandleFunc("/api/transfers/counts", a.transferCounts(store))
