@@ -1,6 +1,6 @@
 import { transferDetailPath } from './transferModel';
 
-export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
+export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'dispatchAudit' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
 
 export function readNavigation(): NavigationRoute {
   const hash = window.location.hash;
@@ -38,6 +38,9 @@ export function readNavigation(): NavigationRoute {
   // The ledger of every branch is a reading of its own, and the administrator's: its own hash and its own
   // gate, beside the consolidated metrics and never inside them (S1, S7).
   if (hash === '#/libro-de-todo') return { section: 'ledger' };
+  // The audit of every dispatch is the warehouse's own reading of the transfer cycle, and read only: its own
+  // hash beside the ledger's, and its own gate (S1, S10).
+  if (hash === '#/auditoria-despachos') return { section: 'dispatchAudit' };
   // The two settlement screens live in the hash like every other section: the warehouse
   // workspace and the branch decision, each behind its own identity gate.
   // The guarantee tray of the branch: its own section, never a query of the counter or the settlement.
@@ -78,6 +81,7 @@ export function navigationHash(route: NavigationRoute): string {
   if (route.section === 'metrics') return '#/metricas';
   if (route.section === 'metricsConsolidated') return '#/metricas-sucursales';
   if (route.section === 'ledger') return '#/libro-de-todo';
+  if (route.section === 'dispatchAudit') return '#/auditoria-despachos';
   if (route.section === 'warranty') return route.screen === 'used-stock' ? '#/garantias/usadas' : '#/garantias';
   if (route.section === 'settlements') return '#/rendiciones';
   if (route.section === 'settlementDecision') return '#/rendicion';
