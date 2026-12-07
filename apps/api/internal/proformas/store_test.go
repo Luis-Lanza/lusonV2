@@ -130,6 +130,48 @@ func TestStoreCreateFreezesTheQuotedBranchesPrices(t *testing.T) {
 	}
 }
 
+// TestStoreReadKeepsTheFrozenAmountsAfterTheListWasRaised proves S7 against the price list
+// this store now reads under a share lock: a quote that was issued at the branch's pair keeps
+// every frozen amount after the list is raised, the catalogue publishes the new pair, and the
+// new floor is what the next line is judged against.
+func TestStoreReadKeepsTheFrozenAmountsAfterTheListWasRaised(t *testing.T) {
+	ctx, p, store := fixture(t)
+	created, err := store.Create(ctx, clerk(2), branchQuote(0))
+	if err != nil {
+		t.Fatalf("the quote must be issued: %v", err)
+	}
+	if created.Lines[0].UnitPriceCents != 200_000 || created.Lines[0].MinPriceCents != 200_000 ||
+		created.TotalCents != 400_000 {
+		t.Fatalf("the quote must freeze the branch pair: %+v", created.Lines[0])
+	}
+	// The branch raises both sides of the pair after the quote was issued.
+	if _, err := p.Exec(ctx, `UPDATE branch_prices SET min_price=3500.00,suggested_price=4200.00
+ WHERE branch_location_id=2 AND catalog_entry_id=1`); err != nil {
+		t.Fatalf("the price list must be updatable: %v", err)
+	}
+	read, err := store.Read(ctx, clerk(2), created.ID)
+	if err != nil {
+		t.Fatalf("the issued quote must stay readable: %v", err)
+	}
+	if line := read.Lines[0]; line.UnitPriceCents != 200_000 || line.MinPriceCents != 200_000 ||
+		line.SubtotalCents != 400_000 || read.TotalCents != 400_000 || read.Number != created.Number {
+		t.Fatalf("the quote must keep the amounts it was issued at: %+v", read)
+	}
+	// The catalogue of the branch is the live list, never the frozen document.
+	page, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10})
+	if err != nil || !page.Items[0].Priced || page.Items[0].MinPriceCents != 350_000 ||
+		page.Items[0].SuggestedPriceCents != 420_000 {
+		t.Fatalf("the catalogue must publish the live pair: %v/%+v", err, page.Items[0])
+	}
+	// A line at the price the quote was issued at is now under the floor, and the refusal names
+	// the new minimum.
+	_, err = store.Create(ctx, clerk(2), branchQuote(0))
+	var refused *proformas.BelowMinimum
+	if !errors.As(err, &refused) || refused.CatalogEntryID != 1 || refused.MinPriceCents != 350_000 {
+		t.Fatalf("the raised floor must judge the next line, got %#v", err)
+	}
+}
+
 // TestStoreWarehouseQuotesTheChosenBranch proves S3: the warehouse administrator quotes
 // an active branch it names and the document carries that branch's prices, while the
 // warehouse is never a quoted branch itself.
