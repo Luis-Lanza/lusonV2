@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acta de despacho, familia de la proforma · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF}
+body{margin:0;padding:32px 16px 48px;display:grid;justify-items:center;gap:16px}
+h1,h2,p{margin:0}
+ul{margin:0;padding:0;list-style:none}
+.caption{max-width:210mm;width:100%;color:var(--muted);font-size:12px;line-height:1.6}
+.caption strong{color:var(--ink)}
+.sheet{width:210mm;min-height:297mm;background:var(--surface);border:1px solid var(--border);
+padding:18mm 16mm;display:flex;flex-direction:column;gap:16px;box-shadow:0 20px 50px #24212433}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+padding-bottom:14px;border-bottom:1px solid var(--border)}
+.brand{display:flex;gap:10px;align-items:center}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px 10px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{display:block;color:var(--wine);font-size:18px;line-height:1.2}
+.brand small{display:block;color:var(--muted);font-size:11px;margin-top:3px;line-height:1.5}
+.doctype{text-align:right}
+.doctype span{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.number{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--wine);
+display:inline-block;margin-top:6px;padding:3px 8px;border:1px solid var(--border);border-radius:3px}
+.stamp{background:var(--tint);border:1px solid #D9B3C1;border-radius:4px;padding:10px 14px;
+display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.stamp strong{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wine)}
+.stamp span{font-size:11px;color:var(--wine)}
+.meta{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.meta div{border:1px solid var(--border);border-radius:4px;padding:10px 12px}
+.meta dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.meta dd{margin:4px 0 0;font-size:13px;font-weight:600}
+.meta dd small{display:block;font-size:11px;font-weight:400;color:var(--muted);margin-top:3px;line-height:1.5}
+.meta dd.sent{color:var(--wine)}
+.sender{font-size:12px;color:var(--muted);
+border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:8px 2px;line-height:1.6}
+.sender strong{color:var(--ink);font-size:13px}
+.sender b{color:var(--wine);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}
+caption{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-bottom:8px}
+th{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);
+border-bottom:1px solid var(--border);padding:0 8px 8px 0;font-weight:600}
+td{padding:9px 8px 9px 0;border-bottom:1px solid var(--border);vertical-align:top}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:0}
+th:first-child,td:first-child{width:56px;padding-right:14px}
+th:nth-child(2){width:58%}
+td strong{display:block;font-size:13px}
+td small{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
+.totals{margin-left:auto;width:52%;min-width:240px;display:grid;gap:4px}
+.totals div{display:flex;justify-content:space-between;gap:16px;font-size:12px;font-variant-numeric:tabular-nums}
+.totals dt{color:var(--muted)}
+.totals dd{margin:0;font-weight:600}
+.totals-total{border-top:1px solid var(--border);padding-top:8px;margin-top:4px;align-items:baseline}
+.totals-total dt{color:var(--ink);font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.totals-total dd{font-size:20px;color:var(--wine)}
+.notes-box{border:1px solid var(--border);border-radius:4px;padding:10px 12px;flex:1;display:flex;flex-direction:column;gap:6px}
+.notes-box h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.notes-box p{font-size:11px;color:var(--muted);line-height:1.6}
+footer{margin-top:auto;display:grid;gap:10px;padding-top:14px;border-top:1px solid var(--border)}
+footer p{font-size:11px;line-height:1.7;color:var(--muted)}
+.sign{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:16px}
+.sign div{border-top:1px solid var(--muted);padding-top:6px}
+.sign strong{display:block;font-size:11px;color:var(--ink);font-weight:600}
+.sign small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+@media(max-width:840px){body{padding:16px 12px 32px}
+table{table-layout:auto}th:nth-child(2){width:auto}
+.sheet{width:100%;min-height:0;padding:20px 16px}
+.meta,.sign{grid-template-columns:1fr;gap:10px}
+.totals{width:100%;min-width:0}}
+@media print{body{padding:0;background:var(--surface)}
+.caption{display:none}
+.sheet{border:0;box-shadow:none;width:auto;min-height:auto;padding:0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<body>
+<p class="caption">Dirección 1, <strong>la familia de la proforma</strong>: el acta se lee como el documento que la sucursal ya
+conoce —marca arriba, la referencia en su recuadro, tres hechos, la tabla y las firmas al pie—, y así el papel nuevo no
+obliga a aprender una forma nueva. El acta se llama <strong>acta-TR-418.pdf</strong> y sale del servidor al despachar.
+El trade-off: es la forma más parecida a lo que ya existe, y por eso la menos llamativa de las tres; las firmas quedan
+chicas al pie y hay que escribir la aclaración sobre la misma línea.</p>
+
+<article class="sheet" aria-labelledby="titulo">
+  <header class="head">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">L</span>
+      <div><strong>Luson</strong>
+        <small>Sucursal A · acta de despacho</small></div>
+    </div>
+    <div class="doctype">
+      <span id="titulo">Acta de despacho</span>
+      <code class="number">TR-418</code>
+    </div>
+  </header>
+
+  <div class="stamp">
+    <strong>Acta de despacho</strong>
+    <span>Salida de mercadería entre sucursales · no es comprobante de venta ni factura fiscal</span>
+  </div>
+
+  <dl class="meta">
+    <div><dt>Entrega</dt><dd>Sucursal A
+      <small>Origen del despacho</small></dd></div>
+    <div><dt>Recibe</dt><dd>Sucursal B
+      <small>Destino de la mercadería</small></dd></div>
+    <div><dt>Despachada</dt><dd class="sent">06/12/2026 · 10:04
+      <small>Hora de Bolivia</small></dd></div>
+  </dl>
+
+  <p class="sender">Despachó <strong>Marta Giménez</strong> · Sucursal A ·
+    transferencia <b>TR-418</b>, pedido de stock</p>
+
+  <table>
+    <caption>Mercadería despachada</caption>
+    <thead>
+      <tr>
+        <th scope="col">Cant.</th>
+        <th scope="col">Producto</th>
+        <th scope="col">Detalle</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td class="num">12</td><td><strong>ULTRACELL U1R-550</strong><small>Batería</small></td><td>100 Ah · L</td></tr>
+      <tr><td class="num">8</td><td><strong>TOYO NS60L</strong><small>Batería</small></td><td>45 Ah · L</td></tr>
+      <tr><td class="num">6</td><td><strong>CAR NS40ZL</strong><small>Batería</small></td><td>35 Ah · L</td></tr>
+      <tr><td class="num">4</td><td><strong>BOSCH S4 75D23L</strong><small>Batería</small></td><td>65 Ah · R</td></tr>
+      <tr><td class="num">4</td><td><strong>VARTA A3</strong><small>Batería</small></td><td>28 Ah · R</td></tr>
+    </tbody>
+  </table>
+
+  <dl class="totals">
+    <div><dt>Líneas</dt><dd>5</dd></div>
+    <div class="totals-total"><dt>Total de unidades</dt><dd>34</dd></div>
+  </dl>
+
+  <section class="notes-box" aria-labelledby="obs">
+    <h2 id="obs">Observaciones</h2>
+    <p>Se escriben a mano al despachar y al recibir: bultos abiertos, golpes visibles, faltantes. Lo que se registre
+    después en el sistema no cambia este papel.</p>
+  </section>
+
+  <footer>
+    <p>Esta acta deja constancia de la mercadería que salió de Sucursal A con destino a Sucursal B. No registra ninguna
+    venta, no cobra nada y no descuenta stock: el stock se movió en el sistema al confirmar el despacho.</p>
+    <p>La mercadería se entrega contada y revisada. La firma de quien recibe no libera al destino de registrar en el
+    sistema lo que efectivamente llegue.</p>
+    <div class="sign">
+      <div><strong>Entregado por</strong><small>Aclaración · Carnet · Hora</small></div>
+      <div><strong>Recibido conforme</strong><small>Aclaración · Carnet · Hora</small></div>
+    </div>
+  </footer>
+</article>
+</body>
+</html>
