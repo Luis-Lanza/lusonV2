@@ -1,6 +1,6 @@
 import { transferDetailPath } from './transferModel';
 
-export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
+export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
 
 export function readNavigation(): NavigationRoute {
   const hash = window.location.hash;
@@ -21,6 +21,10 @@ export function readNavigation(): NavigationRoute {
   // The branch counter and its history: two screens of their own, reached from the sidebar.
   if (hash === '#/ventas') return { section: 'sales' };
   if (hash === '#/ventas/historial') return { section: 'salesHistory' };
+  // The quote document and its history: two screens of their own, reached from the sidebar,
+  // and the same two destinations for a branch and for the warehouse (S1, S5, S14).
+  if (hash === '#/proformas') return { section: 'proformas' };
+  if (hash === '#/proformas/historial') return { section: 'proformasHistory' };
   // Compras is a section of its own: used batteries and scrap, never part of a sale.
   if (hash === '#/compras') return { section: 'purchases' };
   // Caja is the operational drawer of the branch: its own section, never a query of the settlement.
@@ -67,6 +71,8 @@ export function navigationHash(route: NavigationRoute): string {
   }
   if (route.section === 'sales') return '#/ventas';
   if (route.section === 'salesHistory') return '#/ventas/historial';
+  if (route.section === 'proformas') return '#/proformas';
+  if (route.section === 'proformasHistory') return '#/proformas/historial';
   if (route.section === 'purchases') return '#/compras';
   if (route.section === 'cash') return '#/caja';
   if (route.section === 'metrics') return '#/metricas';

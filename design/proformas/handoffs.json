@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-mostrador-con-rail.html",
+  "handoffs": {
+    "01-mostrador-con-rail.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-06T18:33:54.482Z",
+      "startedAt": "2026-12-06T18:34:17.977Z",
+      "implementedAt": "2026-12-07T02:53:16.120Z",
+      "feature": "odd/tasks/proformas.md",
+      "note": "Implementado: pantalla de sucursal y de almacén, historial con anulación y el A4. Verificado de punta a punta."
+    }
+  }
+}

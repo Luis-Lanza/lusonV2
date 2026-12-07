@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Historial y anulación · Proformas · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+--reject-ink:#991515;--reject-border:#CCAAAA;--short-bg:#FFF0F0}
+body{margin:0}
+h1,h2,h3,p,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em}
+h2{font-size:18px;font-weight:600}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.6}
+ul{list-style:none;padding:0}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px}
+button:hover{background:var(--tint)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.danger{color:var(--reject-ink);border-color:var(--reject-border);font-weight:600}
+button.danger:hover{background:var(--short-bg)}
+button.quiet{border:1px solid var(--muted);color:var(--muted);min-height:0;padding:6px 10px}
+button[disabled],button.quiet[disabled],.tabs button[disabled]{color:#595459;border-color:#AAA5AA;background:#EFEDEF;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px}
+textarea{min-height:60px;resize:vertical}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.skip{position:fixed;top:-100px;background:var(--surface);color:var(--wine);padding:12px;z-index:10}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;display:flex;align-items:center;gap:8px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity strong{font-size:13px}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+main{margin-left:240px;padding:24px;max-width:1700px;min-width:0}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading p{color:var(--muted);margin-top:6px;max-width:74ch;font-size:13px}
+.heading p strong{color:var(--ink)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;box-shadow:0 1px 2px #2421240D;min-width:0}
+.filters{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:end;margin-bottom:14px;min-width:0}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{border:1px solid var(--muted);color:var(--muted);font-size:12px;min-height:0;padding:7px 11px}
+.tabs button[aria-pressed="true"]{background:var(--tint);color:var(--wine);font-weight:600}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start;margin-top:16px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+caption{text-align:left;font-size:12px;color:var(--muted);padding-bottom:10px}
+th{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--page);padding:10px 8px;border-bottom:1px solid var(--border);font-weight:600}
+td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
+td.num{white-space:nowrap}
+td:nth-child(2){white-space:nowrap}
+tr.active td{background:var(--tint)}
+tr.active td:first-child{box-shadow:inset 3px 0 0 var(--wine)}
+.doc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine);white-space:nowrap}
+td small{display:block}.when{font-size:12px;font-weight:400;color:var(--muted)}
+tr.voided .doc{color:var(--muted);text-decoration:line-through}
+tr.voided td{color:var(--muted)}
+.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;border:1px solid var(--border);background:var(--page);color:var(--muted)}
+.pill.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.pill.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.pill.quiet{background:var(--page);color:var(--muted);border-color:var(--border)}
+.detail{position:sticky;top:16px;display:grid;gap:12px}
+.detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.detail-head .doc{font-size:16px}
+.detail .sub{font-size:12px;color:var(--muted);margin-top:4px}
+.facts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px;padding:12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.facts dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.facts dd{margin:3px 0 0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.lines{margin-top:14px;display:grid;gap:8px}
+.line{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.line small{display:block;margin-top:2px}
+.line .num{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.total{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px}
+.total span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.total b{font-size:20px;font-weight:700;color:var(--wine);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.actions{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:14px}
+.void-block{border:1px solid var(--reject-border);background:var(--short-bg);border-radius:4px;padding:14px;display:grid;gap:10px}
+.void-block h3{font-size:13px;color:var(--reject-ink)}
+.void-block p{font-size:12px;color:var(--reject-ink);line-height:1.5}
+.void-block .row{display:grid;grid-template-columns:1fr;gap:10px}
+.void-block label{color:var(--reject-ink)}
+.void-block .buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.void-block .buttons button{background:var(--surface)}
+.void-block .buttons button.danger{background:var(--surface)}
+.void-block .buttons button.danger:hover{background:var(--short-bg)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1150px){.layout{grid-template-columns:1fr}.detail{position:static}}
+@media(max-width:767px){aside.nav{position:static;width:auto;border-right:0;border-bottom:1px solid var(--border)}
+aside.nav .identity{display:none}
+nav{display:flex;flex-wrap:wrap}
+.top,main{margin-left:0}
+.top{height:auto;flex-wrap:wrap;gap:2px 12px}
+main{padding:16px}
+.filters{grid-template-columns:1fr}
+.filters label,.filters input,.filters select{width:auto!important;min-width:0}
+.panel{padding:16px}
+table{font-size:12px;table-layout:fixed}
+td,th{padding:8px 6px}
+th:nth-child(2),td:nth-child(2){display:none}
+th:nth-child(1),td:nth-child(1){width:34%}
+th:nth-child(3),td:nth-child(3){width:26%}
+th:nth-child(4),td:nth-child(4){width:24%}
+td.num{white-space:normal}
+td .doc{white-space:normal;font-size:12px;overflow-wrap:anywhere}
+th.hide,td.hide{display:none}
+.doc{overflow-wrap:anywhere}}
+</style>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" data-demo>＋ Ingresos</button>
+      <button type="button" data-demo>≡ Ajustes</button>
+      <button type="button" data-demo>▤ Catálogo</button>
+      <button type="button" data-demo>Bs Precios por sucursal</button>
+      <button type="button" data-demo>▥ Libro de todo</button>
+      <button type="button" data-demo>▣ Garantías</button>
+      <button type="button" class="active" aria-current="page">✎ Proformas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacen</strong><small>Almacén Central · Administrador</small></div>
+</aside>
+<header class="top"><strong>Historial de proformas</strong><span>Almacén Central <small>/ Todas las sucursales</small></span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="eyebrow">Almacén Central · Proformas</p>
+      <h1>Historial de proformas</h1>
+      <p>Desde acá el Almacén ve las proformas de todas las sucursales. Una sucursal ve sólo las suyas. <strong>Una proforma anulada no se borra</strong>: queda en la lista con su motivo.</p>
+    </div>
+    <button type="button" class="primary" data-demo>Nueva proforma</button>
+  </div>
+
+  <div class="layout">
+  <div class="panel">
+    <div class="filters">
+      <div class="tabs" role="group" aria-label="Filtrar por estado">
+        <button type="button" aria-pressed="true" data-tab>Todas · 5</button>
+        <button type="button" aria-pressed="false" data-tab>Vigentes · 3</button>
+        <button type="button" aria-pressed="false" data-tab>Vencidas · 1</button>
+        <button type="button" aria-pressed="false" data-tab>Anuladas · 1</button>
+      </div>
+      <label>Buscar<input type="search" placeholder="Cliente, número o documento" style="width:230px"></label>
+      <label>Para qué sucursal<select style="width:180px"><option>Todas</option><option selected>Sucursal A</option><option>Sucursal B</option><option>Sucursal C</option></select></label>
+    </div>
+
+    <table>
+      <caption>5 proformas. La fila marcada es la que se está leyendo al costado.</caption>
+      <thead>
+        <tr>
+          <th scope="col">Número</th>
+          <th scope="col">Emitida</th>
+          <th scope="col" class="hide">Para</th>
+          <th scope="col">Cliente</th>
+          <th scope="col" class="num">Total</th>
+          <th scope="col" class="hide">Vence</th>
+          <th scope="col">Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="doc">PF-2-000012</td>
+          <td>06/12/2026 <span class="when">10:04</span></td>
+          <td class="hide">Sucursal A</td>
+          <td>Marta Giménez</td>
+          <td class="num">Bs 336.000,00</td>
+          <td class="hide">21/12/2026</td>
+          <td><span class="pill ok">Vigente</span></td>
+        </tr>
+        <tr class="active">
+          <td class="doc">PF-1-000007</td>
+          <td>05/12/2026 <span class="when">16:20</span></td>
+          <td class="hide">Sucursal A <span class="when">· Almacén</span></td>
+          <td>Ferretería San Jorge</td>
+          <td class="num">Bs 304.000,00</td>
+          <td class="hide">20/12/2026</td>
+          <td><span class="pill ok">Vigente</span></td>
+        </tr>
+        <tr>
+          <td class="doc">PF-2-000011</td>
+          <td>06/12/2026 <span class="when">09:18</span></td>
+          <td class="hide">Sucursal A</td>
+          <td>Marta Giménez</td>
+          <td class="num">Bs 118.000,00</td>
+          <td class="hide">21/12/2026</td>
+          <td><span class="pill ok">Vigente</span></td>
+        </tr>
+        <tr>
+          <td class="doc">PF-3-000004</td>
+          <td>20/11/2026 <span class="when">11:35</span></td>
+          <td class="hide">Sucursal B</td>
+          <td>Taller El Rayo</td>
+          <td class="num">Bs 890.000,00</td>
+          <td class="hide">05/12/2026</td>
+          <td><span class="pill warn">Vencida</span></td>
+        </tr>
+        <tr class="voided">
+          <td class="doc">PF-2-000009</td>
+          <td>22/11/2026 <span class="when">08:52</span></td>
+          <td class="hide">Sucursal A</td>
+          <td>Juan Pérez</td>
+          <td class="num">Bs 210.000,00</td>
+          <td class="hide">07/12/2026</td>
+          <td><span class="pill quiet">Anulada</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+    <aside class="detail" aria-labelledby="detalle">
+      <div class="panel">
+        <div class="detail-head">
+          <div>
+            <h2 id="detalle" style="font-size:18px">Detalle</h2>
+            <span class="doc">PF-1-000007</span>
+          </div>
+          <span class="pill ok">Vigente</span>
+        </div>
+        <p class="sub">Emitida por el Almacén Central para Sucursal A</p>
+
+        <dl class="facts">
+          <div><dt>Emitida</dt><dd>05/12/2026 16:20</dd></div>
+          <div><dt>Vence</dt><dd>20/12/2026</dd></div>
+          <div><dt>Cliente</dt><dd>Ferretería San Jorge</dd></div>
+          <div><dt>Documento</dt><dd>1.842.905</dd></div>
+        </dl>
+
+        <div class="lines">
+          <div class="line"><div><b>2 × CAR NS40ZL</b><small>Bs 96.000,00 cada una</small></div><span class="num">Bs 192.000,00</span></div>
+          <div class="line"><div><b>1 × TOYO NS60L</b><small>Bs 112.000,00</small></div><span class="num">Bs 112.000,00</span></div>
+        </div>
+        <div class="total"><span>Total cotizado</span><b>Bs 304.000,00</b></div>
+
+        <div class="actions">
+          <button type="button" class="primary" data-demo>Descargar PDF</button>
+          <button type="button" class="danger" data-demo>Anular</button>
+        </div>
+      </div>
+
+      <div class="void-block" aria-labelledby="anular">
+        <h3 id="anular">Anular esta proforma</h3>
+        <p>Queda anulada y sigue en el historial con su motivo. No se borra nada.</p>
+        <div class="row">
+          <label>Motivo<select><option selected>El cliente no la aceptó</option><option>Se cotizó mal un precio</option><option>Se cargaron productos equivocados</option><option>Otro</option></select></label>
+          <label>Nota (opcional)<textarea placeholder="Qué pasó, para quien la lea después"></textarea></label>
+        </div>
+        <div class="buttons">
+          <button type="button" class="danger" data-demo>Confirmar anulación</button>
+          <button type="button" data-demo>Cancelar</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+</main>
+<script>
+document.querySelectorAll('[data-demo]').forEach(function(button){
+  button.addEventListener('click',function(){
+    button.blur();
+  });
+});
+document.querySelectorAll('[data-tab]').forEach(function(tab){
+  tab.addEventListener('click',function(){
+    document.querySelectorAll('[data-tab]').forEach(function(other){other.setAttribute('aria-pressed',String(other===tab));});
+  });
+});
+</script>
+</body>
+</html>
