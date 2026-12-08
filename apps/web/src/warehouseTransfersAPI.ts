@@ -320,8 +320,8 @@ export function parseWarehouseTransferAnswer(raw: string): WarehouseTransferAnsw
 
 /**
  * One read of the audit, exactly as the screen's filters state it. `all` is the absence of a filter for the
- * state, the origin and the destination, and the two days of the creation window are calendar days; an
- * absent day leaves that end open, which is the contract's own reading (S6, S7).
+ * state, the origin and the destination, and each of the two windows -- creation and dispatch -- is a pair of
+ * calendar days; an absent day leaves that end open, which is the contract's own reading (S6, S7, S12).
  */
 export interface WarehouseTransferQuery {
   readonly status: WarehouseTransferStatus | 'all';
@@ -329,6 +329,8 @@ export interface WarehouseTransferQuery {
   readonly destination: number | 'all';
   readonly created_from: string | null;
   readonly created_until: string | null;
+  readonly dispatched_from: string | null;
+  readonly dispatched_until: string | null;
   readonly page: number;
   readonly page_size: number;
 }
@@ -338,6 +340,23 @@ function isDay(value: string): boolean {
   if (!warehouseDayShape.test(value)) return false;
   const at = Date.parse(`${value}T00:00:00Z`);
   return Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * One window of the path, judged by the ONE rule both pairs follow (S7, S12): each end is a whole calendar day
+ * spelled `YYYY-MM-DD` and nothing else -- an instant is refused here, never composed -- an inverted pair is
+ * refused, and the two ends may name the same day because both typed days are inclusive. The days are stated
+ * in the contract's own parameter names, so the creation pair and the dispatch pair are written the same way.
+ */
+function windowParts(from: string | null, until: string | null,
+  keys: readonly [string, string]): readonly string[] {
+  if (from !== null && !isDay(from)) throw new Error(warehouseInvalidRequestMessage);
+  if (until !== null && !isDay(until)) throw new Error(warehouseInvalidRequestMessage);
+  if (from !== null && until !== null && from > until) throw new Error(warehouseInvalidRequestMessage);
+  const parts: string[] = [];
+  if (from !== null) parts.push(`${keys[0]}=${from}`);
+  if (until !== null) parts.push(`${keys[1]}=${until}`);
+  return parts;
 }
 
 /**
@@ -356,15 +375,10 @@ export function warehouseTransfersPath(query: WarehouseTransferQuery): string {
     }
     parts.push(`${key}=${value}`);
   }
-  const from = query.created_from;
-  const until = query.created_until;
-  if (from !== null && !isDay(from)) throw new Error(warehouseInvalidRequestMessage);
-  if (until !== null && !isDay(until)) throw new Error(warehouseInvalidRequestMessage);
-  // The window is inclusive on both typed days, so the two may name the same day; only an inverted one is
-  // not a stretch of time, and the server refuses it with the same words.
-  if (from !== null && until !== null && from > until) throw new Error(warehouseInvalidRequestMessage);
-  if (from !== null) parts.push(`created_from=${from}`);
-  if (until !== null) parts.push(`created_until=${until}`);
+  parts.push(...windowParts(query.created_from, query.created_until,
+    ['created_from', 'created_until']));
+  parts.push(...windowParts(query.dispatched_from, query.dispatched_until,
+    ['dispatched_from', 'dispatched_until']));
   if (!Number.isSafeInteger(query.page) || query.page < 1 || query.page > warehouseMaxPage) {
     throw new Error(warehouseInvalidRequestMessage);
   }
@@ -384,6 +398,8 @@ interface WarehouseRequest {
   readonly destination: number | 'all';
   readonly created_from: string | null;
   readonly created_until: string | null;
+  readonly dispatched_from: string | null;
+  readonly dispatched_until: string | null;
   readonly page: number;
   readonly page_size: number;
 }
@@ -424,6 +440,10 @@ function warehouseRequest(path: string): WarehouseRequest {
       ?? 'all',
     created_from: day('created_from'),
     created_until: day('created_until'),
+    // The dispatch pair is read back by the same day reader, so an answer to a path that stated an instant
+    // instead of a day is refused here like any other read this client cannot trust (S12).
+    dispatched_from: day('dispatched_from'),
+    dispatched_until: day('dispatched_until'),
     page, page_size: pageSize,
   };
 }

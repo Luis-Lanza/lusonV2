@@ -5,7 +5,7 @@ import {
   type WarehouseTransferAnswer,
 } from './warehouseTransfersAPI';
 import {
-  defaultWarehouseAuditSelection, warehouseAuditQuery, warehouseRangeProblem,
+  defaultWarehouseAuditSelection, warehouseAuditQuery, warehouseProblems,
   type WarehouseAuditSelection,
 } from './warehouseTransferAuditModel';
 
@@ -31,8 +31,12 @@ export interface WarehouseAuditState {
 export interface WarehouseAuditController {
   readonly selection: WarehouseAuditSelection;
   readonly state: WarehouseAuditState;
-  /** The refusal of the range on screen, stated without asking the server anything. */
-  readonly rangeProblem: string;
+  /**
+   * The refusals of the two date windows on screen, stated without asking the server anything: the creation
+   * window's and the dispatch window's, each in its own words and each one only while it cannot be read (S7,
+   * S12). One unreadable window never hides the other.
+   */
+  readonly problems: readonly string[];
   /** A filter change reads immediately, and it reads the first page of the new filter. */
   readonly filter: (patch: Partial<WarehouseAuditSelection>) => void;
   readonly goToPage: (page: number) => void;
@@ -76,7 +80,9 @@ export function useWarehouseTransferAudit(
       return { kind: 'invalid' };
     }
   }, [selection, revision]);
-  const rangeProblem = useMemo(() => warehouseRangeProblem(selection), [selection]);
+  // The two windows are read before any request is composed, and neither of them can be read while the other
+  // one cannot: both are terms of the same read (S7, S12).
+  const problems = useMemo(() => warehouseProblems(selection), [selection]);
 
   useEffect(() => {
     if (read.kind === 'idle') {
@@ -109,7 +115,7 @@ export function useWarehouseTransferAudit(
   return {
     selection,
     state,
-    rangeProblem,
+    problems,
     filter: (patch: Partial<WarehouseAuditSelection>) =>
       setSelection(previous => ({ ...previous, ...patch, page: 1 })),
     goToPage: (page: number) => setSelection(previous => ({ ...previous, page })),

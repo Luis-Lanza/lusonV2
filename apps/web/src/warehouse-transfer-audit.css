@@ -22,9 +22,18 @@
 .audit-readonly { align-self: flex-start; border: 1px solid var(--border); border-radius: 999px;
   background: #FFFFFF; color: var(--muted); font-size: 12px; padding: 4px 11px; white-space: nowrap; }
 
-/* The filter strip: the state, both branches and the two days of the creation range (S6). */
+/* The filter strip: the state, both branches and the two independent date windows -- creation and dispatch
+   (S6, S7, S12). The strip wraps as a whole and each window wraps as a unit, so the extra pair never squeezes
+   the day fields down to a sliver at 1440 or 1280 px. */
 .audit-filters { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 14px 16px;
   background: #FFFFFF; border: 1px solid var(--border); border-radius: 8px; }
+/* One window: its own title and its own two days. A fieldset is the group the screen already offers by its
+   accessible name, so the two windows are distinguishable without a second label outside them. It is a grid
+   so the title always sits above its days, and it wraps inside itself before the strip gives up a line. */
+.audit-group { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.audit-legend { padding: 0; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; }
+.audit-group-days { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; min-width: 0; }
 .audit-field { display: grid; gap: 4px; min-width: 0; }
 .audit-field label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em;
   text-transform: uppercase; }
@@ -37,7 +46,7 @@
 .audit-reset:hover { background: var(--tint); }
 .audit-reset:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
 
-/* The sentence that says what the range filters, stated once where the range is typed (S7). */
+/* The sentence that says what each window filters, stated once where the windows are typed (S7, S12). */
 .audit-range-note { color: var(--muted); font-size: 12px; line-height: 18px; max-width: 112ch; }
 .audit-range-note strong { color: #242124; font-weight: 600; }
 /* The limitation of the branch selectors, said where it is acted on. */
@@ -173,6 +182,9 @@
 @media (max-width: 560px) {
   .audit-field { width: 100%; }
   .audit-field select, .audit-field input { width: 100%; min-width: 0; }
+  /* Each window owns the whole row on a phone, and its two days stack inside it. */
+  .audit-group { width: 100%; }
+  .audit-group-days { width: 100%; }
   .audit-filters .audit-spacer { display: none; }
   .audit-filters .audit-reset { width: 100%; }
   .audit-grid tbody th, .audit-grid tbody td { grid-template-columns: minmax(0, 1fr); gap: 2px; }

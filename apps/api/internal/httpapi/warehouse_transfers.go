@@ -145,24 +145,31 @@ func warehouseTransfersFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// warehouseTransfersFilter is the validated filter of one read, with the creation window already placed
-// on the Bolivia calendar as the half-open pair the read model wants.
+// warehouseTransfersFilter is the validated filter of one read, with both windows already placed on
+// the Bolivia calendar as the half-open pairs the read model wants: the creation window and, beside it
+// and independently, the dispatch window (S7, S12).
 type warehouseTransfersFilter struct {
 	Status      string
 	Origin      int
 	Destination int
-	From, Until *time.Time
-	Page        int64
-	PageSize    int
+	// From and Until are the creation window; DispatchedFrom and DispatchedUntil are the dispatch
+	// window. They are composed by one helper and are two terms of one read, so stating both intersects
+	// them and neither replaces the other.
+	From, Until                     *time.Time
+	DispatchedFrom, DispatchedUntil *time.Time
+	Page                            int64
+	PageSize                        int
 }
 
 // query is the read model's own query, composed here and validated nowhere else twice: the handler
-// states a window the store can only accept, and the store keeps its own guard for every other caller.
+// states both windows the store can only accept, and the store keeps its own guard for every other
+// caller.
 func (f warehouseTransfersFilter) query() transfers.WarehouseQuery {
 	return transfers.WarehouseQuery{
 		Page: f.Page, PageSize: f.PageSize, Status: f.Status,
 		Origin: f.Origin, Destination: f.Destination,
 		CreatedFrom: f.From, CreatedUntil: f.Until,
+		DispatchedFrom: f.DispatchedFrom, DispatchedUntil: f.DispatchedUntil,
 	}
 }
 
@@ -193,7 +200,7 @@ func warehouseTransfersQuery(raw string) (warehouseTransfersFilter, error) {
 			return invalid()
 		}
 	}
-	var from, until *time.Time
+	var from, until, dispatchedFrom, dispatchedUntil *time.Time
 	for key, published := range values {
 		if len(published) != 1 || published[0] == "" {
 			return invalid()
@@ -223,15 +230,23 @@ func warehouseTransfersQuery(raw string) (warehouseTransfersFilter, error) {
 			} else {
 				filter.Destination = int(id)
 			}
-		case "created_from", "created_until":
+		case "created_from", "created_until", "dispatched_from", "dispatched_until":
+			// Both windows are read by the same day reader and composed by the same day-to-window
+			// helper below, so the dispatch pair obeys the creation pair's rule instead of a second one
+			// (S12): one calendar, one day layout, one half-open composition, one refusal.
 			day, ok := warehouseTransfersDay(value)
 			if !ok {
 				return invalid()
 			}
-			if key == "created_from" {
+			switch key {
+			case "created_from":
 				from = &day
-			} else {
+			case "created_until":
 				until = &day
+			case "dispatched_from":
+				dispatchedFrom = &day
+			default:
+				dispatchedUntil = &day
 			}
 		case "page":
 			page, ok := ledgerInteger(value, 1, warehouseTransfersMaxPage)
@@ -253,7 +268,12 @@ func warehouseTransfersQuery(raw string) (warehouseTransfersFilter, error) {
 	if err != nil {
 		return invalid()
 	}
+	dispatchedStart, dispatchedEnd, err := warehouseTransfersWindow(dispatchedFrom, dispatchedUntil)
+	if err != nil {
+		return invalid()
+	}
 	filter.From, filter.Until = composedFrom, composedUntil
+	filter.DispatchedFrom, filter.DispatchedUntil = dispatchedStart, dispatchedEnd
 	return filter, nil
 }
 
@@ -281,9 +301,11 @@ func warehouseTransfersDay(value string) (time.Time, bool) {
 // warehouseTransfersWindow composes the two typed days into the half-open pair the read model wants,
 // with the repository's own rule: both are Bolivia calendar days and both are inclusive, so the window
 // starts at midnight of the first typed day and ends where the day after the last one starts (S6, S7).
-// The offset is the ledger's -- a fixed -04:00, never a named zone, because the production image carries
-// no tzdata -- and no bound is ever recomposed here: a window a reader is shown is the window that was
-// read. Either bound may be absent, and the absent one stays absent: an open end is open.
+// It is the one composer of this contract: the creation pair and the dispatch pair of S12 both come
+// through it, so the two windows obey one rule and never two. The offset is the ledger's -- a fixed
+// -04:00, never a named zone, because the production image carries no tzdata -- and no bound is ever
+// recomposed here: a window a reader is shown is the window that was read. Either bound may be absent,
+// and the absent one stays absent: an open end is open.
 func warehouseTransfersWindow(from, until *time.Time) (start, end *time.Time, err error) {
 	midnight := func(day *time.Time, days int) *time.Time {
 		if day == nil {

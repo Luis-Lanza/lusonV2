@@ -130,7 +130,7 @@ describe('the warehouse transfer audit answer', () => {
 describe('the path of one audit read', () => {
   const query = (overrides: Partial<WarehouseTransferQuery> = {}): WarehouseTransferQuery => ({
     status: 'all', origin: 'all', destination: 'all', created_from: null, created_until: null,
-    page: 1, page_size: 25, ...overrides,
+    dispatched_from: null, dispatched_until: null, page: 1, page_size: 25, ...overrides,
   });
 
   it('states only the page when nothing is filtered', () => {
@@ -142,6 +142,34 @@ describe('the path of one audit read', () => {
       created_from: '2026-12-01', created_until: '2026-12-07', page: 2, page_size: 50 })))
       .toBe('/api/warehouse/transfers?status=in_transit&origin=1&destination=2'
         + '&created_from=2026-12-01&created_until=2026-12-07&page=2&page_size=50');
+  });
+
+  it('states the dispatch window as calendar days and never as an instant (S12)', () => {
+    expect(warehouseTransfersPath(query({ dispatched_from: '2026-12-01',
+      dispatched_until: '2026-12-07' })))
+      .toBe('/api/warehouse/transfers?dispatched_from=2026-12-01&dispatched_until=2026-12-07'
+        + '&page=1&page_size=25');
+  });
+
+  it('lets either end of the dispatch window stand alone, the other one staying open', () => {
+    expect(warehouseTransfersPath(query({ dispatched_from: '2026-12-01' })))
+      .toBe('/api/warehouse/transfers?dispatched_from=2026-12-01&page=1&page_size=25');
+    expect(warehouseTransfersPath(query({ dispatched_until: '2026-12-01' })))
+      .toBe('/api/warehouse/transfers?dispatched_until=2026-12-01&page=1&page_size=25');
+  });
+
+  it('accepts the same dispatch day at both ends, because both typed days are inclusive', () => {
+    expect(warehouseTransfersPath(query({ dispatched_from: '2026-12-01',
+      dispatched_until: '2026-12-01' })))
+      .toBe('/api/warehouse/transfers?dispatched_from=2026-12-01&dispatched_until=2026-12-01'
+        + '&page=1&page_size=25');
+  });
+
+  it('states both windows in one path without dropping either of them', () => {
+    expect(warehouseTransfersPath(query({ created_from: '2026-12-01', created_until: '2026-12-07',
+      dispatched_from: '2026-12-05', dispatched_until: '2026-12-06' })))
+      .toBe('/api/warehouse/transfers?created_from=2026-12-01&created_until=2026-12-07'
+        + '&dispatched_from=2026-12-05&dispatched_until=2026-12-06&page=1&page_size=25');
   });
 
   it('lets a range state one of its two ends alone', () => {
@@ -160,9 +188,29 @@ describe('the path of one audit read', () => {
     for (const invalid of [query({ page: 0 }), query({ page: 1_000_001 }), query({ page_size: 20 }),
       query({ created_from: '2026-12-08', created_until: '2026-12-01' }),
       query({ created_from: '2026-02-30' }), query({ created_from: '07/12/2026' }),
-      query({ created_from: '2026-12-01T00:00:00-04:00' }), query({ origin: 0 }),
+      query({ created_from: '2026-12-01T00:00:00-04:00' }),
+      // The dispatch pair takes the creation pair's own refusals, refusal for refusal (S12).
+      query({ dispatched_from: '2026-12-08', dispatched_until: '2026-12-01' }),
+      query({ dispatched_from: '2026-02-30' }), query({ dispatched_from: '07/12/2026' }),
+      query({ dispatched_from: '2026-12-01T00:00:00-04:00' }),
+      query({ dispatched_from: '2026-12-07T00:00:00-04:00',
+        dispatched_until: '2026-12-07T00:00:00-04:00' }),
+      query({ origin: 0 }),
       query({ origin: 32768 }), query({ destination: 1.5 })]) {
       expect(() => warehouseTransfersPath(invalid)).toThrow('Consulta de la auditoría de despachos inválida.');
+    }
+  });
+
+  it('never states an instant for either window, whatever the range', () => {
+    // The one assertion both pairs are held to: the query a window is written as carries whole calendar days,
+    // so no composed instant can ever leave the browser -- the server places the days on the Bolivia calendar.
+    for (const path of [
+      warehouseTransfersPath(query({ created_from: '2026-12-01', created_until: '2026-12-07' })),
+      warehouseTransfersPath(query({ dispatched_from: '2026-12-01', dispatched_until: '2026-12-07' })),
+      warehouseTransfersPath(query({ created_from: '2026-12-01', dispatched_from: '2026-12-07' })),
+    ]) {
+      expect(path).not.toMatch(/(created|dispatched)_(from|until)=\d{4}-\d{2}-\d{2}T/);
+      expect(path).toMatch(/\d{4}-\d{2}-\d{2}(?:&|$)/);
     }
   });
 });

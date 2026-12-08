@@ -689,6 +689,19 @@ func TestEveryAuditRefusalIsAnInvalidRequest(t *testing.T) {
 		{"an instant instead of a day", "?created_from=2026-12-01T00:00:00Z"},
 		{"an inverted range", "?created_from=2026-12-07&created_until=2026-12-01"},
 		{"an empty range", "?created_from=2026-12-01&created_until=2026-11-30"},
+		// S12: the dispatch pair takes the creation pair's own path, refusal for refusal.
+		{"a dispatch day that is not a day", "?dispatched_from=ayer"},
+		{"a dispatch day the calendar does not hold", "?dispatched_until=2026-02-30"},
+		{"a dispatch day with padding", "?dispatched_from=2026-12-1"},
+		{"a dispatch instant instead of a day", "?dispatched_until=2026-12-01T00:00:00Z"},
+		{"an inverted dispatch range", "?dispatched_from=2026-12-07&dispatched_until=2026-12-01"},
+		{"an empty dispatch range", "?dispatched_from=2026-12-01&dispatched_until=2026-11-30"},
+		{"a dispatch pair stating the same instant",
+			"?dispatched_from=2026-12-01&dispatched_until=2026-12-01T00:00:00Z"},
+		{"a repeated dispatch key", "?dispatched_from=2026-12-01&dispatched_from=2026-12-01"},
+		{"an empty dispatch value", "?dispatched_until="},
+		{"a dispatch key beside an inverted creation range",
+			"?dispatched_from=2026-12-01&created_from=2026-12-07&created_until=2026-12-01"},
 		{"a branch that is not a number", "?origin=abc"},
 		{"a branch that is the zero", "?origin=0"},
 		{"a branch beyond the column", "?destination=32768"},
@@ -823,4 +836,137 @@ func mustInt(t *testing.T, value string) int64 {
 		t.Fatalf("a published identity is not decimal text: %q", value)
 	}
 	return n
+}
+
+// backdateDispatch states the creation, decision and dispatch instants of one already-dispatched
+// transfer, plus the consumption instant of its allocations, which the schema binds to the dispatch.
+// It is one SQL statement with the row triggers disabled for its own length -- an UPDATE of a transfer
+// is refused by its own guards -- so the calendar, and never the wall clock, becomes the axis of the
+// dispatch window below.
+func (f *warehouseHTTPFixture) backdateDispatch(t *testing.T, id int64, created, dispatched time.Time) {
+	t.Helper()
+	decided := dispatched.Add(-time.Hour)
+	if decided.Before(created) {
+		decided = created
+	}
+	stamp := func(at time.Time) string {
+		return at.UTC().Format("2006-01-02 15:04:05.999999-07:00")
+	}
+	statement := fmt.Sprintf(`DO $$
+ BEGIN
+  ALTER TABLE transfer_requests DISABLE TRIGGER USER;
+  ALTER TABLE transfer_request_allocations DISABLE TRIGGER USER;
+  UPDATE transfer_requests SET created_at='%s', decided_at='%s', dispatched_at='%s' WHERE id=%d;
+  UPDATE transfer_request_allocations SET consumed_at='%s' WHERE request_id=%d;
+  ALTER TABLE transfer_requests ENABLE TRIGGER USER;
+  ALTER TABLE transfer_request_allocations ENABLE TRIGGER USER;
+ END $$`, stamp(created), stamp(decided), stamp(dispatched), id, stamp(dispatched), id)
+	if _, err := f.p.Exec(f.ctx, statement); err != nil {
+		t.Fatalf("the dispatch instants of transfer %d could not be stated: %v", id, err)
+	}
+}
+
+// TestTheDispatchRangeIsAWholeBoliviaDayOnBothEnds is S12 over the wire: the two new parameters are
+// composed by the very same helper the creation pair uses, so they are whole Bolivia calendar days and
+// both are inclusive, and the two typed days reach the read model as the same half-open pair.
+func TestTheDispatchRangeIsAWholeBoliviaDayOnBothEnds(t *testing.T) {
+	f := warehouseFixture(t)
+	// The composition itself, read from the one helper both windows use: the dispatch pair must not
+	// grow a second rule of its own.
+	fromDay, untilDay := boliviaInstant(2026, 12, 1, 0, 0), boliviaInstant(2026, 12, 7, 0, 0)
+	windowStart, windowEnd, err := warehouseTransfersWindow(&fromDay, &untilDay)
+	if err != nil || windowStart == nil || windowEnd == nil {
+		t.Fatalf("the two typed days must compose into a window: %v", err)
+	}
+	dispatched := func(t *testing.T, key string, created, at time.Time) int64 {
+		t.Helper()
+		id := f.create(t, 2, 1, key)
+		f.approve(t, 1, id)
+		f.dispatch(t, 1, id)
+		f.backdateDispatch(t, id, created, at)
+		return id
+	}
+	november := boliviaInstant(2026, 11, 15, 12, 0)
+	midnightOfFirst := dispatched(t, "wh-http-dispatch-midnight-1", november, boliviaInstant(2026, 12, 1, 0, 0))
+	lateLast := dispatched(t, "wh-http-dispatch-late-last-1", november, boliviaInstant(2026, 12, 7, 23, 59))
+	exclusive := dispatched(t, "wh-http-dispatch-exclusive-1", november, boliviaInstant(2026, 12, 8, 0, 0))
+	beforeWindow := dispatched(t, "wh-http-dispatch-before-001", november, boliviaInstant(2026, 11, 30, 23, 59))
+	// A transfer created inside the dispatch window and dispatched long after it: the two axes disagree
+	// on purpose, and only the dispatch axis may decide the answer below.
+	createdInside := dispatched(t, "wh-http-dispatch-created-in-1",
+		boliviaInstant(2026, 12, 3, 12, 0), boliviaInstant(2026, 12, 20, 12, 0))
+	// A pending transfer created inside the window and never dispatched: no instant at all, so it is
+	// outside every dispatch window and inside the creation one.
+	neverDispatched := f.create(t, 2, 1, "wh-http-dispatch-never-0001")
+	f.backdate(t, neverDispatched, boliviaInstant(2026, 12, 3, 12, 0))
+	answer := f.answer(t, "?dispatched_from=2026-12-01&dispatched_until=2026-12-07")
+	want := []int64{lateLast, midnightOfFirst}
+	if answer.total(t) != int64(len(want)) || len(answer.ids(t)) != len(want) {
+		t.Fatalf("the dispatch range published %d of %q rows: %v",
+			len(answer.ids(t)), answer.TotalCount, answer.ids(t))
+	}
+	for i, id := range want {
+		if answer.ids(t)[i] != warehouseIdentity(id) {
+			t.Fatalf("the dispatch range published %v, want %v", answer.ids(t), want)
+		}
+	}
+	for _, id := range answer.ids(t) {
+		for _, outside := range []int64{exclusive, beforeWindow, createdInside, neverDispatched} {
+			if id == warehouseIdentity(outside) {
+				t.Fatalf("the dispatch range published transfer %d, which it must exclude: %v", outside, answer.ids(t))
+			}
+		}
+	}
+	// Each typed day on its own is that whole day, both ends included.
+	single := f.answer(t, "?dispatched_from=2026-12-07&dispatched_until=2026-12-07")
+	if single.total(t) != 1 || len(single.ids(t)) != 1 || single.ids(t)[0] != warehouseIdentity(lateLast) {
+		t.Fatalf("a single typed dispatch day must be that whole day, got %q %v",
+			single.TotalCount, single.ids(t))
+	}
+	// An open end stays open, and an open start begins at midnight of the typed day -- inclusive, so the
+	// transfer dispatched at exactly 00:00 Bolivia of 2026-12-08 is the first row it publishes.
+	openStart := f.answer(t, "?dispatched_from=2026-12-08")
+	openWant := []int64{createdInside, exclusive}
+	if openStart.total(t) != int64(len(openWant)) || len(openStart.ids(t)) != len(openWant) {
+		t.Fatalf("an open dispatch start must stay open, got %q %v",
+			openStart.TotalCount, openStart.ids(t))
+	}
+	for i, id := range openWant {
+		if openStart.ids(t)[i] != warehouseIdentity(id) {
+			t.Fatalf("an open dispatch start published %v, want %v", openStart.ids(t), openWant)
+		}
+	}
+	// An open end is everything from the beginning up to the exclusive midnight, both typed in
+	// Bolivia: 2026-12-01 ends where 2026-12-02 starts, so both the transfer dispatched a second before
+	// that midnight and the one dispatched exactly at midnight of the typed day are inside.
+	openEnd := f.answer(t, "?dispatched_until=2026-12-01")
+	// Both share a creation instant, so the identity's descending tie-break orders them.
+	openEndWant := []int64{beforeWindow, midnightOfFirst}
+	if openEnd.total(t) != int64(len(openEndWant)) || len(openEnd.ids(t)) != len(openEndWant) {
+		t.Fatalf("an open dispatch end must stop at the exclusive midnight, got %q %v",
+			openEnd.TotalCount, openEnd.ids(t))
+	}
+	for i, id := range openEndWant {
+		if openEnd.ids(t)[i] != warehouseIdentity(id) {
+			t.Fatalf("an open dispatch end published %v, want %v", openEnd.ids(t), openEndWant)
+		}
+	}
+	// The row keeps the shape it had: the dispatch instant is already a column and gains no field.
+	for _, raw := range answer.Records {
+		ledgerObject(t, raw, warehouseDispatchedRowKeys)
+	}
+	// The creation window is untouched by the new pair (S9): the same fixture read by creation states
+	// the never-dispatched transfer, excludes the one created outside it, and never reads dispatch.
+	created := f.answer(t, "?created_from=2026-12-03&created_until=2026-12-03")
+	if created.total(t) != 2 || len(created.ids(t)) != 2 {
+		t.Fatalf("the creation window must still read creation only, got %q %v",
+			created.TotalCount, created.ids(t))
+	}
+	// The two windows intersect when both are stated: only a transfer inside both survives.
+	both := f.answer(t, "?created_from=2026-12-03&created_until=2026-12-03"+
+		"&dispatched_from=2026-12-01&dispatched_until=2026-12-07")
+	if both.total(t) != 0 || len(both.ids(t)) != 0 {
+		t.Fatalf("the two windows must intersect, not replace one another, got %q %v",
+			both.TotalCount, both.ids(t))
+	}
 }

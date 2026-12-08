@@ -15,11 +15,14 @@ export interface Props {
 /** The words every acta control states, whether it downloads or explains why it cannot. */
 const actaLabel = 'Descargar el acta (PDF)';
 
-/** The one sentence the range states, in the artboard's own words (S6, S7). */
+/**
+ * The sentence the two windows state, once, where they are typed (S7, S12). The screen never composes an instant:
+ * it sends the typed days and the server places them on the Bolivia calendar.
+ */
 const rangeNote = <>
-  El rango de fechas filtra por la fecha de <strong>creación</strong> de la transferencia, no por la de
-  despacho: así entra también la que nunca se despachó. La fecha de despacho se muestra como dato en su
-  columna y no se filtra.
+  Los dos rangos de fechas son independientes y se combinan: el de <strong>creación</strong> filtra por la fecha
+  en que se creó la transferencia y el de <strong>despacho</strong> por la fecha en que salió. Una transferencia que
+  nunca se despachó queda fuera de todo rango de despacho y aparece mientras no se ponga ninguno.
 </>;
 
 /** The branches the selectors can offer, in the directory's own names. */
@@ -87,14 +90,15 @@ function AuditRow({ record }: { record: WarehouseTransferRecord }) {
 }
 
 /**
- * The warehouse's dispatch audit: every transfer of every branch, in every state, read only (S1, S2, S4,
- * S6). The screen renders the shell's `main` only -- the sidebar, the header and the identity belong to the
- * shell -- and it states once that nothing here writes: no control of this screen changes the state of a
- * transfer, and its only action downloads the acta of a dispatch that already happened (S1, S5).
+ * The warehouse's dispatch audit: every transfer of every branch, in every state, read only, filtered by two
+ * independent date windows (S1, S2, S4, S6, S7, S12). The screen renders the shell's `main` only -- the sidebar,
+ * the header and the identity belong to the shell -- and it states once that nothing here writes: no control of
+ * this screen changes the state of a transfer, and its only action downloads the acta of a dispatch that
+ * already happened (S1, S5).
  */
 export default function WarehouseTransferAudit({ fetcher }: Props) {
   const controller = useWarehouseTransferAudit({ fetcher });
-  const { selection, state, rangeProblem } = controller;
+  const { selection, state, problems } = controller;
   const answer = state.answer;
   const ready = state.phase === 'ready' && answer !== null;
   const branches = branchDirectory(controller);
@@ -149,16 +153,40 @@ export default function WarehouseTransferAudit({ fetcher }: Props) {
           {branches.map(branch => <option key={branch.id} value={String(branch.id)}>{branch.name}</option>)}
         </select>
       </div>
-      <div className="audit-field audit-field-date">
-        <label htmlFor="audit-from">Desde</label>
-        <input id="audit-from" type="date" value={selection.desde}
-          onChange={event => controller.filter({ desde: event.target.value })} />
-      </div>
-      <div className="audit-field audit-field-date">
-        <label htmlFor="audit-until">Hasta</label>
-        <input id="audit-until" type="date" value={selection.hasta}
-          onChange={event => controller.filter({ hasta: event.target.value })} />
-      </div>
+      {/* The two date windows are two groups on purpose: each one is titled with the date it filters, so the
+          creation pair and the dispatch pair are never read as one range (S7, S12). The creation pair keeps the
+          labels the shipped browser locators find -- «Desde» and «Hasta» -- and the dispatch pair names its ends
+          «Inicial» and «Final», so neither locator becomes ambiguous. */}
+      <fieldset className="audit-group">
+        <legend className="audit-legend">Fecha de creación</legend>
+        <div className="audit-group-days">
+          <div className="audit-field audit-field-date">
+            <label htmlFor="audit-from">Desde</label>
+            <input id="audit-from" type="date" value={selection.desde}
+              onChange={event => controller.filter({ desde: event.target.value })} />
+          </div>
+          <div className="audit-field audit-field-date">
+            <label htmlFor="audit-until">Hasta</label>
+            <input id="audit-until" type="date" value={selection.hasta}
+              onChange={event => controller.filter({ hasta: event.target.value })} />
+          </div>
+        </div>
+      </fieldset>
+      <fieldset className="audit-group">
+        <legend className="audit-legend">Fecha de despacho</legend>
+        <div className="audit-group-days">
+          <div className="audit-field audit-field-date">
+            <label htmlFor="audit-dispatched-from">Inicial</label>
+            <input id="audit-dispatched-from" type="date" value={selection.desdeDespacho}
+              onChange={event => controller.filter({ desdeDespacho: event.target.value })} />
+          </div>
+          <div className="audit-field audit-field-date">
+            <label htmlFor="audit-dispatched-until">Final</label>
+            <input id="audit-dispatched-until" type="date" value={selection.hastaDespacho}
+              onChange={event => controller.filter({ hastaDespacho: event.target.value })} />
+          </div>
+        </div>
+      </fieldset>
       <span className="audit-spacer" />
       <button type="button" className="audit-reset" onClick={controller.reset}>Limpiar filtros</button>
     </form>
@@ -170,7 +198,8 @@ export default function WarehouseTransferAudit({ fetcher }: Props) {
     <p className="audit-limit">Los selectores de sucursal ofrecen las sucursales que aparecen en la página que
       estás leyendo: una sucursal sin transferencias en estos filtros todavía no se puede elegir desde acá.</p>
 
-    {rangeProblem !== '' && <p className="audit-problem" role="alert">{rangeProblem}</p>}
+    {problems.map(problem =>
+      <p className="audit-problem" role="alert" key={problem}>{problem}</p>)}
 
     {/* The region the screen speaks through: what is being read, why nothing is, and what it holds. */}
     <div className="audit-status" aria-live="polite">
