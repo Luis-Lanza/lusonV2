@@ -73,7 +73,7 @@ already states.
 | `origin` | `all` | absent or `all`: every origin · `<id>`: that origin location, the warehouse included | `400` for anything that is not a canonical id, for `0`, for a padded or signed spelling and for an id beyond the column |
 | `destination` | `all` | absent or `all`: every destination · `<id>`: that destination location, the warehouse included | same as `origin` |
 | `created_from` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | `400` for any other spelling, for an instant instead of a day, and for a date the calendar does not hold (`2026-02-30`) |
-| `created_until` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | same as `created_from`, and `400` for a range that is inverted or empty |
+| `created_until` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | same as `created_from`, and `400` for a pair that is inverted (the second typed day before the first) |
 | `dispatched_from` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | same as `created_from` |
 | `dispatched_until` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | same as `created_until` |
 | `page` | `1` | `1` … `1000000` | `400` outside that range |
@@ -133,10 +133,14 @@ created, whether or not the paper ever left the warehouse.
 
 ### Refusals
 
-The dispatch pair takes the creation pair's own path, refusal for refusal: **a malformed day, a
-repeated parameter, an instant where a day was expected, an inverted pair and a pair whose two ends
-state the same instant are all `400 {"error":"invalid_request"}`**. The same holds for the creation
-pair, unchanged.
+The dispatch pair takes the creation pair's own path, refusal for refusal: **a malformed day, a repeated
+parameter, an instant where a day was expected and a pair whose second typed day falls before the first
+are all `400 {"error":"invalid_request"}`**. **Two identical typed days are not refused**: both typed
+days are inclusive, so a pair that names the same day twice is the one-day window that day contains —
+`dispatched_from=2026-12-01&dispatched_until=2026-12-01` reads `[2026-12-01T00:00:00-04:00,
+2026-12-02T00:00:00-04:00)` — and the read answers it like any other window. An instant can only reach
+this pair when a caller types one where a day was expected, which is the refusal already stated above and
+a different one. The same holds for the creation pair, which is unchanged.
 
 Bolivia's offset is written as a **fixed offset** (`-04:00`) and never looked up by name, exactly as
 the ledger states it: the production image is built `FROM scratch` and carries no tzdata, so a named
