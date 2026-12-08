@@ -3,7 +3,11 @@ package warrantycase_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"math"
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +34,35 @@ func smallReceipt() warrantycase.Receipt {
 			{Ordinal: 1, Model: "YUASA NP7-12", Quantity: 1, Source: "Almacén", GivenAt: receiptAt},
 		},
 	}
+}
+
+// twoLoanReceipt is one case that lent two used batteries, so the alternating fill of the
+// table has one shaded row and one plain row to be told apart.
+func twoLoanReceipt() warrantycase.Receipt {
+	doc := smallReceipt()
+	doc.Loans = []warrantycase.ReceiptLoan{
+		{Ordinal: 1, Model: "YUASA NP7-12", Quantity: 2, Source: "Almacén", GivenAt: receiptAt},
+		{Ordinal: 2, Model: "WILLARD NS60L", Quantity: 1, Source: "Sucursal B",
+			GivenAt: receiptAt.Add(48 * time.Hour)},
+	}
+	return doc
+}
+
+// receiptWithLoans is one case with the requested number of loans, each one distinct so a row
+// can be counted in the rendered bytes.
+func receiptWithLoans(loans int) warrantycase.Receipt {
+	doc := smallReceipt()
+	doc.Loans = make([]warrantycase.ReceiptLoan, 0, loans)
+	for i := 1; i <= loans; i++ {
+		doc.Loans = append(doc.Loans, warrantycase.ReceiptLoan{
+			Ordinal:  i,
+			Model:    fmt.Sprintf("MODELO-%03d", i),
+			Quantity: int64(1 + i%3),
+			Source:   fmt.Sprintf("Origen-%02d", i%10),
+			GivenAt:  receiptAt.Add(time.Duration(i) * time.Hour),
+		})
+	}
+	return doc
 }
 
 // receiptPages matches the page dictionaries of a PDF: "s" distinguishes /Type /Pages.
@@ -63,12 +96,92 @@ func receiptDrawn(data []byte) string {
 	return strings.Join(strings.Fields(strings.Join(lines, " ")), " ")
 }
 
-// TestRenderReceiptPinsThePersistedExchange pins the shape of the receipt (S8): one A4
-// portrait page that states the case, the battery the client left, the sale it came from,
-// the used battery that was lent, the date, the branch and the client -- every value as it
-// was persisted, and the conditions of the exchange.
+// receiptStreamLength matches the /Length entry that opens a stream, so a stream is sliced by
+// its own length instead of by a delimiter one of its bytes could look like.
+var receiptStreamLength = regexp.MustCompile(`/Length (\d+)>>\s*stream\r?\n`)
+
+// receiptPrintable reports whether a stream is drawing operators and text rather than the
+// binary of the embedded logo or of a font file: a drawing stream is text, so it carries no
+// control byte.
+func receiptPrintable(data []byte) bool {
+	for _, c := range data {
+		if c < 0x09 || (c > 0x0d && c < 0x20) || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// receiptContent returns the uncompressed drawing streams of the document: the ones that
+// carry drawing or text operators, never the image or the font data.
+func receiptContent(t *testing.T, data []byte) string {
+	t.Helper()
+	var parts []string
+	for _, match := range receiptStreamLength.FindAllSubmatchIndex(data, -1) {
+		n, err := strconv.Atoi(string(data[match[2]:match[3]]))
+		if err != nil || match[1]+n > len(data) {
+			continue
+		}
+		raw := data[match[1] : match[1]+n]
+		if !receiptPrintable(raw) {
+			continue
+		}
+		body := string(raw)
+		if strings.Contains(body, " Td ") || strings.Contains(body, " re ") {
+			parts = append(parts, body)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// The geometry and the palette of the paper, as the content stream writes them: a filled
+// #C00000 rectangle, the #F2F2F2 fill of an alternate row, one placed image, one rectangle
+// and one stroked line, and the colour operators.
+var (
+	receiptRedBand  = regexp.MustCompile(`0\.753 0\.000 0\.000 rg\s+([0-9.]+) ([0-9.]+) ([0-9.]+) (-?[0-9.]+) re f`)
+	receiptGreyRow  = regexp.MustCompile(`0\.949 g\s+([0-9.]+) ([0-9.]+) ([0-9.]+) (-?[0-9.]+) re f`)
+	receiptImageOp  = regexp.MustCompile(`q ([0-9.]+) 0 0 ([0-9.]+) ([0-9.]+) ([0-9.]+) cm /I\w+ Do Q`)
+	receiptOutlined = regexp.MustCompile(`([0-9.]+) [0-9.]+ ([0-9.]+) -?[0-9.]+ re `)
+	receiptRuled    = regexp.MustCompile(`([0-9.]+) [0-9.]+ m ([0-9.]+) [0-9.]+ l S`)
+	receiptPaintOp  = regexp.MustCompile(`([0-9.]+) ([0-9.]+) ([0-9.]+) (rg|RG)`)
+)
+
+// receiptWhiteText matches one drawn string painted white, which is what a red band carries.
+func receiptWhiteText(value string) *regexp.Regexp {
+	return regexp.MustCompile(`q 1\.000 g BT [0-9.]+ [0-9.]+ Td \(` + regexp.QuoteMeta(value) + `\)Tj ET Q`)
+}
+
+// receiptBand returns the leftmost and the rightmost point the sheet draws at, in points.
+func receiptBand(t *testing.T, stream string) (float64, float64) {
+	t.Helper()
+	left, right := math.Inf(1), math.Inf(-1)
+	for _, match := range receiptOutlined.FindAllStringSubmatch(stream, -1) {
+		x, w := receiptNumber(t, match[1]), receiptNumber(t, match[2])
+		left, right = math.Min(left, x), math.Max(right, x+w)
+	}
+	for _, match := range receiptRuled.FindAllStringSubmatch(stream, -1) {
+		x1, x2 := receiptNumber(t, match[1]), receiptNumber(t, match[2])
+		left, right = math.Min(left, math.Min(x1, x2)), math.Max(right, math.Max(x1, x2))
+	}
+	return left, right
+}
+
+func receiptNumber(t *testing.T, value string) float64 {
+	t.Helper()
+	v, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		t.Fatalf("unreadable number %q", value)
+	}
+	return v
+}
+
+// TestRenderReceiptPinsThePersistedExchange pins the shape of the receipt (S8, S10): one Carta
+// portrait page that states the case, the battery the client left, the sale it came from, the
+// used battery that was lent, the date, the branch and the client -- every value as it was
+// persisted, and the conditions of the exchange.
 func TestRenderReceiptPinsThePersistedExchange(t *testing.T) {
 	data := renderReceiptOK(t, smallReceipt())
+	dumpPDF(t, data)
 
 	if !bytes.HasPrefix(data, []byte("%PDF-")) {
 		t.Fatalf("document does not start with %%PDF-: %q", string(data[:min(16, len(data))]))
@@ -79,8 +192,8 @@ func TestRenderReceiptPinsThePersistedExchange(t *testing.T) {
 	if got := len(receiptPages.FindAll(data, -1)); got != 1 {
 		t.Fatalf("the receipt is one page, got %d", got)
 	}
-	if !bytes.Contains(data, []byte("/MediaBox [0 0 595.28 841.89]")) {
-		t.Fatal("the receipt is not A4 portrait")
+	if !bytes.Contains(data, []byte("/MediaBox [0 0 612.00 792.00]")) {
+		t.Fatal("the receipt is not the Carta sheet (612x792 pt)")
 	}
 	if !bytes.Contains(data, []byte("COMPROBANTE DE PR")) {
 		t.Fatal("the receipt does not name itself")
@@ -107,6 +220,164 @@ func TestRenderReceiptPinsThePersistedExchange(t *testing.T) {
 	// The quantity of the loan is drawn as the counter stated it, never converted.
 	if !strings.Contains(text, "1") {
 		t.Fatalf("the receipt does not draw the quantity of the loan:\n%s", text)
+	}
+	// S10: the paper inherits the shape of the models without gaining a figure. A loan receipt
+	// charges nothing, so it carries no money and no payment block at all.
+	for _, absent := range []string{"Bs ", "Forma de pago", "Total", "Subtotal", "Efectivo"} {
+		if strings.Contains(text, absent) {
+			t.Errorf("the loan receipt invented the money block %q:\n%s", absent, text)
+		}
+	}
+}
+
+// TestRenderReceiptPinsTheCartaSheet pins S1 on the receipt: the Carta sheet of the reference
+// models, 612x792 pt, with a 72 pt content margin on each side, so nothing is ever drawn
+// outside the 72..540 pt usable band.
+func TestRenderReceiptPinsTheCartaSheet(t *testing.T) {
+	data := renderReceiptOK(t, smallReceipt())
+
+	if !bytes.Contains(data, []byte("/MediaBox [0 0 612.00 792.00]")) {
+		t.Fatal("the receipt is not the Carta sheet (612x792 pt)")
+	}
+	left, right := receiptBand(t, receiptContent(t, data))
+	if math.Abs(left-72) > 0.01 {
+		t.Fatalf("the receipt draws from %.2f pt, want the 72 pt content margin", left)
+	}
+	if math.Abs(right-540) > 0.01 {
+		t.Fatalf("the receipt draws to %.2f pt, want the 540 pt right edge", right)
+	}
+}
+
+// TestRenderReceiptEmbedsTheLogoTopRight pins S2 on the receipt: the real logo is embedded as
+// the icon image and drawn 105 pt wide at the top right, flush with the margin.
+func TestRenderReceiptEmbedsTheLogoTopRight(t *testing.T) {
+	data := renderReceiptOK(t, smallReceipt())
+	stream := receiptContent(t, data)
+
+	for _, want := range []string{
+		"/Subtype /Image",
+		"/Width 1616",
+		"/Height 656",
+		"/ColorSpace /DeviceRGB",
+		"/BitsPerComponent 8",
+	} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Fatalf("the receipt does not embed the logo: %q missing", want)
+		}
+	}
+	placements := receiptImageOp.FindAllStringSubmatch(stream, -1)
+	if len(placements) != 1 {
+		t.Fatalf("the receipt placed %d images, want exactly the one logo", len(placements))
+	}
+	width := receiptNumber(t, placements[0][1])
+	height := receiptNumber(t, placements[0][2])
+	x := receiptNumber(t, placements[0][3])
+	y := receiptNumber(t, placements[0][4])
+	if math.Abs(width-105) > 0.05 {
+		t.Fatalf("the logo is %.2f pt wide, want 105", width)
+	}
+	if want := 105 * 656.0 / 1616.0; math.Abs(height-want) > 0.05 {
+		t.Fatalf("the logo is %.2f pt tall, want %.2f (the icon's 1616:656 aspect)", height, want)
+	}
+	if math.Abs(x+width-540) > 0.05 {
+		t.Fatalf("the logo ends at %.2f pt, want the right margin at 540", x+width)
+	}
+	if top := 792 - (y + height); top < 0 || top > 34 {
+		t.Fatalf("the logo sits %.2f pt from the top of the sheet, want it at the top", top)
+	}
+	if strings.Contains(stream, "(L)Tj") {
+		t.Fatal("the receipt still draws the letter «L» of the wine square")
+	}
+}
+
+// TestRenderReceiptPaintsTheRedPalette pins S3 on the receipt: the heading of the loans table
+// is one 14 pt #C00000 band across the usable width with its titles in white, the alternating
+// rows are filled #F2F2F2, and the wine of the screens -- the colour S3 corrects -- is gone.
+func TestRenderReceiptPaintsTheRedPalette(t *testing.T) {
+	data := renderReceiptOK(t, twoLoanReceipt())
+	stream := receiptContent(t, data)
+
+	bands := receiptRedBand.FindAllStringSubmatch(stream, -1)
+	// One band and only one: the heading of the table. A loan receipt has no closing figure,
+	// so the totals block of the models stays out of this paper.
+	if len(bands) != 1 {
+		t.Fatalf("the receipt painted %d #C00000 bands, want exactly the table head:\n%s",
+			len(bands), stream)
+	}
+	head := bands[0]
+	if got := receiptNumber(t, head[1]); got != 72 {
+		t.Fatalf("the heading band starts at %.2f pt, want the 72 pt margin", got)
+	}
+	if got := receiptNumber(t, head[3]); math.Abs(got-468) > 0.05 {
+		t.Fatalf("the heading band is %.2f pt wide, want the usable 468", got)
+	}
+	if got := math.Abs(receiptNumber(t, head[4])); math.Abs(got-14) > 0.05 {
+		t.Fatalf("the heading band is %.2f pt tall, want 14", got)
+	}
+	for _, title := range []string{"Modelo", "Cantidad", "Origen", "Fecha"} {
+		if !receiptWhiteText(title).MatchString(stream) {
+			t.Errorf("the heading does not draw %q in white over the red band", title)
+		}
+	}
+
+	// The two loans of the fixture are shaded on the first row and plain on the second, so the
+	// reading line of the table is marked exactly once.
+	rows := receiptGreyRow.FindAllStringSubmatch(stream, -1)
+	if len(rows) != 1 {
+		t.Fatalf("the table filled %d alternating rows, want 1 of the 2 loans", len(rows))
+	}
+	if got := receiptNumber(t, rows[0][1]); got != 72 {
+		t.Fatalf("the alternating row starts at %.2f pt, want the 72 pt margin", got)
+	}
+	if got := receiptNumber(t, rows[0][3]); math.Abs(got-468) > 0.05 {
+		t.Fatalf("the alternating row is %.2f pt wide, want the usable 468", got)
+	}
+
+	// S3: the divergence is fixed. The old wine was #7A1F2B, painted as 0.478 0.122 0.169.
+	for _, match := range receiptPaintOp.FindAllStringSubmatch(stream, -1) {
+		if sameComponent(receiptNumber(t, match[1]), 122.0/255) &&
+			sameComponent(receiptNumber(t, match[2]), 31.0/255) &&
+			sameComponent(receiptNumber(t, match[3]), 43.0/255) {
+			t.Fatalf("the receipt still paints the wine #7A1F2B: %q", match[0])
+		}
+	}
+	for _, stray := range []string{"0.478 0.122 0.169", "0.478 0.122 0.239"} {
+		if bytes.Contains(data, []byte(stray)) {
+			t.Fatalf("the receipt still paints a wine of the screens: found %q", stray)
+		}
+	}
+}
+
+// sameComponent reports whether two written numbers are the same colour component: the content stream
+// writes three decimals, so the comparison is on that grid.
+func sameComponent(a, b float64) bool { return math.Abs(a-b) < 0.001 }
+
+// TestRenderReceiptPaginatesOnTheCartaSheet pins the capacity of the new sheet (S1, S10): the
+// Carta page of the models holds 17 rows of the loans table on its first page, and a case with
+// one more loan needs a second page that repeats the table heading.
+func TestRenderReceiptPaginatesOnTheCartaSheet(t *testing.T) {
+	const rowsPerFirstPage = 17
+
+	if got := len(receiptPages.FindAll(renderReceiptOK(t, receiptWithLoans(rowsPerFirstPage)), -1)); got != 1 {
+		t.Fatalf("%d loans rendered on %d page(s), want the one page of the Carta sheet",
+			rowsPerFirstPage, got)
+	}
+	data := renderReceiptOK(t, receiptWithLoans(rowsPerFirstPage+1))
+	pages := len(receiptPages.FindAll(data, -1))
+	if pages != 2 {
+		t.Fatalf("%d loans rendered on %d page(s), want a second page", rowsPerFirstPage+1, pages)
+	}
+	// The table heading is redrawn on every page, so the rows of a loose sheet stay readable
+	// on their own.
+	if got := bytes.Count(data, []byte("Cantidad")); got != pages {
+		t.Fatalf("the table head rendered %d times on %d page(s), want once per page", got, pages)
+	}
+	// Every loan is printed exactly once, in its own row and in its own order.
+	for i := 1; i <= rowsPerFirstPage+1; i++ {
+		name := fmt.Sprintf("MODELO-%03d", i)
+		if got := bytes.Count(data, []byte(name)); got != 1 {
+			t.Fatalf("loan %d rendered %d times, want exactly one row", i, got)
+		}
 	}
 }
 
@@ -174,13 +445,7 @@ func TestRenderReceiptCarriesTheConditionsOfTheExchange(t *testing.T) {
 // one used battery prints each one with its own model, quantity and source, in the order
 // the counter handed them over, and never as one merged row.
 func TestRenderReceiptPrintsOneRowPerLoan(t *testing.T) {
-	doc := smallReceipt()
-	doc.Loans = []warrantycase.ReceiptLoan{
-		{Ordinal: 1, Model: "YUASA NP7-12", Quantity: 2, Source: "Almacén", GivenAt: receiptAt},
-		{Ordinal: 2, Model: "WILLARD NS60L", Quantity: 1, Source: "Sucursal B",
-			GivenAt: receiptAt.Add(48 * time.Hour)},
-	}
-	text := receiptDrawn(renderReceiptOK(t, doc))
+	text := receiptDrawn(renderReceiptOK(t, twoLoanReceipt()))
 	for _, want := range []string{"YUASA NP7-12", "WILLARD NS60L", "Sucursal B"} {
 		if got := strings.Count(text, want); got != 1 {
 			t.Fatalf("%q rendered %d times, want exactly one row:\n%s", want, got, text)
@@ -200,6 +465,29 @@ func TestRenderReceiptIsDeterministic(t *testing.T) {
 	if !bytes.Equal(renderReceiptOK(t, smallReceipt()), renderReceiptOK(t, smallReceipt())) {
 		t.Fatal("two renders of the same receipt differ")
 	}
+}
+
+// TestDumpPDFWritesNothing names the artifact helper: it is inert unless PAPEL_PDF_DUMP holds
+// a path, so a normal run writes no file anywhere.
+func TestDumpPDFWritesNothing(t *testing.T) {
+	t.Setenv("PAPEL_PDF_DUMP", "")
+	dumpPDF(t, []byte("%PDF-1.3"))
+}
+
+// dumpPDF writes the rendered paper to PAPEL_PDF_DUMP when the variable holds a path, so the
+// receipt can be looked at: PAPEL_PDF_DUMP=/tmp/prestamo.pdf go -C apps/api test
+// ./internal/warrantycase/ -run TestRenderReceiptPinsThePersistedExchange. A normal run writes
+// nothing.
+func dumpPDF(t *testing.T, data []byte) {
+	t.Helper()
+	path := os.Getenv("PAPEL_PDF_DUMP")
+	if path == "" {
+		return
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("PAPEL_PDF_DUMP: %v", err)
+	}
+	t.Logf("wrote %s (%d bytes)", path, len(data))
 }
 
 // TestRenderReceiptRefusesWhatItCannotPrint pins the refusals of the document: a receipt

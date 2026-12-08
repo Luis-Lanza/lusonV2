@@ -14,6 +14,12 @@
 // product copy and not this file's invention either: they state what the specifications
 // decide (S3, S8, S11, S13, S14) and they are frozen here as the words the client reads.
 //
+// The paper itself is the shared paper of the four printable documents (S1-S3, S10): the
+// Carta sheet of the reference models with its 72 pt margin, the real logo top right in place
+// of the wine square, and the red palette of the models. This document inherits that shape
+// and not one word more: a loan charges nothing, so it carries no totals block, no payment
+// and no figure -- only the blocks the counter actually records.
+//
 // Compression is deliberately disabled (SetCompression(false)): the paper is one page and an
 // uncompressed page stays greppable and structurally testable, which is what the tests of
 // this file assert on.
@@ -30,7 +36,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/go-pdf/fpdf"
+	"luson/api/internal/paper"
 )
 
 // ErrInvalidReceipt rejects a receipt that cannot be printed faithfully. It is the only
@@ -95,22 +101,27 @@ var exchangeConditions = []string{
 }
 
 const (
-	receiptPageWidthMM  = 210.0
-	receiptPageHeightMM = 297.0
-	receiptMarginLeft   = 12.0
-	receiptMarginRight  = 12.0
+	// The page and the geometry come from the shared paper (S1), so the receipt is the same
+	// Carta sheet as the other three documents.
+	receiptPageHeightMM = paper.HeightMM
+	receiptMarginLeft   = paper.MarginMM
+	receiptMarginRight  = paper.MarginMM
 	// receiptMarginTop leaves room for the header, which is drawn on every page by the fpdf
-	// header function.
+	// header function, and starts the body of the first page below the brand block.
 	receiptMarginTop    = 42.0
 	receiptMarginBottom = 18.0
-	receiptContentWidth = receiptPageWidthMM - receiptMarginLeft - receiptMarginRight
+	receiptContentWidth = paper.ContentWidthMM
 
 	receiptLineHeight = 5.5
-	receiptRowHeight  = 5.0
-	receiptHeadHeight = 6.0
+	// receiptRowHeight is the height of one loan row. The heading of the table is the 14 pt red
+	// band of the paper (S3), so it takes neither a height nor a fill of its own.
+	receiptRowHeight = 5.0
 	// receiptConditionIndent leaves room for the number of a condition, so the paragraph of
 	// the conditions starts at the same place on every row.
 	receiptConditionIndent = 6.0
+	// receiptLabelGap separates a label from its value: sanitize trims the edge spaces of every
+	// drawn text, so the space between the two is a width and not a character.
+	receiptLabelGap = 1.2
 
 	receiptDateLayout = "02/01/2006 15:04"
 
@@ -132,39 +143,51 @@ var receiptCaseNumberPattern = regexp.MustCompile(`^C-[1-9][0-9]{0,4}-[0-9]{6,12
 // receiptWarrantyNumberPattern is the number 025 allocates for a sale.
 var receiptWarrantyNumberPattern = regexp.MustCompile(`^[1-9][0-9]{0,4}-[0-9]{6,12}$`)
 
-// receiptLoanColumn is one column of the loans table: its frozen width and its heading. The
-// widths add up to the content width exactly, so a row never spills outside the page.
-type receiptLoanColumn struct {
-	width float64
-	title string
-	align string
+// receiptLoanColumns is the table of the sheet, measured for the usable band of the Carta page
+// (S1): the widths add up to paper.ContentWidthMM exactly, so the heading band of S3 never
+// ends short of, or past, the table it heads.
+var receiptLoanColumns = []paper.Column{
+	{WidthMM: 76, Title: "Modelo", Align: "L"},
+	{WidthMM: 22, Title: "Cantidad", Align: "R"},
+	{WidthMM: 41.1, Title: "Origen", Align: "L"},
+	{WidthMM: 26, Title: "Fecha", Align: "L"},
 }
 
-var receiptLoanColumns = []receiptLoanColumn{
-	{width: 72, title: "Modelo", align: "L"},
-	{width: 22, title: "Cantidad", align: "R"},
-	{width: 56, title: "Origen", align: "L"},
-	{width: 36, title: "Fecha", align: "L"},
+// translatedColumns is the table of the sheet with its headings in the code page of the core
+// font, so a heading with an accent is drawn the same way every other word of the paper is.
+func translatedColumns(text func(string) string) []paper.Column {
+	translated := make([]paper.Column, len(receiptLoanColumns))
+	copy(translated, receiptLoanColumns)
+	for i := range translated {
+		translated[i].Title = text(translated[i].Title)
+	}
+	return translated
 }
 
-// RenderReceipt draws the loan receipt of one case and returns the PDF bytes: one A4 portrait
-// page with the case, the battery that stayed, the used battery that was handed over, the
-// client and the conditions of the exchange, each value as it was persisted.
+// RenderReceipt draws the loan receipt of one case and returns the PDF bytes: one Carta
+// portrait page with the case, the battery that stayed, the used battery that was handed over,
+// the client and the conditions of the exchange, each value as it was persisted.
 func RenderReceipt(doc Receipt) ([]byte, error) {
 	if err := doc.validate(); err != nil {
 		return nil, err
 	}
 
-	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf := paper.Sheet()
 	// Uncompressed on purpose: see the file comment.
 	pdf.SetCompression(false)
 	translate := pdf.UnicodeTranslatorFromDescriptor("") // "" is cp1252, the core-font code page
 	if err := pdf.Error(); err != nil {
 		return nil, fmt.Errorf("warrantycase: code page: %w", err)
 	}
-	// Every drawn text goes through sanitize first and through the cp1252 translator second.
-	text := func(value string) string { return translate(receiptSanitize(value)) }
-	fit := func(value string, width float64) string { return receiptFitText(pdf, text, value, width) }
+	// Every drawn text goes through sanitize first (control characters would corrupt the
+	// content stream) and through the cp1252 translator second.
+	text := func(value string) string { return translate(paper.Sanitize(value)) }
+	fit := func(value string, width float64) string { return paper.FitText(pdf, text, value, width) }
+
+	// S2: the real logo, embedded top right, in place of the wine square with the letter «L».
+	if err := paper.RegisterLogo(pdf); err != nil {
+		return nil, fmt.Errorf("warrantycase: %w", err)
+	}
 
 	pdf.SetMargins(receiptMarginLeft, receiptMarginTop, receiptMarginRight)
 	pdf.SetAutoPageBreak(true, receiptMarginBottom)
@@ -180,11 +203,13 @@ func RenderReceipt(doc Receipt) ([]byte, error) {
 	pdf.AliasNbPages("{nb}")
 
 	pdf.SetHeaderFunc(func() {
-		pdf.SetXY(receiptMarginLeft, 12)
-		pdf.SetTextColor(0x7A, 0x1F, 0x2B)
+		paper.DrawLogo(pdf, 8)
+
+		pdf.SetTextColor(paper.RedR, paper.RedG, paper.RedB)
 		pdf.SetFont("Arial", "B", 15)
+		pdf.SetXY(receiptMarginLeft, 12)
 		pdf.CellFormat(receiptContentWidth, 9, text("COMPROBANTE DE PRÉSTAMO"), "", 1, "L", false, 0, "")
-		pdf.SetTextColor(0, 0, 0)
+		pdf.SetTextColor(paper.MutedR, paper.MutedG, paper.MutedB)
 		pdf.SetFont("Arial", "", 10)
 		pdf.CellFormat(receiptContentWidth, receiptLineHeight,
 			fit("Sucursal: "+doc.BranchName, receiptContentWidth), "", 1, "L", false, 0, "")
@@ -192,17 +217,18 @@ func RenderReceipt(doc Receipt) ([]byte, error) {
 			fit("Caso N° "+doc.CaseNumber, receiptContentWidth), "", 1, "L", false, 0, "")
 		pdf.CellFormat(receiptContentWidth, receiptLineHeight,
 			text("Fecha: "+doc.IssuedAt.Format(receiptDateLayout)), "", 1, "L", false, 0, "")
-		pdf.SetDrawColor(0x7A, 0x1F, 0x2B)
+		pdf.SetDrawColor(paper.RedR, paper.RedG, paper.RedB)
 		pdf.SetLineWidth(0.4)
 		rule := pdf.GetY() + 1
 		pdf.Line(receiptMarginLeft, rule, receiptMarginLeft+receiptContentWidth, rule)
 		pdf.SetDrawColor(0, 0, 0)
 		pdf.SetLineWidth(0.2)
+		pdf.SetTextColor(0, 0, 0)
 	})
 
 	pdf.SetFooterFunc(func() {
 		pdf.SetY(-14)
-		pdf.SetTextColor(90, 90, 90)
+		pdf.SetTextColor(paper.MutedR, paper.MutedG, paper.MutedB)
 		pdf.SetFont("Arial", "I", 8)
 		pdf.CellFormat(receiptContentWidth, 5, fit("Caso "+doc.CaseNumber+" · Comprobante sin valor fiscal",
 			receiptContentWidth), "", 0, "L", false, 0, "")
@@ -210,19 +236,10 @@ func RenderReceipt(doc Receipt) ([]byte, error) {
 		pdf.SetTextColor(0, 0, 0)
 	})
 
-	// drawTableHead draws the heading of the loans table.
+	// drawTableHead draws the heading band of the loans table: the red band of the paper (S3).
 	drawTableHead := func() {
-		pdf.SetFont("Arial", "B", 8)
-		pdf.SetFillColor(0xF2, 0xEC, 0xE6)
-		pdf.SetX(receiptMarginLeft)
-		for i, col := range receiptLoanColumns {
-			last := 0
-			if i == len(receiptLoanColumns)-1 {
-				last = 1
-			}
-			pdf.CellFormat(col.width, receiptHeadHeight, text(col.title), "B", last, col.align, true, 0, "")
-		}
-		pdf.SetFillColor(255, 255, 255)
+		pdf.SetFont("Arial", "B", 7.2)
+		paper.TableHead(pdf, translatedColumns(text))
 	}
 
 	// newPage starts one page: the header function already ran, the table heading is redrawn
@@ -237,14 +254,22 @@ func RenderReceipt(doc Receipt) ([]byte, error) {
 	section := func(title string) {
 		pdf.SetY(pdf.GetY() + 3)
 		pdf.SetFont("Arial", "B", 10)
+		pdf.SetTextColor(paper.RedR, paper.RedG, paper.RedB)
 		pdf.CellFormat(receiptContentWidth, receiptLineHeight, text(title), "", 1, "L", false, 0, "")
+		pdf.SetTextColor(0, 0, 0)
 		pdf.SetFont("Arial", "", 10)
 	}
 
-	// field draws one label and its value on its own line.
+	// field draws one label and its value on its own line. The label is the muted grey of the
+	// paper and the value is the text of the document; the gap between them belongs to the
+	// label cell, because sanitize would trim a space drawn as a character.
 	field := func(label, value string) {
-		pdf.CellFormat(receiptContentWidth, receiptLineHeight, fit(label+value, receiptContentWidth),
-			"", 1, "L", false, 0, "")
+		labelWidth := pdf.GetStringWidth(text(label)) + receiptLabelGap
+		pdf.SetTextColor(paper.MutedR, paper.MutedG, paper.MutedB)
+		pdf.CellFormat(labelWidth, receiptLineHeight, text(label), "", 0, "L", false, 0, "")
+		pdf.SetTextColor(0, 0, 0)
+		valueWidth := receiptContentWidth - labelWidth
+		pdf.CellFormat(valueWidth, receiptLineHeight, fit(value, valueWidth), "", 1, "L", false, 0, "")
 	}
 
 	// paragraph draws a text that may take more than one line, so a declared failure or a
@@ -257,21 +282,26 @@ func RenderReceipt(doc Receipt) ([]byte, error) {
 	pdf.SetY(receiptMarginTop)
 
 	section("CLIENTE")
-	field("Nombre: ", doc.CustomerName)
-	field("Teléfono: ", doc.CustomerPhone)
+	field("Nombre:", doc.CustomerName)
+	field("Teléfono:", doc.CustomerPhone)
 
 	section("BATERÍA RECLAMADA, QUE QUEDA EN REVISIÓN")
-	field("Número de serie: ", doc.ClaimedSerial)
-	field("Garantía de la venta: ", doc.WarrantyNumber)
+	field("Número de serie:", doc.ClaimedSerial)
+	field("Garantía de la venta:", doc.WarrantyNumber)
 	pdf.SetFont("Arial", "", 10)
 	pdf.CellFormat(receiptContentWidth, receiptLineHeight, text("Falla declarada:"), "", 1, "L", false, 0, "")
 	paragraph(doc.DeclaredFailure)
 
 	section("BATERÍA USADA ENTREGADA EN PRÉSTAMO")
 	drawTableHead()
-	for _, loan := range doc.Loans {
+	for i, loan := range doc.Loans {
 		if pdf.GetY()+receiptRowHeight > receiptPageHeightMM-receiptMarginBottom {
 			newPage()
+		}
+		// S3: the alternate rows of the table carry the pale fill of the paper, starting with
+		// the first one, as the model's table does.
+		if i%2 == 0 {
+			paper.RowFill(pdf, receiptMarginLeft, pdf.GetY(), receiptContentWidth, receiptRowHeight)
 		}
 		pdf.SetFont("Arial", "", 8)
 		pdf.SetX(receiptMarginLeft)
@@ -282,8 +312,8 @@ func RenderReceipt(doc Receipt) ([]byte, error) {
 			if c == len(receiptLoanColumns)-1 {
 				last = 1
 			}
-			pdf.CellFormat(col.width, receiptRowHeight, fit(cells[c], col.width-2), "B", last,
-				col.align, false, 0, "")
+			pdf.CellFormat(col.WidthMM, receiptRowHeight, fit(cells[c], col.WidthMM-2), "", last,
+				col.Align, false, 0, "")
 		}
 	}
 
@@ -298,7 +328,7 @@ func RenderReceipt(doc Receipt) ([]byte, error) {
 		// list reads as a list even when a condition takes three lines.
 		y := pdf.GetY()
 		pdf.SetFont("Arial", "B", 9)
-		pdf.SetTextColor(0x7A, 0x1F, 0x2B)
+		pdf.SetTextColor(paper.RedR, paper.RedG, paper.RedB)
 		pdf.CellFormat(receiptConditionIndent, receiptLineHeight,
 			text(strconv.Itoa(i+1)+"."), "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
@@ -383,45 +413,4 @@ func receiptBounded(value string, minimum, maximum int) bool {
 	}
 	length := utf8.RuneCountInString(value)
 	return length >= minimum && length <= maximum
-}
-
-// receiptSanitize removes the characters that would corrupt the PDF content stream: control
-// characters are dropped and the whitespace controls become ordinary spaces.
-func receiptSanitize(value string) string {
-	if value == "" {
-		return ""
-	}
-	var b strings.Builder
-	b.Grow(len(value))
-	for _, r := range value {
-		switch {
-		case r == '\t' || r == '\n' || r == '\r' || r == '\u00a0':
-			b.WriteByte(' ')
-		case r < 0x20 || r == 0x7f:
-			// Dropped: a raw control byte would break the document structure.
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
-
-// receiptFitText truncates a value to the width of its cell, so a long model or a long
-// branch name cannot spill over a neighbouring column. Widths are measured on the translated
-// cp1252 bytes, which is what the core font actually draws.
-func receiptFitText(pdf *fpdf.Fpdf, text func(string) string, value string, width float64) string {
-	if width <= 0 {
-		return ""
-	}
-	runes := []rune(value)
-	if pdf.GetStringWidth(text(value)) <= width {
-		return text(value)
-	}
-	for len(runes) > 0 {
-		runes = runes[:len(runes)-1]
-		if pdf.GetStringWidth(text(string(runes))) <= width {
-			return text(string(runes))
-		}
-	}
-	return ""
 }
