@@ -74,6 +74,60 @@ func warehouseSeedCommit(t *testing.T, ctx context.Context, p *pgxpool.Pool, cre
 	return id
 }
 
+// warehouseInstant reads one RFC3339 instant of a fixture, which is how every instant of this file is
+// stated: a wall-clock moment of a real zone, never a wall-clock guess of the server's.
+func warehouseInstant(t *testing.T, text string) time.Time {
+	t.Helper()
+	moment, err := time.Parse(time.RFC3339, text)
+	if err != nil {
+		t.Fatal("warehouse fixture instant is not RFC3339:", text)
+	}
+	return moment
+}
+
+// warehouseStamp is the layout these fixtures write an instant with: PostgreSQL's own, with the
+// offset spelled out.
+func warehouseStamp(at time.Time) string {
+	return at.UTC().Format("2006-01-02 15:04:05.999999-07:00")
+}
+
+// warehouseCreatedAt states the creation instant of one header, which the schema stamps from now().
+// An UPDATE of a transfer is refused by its own guards, so this fixture disables the row triggers for
+// the length of that single statement and leaves every other rule exactly as it was.
+func warehouseCreatedAt(t *testing.T, ctx context.Context, p *pgxpool.Pool, id int64, created time.Time) {
+	t.Helper()
+	a01Exec(t, ctx, p, fmt.Sprintf(`DO $$
+ BEGIN
+  ALTER TABLE transfer_requests DISABLE TRIGGER USER;
+  UPDATE transfer_requests SET created_at='%s' WHERE id=%d;
+  ALTER TABLE transfer_requests ENABLE TRIGGER USER;
+ END $$`, warehouseStamp(created), id))
+}
+
+// warehouseDispatchedAt states the three instants a dispatched transfer carries -- created, decided
+// and dispatched, in the order the schema requires of them -- together with the consumption instant of
+// its own allocations, which a real dispatch binds to the dispatch instant. It is one SQL statement
+// with the row triggers disabled for its own length, exactly like warehouseCreatedAt, and the decision
+// instant is derived: an hour before the dispatch, or the creation itself when that is later.
+func warehouseDispatchedAt(t *testing.T, ctx context.Context, p *pgxpool.Pool, id int64,
+	created, dispatched time.Time) {
+	t.Helper()
+	decided := dispatched.Add(-time.Hour)
+	if decided.Before(created) {
+		decided = created
+	}
+	a01Exec(t, ctx, p, fmt.Sprintf(`DO $$
+ BEGIN
+  ALTER TABLE transfer_requests DISABLE TRIGGER USER;
+  ALTER TABLE transfer_request_allocations DISABLE TRIGGER USER;
+  UPDATE transfer_requests SET created_at='%s', decided_at='%s', dispatched_at='%s' WHERE id=%d;
+  UPDATE transfer_request_allocations SET consumed_at='%s' WHERE request_id=%d;
+  ALTER TABLE transfer_requests ENABLE TRIGGER USER;
+  ALTER TABLE transfer_request_allocations ENABLE TRIGGER USER;
+ END $$`, warehouseStamp(created), warehouseStamp(decided), warehouseStamp(dispatched), id,
+		warehouseStamp(dispatched), id))
+}
+
 // warehouseIDs is the page's own order as ids: the order is part of the contract, so a test states
 // the list it expects instead of a set that any order would satisfy.
 func warehouseIDs(page transfers.WarehousePage) []int64 {
@@ -155,6 +209,14 @@ func TestWA1WarehouseListDependencies(t *testing.T) {
 		{"empty_range", transfers.WarehouseQuery{CreatedFrom: &day, CreatedUntil: &day}},
 		{"zero_from", transfers.WarehouseQuery{CreatedFrom: &nilInstant}},
 		{"zero_until", transfers.WarehouseQuery{CreatedUntil: &nilInstant}},
+		// S12 states the same two rules for the dispatch window: zero is never a bound and a pair
+		// belongs to a window only in the order that reads as a stretch of time.
+		{"inverted_dispatch_range", transfers.WarehouseQuery{DispatchedFrom: &later, DispatchedUntil: &day}},
+		{"empty_dispatch_range", transfers.WarehouseQuery{DispatchedFrom: &day, DispatchedUntil: &day}},
+		{"zero_dispatched_from", transfers.WarehouseQuery{DispatchedFrom: &nilInstant}},
+		{"zero_dispatched_until", transfers.WarehouseQuery{DispatchedUntil: &nilInstant}},
+		{"inverted_dispatch_range_beside_a_creation_window",
+			transfers.WarehouseQuery{CreatedFrom: &day, CreatedUntil: &later, DispatchedFrom: &later, DispatchedUntil: &day}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
@@ -599,6 +661,157 @@ func TestWA1WarehouseListLineTotals(t *testing.T) {
 				t.Fatalf("empty document aggregate = %d lines %d units, want 0 and 0",
 					row.LineCount, row.Units)
 			}
+		}
+	}
+}
+
+// TestWA1WarehouseListDispatchRange is S12: the second, independent window filters the transfer's
+// dispatch instant, composed exactly like the creation window and never in its place. A transfer that
+// was never dispatched has no instant at all, so it is outside every dispatch window and appears only
+// when no dispatch bound is stated -- not by an extra rule, but because `dispatched_at IS NULL` is
+// outside a half-open window.
+func TestWA1WarehouseListDispatchRange(t *testing.T) {
+	ctx, p, s := fixture(t)
+	// Every row is written by the store's own flows and then pinned in time, so the two axes of this
+	// read are the calendar and never the wall clock.
+	dispatch := func(key string, counterparty int) transfers.Request {
+		t.Helper()
+		in := input()
+		in.CounterpartyID, in.RetryKey = counterparty, key
+		r := create(t, ctx, s, 2, in).Request
+		if _, err := s.Approve(ctx, actor(r.Approver.ID), r.ID); err != nil {
+			t.Fatal("warehouse dispatch-range approval failed:", err)
+		}
+		got, err := s.Dispatch(ctx, actor(r.Origin.ID), r.ID)
+		if err != nil {
+			t.Fatal("warehouse dispatch-range dispatch failed:", err)
+		}
+		return got
+	}
+	at := func(month time.Month, day, hour, minute, second int) time.Time {
+		return time.Date(2026, month, day, hour, minute, second, 0, warehouseBolivia)
+	}
+	// startOfWindow is dispatched at midnight of the first typed day and lastMinute in the final second
+	// of the last one: both ends of the window are inclusive. nextMidnight is dispatches where the day
+	// after the window starts, and beforeWindow one second before it does: the window is half-open.
+	startOfWindow := dispatch("wa1-dispatch-start-000001", 1)
+	lastMinute := dispatch("wa1-dispatch-last-0000001", 1)
+	nextMidnight := dispatch("wa1-dispatch-next-0000001", 1)
+	beforeWindow := dispatch("wa1-dispatch-before-00001", 3)
+	receivedInside := dispatch("wa1-dispatch-received-001", 1)
+	if _, err := s.Receive(ctx, actor(receivedInside.Destination.ID), receivedInside.ID,
+		receiptInput(receivedInside)); err != nil {
+		t.Fatal("warehouse dispatch-range receipt failed:", err)
+	}
+	// createdInDispatchedOut shares the creation window with beforeWindow and is dispatched long after
+	// every dispatch window below, so the two axes can never be confused for one another.
+	createdInDispatchedOut := dispatch("wa1-dispatch-created-in-01", 3)
+	neverDispatchedInput := input()
+	neverDispatchedInput.RetryKey = "wa1-dispatch-never-000001"
+	neverDispatched := create(t, ctx, s, 2, neverDispatchedInput).Request
+	for _, pin := range []struct {
+		id                  int64
+		created, dispatched time.Time
+	}{
+		{startOfWindow.ID, at(time.November, 1, 12, 0, 0), at(time.December, 1, 0, 0, 0)},
+		{lastMinute.ID, at(time.November, 2, 12, 0, 0), at(time.December, 7, 23, 59, 59)},
+		{nextMidnight.ID, at(time.November, 3, 12, 0, 0), at(time.December, 8, 0, 0, 0)},
+		{beforeWindow.ID, at(time.November, 4, 12, 0, 0), at(time.November, 30, 23, 59, 59)},
+		{receivedInside.ID, at(time.November, 5, 12, 0, 0), at(time.December, 3, 12, 0, 0)},
+		{createdInDispatchedOut.ID, at(time.November, 4, 18, 0, 0), at(time.December, 20, 12, 0, 0)},
+	} {
+		warehouseDispatchedAt(t, ctx, p, pin.id, pin.created, pin.dispatched)
+	}
+	warehouseCreatedAt(t, ctx, p, neverDispatched.ID, at(time.December, 3, 12, 0, 0))
+	// The two typed windows of the table below, as the handler would compose them: whole Bolivia days,
+	// inclusive on both ends.
+	dispatchFrom, dispatchUntil := boliviaWindow(at(time.December, 1, 0, 0, 0), at(time.December, 7, 0, 0, 0))
+	createdFrom, createdUntil := boliviaWindow(at(time.November, 4, 0, 0, 0), at(time.November, 5, 0, 0, 0))
+	_, openUntil := boliviaWindow(at(time.November, 30, 0, 0, 0), at(time.November, 30, 0, 0, 0))
+	openFrom, _ := boliviaWindow(at(time.December, 7, 0, 0, 0), at(time.December, 7, 0, 0, 0))
+	singleFrom, singleUntil := boliviaWindow(at(time.December, 7, 0, 0, 0), at(time.December, 7, 0, 0, 0))
+	for _, tc := range []struct {
+		name  string
+		query transfers.WarehouseQuery
+		want  []int64
+	}{
+		// No dispatch bound is stated, so the never-dispatched transfer is one of the rows.
+		{"no_dispatch_window", transfers.WarehouseQuery{PageSize: 50},
+			[]int64{neverDispatched.ID, receivedInside.ID, createdInDispatchedOut.ID, beforeWindow.ID,
+				nextMidnight.ID, lastMinute.ID, startOfWindow.ID}},
+		// This is the S12 window: only the transfers dispatched inside it, never the ones dispatched
+		// outside, and never the one that was never dispatched.
+		{"whole_days_both_ends", transfers.WarehouseQuery{PageSize: 50,
+			DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil},
+			[]int64{receivedInside.ID, lastMinute.ID, startOfWindow.ID}},
+		{"single_day", transfers.WarehouseQuery{PageSize: 50,
+			DispatchedFrom: &singleFrom, DispatchedUntil: &singleUntil}, []int64{lastMinute.ID}},
+		// An open end stays open, and neither open end reads the absent instant as a match: the open
+		// start stops where the day after 2026-12-07 starts, and the open end stops at midnight of
+		// 2026-12-01, which is exactly where startOfWindow was dispatched and is therefore excluded.
+		{"open_from", transfers.WarehouseQuery{PageSize: 50, DispatchedFrom: &openFrom},
+			[]int64{createdInDispatchedOut.ID, nextMidnight.ID, lastMinute.ID}},
+		{"open_until", transfers.WarehouseQuery{PageSize: 50, DispatchedUntil: &openUntil},
+			[]int64{beforeWindow.ID}},
+		// The dispatch window intersects with the state filter instead of replacing it.
+		{"dispatch_and_state_received", transfers.WarehouseQuery{PageSize: 50, Status: "received",
+			DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil}, []int64{receivedInside.ID}},
+		{"dispatch_and_state_in_transit", transfers.WarehouseQuery{PageSize: 50, Status: "in_transit",
+			DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil},
+			[]int64{lastMinute.ID, startOfWindow.ID}},
+		{"dispatch_and_state_pending_is_empty", transfers.WarehouseQuery{PageSize: 50, Status: "pending",
+			DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil}, []int64{}},
+		// The creation window alone, on the same fixture, keeps working exactly as it did: it reads the
+		// creation instant, holds the never-dispatched transfer, and says nothing about dispatch.
+		{"creation_window_alone", transfers.WarehouseQuery{PageSize: 50,
+			CreatedFrom: &createdFrom, CreatedUntil: &createdUntil},
+			[]int64{receivedInside.ID, createdInDispatchedOut.ID, beforeWindow.ID}},
+		// The two windows intersect rather than replace one another: only the transfer created inside
+		// the creation window AND dispatched inside the dispatch window survives both.
+		{"both_windows", transfers.WarehouseQuery{PageSize: 50,
+			CreatedFrom: &createdFrom, CreatedUntil: &createdUntil,
+			DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil},
+			[]int64{receivedInside.ID}},
+		{"both_windows_and_state", transfers.WarehouseQuery{PageSize: 50, Status: "received",
+			CreatedFrom: &createdFrom, CreatedUntil: &createdUntil,
+			DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil},
+			[]int64{receivedInside.ID}},
+		{"both_windows_and_state_conflict", transfers.WarehouseQuery{PageSize: 50, Status: "pending",
+			CreatedFrom: &createdFrom, CreatedUntil: &createdUntil,
+			DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil}, []int64{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := s.WarehouseList(ctx, tc.query)
+			if err != nil {
+				t.Fatal("dispatch-windowed warehouse list failed:", err)
+			}
+			// warehouseAssert pins the total of the filtered set against the page of the same read, so
+			// every row below is also the proof that `total_count` shares the dispatch terms.
+			warehouseAssert(t, page, int64(len(tc.want)), tc.want...)
+		})
+	}
+	// A page smaller than the filtered set keeps the whole count: the dispatch terms belong to the
+	// filter the count describes, never to the page alone.
+	paged, err := s.WarehouseList(ctx, transfers.WarehouseQuery{Page: 2, PageSize: 10,
+		DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil})
+	if err != nil {
+		t.Fatal("paged dispatch-windowed warehouse list failed:", err)
+	}
+	warehouseAssert(t, paged, 3, []int64{}...)
+	// The rows the window publishes state their own instant, so a screen reads the fact the filter
+	// applied instead of inferring it.
+	inside, err := s.WarehouseList(ctx, transfers.WarehouseQuery{PageSize: 50,
+		DispatchedFrom: &dispatchFrom, DispatchedUntil: &dispatchUntil})
+	if err != nil {
+		t.Fatal("dispatch-windowed warehouse list failed:", err)
+	}
+	for _, row := range inside.Records {
+		if row.DispatchedAt == nil {
+			t.Fatalf("a row of the dispatch window states no dispatch instant: %+v", row)
+		}
+		if row.DispatchedAt.Before(dispatchFrom) || !row.DispatchedAt.Before(dispatchUntil) {
+			t.Fatalf("a row of the dispatch window falls outside it: %v not in [%v, %v)",
+				row.DispatchedAt, dispatchFrom, dispatchUntil)
 		}
 	}
 }

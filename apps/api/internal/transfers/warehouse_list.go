@@ -26,6 +26,18 @@ type WarehouseQuery struct {
 	// recomposes a bound: a window a reader is shown is the window that was read.
 	CreatedFrom  *time.Time
 	CreatedUntil *time.Time
+	// DispatchedFrom and DispatchedUntil are the two bounds of the second, independent window: the one
+	// on the transfer's dispatch instant (S12). They have the same optionality and the same half-open
+	// meaning as the creation pair, and the caller composes them with the same day rule -- both typed
+	// days inclusive, the window ending where the day after the last one starts -- so both windows obey
+	// one rule and not two. The two windows intersect when both are stated; neither replaces the other,
+	// exactly as every other pair of filters of this read intersects (S7). A transfer that was never
+	// dispatched carries no instant at all, so it falls outside every dispatch window without a rule of
+	// its own: the schema keeps `dispatched_at` NULL for every state but `in_transit` and `received`
+	// (`apps/api/migrations/008_transfer_receipt.sql:14-19`) and NULL is never inside a half-open
+	// window. It is listed whenever no dispatch bound is stated.
+	DispatchedFrom  *time.Time
+	DispatchedUntil *time.Time
 }
 
 // WarehouseRow is one transfer as the audit lists it (S4): the reference, the kind, the state, both
@@ -93,8 +105,20 @@ func normalizeWarehouseQuery(q WarehouseQuery) (WarehouseQuery, error) {
 		return WarehouseQuery{}, ErrInvalid
 	}
 	// A bound belongs to a window only beside the other one, in the order that reads as a stretch of
-	// time: an instant is never both ends, because the window is half-open.
+	// time: an instant is never both ends, because the window is half-open. The dispatch pair carries
+	// its own copy of that guard on its own two bounds, so it is judged with this window's rule and
+	// never folded into it (S12).
 	if q.CreatedFrom != nil && q.CreatedUntil != nil && !q.CreatedFrom.Before(*q.CreatedUntil) {
+		return WarehouseQuery{}, ErrInvalid
+	}
+	if q.DispatchedFrom != nil && q.DispatchedFrom.IsZero() {
+		return WarehouseQuery{}, ErrInvalid
+	}
+	if q.DispatchedUntil != nil && q.DispatchedUntil.IsZero() {
+		return WarehouseQuery{}, ErrInvalid
+	}
+	if q.DispatchedFrom != nil && q.DispatchedUntil != nil &&
+		!q.DispatchedFrom.Before(*q.DispatchedUntil) {
 		return WarehouseQuery{}, ErrInvalid
 	}
 	if q.Page < 1 || q.Page > 1_000_000 || (q.PageSize != 10 && q.PageSize != 25 && q.PageSize != 50) {
@@ -105,15 +129,25 @@ func normalizeWarehouseQuery(q WarehouseQuery) (WarehouseQuery, error) {
 
 // warehouseFilter is the WHERE clause every statement of this read applies. It is written once, so
 // the total and the page of one snapshot can never describe two different sets: no participant
-// condition at all (S2), the state with its own "all", both branches, and the creation window where
-// CreatedFrom belongs to it and CreatedUntil does not (S6, S7). The dispatch instant is a column of
-// the answer and never a term of this filter.
+// condition at all (S2), the state with its own "all", both branches, the creation window where
+// CreatedFrom belongs to it and CreatedUntil does not (S6, S7), and the dispatch window with that same
+// half-open meaning (S12). The two windows are independent terms, so stating both intersects them
+// instead of letting either replace the other, and a NULL dispatch instant is never inside a window --
+// which is how a transfer that was never dispatched stays outside every dispatch window without a rule
+// of its own, and how it stays listed when no dispatch bound is stated at all.
+//
+// The positional parameters of the creation window keep their exact places: the dispatch pair is
+// appended after them, so $1-$5 mean what they always meant, and the page's LIMIT/OFFSET moved to the
+// tail. The total and the page read this one literal with one `args` slice, in this one order, so the
+// count always describes the rows the page is drawn from.
 const warehouseFilter = `
  WHERE ($1::text = 'all' OR r.status = $1)
    AND ($2::smallint = 0 OR r.origin_location_id = $2)
    AND ($3::smallint = 0 OR r.destination_location_id = $3)
    AND ($4::timestamptz IS NULL OR r.created_at >= $4)
-   AND ($5::timestamptz IS NULL OR r.created_at < $5)`
+   AND ($5::timestamptz IS NULL OR r.created_at < $5)
+   AND ($6::timestamptz IS NULL OR r.dispatched_at >= $6)
+   AND ($7::timestamptz IS NULL OR r.dispatched_at < $7)`
 
 // warehouseFrom is the FROM of this read: the header, the name each branch reads today, and one
 // aggregate join that folds the document's own lines into its line count and its total units. The
@@ -155,7 +189,8 @@ func (s *Store) WarehouseList(ctx context.Context, q WarehouseQuery) (WarehouseP
 		defer done()
 		_ = tx.Rollback(cleanup)
 	}()
-	args := []any{q.Status, int16(q.Origin), int16(q.Destination), q.CreatedFrom, q.CreatedUntil}
+	args := []any{q.Status, int16(q.Origin), int16(q.Destination), q.CreatedFrom, q.CreatedUntil,
+		q.DispatchedFrom, q.DispatchedUntil}
 	page := WarehousePage{Records: make([]WarehouseRow, 0), Page: q.Page, PageSize: q.PageSize}
 	if tx.QueryRow(ctx, `SELECT count(*)`+warehouseFrom+warehouseFilter, args...).Scan(&page.Total) != nil {
 		return WarehousePage{}, fail(ctx)
@@ -163,7 +198,7 @@ func (s *Store) WarehouseList(ctx context.Context, q WarehouseQuery) (WarehouseP
 	offset := (q.Page - 1) * int64(q.PageSize)
 	rows, err := tx.Query(ctx, `SELECT r.id,r.kind,r.status,o.id,o.name,d.id,d.name,r.created_at,
   r.dispatched_at,w.line_count,w.units`+warehouseFrom+warehouseFilter+
-		` ORDER BY r.created_at DESC, r.id DESC LIMIT $6 OFFSET $7`,
+		` ORDER BY r.created_at DESC, r.id DESC LIMIT $8 OFFSET $9`,
 		append(args, int64(q.PageSize), offset)...)
 	if err != nil {
 		return WarehousePage{}, fail(ctx)

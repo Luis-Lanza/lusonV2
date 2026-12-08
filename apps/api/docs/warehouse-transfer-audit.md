@@ -74,23 +74,32 @@ already states.
 | `destination` | `all` | absent or `all`: every destination · `<id>`: that destination location, the warehouse included | same as `origin` |
 | `created_from` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | `400` for any other spelling, for an instant instead of a day, and for a date the calendar does not hold (`2026-02-30`) |
 | `created_until` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | same as `created_from`, and `400` for a range that is inverted or empty |
+| `dispatched_from` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | same as `created_from` |
+| `dispatched_until` | open | a calendar day, `YYYY-MM-DD`, in the Bolivia calendar | same as `created_until` |
 | `page` | `1` | `1` … `1000000` | `400` outside that range |
 | `page_size` | `25` | `10`, `25`, `50` | `400` for any other size |
 
-Either day may be stated alone, and an absent end stays open. An origin or destination id that names
-no location is not an error: it filters to nothing, because the filter is a value and not a
-reference — the same reading the participant list applies to its own query.
+Either day of either window may be stated alone, and an absent end stays open. An origin or destination
+id that names no location is not an error: it filters to nothing, because the filter is a value and
+not a reference — the same reading the participant list applies to its own query.
 
 `status` and the page defaults are the participant list's own (`GET /api/transfers`), so the two
 lists page and count the same way.
 
-## The date range
+## The two date ranges
 
-The range filters the transfer's **creation** date, never its dispatch date. The universe includes
-the transfers that were never dispatched, and creation is the only date every row of it has; the
-dispatch date is published as a column and is not a term of any filter.
+The screen carries **two independent windows**, and they are two terms of one read: when both are
+stated they **intersect**, exactly as every other pair of filters of this screen intersects.
 
-Both typed days are **whole Bolivia calendar days** and both are **inclusive**:
+| Window | Parameters | Filters on |
+|---|---|---|
+| creation | `created_from`, `created_until` | `created_at` — when the transfer was created |
+| dispatch | `dispatched_from`, `dispatched_until` | `dispatched_at` — when the transfer was dispatched |
+
+Both windows follow **one** rule, not two: each bound is optional, each is a **whole Bolivia calendar
+day**, both typed days are **inclusive**, and the pair is the half-open window that starts at midnight
+of the first typed day and ends where midnight of the day after the last one begins. An absent end
+stays open.
 
 | Typed range | Half-open window read |
 |---|---|
@@ -98,11 +107,36 @@ Both typed days are **whole Bolivia calendar days** and both are **inclusive**:
 | `created_from=2026-12-01&created_until=2026-12-01` | `[2026-12-01T00:00:00-04:00, 2026-12-02T00:00:00-04:00)` |
 | `created_from=2026-12-08` | `[2026-12-08T00:00:00-04:00, open)` |
 | `created_until=2026-12-01` | `(open, 2026-12-02T00:00:00-04:00)` |
+| `dispatched_from=2026-12-01&dispatched_until=2026-12-07` | `[2026-12-01T00:00:00-04:00, 2026-12-08T00:00:00-04:00)` on `dispatched_at` |
+| `dispatched_from=2026-12-01&dispatched_until=2026-12-01` | `[2026-12-01T00:00:00-04:00, 2026-12-02T00:00:00-04:00)` on `dispatched_at` |
+| `dispatched_from=2026-12-08` | `[2026-12-08T00:00:00-04:00, open)` on `dispatched_at` |
+| `dispatched_until=2026-12-01` | `(open, 2026-12-02T00:00:00-04:00)` on `dispatched_at` |
 
 Half-open is what makes two adjacent days tile a timeline without counting a transfer twice, and it
-is what lets a transfer created at 23:59 Bolivia belong to the day it was created instead of to the
-next one. A window composed in UTC of the same dates is a **different** window, and it excludes the
-first and the last day's edges: the rule here is Bolivia's calendar, not the server's.
+is what lets a transfer created — or dispatched — at 23:59 Bolivia belong to the day it was created,
+or dispatched, instead of to the next one. A window composed in UTC of the same dates is a
+**different** window, and it excludes the first and the last day's edges: the rule here is Bolivia's
+calendar, not the server's.
+
+### A transfer that was never dispatched
+
+A transfer with **no dispatch instant is outside every dispatch window**, and it appears only when no
+dispatch bound is stated. This is not an extra rule: `dispatched_at` is `NULL` for a transfer that was
+never dispatched, and `NULL` is never inside a half-open window. The schema guarantees that only
+`in_transit` and `received` may carry the instant, so the dispatch window never hides a transfer that
+was dispatched and later cancelled.
+
+That is also why the creation window stays the window every row of this screen has a date for, and
+why the two windows are independent instead of one replacing the other: a list filtered by dispatch is
+a truthful list of what was dispatched, and a list filtered by creation is a truthful list of what was
+created, whether or not the paper ever left the warehouse.
+
+### Refusals
+
+The dispatch pair takes the creation pair's own path, refusal for refusal: **a malformed day, a
+repeated parameter, an instant where a day was expected, an inverted pair and a pair whose two ends
+state the same instant are all `400 {"error":"invalid_request"}`**. The same holds for the creation
+pair, unchanged.
 
 Bolivia's offset is written as a **fixed offset** (`-04:00`) and never looked up by name, exactly as
 the ledger states it: the production image is built `FROM scratch` and carries no tzdata, so a named
@@ -134,7 +168,8 @@ observed daylight saving since 1932, so one offset is the whole rule.
 
 `status` repeats the state the filter applied, so a screen never has to remember what it asked for.
 `total_count` is the count of the **whole filtered set**, independent of the page: an empty page
-beyond the last one still states how many transfers matched.
+beyond the last one still states how many transfers matched. The total and the page are read from the
+same filter, so the two windows narrow the count exactly as they narrow the rows.
 
 ### The facts of a row
 

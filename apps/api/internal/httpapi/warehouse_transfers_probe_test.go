@@ -178,6 +178,12 @@ func TestProbeAuditRefusalPair(t *testing.T) {
 // is outside it and one created at 23:59:59 of the last typed day is inside. It is the assertion that
 // catches a range that filters on `dispatched_at` (an undispatched row would vanish) or that never
 // advances its upper bound (the exclusive instant would leak in).
+//
+// Task T7 states a second, independent dispatch window beside the creation one, so this probe states
+// both truths at once: the creation bound is still half-open and still reads nothing but the creation
+// instant, and the dispatch bound is half-open too -- it starts at the first typed day's midnight and
+// stops where the day after the last typed one starts, so a transfer whose dispatch instant is that
+// midnight is outside the dispatch window and one dispatched a second earlier is inside it.
 func TestProbeAuditUpperBoundIsHalfOpen(t *testing.T) {
 	f := warehouseFixture(t)
 	lastSecond := f.create(t, 2, 1, "wh-probe-upper-last-second-1")
@@ -227,6 +233,17 @@ func TestProbeAuditUpperBoundIsHalfOpen(t *testing.T) {
 	if published[warehouseIdentity(dispatchedOutside)] {
 		t.Fatalf("the range filters the creation and never the dispatch instant: %v", got)
 	}
+	// The dispatch window is its own axis, stated beside the creation one: pin its instant inside the
+	// same typed days and it is the one row a dispatch window publishes, while the transfers whose
+	// dispatch instant was never stated are outside every dispatch window.
+	f.backdateDispatch(t, dispatchedOutside, time.Date(2026, 11, 15, 12, 0, 0, 0, warehouseBolivia),
+		time.Date(2026, 12, 3, 12, 0, 0, 0, warehouseBolivia))
+	dispatchedRange := f.answer(t, "?dispatched_from=2026-12-01&dispatched_until=2026-12-07")
+	if total := dispatchedRange.total(t); total != 1 || len(dispatchedRange.ids(t)) != 1 ||
+		dispatchedRange.ids(t)[0] != warehouseIdentity(dispatchedOutside) {
+		t.Fatalf("the dispatch window must hold exactly the transfer dispatched inside it: %q %v",
+			dispatchedRange.TotalCount, dispatchedRange.ids(t))
+	}
 	// The upper bound is exclusive on its own, without a start typed beside it: an open start keeps the
 	// whole past -- including the transfer created in November and dispatched today -- and still stops
 	// where the day after the last typed one starts.
@@ -246,6 +263,32 @@ func TestProbeAuditUpperBoundIsHalfOpen(t *testing.T) {
 		if id == warehouseIdentity(exclusive) {
 			t.Fatalf("the exclusive midnight must hold without a typed start too: %v", openIDs)
 		}
+	} // The dispatch bound is half-open on its own too: a dispatch instant that is exactly midnight of
+	// the day after the last typed one is outside it, and one a second earlier is inside it.
+	edge := f.create(t, 2, 1, "wh-probe-upper-dispatch-edge-1")
+	f.approve(t, 1, edge)
+	f.dispatch(t, 1, edge)
+	f.backdateDispatch(t, edge, time.Date(2026, 11, 10, 12, 0, 0, 0, warehouseBolivia),
+		time.Date(2026, 12, 8, 0, 0, 0, 0, warehouseBolivia))
+	inside := f.create(t, 2, 1, "wh-probe-upper-dispatch-inside-1")
+	f.approve(t, 1, inside)
+	f.dispatch(t, 1, inside)
+	f.backdateDispatch(t, inside, time.Date(2026, 11, 10, 12, 0, 0, 0, warehouseBolivia),
+		time.Date(2026, 12, 7, 23, 59, 59, 0, warehouseBolivia))
+	halfOpen := f.answer(t, "?dispatched_until=2026-12-07")
+	openDispatch := make(map[string]bool, len(halfOpen.ids(t)))
+	for _, id := range halfOpen.ids(t) {
+		openDispatch[id] = true
+	}
+	if !openDispatch[warehouseIdentity(inside)] {
+		t.Fatalf("a transfer dispatched at 23:59:59 Bolivia of the last typed day must be inside: %v", halfOpen.ids(t))
+	}
+	if openDispatch[warehouseIdentity(edge)] {
+		t.Fatalf("a transfer dispatched at 00:00:00 Bolivia of the day after must be outside: %v", halfOpen.ids(t))
+	}
+	if openDispatch[warehouseIdentity(lastSecond)] || openDispatch[warehouseIdentity(firstSecond)] ||
+		openDispatch[warehouseIdentity(beforeStart)] {
+		t.Fatalf("a transfer with no dispatch instant is outside every dispatch window: %v", halfOpen.ids(t))
 	}
 }
 
