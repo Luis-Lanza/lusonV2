@@ -298,13 +298,40 @@ export function destinationFilter(page: Page): Locator {
   return auditFilters(page).getByLabel('Sucursal de destino', { exact: true });
 }
 
-/** Los dos días del rango de creación, tal como el operador los escribe en un control de fecha (S7). */
+/**
+ * Los dos días del rango de creación, tal como el operador los escribe en un control de fecha (S7).
+ *
+ * Son las etiquetas que la pantalla ya publicaba, y siguen siendo únicas: el segundo rango —el de despacho—
+ * nombra sus extremos «Inicial» y «Final», así que ninguna de estas dos consultas se vuelve ambigua por el
+ * par nuevo.
+ */
 export function fromFilter(page: Page): Locator {
   return auditFilters(page).getByLabel('Desde', { exact: true });
 }
 
 export function untilFilter(page: Page): Locator {
   return auditFilters(page).getByLabel('Hasta', { exact: true });
+}
+
+/**
+ * Los dos días del rango de despacho (S12): el par independiente que filtra por la fecha en que la
+ * transferencia salió. Cada rango es además un grupo con su propio nombre accesible, para poder afirmar a
+ * cuál de los dos pertenece un control sin depender de las etiquetas.
+ */
+export function creationWindow(page: Page): Locator {
+  return auditFilters(page).getByRole('group', { name: 'Fecha de creación' });
+}
+
+export function dispatchWindow(page: Page): Locator {
+  return auditFilters(page).getByRole('group', { name: 'Fecha de despacho' });
+}
+
+export function dispatchedFromFilter(page: Page): Locator {
+  return dispatchWindow(page).getByLabel('Inicial', { exact: true });
+}
+
+export function dispatchedUntilFilter(page: Page): Locator {
+  return dispatchWindow(page).getByLabel('Final', { exact: true });
 }
 
 /** El acto de limpiar: vuelve a la lista sin filtros y a su primera página. */

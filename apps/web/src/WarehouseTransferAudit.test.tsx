@@ -52,13 +52,16 @@ function setup(reply: (url: string) => Response) {
 const dataRows = () => screen.getAllByRole('row').slice(1);
 
 describe('the dispatch audit screen', () => {
-  it('states the four facts of S1 and the range note of S7, once', async () => {
+  it('states the four facts of S1 and the two date windows of S7, once', async () => {
     setup(url => echo(url, [row()]));
     expect(await screen.findByRole('heading', { name: 'Auditoría de despachos' })).toBeInTheDocument();
     expect(screen.getByText('Solo lectura')).toBeInTheDocument();
-    // The sentence that says what the range filters, in the artboard's own words.
-    expect(screen.getByText(/filtra por la fecha de/)).toHaveTextContent(
-      'El rango de fechas filtra por la fecha de creación de la transferencia, no por la de despacho');
+    // The sentence that says what each window filters, in the artboard's own words: both are independent and
+    // they intersect, and a transfer that never left is outside every dispatch window (S7, S12).
+    expect(screen.getByText(/Los dos rangos/)).toHaveTextContent(
+      'Los dos rangos de fechas son independientes y se combinan');
+    expect(screen.getByText(/Los dos rangos/)).toHaveTextContent(
+      'el de despacho por la fecha en que salió');
     // Nothing here writes: no primary action is offered at all (S1).
     expect(screen.queryByRole('button', { name: /guardar|aprobar|despachar|anular/i })).toBeNull();
   });
@@ -201,6 +204,85 @@ describe('the dispatch audit screen', () => {
   });
 });
 
+describe('the dispatch window beside the creation window (S7, S12)', () => {
+  it('renders one group per window, each unmistakably about its own date', async () => {
+    setup(url => echo(url, [row()]));
+    await screen.findAllByRole('row');
+    const creation = screen.getByRole('group', { name: 'Fecha de creación' });
+    const dispatch = screen.getByRole('group', { name: 'Fecha de despacho' });
+    for (const label of ['Desde', 'Hasta']) {
+      expect(within(creation).getByLabelText(label)).toHaveAttribute('type', 'date');
+    }
+    for (const label of ['Inicial', 'Final']) {
+      expect(within(dispatch).getByLabelText(label)).toHaveAttribute('type', 'date');
+    }
+    // The creation fields keep the labels the shipped browser locators find, and the dispatch pair never
+    // repeats either word: no locator of «Desde» or «Hasta» can become ambiguous.
+    expect(screen.getAllByLabelText('Desde')).toHaveLength(1);
+    expect(screen.getAllByLabelText('Hasta')).toHaveLength(1);
+  });
+
+  it('reads the dispatch window as calendar days, from the first page', async () => {
+    const { calls } = setup(url => echo(url, [row()]));
+    await screen.findAllByRole('row');
+    fireEvent.change(screen.getByLabelText('Inicial'), { target: { value: '2026-12-05' } });
+    await waitFor(() => expect(calls.at(-1)).toBe(
+      '/api/warehouse/transfers?dispatched_from=2026-12-05&page=1&page_size=25'));
+    fireEvent.change(screen.getByLabelText('Final'), { target: { value: '2026-12-06' } });
+    await waitFor(() => expect(calls.at(-1)).toBe(
+      '/api/warehouse/transfers?dispatched_from=2026-12-05&dispatched_until=2026-12-06&page=1&page_size=25'));
+    // The days leave the browser as days and never as an instant the screen composed itself (S7, S12).
+    expect(calls.at(-1)).not.toMatch(/dispatched_(from|until)=\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it('states both windows in one read without dropping either of them', async () => {
+    const { calls } = setup(url => echo(url, [row()]));
+    await screen.findAllByRole('row');
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-01' } });
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-12-07' } });
+    await waitFor(() => expect(calls.at(-1)).toBe(
+      '/api/warehouse/transfers?created_from=2026-12-01&created_until=2026-12-07&page=1&page_size=25'));
+    fireEvent.change(screen.getByLabelText('Inicial'), { target: { value: '2026-12-05' } });
+    await waitFor(() => expect(calls.at(-1)).toBe(
+      '/api/warehouse/transfers?created_from=2026-12-01&created_until=2026-12-07'
+      + '&dispatched_from=2026-12-05&page=1&page_size=25'));
+    // Both pairs are still on screen, each in its own field.
+    expect(screen.getByLabelText('Desde')).toHaveValue('2026-12-01');
+    expect(screen.getByLabelText('Hasta')).toHaveValue('2026-12-07');
+    expect(screen.getByLabelText('Inicial')).toHaveValue('2026-12-05');
+  });
+
+  it('refuses an inverted dispatch window the way the creation window is refused', async () => {
+    const { calls } = setup(url => echo(url, [row()]));
+    await screen.findAllByRole('row');
+    fireEvent.change(screen.getByLabelText('Inicial'), { target: { value: '2026-12-08' } });
+    // One end alone is a legal window: it reads.
+    await waitFor(() => expect(calls.at(-1)).toBe(
+      '/api/warehouse/transfers?dispatched_from=2026-12-08&page=1&page_size=25'));
+    const read = calls.length;
+    fireEvent.change(screen.getByLabelText('Final'), { target: { value: '2026-12-01' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La fecha de inicio del despacho no puede ser posterior a la de fin.');
+    // An inverted window is refused before it becomes a request: nothing new leaves the screen.
+    expect(calls).toHaveLength(read);
+    // And the creation window's own words are not reused for it: the two refusals stay distinguishable.
+    expect(screen.queryByText('La fecha de inicio no puede ser posterior a la de fin.')).toBeNull();
+  });
+
+  it('names the dispatch window in the empty state and clears it with the rest', async () => {
+    const { calls } = setup(url => echo(url, []));
+    fireEvent.change(screen.getByLabelText('Inicial'), { target: { value: '2026-12-05' } });
+    const empty = (await screen.findByText(/Ninguna transferencia coincide con estos filtros/))
+      .closest('p')!;
+    expect(empty).toHaveTextContent(
+      'Ninguna transferencia coincide con estos filtros. Despacho: Desde el 05/12/2026.');
+    fireEvent.click(within(empty.closest('.audit-empty') as HTMLElement)
+      .getByRole('button', { name: 'Limpiar filtros' }));
+    await waitFor(() => expect(calls.at(-1)).toBe('/api/warehouse/transfers?page=1&page_size=25'));
+    expect(screen.getByLabelText('Inicial')).toHaveValue('');
+  });
+});
+
 describe('the width the row needs at 1440 px', () => {
   const styles = () => readFileSync(`${import.meta.dirname}/warehouse-transfer-audit.css`, 'utf8');
   // The sheet, without its comments: a rule is asserted, not the prose that explains it.
@@ -252,5 +334,31 @@ describe('the width the row needs at 1440 px', () => {
     expect(rule('\\.audit-acta-reason')).toMatch(/max-width:\s*22ch/);
     // Nothing in the sheet lowers the type of the table to make it fit.
     expect(rule('\\.audit-grid')).toMatch(/font-size:\s*13px/);
+  });
+});
+
+describe('the width the filter strip needs', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/warehouse-transfer-audit.css`, 'utf8');
+  const rules = () => styles().replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = (selector: string) =>
+    rules().match(new RegExp(`^\\s*${selector}\\s*\\{([^}]*)\\}`, 'm'))?.[1] ?? '';
+
+  it('keeps each window a unit that wraps, so the fourth field never squeezes the table', () => {
+    // The strip wrapped with five fields and the second window makes it seven: each window wraps as a unit
+    // and each day keeps the same minimum, instead of every field shrinking to fit one line at 1440 px.
+    expect(rule('\\.audit-filters')).toMatch(/flex-wrap:\s*wrap/);
+    expect(rule('\\.audit-group-days')).toMatch(/flex-wrap:\s*wrap/);
+    expect(rule('\\.audit-group-days')).not.toMatch(/width:\s*[0-9]{3}px/);
+    expect(rule('\\.audit-field-date input')).toMatch(/min-width:\s*150px/);
+  });
+
+  it('stacks both windows full width on a phone', () => {
+    const sheet = rules();
+    const phone = sheet.slice(sheet.indexOf('@media (max-width: 560px)'));
+    expect(phone).not.toBe('');
+    // Each window owns the whole row there, and the day controls already fill the width inside it.
+    expect(phone).toMatch(/\.audit-group\s*\{[^}]*width:\s*100%/);
+    expect(phone).toMatch(/\.audit-group-days\s*\{[^}]*width:\s*100%/);
+    expect(phone).toMatch(/\.audit-field input\s*\{[^}]*width:\s*100%/);
   });
 });

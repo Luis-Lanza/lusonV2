@@ -1,10 +1,11 @@
 /**
  * The model of the warehouse's dispatch audit: the filter the screen holds, the read that filter names, and
- * the two words the row decides for itself -- the state and the acta (S4, S5, S6, S7).
+ * the two words the row decides for itself -- the state and the acta (S4, S5, S6, S7, S12).
  *
  * The filter is the whole state of the screen and it is the only thing that produces a read: the state, the
- * two branches, a creation range, the page and its size. Every change of a filter goes back to the first
- * page, because a page two of another filter is a page nobody asked for.
+ * two branches, the two independent date windows -- creation and dispatch, stated together or apart -- the
+ * page and its size. Every change of a filter goes back to the first page, because a page two of another
+ * filter is a page nobody asked for.
  *
  * The acta is decided here and nowhere else, from the two facts the contract publishes -- the state and the
  * dispatch instant -- because the server deliberately publishes no "acta available" flag (S5). The rule is
@@ -85,8 +86,9 @@ export const warehouseAuditDefaultPageSize = 25;
 export const warehouseAuditPageSizes: readonly number[] = warehouseTransferPageSizes;
 
 /**
- * One selection of the whole filter: the state, both branches, the two days of the creation range, the page
- * and its size. It is frozen and replaced whole, so a read is always asked for one consistent selection.
+ * One selection of the whole filter: the state, both branches, the two days of each of the two date windows --
+ * creation and dispatch, independent of each other and intersecting (S7, S12) -- the page and its size. It is
+ * frozen and replaced whole, so a read is always asked for one consistent selection.
  */
 export interface WarehouseAuditSelection {
   readonly status: WarehouseTransferStatus | 'all';
@@ -94,6 +96,9 @@ export interface WarehouseAuditSelection {
   readonly destination: number | 'all';
   readonly desde: string;
   readonly hasta: string;
+  /** The dispatch window: the same two days, in the same shape, and independent of the creation pair. */
+  readonly desdeDespacho: string;
+  readonly hastaDespacho: string;
   readonly page: number;
   readonly page_size: number;
 }
@@ -101,6 +106,7 @@ export interface WarehouseAuditSelection {
 /** The default of the screen and of the endpoint: every state, every branch, no range, the first page. */
 export const defaultWarehouseAuditSelection: WarehouseAuditSelection = Object.freeze({
   status: 'all', origin: 'all', destination: 'all', desde: '', hasta: '',
+  desdeDespacho: '', hastaDespacho: '',
   page: 1, page_size: warehouseAuditDefaultPageSize,
 });
 
@@ -117,44 +123,89 @@ export function warehouseDayIsValid(day: string): boolean {
 }
 
 /**
- * The read one selection names, or null while the creation range is still being typed: a read is only ever
- * asked for a range with width, and the builder refuses the rest before it becomes a request (S6, S7). The
- * days travel as the calendar days the server reads; it is the server that places them on the Bolivia
- * calendar, so the screen never composes an instant of its own.
+ * One pair of typed days as the window it states, or null while the pair cannot be read: a day the calendar
+ * does not hold, a pair that is inverted, or two ends that do not describe a stretch of time. It is the ONE
+ * rule of the two windows (S7, S12): an absent pair is no window at all, and each end alone leaves the other
+ * side open. An instant where a day was expected is refused by the day check itself, so the screen never has
+ * to know how the server composes the window.
+ */
+function warehouseWindow(pair: { readonly from: string; readonly until: string }):
+  { readonly from: string | null; readonly until: string | null } | null {
+  if (pair.from !== '' && !warehouseDayIsValid(pair.from)) return null;
+  if (pair.until !== '' && !warehouseDayIsValid(pair.until)) return null;
+  if (pair.from !== '' && pair.until !== '' && pair.from > pair.until) return null;
+  return { from: pair.from === '' ? null : pair.from, until: pair.until === '' ? null : pair.until };
+}
+
+/**
+ * The read one selection names, or null while either date window cannot be read: a read is only ever asked for
+ * windows with width, and the builder refuses the rest before it becomes a request (S6, S7, S12). The days
+ * travel as the calendar days the server reads; it is the server that places them on the Bolivia calendar, so
+ * the screen never composes an instant of its own -- the dispatch pair obeys the creation pair's rule instead
+ * of a second one.
  */
 export function warehouseAuditQuery(
   selection: WarehouseAuditSelection,
 ): WarehouseTransferQuery | null {
-  if (selection.desde !== '' && !warehouseDayIsValid(selection.desde)) return null;
-  if (selection.hasta !== '' && !warehouseDayIsValid(selection.hasta)) return null;
-  if (selection.desde !== '' && selection.hasta !== '' && selection.desde > selection.hasta) return null;
+  const created = warehouseWindow({ from: selection.desde, until: selection.hasta });
+  if (created === null) return null;
+  const dispatched = warehouseWindow({
+    from: selection.desdeDespacho, until: selection.hastaDespacho,
+  });
+  if (dispatched === null) return null;
   return {
     status: selection.status,
     origin: selection.origin,
     destination: selection.destination,
-    created_from: selection.desde === '' ? null : selection.desde,
-    created_until: selection.hasta === '' ? null : selection.hasta,
+    created_from: created.from,
+    created_until: created.until,
+    dispatched_from: dispatched.from,
+    dispatched_until: dispatched.until,
     page: selection.page,
     page_size: selection.page_size,
   };
 }
 
 /**
- * The refusal of a range the operator has not finished typing, or of one that has no width. It is the only
- * thing the screen has to say until the range can be read.
+ * The refusal of a creation range the operator has not finished typing, or of one that has no width. It is the
+ * only thing the screen has to say until that range can be read.
  */
 export function warehouseRangeProblem(selection: WarehouseAuditSelection): string {
-  if (selection.desde === '' && selection.hasta === '') return '';
-  if (selection.desde !== '' && !warehouseDayIsValid(selection.desde)) {
+  const pair = { from: selection.desde, until: selection.hasta };
+  if (pair.from === '' && pair.until === '') return '';
+  if (pair.from !== '' && !warehouseDayIsValid(pair.from)) {
     return 'La fecha «desde» no es un día del calendario.';
   }
-  if (selection.hasta !== '' && !warehouseDayIsValid(selection.hasta)) {
+  if (pair.until !== '' && !warehouseDayIsValid(pair.until)) {
     return 'La fecha «hasta» no es un día del calendario.';
   }
-  if (selection.desde !== '' && selection.hasta !== '' && selection.desde > selection.hasta) {
-    return 'La fecha de inicio no puede ser posterior a la de fin.';
+  if (warehouseWindow(pair) === null) return 'La fecha de inicio no puede ser posterior a la de fin.';
+  return '';
+}
+
+/**
+ * The refusal of the dispatch window, in the creation window's own shape and with its own words: the two
+ * refusals are never the same sentence, so a reader -- and the screen -- can tell which window is refused.
+ */
+export function warehouseDispatchRangeProblem(selection: WarehouseAuditSelection): string {
+  const pair = { from: selection.desdeDespacho, until: selection.hastaDespacho };
+  if (pair.from === '' && pair.until === '') return '';
+  if (pair.from !== '' && !warehouseDayIsValid(pair.from)) {
+    return 'La fecha «desde» del despacho no es un día del calendario.';
+  }
+  if (pair.until !== '' && !warehouseDayIsValid(pair.until)) {
+    return 'La fecha «hasta» del despacho no es un día del calendario.';
+  }
+  if (warehouseWindow(pair) === null) {
+    return 'La fecha de inicio del despacho no puede ser posterior a la de fin.';
   }
   return '';
+}
+
+/** Every refusal on screen at once, so an unreadable window never hides the other one (S7, S12). */
+export function warehouseProblems(selection: WarehouseAuditSelection): readonly string[] {
+  return [warehouseRangeProblem(selection), warehouseDispatchRangeProblem(selection)]
+    .filter(problem => problem !== '');
 }
 
 /** A day of the contract as the screen prints it: `DD/MM/YYYY`. */
@@ -164,26 +215,45 @@ export function warehouseDayLabel(day: string): string {
 }
 
 /**
- * The range in words, as the artboard writes it under the list: the two days the filter states, one of
- * them alone when only one was typed, and nothing at all when the range is open. It describes the filter
- * that was applied, never a window the client recomposed (S7).
+ * A pair of typed days as the screen prints it: the two days, one of them alone when only one was typed, and
+ * nothing at all when the pair is open. It describes the filter that was applied, never a window the client
+ * recomposed (S7, S12).
  */
-export function warehouseRangeLabel(selection: WarehouseAuditSelection): string {
-  const desde = selection.desde === '' ? null : warehouseDayLabel(selection.desde);
-  const hasta = selection.hasta === '' ? null : warehouseDayLabel(selection.hasta);
-  if (desde !== null && hasta !== null) return `${desde} – ${hasta}`;
-  if (desde !== null) return `Desde el ${desde}`;
-  if (hasta !== null) return `Hasta el ${hasta}`;
+function warehouseWindowLabel(from: string, until: string): string {
+  const start = from === '' ? null : warehouseDayLabel(from);
+  const end = until === '' ? null : warehouseDayLabel(until);
+  if (start !== null && end !== null) return `${start} – ${end}`;
+  if (start !== null) return `Desde el ${start}`;
+  if (end !== null) return `Hasta el ${end}`;
   return '';
 }
 
+/** The creation range in words, as the artboard writes it under the list. */
+export function warehouseRangeLabel(selection: WarehouseAuditSelection): string {
+  return warehouseWindowLabel(selection.desde, selection.hasta);
+}
+
+/** The dispatch range in words, written apart so the two windows are never confused with each other. */
+export function warehouseDispatchRangeLabel(selection: WarehouseAuditSelection): string {
+  return warehouseWindowLabel(selection.desdeDespacho, selection.hastaDespacho);
+}
+
 /**
- * The head of the list: what universe is on screen and, when a range is stated, the days it covers. The
- * words are the artboard's, so the list names itself instead of leaving the reader to infer it.
+ * The head of the list: what universe is on screen and, when the windows are stated, the days they cover. The
+ * words are the artboard's, so the list names itself instead of leaving the reader to infer it -- and the
+ * dispatch window is named as such, because a list of what was dispatched is not a list of what was created
+ * (S7, S12).
  */
 export function warehouseListTitle(selection: WarehouseAuditSelection): string {
+  const parts = ['Todas las transferencias'];
   const range = warehouseRangeLabel(selection);
-  return range === '' ? 'Todas las transferencias' : `Todas las transferencias · ${range}`;
+  if (range !== '') parts.push(range);
+  const dispatched = warehouseDispatchRangeLabel(selection);
+  if (dispatched !== '') {
+    // «despachadas 05/12/2026 – 06/12/2026», read as one phrase with the dash the range already uses.
+    parts.push(`despachadas ${dispatched.charAt(0).toLowerCase()}${dispatched.slice(1)}`);
+  }
+  return parts.join(' · ');
 }
 
 /**
@@ -192,7 +262,8 @@ export function warehouseListTitle(selection: WarehouseAuditSelection): string {
  */
 export function warehouseAuditFiltering(selection: WarehouseAuditSelection): boolean {
   return selection.status !== 'all' || selection.origin !== 'all' || selection.destination !== 'all'
-    || selection.desde !== '' || selection.hasta !== '';
+    || selection.desde !== '' || selection.hasta !== ''
+    || selection.desdeDespacho !== '' || selection.hastaDespacho !== '';
 }
 
 /**
@@ -248,5 +319,10 @@ export function warehouseFilterSummary(
   }
   const range = warehouseRangeLabel(selection);
   if (range !== '') parts.push(`Fechas: ${range}`);
+  // The dispatch window is named apart from the creation one: the two are independent filters of the same read
+  // and they intersect, so a reader has to be able to tell which of the two narrowed the list (S7, S12). A
+  // window that only states its own last day reads as the range it filters, never as the list's only date.
+  const dispatched = warehouseDispatchRangeLabel(selection);
+  if (dispatched !== '') parts.push(`Despacho: ${dispatched}`);
   return parts;
 }
