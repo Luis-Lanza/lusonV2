@@ -76,11 +76,13 @@ assert the new literal strings. No existing absence contract is weakened or dele
 
 | ID | Specs | Route | Commit |
 |----|-------|-------|--------|
-| T1 | S1-S4 | paper package + logo + palette + cotización | |
-| T2 | S1-S3, S5 | acta de despacho | |
-| T3 | S1-S3, S6-S8 | certificado de garantía | |
-| T4 | S1-S3, S10 | comprobante de préstamo | |
+| T1 | S1-S4 | paper package + logo + palette + cotización | `c9bc048` `c8fad1d` `2b8305c` |
+| T2 | S1-S3, S5 | acta de despacho | `49652d5` |
+| T3a | S1-S3 | garantía: the skin only, content and copy untouched | |
+| T3b | S6-S8 | garantía: CÓDIGO, Vence, usuario, the three literal blocks | |
+| T4 | S1-S3, S10 | comprobante de préstamo | `34bd226` |
 | T5 | S8, S9 | cotización: usuario emisor, dead fields | |
+| T6 | S1-S11 | the four papers' prose docs still say A4 | |
 
 ## Log
 
@@ -116,3 +118,22 @@ model's red `#C00000` with the real logo, recorded as a deliberate divergence fr
 
 L8. Deferred out of scope, by user decision: branch address and phone (needs columns on `locations`,
 an admin screen and the data of each branch).
+
+L9. Slice boundary, recorded because T1 alone passes the usual size: from `origin/master`
+`e03838c`, T1 lands 1417 authored changed lines in three commits — `c9bc048` the reference assets and
+this document, `c8fad1d` the shared package, `2b8305c` the quote on it. The delivery shape (one PR or
+chained slices) is chosen when publishing, not here.
+
+L10. Measured on Carta: 190 lines now occupy 6 pages instead of 4, because the sheet is shorter and
+the usable band narrower (165.1 mm). The 60-lines-to-2-pages contract holds.
+
+L11. **T3 was attempted as one unit and reverted.** One worker took the certificate from A4 to Carta,
+added the two columns, the derived expiry, the user join and the three fixed blocks in a single diff.
+After two turns the package was red with ten failures, four of them introduced by the fixes
+themselves, and the failing set had moved rather than shrunk. The worker's tracked changes were
+reverted to `master` and its four new files quarantined in `/tmp/t3-quarantine/` for the next writer
+to mine, not to be trusted. The other three papers stayed green throughout. The unit was too large: the
+certificate is the only one of the four that is not a skin swap, and its pagination (the header per
+page, the payments block kept together, the closing blocks on a fresh page) is where the assertions
+fight. It is split into **T3a** (the skin, content and copy untouched) and **T3b** (the new content),
+each with its own writer and its own green.
