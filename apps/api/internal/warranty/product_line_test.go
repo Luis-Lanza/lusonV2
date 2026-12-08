@@ -44,10 +44,15 @@ func TestRenderPrintsProductLineWithoutTerm(t *testing.T) {
 			t.Fatalf("the product row does not print %q", want)
 		}
 	}
-	// The term of a product is empty: the only term of the document is the battery's, and no
-	// product is ever named as sold without warranty, because a product never promises one.
-	if got := bytes.Count(data, []byte("meses")); got != 1 {
+	// The term of a product is empty: the only printed term is the battery's, and no product is ever
+	// named as sold without warranty, because a product never promises one. The term of the battery is
+	// read with its months, so the copy of the closing blocks -- which says "meses" once, in the second
+	// cause of the legend -- is not counted as a promise of this document.
+	if got := bytes.Count(data, []byte("12 meses")); got != 1 {
 		t.Fatalf("the only printed term must be the battery's, got %d", got)
+	}
+	if bytes.Contains(data, []byte("Sin garant\xeda")) {
+		t.Fatal("the product sale printed a term it does not have")
 	}
 	if got := bytes.Count(data, []byte("Sin garant\xeda")); got != 0 {
 		t.Fatalf("a product row must not print an absence of warranty, got %d", got)

@@ -51,6 +51,14 @@ import (
 // their own context.
 var ErrInvalidDocument = errors.New("invalid warranty document")
 
+// bolivia is the zone every date of the certificate is read and stated in (S7). It is a fixed zone
+// on purpose: the production image ships without zoneinfo, so a named lookup would fail there while
+// passing on a machine that has /usr/share/zoneinfo. Bolivia has not observed daylight saving since
+// 1932. The renderer owns the zone instead of trusting the caller, because the same instant must
+// state the same day in the header and in every derived Vence, and a caller that passed a UTC
+// timestamp must not be able to shift the day of the paper.
+var bolivia = time.FixedZone("America/La_Paz", -4*60*60)
+
 // Money is a canonical amount with exactly two decimals, e.g. "85000.00". It is the
 // representation the database stores (numeric(12,2)) and the HTTP contract speaks; it
 // is never a float and never carries a currency symbol or a thousands separator.
@@ -97,12 +105,16 @@ type Line struct {
 
 // Document is one warranty: the persisted sale header, its lines and the payments that
 // make up its total. Total is the stored document total, not a sum computed here.
-// IssuedAt is rendered in its own location (date and time), so the caller passes the
-// sale timestamp already expressed in the time zone the document must show.
+// IssuedAt is the persisted instant of the sale in whatever zone the caller read it, because
+// the renderer states it in Bolivia time itself (see bolivia): the header and every derived
+// Vence are read in that one zone, so no caller can shift the day the paper prints. UserName is
+// the display name of the account that issued the sale, or empty when that account no longer
+// exists: an absent user is a line the paper does not draw, never an invented name.
 type Document struct {
 	WarrantyNumber string
 	IssuedAt       time.Time
 	BranchName     string
+	UserName       string
 	Customer       Customer
 	Lines          []Line
 	Total          Money
@@ -144,6 +156,8 @@ const (
 	brandWidth = contentWidth - paper.LogoWidthMM - 4
 
 	dateLayout = "02/01/2006 15:04"
+	// expiryLayout is the shape the model states a Vence in: 16-11-2027.
+	expiryLayout = "02-01-2006"
 
 	// The warranty number is allocated by the database as "<branch>-<sequence>".
 	maxWarrantyNumberLen = 32
@@ -158,30 +172,39 @@ const (
 
 // columns is the table of the sheet, measured for the usable band of the Carta page (S1): the
 // widths add up to paper.ContentWidthMM exactly, so the heading band of S3 never ends short of,
-// or past, the table it heads. A row is one physical battery, so the table shows its serial and
-// the term stated for it beside its amount. The term column is wide enough for the longest
-// label, "Sin garantía", and Subtotal for the widest amount the database can hold
-// (numeric(12,2), printed as "Bs 9.999.999.999,99").
+// or past, the table it heads. A row is one physical battery, so the table shows its code and the
+// term stated for it, and the day that term ends, beside its amount. The term column is wide enough
+// for the longest label, "Sin garantía", Vence holds the model's "16-11-2027", and Subtotal the
+// widest amount the database can hold (numeric(12,2), printed as "Bs 9.999.999.999,99").
+//
+// The code column is headed CODIGO, the model's own heading, and it carries the serial the seller
+// read: the sale stores one identifier per unit and it already travels in Line.SerialNumber, so a
+// second code column beside it would print the same value twice under two names instead of adding
+// the second identifier the model has and this data does not. The two headings are one column: the
+// model's CODIGO, which is what the counter writes down.
 var columns = []paper.Column{
-	{WidthMM: 24, Title: "Marca", Align: "L"},
-	{WidthMM: 30, Title: "Modelo", Align: "L"},
-	{WidthMM: 17, Title: "Capacidad", Align: "C"},
-	{WidthMM: 16, Title: "Polaridad", Align: "C"},
-	{WidthMM: 24, Title: "Serie", Align: "L"},
-	{WidthMM: 25.1, Title: "Plazo", Align: "C"},
-	{WidthMM: 29, Title: "Subtotal", Align: "R"},
+	{WidthMM: 21, Title: "Marca", Align: "L"},
+	{WidthMM: 25, Title: "Modelo", Align: "L"},
+	{WidthMM: 15, Title: "Capacidad", Align: "C"},
+	{WidthMM: 14, Title: "Polaridad", Align: "C"},
+	{WidthMM: 24, Title: "CODIGO", Align: "L"},
+	{WidthMM: 18, Title: "Vence", Align: "C"},
+	{WidthMM: 20, Title: "Plazo", Align: "C"},
+	{WidthMM: 28.1, Title: "Subtotal", Align: "R"},
 }
 
-// translatedColumns is the table of the sheet with its headings in the code page of the core
-// font, so a heading with an accent is drawn the same way every other word of the paper is.
-func translatedColumns(text func(string) string) []paper.Column {
-	translated := make([]paper.Column, len(columns))
-	copy(translated, columns)
-	for i := range translated {
-		translated[i].Title = text(translated[i].Title)
-	}
-	return translated
-}
+// columnIndex names the position of each cell of a battery row in columns, so the row is built and
+// the product row splits the grid by name instead of by a number that drifts.
+const (
+	columnBrand = iota
+	columnModel
+	columnCapacity
+	columnPolarity
+	columnCode
+	columnExpiry
+	columnTerm
+	columnSubtotal
+)
 
 // moneyPattern is the canonical amount of the database: at most ten integer digits
 // and exactly two decimals, no sign, no separator, no exponent.
@@ -204,6 +227,9 @@ func Render(doc Document) ([]byte, error) {
 	if err := doc.validate(); err != nil {
 		return nil, err
 	}
+	// S7: every date of the certificate is read in Bolivia time, in one place, so the header states
+	// the day the counter sold the battery and every derived Vence follows that same calendar.
+	issuedAt := doc.IssuedAt.In(bolivia)
 
 	subtotals := make([]string, len(doc.Lines))
 	for i, line := range doc.Lines {
@@ -270,7 +296,13 @@ func Render(doc Document) ([]byte, error) {
 		pdf.SetFont("Arial", "", 10)
 		pdf.CellFormat(contentWidth, lineHeight, fit("Sucursal: "+doc.BranchName, contentWidth), "", 1, "L", false, 0, "")
 		pdf.CellFormat(contentWidth, lineHeight, fit("Garantía N° "+doc.WarrantyNumber, contentWidth), "", 1, "L", false, 0, "")
-		pdf.CellFormat(contentWidth, lineHeight, text("Fecha y hora: "+doc.IssuedAt.Format(dateLayout)), "", 1, "L", false, 0, "")
+		pdf.CellFormat(contentWidth, lineHeight, text("Fecha y hora: "+issuedAt.Format(dateLayout)), "", 1, "L", false, 0, "")
+		// S8: the account that issued the sale, named as the acta names a person: its display name,
+		// or its username when the account states none. An account that no longer exists is a line
+		// the paper does not draw at all, never a placeholder.
+		if user := userField(doc.UserName); user != "" {
+			pdf.CellFormat(contentWidth, lineHeight, fit(user, contentWidth), "", 1, "L", false, 0, "")
+		}
 		pdf.SetDrawColor(paper.RedR, paper.RedG, paper.RedB)
 		pdf.SetLineWidth(0.4)
 		rule := pdf.GetY() + 1
@@ -289,26 +321,29 @@ func Render(doc Document) ([]byte, error) {
 	})
 
 	// drawTableHead draws the heading of the table: the red band of the paper (S3), with its
-	// titles in white and its seven columns adding up to the usable band (S1).
+	// titles in white and its eight columns adding up to the usable band (S1).
 	drawTableHead := func() {
 		pdf.SetFont("Arial", "B", 8)
-		paper.TableHead(pdf, translatedColumns(text))
+		paper.TableHead(pdf, translatedColumnsOf(text, columns))
 	}
 	// drawProductRow prints one sold piece of an other product in the same grid: it has no
 	// battery column at all, so the cells that hold the battery identity hold its own name and
-	// detail, and the warranty term is drawn empty because the sale never promised one.
+	// detail, and the code, the expiry and the term are drawn empty because the sale never stated
+	// them for a product.
 	drawProductRow := func(shaded bool, name, detail, amount string) {
 		y := pdf.GetY()
 		if shaded {
 			paper.RowFill(pdf, marginLeft, y, contentWidth, tableRowHeight)
 		}
-		nameWidth := columns[0].WidthMM + columns[1].WidthMM
-		detailWidth := columns[2].WidthMM + columns[3].WidthMM + columns[4].WidthMM
+		nameWidth := columns[columnBrand].WidthMM + columns[columnModel].WidthMM
+		detailWidth := columns[columnCapacity].WidthMM + columns[columnPolarity].WidthMM
 		pdf.SetX(marginLeft)
 		pdf.CellFormat(nameWidth, tableRowHeight, fit(name, nameWidth-2), "B", 0, "L", false, 0, "")
 		pdf.CellFormat(detailWidth, tableRowHeight, fit(detail, detailWidth-2), "B", 0, "L", false, 0, "")
-		pdf.CellFormat(columns[5].WidthMM, tableRowHeight, "", "B", 0, "C", false, 0, "")
-		pdf.CellFormat(columns[6].WidthMM, tableRowHeight, amount, "B", 1, "R", false, 0, "")
+		for _, column := range []int{columnCode, columnExpiry, columnTerm} {
+			pdf.CellFormat(columns[column].WidthMM, tableRowHeight, "", "B", 0, columns[column].Align, false, 0, "")
+		}
+		pdf.CellFormat(columns[columnSubtotal].WidthMM, tableRowHeight, amount, "B", 1, "R", false, 0, "")
 	}
 
 	// newPage starts one page: the header function already ran, the table heading is
@@ -360,6 +395,7 @@ func Render(doc Document) ([]byte, error) {
 			line.Capacity,
 			line.Polarity,
 			line.SerialNumber,
+			lineExpiry(issuedAt, line.WarrantyMonths),
 			lineTerm(line.WarrantyMonths),
 			subtotals[i],
 		}
@@ -398,11 +434,56 @@ func Render(doc Document) ([]byte, error) {
 		Emphasis: true,
 	}})
 
+	// S6: the three fixed copy blocks close the sheet -- the legend of causes, the monthly control
+	// table and the note. They are one unit and are drawn once: reserved before anything is written,
+	// they open a fresh page together when they do not fit under the total, and the legend, its
+	// control table and the note are never split by a page break and never repeated.
+	closing := closingHeight(pdf, text)
+	if pdf.GetY()+closing > pageHeightMM-marginBottom {
+		pdf.AddPage()
+		pdf.SetY(marginTop)
+	}
+	drawClosingBlocks(pdf, text)
+
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
 		return nil, fmt.Errorf("warranty: write document: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// Expiry returns the instant a warranty term of months months ends at for a unit issued at
+// issuedAt: the same calendar day, months months later, in the zone and at the clock of the issue
+// instant, so the day a Bolivian paper states is not shifted by a conversion.
+//
+// The day is clamped to the last day of the month it lands in, because a term stated on the last
+// day of a month must not slide into the next one: 31 January plus one month is 28 February in a
+// common year and 29 February in a leap one, and 29 February plus twelve months is 28 February.
+// A term below one month is not a promise this product makes, so it yields the issue instant
+// itself instead of a date nobody stated.
+func Expiry(issuedAt time.Time, months int) time.Time {
+	if months < minWarrantyMonths {
+		return issuedAt
+	}
+	// The target month is computed in the calendar of the instant and the day is the smaller of the
+	// issue day and the last day of that month.
+	year, month, day := issuedAt.Date()
+	total := int(month) - 1 + months
+	targetYear := year + total/12
+	targetMonth := time.Month(total%12 + 1)
+	if last := daysIn(targetYear, targetMonth); day > last {
+		day = last
+	}
+	hour, minute, second := issuedAt.Clock()
+	return time.Date(targetYear, targetMonth, day, hour, minute, second,
+		issuedAt.Nanosecond(), issuedAt.Location())
+}
+
+// daysIn returns the number of days of one month of one year. The rule is Go's own instead of a
+// month-length table, so the leap years are the library's and not a second authority on them.
+func daysIn(year int, month time.Month) int {
+	// The day before the first of the next month is the last day of this one.
+	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
 }
 
 // validate rejects a document whose stored values cannot be rendered faithfully.
@@ -556,6 +637,26 @@ func lineTerm(months *int) string {
 	return strconv.Itoa(*months) + " meses"
 }
 
+// lineExpiry is the day the promise of one unit ends: the issue instant plus the months stated for
+// that battery, in the shape the model states (16-11-2027). A unit sold without warranty and a
+// product row state no expiry, so the cell stays empty instead of borrowing a date.
+func lineExpiry(issuedAt time.Time, months *int) string {
+	if months == nil {
+		return ""
+	}
+	return Expiry(issuedAt, *months).Format(expiryLayout)
+}
+
+// userField joins the label of the issuing user and its value. An account that no longer exists
+// names nobody, so the line is omitted entirely: never "No registrado", never an invented name.
+func userField(user string) string {
+	value := paper.Sanitize(user)
+	if value == "" {
+		return ""
+	}
+	return "Usuario: " + value
+}
+
 // customerField joins a label and its value. An empty value leaves the label alone, so
 // a missing phone or document renders as nothing at all instead of a zero.
 func customerField(label, value string) string {
@@ -574,4 +675,25 @@ func paymentLabel(method string) string {
 		return label
 	}
 	return code
+}
+
+// translatedColumnsOf is the table of the sheet with its headings in the code page of the core
+// font, so a heading with an accent is drawn the same way every other word of the paper is. It is
+// the one translation of every table of the document, so no table spells its own copy.
+func translatedColumnsOf(text func(string) string, source []paper.Column) []paper.Column {
+	translated := make([]paper.Column, len(source))
+	copy(translated, source)
+	for i := range translated {
+		translated[i].Title = text(translated[i].Title)
+	}
+	return translated
+}
+
+// lastCell is the line break of the last column of a table, so a row always returns to the left
+// margin and fpdf moves below it.
+func lastCell(index int, source []paper.Column) int {
+	if index == len(source)-1 {
+		return 1
+	}
+	return 0
 }

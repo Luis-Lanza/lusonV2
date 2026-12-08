@@ -80,7 +80,7 @@ func TestRenderPinsPersistedFields(t *testing.T) {
 
 	for _, want := range []string{
 		"2-000007",         // warranty number
-		"04/11/2026 17:19", // date and time
+		"04/11/2026 13:19", // date and time, stated in Bolivia time (S7)
 		"Sucursal Centro",  // branch
 		"Maria Nandu",      // customer name
 		"77412345",         // customer phone
@@ -188,12 +188,14 @@ func TestRenderLongDocumentKeepsEveryRow(t *testing.T) {
 		}
 	}
 
-	// The header of the document and the header of the table are repeated.
+	// The header of the document is repeated on every sheet, and the heading of the table on every
+	// sheet that lists a row: the page that carries the closing copy of S6 lists no row and heads no
+	// table, and it still says which warranty it belongs to.
 	if got := bytes.Count(data, []byte("Sucursal Centro")); got != pages {
 		t.Fatalf("branch header rendered %d times on %d page(s)", got, pages)
 	}
-	if got := bytes.Count(data, []byte("Polaridad")); got != pages {
-		t.Fatalf("table header rendered %d times on %d page(s)", got, pages)
+	if rows, heads := sheetRowPages(t, data), sheetHeadPages(t, data); !sameCount(rows, heads) {
+		t.Fatalf("the table head was drawn on %d page(s) and rows on %d", heads, rows)
 	}
 	// The footer numbers the pages, so a printed document can be identified.
 	for page := 1; page <= pages; page++ {
