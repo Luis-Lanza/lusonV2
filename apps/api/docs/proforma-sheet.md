@@ -21,7 +21,8 @@ can be rendered from any source that can fill them.
 | Field | Meaning |
 |---|---|
 | `Number` | the quote number of its own series, e.g. `PF-2-000012` (S13) |
-| `BranchName`, `BranchAddress`, `BranchPhone` | the branch that quotes (S3) |
+| `BranchName` | the branch that quotes (S3); a branch has a name and nothing else in this system (S9) |
+| `UserName` | the display name of the account that issued the quote, drawn as `Usuario:` beside the client, and absent when that account is gone (S8) |
 | `IssuedAt` | when the quote was issued, in the zone the paper must show |
 | `ValidUntil` | until when it is valid (S9) |
 | `Customer` | `Name`, `Phone`, `Document` (S6) |
@@ -46,7 +47,7 @@ Carta portrait, 612×792 pt, with a content margin of 72 pt (25.4 mm) on each si
 165.1 mm (468 pt), from 72 to 540 pt. The header and the stamp band are repeated on **every** page, and
 60 lines take exactly two pages while the 190-line maximum takes six:
 
-1. **Header.** The brand block (`Luson` with the branch, its address and its phone) and, on the right,
+1. **Header.** The brand block (`Luson` with the branch name, the only data a branch has) and, on the right,
    `Cotización` with the number in large type. The number keeps its own series, so a quote number is
    never styled like, or mistaken for, a sale number (S13).
 2. **Stamp band**, directly under the header: `No es comprobante de venta ni factura fiscal` and

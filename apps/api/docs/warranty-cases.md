@@ -275,11 +275,12 @@ that delivers everything it holds ends at zero with the same quantity on the war
 
 ## The loan receipt
 
-The paper the client leaves with when the branch hands the used battery over (S8). It is one A4 page
-rendered from the persisted case and never from a fresh calculation: the case number, the serial of
-the battery that stayed, the warranty number of the sale it came from, the model, the quantity and
-the source of every loan, the declared failure, the date, the branch and the client are the stored
-values, drawn unchanged.
+The paper the client leaves with when the branch hands the used battery over (S8). It is drawn on Carta,
+215.9×279.4 mm = 612×792 pt, with a 72 pt (25.4 mm) content margin, and it holds 17 loans on its first
+page, opening a second for the eighteenth. It is rendered from the persisted case and never from a fresh
+calculation: the case number, the serial of the battery that stayed, the warranty number of the sale it
+came from, the model, the quantity and the source of every loan, the declared failure, the date, the
+branch and the client are the stored values, drawn unchanged.
 
 ```
 GET /api/warranty-cases/1/receipt.pdf

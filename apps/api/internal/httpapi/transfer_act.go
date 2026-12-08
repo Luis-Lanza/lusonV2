@@ -13,7 +13,7 @@ import (
 	"luson/api/internal/transfers"
 )
 
-// This file serves the dispatch act (acta de despacho) of one transfer: the A4 paper the origin
+// This file serves the dispatch act (acta de despacho) of one transfer: the Carta paper the origin
 // branch prints when the merchandise leaves and the destination signs by hand in the real world
 // (S2, S3). It is the fourth document of the house and carries the same guards as the proforma,
 // the warranty and the loan receipt: one method, the session identity, no query string, the same

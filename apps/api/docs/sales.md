@@ -828,7 +828,7 @@ the date and time of the sale in Bolivia time (`-04:00`), the account that issue
 (`Usuario:`, the display name, the username when the display name is empty, and no line at
 all when the account no longer exists), the client (name, phone and document), **one row
 per physical battery** with the brand, model, capacity and polarity of its variant, the
-`Serie` the seller read at the counter and its term — `12 meses` — or `Sin garantía` when
+`CODIGO` the seller read at the counter and its term — `12 meses` — or `Sin garantía` when
 the battery was sold without warranty, the `Vence` day that term ends — the issue plus the
 unit's months, clamped to the last day of the month, empty for `Sin garantía` and for a
 catalogue product row — one row per **payment method with its amount** and the total.
@@ -849,9 +849,9 @@ the sale does not have.
 
 A sale that carries an **other product** prints its product lines in the same grid, one row
 per sold piece: the product's `name` across the `Marca` and `Modelo` cells and its `detail`
-across `Capacidad`, `Polaridad` and `Serie`, with the `Plazo` cell **empty**, because a
-product never promised a term. A battery row is printed exactly as described above, and a
-mixed sale prints both kinds in the order of its lines.
+across the `Capacidad` and `Polaridad` cells, with the `CODIGO`, `Vence` and `Plazo` cells
+**empty**, because a product carries no code, no expiry and no term. A battery row is printed
+exactly as described above, and a mixed sale prints both kinds in the order of its lines.
 
 The warranty is **always issued**, also when every battery of the sale was taken without
 warranty: "Se emite y dice «sin garantía»". A render failure is still

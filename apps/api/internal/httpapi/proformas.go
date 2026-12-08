@@ -35,7 +35,7 @@ const (
 	// proformaCatalogPath is the sellable catalogue of the branch being quoted, a literal
 	// path beside the {id} pattern so it can never be read as a document id.
 	proformaCatalogPath = "/api/proformas/catalog"
-	// proformaVoidPath is the annulment of one document and proformaSheetPath its printed A4,
+	// proformaVoidPath is the annulment of one document and proformaSheetPath its printed Carta,
 	// both literal suffixes of the {id} pattern, so the document id stays one segment.
 	proformaVoidPath  = "/void"
 	proformaSheetPath = "/proforma.pdf"

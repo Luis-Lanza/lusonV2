@@ -1079,7 +1079,7 @@ func TestProformaHTTPHistory(t *testing.T) {
 	}
 }
 
-// TestProformaHTTPPDF pins the download of S2: the rendered A4 as application/pdf with the
+// TestProformaHTTPPDF pins the download of S2: the rendered Carta as application/pdf with the
 // stable file name of its own number, its content length and the bytes of a real PDF.
 func TestProformaHTTPPDF(t *testing.T) {
 	f := proformaFixture(t)
