@@ -1,7 +1,7 @@
 package transferact_test
 
 // The claims the dispatch acta makes on paper (odd/tasks/acta-de-despacho.md). Every test here
-// renders the real A4 and reads the words it draws, never the source that draws them, so a change
+// renders the real sheet and reads the words it draws, never the source that draws them, so a change
 // of layout cannot quietly change what the signed paper promises.
 
 import (
