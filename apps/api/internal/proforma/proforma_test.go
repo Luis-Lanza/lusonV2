@@ -3,6 +3,8 @@ package proforma_test
 import (
 	"bytes"
 	"fmt"
+	"math"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,9 +21,10 @@ var (
 	validUntil = time.Date(2026, 12, 21, 10, 4, 0, 0, time.UTC)
 )
 
-// pagePattern matches the page dictionaries of a PDF document. The trailing "s"
-// distinguishes /Type /Pages (the page tree root) from /Type /Page (one sheet).
-var pagePattern = regexp.MustCompile(`/Type\s*/Page[^s]`)
+// pagePattern matches the page dictionaries of a PDF document: one sheet, which fpdf opens with
+// /Type /Page and points at the page tree. An image or font stream is compressed binary, so it
+// can contain the bytes of an operator; a sheet dictionary never carries a parent but one page.
+var pagePattern = regexp.MustCompile(`/Type\s*/Page\s*/Parent`)
 
 // textOp captures the literal strings of the text-showing operators, which are the words
 // this document actually draws. A phrase wrapped over two lines is still read as the phrase
@@ -133,12 +136,191 @@ func canonical(cents int64) string {
 	return strconv.FormatInt(cents/100, 10) + "." + fmt.Sprintf("%02d", cents%100)
 }
 
-// TestRenderPinsTheSheet pins the paper of S2, S9 and S12: one A4 portrait page that names
+// streamBody matches the /Length entry that opens a stream, so a stream is sliced by its own
+// length instead of by a delimiter one of its bytes could look like.
+var streamBody = regexp.MustCompile(`/Length (\d+)>>\s*stream\r?\n`)
+
+// contentStream returns the uncompressed drawing streams of the document: the ones that carry
+// drawing or text operators, never the image or the font data.
+func contentStream(t *testing.T, data []byte) string {
+	t.Helper()
+	var parts []string
+	for _, match := range streamBody.FindAllSubmatchIndex(data, -1) {
+		n, err := strconv.Atoi(string(data[match[2]:match[3]]))
+		if err != nil || match[1]+n > len(data) {
+			continue
+		}
+		body := string(data[match[1] : match[1]+n])
+		if strings.Contains(body, " Td ") || strings.Contains(body, " re ") {
+			parts = append(parts, body)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// imageOp matches one placed image: its size and its lower-left corner, in points.
+var imageOp = regexp.MustCompile(`q ([0-9.]+) 0 0 ([0-9.]+) ([0-9.]+) ([0-9.]+) cm /I\w+ Do Q`)
+
+// redBand matches one filled #C00000 rectangle of the content stream: fpdf paints it as
+// 0.753 0 0 rg over its top-left corner and a negative height.
+var redBand = regexp.MustCompile(`0\.753 0\.000 0\.000 rg\s+([0-9.]+) ([0-9.]+) ([0-9.]+) (-[0-9.]+) re f`)
+
+// greyRow matches one filled #F2F2F2 rectangle of the content stream.
+var greyRow = regexp.MustCompile(`0\.949 g\s+([0-9.]+) ([0-9.]+) ([0-9.]+) (-[0-9.]+) re f`)
+
+// whiteText matches one drawn string painted white, which is what a red band carries.
+func whiteText(value string) *regexp.Regexp {
+	return regexp.MustCompile(`q 1\.000 g BT [0-9.]+ [0-9.]+ Td \(` + regexp.QuoteMeta(value) + `\)Tj ET Q`)
+}
+
+// outlined matches one rectangle of the content stream, and ruled one line, both with the
+// operators that write their geometry.
+var outlined = regexp.MustCompile(`([0-9.]+) [0-9.]+ ([0-9.]+) -?[0-9.]+ re `)
+
+// ruled matches one stroked line of the content stream: its two end points.
+var ruled = regexp.MustCompile(`([0-9.]+) [0-9.]+ m ([0-9.]+) [0-9.]+ l S`)
+
+// band returns the leftmost and the rightmost point the sheet draws at, in points.
+func band(t *testing.T, stream string) (float64, float64) {
+	t.Helper()
+	left, right := math.Inf(1), math.Inf(-1)
+	for _, match := range outlined.FindAllStringSubmatch(stream, -1) {
+		x, w := parseNumber(t, match[1]), parseNumber(t, match[2])
+		left, right = math.Min(left, x), math.Max(right, x+w)
+	}
+	for _, match := range ruled.FindAllStringSubmatch(stream, -1) {
+		x1, x2 := parseNumber(t, match[1]), parseNumber(t, match[2])
+		left, right = math.Min(left, math.Min(x1, x2)), math.Max(right, math.Max(x1, x2))
+	}
+	return left, right
+}
+
+// TestRenderPinsTheCartaSheet pins S1 on the quote: the Carta sheet of the reference models,
+// 612x792 pt, with a 72 pt content margin on each side, so nothing is ever drawn outside the
+// 72..540 pt usable band.
+func TestRenderPinsTheCartaSheet(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	stream := contentStream(t, data)
+
+	if !bytes.Contains(data, []byte("/MediaBox [0 0 612.00 792.00]")) {
+		t.Fatalf("the sheet is not Carta portrait (612x792 pt)")
+	}
+	left, right := band(t, stream)
+	if math.Abs(left-72) > 0.01 {
+		t.Fatalf("the sheet draws from %.2f pt, want the 72 pt content margin", left)
+	}
+	if math.Abs(right-540) > 0.01 {
+		t.Fatalf("the sheet draws to %.2f pt, want the 540 pt right edge", right)
+	}
+}
+
+// TestRenderEmbedsTheLogoTopRight pins S2: the real logo is embedded as the icon image and
+// drawn 105 pt wide at the top right, in place of the wine square with the letter «L».
+func TestRenderEmbedsTheLogoTopRight(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	stream := contentStream(t, data)
+
+	for _, want := range []string{
+		"/Subtype /Image",
+		"/Width 1616",
+		"/Height 656",
+		"/ColorSpace /DeviceRGB",
+		"/BitsPerComponent 8",
+	} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Fatalf("the sheet does not embed the logo: %q missing", want)
+		}
+	}
+	placements := imageOp.FindAllStringSubmatch(stream, -1)
+	if len(placements) != 1 {
+		t.Fatalf("the sheet placed %d images, want exactly the one logo", len(placements))
+	}
+	width := parseNumber(t, placements[0][1])
+	height := parseNumber(t, placements[0][2])
+	x := parseNumber(t, placements[0][3])
+	y := parseNumber(t, placements[0][4])
+	if math.Abs(width-105) > 0.05 {
+		t.Fatalf("the logo is %.2f pt wide, want 105", width)
+	}
+	if want := 105 * 656.0 / 1616.0; math.Abs(height-want) > 0.05 {
+		t.Fatalf("the logo is %.2f pt tall, want %.2f (the icon's 1616:656 aspect)", height, want)
+	}
+	if math.Abs(x+width-540) > 0.05 {
+		t.Fatalf("the logo ends at %.2f pt, want the right margin at 540", x+width)
+	}
+	if top := 792 - (y + height); top < 0 || top > 34 {
+		t.Fatalf("the logo sits %.2f pt from the top of the sheet, want it at the top", top)
+	}
+	if strings.Contains(stream, "(L)Tj") {
+		t.Fatal("the sheet still draws the letter «L» of the wine square")
+	}
+}
+
+// TestRenderPaintsTheRedPalette pins S3 on the quote: the table heading is one 14 pt #C00000
+// band across the usable width with its titles in white, the alternating rows are filled
+// #F2F2F2, and the closing block is 226 pt wide, flush with the right margin, closed by a red
+// row whose two strings are drawn in white.
+func TestRenderPaintsTheRedPalette(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	stream := contentStream(t, data)
+
+	bands := redBand.FindAllStringSubmatch(stream, -1)
+	if len(bands) == 0 {
+		t.Fatalf("the sheet paints no #C00000 band at all:\n%s", stream)
+	}
+	head := bands[0]
+	if got := parseNumber(t, head[1]); got != 72 {
+		t.Fatalf("the heading band starts at %.2f pt, want the 72 pt margin", got)
+	}
+	if got := parseNumber(t, head[3]); math.Abs(got-468) > 0.05 {
+		t.Fatalf("the heading band is %.2f pt wide, want the usable 468", got)
+	}
+	if got := math.Abs(parseNumber(t, head[4])); math.Abs(got-14) > 0.05 {
+		t.Fatalf("the heading band is %.2f pt tall, want 14", got)
+	}
+	for _, title := range []string{"Cant.", "Producto", "Detalle", "Precio unit.", "Subtotal"} {
+		if !whiteText(title).MatchString(stream) {
+			t.Errorf("the heading does not draw %q in white over the red band", title)
+		}
+	}
+
+	rows := greyRow.FindAllStringSubmatch(stream, -1)
+	if len(rows) != 2 {
+		t.Fatalf("the sheet filled %d alternating rows, want 2 of the 3 quoted lines", len(rows))
+	}
+	for _, row := range rows {
+		if got := parseNumber(t, row[1]); got != 72 {
+			t.Fatalf("an alternating row starts at %.2f pt, want the 72 pt margin", got)
+		}
+		if got := parseNumber(t, row[3]); math.Abs(got-468) > 0.05 {
+			t.Fatalf("an alternating row is %.2f pt wide, want the usable 468", got)
+		}
+	}
+
+	if len(bands) < 2 {
+		t.Fatal("the sheet paints no red closing row")
+	}
+	closing := bands[len(bands)-1]
+	if got := parseNumber(t, closing[3]); math.Abs(got-226) > 0.05 {
+		t.Fatalf("the closing row is %.2f pt wide, want 226", got)
+	}
+	if start, width := parseNumber(t, closing[1]), parseNumber(t, closing[3]); math.Abs(start+width-540) > 0.05 {
+		t.Fatalf("the closing row ends at %.2f pt, want the right margin at 540", start+width)
+	}
+	for _, want := range []string{"Total cotizado", "Bs 336.000,00"} {
+		if !whiteText(want).MatchString(stream) {
+			t.Errorf("the closing row does not draw %q in white", want)
+		}
+	}
+}
+
+// TestRenderPinsTheSheet pins the paper of S2, S9 and S12: one Carta portrait page that names
 // itself a quote, carries its own number in large type, states the branch and the two dates,
 // names the client, lists every quoted line with the frozen amounts, closes with the quoted
 // total and states in the paper that nothing was sold and nothing was reserved.
 func TestRenderPinsTheSheet(t *testing.T) {
 	data := renderOK(t, smallDocument())
+	dumpPDF(t, data)
 
 	if !bytes.HasPrefix(data, []byte("%PDF-")) {
 		t.Fatalf("document does not start with %%PDF-: %q", string(data[:min(16, len(data))]))
@@ -148,9 +330,6 @@ func TestRenderPinsTheSheet(t *testing.T) {
 	}
 	if got := pageCount(data); got != 1 {
 		t.Fatalf("page count = %d, want 1", got)
-	}
-	if !bytes.Contains(data, []byte("/MediaBox [0 0 595.28 841.89]")) {
-		t.Fatal("the sheet is not A4 portrait")
 	}
 
 	// The bytes of a rendered quote carry the number, the client, the total and the legend
@@ -384,4 +563,35 @@ func tail(data []byte, n int) string {
 		return string(data)
 	}
 	return string(data[len(data)-n:])
+}
+
+func parseNumber(t *testing.T, value string) float64 {
+	t.Helper()
+	v, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		t.Fatalf("unreadable number %q", value)
+	}
+	return v
+}
+
+// TestDumpPDFWritesNothing names the artifact helper: it is inert unless PAPEL_PDF_DUMP holds
+// a path, so a normal run writes no file anywhere.
+func TestDumpPDFWritesNothing(t *testing.T) {
+	t.Setenv("PAPEL_PDF_DUMP", "")
+	dumpPDF(t, []byte("%PDF-1.3"))
+}
+
+// dumpPDF writes the rendered sheet to PAPEL_PDF_DUMP when the variable holds a path, so the
+// paper can be looked at: PAPEL_PDF_DUMP=/tmp/cotizacion.pdf go -C apps/api test
+// ./internal/proforma/ -run TestRenderPinsTheSheet. A normal run writes nothing.
+func dumpPDF(t *testing.T, data []byte) {
+	t.Helper()
+	path := os.Getenv("PAPEL_PDF_DUMP")
+	if path == "" {
+		return
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("PAPEL_PDF_DUMP: %v", err)
+	}
+	t.Logf("wrote %s (%d bytes)", path, len(data))
 }

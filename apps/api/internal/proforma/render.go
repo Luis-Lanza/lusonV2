@@ -8,12 +8,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-pdf/fpdf"
+	"luson/api/internal/paper"
 )
 
-// Render draws one quote and returns the PDF bytes: the sheet of T3, A4 portrait, with the
-// header and the stamp band repeated after every page break, the table heading redrawn on
-// every page, and no row split across pages.
+// Render draws one quote and returns the PDF bytes: the Carta sheet of S1, with the header
+// and the stamp band repeated after every page break, the table heading redrawn on every
+// page, and no row split across pages.
 func Render(doc Document) ([]byte, error) {
 	if err := doc.validate(); err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func Render(doc Document) ([]byte, error) {
 		return nil, invalid("total: %v", err)
 	}
 
-	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf := paper.Sheet()
 	// Uncompressed on purpose: see the package comment.
 	pdf.SetCompression(false)
 	translate := pdf.UnicodeTranslatorFromDescriptor("") // "" is cp1252, the core-font code page
@@ -47,8 +47,13 @@ func Render(doc Document) ([]byte, error) {
 	}
 	// Every drawn text goes through sanitize first (control characters would corrupt
 	// the content stream) and through the cp1252 translator second.
-	text := func(value string) string { return translate(sanitize(value)) }
-	fit := func(value string, width float64) string { return fitText(pdf, text, value, width) }
+	text := func(value string) string { return translate(paper.Sanitize(value)) }
+	fit := func(value string, width float64) string { return paper.FitText(pdf, text, value, width) }
+
+	// S2: the real logo, embedded top right, in place of the wine square with the letter «L».
+	if err := paper.RegisterLogo(pdf); err != nil {
+		return nil, fmt.Errorf("proforma: %w", err)
+	}
 
 	pdf.SetMargins(marginLeft, marginTop, marginRight)
 	pdf.SetAutoPageBreak(true, marginBottom)
@@ -67,54 +72,48 @@ func Render(doc Document) ([]byte, error) {
 	// The header and the stamp band are drawn on every page, so a loose sheet always says
 	// which quote it belongs to and that it is a quote and not a receipt.
 	pdf.SetHeaderFunc(func() {
-		pdf.SetFillColor(wineRed, wineGreen, wineBlue)
-		pdf.Rect(marginLeft, 11, 11, 11, "F")
-		pdf.SetTextColor(255, 255, 255)
+		// S2: the logo of the brand, top right and flush with the margin, in place of the wine
+		// square with the letter «L».
+		paper.DrawLogo(pdf, 8)
+
+		pdf.SetTextColor(redR, redG, redB)
+		pdf.SetFont("Arial", "B", 15)
+		pdf.SetXY(marginLeft, 8)
+		pdf.CellFormat(brandWidth, 6, text("Luson"), "", 0, "L", false, 0, "")
+		pdf.SetTextColor(mutedRed, mutedGreen, mutedBlue)
+		pdf.SetFont("Arial", "", 7.2)
+		pdf.SetXY(marginLeft, 14.2)
+		pdf.CellFormat(brandWidth, 3.6, fit(branchLine(doc), brandWidth-1), "", 0, "L", false, 0, "")
+
+		// The document names itself a quote and carries its own number in large type: a quote
+		// number is never styled like a sale number (S13).
+		pdf.SetTextColor(mutedRed, mutedGreen, mutedBlue)
+		pdf.SetFont("Arial", "B", 8.5)
+		pdf.SetXY(marginLeft, 19)
+		pdf.CellFormat(24, 4.5, text("Cotización"), "", 0, "L", false, 0, "")
+		pdf.SetTextColor(redR, redG, redB)
 		pdf.SetFont("Arial", "B", 14)
-		pdf.SetXY(marginLeft, 13.4)
-		pdf.CellFormat(11, 6, text("L"), "", 0, "C", false, 0, "")
+		pdf.CellFormat(brandWidth-24, 4.5, fit(doc.Number, brandWidth-24), "", 0, "L", false, 0, "")
 
-		pdf.SetTextColor(wineRed, wineGreen, wineBlue)
-		pdf.SetFont("Arial", "B", 15)
-		pdf.SetXY(marginLeft+13, 11.5)
-		pdf.CellFormat(95, 6, text("Luson"), "", 0, "L", false, 0, "")
-		pdf.SetTextColor(mutedRed, mutedGreen, mutedBlue)
-		pdf.SetFont("Arial", "", 7.5)
-		pdf.SetXY(marginLeft+13, 17.4)
-		pdf.CellFormat(100, 4, fit(branchLine(doc), 99), "", 0, "L", false, 0, "")
-
-		// On the right, the document names itself a quote and carries its own number in
-		// large type: a quote number is never styled like a sale number.
-		pdf.SetTextColor(mutedRed, mutedGreen, mutedBlue)
-		pdf.SetFont("Arial", "B", 9)
-		pdf.SetXY(marginLeft+contentWidth-78, 11.5)
-		pdf.CellFormat(78, 4.5, text("Cotización"), "", 0, "R", false, 0, "")
-		pdf.SetTextColor(wineRed, wineGreen, wineBlue)
-		pdf.SetFont("Arial", "B", 15)
-		pdf.SetXY(marginLeft+contentWidth-78, 16)
-		pdf.CellFormat(78, 6.5, fit(doc.Number, 78), "", 0, "R", false, 0, "")
-
-		pdf.SetDrawColor(wineRed, wineGreen, wineBlue)
+		pdf.SetDrawColor(redR, redG, redB)
 		pdf.SetLineWidth(0.5)
-		pdf.Line(marginLeft, 24.5, marginLeft+contentWidth, 24.5)
+		pdf.Line(marginLeft, 26, marginLeft+contentWidth, 26)
 		pdf.SetLineWidth(0.2)
 
 		// The stamp band: the one line of the paper that must be impossible to miss.
-		pdf.SetFillColor(0xF5, 0xE8, 0xED)
-		pdf.SetDrawColor(0xD9, 0xB3, 0xC1)
+		pdf.SetFillColor(stampFill, stampFill, stampFill)
+		pdf.SetDrawColor(stampRule, stampRule, stampRule)
 		pdf.SetLineWidth(0.3)
-		pdf.Rect(marginLeft, 26, contentWidth, 11, "DF")
+		pdf.Rect(marginLeft, 27.5, contentWidth, 9.5, "DF")
 		pdf.SetLineWidth(0.2)
-		pdf.SetTextColor(wineRed, wineGreen, wineBlue)
-		pdf.SetFont("Arial", "B", 9)
-		pdf.SetXY(marginLeft+2.5, 27.6)
-		pdf.CellFormat(26, 3.8, text("Cotización"), "", 0, "L", false, 0, "")
+		pdf.SetTextColor(redR, redG, redB)
 		pdf.SetFont("Arial", "B", 8.5)
-		pdf.SetXY(marginLeft+28.5, 27.6)
-		pdf.CellFormat(contentWidth-31, 3.8, fit(stampLegend, contentWidth-31), "", 0, "L", false, 0, "")
-		pdf.SetFont("Arial", "", 7.5)
-		pdf.SetXY(marginLeft+28.5, 31.6)
-		pdf.CellFormat(contentWidth-31, 3.8, fit(stampReservation, contentWidth-31), "", 0, "L", false, 0, "")
+		pdf.SetXY(marginLeft+2.5, 28.8)
+		pdf.CellFormat(24, 3.8, text("Cotización"), "", 0, "L", false, 0, "")
+		pdf.CellFormat(contentWidth-27, 3.8, fit(stampLegend, contentWidth-27), "", 0, "L", false, 0, "")
+		pdf.SetFont("Arial", "", 7.2)
+		pdf.SetXY(marginLeft+26.5, 32.2)
+		pdf.CellFormat(contentWidth-29, 3.8, fit(stampReservation, contentWidth-29), "", 0, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	})
 
@@ -128,19 +127,8 @@ func Render(doc Document) ([]byte, error) {
 	})
 
 	drawTableHead := func() {
-		pdf.SetFillColor(0xF2, 0xEC, 0xE6)
-		pdf.SetFont("Arial", "B", 7.5)
-		pdf.SetTextColor(mutedRed, mutedGreen, mutedBlue)
-		pdf.SetX(marginLeft)
-		for i, col := range columns {
-			last := 0
-			if i == len(columns)-1 {
-				last = 1
-			}
-			pdf.CellFormat(col.width, tableHeadHeight, text(col.title), "", last, col.align, true, 0, "")
-		}
-		pdf.SetFillColor(255, 255, 255)
-		pdf.SetTextColor(0, 0, 0)
+		pdf.SetFont("Arial", "B", 7.2)
+		paper.TableHead(pdf, translatedColumns(text))
 	}
 
 	// newPage starts one page: the header function already drew the header and the stamp
@@ -167,7 +155,9 @@ func Render(doc Document) ([]byte, error) {
 		if pdf.GetY()+tableRowHeight > pageHeightMM-marginBottom {
 			newPage()
 		}
-		drawRow(pdf, text, fit, line, unitPrices[i], subtotals[i])
+		// S3: the alternate rows of the table carry the pale fill of the paper, starting with
+		// the first one, as the model's table does.
+		drawRow(pdf, text, fit, i%2 == 0, line, unitPrices[i], subtotals[i])
 	}
 
 	// The quoted total follows the last row, and the notes and the two signatures are pinned
@@ -176,7 +166,7 @@ func Render(doc Document) ([]byte, error) {
 	// on a bare figure.
 	pdf.SetFont("Arial", "", noteFontSize)
 	footer := footerHeight(pdf, text)
-	if pdf.GetY()+totalRowHeight+footer+6 > pageHeightMM-marginBottom {
+	if pdf.GetY()+totalBlockHeight+footer+6 > pageHeightMM-marginBottom {
 		newPage()
 	}
 	drawTotal(pdf, text, fit, total)
@@ -184,7 +174,12 @@ func Render(doc Document) ([]byte, error) {
 	if bottom := pdf.GetY() + 6; footerY < bottom {
 		footerY = bottom
 	}
+	// The notes and the signatures were measured and reserved above, so the block is drawn
+	// with pagination off: it ends exactly on the bottom margin and a cell of it can never
+	// push itself onto a page of its own.
+	pdf.SetAutoPageBreak(false, 0)
 	drawFooter(pdf, text, footerY)
+	pdf.SetAutoPageBreak(true, marginBottom)
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
@@ -301,46 +296,4 @@ func formatCents(cents int64) string {
 	b.WriteByte(byte('0' + decimals/10))
 	b.WriteByte(byte('0' + decimals%10))
 	return b.String()
-}
-
-// sanitize removes the characters that would corrupt the PDF content stream: control
-// characters are dropped and the whitespace controls become ordinary spaces. Invalid
-// UTF-8 stays as the replacement rune and is translated to a plain glyph later.
-func sanitize(value string) string {
-	if value == "" {
-		return ""
-	}
-	var b strings.Builder
-	b.Grow(len(value))
-	for _, r := range value {
-		switch {
-		case r == '\t' || r == '\n' || r == '\r' || r == '\u00a0':
-			b.WriteByte(' ')
-		case r < 0x20 || r == 0x7f:
-			// Dropped: a raw control byte would break the document structure.
-		default:
-			b.WriteRune(r)
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
-
-// fitText truncates a value to the width of its cell, so a long product name or a long
-// branch cannot spill over a neighbouring column. Widths are measured on the translated
-// cp1252 bytes, which is what the core font actually draws.
-func fitText(pdf *fpdf.Fpdf, text func(string) string, value string, width float64) string {
-	if width <= 0 {
-		return ""
-	}
-	runes := []rune(value)
-	if pdf.GetStringWidth(text(value)) <= width {
-		return text(value)
-	}
-	for len(runes) > 0 {
-		runes = runes[:len(runes)-1]
-		if pdf.GetStringWidth(text(string(runes))) <= width {
-			return text(string(runes))
-		}
-	}
-	return ""
 }
