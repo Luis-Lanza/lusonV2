@@ -1,6 +1,6 @@
 # Dispatch act (Acta de despacho)
 
-An **acta de despacho** is the A4 paper of one transfer: what left the origin branch, on which
+An **acta de despacho** is the Carta paper of one transfer: what left the origin branch, on which
 day, who dispatched it and the whole detail of the merchandise, ready to print. The destination
 signs that sheet **by hand**, in the real world, and keeps it as the record of what it received.
 
@@ -10,7 +10,7 @@ records — who dispatched, from which branch, at what moment — is the backing
 signature. Printing an act is a read: it moves no stock, writes no money and changes no document.
 
 This contract is the fourth document of the house and follows the same family as the
-[proforma](proformas.md) and its [sheet](proforma-sheet.md): one route, one A4, a stable file
+[proforma](proformas.md) and its [sheet](proforma-sheet.md): one route, one Carta sheet, a stable file
 name, and a paper that says what it is and what it is not.
 
 ## Two facts, one paper
@@ -109,7 +109,8 @@ the zone stated under it in its own cell, like every other read of the system.
 
 ## The paper
 
-One A4 portrait sheet, in the visual family of the proforma and the warranty, with:
+Carta portrait pages — 215.9×279.4 mm = 612×792 pt, a 72 pt (25.4 mm) content margin on each side, a
+165.1 mm (468 pt) usable band — in the visual family of the proforma and the warranty, with:
 
 - the business name and the origin branch, the title **Acta de despacho** and the reference in its
   own box;
@@ -148,7 +149,9 @@ One A4 portrait sheet, in the visual family of the proforma and the warranty, wi
 
 A transfer admits up to 190 lines, so the act paginates (S11): a row is never split across a page
 break, the title, the stamp band and the table heading are repeated on every sheet — a loose sheet
-still says which transfer it belongs to — and every foot carries **Página X de Y**. The closing
+still says which transfer it belongs to — and every foot carries **Página X de Y**. Measured on
+Carta, 11 lines fit on one sheet and 12 open a second, and the 190-line maximum is eight sheets: 23
+rows on the first, 27 on each of the next six, and 5 beside the closing block on the last. The closing
 block (totals, observations and signatures) is reserved as one block, so the paper never ends on a
 bare figure and the box that is filled by hand is never cut.
 

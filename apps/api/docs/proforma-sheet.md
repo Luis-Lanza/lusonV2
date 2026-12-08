@@ -1,9 +1,10 @@
 # The quote sheet
 
 `internal/proforma` is the printed paper of one quote (proforma/cotización): `Render(doc)` returns the
-bytes of an A4 portrait PDF. It is a **pure renderer**: it imports the standard library and
-`github.com/go-pdf/fpdf` and nothing else — no store, no HTTP layer, no React. The document arrives
-already persisted; the sheet prints it and never recalculates a price, a subtotal or a total.
+bytes of a Carta portrait PDF, 215.9×279.4 mm = 612×792 pt. It is a **pure renderer**: it imports the
+standard library and `github.com/go-pdf/fpdf` and nothing else — no store, no HTTP layer, no React. The
+document arrives already persisted; the sheet prints it and never recalculates a price, a subtotal or a
+total.
 
 Nothing of this paper charges money. It states no payment, registers no charge and grants no warranty:
 its only closing figure is the quoted total.
@@ -41,7 +42,9 @@ from the lines and is not compared with them.
 
 ## The sheet
 
-A4 portrait, one page per block, with the header and the stamp band repeated on **every** page:
+Carta portrait, 612×792 pt, with a content margin of 72 pt (25.4 mm) on each side — a usable band of
+165.1 mm (468 pt), from 72 to 540 pt. The header and the stamp band are repeated on **every** page, and
+60 lines take exactly two pages while the 190-line maximum takes six:
 
 1. **Header.** The brand block (`Luson` with the branch, its address and its phone) and, on the right,
    `Cotización` with the number in large type. The number keeps its own series, so a quote number is
@@ -51,8 +54,8 @@ A4 portrait, one page per block, with the header and the stamp band repeated on 
    of the paper that must be impossible to miss, and it appears on every page (S4, S12).
 3. **Facts row:** `Sucursal`, `Emitida` (date and time) and `Válida hasta`, the expiry drawn in the
    colour of the document because it is the load-bearing fact of a quote (S9).
-4. **Client block:** nombre, teléfono, documento. A value the client did not give prints as nothing at
-   all, never as a zero.
+4. **Client block:** nombre, teléfono, documento, and under it `Usuario:`, the account that issued the
+   quote. A value the client did not give prints as nothing at all, never as a zero.
 5. **Lines table:** `Cant.` · `Producto` · `Detalle` · `Precio unit.` · `Subtotal`. The head is redrawn
    on every page, a row is never split across pages, and the amounts are right-aligned in the
    canonical money text.

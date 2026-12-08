@@ -132,7 +132,13 @@ type Payment struct {
 
 const (
 	// The page of S1 and the geometry of the sheet come from the shared paper, so the certificate
-	// is the same Carta sheet as the other three documents.
+	// is the same Carta sheet as the other three documents: 215.9×279.4 mm, 612×792 pt, with a 72 pt
+	// (25.4 mm) content margin on each side, so the usable band is 165.1 mm (468 pt) from 72 to
+	// 540 pt. On that geometry, a row of tableRowHeight under the 14 pt head of the table gives 39
+	// rows on the first sheet and 43 on every later one, because the first sheet spends its top on
+	// the customer block before its table. The closing copy of S6 is reserved as one unit, so a sale
+	// that also carries it fits 11 rows on a single sheet and 12 open a second, and a 190-line sale
+	// is six pages.
 	pageHeightMM = paper.HeightMM
 	marginLeft   = paper.MarginMM
 	marginRight  = paper.MarginMM

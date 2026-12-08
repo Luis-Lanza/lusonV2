@@ -798,7 +798,8 @@ of the open period, and the three tables are append-only like the sale they answ
 GET /api/sales/{id}/warranty.pdf
 ```
 
-This route prints the persisted sale as an A4 warranty and downloads it. It carries the
+This route prints the persisted sale as a Carta warranty — 215.9×279.4 mm = 612×792 pt, with a 72 pt
+(25.4 mm) content margin — and downloads it. It carries the
 same guards as the detail read: `GET` only (`405` with `Allow: GET`), a completed branch
 session (`401` without a session, `403` for the warehouse, a branch that is not the
 seller's own or a session that must still change its password), no query string
@@ -823,11 +824,15 @@ the same name on every download of that document. A render failure is
 `503 service_unavailable`: a warranty is either the whole document or nothing.
 
 The document is the sale, not a recalculation of it: the number, the branch that sold,
-the date and time of the sale, the client (name, phone and document), **one row per
-physical battery** with the brand, model, capacity and polarity of its variant, the
+the date and time of the sale in Bolivia time (`-04:00`), the account that issued it
+(`Usuario:`, the display name, the username when the display name is empty, and no line at
+all when the account no longer exists), the client (name, phone and document), **one row
+per physical battery** with the brand, model, capacity and polarity of its variant, the
 `Serie` the seller read at the counter and its term — `12 meses` — or `Sin garantía` when
-the battery was sold without warranty, one row per **payment method with its amount**
-and the total. Every price, every row amount and every payment are printed **as persisted**:
+the battery was sold without warranty, the `Vence` day that term ends — the issue plus the
+unit's months, clamped to the last day of the month, empty for `Sin garantía` and for a
+catalogue product row — one row per **payment method with its amount** and the total.
+Every price, every row amount and every payment are printed **as persisted**:
 the row amount is the frozen unit price and the payment amounts are the money that was
 actually handed over at the counter, so changing a branch price afterwards never alters an
 emitted warranty. The renderer never adds the payments up either: it prints the rows, the
@@ -851,6 +856,14 @@ mixed sale prints both kinds in the order of its lines.
 The warranty is **always issued**, also when every battery of the sale was taken without
 warranty: "Se emite y dice «sin garantía»". A render failure is still
 `503 service_unavailable`.
+
+The sheet paginates. The table head is the 14 pt red band of the paper with its titles in
+white, redrawn on every page that lists a row, and the alternate rows carry `#F2F2F2`; a row
+is 5.0 mm and the head 4.94 mm tall, so 39 rows fit on the first sheet and 43 on every later
+one. The closing blocks — the legend of causes, the monthly control table and the footer
+note — are drawn once at the end and open a fresh page as a whole when they do not fit, so a
+sale that also carries them fits 11 rows on a single sheet and 12 need a second. A 190-line
+sale is 6 pages.
 
 ### A returned unit is not covered
 

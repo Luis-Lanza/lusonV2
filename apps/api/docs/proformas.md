@@ -1,7 +1,7 @@
 # Quote document (Proforma / Cotización)
 
 A **proforma** is a printed quote: the products a client asks about, the prices of one
-branch, the client's three data and an expiry, rendered as an A4 sheet. It is written
+branch, the client's three data and an expiry, rendered as a Carta sheet. It is written
 down, numbered, downloadable, listable and voidable, and it is **never** a sale.
 
 A quote moves nothing. Issuing one does not decrement, reserve or block stock (S4), does
@@ -59,7 +59,7 @@ no padding, no fraction and no quotes.
 | `GET` | `/api/proformas` | both | `200` with one page of the history plus the total |
 | `GET` | `/api/proformas/{id}` | the origin, the warehouse | `200` with the document and its lines |
 | `POST` | `/api/proformas/{id}/void` | the origin, the warehouse | `200` with the annulled document |
-| `GET` | `/api/proformas/{id}/proforma.pdf` | the origin, the warehouse | `200` with the rendered A4 |
+| `GET` | `/api/proformas/{id}/proforma.pdf` | the origin, the warehouse | `200` with the rendered Carta sheet |
 | `GET` | `/api/proformas/catalog` | both | `200` with one page of the quoted branch's catalogue |
 
 Every mutation goes through the same guard as the rest of the installation: exactly one
