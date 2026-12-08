@@ -139,14 +139,14 @@ func TestRenderFormatsCanonicalMoney(t *testing.T) {
 	}
 }
 
-// S10: a small sale fits on one A4 portrait page.
+// S10/S1: a small sale fits on one Carta portrait page.
 func TestRenderSmallDocumentUsesOnePage(t *testing.T) {
 	data := renderOK(t, smallDocument())
 	if got := pageCount(data); got != 1 {
 		t.Fatalf("page count = %d, want 1", got)
 	}
-	if !bytes.Contains(data, []byte("/MediaBox [0 0 595.28 841.89]")) {
-		t.Fatalf("page is not A4 portrait: no A4 MediaBox found")
+	if !bytes.Contains(data, []byte("/MediaBox [0 0 612.00 792.00]")) {
+		t.Fatalf("page is not Carta portrait: no Carta MediaBox found")
 	}
 }
 
@@ -463,14 +463,22 @@ func TestRenderMixedPaymentsRendersOneRowPerMethod(t *testing.T) {
 	}
 }
 
-// S13: the money collected by QR is electronic, so it is its own payment row with its own
-// amount, and a sale settled with all four admitted methods prints four rows whose amounts
-// still close against the stored total.
+// TestRenderQRAndFourPayments pins S13: the money collected by QR is electronic, so it is its own
+// payment row with its own amount, and a sale settled with all four admitted methods prints four
+// rows whose amounts still close against the stored total.
+//
+// The rows are counted over the drawn text and not over the whole file: the embedded logo is a
+// 1616x656 raster whose compressed pixel stream happens to carry the bytes "QR" five times, so a
+// count over the document would count the brand, not the payment.
 func TestRenderQRAndFourPayments(t *testing.T) {
+	qrRows := func(data []byte) int {
+		return strings.Count(sheetContent(t, data), "(QR)Tj")
+	}
+
 	qrOnly := smallDocument()
 	qrOnly.Payments = []warranty.Payment{{Method: "qr", Amount: "85000.00"}}
 	data := renderOK(t, qrOnly)
-	if got := bytes.Count(data, []byte("QR")); got != 1 {
+	if got := qrRows(data); got != 1 {
 		t.Fatalf("the QR payment rendered %d rows, want exactly one", got)
 	}
 	for _, want := range []string{"Bs 85.000,00", "Total: Bs 85.000,00"} {
@@ -489,6 +497,9 @@ func TestRenderQRAndFourPayments(t *testing.T) {
 	data = renderOK(t, four)
 	if got := bytes.Count(data, []byte("Formas de pago")); got != 1 {
 		t.Fatalf("payments block rendered %d times, want exactly one", got)
+	}
+	if got := qrRows(data); got != 1 {
+		t.Fatalf("the QR payment rendered %d rows, want exactly one", got)
 	}
 	// One row per method used, each with its own amount, in the order they were stored.
 	order := []string{"Formas de pago", "Efectivo", "Bs 10.000,00", "Tarjeta", "Bs 20.000,00",
@@ -554,9 +565,12 @@ func TestRenderPrintsStoredTotalInsteadOfSummingPayments(t *testing.T) {
 // the next page as a whole, together with the total, instead of being split.
 func TestRenderKeepsPaymentsBlockTogetherAtThePageBottom(t *testing.T) {
 	doc := smallDocument()
-	// 178 lines leave exactly 44 rows on the fifth page: the block no longer fits under
-	// them, so it must open the next page instead of being cut.
-	const lines = 178
+	// The Carta sheet holds 39 rows on each of its pages, so 77 lines leave 38 of them on the
+	// second page: three rows of room are left, 15 mm, and the block is 30.4 mm tall, so it no
+	// longer fits under the last line and must open the next page instead of being cut. 76 lines
+	// leave 37 rows and still fit the block, which is why the fixture is the one row past that
+	// budget and not a round number.
+	const lines = 77
 	doc.Lines = make([]warranty.Line, 0, lines)
 	for i := 1; i <= lines; i++ {
 		doc.Lines = append(doc.Lines, warranty.Line{
@@ -581,7 +595,7 @@ func TestRenderKeepsPaymentsBlockTogetherAtThePageBottom(t *testing.T) {
 	}
 	blockAt := bytes.Index(data, []byte("Formas de pago"))
 	totalAt := bytes.Index(data, []byte("Total: Bs 85.000,00"))
-	lastRowAt := bytes.LastIndex(data, []byte("MODELO-178"))
+	lastRowAt := bytes.LastIndex(data, []byte("MODELO-077"))
 	if blockAt < 0 || totalAt < 0 || lastRowAt < 0 {
 		t.Fatalf("document lost the block (%d), the total (%d) or the last row (%d)", blockAt, totalAt, lastRowAt)
 	}
