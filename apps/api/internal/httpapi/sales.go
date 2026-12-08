@@ -116,7 +116,7 @@ func (a *API) saleRoutes(store *sales.Store) http.Handler {
 	mux.HandleFunc(saleCollectionPath, a.sales(store))
 	mux.HandleFunc(saleSellablePath, a.saleSellable(store))
 	mux.HandleFunc(saleCollectionPath+"/{id}", a.saleDetail(store))
-	mux.HandleFunc(saleCollectionPath+"/{id}"+saleWarrantyPath, a.saleWarrantyWith(store, nil))
+	mux.HandleFunc(saleCollectionPath+"/{id}"+saleWarrantyPath, a.saleWarrantyWith(store, a.issuingAccount()))
 	mux.HandleFunc(saleCollectionPath+"/{id}"+saleReturnsPath, a.saleReturns(store))
 	mux.HandleFunc(saleCollectionPath+"/", func(w http.ResponseWriter, r *http.Request) {
 		failure(w, 404, "not_found")
@@ -2126,6 +2126,9 @@ func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus,
 		// S7: the certificate states the Bolivia calendar day and clock of the sale.
 		IssuedAt:   detail.CreatedAt.In(saleWarrantyZone),
 		BranchName: detail.BranchName,
+		// S8: the resolved name of the account that issued the sale. The empty string is the
+		// account that no longer resolves, and the paper draws no user line for it.
+		UserName: userName,
 		Customer: warranty.Customer{Name: record.Customer.Name, Phone: record.Customer.Phone,
 			Document: record.Customer.Document},
 		Lines:    lines,
@@ -2134,14 +2137,23 @@ func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus,
 	}, nil
 }
 
-// saleWarranty serves the printable warranty of one sale as a download. It carries the
-// guards of the document read -- the method, the session identity, no query string, the
-// same not-found rule for a segment that is not a document id and for a sale of another
-// branch -- and answers the document itself with the stable file name and the headers a
-// download needs. A render failure is service_unavailable: a warranty is either the whole
-// document or nothing.
+// saleWarranty serves the printable warranty of one sale as a download with the one read the paper
+// needs to name the account that issued the sale (S8): the API's own auth service, which owns
+// `auth_accounts` and therefore owns the SQL that names an account. A caller that mounts this route
+// without a service still gets the certificate; it prints no user line, which is what the resolver
+// being absent already means.
 func (a *API) saleWarranty(store *sales.Store) http.HandlerFunc {
-	return a.saleWarrantyWith(store, nil)
+	return a.saleWarrantyWith(store, a.issuingAccount())
+}
+
+// issuingAccount is the resolver the warranty route mounts: the API's own service, handed to the
+// paper as the read it asks for. It is nil when the API holds no service, so the nil resolver stays
+// tolerated instead of being a panic.
+func (a *API) issuingAccount() AccountName {
+	if a == nil || a.service == nil {
+		return nil
+	}
+	return a.service
 }
 
 // saleWarrantyWith is saleWarranty with the one read the paper needs to name the account that issued
