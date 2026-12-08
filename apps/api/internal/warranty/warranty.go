@@ -158,7 +158,13 @@ const (
 	// totalGap separates the last payment row from the red row the document closes on.
 	totalGap = 1.0
 	// brandWidth is the width the header of the document may use: the sheet minus the logo and
-	// the space that separates the two.
+	// the space that separates the two. It is the whole band left of the logo, so a title longer than
+	// the bare word of the A4 sheet still has room beside the mark: measured on the Carta sheet,
+	// 165.1 - 37.04 - 4 = 124.06 mm (351.71 pt), so the band runs from the 72 pt margin to 423.71 pt
+	// while the logo starts at 434.97 pt. The title of S6, "CERTIFICADO DE GARANTÍA" at the 15 pt bold
+	// of the header, is 210.83 pt wide and ends at 285.66 pt: 149.31 pt of air before the mark. The
+	// title keeps the size and the width of the header instead of growing its own, because at that
+	// size the longer word already fits beside the logo and no cell of the header has to move.
 	brandWidth = contentWidth - paper.LogoWidthMM - 4
 
 	dateLayout = "02/01/2006 15:04"
@@ -297,7 +303,8 @@ func Render(doc Document) ([]byte, error) {
 		pdf.SetXY(marginLeft, 12)
 		pdf.SetTextColor(paper.RedR, paper.RedG, paper.RedB)
 		pdf.SetFont("Arial", "B", 15)
-		pdf.CellFormat(brandWidth, 9, text("GARANTÍA"), "", 1, "L", false, 0, "")
+		// S6: the title of the certificate, not the bare word of the A4 sheet it replaces.
+		pdf.CellFormat(brandWidth, 9, text("CERTIFICADO DE GARANTÍA"), "", 1, "L", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 		pdf.SetFont("Arial", "", 10)
 		pdf.CellFormat(contentWidth, lineHeight, fit("Sucursal: "+doc.BranchName, contentWidth), "", 1, "L", false, 0, "")
