@@ -173,17 +173,28 @@ func TestProbeAuditRefusalPair(t *testing.T) {
 	}
 }
 
-// TestProbeAuditUpperBoundIsHalfOpen pins the exclusive midnight on the upper bound: the window ends
-// where the day after `created_until` starts, so a transfer created at 00:00:00 Bolivia of that next day
-// is outside it and one created at 23:59:59 of the last typed day is inside. It is the assertion that
-// catches a range that filters on `dispatched_at` (an undispatched row would vanish) or that never
-// advances its upper bound (the exclusive instant would leak in).
+// TestProbeAuditUpperBoundIsHalfOpen pins the instants that decide both date windows of this contract,
+// end to end through the route, and says which axis each one belongs to.
 //
-// Task T7 states a second, independent dispatch window beside the creation one, so this probe states
-// both truths at once: the creation bound is still half-open and still reads nothing but the creation
-// instant, and the dispatch bound is half-open too -- it starts at the first typed day's midnight and
-// stops where the day after the last typed one starts, so a transfer whose dispatch instant is that
-// midnight is outside the dispatch window and one dispatched a second earlier is inside it.
+// The creation window (S7): a transfer created at 23:59:59 Bolivia of the last typed day is inside it
+// and one created at 00:00:00 of the day after is outside, so the upper term `$5` is exclusive; a
+// transfer created at 00:00:00 of the first typed day is inside while one created a second earlier is
+// outside, so the start `$4` is inclusive. It also pins that the creation window reads nothing but the
+// creation instant: a transfer created before the range and dispatched inside it is absent, which is
+// the assertion that catches a window filtering the dispatch instant instead.
+//
+// The dispatch window (S12), the second, independent axis Task T7 added: a dispatch instant at exactly
+// midnight of the first typed day is inside the window and one a second earlier is outside, so `$6` is
+// inclusive; a dispatch instant at 23:59:59 Bolivia of the last typed day is inside and one at midnight
+// of the day after is outside, so `$7` is exclusive (and each bound is pinned both with the other one
+// typed and alone, because an open end stays open); and a transfer whose dispatch instant was never
+// stated is outside every dispatch window, closed or half-typed.
+//
+// What this probe does not cover, and leaves to the store: the instants read from the query fields
+// instead of over the wire, and the read model's own guard on a dispatch pair that is empty or inverted
+// (`apps/api/internal/transfers/warehouse_list.go:114-123`), which no request reaches through this route
+// because the handler composes the pair first. Those are `TestWA1WarehouseListDispatchRange` in
+// `apps/api/internal/transfers/warehouse_list_test.go`.
 func TestProbeAuditUpperBoundIsHalfOpen(t *testing.T) {
 	f := warehouseFixture(t)
 	lastSecond := f.create(t, 2, 1, "wh-probe-upper-last-second-1")
@@ -289,6 +300,37 @@ func TestProbeAuditUpperBoundIsHalfOpen(t *testing.T) {
 	if openDispatch[warehouseIdentity(lastSecond)] || openDispatch[warehouseIdentity(firstSecond)] ||
 		openDispatch[warehouseIdentity(beforeStart)] {
 		t.Fatalf("a transfer with no dispatch instant is outside every dispatch window: %v", halfOpen.ids(t))
+	}
+	// The dispatch window's start is inclusive, and this is the pair that pins it: a dispatch instant of
+	// exactly midnight of the first typed day is inside the window, one a second earlier is outside it.
+	// Narrow the start term to `>` and the midnight row falls out of the window, so the first assertion
+	// below fails; open the term and the row a second earlier is the one that fails.
+	startEdge := f.create(t, 2, 1, "wh-probe-upper-dispatch-start1")
+	f.approve(t, 1, startEdge)
+	f.dispatch(t, 1, startEdge)
+	f.backdateDispatch(t, startEdge, time.Date(2026, 11, 10, 12, 0, 0, 0, warehouseBolivia),
+		time.Date(2026, 12, 1, 0, 0, 0, 0, warehouseBolivia))
+	startBefore := f.create(t, 2, 1, "wh-probe-upper-dispatch-before1")
+	f.approve(t, 1, startBefore)
+	f.dispatch(t, 1, startBefore)
+	f.backdateDispatch(t, startBefore, time.Date(2026, 11, 10, 12, 0, 0, 0, warehouseBolivia),
+		time.Date(2026, 11, 30, 23, 59, 59, 0, warehouseBolivia))
+	fromWindow := f.answer(t, "?dispatched_from=2026-12-01&dispatched_until=2026-12-07")
+	started := make(map[string]bool, len(fromWindow.ids(t)))
+	for _, id := range fromWindow.ids(t) {
+		started[id] = true
+	}
+	if !started[warehouseIdentity(startEdge)] {
+		t.Fatalf("a transfer dispatched at 00:00:00 Bolivia of the first typed day must be inside: %v",
+			fromWindow.ids(t))
+	}
+	if started[warehouseIdentity(startBefore)] {
+		t.Fatalf("a transfer dispatched a second before the first typed day must be outside: %v",
+			fromWindow.ids(t))
+	}
+	if total := fromWindow.total(t); total != int64(len(started)) {
+		t.Fatalf("the count must describe the same dispatch window: %q of %d rows",
+			fromWindow.TotalCount, len(started))
 	}
 }
 
