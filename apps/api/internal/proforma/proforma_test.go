@@ -67,12 +67,10 @@ func renderOK(t *testing.T, doc proforma.Document) []byte {
 // other product, with the amounts the artboard states.
 func smallDocument() proforma.Document {
 	return proforma.Document{
-		Number:        "PF-2-000012",
-		BranchName:    "Sucursal A",
-		BranchAddress: "Av. Cristo Redentor 4520",
-		BranchPhone:   "3 345 678",
-		IssuedAt:      issuedAt,
-		ValidUntil:    validUntil,
+		Number:     "PF-2-000012",
+		BranchName: "Sucursal A",
+		IssuedAt:   issuedAt,
+		ValidUntil: validUntil,
 		Customer: proforma.Customer{
 			Name:     "Marta Giménez",
 			Phone:    "381 555 0198",
@@ -352,9 +350,7 @@ func TestRenderPinsTheSheet(t *testing.T) {
 	for _, want := range []string{
 		"Cotización",              // the document says what it is
 		"PF-2-000012",             // the number, in large type
-		"Sucursal A",              // the branch that quotes
-		"Av. Cristo Redentor",     // where the branch is
-		"3 345 678",               // and how to call it
+		"Sucursal A",              // the branch that quotes, and the only data a branch has (S9)
 		"06/12/2026 · 10:04",      // Emitida: date and time
 		"21/12/2026",              // Válida hasta: the load-bearing fact of a quote
 		"Cliente",                 // the client block

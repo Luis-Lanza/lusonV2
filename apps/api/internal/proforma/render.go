@@ -143,6 +143,8 @@ func Render(doc Document) ([]byte, error) {
 	pdf.SetY(marginTop)
 	drawFacts(pdf, text, fit, doc)
 	drawClient(pdf, text, fit, doc.Customer)
+	// S8: the account that issued the quote, on the line under the client it was issued to.
+	drawUser(pdf, text, fit, doc)
 
 	pdf.SetY(pdf.GetY() + 2)
 	pdf.SetFont("Arial", "B", 8)

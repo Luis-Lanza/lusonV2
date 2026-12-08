@@ -92,16 +92,20 @@ type Line struct {
 // sale number (S13). IssuedAt and ValidUntil are rendered in their own location (date, and
 // date and time), so the caller passes them already expressed in the time zone the document
 // must show. Total is the stored total of the document, not a sum computed here.
+//
+// BranchName is the branch that quotes and the only data a branch has: this system stores no
+// address and no phone of one (S9). UserName is the display name of the account that issued
+// the quote, or empty when that account no longer exists: an absent user is a line the paper
+// does not draw, never an invented name.
 type Document struct {
-	Number        string
-	BranchName    string
-	BranchAddress string
-	BranchPhone   string
-	IssuedAt      time.Time
-	ValidUntil    time.Time
-	Customer      Customer
-	Lines         []Line
-	Total         Money
+	Number     string
+	BranchName string
+	UserName   string
+	IssuedAt   time.Time
+	ValidUntil time.Time
+	Customer   Customer
+	Lines      []Line
+	Total      Money
 }
 
 const (

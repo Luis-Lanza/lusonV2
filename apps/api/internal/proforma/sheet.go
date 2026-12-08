@@ -2,7 +2,6 @@ package proforma
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/go-pdf/fpdf"
 
@@ -63,6 +62,8 @@ const (
 	factsHeight  = 12.0
 	clientHeight = 13.0
 	factGap      = 3.0
+	// userLineHeight is the height of the line that names the account that issued the quote (S8).
+	userLineHeight = 4.5
 	// totalBlockHeight is the height reserved for the closing block -- its gap and its red row
 	// -- so it is never split by a page break.
 	totalBlockHeight = 3.0 + paper.TotalsRowMM
@@ -83,16 +84,10 @@ const factWidth = (contentWidth - 2*factGap) / 3
 // the space that separates the two.
 const brandWidth = contentWidth - paper.LogoWidthMM - 4
 
-// branchLine is the small print under the brand: the branch, where it is and how to call it,
-// each part only when the document carries it.
+// branchLine is the small print under the brand: the branch that quotes, and the name of that
+// branch is all this system stores of one (S9).
 func branchLine(doc Document) string {
-	parts := make([]string, 0, 3)
-	for _, part := range []string{doc.BranchName, doc.BranchAddress, doc.BranchPhone} {
-		if value := paper.Sanitize(part); value != "" {
-			parts = append(parts, value)
-		}
-	}
-	return strings.Join(parts, " · ")
+	return paper.Sanitize(doc.BranchName)
 }
 
 // drawFacts prints the three facts a client reads first: the branch that quotes, when the
@@ -163,6 +158,39 @@ func drawClient(pdf *fpdf.Fpdf, text func(string) string, fit func(string, float
 	}
 	pdf.SetTextColor(0, 0, 0)
 	pdf.SetY(y + clientHeight)
+}
+
+// userField joins the label of the issuing user and its value, with the copy of the certificate and
+// the acta: one drawn string, so a person's name is never split across two cells. An account that no
+// longer exists names nobody, so the line is omitted entirely: never "No registrado", never an
+// invented name.
+func userField(user string) string {
+	value := paper.Sanitize(user)
+	if value == "" {
+		return ""
+	}
+	return "Usuario: " + value
+}
+
+// drawUser prints the account that issued the quote (S8) under the client it was issued to, on the
+// line the reference model puts beside the client's name. It is a fact of the header, drawn in the
+// body type of the field values and without a frame of its own: the paper states it, it does not
+// open a second block for it.
+//
+// An account that no longer exists names nobody: the line is not drawn at all -- no label, no empty
+// cell, no placeholder -- and the table below keeps its place because nothing was reserved for a
+// line the document does not carry.
+func drawUser(pdf *fpdf.Fpdf, text func(string) string, fit func(string, float64) string, doc Document) {
+	field := userField(doc.UserName)
+	if field == "" {
+		return
+	}
+	y := pdf.GetY() + 1.6
+	pdf.SetTextColor(0, 0, 0)
+	pdf.SetFont("Arial", "", 9)
+	pdf.SetXY(marginLeft+2.5, y)
+	pdf.CellFormat(contentWidth-5, 4, fit(field, contentWidth-5), "", 0, "L", false, 0, "")
+	pdf.SetY(y + userLineHeight)
 }
 
 // drawRow prints one quoted line in one block: the quantity, the product with its kind under
