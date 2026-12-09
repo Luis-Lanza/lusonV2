@@ -347,8 +347,13 @@ The sheet carries:
 
 A line is a **quantity** and never one record per piece: the paper carries no serial number, no
 warranty term and no unit table (S13). A **cancelled** sale keeps its paper and the sheet states
-the cancellation, its moment and its motive in its own block, repeated in the footer of every
-page, so a cancelled paper is never read as a live sale (S14).
+the cancellation, its moment and its motive in its own block — with the line
+`El saldo pendiente quedó anulado con la cancelación.` — and repeats the state in the footer of
+every page, so a cancelled paper is never read as a live sale (S14). The cancellation leaves
+that sale's pending debt at zero, so the closing block of a cancelled sheet prints
+`Saldo a cuenta Bs 0,00`: **the paper never states a debt the system no longer holds**. The
+total and what was collected keep their real values, because the money that was collected is
+never hidden and such a sale cannot be cancelled anyway.
 
 Money is printed the way the product prints money on paper — `Bs 1.234,56` — computed on integer
 cents, so no binary float ever touches a figure. The figures are the document's own: the lines

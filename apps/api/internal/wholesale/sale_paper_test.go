@@ -507,6 +507,7 @@ func TestSalePaperPrintsMoneyLikeTheProduct(t *testing.T) {
 // sale.
 func TestSalePaperPrintsACancelledSale(t *testing.T) {
 	data := renderPaperOK(t, cancelledPaperSale())
+	dumpPaper(t, data)
 	text := paperDrawn(data)
 
 	for _, want := range []string{
@@ -527,6 +528,22 @@ func TestSalePaperPrintsACancelledSale(t *testing.T) {
 		if !bytes.Contains(data, []byte(want)) {
 			t.Errorf("the cancelled sheet lost %q", want)
 		}
+	}
+	// S14: the cancellation leaves that sale's pending debt at zero, so the paper states no debt
+	// the system no longer holds. What was collected is never hidden, and the block says why the
+	// balance is zero.
+	if !strings.Contains(text, "El saldo pendiente quedó anulado con la cancelación.") {
+		t.Errorf("the cancelled sheet does not state that the balance was cancelled:\n%s", text)
+	}
+	for _, want := range []string{"Bs 1.652.000,00", "Bs 900.000,00", "Bs 0,00"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the cancelled sheet does not draw %q:\n%s", want, text)
+		}
+	}
+	// The debt the persisted document still carries is drawn nowhere on a cancelled sheet: the
+	// closing block prints the zero the system holds, not the balance of the issued document.
+	if strings.Contains(text, "Bs 752.000,00") {
+		t.Errorf("the cancelled sheet still prints the debt of the issued document:\n%s", text)
 	}
 	// The footer repeats the state on every page, so a loose sheet is never read as a live sale.
 	if !strings.Contains(text, "CANCELADA") {

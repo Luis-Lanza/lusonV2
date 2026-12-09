@@ -113,6 +113,10 @@ const (
 	paperNumberNote       = "El número de esta venta la identifica en el almacén: con él se consulta el saldo y se registran los cobros. Una venta cancelada conserva su número y su motivo."
 	paperTagline          = "Venta al por mayor a negocios"
 	paperNoWarrantyTitle  = "Sin garantía"
+	// paperCancelledBalanceNote states the consequence of the cancellation in the product's voice:
+	// the pending debt is cancelled with the document, so the paper never states a debt the
+	// system no longer holds (S14).
+	paperCancelledBalanceNote = "El saldo pendiente quedó anulado con la cancelación."
 )
 
 // paperSignatureLabels are the two lines the paper is signed on: the warehouse delivers and the
@@ -168,6 +172,16 @@ func RenderSalePaper(doc SalePaper) ([]byte, error) {
 		figures[i] = text
 	}
 	cancelled := doc.Sale.Status == SaleCancelled
+	if cancelled {
+		// S14: the cancellation leaves this sale's pending debt at zero, so the sheet prints the
+		// zero the system holds instead of the balance of the issued document. What was collected
+		// is never hidden, and the cancellation block says why the balance is zero.
+		zero, err := salePaperMoney("0.00")
+		if err != nil {
+			return nil, err
+		}
+		figures[2] = zero
+	}
 
 	pdf := paper.Sheet()
 	// Uncompressed on purpose: see the file comment.
@@ -321,10 +335,15 @@ func RenderSalePaper(doc SalePaper) ([]byte, error) {
 	pdf.SetY(factsY + paperFactsHeight)
 
 	// The cancellation is a fact of the document and never a hidden one: its own block states
-	// the motive and the moment, so a cancelled paper is never read as a live sale (S14).
+	// the motive, the moment and the cancelled balance, so a cancelled paper is never read as a
+	// live sale and never states a debt the system no longer holds (S14).
 	if cancelled {
 		motive := "Motivo: " + doc.Sale.CancellationMotive
-		height := 5.4 + float64(paperLines(pdf, text(motive), paperContentWidth-5))*paperNoteLineHeight + 3.6
+		pdf.SetFont("Arial", "", paperNoteFontSize)
+		motiveLines := paperLines(pdf, text(motive), paperContentWidth-5)
+		noteLines := paperLines(pdf, text(paperCancelledBalanceNote), paperContentWidth-5)
+		height := 5.4 + float64(motiveLines)*paperNoteLineHeight + 1.5 +
+			float64(noteLines)*paperNoteLineHeight + 3.0
 		y := pdf.GetY() + paperFactGap
 		pdf.SetDrawColor(paper.RedR, paper.RedG, paper.RedB)
 		pdf.SetLineWidth(0.4)
@@ -344,6 +363,13 @@ func RenderSalePaper(doc SalePaper) ([]byte, error) {
 		pdf.SetFont("Arial", "", paperNoteFontSize)
 		pdf.SetXY(paperMarginLeft+2.5, y+5.6)
 		pdf.MultiCell(paperContentWidth-5, paperNoteLineHeight, text(motive), "", "L", false)
+		// The consequence of the cancellation, in the voice of the product: the debt of this
+		// document left the business's account with it.
+		pdf.SetTextColor(paper.RedR, paper.RedG, paper.RedB)
+		pdf.SetX(paperMarginLeft + 2.5)
+		pdf.MultiCell(paperContentWidth-5, paperNoteLineHeight, text(paperCancelledBalanceNote),
+			"", "L", false)
+		pdf.SetTextColor(0, 0, 0)
 		pdf.SetY(y + height)
 	}
 
