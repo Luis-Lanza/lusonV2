@@ -1,7 +1,7 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import type { Item } from './model';
 import type { WholesalePriceRow } from './catalogPricesModel';
-import { centsToMoney, moneyCents, parseTypedMoney, type Polarity } from './pointOfSaleModel';
+import { centsToMoney, formatMoney, moneyCents, parseTypedMoney, type Polarity } from './pointOfSaleModel';
 import { parseWholesaleBusinessValue, type WholesaleBusiness } from './wholesaleBusinessesModel';
 
 // The warehouse's wholesale desk: a sale is a business of the registry, a set of batteries
@@ -502,4 +502,377 @@ export function wholesaleIssueRefusalMessage(refusal: WholesaleSaleIssueRefusal,
     return `El negocio #${refusal.businessId ?? '—'} fue retirado del registro: elegí otro negocio. No se emitió nada.`;
   }
   return wholesaleSalesErrorMessages[refusal.code];
+}
+
+// ---------------------------------------------------------------------------------
+// The history of one business
+// ---------------------------------------------------------------------------------
+
+/**
+ * One row of a business's history. It carries the document's own money — frozen — and its
+ * state; it is not the document with its lines, which is the detail route's answer.
+ */
+export interface WholesaleSaleSummary {
+  readonly id: number; readonly number: string;
+  readonly business_id: number; readonly business_name: string;
+  readonly status: WholesaleSaleStatus;
+  readonly total: string; readonly collected: string; readonly balance: string;
+  readonly issued_at: string; readonly cancelled_at: string | null;
+  readonly cancellation_motive: string;
+}
+export interface WholesaleSalesPage {
+  readonly sales: readonly WholesaleSaleSummary[];
+  readonly page: number; readonly page_size: number; readonly total: number;
+}
+/** The frozen read query of a history: one business, one page. */
+export interface WholesaleSalesQuery {
+  readonly business_id: number; readonly page: number; readonly page_size: number;
+}
+
+export const wholesaleSalesPageSizes: readonly number[] = [10, 25, 50];
+export const wholesaleSalesDefaultPageSize = 10;
+export const wholesaleSalesMaxPage = 1_000_000;
+export const wholesaleHistoryUnavailable =
+  'No se pudo consultar el historial de ventas del negocio. Revisá la conexión e intentá de nuevo.';
+
+/** One row of the history, read strictly: exact keys and a coherent cancellation fact. */
+function saleSummary(value: unknown): WholesaleSaleSummary {
+  const row = fields(value, ['id', 'number', 'business_id', 'business_name', 'status', 'total',
+    'collected', 'balance', 'issued_at', 'cancelled_at', 'cancellation_motive']);
+  if (row.status !== 'issued' && row.status !== 'cancelled') return invalidResponse();
+  const cancelled_at = row.cancelled_at === null ? null : timestamp(row.cancelled_at);
+  const cancellation_motive = row.cancellation_motive === '' ? '' : motive(row.cancellation_motive);
+  // The two states are facts: cancelled has its moment and its motive, issued has neither.
+  if (row.status === 'issued' && (cancelled_at !== null || cancellation_motive !== '')) return invalidResponse();
+  if (row.status === 'cancelled' && (cancelled_at === null || cancellation_motive === '')) return invalidResponse();
+  const total = amount(row.total);
+  const collected = amount(row.collected);
+  const balance = amount(row.balance);
+  // A cancelled sale keeps the money it was issued with: the balance reads total − collected
+  // in both states, and it is the business's account — not this row — that drops to zero.
+  if (moneyCents(balance) !== moneyCents(total) - moneyCents(collected)) return invalidResponse();
+  const business_name = text(row.business_name);
+  if (business_name === '' || business_name !== business_name.trim()) return invalidResponse();
+  return Object.freeze({ id: integer(row.id, 1, Number.MAX_SAFE_INTEGER), number: numberText(row.number),
+    business_id: integer(row.business_id, 1, Number.MAX_SAFE_INTEGER), business_name,
+    status: row.status, total, collected, balance, issued_at: timestamp(row.issued_at),
+    cancelled_at, cancellation_motive });
+}
+
+/**
+ * Parses one page of a business's history: newest first, the cancelled documents among the
+ * live ones with their motive, and the window inside the total it announces.
+ */
+export function parseWholesaleSalesPage(raw: string): WholesaleSalesPage {
+  const page = fields(decode(raw), ['sales', 'page', 'page_size', 'total']);
+  const pageNumber = integer(page.page, 1, wholesaleSalesMaxPage);
+  const pageSize = integer(page.page_size, 10, 50);
+  if (!wholesaleSalesPageSizes.includes(pageSize)) return invalidResponse();
+  const total = integer(page.total, 0, Number.MAX_SAFE_INTEGER);
+  if (!Array.isArray(page.sales) || page.sales.length > pageSize) return invalidResponse();
+  if (page.sales.length > 0 && (pageNumber - 1) * pageSize + page.sales.length > total) {
+    return invalidResponse();
+  }
+  const ids = new Set<number>();
+  let previous = Number.POSITIVE_INFINITY;
+  const sales = page.sales.map(value => {
+    const sale = saleSummary(value);
+    if (ids.has(sale.id)) return invalidResponse();
+    ids.add(sale.id);
+    // The history is newest first by issue.
+    const issued = Date.parse(sale.issued_at);
+    if (issued > previous) return invalidResponse();
+    previous = issued;
+    return sale;
+  });
+  return Object.freeze({ sales: Object.freeze(sales), page: pageNumber, page_size: pageSize, total });
+}
+
+export function validWholesaleSalesQuery(query: WholesaleSalesQuery): boolean {
+  return typeof query.business_id === 'number' && Number.isSafeInteger(query.business_id)
+    && query.business_id >= 1 && query.business_id <= Number.MAX_SAFE_INTEGER
+    && Number.isInteger(query.page) && query.page >= 1 && query.page <= wholesaleSalesMaxPage
+    && Number.isInteger(query.page_size) && wholesaleSalesPageSizes.includes(query.page_size);
+}
+
+/** The history of one business: the filter always travels, so no other business is read. */
+export function wholesaleSalesHistoryPath(query: WholesaleSalesQuery): string {
+  if (!validWholesaleSalesQuery(query)) return invalidResponse();
+  const params = new URLSearchParams();
+  params.set('business_id', String(query.business_id));
+  params.set('page', String(query.page));
+  params.set('page_size', String(query.page_size));
+  return '/api/wholesale/sales?' + params.toString();
+}
+
+/** The three states the history names beside a sale. */
+export const wholesaleSaleCancelledLabel = 'Cancelada';
+export const wholesaleSaleOwingLabel = 'Deja saldo';
+export const wholesaleSalePaidLabel = 'Pagada';
+
+/** The state of a sale, read from its own status first and its money second. */
+export function wholesaleSaleStateLabel(sale: { readonly status: WholesaleSaleStatus;
+  readonly balance: string }): string {
+  if (sale.status === 'cancelled') return wholesaleSaleCancelledLabel;
+  return moneyCents(sale.balance) === 0n ? wholesaleSalePaidLabel : wholesaleSaleOwingLabel;
+}
+
+/**
+ * What a sale contributes to the business's debt, in exact cents. A cancelled sale keeps the
+ * money it was issued with on its own document, but its debt left the business's account.
+ */
+export function wholesaleSaleOwedCents(sale: { readonly status: WholesaleSaleStatus;
+  readonly balance: string }): bigint {
+  return sale.status === 'cancelled' ? 0n : moneyCents(sale.balance);
+}
+
+/** The paper's file name, derived from the number the database allocated (S9). */
+export function wholesalePaperFileName(number: string): string {
+  return `venta-mayorista-${numberText(number)}.pdf`;
+}
+
+// ---------------------------------------------------------------------------------
+// A collection against one sale
+// ---------------------------------------------------------------------------------
+
+export const wholesaleCollectionMethods: readonly WholesalePaymentMethod[] = ['cash', 'card', 'transfer'];
+export const wholesaleCollectionMethodLabels: Record<WholesalePaymentMethod, string> = {
+  cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia',
+};
+/** One payment of a collection: an amount and one method, and nothing else. */
+export interface WholesaleCollectionInput {
+  readonly amount: string; readonly method: WholesalePaymentMethod;
+}
+export type WholesaleCollectionValidation =
+  | { readonly valid: true; readonly input: WholesaleCollectionInput; readonly cents: bigint }
+  | { readonly valid: false; readonly message: string };
+
+export const wholesaleCollectionAmountMessage = 'Escribí el monto del cobro, con hasta dos decimales.';
+export const wholesaleCollectionPositiveMessage = 'El cobro debe ser mayor que cero.';
+export const wholesaleCollectionMethodMessage =
+  'Elegí la forma de pago del cobro: efectivo, tarjeta o transferencia.';
+/** The refusal of a collection above the balance, naming the sale and what is left. */
+export function wholesaleCollectionOverMessage(saleNumber: string, balanceCents: bigint): string {
+  return `El cobro no puede superar el saldo de la venta ${saleNumber}: queda ${formatMoney(balanceCents)}. `
+    + 'No se registró nada.';
+}
+
+/**
+ * Admits one collection against the named sale: a positive amount of the product's money, one
+ * payment method of its vocabulary — never `mixed` — and never more than that sale still owes.
+ * The balance is compared in integer cents, so an amount above it never reaches the wire.
+ */
+export function validateWholesaleCollection(target: { readonly number: string; readonly balance: string },
+  typed: string, method: string): WholesaleCollectionValidation {
+  let cents: bigint;
+  try { cents = parseTypedMoney(typed); } catch { return { valid: false, message: wholesaleCollectionAmountMessage }; }
+  if (cents <= 0n) return { valid: false, message: wholesaleCollectionPositiveMessage };
+  if (method !== 'cash' && method !== 'card' && method !== 'transfer') {
+    return { valid: false, message: wholesaleCollectionMethodMessage };
+  }
+  const balanceCents = moneyCents(target.balance);
+  if (cents > balanceCents) {
+    return { valid: false, message: wholesaleCollectionOverMessage(target.number, balanceCents) };
+  }
+  return { valid: true, cents, input: Object.freeze({ amount: centsToMoney(cents), method }) };
+}
+
+/** The frozen body of one collection: exactly the amount and the method, and no actor. */
+export function canonicalWholesaleCollectionInput(input: WholesaleCollectionInput): WholesaleCollectionInput {
+  const record = input as unknown as Record<string, unknown>;
+  if (!record || typeof record !== 'object' || Object.keys(record).some(key =>
+    !['amount', 'method'].includes(key))) throw new Error('Invalid collection');
+  const method = record.method;
+  if (method !== 'cash' && method !== 'card' && method !== 'transfer') throw new Error('Invalid method');
+  const amountText = record.amount;
+  if (typeof amountText !== 'string' || !canonicalCollected.test(amountText)) throw new Error('Invalid amount');
+  if (moneyCents(amountText) <= 0n) throw new Error('Invalid amount');
+  return Object.freeze({ amount: amountText, method });
+}
+
+/** One payment, read strictly from the reply that wrote it. */
+export function parseWholesaleCollection(raw: string): WholesaleSaleCollection {
+  return collection(decode(raw));
+}
+
+/** A collection is evidence only as the payment of that sale, that amount and that method. */
+export function matchesWholesaleCollection(saleID: number, input: WholesaleCollectionInput,
+  payment: WholesaleSaleCollection): boolean {
+  if (typeof saleID !== 'number' || !Number.isSafeInteger(saleID) || saleID < 1) return false;
+  let expected: WholesaleCollectionInput;
+  try { expected = canonicalWholesaleCollectionInput(input); } catch { return false; }
+  return payment.sale_id === saleID && payment.method === expected.method
+    && moneyCents(payment.amount) === moneyCents(expected.amount);
+}
+
+// ---------------------------------------------------------------------------------
+// The cancellation of one sale
+// ---------------------------------------------------------------------------------
+
+export const wholesaleCancellationMaxMotive = 200;
+export const wholesaleCancellationMotiveMessage =
+  'Escribí el motivo de la cancelación: es obligatorio y admite hasta 200 caracteres.';
+export type WholesaleCancellationMotiveValidation =
+  | { readonly valid: true; readonly motive: string }
+  | { readonly valid: false; readonly message: string };
+
+/** A motive is trimmed and `1..200` characters, the bound a quote is voided with (S14). */
+export function validateWholesaleCancellationMotive(text: string): WholesaleCancellationMotiveValidation {
+  if (typeof text !== 'string' || !text.isWellFormed() || text.includes('\0')) {
+    return { valid: false, message: wholesaleCancellationMotiveMessage };
+  }
+  const trimmed = text.trim();
+  if (trimmed === '' || [...trimmed].length > wholesaleCancellationMaxMotive) {
+    return { valid: false, message: wholesaleCancellationMotiveMessage };
+  }
+  return { valid: true, motive: trimmed };
+}
+
+/** One sale's identity, admitted before it is written into a path. */
+function salePath(id: number, action: 'collections' | 'cancellation'): string {
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || id > Number.MAX_SAFE_INTEGER) {
+    return invalidResponse();
+  }
+  return `/api/wholesale/sales/${id}/${action}`;
+}
+export function wholesaleCollectionPath(saleID: number): string {
+  return salePath(saleID, 'collections');
+}
+export function wholesaleCancellationPath(saleID: number): string {
+  return salePath(saleID, 'cancellation');
+}
+
+/** A cancellation is evidence only as the cancelled document of that sale and that motive. */
+export function matchesWholesaleCancellation(saleID: number, motive: string,
+  sale: WholesaleSale): boolean {
+  if (typeof saleID !== 'number' || !Number.isSafeInteger(saleID) || saleID < 1) return false;
+  const validation = validateWholesaleCancellationMotive(motive);
+  if (!validation.valid) return false;
+  return sale.id === saleID && sale.status === 'cancelled'
+    && sale.cancellation_motive === validation.motive;
+}
+
+// ---------------------------------------------------------------------------------
+// The refusals of these two routes
+// ---------------------------------------------------------------------------------
+
+export type WholesaleHistoryErrorCode = 'invalid_request' | 'exceeds_balance' | 'sale_cancelled'
+  | 'sale_has_collections' | 'unauthenticated' | 'forbidden' | 'not_found' | 'conflict'
+  | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';
+
+export const wholesaleHistoryErrorMessages: Record<WholesaleHistoryErrorCode, string> = {
+  invalid_request: 'El servidor rechazó la operación: revisá el monto y la forma de pago. No se guardó nada.',
+  exceeds_balance: 'El cobro supera el saldo de la venta. No se registró nada.',
+  sale_cancelled: 'La venta está cancelada y no admite cobros. No se registró nada.',
+  sale_has_collections: 'La venta ya tiene un cobro registrado y no se cancela. No cambió nada.',
+  unauthenticated: 'La sesión no está activa. Volvé a iniciar sesión: no se guardó nada.',
+  forbidden: 'No tenés permiso para administrar los negocios del Almacén. No se guardó nada.',
+  not_found: 'La venta o el negocio ya no existe. Actualizá el historial: no se guardó nada.',
+  conflict: 'La venta ya no admite esa operación: actualizá el historial y volvé a intentar. No se guardó nada.',
+  service_unavailable: 'El servicio no está disponible. Conservamos lo que escribiste para reintentar.',
+  invalid_response: 'La respuesta del servidor no es válida. Conservamos lo que escribiste: no se guardó nada.',
+  network: 'No se pudo conectar con el servidor. Conservamos lo que escribiste para reintentar.',
+  aborted: 'La operación se interrumpió. Conservamos lo que escribiste para reintentar.',
+};
+
+/** The admitted envelope of each status, per route; nothing else may reach the screen. */
+export const wholesaleCollectionAdmittedErrors: ReadonlyMap<number, readonly WholesaleHistoryErrorCode[]> =
+  new Map([
+    [400, ['invalid_request', 'exceeds_balance']], [401, ['unauthenticated']], [403, ['forbidden']],
+    [404, ['not_found']], [409, ['sale_cancelled', 'conflict']], [503, ['service_unavailable']],
+  ]);
+export const wholesaleCancellationAdmittedErrors: ReadonlyMap<number, readonly WholesaleHistoryErrorCode[]> =
+  new Map([
+    [400, ['invalid_request']], [401, ['unauthenticated']], [403, ['forbidden']],
+    [404, ['not_found']], [409, ['sale_has_collections', 'conflict']], [503, ['service_unavailable']],
+  ]);
+
+/** One refused payment: its published cause, the sale and the balance the cause names. */
+export interface WholesaleCollectionRefusal {
+  readonly code: WholesaleHistoryErrorCode;
+  readonly saleId: number | null; readonly balance: string | null;
+}
+/** One refused cancellation: its published cause and the sale it names. */
+export interface WholesaleCancellationRefusal {
+  readonly code: WholesaleHistoryErrorCode; readonly saleId: number | null;
+}
+
+function plainHistoryError(raw: string, status: number,
+  admitted: ReadonlyMap<number, readonly WholesaleHistoryErrorCode[]>): WholesaleHistoryErrorCode {
+  const allowed = admitted.get(status);
+  if (allowed === undefined) return invalidResponse();
+  const envelope = fields(decode(raw), ['error']);
+  const code = envelope.error;
+  if (typeof code !== 'string' || !allowed.includes(code as WholesaleHistoryErrorCode)) return invalidResponse();
+  return code as WholesaleHistoryErrorCode;
+}
+
+export function parseWholesaleCollectionError(raw: string, status: number): WholesaleCollectionRefusal {
+  if (status === 400) {
+    try {
+      const refusal = fields(decode(raw), ['error', 'sale_id', 'balance']);
+      if (refusal.error === 'exceeds_balance') {
+        return { code: 'exceeds_balance',
+          saleId: integer(refusal.sale_id, 1, Number.MAX_SAFE_INTEGER), balance: amount(refusal.balance) };
+      }
+    } catch { /* The plain envelope below decides what it is. */ }
+  }
+  if (status === 409) {
+    try {
+      const refusal = fields(decode(raw), ['error', 'sale_id']);
+      if (refusal.error === 'sale_cancelled') {
+        return { code: 'sale_cancelled',
+          saleId: integer(refusal.sale_id, 1, Number.MAX_SAFE_INTEGER), balance: null };
+      }
+    } catch { /* The plain envelope below decides what it is. */ }
+  }
+  const code = plainHistoryError(raw, status, wholesaleCollectionAdmittedErrors);
+  // A refusal by balance or by a cancelled sale always names its sale: a bare code is not it.
+  if (code === 'exceeds_balance' || code === 'sale_cancelled') return invalidResponse();
+  return { code, saleId: null, balance: null };
+}
+
+export function parseWholesaleCancellationError(raw: string, status: number): WholesaleCancellationRefusal {
+  if (status === 409) {
+    try {
+      const refusal = fields(decode(raw), ['error', 'sale_id']);
+      if (refusal.error === 'sale_has_collections') {
+        return { code: 'sale_has_collections', saleId: integer(refusal.sale_id, 1, Number.MAX_SAFE_INTEGER) };
+      }
+    } catch { /* The plain envelope below decides what it is. */ }
+  }
+  const code = plainHistoryError(raw, status, wholesaleCancellationAdmittedErrors);
+  if (code === 'sale_has_collections') return invalidResponse();
+  return { code, saleId: null };
+}
+
+/** The refusal of a payment in the screen's words, naming the sale it concerns. */
+export function wholesaleCollectionRefusalMessage(refusal: WholesaleCollectionRefusal,
+  saleNumber: string): string {
+  if (refusal.code === 'exceeds_balance' && refusal.balance !== null) {
+    return `El cobro supera el saldo de la venta ${saleNumber}: el servidor informa que quedan `
+      + `${formatMoney(moneyCents(refusal.balance))}. No se registró nada.`;
+  }
+  if (refusal.code === 'sale_cancelled') {
+    return `La venta ${saleNumber} está cancelada y no admite cobros: no se registró nada.`;
+  }
+  return wholesaleHistoryErrorMessages[refusal.code];
+}
+
+/**
+ * The refusal of a cancellation in the product's words: the v1 limit states its reason — a
+ * refund would need a till this vertical does not have — instead of hiding the action.
+ */
+export function wholesaleCancellationRefusalMessage(refusal: WholesaleCancellationRefusal,
+  saleNumber: string): string {
+  if (refusal.code === 'sale_has_collections') {
+    return `La venta ${saleNumber} no se canceló: ya tiene un cobro registrado. Devolver esa plata necesita `
+      + 'una caja, y la venta mayorista no toca la caja de ninguna sucursal: la venta queda como está y '
+      + 'no cambió nada.';
+  }
+  if (refusal.code === 'conflict') {
+    return `La venta ${saleNumber} ya no admite la cancelación: actualizá el historial y volvé a intentar. `
+      + 'No cambió nada.';
+  }
+  return wholesaleHistoryErrorMessages[refusal.code];
 }

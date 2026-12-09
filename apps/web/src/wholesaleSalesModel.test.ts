@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from './model';
 import type { WholesalePriceRow } from './catalogPricesModel';
-import { formatMoney } from './pointOfSaleModel';
+import { formatMoney, moneyCents } from './pointOfSaleModel';
 import {
-  addWholesaleLine, buildWholesaleCatalogue, parseWholesaleSale, parseWholesaleSaleIssueError,
-  removeWholesaleLine, setWholesaleQuantity, wholesaleCatalogueDetail, wholesaleCatalogueLabel,
-  wholesaleIssueInput, wholesaleIssueRefusalMessage, wholesaleLineSubtotal, wholesalePaperPath,
+  addWholesaleLine, buildWholesaleCatalogue, matchesWholesaleCancellation, parseWholesaleCancellationError,
+  parseWholesaleCollectionError,
+  parseWholesaleSale, parseWholesaleSaleIssueError, parseWholesaleSalesPage,
+  removeWholesaleLine, setWholesaleQuantity, validateWholesaleCancellationMotive,
+  validateWholesaleCollection, wholesaleCancellationPath, wholesaleCancellationRefusalMessage,
+  wholesaleCancellationMotiveMessage, wholesaleCatalogueDetail, wholesaleCatalogueLabel,
+  wholesaleCollectionAmountMessage, wholesaleCollectionMethodMessage, wholesaleCollectionOverMessage,
+  wholesaleCollectionPath, wholesaleCollectionPositiveMessage, wholesaleCollectionRefusalMessage,
+  wholesaleIssueInput, wholesaleIssueRefusalMessage, wholesaleLineSubtotal, wholesalePaperFileName,
+  wholesalePaperPath, wholesaleSaleOwedCents, wholesaleSaleStateLabel, wholesaleSalesHistoryPath,
   wholesaleSettlement, wholesaleTotal,
   type WholesaleLine,
 } from './wholesaleSalesModel';
@@ -165,5 +172,161 @@ describe('the issued document', () => {
     expect(() => parseWholesaleSale(broken)).toThrow();
     const wrongMoney = issued.replace('"balance":"83000.00","issued_at"', '"balance":"84000.00","issued_at"');
     expect(() => parseWholesaleSale(wrongMoney)).toThrow();
+  });
+
+  it('admits a cancellation only as the cancelled document of that sale and that motive', () => {
+    const cancelled = parseWholesaleSale(JSON.stringify({
+      ...JSON.parse(issued), status: 'cancelled', cancelled_at: '2026-11-04T12:00:00Z',
+      cancellation_motive: 'error de carga',
+    }));
+    expect(cancelled.status).toBe('cancelled');
+    expect(matchesWholesaleCancellation(1, '  error de carga  ', cancelled)).toBe(true);
+    // Another motive, another sale or a document that is still issued is not evidence.
+    expect(matchesWholesaleCancellation(1, 'otro motivo', cancelled)).toBe(false);
+    expect(matchesWholesaleCancellation(2, 'error de carga', cancelled)).toBe(false);
+    expect(matchesWholesaleCancellation(1, 'error de carga', parseWholesaleSale(issued))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------------
+// The history of one business, the collections against a sale and its cancellation
+// ---------------------------------------------------------------------------------
+
+const summaryOf = (overrides: Record<string, unknown> = {}) => ({
+  id: 2, number: 'VM-1-000002', business_id: 1, business_name: 'Distribuidora Norte',
+  status: 'issued', total: '96000.00', collected: '0.00', balance: '96000.00',
+  issued_at: '2026-11-04T10:00:00Z', cancelled_at: null, cancellation_motive: '', ...overrides,
+});
+const cancelledSummary = (overrides: Record<string, unknown> = {}) => summaryOf({
+  id: 1, number: 'VM-1-000001', status: 'cancelled', total: '5000.00', collected: '0.00',
+  balance: '5000.00', issued_at: '2026-11-03T09:00:00Z', cancelled_at: '2026-11-03T12:00:00Z',
+  cancellation_motive: 'error de carga', ...overrides,
+});
+const historyPage = (sales: readonly unknown[], total = sales.length, page = 1, pageSize = 10) =>
+  JSON.stringify({ sales, page, page_size: pageSize, total });
+
+describe('the sales history of one business', () => {
+  it('reads a page newest first and keeps a cancelled sale with its motive and its own money', () => {
+    const page = parseWholesaleSalesPage(historyPage([summaryOf(), cancelledSummary()], 2));
+    expect(page.sales.map(sale => sale.number)).toEqual(['VM-1-000002', 'VM-1-000001']);
+    expect(page.total).toBe(2);
+    // The cancelled sale stays in the history, marked, with the motive it was cancelled with.
+    expect(page.sales[1]).toMatchObject({ status: 'cancelled', cancellation_motive: 'error de carga',
+      cancelled_at: '2026-11-03T12:00:00Z' });
+    // Its own money is untouched by the cancellation: the wire still reads total − collected.
+    expect(page.sales[1].balance).toBe('5000.00');
+    // While the business's debt for it is zero: the status decides, never the amount alone.
+    expect(wholesaleSaleOwedCents(page.sales[1])).toBe(0n);
+    expect(wholesaleSaleStateLabel(page.sales[1])).toBe('Cancelada');
+    expect(wholesaleSaleOwedCents(page.sales[0])).toBe(9600000n);
+    expect(wholesaleSaleStateLabel(page.sales[0])).toBe('Deja saldo');
+    expect(wholesaleSaleStateLabel({ status: 'issued', balance: '0.00' })).toBe('Pagada');
+  });
+
+  it('refuses a page whose rows contradict the contract', () => {
+    // The documented page is admitted, so the refusals below are about the rows.
+    expect(parseWholesaleSalesPage(historyPage([summaryOf()])).sales).toHaveLength(1);
+    // A cancelled sale without its motive is not a cancelled sale.
+    expect(() => parseWholesaleSalesPage(historyPage([summaryOf({ status: 'cancelled' })]))).toThrow();
+    // The wire balance of a sale is total − collected, whatever its status.
+    expect(() => parseWholesaleSalesPage(historyPage([summaryOf({ balance: '95000.00' })]))).toThrow();
+    // Money is canonical text: a JSON number where an amount belongs is never money.
+    expect(() => parseWholesaleSalesPage(historyPage([summaryOf({ total: 96000 })]))).toThrow();
+    // One sale appears once.
+    expect(() => parseWholesaleSalesPage(historyPage([summaryOf(), summaryOf()]))).toThrow();
+    // The page is newest first.
+    expect(() => parseWholesaleSalesPage(historyPage([cancelledSummary(), summaryOf()]))).toThrow();
+    // A row beyond the announced total is not a window of it.
+    expect(() => parseWholesaleSalesPage(historyPage([summaryOf(), cancelledSummary()], 1))).toThrow();
+  });
+
+  it('names the history path of one business and the paper of each sale', () => {
+    expect(wholesaleSalesHistoryPath({ business_id: 1, page: 2, page_size: 25 }))
+      .toBe('/api/wholesale/sales?business_id=1&page=2&page_size=25');
+    // A business is identified by its own id: there is no unfiltered history on this screen.
+    expect(() => wholesaleSalesHistoryPath({ business_id: 0, page: 1, page_size: 10 })).toThrow();
+    expect(() => wholesaleSalesHistoryPath({ business_id: 1, page: 1, page_size: 33 })).toThrow();
+    expect(wholesalePaperPath(2)).toBe('/api/wholesale/sales/2/sale.pdf');
+    expect(wholesalePaperFileName('VM-1-000001')).toBe('venta-mayorista-VM-1-000001.pdf');
+    // A file name is derived from this vertical's own series and from nothing else.
+    expect(() => wholesalePaperFileName('PF-1-000001')).toThrow();
+  });
+});
+
+const target = { number: 'VM-1-000014', balance: '232000.00' };
+
+describe('a collection against one sale', () => {
+  it('carries the amount as canonical money and the method, and nothing else', () => {
+    const validation = validateWholesaleCollection(target, '100.000,00', 'cash');
+    expect(validation.valid).toBe(true);
+    if (!validation.valid) return;
+    expect(validation.input).toEqual({ amount: '100000.00', method: 'cash' });
+    expect(Object.keys(validation.input).sort()).toEqual(['amount', 'method']);
+    expect(validation.cents).toBe(10000000n);
+    // Integer cents end to end: the balance left is exact and never a float.
+    expect(moneyCents(target.balance) - validation.cents).toBe(13200000n);
+    expect(formatMoney(moneyCents(target.balance) - validation.cents)).toBe('Bs 132.000,00');
+    // A collection is one payment of the product's vocabulary: never `mixed`.
+    expect(validateWholesaleCollection(target, '1,00', 'mixed'))
+      .toEqual({ valid: false, message: wholesaleCollectionMethodMessage });
+    // An amount must be greater than zero and must be an amount at all.
+    expect(validateWholesaleCollection(target, '0,00', 'cash'))
+      .toEqual({ valid: false, message: wholesaleCollectionPositiveMessage });
+    expect(validateWholesaleCollection(target, '', 'cash'))
+      .toEqual({ valid: false, message: wholesaleCollectionAmountMessage });
+    expect(validateWholesaleCollection(target, 'cien', 'cash'))
+      .toEqual({ valid: false, message: wholesaleCollectionAmountMessage });
+  });
+
+  it('refuses an amount above the outstanding balance before it travels, naming the sale', () => {
+    const over = validateWholesaleCollection(target, '232.000,01', 'transfer');
+    expect(over.valid).toBe(false);
+    if (over.valid) return;
+    expect(over.message).toBe(wholesaleCollectionOverMessage('VM-1-000014', 23200000n));
+    expect(over.message).toContain('VM-1-000014');
+    expect(over.message).toContain('Bs 232.000,00');
+    // Exactly the outstanding balance is a payment the sale admits.
+    expect(validateWholesaleCollection(target, '232.000,00', 'transfer').valid).toBe(true);
+    expect(wholesaleCollectionPath(2)).toBe('/api/wholesale/sales/2/collections');
+  });
+
+  it('reports the exceeds_balance and sale_cancelled refusals the API published', () => {
+    const refused = parseWholesaleCollectionError('{"error":"exceeds_balance","sale_id":1,"balance":"6000.00"}', 400);
+    expect(refused).toEqual({ code: 'exceeds_balance', saleId: 1, balance: '6000.00' });
+    const message = wholesaleCollectionRefusalMessage(refused, 'VM-1-000014');
+    expect(message).toContain('VM-1-000014');
+    expect(message).toContain('Bs 6.000,00');
+    expect(message).toMatch(/no se registró/i);
+    expect(parseWholesaleCollectionError('{"error":"sale_cancelled","sale_id":1}', 409))
+      .toEqual({ code: 'sale_cancelled', saleId: 1, balance: null });
+    // A refusal by balance without its amount is not a refusal this screen can state.
+    expect(() => parseWholesaleCollectionError('{"error":"exceeds_balance"}', 400)).toThrow();
+    // A cause of another status is never an alias.
+    expect(() => parseWholesaleCollectionError('{"error":"sale_has_collections","sale_id":1}', 409)).toThrow();
+  });
+});
+
+describe('the cancellation of a sale', () => {
+  it('admits a motive of 1..200 characters and sends it trimmed', () => {
+    expect(validateWholesaleCancellationMotive('  error de carga  '))
+      .toEqual({ valid: true, motive: 'error de carga' });
+    expect(validateWholesaleCancellationMotive('   '))
+      .toEqual({ valid: false, message: wholesaleCancellationMotiveMessage });
+    expect(validateWholesaleCancellationMotive('x'.repeat(200)).valid).toBe(true);
+    expect(validateWholesaleCancellationMotive('x'.repeat(201)).valid).toBe(false);
+    expect(wholesaleCancellationPath(2)).toBe('/api/wholesale/sales/2/cancellation');
+  });
+
+  it('states the sale_has_collections refusal in the product words and names the sale', () => {
+    const refusal = parseWholesaleCancellationError('{"error":"sale_has_collections","sale_id":1}', 409);
+    expect(refusal).toEqual({ code: 'sale_has_collections', saleId: 1 });
+    const message = wholesaleCancellationRefusalMessage(refusal, 'VM-1-000014');
+    expect(message).toContain('VM-1-000014');
+    // The exact reason, never a hidden action nor a generic failure.
+    expect(message).toContain('ya tiene un cobro registrado');
+    expect(message).toContain('no cambió nada');
+    expect(parseWholesaleCancellationError('{"error":"conflict"}', 409)).toEqual({ code: 'conflict', saleId: null });
+    // A cause of another route or another status is never an alias.
+    expect(() => parseWholesaleCancellationError('{"error":"exceeds_balance","sale_id":1,"balance":"6000.00"}', 400)).toThrow();
   });
 });

@@ -6,3 +6,27 @@
 .wholesale-balance-value { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
 /* A field's own line: the control is called by its name, and its bound is a separate hint. */
 .wholesale-field { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; }
+
+/* The sales history of one business: its own document number, its state and its actions.
+   Layout only — the colours, radii, borders and targets are the catalogue sheet's. */
+.wholesale-history > header { align-items: baseline; }
+.wholesale-doc { color: var(--wine); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.wholesale-sale-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wholesale-sale-actions button { min-height: 44px; }
+.wholesale-sale-actions .wholesale-paper { display: inline-flex; align-items: center; min-height: 44px;
+  padding: 0 12px; border: 1px solid var(--muted); border-radius: 4px; color: var(--wine);
+  font-size: 13px; text-decoration: none; }
+.wholesale-sale-actions .wholesale-paper:hover { background: var(--tint); }
+.wholesale-paper-name { flex-basis: 100%; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; overflow-wrap: anywhere; }
+/* A cancelled sale stays in the list, marked, and its motive is read in its own row. */
+.catalog-table tr.wholesale-void > td { background: var(--page); color: var(--muted); font-size: 12px;
+  line-height: 1.6; }
+.catalog-table tr.wholesale-void b { color: var(--ink, var(--wine)); font-weight: 600; }
+/* The balance a collection would leave: the same tint the desk uses, never a new colour. */
+.wholesale-preview { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  padding: 10px 12px; background: var(--tint); border-radius: 6px; color: var(--wine); font-size: 12.5px;
+  font-variant-numeric: tabular-nums; }
+.wholesale-preview b { font-weight: 700; }
+.wholesale-collection { display: grid; gap: 12px; }
