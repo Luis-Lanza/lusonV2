@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="es">
+<!--
+  Artboard 01 · El precio mayorista dentro del catálogo de precios.
+  Propósito: la pantalla de precios del Almacén tal como queda cuando el precio mayorista es una
+  destinación más de la lista que ya existe. La tabla es la de hoy (baterías, sucursales con
+  precio, última actualización); la fila desplegada suma un tercer importe, «Precio mayorista»,
+  y el bloque de destinaciones gana «Ventas por mayor» arriba, con la misma forma que una
+  sucursal. El segundo cuadro muestra la misma fila con esa destinación sin tildar y sin precio.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Precios del catálogo · Venta mayorista · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+--reject-ink:#991515;--reject-border:#CCAAAA;--short-bg:#FFF0F0;--short-border:#FFDAD6}
+body{margin:0}
+h1,h2,h3,p,ul,dl,dd,dt{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em}
+h2{font-size:18px;font-weight:600}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.6}
+ul{list-style:none;padding:0}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px}
+button:hover{background:var(--tint)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border:1px solid var(--muted);color:var(--muted);min-height:0;padding:6px 10px}
+button[disabled]{color:#595459;border-color:#AAA5AA;background:#EFEDEF;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-variant-numeric:tabular-nums}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.skip{position:fixed;top:-100px;background:var(--surface);color:var(--wine);padding:12px;z-index:10}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;overflow:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;display:flex;align-items:center;gap:8px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity strong{font-size:13px}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+.top small{font-size:12px}
+main{margin-left:240px;padding:24px;max-width:1700px;min-width:0}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading p{color:var(--muted);margin-top:6px;max-width:78ch;font-size:13px}
+.heading p strong{color:var(--ink)}
+.head-tags{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.step{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:4px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;box-shadow:0 1px 2px #2421240D;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.tag{display:inline-block;border:1px solid var(--border);background:var(--page);padding:3px 7px;border-radius:3px;font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.tag.wine{background:var(--tint);color:var(--wine);border-color:#D9B3C1;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.note{background:var(--tint);border-radius:6px;padding:10px 12px;font-size:12.5px;color:var(--wine);line-height:1.5;margin:12px 0 0}
+.note strong{font-weight:700}
+.filters{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:12px;margin:16px 0 14px;align-items:end}
+.tablewrap{overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+caption{text-align:left;font-size:12px;color:var(--muted);padding-bottom:10px;line-height:1.5}
+th{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--page);padding:10px 8px;border-bottom:1px solid var(--border);font-weight:600}
+td{padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:8px}
+td strong{display:block}
+td small{display:block;margin-top:2px}
+tr.pick{cursor:pointer}
+tr.pick:hover{background:var(--page)}
+tr.pick[aria-expanded="true"]{background:var(--tint);box-shadow:inset 2px 0 0 var(--wine)}
+tr.pick .open{font-size:11px;color:var(--wine);font-weight:600;white-space:nowrap}
+tr.detail>td{background:var(--page);padding:0;border-bottom:1px solid var(--border)}
+.inner{padding:20px 24px 22px;display:grid;gap:14px}
+.inner-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.inner-head h3{font-size:16px}
+.inner-head p{margin-top:4px}
+.form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px;align-items:start}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pair3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.pair3{align-items:start}
+.pair3 label,.pair label{min-width:0}
+.label-line{display:block;min-height:34px}
+.field-mark{display:block;margin-top:6px}
+.hint{margin-top:8px;font-size:12px;color:var(--muted);line-height:1.5;max-width:48ch}
+.branches{display:grid;gap:8px}
+.branch{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid var(--border);
+border-radius:4px;padding:10px 12px;background:var(--surface);font-size:12px;color:var(--ink);letter-spacing:0;text-transform:none;font-weight:400}
+.branch input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--wine)}
+.branch strong{display:block;font-size:13px}
+.branch small{display:block;margin-top:2px}
+.branch .vals{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;line-height:1.6;white-space:nowrap}
+.example{background:var(--page);border:1px solid var(--border);border-radius:4px;padding:18px 20px;display:grid;gap:14px}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{padding:0;margin-bottom:8px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.shared{color:var(--wine);font-size:13px;font-weight:600;line-height:1.6}
+.actions{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:12px;flex-wrap:wrap}
+.status{font-size:12px;color:var(--wine);min-height:18px;margin-top:10px}
+.pager{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--page);border:1px solid var(--border);border-radius:4px;padding:8px 12px;margin-top:16px;flex-wrap:wrap}
+.pager span{font-size:11px;color:var(--muted)}
+.pager span b{color:var(--ink);font-variant-numeric:tabular-nums}
+.page-controls{display:flex;align-items:center;gap:8px}
+.page-controls button{min-height:0;padding:5px 12px;font-size:12px}
+.current-page{font-size:12px;color:var(--wine);font-weight:600;padding:0 4px}
+kbd{font-family:inherit;font-size:11px;border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;padding:2px 6px;background:var(--surface);color:var(--muted)}
+.keys{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);margin-top:12px}
+.keys span{white-space:nowrap}
+.foot{margin-top:12px;font-size:12px;color:var(--muted);line-height:1.5;max-width:92ch}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1200px){.form{grid-template-columns:1fr}}
+@media(max-width:1023px){.filters{grid-template-columns:1fr}.pair3{grid-template-columns:1fr}}
+@media(max-width:767px){aside.nav{position:static;width:auto;border-right:0;border-bottom:1px solid var(--border)}
+aside.nav .identity{display:none}
+nav{display:flex;flex-wrap:wrap}
+.top,main{margin-left:0}
+.top{height:auto;flex-wrap:wrap;gap:2px 12px}
+main{padding:16px}
+.panel{padding:16px}
+table{table-layout:fixed}
+th:nth-child(3),td:nth-child(3){display:none}
+td,th{padding:8px 6px;word-break:break-word}
+.inner{padding:16px}
+.pair,.pair3{grid-template-columns:1fr}.actions{justify-content:stretch}.actions button{width:100%}}
+</style>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" data-demo>＋ Ingresos</button>
+      <button type="button" data-demo>≡ Ajustes</button>
+      <button type="button" class="active" aria-current="page">⌗ Catálogo de precios</button>
+      <button type="button" data-demo>Bs Precios por sucursal</button>
+      <button type="button" data-demo>⚖ Venta mayorista</button>
+      <button type="button" data-demo>⌂ Negocios</button>
+      <button type="button" data-demo>▥ Libro de todo</button>
+      <button type="button" data-demo>▣ Garantías</button>
+      <button type="button" data-demo>✎ Proformas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacen</strong><small>Almacén Central · Administrador</small></div>
+</aside>
+<header class="top"><strong>Catálogo de precios</strong><span>Almacén Central <small>/ Precios de baterías</small></span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="eyebrow">Almacén Central · Catálogo · Precios</p>
+      <h1>Catálogo de precios</h1>
+      <p>Cada batería guarda <strong>tres importes</strong>: mínimo y sugerido para las sucursales, y mayorista para vender al por mayor a un negocio. En la misma fila se elige a qué destinaciones se aplican, y <strong>ventas por mayor es una más de esa lista</strong>, primero arriba. Ninguna sucursal ve el importe mayorista: no aparece en su punto de venta, ni en su caja, ni en sus métricas.</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="matriz">
+    <div class="panel-head">
+      <div>
+        <h2 id="matriz">Baterías</h2>
+        <p class="muted" style="margin-top:4px">Desplegá una batería para cargar o cambiar sus precios. Los tres importes se guardan por batería, no por polaridad.</p>
+      </div>
+      <div class="head-tags">
+        <span class="tag">9 de 12 con precio mayorista</span>
+        <span class="tag">5 en esta página</span>
+      </div>
+    </div>
+    <p class="note"><strong>El precio mayorista no viaja a las sucursales.</strong> Se carga en la misma fila que el mínimo y el sugerido, y se aplica a las destinaciones tildadas, pero ninguna sucursal lo ve ni lo cobra: sólo lo usa el mostrador mayorista del Almacén y el papel que se imprime con la venta.</p>
+
+    <div class="filters">
+      <label>Buscar marca o modelo<input type="search" placeholder="NS40ZL, TOYO"></label>
+      <label>Marca<select><option>Todas</option><option>CAR</option><option>TOYO</option><option>BOSCH</option><option>HYBRID</option><option>VOLTA</option></select></label>
+      <label>Capacidad<select><option>Todas</option><option>35 Ah</option><option>45 Ah</option><option>54 Ah</option><option>65 Ah</option><option>120 Ah</option></select></label>
+    </div>
+
+    <div class="tablewrap">
+      <table>
+        <caption>5 de 12 baterías. El formulario se despliega debajo de la fila elegida: los importes de la batería y las destinaciones a las que se aplican.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Batería</th>
+            <th scope="col">Sucursales con precio</th>
+            <th scope="col">Última actualización</th>
+            <th scope="col">Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="pick" aria-expanded="true" aria-controls="detalle-1" tabindex="0">
+            <td><strong>CAR NS40ZL</strong><small>35 Ah · Polaridad L</small></td>
+            <td><div class="chips"><span class="tag wine">A</span><span class="tag wine">B</span><span class="tag">C sin precio</span></div></td>
+            <td><small>04/11/2026 · almacen</small></td>
+            <td><span class="open">Cerrar −</span></td>
+          </tr>
+          <tr class="detail" id="detalle-1">
+            <td colspan="4">
+              <div class="inner">
+                <div class="inner-head">
+                  <div>
+                    <h3>Precios de CAR NS40ZL</h3>
+                    <p class="muted">35 Ah · Polaridad L · 3 celdas de origen (B5, C5, D5)</p>
+                  </div>
+                  <span class="tag">Mínimo, sugerido y mayorista</span>
+                </div>
+                <p class="shared">Los mismos precios para las dos polaridades.</p>
+                <div class="form">
+                  <div>
+                    <div class="pair3">
+                      <label>Precio mínimo de venta<input inputmode="decimal" value="85.000,00"></label>
+                      <label>Precio sugerido de venta<input inputmode="decimal" value="96.000,00" aria-describedby="sugerido-ayuda"></label>
+                      <label><span class="label-line">Precio mayorista</span>
+                        <input inputmode="decimal" value="84.000,00" aria-describedby="mayorista-ayuda">
+                        <span class="field-mark"><span class="tag">Sólo el Almacén</span></span>
+                      </label>
+                    </div>
+                    <p class="hint" id="sugerido-ayuda">Montos con dos decimales. El sugerido nunca puede quedar por debajo del mínimo: por debajo del mínimo la sucursal no puede vender.</p>
+                    <p class="hint" id="mayorista-ayuda">El mayorista no tiene piso ni se compara con el precio de ninguna sucursal: lo decide el Almacén. Ninguna sucursal lo ve.</p>
+                  </div>
+                  <div>
+                    <fieldset>
+                      <legend>Destinos a los que se aplica este precio</legend>
+                      <div class="branches">
+                        <label class="branch"><input type="checkbox" checked aria-label="Aplicar a ventas por mayor">
+                          <span><strong>Ventas por mayor</strong><small>sólo el Almacén</small></span>
+                          <span class="vals">Bs 84.000,00</span></label>
+                        <label class="branch"><input type="checkbox" checked aria-label="Aplicar a Sucursal A">
+                          <span><strong>Sucursal A</strong><small>activo</small></span>
+                          <span class="vals">mín Bs 85.000,00<br>sug Bs 96.000,00</span></label>
+                        <label class="branch"><input type="checkbox" checked aria-label="Aplicar a Sucursal B">
+                          <span><strong>Sucursal B</strong><small>activo</small></span>
+                          <span class="vals">mín Bs 88.000,00<br>sug Bs 99.000,00</span></label>
+                        <label class="branch"><input type="checkbox" aria-label="Aplicar a Sucursal C">
+                          <span><strong>Sucursal C</strong><small>activo</small></span>
+                          <span class="vals">sin precio</span></label>
+                      </div>
+                    </fieldset>
+                    <p class="note"><strong>Se van a reemplazar 3 precios existentes.</strong> Las destinaciones sin tildar no se tocan, igual que las sucursales: si destildás ventas por mayor, su precio queda donde está. Un precio mayorista se reemplaza, nunca se borra.</p>
+                    <div class="actions">
+                      <button type="button" class="quiet" data-cancel>Cancelar</button>
+                      <button type="button" class="primary" data-demo>Aplicar a 3 destinos</button>
+                    </div>
+                    <p class="status" role="status" aria-live="polite">Listo para aplicar. Todavía no se escribió nada.</p>
+                  </div>
+                </div>
+              </div>
+            </td>
+          </tr>
+
+          <tr class="pick" aria-expanded="false" aria-controls="detalle-2" tabindex="0">
+            <td><strong>TOYO NS60L</strong><small>45 Ah · Polaridad L</small></td>
+            <td><div class="chips"><span class="tag wine">A</span><span class="tag wine">B</span><span class="tag wine">C</span></div></td>
+            <td><small>02/11/2026 · almacen</small></td>
+            <td><span class="open">Desplegar +</span></td>
+          </tr>
+          <tr class="detail" id="detalle-2" hidden><td colspan="4"></td></tr>
+
+          <tr class="pick" aria-expanded="false" aria-controls="detalle-3" tabindex="0">
+            <td><strong>CAR N120</strong><small>120 Ah · Polaridad R</small></td>
+            <td><div class="chips"><span class="tag wine">A</span><span class="tag wine">B</span><span class="tag">C sin precio</span></div></td>
+            <td><small>28/11/2026 · almacen</small></td>
+            <td><span class="open">Desplegar +</span></td>
+          </tr>
+          <tr class="detail" id="detalle-3" hidden><td colspan="4"></td></tr>
+
+          <tr class="pick" aria-expanded="false" aria-controls="detalle-4" tabindex="0">
+            <td><strong>BOSCH S4 75D23L</strong><small>65 Ah · Polaridad R</small></td>
+            <td><div class="chips"><span class="tag wine">A</span><span class="tag wine">B</span><span class="tag wine">C</span></div></td>
+            <td><small>28/11/2026 · almacen</small></td>
+            <td><span class="open">Desplegar +</span></td>
+          </tr>
+          <tr class="detail" id="detalle-4" hidden><td colspan="4"></td></tr>
+
+          <tr class="pick" aria-expanded="false" aria-controls="detalle-5" tabindex="0">
+            <td><strong>HYBRID BT54L</strong><small>54 Ah · Polaridad L</small></td>
+            <td><div class="chips"><span class="tag wine">A</span><span class="tag">B sin precio</span><span class="tag">C sin precio</span></div></td>
+            <td><small>31/10/2026 · almacen</small></td>
+            <td><span class="open">Desplegar +</span></td>
+          </tr>
+          <tr class="detail" id="detalle-5" hidden><td colspan="4"></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pager">
+      <span aria-live="polite">Mostrando <b>1–5</b> de <b>12</b> baterías</span>
+      <div class="page-controls">
+        <button type="button" disabled>Anterior página</button>
+        <span class="current-page" aria-current="page">1</span>
+        <button type="button" data-demo>Siguiente página</button>
+      </div>
+    </div>
+    <div class="keys" aria-label="Teclado de la matriz de precios">
+      <span><kbd>↑</kbd><kbd>↓</kbd> recorrer baterías</span>
+      <span><kbd>↵</kbd> desplegar la fila</span>
+      <span><kbd>Tab</kbd> ir a los importes</span>
+      <span><kbd>Tab</kbd><kbd>Espacio</kbd> tildar una destinación</span>
+      <span><kbd>Esc</kbd> cerrar sin guardar</span>
+    </div>
+    <p class="foot">Una fila por batería y un juego de precios por lista, sin importar la polaridad: es la forma en que el catálogo ya guarda el precio de sucursal. Una batería sin precio mayorista no aparece en el mostrador mayorista del Almacén hasta que se cargue.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="sin-precio" style="margin-top:16px">
+    <div class="panel-head">
+      <div>
+        <span class="step">Estado 2 · Destildada y sin precio</span>
+        <h2 id="sin-precio">La misma fila, con ventas por mayor afuera</h2>
+        <p class="muted" style="margin-top:4px">Otra batería con la fila desplegada: el importe mayorista va vacío y la entrada de ventas por mayor queda destildada y sin precio, igual que una sucursal sin precio. Nada más de la fila cambia.</p>
+      </div>
+      <span class="tag">Ejemplo · HYBRID BT54L</span>
+    </div>
+    <div class="example">
+      <div class="inner-head">
+        <div>
+          <h3>Precios de HYBRID BT54L</h3>
+          <p class="muted">54 Ah · Polaridad L · 3 celdas de origen (J7, K7, L7)</p>
+        </div>
+        <span class="tag">Mínimo, sugerido y mayorista</span>
+      </div>
+      <p class="shared">Los mismos precios para las dos polaridades.</p>
+      <div class="form">
+        <div>
+          <div class="pair3">
+            <label>Precio mínimo de venta<input inputmode="decimal" value="132.000,00"></label>
+            <label>Precio sugerido de venta<input inputmode="decimal" value="148.000,00"></label>
+            <label><span class="label-line">Precio mayorista</span>
+              <input inputmode="decimal" placeholder="—">
+              <span class="field-mark"><span class="tag">Sólo el Almacén</span></span>
+            </label>
+          </div>
+          <p class="hint">Sin importe mayorista la batería no aparece en el mostrador del Almacén. El mínimo y el sugerido de las sucursales se cargan igual.</p>
+        </div>
+        <div>
+          <fieldset>
+            <legend>Destinos a los que se aplica este precio</legend>
+            <div class="branches">
+              <label class="branch"><input type="checkbox" aria-label="Aplicar a ventas por mayor">
+                <span><strong>Ventas por mayor</strong><small>sólo el Almacén</small></span>
+                <span class="vals">sin precio</span></label>
+              <label class="branch"><input type="checkbox" checked aria-label="Aplicar a Sucursal A">
+                <span><strong>Sucursal A</strong><small>activo</small></span>
+                <span class="vals">mín Bs 132.000,00<br>sug Bs 148.000,00</span></label>
+              <label class="branch"><input type="checkbox" aria-label="Aplicar a Sucursal B">
+                <span><strong>Sucursal B</strong><small>activo</small></span>
+                <span class="vals">sin precio</span></label>
+              <label class="branch"><input type="checkbox" aria-label="Aplicar a Sucursal C">
+                <span><strong>Sucursal C</strong><small>activo</small></span>
+                <span class="vals">sin precio</span></label>
+            </div>
+          </fieldset>
+          <p class="note"><strong>Se va a reemplazar 1 precio existente.</strong> Las destinaciones sin tildar no se tocan: ventas por mayor queda afuera y no se borra ningún precio.</p>
+          <div class="actions">
+            <button type="button" class="quiet" data-demo>Cancelar</button>
+            <button type="button" class="primary" data-demo>Aplicar a 1 destino</button>
+          </div>
+          <p class="status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<script>
+function setOpen(row,open){
+  var detail=document.getElementById(row.getAttribute('aria-controls'));
+  if(!detail) return;
+  row.setAttribute('aria-expanded',open?'true':'false');
+  detail.hidden=!open;
+  var label=row.querySelector('.open');
+  if(label && !row.classList.contains('bare')) label.textContent=open?'Cerrar −':'Desplegar +';
+  if(label && row.classList.contains('bare') && open) label.textContent='Cerrar −';
+}
+document.querySelectorAll('tr.pick').forEach(function(row){
+  function toggle(){setOpen(row,row.getAttribute('aria-expanded')!=='true');}
+  row.addEventListener('click',toggle);
+  row.addEventListener('keydown',function(event){
+    if(event.key==='Enter'||event.key===' '){event.preventDefault();toggle();}
+  });
+});
+document.querySelectorAll('[data-cancel]').forEach(function(button){
+  button.addEventListener('click',function(){
+    var row=document.querySelector('tr.pick[aria-expanded="true"]');
+    if(row){setOpen(row,false);row.focus();}
+  });
+});
+document.querySelectorAll('[data-demo]').forEach(function(button){
+  button.addEventListener('click',function(){
+    var status=button.closest('.inner')?button.closest('.inner').querySelector('.status'):document.querySelector('.status');
+    if(status){status.textContent='Acción de demostración: '+button.textContent.trim();}
+    else button.blur();
+  });
+});
+</script>
+</body>
+</html>
