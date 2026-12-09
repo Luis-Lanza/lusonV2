@@ -8,8 +8,8 @@ created.
 ## Specs
 
 S1. Every paper is emitted on **Carta** (612×792 pt = 215.9×279.4 mm), with a content margin of
-72 pt on each side (469 pt of usable width), matching the reference models. Today all four call
-`fpdf.New("P","mm","A4","")` (`apps/api/internal/proforma/render.go:40`,
+72 pt on each side (468 pt of usable width, 612 − 72 − 72), matching the reference models. Today all
+four call `fpdf.New("P","mm","A4","")` (`apps/api/internal/proforma/render.go:40`,
 `transferact/render.go:22`, `warranty/warranty.go:228`, `warrantycase/receipt.go:161`).
 
 S2. The real logo is embedded top-right on all four papers, replacing the wine square with the
@@ -46,8 +46,13 @@ S6. Certificado de garantía adopts the paper shape and gains only what the data
   date. `Sin garantía` (NULL months) and product rows print the cell empty. No `Vencimiento:` line in
   the header;
 - the issuing user (`Usuario:`), from the account that created the sale;
-- the six-cause legend, the twelve-row monthly control table and the footer note, with the model's
-  copy verbatim, accents and spellings included.
+- the nine-cause legend in the two columns of the model (four causes left, five right), the
+  twelve-row monthly control table and the footer note, with the model's copy verbatim, accents and
+  spellings included. Two counts are recorded here as measured so that nobody "fixes" them later:
+  the model's legend carries **nine** causes, not six, and the model's control table rules
+  **eleven** empty rows where this sheet rules **twelve**. The twelve is a decision of this spec (a
+  full year of months), not a count of the model; the code prints twelve because S6 asks for
+  twelve.
 Its title becomes `CERTIFICADO DE GARANTÍA`.
 
 S7. The certificate's `Fecha` is printed in Bolivia time (`-04:00`), not UTC. Today
@@ -78,11 +83,11 @@ assert the new literal strings. No existing absence contract is weakened or dele
 |----|-------|-------|--------|
 | T1 | S1-S4 | paper package + logo + palette + cotización | `c9bc048` `c8fad1d` `2b8305c` |
 | T2 | S1-S3, S5 | acta de despacho | `49652d5` |
-| T3a | S1-S3 | garantía: the skin only, content and copy untouched | |
-| T3b | S6-S8 | garantía: CÓDIGO, Vence, usuario, the three literal blocks | |
+| T3a | S1-S3 | garantía: the skin only, content and copy untouched | `08d2458` |
+| T3b | S6-S8 | garantía: CÓDIGO, Vence, usuario, the three literal blocks | `b2d2c7c` `18a3f5e` |
 | T4 | S1-S3, S10 | comprobante de préstamo | `34bd226` |
-| T5 | S8, S9 | cotización: usuario emisor, dead fields | |
-| T6 | S1-S11 | the four papers' prose docs still say A4 | |
+| T5 | S8, S9 | cotización: usuario emisor, dead fields | `3802185` |
+| T6 | S1-S11 | the four papers' prose docs still say A4 | `f5e29dd` `afb4ef4` |
 
 ## Log
 
@@ -137,3 +142,33 @@ certificate is the only one of the four that is not a skin swap, and its paginat
 page, the payments block kept together, the closing blocks on a fresh page) is where the assertions
 fight. It is split into **T3a** (the skin, content and copy untouched) and **T3b** (the new content),
 each with its own writer and its own green.
+
+L12. **The independent verification ran, and four things came back.** It confirmed the four papers on
+Carta at the 72 pt margins, the real logo in place of the wine square, the red `#C00000` band with
+the striped rows, the acta's money-free content, the quote's empty payment block, the certificate's
+`CODIGO` and `Vence` columns with the expiry derived per unit and the `Usuario:` line that disappears
+with the account, the Bolivia-time `Fecha`, and the four absence contracts intact. It found four
+things, all closed. The certificate still drew the bare `GARANTÍA` of the A4 sheet it replaces,
+fixed in `8fff1e8` with a test that pins the drawn title. `measure_test.go` was a probe that measured
+and asserted nothing, deleted in that same commit. Two assertions counted bytes over the whole file
+where the drawn text is what they mean — the embedded logo's PNG carries `Bs`, `$` and `QR` as pixel
+bytes — so they were rewired to count the drawn text. And three numbers in these Specs were wrong on
+the sheet: S1's usable width is 468 pt, not 469; S6's legend carries nine causes, not six; and S6's
+control table is twelve rows here against the model's eleven. The three sentences are corrected
+above: the code was right, the prose was not.
+
+L13. **Slice boundary, measured again at the end.** From `origin/master` `e03838c` the branch carries
+5440 authored changed lines (4695 insertions, 745 deletions across 42 files, binaries excluded) in
+13 commits: `c9bc048` `c8fad1d` `2b8305c` `34bd226` `49652d5` `f99d3c1` `08d2458` `b2d2c7c`
+`18a3f5e` `3802185` `f5e29dd` `afb4ef4` `8fff1e8`. The delivery shape — one PR, or chained slices
+cut where a task already ended and each with its own green — is the human's decision at publishing
+time. It is **pending, not decided** here, and L9's boundary, taken when T1 was the whole branch, is
+superseded by this one.
+
+L14. **What the restyle did not do**, so a later reader does not assume it: the branch block still
+prints the name only — address and phone stay deferred to a future vertical as L8 records, and the
+dead `BranchAddress`/`BranchPhone` fields were removed rather than filled. No document was created or
+removed: the four papers are restyled in place. And the four papers keep the contracts they had — no
+money on the acta, no payment block on the cotización, no totals on the loan receipt. The logo is the
+`go:embed`-ed `apps/api/internal/paper/logo.png` copied from `PDF-assets/`, not `PDF-assets/` read at
+runtime (S2).
