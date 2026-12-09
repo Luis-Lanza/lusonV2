@@ -165,12 +165,12 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
 
 ## Tasks
 
-- [ ] **T1 — Schema.** The migrations after `087_proforma_guards.sql`: the wholesale price per
+- [x] **T1 — Schema.** The migrations after `087_proforma_guards.sql`: the wholesale price per
   battery beside `branch_prices` (with the scope and "replaced, never deleted" guards of `024`), the
   business registry (record, retirement and no-delete), wholesale sales with their own series, lines
   with quantity and a frozen price, collections and their balance, immutability and single
   cancellation; money as `numeric(12,2)` like the rest of the schema. Specs: S2, S3, S6, S7, S8, S9,
-  S10, S13, S16. Route: `apps/api/migrations`. Commit: pending.
+  S10, S13, S16. Route: `apps/api/migrations`. Commit: 8dfe1f5.
 - [ ] **T2 — Wholesale price in the catalogue and exclusion on the branch side.** Read and write of
   the wholesale price in the price vertical, with the warehouse authority that already exists, plus
   the test that the three branch surfaces of S2 still do not publish it. Specs: S2, S3, S4, S17.
@@ -352,3 +352,13 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   for the same row, the branch pairs and the wholesale amount, the latter only ever to the
   warehouse, while the branch-facing reads keep excluding it. T6 is reopened to match; no other
   task and no Spec changes.
+- **L13** (delivery state so far). Three commits on `feat/venta-mayorista`, branched from `master`
+  at `a0c5e87`: `e1aa775` this document, `475e6a6` the four design boards, `8dfe1f5` the schema
+  (`088_wholesale_prices.sql` and `089_wholesale_sales.sql` with their four schema test files, plus
+  the one-line table allowlist in `apps/api/internal/bootstrap/integration_test.go`). Two facts a
+  reviewer needs. First, **T1 is the only task closed**; T2-T9 are untouched. Second, the slice
+  totals roughly 4,020 authored changed lines across those three commits, past the ~400-line review
+  slice, because documentation, design and the schema each landed as its own unit — so the delivery
+  shape, whether the schema travels as its own chained PR, is decided when publishing, by the
+  human, not here. The schema also opens the `LM` SQLSTATE family, and `LM045` is the published
+  `insufficient_stock` cause the API slices reuse for a warehouse that cannot cover a line (S8).
