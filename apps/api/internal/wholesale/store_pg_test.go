@@ -20,10 +20,16 @@ import (
 // wholesaleFixture provisions the isolated database exactly like the price and
 // supplier stores do. Without an admitted LUSON_TEST_PG_MANIFEST every database test
 // below fails closed at testpg.Open and that is the expected local outcome.
+//
+// It waits for the fixture to serve PostgreSQL first (fixture_ready_test.go): the fixture
+// is announced ready while the image's temporary server still owns the unix socket and
+// nothing listens on 5432 yet, and testpg.Open connects exactly once and reports a refused
+// dial as a database failure.
 func wholesaleFixture(t *testing.T) (context.Context, *pgxpool.Pool, *wholesale.Store) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	t.Cleanup(cancel)
+	waitFixtureServing(t)
 	p := testpg.Open(t)
 	if bootstrap.Initialize(ctx, p, config.LocalTrial) != nil {
 		t.Fatal("wholesale test initialization failed")
