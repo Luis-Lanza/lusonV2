@@ -176,24 +176,24 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   the test that the three branch surfaces of S2 still do not publish it. Specs: S2, S3, S4, S17.
   Route: `apps/api/internal/pricing`, `apps/api/internal/httpapi`,
   `apps/api/docs/branch-prices.md`. Commit: 04876fa.
-- [ ] **T3 — Businesses and balances.** Domain and contract of the business record and its
+- [x] **T3 — Businesses and balances.** Domain and contract of the business record and its
   outstanding balance; contract document in `apps/api/docs/`. Specs: S6, S7, S17. Route: new domain
-  vertical + `apps/api/internal/httpapi`. Commit: pending.
+  vertical + `apps/api/internal/httpapi`. Commit: 7b9cb30.
 - [ ] **T4 — The wholesale sale, with its collections.** Creation with the warehouse stock decrement,
   its own numbering, the partial collections against the sale's balance, and cancellation with a
   motive (refused once collections are registered); HTTP contract and document. Specs: S1, S8, S9,
-  S10, S12, S13, S14, S17. Route: the same domain vertical +
+  S10, S11, S12, S13, S14, S17. Route: the same domain vertical +
   `apps/api/internal/httpapi`. Commit: pending.
 - [ ] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
   the total, what was collected, the balance, the series and the two legends; download with its file
   name. Specs: S15, S9, S16. Route: paper package + `apps/api/docs/`. Commit: pending.
-- [ ] **T6 — Web: the wholesale price in the catalogue.** The wholesale price is entered as a
+- [x] **T6 — Web: the wholesale price in the catalogue.** The wholesale price is entered as a
   third field in the unfolded row, beside «precio mínimo de venta» and «precio sugerido de venta»,
   and assigned by a «Ventas por mayor» checkbox in the same destination list as the branches —
   always present, drawn exactly like a branch entry, unticked meaning untouched — with the branch
   destinations left exactly as they are today and carrying no trace of the wholesale amount; not a
   new screen, not a new tab and no new navigation entry. Specs: S2, S3, S4, S12. Route: `apps/web`
-  (`CatalogPrices.tsx`, `catalogPricesAPI.ts`, `catalogPricesModel.ts`). Commit: pending.
+  (`CatalogPrices.tsx`, `catalogPricesAPI.ts`, `catalogPricesModel.ts`). Commit: 789fa85.
 - [ ] **T7 — Web: the wholesale sale screen.** Choose the business, build lines with a quantity (no
   price field), choose how much is collected now and issue. Specs: S5, S6, S8, S10, S11.
   Route: `apps/web` (new screen + `navigation.ts`). Commit: pending.
@@ -214,6 +214,9 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   the wholesale sale's Carta sheet only (S15), and a collection paper would be a second document with
   its own numbering and its own legends (Resolved 9.2, L9). It is not an exception to this document
   but a paper that does not exist yet.
+- **An end-to-end spec of the wholesale catalogue price.** The Playwright spec of that screen —
+  T6's neighbour of `apps/web/e2e/catalog/prices.spec.ts` — was not written, because it needs the
+  real stack, so the end-to-end proof of the catalogue screen belongs to T9, not to T6.
 
 ## Log
 
@@ -397,3 +400,29 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   the slice that implements it. The reason is ownership, not size: a collection writes the balance
   of a sale and is refused against that sale (S10), so a slice without the sale would have had to
   invent the very document it is paying against.
+- **L16** (T3 delivered). A new `internal/wholesale` package and four routes under
+  `/api/wholesale/businesses`: the list, which carries each business's balance read from the
+  database, the create, the partial edit, and `POST /{id}/retirement`. There is **no delete route at
+  all** — a `DELETE` is `405 method_not_allowed` on the collection and on the identity, and
+  retirement is the only way a business leaves the active list. Retiring a business whose balance
+  is not zero is refused with `400 outstanding_balance`, naming `business_id` and the canonical
+  `balance` string a client can act on, and it is refused from the balance under the business row
+  lock before the statement runs: `LM015` is the reachable code of this slice, while `LM011`-`LM014`
+  are unreachable by design — no route, key or body writes `id`, `created_by_account_id` or
+  `created_at`, and no method of this contract issues a `DELETE` or a `TRUNCATE` — and each of them
+  is documented fail-closed with the answer the client would get. The contract is
+  `apps/api/docs/wholesale-businesses.md`. Evidence: RED observed first, then the package and the
+  whole `httpapi` suite green, then `make test-pg` green. Delivered as `7b9cb30`.
+- **L17** (T6 delivered, and the money-presentation decision it raised). The third amount and the
+  «Ventas por mayor» destination live in the unfolded row, exactly as L12 decided: the screen reads
+  the branch price matrix and the wholesale page and joins them by `catalog_entry_id`, so one row
+  carries the branch pair and the wholesale amount together; the write goes through the wholesale
+  collection only when its box is ticked, and an unticked box writes nothing — unticking never
+  deletes an amount. The legend and the button now count "destinos" rather than "sucursales",
+  because the list holds a destination that is not a branch. **Money presentation, decided so nobody
+  re-opens it:** on screen the product's existing presentation is kept — the catalogue's own
+  formatter, `$ 1.234` (`formatCatalogMoney`, `apps/web/src/catalogPricesModel.ts:530-533`), so a
+  branch's value stays byte-identical — and the canonical decimal string stays the wire and storage
+  form (S16), while `Bs 1.234,56` remains the paper's presentation. Evidence: 11 component tests and
+  51 model and transport tests RED first, then the full web suite (5,414), the typecheck, the lint
+  and the build green; the parent re-ran its own check. Delivered as `789fa85`.
