@@ -742,6 +742,15 @@ func TestWholesaleSalePaperAndFilename(t *testing.T) {
 		t.Fatalf("S15 cancelled paper refused: %d", status)
 	}
 	probeWrite(t, "venta-mayorista-cancelled.pdf", []byte(pdf2))
+	// The sheet no longer states that the sale carries no warranty: the box that said so is gone,
+	// and neither an issued nor a cancelled paper may bring its wording back.
+	for _, absent := range []string{"Sin garant\xeda", "sin garant\xeda", "n\xfameros de serie"} {
+		for name, paper := range map[string]string{"issued": raw, "cancelled": pdf2} {
+			if strings.Contains(paper, absent) {
+				t.Fatalf("S15 the %s paper still carries %q", name, absent)
+			}
+		}
+	}
 }
 
 // TestWholesaleSalePriceFrozenAtIssue proves S3 (the frozen price and the absent price field),

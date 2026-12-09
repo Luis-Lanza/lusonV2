@@ -143,14 +143,16 @@ func TestWholesaleSalePaperOverPostgreSQL(t *testing.T) {
 		"Saldo a cuenta",
 		"Bs 582.000,00", // what is left, `Bs` formatted (S16)
 		"Este documento no es una factura fiscal ni un comprobante de venta.",
-		"Venta sin garantía y sin números de serie: solo cantidades.",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("the downloaded paper does not draw %q:\n%s", want, text)
 		}
 	}
-	// The paper is a document of quantities: it never names a serial or a warranty (S13).
-	for _, absent := range []string{"serial", "warranty", "Serie", "Garantía:"} {
+	// The paper is a document of quantities: it never names a serial or a warranty (S13), and the
+	// box that stated the sale carries no warranty left the sheet, so none of its wording is
+	// drawn either.
+	for _, absent := range []string{"serial", "warranty", "Serie", "Garantía:", "Sin garantía",
+		"sin garantía", "números de serie"} {
 		if strings.Contains(text, absent) {
 			t.Fatalf("the downloaded paper carries %q:\n%s", absent, text)
 		}
@@ -168,6 +170,12 @@ func TestWholesaleSalePaperOverPostgreSQL(t *testing.T) {
 	for _, want := range []string{"Venta cancelada", "el negocio devolvió la mercadería"} {
 		if !strings.Contains(cancelled, want) {
 			t.Fatalf("the cancelled paper does not draw %q:\n%s", want, cancelled)
+		}
+	}
+	// A cancelled sheet states no warranty wording either.
+	for _, absent := range []string{"Sin garantía", "sin garantía", "números de serie"} {
+		if strings.Contains(cancelled, absent) {
+			t.Fatalf("the cancelled paper carries %q:\n%s", absent, cancelled)
 		}
 	}
 

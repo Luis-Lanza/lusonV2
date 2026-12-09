@@ -11,10 +11,11 @@
 // The document is a paper of quantities (S13): a line prints how many batteries were sold and
 // what they cost, never one row per piece, never a serial number and never a warranty. It
 // states what it is not, in the words the product already uses -- `Este documento no es una
-// factura fiscal ni un comprobante de venta.` -- and what the sale does not carry --
-// `Venta sin garantía y sin números de serie: solo cantidades.`. A cancelled sale still prints
-// (S14) and states its cancellation, its moment and its motive, so a cancelled paper never
-// reads as a live sale.
+// factura fiscal ni un comprobante de venta.` -- on the stamp band of every page, and it says
+// nothing about a warranty: the box that stated the sale carries no warranty was removed at the
+// product's request, and the sheet no longer mentions one. A cancelled sale still prints (S14)
+// and states its cancellation, its moment and its motive, so a cancelled paper never reads as a
+// live sale.
 //
 // The sheet is the shared paper of the other five documents and not a second one: the Carta
 // page and its 72 pt margin, the palette, the heading band, the alternating rows and the
@@ -102,17 +103,16 @@ const paperFactWidth = (paperContentWidth - 2*paperFactGap) / 3
 const paperBrandWidth = paperContentWidth - paper.LogoWidthMM - 4
 
 // The copy of the paper, frozen here because it is the product's promise and not the printer's
-// invention. The two legends are the ones S15 pins literally; the notes state the debt rule of
-// S11, that the merchandise leaves the warehouse's shelf and no branch's (S12) and that the
-// number is the door to the balance and to the collections (S9).
+// invention. The stamp band carries the legend S15 pins literally -- the sheet is not a fiscal
+// invoice -- and the notes state the debt rule of S11 and that the number is the door to the
+// balance and to the collections (S9). The wholesale sheet states nothing about a warranty: the
+// box that did was removed at the product's request, because the sale's internal accounting --
+// that it touches no branch's cash and no branch's metrics -- is not a fact to hand a business.
 const (
 	paperNotInvoiceLegend = "Este documento no es una factura fiscal ni un comprobante de venta."
-	paperNoWarrantyLegend = "Venta sin garantía y sin números de serie: solo cantidades."
 	paperBalanceNote      = "El saldo no tiene vencimiento: se registra un cobro por vez, con su fecha y su forma de pago, en la cuenta del negocio."
-	paperStockNote        = "La mercadería sale del stock del almacén y no del stock de ninguna sucursal: esta venta no entra en la caja ni en las métricas de una sucursal."
 	paperNumberNote       = "El número de esta venta la identifica en el almacén: con él se consulta el saldo y se registran los cobros. Una venta cancelada conserva su número y su motivo."
 	paperTagline          = "Venta al por mayor a negocios"
-	paperNoWarrantyTitle  = "Sin garantía"
 	// paperCancelledBalanceNote states the consequence of the cancellation in the product's voice:
 	// the pending debt is cancelled with the document, so the paper never states a debt the
 	// system no longer holds (S14).
@@ -144,8 +144,8 @@ var paperBusinessFields = [4]struct {
 
 // RenderSalePaper draws the Carta sheet of one wholesale sale and returns the PDF bytes: the
 // business of the registry, the batteries sold by the piece, the total, what was collected and
-// what is left, the warehouse's own series and the two legends of the product. A cancelled
-// document prints its cancellation and its motive (S14).
+// what is left, the warehouse's own series and the stamp that says the sheet is not a fiscal
+// invoice. A cancelled document prints its cancellation and its motive (S14).
 func RenderSalePaper(doc SalePaper) ([]byte, error) {
 	if err := doc.validate(); err != nil {
 		return nil, err
@@ -468,28 +468,9 @@ func RenderSalePaper(doc SalePaper) ([]byte, error) {
 	pdf.SetX(paperMarginLeft)
 	pdf.MultiCell(paperContentWidth, paperNoteLineHeight, text(paperBalanceNote), "", "L", false)
 
-	// The legend block: what this sale does not carry (S13) and where the merchandise leaves from
-	// (S12), framed in the red of the document so it is read and not skimmed.
-	legendY := pdf.GetY() + paperBlockGap
-	legendHeight := paperLegendHeight(pdf, text)
-	pdf.SetDrawColor(paper.RedR, paper.RedG, paper.RedB)
-	pdf.SetLineWidth(0.4)
-	pdf.Rect(paperMarginLeft, legendY, paperContentWidth, legendHeight, "D")
-	pdf.SetLineWidth(0.2)
-	pdf.SetTextColor(paper.RedR, paper.RedG, paper.RedB)
-	pdf.SetFont("Arial", "B", 8.5)
-	pdf.SetXY(paperMarginLeft+2.5, legendY+1.8)
-	pdf.CellFormat(paperContentWidth-5, 3.6, text(paperNoWarrantyTitle), "", 0, "L", false, 0, "")
-	pdf.SetTextColor(0, 0, 0)
-	pdf.SetFont("Arial", "B", paperNoteFontSize)
-	pdf.SetXY(paperMarginLeft+2.5, legendY+5.4)
-	pdf.MultiCell(paperContentWidth-5, paperNoteLineHeight, text(paperNoWarrantyLegend), "", "L", false)
-	pdf.SetFont("Arial", "", paperNoteFontSize)
-	pdf.SetX(paperMarginLeft + 2.5)
-	pdf.MultiCell(paperContentWidth-5, paperNoteLineHeight, text(paperStockNote), "", "L", false)
-	pdf.SetY(legendY + legendHeight)
-
-	// The number is the door to the balance and to the collections of this sale (S9).
+	// The number is the door to the balance and to the collections of this sale (S9). It follows
+	// the debt rule directly: the box that used to sit between the two was removed from the sheet,
+	// so nothing is drawn -- and no gap is left -- where it stood.
 	pdf.SetY(pdf.GetY() + paperBlockGap)
 	pdf.SetX(paperMarginLeft)
 	pdf.MultiCell(paperContentWidth, paperNoteLineHeight, text(paperNumberNote), "", "L", false)
@@ -634,22 +615,14 @@ func paperLines(pdf *fpdf.Fpdf, value string, width float64) int {
 	return len(pdf.SplitLines([]byte(value), width))
 }
 
-// paperLegendHeight measures the framed legend block at the font it is drawn with.
-func paperLegendHeight(pdf *fpdf.Fpdf, text func(string) string) float64 {
-	pdf.SetFont("Arial", "", paperNoteFontSize)
-	lines := paperLines(pdf, text(paperNoWarrantyLegend), paperContentWidth-5) +
-		paperLines(pdf, text(paperStockNote), paperContentWidth-5)
-	// The heading of the block, its two paragraphs and its own padding.
-	return 5.4 + float64(lines)*paperNoteLineHeight + 2.4
-}
-
-// paperClosingHeight measures the closing part of the sheet -- the figures, the notes, the legend
-// and the two signatures -- so it can be reserved before anything is written there.
+// paperClosingHeight measures the closing part of the sheet -- the figures, the two notes and the
+// two signatures -- so it can be reserved before anything is written there. It measures exactly
+// what the sheet draws, so the closing part is never pushed to a page of its own for a height it
+// does not have.
 func paperClosingHeight(pdf *fpdf.Fpdf, text func(string) string) float64 {
 	pdf.SetFont("Arial", "", paperNoteFontSize)
 	height := paperTotalsGap + 3*paper.TotalsRowMM
 	height += paperBlockGap + float64(paperLines(pdf, text(paperBalanceNote), paperContentWidth))*paperNoteLineHeight
-	height += paperBlockGap + paperLegendHeight(pdf, text)
 	height += paperBlockGap + float64(paperLines(pdf, text(paperNumberNote), paperContentWidth))*paperNoteLineHeight
 	return height + paperSignatureGap + paperSignatureLabelHeight
 }

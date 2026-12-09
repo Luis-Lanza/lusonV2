@@ -341,12 +341,25 @@ The sheet carries:
 * the **line detail**: the quantity of each battery, its frozen unit price and its subtotal;
 * the **total**, what was **collected** and the **outstanding balance** — `balance = total −
   collected` — with the note that the balance has no due date;
-* the two legends the product pins literally:
-  `Este documento no es una factura fiscal ni un comprobante de venta.` and
-  `Venta sin garantía y sin números de serie: solo cantidades.`
+* the stamp band of every page, with the legend the product pins literally:
+  `Este documento no es una factura fiscal ni un comprobante de venta.`
 
 A line is a **quantity** and never one record per piece: the paper carries no serial number, no
-warranty term and no unit table (S13). A **cancelled** sale keeps its paper and the sheet states
+warranty term and no unit table (S13).
+
+The sheet says **nothing about a warranty**. The stamped box that stated `Sin garantía` and
+`Venta sin garantía y sin números de serie: solo cantidades.` was **removed** from the paper
+at the product's request («en la venta el papel que generamos, hay que eliminar ese recuadro que
+dice sin garantia, no es necesario mostrar esto!»). Its second line was **internal information**
+— that a wholesale sale touches no branch's cash and no branch's metrics (S12) — and a fact of
+the system is not a statement to hand a business on paper: the rule it described still holds and
+is still proven, it is simply no longer printed. Neither an issued nor a cancelled sheet draws
+`Sin garantía`, `sin garantía` or `números de serie`, and the tests pin that absence
+literally on both, so no later change brings the wording back silently. Nothing else of the
+closing part moved: the figures, the two notes and the two signature lines keep the spacing of
+the shared paper, so the removed box leaves no gap behind.
+
+A **cancelled** sale keeps its paper and the sheet states
 the cancellation, its moment and its motive in its own block — with the line
 `El saldo pendiente quedó anulado con la cancelación.` — and repeats the state in the footer of
 every page, so a cancelled paper is never read as a live sale (S14). The cancellation leaves

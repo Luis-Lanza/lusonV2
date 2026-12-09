@@ -162,6 +162,29 @@ func paperDrawn(data []byte) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
+// paperWarrantyWording is the copy the wholesale sheet no longer draws. The box of S15 that
+// carried it -- its title, its legend and its line about the warehouse's stock -- was removed
+// from the paper at the product's request, so the absence is pinned here instead of merely left
+// untested: a later change may not bring the wording back silently.
+var paperWarrantyWording = []string{"Sin garantía", "sin garantía", "números de serie"}
+
+// paperAssertNoWarrantyWording fails when a rendered sheet still draws the wording of the
+// removed box, on the drawn text and on the raw bytes of the document.
+func paperAssertNoWarrantyWording(t *testing.T, sheet []byte) {
+	t.Helper()
+	text := paperDrawn(sheet)
+	for _, absent := range paperWarrantyWording {
+		if strings.Contains(text, absent) {
+			t.Fatalf("the sheet still draws %q:\n%s", absent, text)
+		}
+		// The raw bytes too, in the code page of the core font, so an escaped or wrapped drawn
+		// string never hides the wording from the assertion.
+		if bytes.Contains(sheet, []byte(paperCP(absent))) {
+			t.Fatalf("the sheet still carries the bytes of %q", absent)
+		}
+	}
+}
+
 // paperStream returns the uncompressed drawing streams of the document: the ones that carry
 // drawing or text operators, never the image or the font data.
 func paperStream(t *testing.T, data []byte) string {
@@ -178,6 +201,25 @@ func paperStream(t *testing.T, data []byte) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// paperPageStreams returns the drawing streams of the document in page order: fpdf writes one
+// content object per page, so the streams of paperStream are the pages of the sheet, and a page
+// can be read on its own.
+func paperPageStreams(t *testing.T, data []byte) []string {
+	t.Helper()
+	var pages []string
+	for _, match := range paperStreamBody.FindAllSubmatchIndex(data, -1) {
+		n, err := strconv.Atoi(string(data[match[2]:match[3]]))
+		if err != nil || match[1]+n > len(data) {
+			continue
+		}
+		body := string(data[match[1] : match[1]+n])
+		if strings.Contains(body, " Td ") || strings.Contains(body, " re ") {
+			pages = append(pages, body)
+		}
+	}
+	return pages
 }
 
 // paperWhiteOp matches one drawn string painted white, which is what a red band carries.
@@ -375,7 +417,7 @@ func TestSalePaperPaintsTheRedPalette(t *testing.T) {
 // TestSalePaperDrawsTheWholeDocument pins S15, S9 and S16 on the sheet: the business's record,
 // the number the database allocated, the issue moment, the issuer and the account, every line
 // with its quantity, its unit price and its subtotal, the total, what was collected, what is
-// left, and the two legends of the product drawn literally.
+// left, the stamp that says the sheet is not a fiscal invoice, and no warranty wording at all.
 func TestSalePaperDrawsTheWholeDocument(t *testing.T) {
 	data := renderPaperOK(t, paperSale())
 	dumpPaper(t, data)
@@ -386,12 +428,12 @@ func TestSalePaperDrawsTheWholeDocument(t *testing.T) {
 	if got := paperPageCount(data); got != 1 {
 		t.Fatalf("page count = %d, want 1", got)
 	}
-	// The raw bytes carry the number, the business and the two legends the product pins.
+	// The raw bytes carry the number, the business and the one stamp the product pins: the sheet
+	// is not a fiscal invoice. The warranty box is gone, and its wording with it.
 	for _, want := range []string{
 		"VM-1-000015",
 		"Ferreter\xeda San Jorge",
 		"Este documento no es una factura fiscal ni un comprobante de venta.",
-		"Venta sin garant\xeda y sin n\xfameros de serie: solo cantidades.",
 	} {
 		if !bytes.Contains(data, []byte(want)) {
 			t.Errorf("document does not contain %q", want)
@@ -440,9 +482,6 @@ func TestSalePaperDrawsTheWholeDocument(t *testing.T) {
 		"Bs 752.000,00",                 //
 		"El saldo no tiene vencimiento", // S11: no due date
 		"Este documento no es una factura fiscal ni un comprobante de venta.", // S15, literally
-		"Sin garantía", // S13
-		"Venta sin garantía y sin números de serie: solo cantidades.", // S15, literally
-		"La mercadería sale del stock del almacén",                    // S12: never a branch's shelf
 		"Entregado por",   // the two signature lines
 		"Recibí conforme", //
 		"Página 1 de 1",   // the footer of the paper
@@ -451,6 +490,9 @@ func TestSalePaperDrawsTheWholeDocument(t *testing.T) {
 			t.Errorf("the sheet does not draw %q:\n%s", want, text)
 		}
 	}
+	// The box that stated the sale carries no warranty left the sheet: none of its wording is
+	// drawn, nor carried in the raw bytes of the document.
+	paperAssertNoWarrantyWording(t, data)
 	// One row per line, and the quantity of each one drawn once: a sheet that carried a serial
 	// per piece would draw one record for every battery sold (S13).
 	for _, quantity := range []string{"6", "8", "2"} {
@@ -550,25 +592,28 @@ func TestSalePaperPrintsACancelledSale(t *testing.T) {
 		t.Errorf("the footer of a cancelled paper does not state it:\n%s", text)
 	}
 
-	// A live sale draws none of it.
-	live := paperDrawn(renderPaperOK(t, paperSale()))
+	// A cancelled sheet carries no warranty wording either: the removed box is not redrawn for a
+	// cancelled document.
+	paperAssertNoWarrantyWording(t, data)
+
+	// A live sale draws none of the cancellation.
+	liveData := renderPaperOK(t, paperSale())
+	live := paperDrawn(liveData)
 	for _, absent := range []string{"Venta cancelada", "Cancelada", "CANCELADA", "Motivo:"} {
 		if strings.Contains(live, absent) {
 			t.Errorf("a live sale draws the cancellation wording %q:\n%s", absent, live)
 		}
 	}
+	paperAssertNoWarrantyWording(t, liveData)
 }
 
 // TestSalePaperCarriesNoSerialOrWarranty pins S13 on the paper: the sheet carries quantities
-// and never a serial number, a warranty term or a per-piece record. The two legends of S15 are
-// the only place the word «garantía» is allowed, because they are what the product promises.
+// and never a serial number, a warranty term or a per-piece record. No legend of the sheet is
+// exempt any more: the box that said the sale carries no warranty left the paper, so the sheet
+// states no warranty wording at all.
 func TestSalePaperCarriesNoSerialOrWarranty(t *testing.T) {
 	data := renderPaperOK(t, paperSale())
 	text := paperDrawn(data)
-	for _, legend := range []string{"Venta sin garantía y sin números de serie: solo cantidades.",
-		"Sin garantía"} {
-		text = strings.ReplaceAll(text, legend, "")
-	}
 	for _, absent := range []string{"serie", "serial", "garantía", "garantia", "certificado",
 		"warranty", "número de garantía", "S/N", "unidad"} {
 		if strings.Contains(strings.ToLower(text), strings.ToLower(absent)) {
@@ -581,6 +626,7 @@ func TestSalePaperCarriesNoSerialOrWarranty(t *testing.T) {
 			t.Errorf("the sheet carries the per-piece label %q", column)
 		}
 	}
+	paperAssertNoWarrantyWording(t, data)
 }
 
 // TestSalePaperRefusesADocumentItCannotPrint is the renderer's fail-closed reader: a document
@@ -673,11 +719,40 @@ func TestSalePaperPaginatesALongDocument(t *testing.T) {
 			t.Fatalf("row %d rendered %d times, want exactly one", i, got)
 		}
 	}
-	// The heading band is redrawn on every page that carries rows, and the page that holds only
-	// the closing block has no band: an empty band would read as a table that lost its lines.
-	if got := bytes.Count(data, []byte("Precio unit.")); got != pages-1 {
-		t.Fatalf("the table head rendered %d times on %d page(s), want once per page of rows",
-			got, pages-1)
+	// The heading band is redrawn on every page that carries rows and on no other: a page that
+	// carried only the closing block has no band, because an empty band would read as a table that
+	// lost its lines. Each page is read on its own, so the rule holds wherever the closing block
+	// lands -- the paper of one document is not pinned to a page count.
+	pageStreams := paperPageStreams(t, data)
+	if len(pageStreams) != pages {
+		t.Fatalf("the document has %d page streams for %d page(s)", len(pageStreams), pages)
+	}
+	rowsPages, closingPage := 0, -1
+	for i, stream := range pageStreams {
+		hasRows := strings.Contains(stream, "MODELO-")
+		if hasRows {
+			rowsPages++
+		}
+		if hasHead := strings.Contains(stream, "Precio unit."); hasHead != hasRows {
+			t.Fatalf("page %d draws rows=%v with its heading band=%v, want them together",
+				i+1, hasRows, hasHead)
+		}
+		if strings.Contains(stream, "Total de la venta") {
+			if closingPage >= 0 {
+				t.Fatalf("the closing block is drawn on pages %d and %d", closingPage+1, i+1)
+			}
+			closingPage = i
+		}
+	}
+	if got := bytes.Count(data, []byte("Precio unit.")); got != rowsPages {
+		t.Fatalf("the table head rendered %d times on %d page(s) of rows", got, rowsPages)
+	}
+	// The removed warranty box is not replaced by a page of its own: with the widest document the
+	// contract admits the closing part still fits under the last rows, so the sheet ends on a page
+	// that carries both -- nothing is left floating on a page of its own.
+	if closingPage != len(pageStreams)-1 || !strings.Contains(pageStreams[closingPage], "MODELO-") {
+		t.Fatalf("the closing block is alone on page %d of %d, want it under the last rows",
+			closingPage+1, len(pageStreams))
 	}
 	if got := bytes.Count(data, []byte("Este documento no es una factura fiscal")); got != pages {
 		t.Fatalf("the legend rendered %d times on %d page(s), want once per page", got, pages)
