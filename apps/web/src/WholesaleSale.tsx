@@ -409,7 +409,7 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
             vendibles al por mayor. El stock que se descuenta es el del Almacén, nunca el de una sucursal.</p>
         </section>
 
-        <section className="pos-panel" aria-labelledby="wholesale-cart-step">
+        {issued === null && <section className="pos-panel" aria-labelledby="wholesale-cart-step">
           <div className="pos-panel-head">
             <div>
               <span className="wholesale-step">Paso 3</span>
@@ -458,17 +458,18 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
             </div>}
           <p className="pos-hint">No hay garantía ni números de serie: la venta mayorista lleva cantidades.
             {' '}{wholesaleLineLimitMessage}</p>
-        </section>
+        </section>}
       </div>
 
-      <section className="pos-cart" aria-labelledby="wholesale-money-step">
-        <div className="pos-panel">
+      <section className="pos-cart"
+        aria-labelledby={issued === null ? 'wholesale-money-step' : 'wholesale-issued-step'}>
+        {issued === null && <div className="pos-panel">
           <div className="pos-panel-head">
             <div>
               <span className="wholesale-step">Paso 4 · <kbd>F4</kbd></span>
               <h2 id="wholesale-money-step">Cobro de hoy</h2>
             </div>
-            <span className="wholesale-doc">{issued === null ? 'Número al emitir' : ''}</span>
+            <span className="wholesale-doc">Número al emitir</span>
           </div>
           <dl className="pos-totals">
             <div className="pos-row wholesale-total"><dt>Total de la venta</dt>
@@ -502,9 +503,9 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
           <p className="pos-hint">Esta venta no entra en la caja ni en las métricas de ninguna sucursal: es
             plata y stock del Almacén. El papel sale en Carta y dice que no es comprobante fiscal y que no
             lleva garantía.</p>
-        </div>
-        {issued !== null && <div className="pos-issued" aria-label="Venta emitida">
-          <h3>Venta emitida</h3>
+        </div>}
+        {issued !== null && <div className="pos-issued">
+          <h3 id="wholesale-issued-step">Venta emitida</h3>
           <span className="pos-issued-number">{issued.number}</span>
           <small>Total {formatMoney(moneyCents(issued.total))} · cobrado{' '}
             {formatMoney(moneyCents(issued.collected))} · queda a deber{' '}

@@ -69,6 +69,15 @@ async function ready(h: ReturnType<typeof harness>) {
 const businessButton = (name: string) => screen.getByRole('button', { name: new RegExp(name) });
 const catalogueRow = (name: string) => screen.getByText(name).closest('tr')!;
 const rail = () => within(screen.getByRole('region', { name: 'Cobro de hoy' }));
+const confirmAction = () => screen.getByRole('button', { name: 'Confirmar la venta y sacar el papel' });
+
+async function issueOnce() {
+  fireEvent.click(businessButton('Ferretería San Jorge'));
+  fireEvent.click(within(catalogueRow('CAR NS40ZL')).getByRole('button', { name: 'Agregar CAR NS40ZL' }));
+  fireEvent.change(screen.getByLabelText('Cobrado ahora en Bs'), { target: { value: '1.000,00' } });
+  fireEvent.click(confirmAction());
+  await screen.findByText('VM-1-000001');
+}
 
 describe('the wholesale sale desk', () => {
   it('sends nothing until a business is chosen, and shows the balance that business carries', async () => {
@@ -140,8 +149,6 @@ describe('the wholesale sale desk', () => {
     const paper = screen.getByRole('link', { name: /Descargar el papel/ });
     expect(paper).toHaveAttribute('href', '/api/wholesale/sales/1/sale.pdf');
     expect(paper).toHaveAttribute('download');
-    // The screen keeps what was issued in front of the operator.
-    expect(screen.getByLabelText('Cantidad de CAR NS40ZL')).toHaveValue('1');
   });
 
   it('shows a not_priced refusal naming the product and leaves the draft intact', async () => {
@@ -186,5 +193,98 @@ describe('the wholesale sale desk', () => {
     expect(rail().getByText('Bs 0,10')).toBeInTheDocument();
     // The business already owed 232.000,00 and the new sale leaves 0,10 more.
     expect(rail().getByText('Bs 232.000,10')).toBeInTheDocument();
+  });
+});
+
+describe('the desk once the sale is issued', () => {
+  it('draws no "Venta en curso" and no sold line: the draft is consumed, not left behind', async () => {
+    const h = harness();
+    await ready(h);
+    await issueOnce();
+    expect(h.posts()).toHaveLength(1);
+    // The section is gone entirely, empty state included: it never describes a sale that no
+    // longer exists.
+    expect(screen.queryByRole('heading', { name: 'Venta en curso' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Paso 3')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sin líneas todavía/)).not.toBeInTheDocument();
+    // No sold line is rendered: no quantity field, no remove action, no line subtotal.
+    expect(screen.queryByLabelText('Cantidad de CAR NS40ZL')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Quitar CAR NS40ZL' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restar una CAR NS40ZL' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sumar una CAR NS40ZL' })).not.toBeInTheDocument();
+    // Paso 1 and Paso 2 stay, so the desk still shows the business and the catalogue (S5, S6).
+    expect(screen.getByRole('heading', { name: '¿A qué negocio?' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Baterías con precio mayorista' })).toBeInTheDocument();
+    expect(businessButton('Ferretería San Jorge')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('draws no "Cobro de hoy": no total, no collected field, no debt and no confirm action', async () => {
+    const h = harness();
+    await ready(h);
+    await issueOnce();
+    expect(screen.queryByRole('region', { name: 'Cobro de hoy' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Total de la venta')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Cobrado ahora en Bs')).not.toBeInTheDocument();
+    expect(screen.queryByText('Queda a deber')).not.toBeInTheDocument();
+    expect(screen.queryByText('Saldo con esta venta')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cobrar cero es una venta a cuenta/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar la venta y sacar el papel' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('keeps the emitted document with its number, money and paper download', async () => {
+    const h = harness();
+    await ready(h);
+    await issueOnce();
+    const issued = within(screen.getByRole('region', { name: 'Venta emitida' }));
+    expect(issued.getByText('VM-1-000001')).toBeInTheDocument();
+    // What was issued: the total, what was collected and what the business still owes.
+    expect(issued.getByText(/Total Bs 84\.000,00 · cobrado Bs 1\.000,00 · queda a deber Bs 83\.000,00/))
+      .toBeInTheDocument();
+    expect(issued.getByText(/su saldo ahora es Bs 83\.000,00/)).toBeInTheDocument();
+    const paper = issued.getByRole('link', { name: 'Descargar el papel' });
+    expect(paper).toHaveAttribute('href', '/api/wholesale/sales/1/sale.pdf');
+    expect(paper).toHaveAttribute('download');
+  });
+
+  it('"Nueva venta" restores both hidden sections and a fresh issue is possible', async () => {
+    const h = harness({ issue: body => {
+      const sent = JSON.parse(body) as { collected_at_issue: string };
+      const collected = sent.collected_at_issue;
+      const balance = collected === '0.00' ? '84000.00' : '83000.00';
+      return json(issuedBody(1, '84000.00', collected, balance), 201);
+    } });
+    await ready(h);
+    await issueOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva venta' }));
+    // The draft section is back, empty, and with its empty state in front of the operator.
+    expect(screen.getByRole('heading', { name: 'Venta en curso' })).toBeInTheDocument();
+    expect(screen.getByText(/Sin líneas todavía/)).toBeInTheDocument();
+    // The money rail is back with nothing collected and the emitted document gone.
+    expect(screen.getByRole('region', { name: 'Cobro de hoy' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Cobrado ahora en Bs')).toHaveValue('');
+    expect(screen.queryByRole('region', { name: 'Venta emitida' })).not.toBeInTheDocument();
+    expect(screen.queryByText('VM-1-000001')).not.toBeInTheDocument();
+
+    fireEvent.click(within(catalogueRow('CAR NS40ZL')).getByRole('button', { name: 'Agregar CAR NS40ZL' }));
+    expect(confirmAction()).toBeEnabled();
+    fireEvent.click(confirmAction());
+    await waitFor(() => expect(h.posts()).toHaveLength(2));
+    expect(await screen.findByText('VM-1-000001')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Venta en curso' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the duplicate-sale guard: a second issue attempt sends no request', async () => {
+    const h = harness();
+    await ready(h);
+    await issueOnce();
+    expect(h.posts()).toHaveLength(1);
+    // The confirm action is not offered, and the shortcut cannot reach past the guard.
+    expect(screen.queryByRole('button', { name: 'Confirmar la venta y sacar el papel' }))
+      .not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Enter', ctrlKey: true });
+    // issueSale runs synchronously up to its guard, so a request would already be here.
+    expect(h.posts()).toHaveLength(1);
+    expect(screen.getByRole('region', { name: 'Venta emitida' })).toBeInTheDocument();
   });
 });
