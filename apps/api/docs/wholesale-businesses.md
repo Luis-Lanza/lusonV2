@@ -246,10 +246,13 @@ read of the view, not a cached number.
 
 ## Wiring
 
-The book mounts on the composed API at the end of the chain:
+The book mounts on the composed API, and the wholesale sale of the same vertical mounts after
+it on the same store:
 
 ```go
-api, err = httpapi.NewWithBusinesses(api, service, cfg, wholesale.New(pool))
+wholesaleStore := wholesale.New(pool)
+api, err = httpapi.NewWithBusinesses(api, service, cfg, wholesaleStore)
+api, err = httpapi.NewWithWholesaleSales(api, service, cfg, wholesaleStore)
 ```
 
 `NewWithBusinesses` owns only `/api/wholesale/businesses` and its action path; every other

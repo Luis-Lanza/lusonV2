@@ -213,10 +213,18 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("API initialization failed")
 	}
-	// The warehouse's customer book mounts last: it owns only its own prefix, it is the
+	// The warehouse's customer book mounts next: it owns only its own prefix, it is the
 	// only surface that writes a business, and every composed surface keeps its exact
 	// behavior.
-	api, err = httpapi.NewWithBusinesses(api, service, httpCfg, wholesale.New(pool))
+	wholesaleStore := wholesale.New(pool)
+	api, err = httpapi.NewWithBusinesses(api, service, httpCfg, wholesaleStore)
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
+	// The wholesale sale mounts last: the same vertical's own document, beside the book it
+	// names and never inside a branch surface. It owns only its own prefix and writes no
+	// branch's cash, closing or ledger (S1, S12).
+	api, err = httpapi.NewWithWholesaleSales(api, service, httpCfg, wholesaleStore)
 	if err != nil {
 		return errors.New("API initialization failed")
 	}
