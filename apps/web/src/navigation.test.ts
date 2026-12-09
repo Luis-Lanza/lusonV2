@@ -147,6 +147,19 @@ describe('T6 private navigation and existing transfer paths', () => {
     window.history.replaceState(null, '', '/#/garantias/usadas/2');
     expect(readNavigation()).toEqual({ section: 'inventory' });
   });
+  it('gives the wholesale sale desk a hash of its own beside the business registry', () => {
+    expect(navigationHash({ section: 'wholesaleSale' })).toBe('#/venta-mayorista');
+    writeNavigation({ section: 'wholesaleSale' });
+    expect(window.location.hash).toBe('#/venta-mayorista');
+    expect(readNavigation()).toEqual({ section: 'wholesaleSale' });
+    // The desk never swallows the registry, and a path below it is not a screen.
+    window.history.replaceState(null, '', '/#/negocios');
+    expect(readNavigation()).toEqual({ section: 'businesses' });
+    for (const hash of ['/#/venta-mayorista/3', '/#/venta-mayorista-negocios']) {
+      window.history.replaceState(null, '', hash);
+      expect(readNavigation()).toEqual({ section: 'inventory' });
+    }
+  });
   it('gives the warehouse business registry a hash of its own', () => {
     expect(navigationHash({ section: 'businesses' })).toBe('#/negocios');
     writeNavigation({ section: 'businesses' });

@@ -33,6 +33,7 @@ import Metrics from './Metrics';
 import MetricsConsolidated from './MetricsConsolidated';
 import Ledger from './Ledger';
 import WholesaleBusinesses from './WholesaleBusinesses';
+import WholesaleSale from './WholesaleSale';
 import WarehouseTransferAudit from './WarehouseTransferAudit';
 import WarrantyCases from './WarrantyCases';
 import WarehouseWarrantySection from './WarehouseWarrantySection';
@@ -103,7 +104,7 @@ function Pager({ state }: { state: Controller }) {
     </div>
   </footer>;
 }
-function Navigation({ mobile = false, transfers, disabled, actionCount, countUnavailable, warrantyCount, warrantyUnavailable, onInventory, onPending, privateSection, admin, onAdmin, onPassword, stock, stockActive, onStock, adjustments, adjustmentsActive, onAdjustments, catalog, catalogActive, onCatalog, settlements, settlementsActive, onSettlements, settlementDecision, settlementDecisionActive, onSettlementDecision, sales, salesActive, onSales, salesHistory, salesHistoryActive, onSalesHistory, proformas, proformasActive, onProformas, proformasHistory, proformasHistoryActive, onProformasHistory, purchases, purchasesActive, onPurchases, cash, cashActive, onCash, metrics, metricsActive, onMetrics, metricsConsolidated, metricsConsolidatedActive, onMetricsConsolidated, ledger, ledgerActive, onLedger, businesses, businessesActive, onBusinesses, dispatchAudit, dispatchAuditActive, onDispatchAudit, warranty, warrantyActive, onWarranty }: {
+function Navigation({ mobile = false, transfers, disabled, actionCount, countUnavailable, warrantyCount, warrantyUnavailable, onInventory, onPending, privateSection, admin, onAdmin, onPassword, stock, stockActive, onStock, adjustments, adjustmentsActive, onAdjustments, catalog, catalogActive, onCatalog, settlements, settlementsActive, onSettlements, settlementDecision, settlementDecisionActive, onSettlementDecision, sales, salesActive, onSales, salesHistory, salesHistoryActive, onSalesHistory, proformas, proformasActive, onProformas, proformasHistory, proformasHistoryActive, onProformasHistory, purchases, purchasesActive, onPurchases, cash, cashActive, onCash, metrics, metricsActive, onMetrics, metricsConsolidated, metricsConsolidatedActive, onMetricsConsolidated, ledger, ledgerActive, onLedger, businesses, businessesActive, onBusinesses, wholesaleSale, wholesaleSaleActive, onWholesaleSale, dispatchAudit, dispatchAuditActive, onDispatchAudit, warranty, warrantyActive, onWarranty }: {
   mobile?: boolean; transfers: boolean; disabled: boolean; actionCount: string | null; countUnavailable: boolean;
   warrantyCount: string | null; warrantyUnavailable: boolean;
   onInventory: () => void; onPending: () => void; privateSection?: string; admin: boolean;
@@ -123,6 +124,7 @@ function Navigation({ mobile = false, transfers, disabled, actionCount, countUna
   onMetricsConsolidated: () => void;
   ledger: boolean; ledgerActive: boolean; onLedger: () => void;
   businesses: boolean; businessesActive: boolean; onBusinesses: () => void;
+  wholesaleSale: boolean; wholesaleSaleActive: boolean; onWholesaleSale: () => void;
   dispatchAudit: boolean; dispatchAuditActive: boolean; onDispatchAudit: () => void;
   warranty: boolean; warrantyActive: boolean; onWarranty: () => void;
 }) {
@@ -135,7 +137,7 @@ function Navigation({ mobile = false, transfers, disabled, actionCount, countUna
   const warrantyStatus = warrantyCount !== null ? `Casos de garantía que esperan tu acción: ${warrantyCount}`
     : warrantyUnavailable ? 'Contador de casos de garantía no disponible.' : 'Consultando casos de garantía…';
   return <nav className={mobile ? 'bottom-nav' : 'side-nav'} aria-label={mobile ? 'Navegación móvil' : 'Navegación principal'}>
-    <a href="#inventario" aria-current={!transfers && !privateSection && !stockActive && !adjustmentsActive && !catalogActive && !settlementsActive && !settlementDecisionActive && !salesActive && !salesHistoryActive && !proformasActive && !proformasHistoryActive && !purchasesActive && !cashActive && !metricsActive && !metricsConsolidatedActive && !ledgerActive && !businessesActive && !dispatchAuditActive && !warrantyActive ? 'page' : undefined} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onInventory(); }}><Icon name="inventory" /><span>Inventario</span></a>
+    <a href="#inventario" aria-current={!transfers && !privateSection && !stockActive && !adjustmentsActive && !catalogActive && !settlementsActive && !settlementDecisionActive && !salesActive && !salesHistoryActive && !proformasActive && !proformasHistoryActive && !purchasesActive && !cashActive && !metricsActive && !metricsConsolidatedActive && !ledgerActive && !businessesActive && !wholesaleSaleActive && !dispatchAuditActive && !warrantyActive ? 'page' : undefined} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onInventory(); }}><Icon name="inventory" /><span>Inventario</span></a>
     <button type="button" disabled={disabled} aria-current={transfers ? 'page' : undefined} aria-describedby={statusID} onClick={onPending}><Icon name="transfer" /><span>Transferencias</span>
       <span className={'transfer-action-badge' + (actionCount === null ? ' unknown' : actionCount === '0' ? ' zero' : '')} aria-hidden="true">{actionCount ?? (countUnavailable ? '—' : '…')}</span>
     </button>
@@ -153,6 +155,7 @@ function Navigation({ mobile = false, transfers, disabled, actionCount, countUna
     {metrics && <button type="button" disabled={disabled} aria-current={metricsActive ? 'page' : undefined} onClick={onMetrics}><Icon name="metrics" /><span>Métricas</span></button>}
     {metricsConsolidated && <button type="button" disabled={disabled} aria-current={metricsConsolidatedActive ? 'page' : undefined} onClick={onMetricsConsolidated}><Icon name="metrics" /><span>Métricas de sucursales</span></button>}
     {businesses && <button type="button" disabled={disabled} aria-current={businessesActive ? 'page' : undefined} onClick={onBusinesses}><Icon name="administration" /><span>Negocios</span></button>}
+    {wholesaleSale && <button type="button" disabled={disabled} aria-current={wholesaleSaleActive ? 'page' : undefined} onClick={onWholesaleSale}><Icon name="sale" /><span>Venta mayorista</span></button>}
     {ledger && <button type="button" disabled={disabled} aria-current={ledgerActive ? 'page' : undefined} onClick={onLedger}><Icon name="history" /><span>Libro de todo</span></button>}
     {dispatchAudit && <button type="button" disabled={disabled} aria-current={dispatchAuditActive ? 'page' : undefined} onClick={onDispatchAudit}><Icon name="transfer" /><span>Auditoría de despachos</span></button>}
     {warranty && <button type="button" disabled={disabled} aria-current={warrantyActive ? 'page' : undefined} aria-describedby={warrantyStatusID} onClick={onWarranty}><Icon name="history" /><span>Garantías</span>
@@ -317,6 +320,9 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
   // El registro de negocios de la venta mayorista es del Almacén y de nadie más (S7, S17): una sucursal
   // no lo ve en la barra lateral ni lo alcanza con un hash escrito.
   const businesses = warehouse && route.section === 'businesses';
+  // El mostrador mayorista es del Almacén y de nadie más (S5, S17): una sucursal no lo ve en la
+  // barra lateral ni lo alcanza con un hash escrito.
+  const wholesaleSale = warehouse && route.section === 'wholesaleSale';
   // The audit of every dispatch is the warehouse's own reading of the transfer cycle, and read only (S1,
   // S10): a branch neither sees it in the sidebar nor reaches it with a typed hash, exactly like the ledger
   // beside it.
@@ -459,6 +465,11 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
     if (navDisabled || businesses || latest !== ownerTag) return;
     changeRoute({ section: 'businesses' });
   }
+  function navigateWholesaleSale() {
+    const latest = transferViewOwner(state.getTransferAuthority());
+    if (navDisabled || wholesaleSale || latest !== ownerTag) return;
+    changeRoute({ section: 'wholesaleSale' });
+  }
   function navigateDispatchAudit() {
     const latest = transferViewOwner(state.getTransferAuthority());
     if (navDisabled || dispatchAudit || latest !== ownerTag) return;
@@ -494,14 +505,15 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
     onMetricsConsolidated: navigateConsolidatedMetrics,
     ledger: warehouse, ledgerActive: ledger, onLedger: navigateLedger,
     businesses: warehouse, businessesActive: businesses, onBusinesses: navigateBusinesses,
+    wholesaleSale: warehouse, wholesaleSaleActive: wholesaleSale, onWholesaleSale: navigateWholesaleSale,
     dispatchAudit: warehouse, dispatchAuditActive: dispatchAudit, onDispatchAudit: navigateDispatchAudit,
     warranty: branch || warehouse, warrantyActive: warranty, onWarranty: navigateWarranty,
     onAdmin: () => navigatePrivate('administration'), onPassword: () => navigatePrivate('password'), onInventory: () => navigate(false), onPending: () => navigate(true) };
   return <div className={'app-shell' + (warehouse ? ' warehouse' : '') + (privateSection ? ' private-shell' : '')}>
     <aside className="sidebar" hidden={mobile}><div><Brand />{!mobile && <Navigation {...navigation} />}</div><div className="sidebar-footer"><div className="identity"><strong>{identity.username}</strong><small className="assigned-location">{identity.location.name}</small></div><button className="logout" type="button" disabled={state.authBusy} onClick={() => void state.logout()}><Icon name="logout" />Cerrar sesión</button></div></aside>
-    <header className="app-header" hidden={mobile}><strong>Luson {administration ? 'Administración' : password ? 'Mi contraseña' : stock ? 'Ingresos' : adjustments ? 'Ajustes de stock' : catalog ? 'Catálogo' : settlements ? 'Rendiciones' : settlementDecision ? 'Rendición de cuentas' : sales ? 'Punto de venta' : salesHistory ? 'Historial de ventas' : proformas ? 'Proformas' : proformasHistory ? 'Historial de proformas' : purchases ? 'Compras' : cash ? 'Caja' : metrics ? 'Métricas' : consolidatedMetrics ? 'Métricas de sucursales' : ledger ? 'Libro de todo' : businesses ? 'Negocios' : dispatchAudit ? 'Auditoría de despachos' : warranty ? 'Garantías' : transfers ? 'Transferencias' : 'Inventario'}</strong><span><Icon name="warehouse" />Ubicación asignada: <b>{identity.location.name}</b></span></header>
+    <header className="app-header" hidden={mobile}><strong>Luson {administration ? 'Administración' : password ? 'Mi contraseña' : stock ? 'Ingresos' : adjustments ? 'Ajustes de stock' : catalog ? 'Catálogo' : settlements ? 'Rendiciones' : settlementDecision ? 'Rendición de cuentas' : sales ? 'Punto de venta' : salesHistory ? 'Historial de ventas' : proformas ? 'Proformas' : proformasHistory ? 'Historial de proformas' : purchases ? 'Compras' : cash ? 'Caja' : metrics ? 'Métricas' : consolidatedMetrics ? 'Métricas de sucursales' : ledger ? 'Libro de todo' : businesses ? 'Negocios' : wholesaleSale ? 'Venta mayorista' : dispatchAudit ? 'Auditoría de despachos' : warranty ? 'Garantías' : transfers ? 'Transferencias' : 'Inventario'}</strong><span><Icon name="warehouse" />Ubicación asignada: <b>{identity.location.name}</b></span></header>
     <header className="mobile-header" hidden={!mobile}><div><Brand /><button type="button" aria-label="Cerrar sesión" disabled={state.authBusy} onClick={() => void state.logout()}><Icon name="logout" /></button></div><div className="mobile-identity"><span><Icon name="warehouse" />{identity.location.name}</span><span>{identity.username}</span></div></header>
-    <main id={transfers ? 'transferencias' : stock ? 'ingresos' : settlements ? 'rendiciones' : settlementDecision ? 'rendicion' : adjustments ? 'ajustes' : catalog ? 'catalogo' : sales ? 'ventas' : salesHistory ? 'historial-ventas' : proformas ? 'proformas' : proformasHistory ? 'historial-proformas' : purchases ? 'compras' : cash ? 'caja' : metrics ? 'metricas' : consolidatedMetrics ? 'metricas-sucursales' : ledger ? 'libro-de-todo' : businesses ? 'negocios' : dispatchAudit ? 'auditoria-despachos' : warranty ? 'garantias' : 'inventario'} className="inventory-main">
+    <main id={transfers ? 'transferencias' : stock ? 'ingresos' : settlements ? 'rendiciones' : settlementDecision ? 'rendicion' : adjustments ? 'ajustes' : catalog ? 'catalogo' : sales ? 'ventas' : salesHistory ? 'historial-ventas' : proformas ? 'proformas' : proformasHistory ? 'historial-proformas' : purchases ? 'compras' : cash ? 'caja' : metrics ? 'metricas' : consolidatedMetrics ? 'metricas-sucursales' : ledger ? 'libro-de-todo' : businesses ? 'negocios' : wholesaleSale ? 'venta-mayorista' : dispatchAudit ? 'auditoria-despachos' : warranty ? 'garantias' : 'inventario'} className="inventory-main">
       {administration && adminOwner ? <AccountAdministration key={adminOwner} controller={state} owner={adminOwner}
         initialTab={route.section === 'administration' && route.screen === 'branches' ? 'branches' : 'accounts'} />
         : password && passwordOwner ? <PasswordChange key={passwordOwner} controller={state} owner={passwordOwner} onBack={() => navigate(false)} />
@@ -553,6 +565,8 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
         : ledger ? <p role="status">Verificando la sesión del Almacén…</p>
         : businesses && adminOwner ? <WholesaleBusinesses key={`negocios-${adminOwner}`} csrf={csrf} />
         : businesses ? <p role="status">Verificando la sesión del Almacén…</p>
+        : wholesaleSale && adminOwner ? <WholesaleSale key={`venta-mayorista-${adminOwner}`} csrf={csrf} />
+        : wholesaleSale ? <p role="status">Verificando la sesión del Almacén…</p>
         : dispatchAudit && adminOwner
           ? <WarehouseTransferAudit key={`auditoria-despachos-${adminOwner}`} />
         : dispatchAudit ? <p role="status">Verificando la sesión del Almacén…</p>

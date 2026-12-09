@@ -1,6 +1,6 @@
 import { transferDetailPath } from './transferModel';
 
-export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'businesses' } | { section: 'dispatchAudit' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
+export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'businesses' } | { section: 'wholesaleSale' } | { section: 'dispatchAudit' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
 
 export function readNavigation(): NavigationRoute {
   const hash = window.location.hash;
@@ -41,6 +41,9 @@ export function readNavigation(): NavigationRoute {
   // El registro de negocios de la venta mayorista: del Almacén y de nadie más (S7, S17), con su propio
   // hash, y una pantalla que ninguna sucursal ve en su barra lateral.
   if (hash === '#/negocios') return { section: 'businesses' };
+  // El mostrador mayorista del Almacén: su propio hash, al lado del registro de negocios, y una
+  // pantalla que ninguna sucursal ve en su barra lateral ni alcanza con un hash escrito (S5, S17).
+  if (hash === '#/venta-mayorista') return { section: 'wholesaleSale' };
   // The audit of every dispatch is the warehouse's own reading of the transfer cycle, and read only: its own
   // hash beside the ledger's, and its own gate (S1, S10).
   if (hash === '#/auditoria-despachos') return { section: 'dispatchAudit' };
@@ -85,6 +88,7 @@ export function navigationHash(route: NavigationRoute): string {
   if (route.section === 'metricsConsolidated') return '#/metricas-sucursales';
   if (route.section === 'ledger') return '#/libro-de-todo';
   if (route.section === 'businesses') return '#/negocios';
+  if (route.section === 'wholesaleSale') return '#/venta-mayorista';
   if (route.section === 'dispatchAudit') return '#/auditoria-despachos';
   if (route.section === 'warranty') return route.screen === 'used-stock' ? '#/garantias/usadas' : '#/garantias';
   if (route.section === 'settlements') return '#/rendiciones';

@@ -164,7 +164,7 @@ function persistedText(value: unknown, max: number, mandatory: boolean): string 
 }
 
 /** One record of the book, read strictly: exact keys and a coherent retirement fact. */
-function record(value: unknown): WholesaleBusiness {
+export function parseWholesaleBusinessValue(value: unknown): WholesaleBusiness {
   const business = fields(value, ['id', 'name', 'phone', 'document', 'address', 'retired', 'retired_at', 'balance']);
   if (typeof business.retired !== 'boolean') return invalidResponse();
   const retired_at = business.retired_at === null ? null : timestamp(business.retired_at);
@@ -182,7 +182,7 @@ function record(value: unknown): WholesaleBusiness {
 
 /** Parses one created, edited or retired business from its own reply. */
 export function parseWholesaleBusiness(raw: string): WholesaleBusiness {
-  return record(decode(raw));
+  return parseWholesaleBusinessValue(decode(raw));
 }
 
 /**
@@ -203,7 +203,7 @@ export function parseWholesaleBusinessesPage(raw: string): WholesaleBusinessesPa
   const ids = new Set<number>();
   let retiredSeen = false;
   const businesses = page.businesses.map(value => {
-    const business = record(value);
+    const business = parseWholesaleBusinessValue(value);
     if (ids.has(business.id)) return invalidResponse();
     ids.add(business.id);
     // The contract's order: the active businesses first and the retired ones last.

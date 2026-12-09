@@ -2722,3 +2722,61 @@ describe('warehouse business registry section', () => {
     expect(registryCalls(mock)).toHaveLength(1);
   });
 });
+
+// S5, S6, S8, S10, S11 · el mostrador mayorista es del Almacén: vende baterías con precio
+// mayorista, elige el negocio del registro y no toca la caja ni la navegación de una sucursal.
+describe('warehouse wholesale sale section', () => {
+  const saleBusinesses = JSON.stringify({ businesses: [
+    { id: 1, name: 'Ferretería San Jorge', phone: '3 344 1120', document: '1842905011',
+      address: 'Av. Grigotá 780', retired: false, retired_at: null, balance: '232000.00' },
+  ], page: 1, page_size: 10, total_businesses: 1 });
+  const salePrices = JSON.stringify({ rows: [
+    { kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL', capacity_ah: '35',
+      polarities: ['L'], cells: ['B5'], wholesale_price: { price: '84000.00', updated_at: '2026-11-04T10:00:00Z',
+        updated_by_account_id: 1, updated_by_display_name: 'Almacén' } },
+  ], page: 1, page_size: 50, total: 1 });
+  const saleStock = JSON.stringify({ location: { id: 1, name: 'Almacén' }, items: [
+    { variant_id: 18, catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL', detail: '35 Ah · L',
+      battery: { brand: 'CAR', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null,
+      existing: 42, reserved: 0, available: 42 },
+  ], page: 1, page_size: 50, total_variants: 1 });
+  const saleCalls = (mock: ReturnType<typeof setup>, prefix: string) => mock.mock.calls
+    .filter(([url]) => String(url).startsWith(prefix));
+
+  it('offers Venta mayorista beside Negocios and opens the desk without issuing anything', async () => {
+    const mock = setup(session, url => url.startsWith('/api/wholesale/businesses?')
+      ? Promise.resolve(new Response(saleBusinesses, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      : url.startsWith('/api/catalog/wholesale-prices?')
+        ? Promise.resolve(new Response(salePrices, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        : url.startsWith('/api/inventory?')
+          ? Promise.resolve(new Response(saleStock, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+          : undefined);
+    render(<App />);
+    const navigation = await screen.findByRole('navigation', { name: 'Navegación principal' });
+    expect(within(navigation).getByRole('button', { name: 'Negocios' })).toBeInTheDocument();
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Venta mayorista' }));
+    await screen.findByRole('heading', { level: 1, name: 'Nueva venta mayorista' });
+    expect(window.location.hash).toBe('#/venta-mayorista');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'venta-mayorista');
+    expect(screen.getByText('Luson Venta mayorista')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Venta mayorista' })).toHaveAttribute('aria-current', 'page');
+    expect(saleCalls(mock, '/api/wholesale/businesses?')).toHaveLength(1);
+    expect(saleCalls(mock, '/api/catalog/wholesale-prices?')).toHaveLength(1);
+    // The shell reads its own inventory page and the desk reads the warehouse stock once.
+    expect(saleCalls(mock, '/api/inventory?').some(([url]) => String(url).includes('page_size=50'))).toBe(true);
+    expect(mock.mock.calls.some(([, init]) => init?.method !== undefined && init.method !== 'GET')).toBe(false);
+  });
+
+  it('hides the desk from a branch identity and falls back from its typed hash to inventory', async () => {
+    window.history.replaceState(null, '', '/#/venta-mayorista');
+    const mock = setup({ ...session, identity: { ...identity, account_id: 2, location: metadata.locations[1] } });
+    render(<App />); await inventory();
+    expect(screen.queryByRole('button', { name: 'Venta mayorista' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Nueva venta mayorista' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
+    expect(saleCalls(mock, '/api/wholesale/businesses?')).toHaveLength(0);
+    expect(saleCalls(mock, '/api/catalog/wholesale-prices?')).toHaveLength(0);
+    expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+});
