@@ -1,8 +1,11 @@
 import {
-  canonicalCatalogPriceInput, catalogPricesPath, matchesCatalogPriceInput, parseCatalogPriceResult,
-  parseCatalogPrices, parseCatalogPricesError, parseCatalogPricesWriteError, validCatalogPricesQuery,
+  canonicalCatalogPriceInput, canonicalWholesalePriceInput, catalogPricesPath, matchesCatalogPriceInput,
+  matchesWholesalePriceInput, parseCatalogPriceResult, parseCatalogPrices, parseCatalogPricesError,
+  parseCatalogPricesWriteError, parseWholesalePriceResult, parseWholesalePrices, parseWholesalePricesError,
+  validCatalogPricesQuery, validWholesalePricesQuery, wholesalePricesPath,
   type CatalogPriceInput, type CatalogPriceResult, type CatalogPricesErrorCode,
-  type CatalogPricesPage, type CatalogPricesQuery,
+  type CatalogPricesPage, type CatalogPricesQuery, type WholesalePriceInput, type WholesalePriceResult,
+  type WholesalePricesPage, type WholesalePricesQuery,
 } from './catalogPricesModel';
 
 export class CatalogPricesAPIError extends Error {
@@ -91,6 +94,78 @@ export function createCatalogPricesAPI(fetch: typeof globalThis.fetch = globalTh
       try { result = parseCatalogPriceResult(raw); } catch { throw malformed(); }
       // The reply must repeat the exact write this client sent.
       if (!matchesCatalogPriceInput(sent, result)) throw malformed();
+      return result;
+    },
+
+    /**
+     * Reads the wholesale collection: one page of batteries and their own amount, on
+     * its own warehouse-only route. It is never part of the branch matrix payload.
+     */
+    async wholesale(query: WholesalePricesQuery, signal?: AbortSignal): Promise<WholesalePricesPage> {
+      let path: string;
+      try {
+        if (!validWholesalePricesQuery(query)) throw new Error('Invalid query');
+        path = wholesalePricesPath(query);
+      } catch { throw new CatalogPricesAPIError('invalid_request', null); }
+      let reply: Response;
+      let raw: string;
+      try {
+        reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
+        raw = await reply.text();
+      } catch (error) {
+        const aborted = signal?.aborted === true
+          || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
+        throw new CatalogPricesAPIError(aborted ? 'aborted' : 'network', null);
+      }
+      const malformed = () => new CatalogPricesAPIError('invalid_response', reply.status);
+      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
+      if (reply.status !== 200) {
+        let code: CatalogPricesErrorCode;
+        try { code = parseWholesalePricesError(raw, reply.status); } catch { throw malformed(); }
+        throw new CatalogPricesAPIError(code, reply.status);
+      }
+      let page: WholesalePricesPage;
+      try { page = parseWholesalePrices(raw); } catch { throw malformed(); }
+      // A page that does not answer the exact query is not evidence about it.
+      if (page.page !== query.page || page.page_size !== query.page_size) throw malformed();
+      return page;
+    },
+
+    /**
+     * Writes one wholesale amount: one battery and one amount, with its own CSRF
+     * header. There is no delete path — an unticked box simply never calls this.
+     */
+    async setWholesale(input: WholesalePriceInput, csrf: string,
+      signal?: AbortSignal): Promise<WholesalePriceResult> {
+      let body: string;
+      let sent: WholesalePriceInput;
+      try {
+        if (typeof csrf !== 'string' || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error('Missing CSRF token');
+        sent = canonicalWholesalePriceInput(input);
+        body = JSON.stringify(sent);
+      } catch { throw new CatalogPricesAPIError('invalid_request', null); }
+      let reply: Response;
+      let raw: string;
+      try {
+        reply = await fetch('/api/catalog/wholesale-prices', { method: 'PUT', credentials: 'same-origin',
+          cache: 'no-store', signal,
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body });
+        raw = await reply.text();
+      } catch (error) {
+        const aborted = signal?.aborted === true
+          || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
+        throw new CatalogPricesAPIError(aborted ? 'aborted' : 'network', null);
+      }
+      const malformed = () => new CatalogPricesAPIError('invalid_response', reply.status);
+      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
+      if (reply.status !== 200) {
+        let code: CatalogPricesErrorCode;
+        try { code = parseWholesalePricesError(raw, reply.status); } catch { throw malformed(); }
+        throw new CatalogPricesAPIError(code, reply.status);
+      }
+      let result: WholesalePriceResult;
+      try { result = parseWholesalePriceResult(raw); } catch { throw malformed(); }
+      if (!matchesWholesalePriceInput(sent, result)) throw malformed();
       return result;
     },
   };

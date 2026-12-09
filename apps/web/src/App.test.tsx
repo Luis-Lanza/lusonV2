@@ -34,6 +34,13 @@ class AppSource {
   removeEventListener(kind: string, callback: EventListener) { this.listeners.get(kind)?.delete(callback); }
   emit(kind: string, data = '{}') { for (const callback of this.listeners.get(kind) ?? []) callback(new MessageEvent(kind, { data })); }
 }
+// The catalogue reads the wholesale amount from its own warehouse-only collection,
+// joined to the matrix by catalogue entry: a battery with none reads it as null.
+const wholesaleCatalogPage = JSON.stringify({
+  rows: [{ kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL', capacity_ah: '35',
+    polarities: ['L', 'R'], cells: ['B5', 'C5'], wholesale_price: null }],
+  page: 1, page_size: 10, total: 1,
+});
 function setup(current: unknown = anonymous, override?: (url: string, init: RequestInit) => Promise<Response> | undefined) {
   AppSource.instances = []; vi.stubGlobal('EventSource', AppSource);
   const mock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -65,6 +72,11 @@ function setup(current: unknown = anonymous, override?: (url: string, init: Requ
           name: 'TOYO · NS40ZL', detail: '6.5 Ah · L',
           battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '6.5', polarity: 'L' }, fields: null }] }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+    // The catalogue reads the wholesale amount from its own warehouse-only collection.
+    if (url.startsWith('/api/catalog/wholesale-prices?')) {
+      return Promise.resolve(new Response(wholesaleCatalogPage,
+        { status: 200, headers: { 'Content-Type': 'application/json' } }));
     }
     if (!url.startsWith('/api/inventory?')) throw new Error('Unexpected mocked URL: ' + url);
     const params = new URL(url, 'http://localhost').searchParams;

@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 import CatalogPrices from './CatalogPrices';
 import {
-  catalogPriceBranchMessage, catalogPriceOrderMessage, catalogPricesErrorMessages, catalogPricesListUnavailable,
+  catalogPriceDestinationMessage, catalogPriceOrderMessage, catalogPriceWholesaleMessage,
+  catalogPricesErrorMessages, catalogPricesListUnavailable,
 } from './catalogPricesModel';
 
 const csrf = 'c'.repeat(43);
@@ -39,15 +40,39 @@ const resultBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   catalog_entry_id: 1, written: 2, branch_ids: [2, 3], min_price: '85000.00', suggested_price: '96000.00',
   ...overrides,
 });
+// The wholesale amount has a read of its own, warehouse-only, joined to the matrix
+// by `catalog_entry_id`: it never travels inside the branch payload.
+const wholesalePrice = (overrides: Record<string, unknown> = {}) => ({
+  price: '84000.00', updated_at: '2026-11-04T10:00:00Z', updated_by_account_id: 1,
+  updated_by_display_name: 'Almacén', ...overrides,
+});
+const wholesaleOf = (entryId: number, amount: Record<string, unknown> | null = null) => ({
+  kind: 'battery', catalog_entry_id: entryId, brand: 'CAR', model: `NS40ZL-${entryId}`, capacity_ah: '35',
+  polarities: ['L', 'R'], cells: [], wholesale_price: amount,
+});
+const wholesalePageBody = (rows: readonly unknown[] = [wholesaleOf(1), wholesaleOf(3)]) => JSON.stringify({
+  rows, page: 1, page_size: 10, total: rows.length,
+});
+const wholesaleResultBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  catalog_entry_id: 1, price: '84000.00', ...overrides,
+});
 
 function harness(options: {
   page?: (url: string) => Response | Promise<Response>;
+  wholesale?: (url: string) => Response | Promise<Response>;
   write?: (body: string) => Response | Promise<Response>;
+  wholesaleWrite?: (body: string) => Response | Promise<Response>;
 } = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
     const url = String(input);
     calls.push({ url, init });
+    if (url === '/api/catalog/wholesale-prices') {
+      return options.wholesaleWrite?.(String(init.body)) ?? json(wholesaleResultBody());
+    }
+    if (url.startsWith('/api/catalog/wholesale-prices?')) {
+      return options.wholesale?.(url) ?? json(wholesalePageBody());
+    }
     if (url === '/api/catalog/prices') return options.write?.(String(init.body)) ?? json(resultBody());
     // The product tab is the same read with the other kind: the default page follows it.
     if (url.startsWith('/api/catalog/prices?')) {
@@ -56,7 +81,9 @@ function harness(options: {
     throw new Error('Unexpected mocked URL: ' + url);
   });
   return { fetcher, calls, reads: () => calls.filter(call => call.url.startsWith('/api/catalog/prices?')),
-    writes: () => calls.filter(call => call.url === '/api/catalog/prices') };
+    writes: () => calls.filter(call => call.url === '/api/catalog/prices'),
+    wholesaleReads: () => calls.filter(call => call.url.startsWith('/api/catalog/wholesale-prices?')),
+    wholesaleWrites: () => calls.filter(call => call.url === '/api/catalog/wholesale-prices') };
 }
 
 const pickRow = (label: string) => screen.getAllByRole('row')
@@ -209,7 +236,7 @@ describe('product catalogue', () => {
     expect(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal A' })).toBeChecked();
     expect(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal B' })).toBeChecked();
     expect(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal C' })).not.toBeChecked();
-    expect(within(detail).getByRole('button', { name: 'Aplicar a 2 sucursales' })).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' })).toBeInTheDocument();
   });
 
   it('writes the product price with the unchanged body of the battery price', async () => {
@@ -219,7 +246,7 @@ describe('product catalogue', () => {
     await ready(h);
     await productTab();
     const detail = openRow('Agua acidulada');
-    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 sucursales' }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' }));
     await waitFor(() => expect(h.writes()).toHaveLength(1));
     // Same entry, same pair, same branches: the write never carried a kind.
     expect(JSON.parse(String(h.writes()[0].init.body))).toEqual({
@@ -241,8 +268,8 @@ describe('product catalogue', () => {
     fireEvent.change(amount(detail, 'Precio sugerido de venta'), { target: { value: '1800' } });
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal A' }));
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal B' }));
-    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 0 sucursales' }));
-    expect(within(detail).getByRole('alert')).toHaveTextContent(catalogPriceBranchMessage);
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 0 destinos' }));
+    expect(within(detail).getByRole('alert')).toHaveTextContent(catalogPriceDestinationMessage);
     expect(h.writes()).toHaveLength(0);
   });
 });
@@ -320,7 +347,7 @@ describe('catalogue detail form', () => {
     expect(within(optionB).getByText('mín $ 88.000')).toBeInTheDocument();
     expect(within(c.closest('label')!).getByText('sin precio')).toBeInTheDocument();
     expect(within(detail).getByText('Se van a reemplazar 2 precios existentes.')).toBeInTheDocument();
-    expect(within(detail).getByRole('button', { name: 'Aplicar a 2 sucursales' })).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' })).toBeInTheDocument();
   });
 
   it('follows the checked branches in the notice and the action', async () => {
@@ -330,10 +357,10 @@ describe('catalogue detail form', () => {
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal B' }));
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal C' }));
     expect(within(detail).getByText('Se van a reemplazar 1 precio existente.')).toBeInTheDocument();
-    expect(within(detail).getByRole('button', { name: 'Aplicar a 2 sucursales' })).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' })).toBeInTheDocument();
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal A' }));
     expect(within(detail).getByText('No se reemplaza ningún precio existente.')).toBeInTheDocument();
-    expect(within(detail).getByRole('button', { name: 'Aplicar a 1 sucursal' })).toBeInTheDocument();
+    expect(within(detail).getByRole('button', { name: 'Aplicar a 1 destino' })).toBeInTheDocument();
   });
 
   it('mirrors the server rules before sending anything', async () => {
@@ -351,8 +378,8 @@ describe('catalogue detail form', () => {
     fireEvent.change(amount(detail, 'Precio sugerido de venta'), { target: { value: '96000' } });
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal A' }));
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal B' }));
-    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 0 sucursales' }));
-    expect(within(detail).getByRole('alert')).toHaveTextContent(catalogPriceBranchMessage);
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 0 destinos' }));
+    expect(within(detail).getByRole('alert')).toHaveTextContent(catalogPriceDestinationMessage);
     expect(h.writes()).toHaveLength(0);
   });
 
@@ -362,7 +389,7 @@ describe('catalogue detail form', () => {
     const detail = openRow('CAR NS40ZL');
     fireEvent.change(amount(detail, 'Precio mínimo de venta'), { target: { value: '86000' } });
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal C' }));
-    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 3 sucursales' }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 3 destinos' }));
     await within(detail).findByRole('alert');
     expect(within(detail).getByRole('alert')).toHaveTextContent(catalogPricesErrorMessages.invalid_request);
     expect(amount(detail, 'Precio mínimo de venta')).toHaveValue('86000');
@@ -376,7 +403,7 @@ describe('catalogue detail form', () => {
     await ready(h);
     const detail = openRow('CAR NS40ZL');
     fireEvent.change(amount(detail, 'Precio mínimo de venta'), { target: { value: '86000' } });
-    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 sucursales' }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' }));
     await within(detail).findByRole('alert');
     expect(within(detail).getByRole('alert'))
       .toHaveTextContent('La sucursal Sucursal B fue retirada: quitala de la lista y volvé a intentar. No se escribió ningún precio.');
@@ -393,7 +420,7 @@ describe('catalogue detail form', () => {
     fireEvent.change(amount(detail, 'Precio mínimo de venta'), { target: { value: '78000' } });
     fireEvent.change(amount(detail, 'Precio sugerido de venta'), { target: { value: '89000' } });
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal A' }));
-    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 1 sucursal' }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 1 destino' }));
     await waitFor(() => expect(h.writes()).toHaveLength(1));
     expect(JSON.parse(String(h.writes()[0].init.body))).toEqual({
       catalog_entry_id: 3, min_price: '78000', suggested_price: '89000', branch_ids: [2],
@@ -430,7 +457,7 @@ describe('catalogue with the persisted preview shape', () => {
     const detail = openRow('CAR NS40ZL');
     expect(amount(detail, 'Precio mínimo de venta')).toHaveValue('100');
     expect(within(detail).getByText('Un mismo precio para las polaridades L y R de esta batería.')).toBeInTheDocument();
-    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 sucursales' }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' }));
     await waitFor(() => expect(h.writes()).toHaveLength(1));
     expect(JSON.parse(String(h.writes()[0].init.body))).toEqual({
       catalog_entry_id: 1, min_price: '100', suggested_price: '120.5', branch_ids: [2, 3],
@@ -464,7 +491,7 @@ describe('catalogue write outcome', () => {
     const detail = openRow('CAR NS40ZL');
     fireEvent.change(amount(detail, 'Precio mínimo de venta'), { target: { value: '85000' } });
     fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal C' }));
-    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 3 sucursales' }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 3 destinos' }));
     await waitFor(() => expect(h.writes()).toHaveLength(1));
     expect(h.writes()[0].init).toMatchObject({ method: 'PUT', credentials: 'same-origin', cache: 'no-store',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } });
@@ -477,5 +504,193 @@ describe('catalogue write outcome', () => {
     await waitFor(() => expect(within(pickRow('CAR NS40ZL')).getByText('C')).toBeInTheDocument());
     expect(within(pickRow('CAR NS40ZL')).queryByText('C sin precio')).not.toBeInTheDocument();
     expect(h.reads().length).toBeGreaterThan(1);
+  });
+});
+
+describe('the wholesale destination of the unfolded row', () => {
+  const wholesaleEntry = (detail: HTMLElement) =>
+    within(detail).getByRole('checkbox', { name: 'Aplicar a ventas por mayor' }).closest('label')!;
+
+  it('adds the wholesale amount beside the pair, marked as the warehouse own', async () => {
+    const h = harness({ wholesale: () => json(wholesalePageBody([wholesaleOf(1, wholesalePrice()), wholesaleOf(3)])) });
+    await ready(h);
+    const detail = openRow('CAR NS40ZL');
+    // The third amount sits beside the pair, in the same row of fields.
+    expect(within(detail).getAllByRole('textbox').map(field => field.getAttribute('id')))
+      .toEqual(['catalog-min-1', 'catalog-suggested-1', 'catalog-wholesale-1']);
+    expect(amount(detail, 'Precio mayorista')).toHaveValue('84000');
+    // The boards mark it as the warehouse's own, quietly.
+    expect(within(detail).getByText('Sólo el Almacén')).toBeInTheDocument();
+    // And it is one of the destinations, drawn exactly like a branch, first in the list.
+    expect(within(detail).getByRole('group', { name: 'Destinos a los que se aplica este precio' })).toBeInTheDocument();
+    expect(within(detail).getAllByRole('checkbox').map(box => box.getAttribute('aria-label')))
+      .toEqual(['Aplicar a ventas por mayor', 'Aplicar a Sucursal A', 'Aplicar a Sucursal B', 'Aplicar a Sucursal C']);
+    const entry = wholesaleEntry(detail);
+    expect(within(entry).getByText('Ventas por mayor')).toBeInTheDocument();
+    expect(within(entry).getByText('sólo el Almacén')).toBeInTheDocument();
+    expect(within(entry).getByText('$ 84.000')).toBeInTheDocument();
+    expect(within(detail).getByRole('checkbox', { name: 'Aplicar a ventas por mayor' })).toBeChecked();
+  });
+
+  it('reads a battery with no wholesale amount as sin precio, never as zero', async () => {
+    const h = harness();
+    await ready(h);
+    const detail = openRow('TOYO NS60L');
+    const entry = wholesaleEntry(detail);
+    expect(within(entry).getByText('sin precio')).toBeInTheDocument();
+    expect(within(entry).queryByText(/0[.,]00/)).toBeNull();
+    expect(amount(detail, 'Precio mayorista')).toHaveValue('');
+    expect(within(detail).getByRole('checkbox', { name: 'Aplicar a ventas por mayor' })).not.toBeChecked();
+    // The read is its own route: the branch payload never carried the amount.
+    expect(h.wholesaleReads()[0].url).toBe('/api/catalog/wholesale-prices?page=1&page_size=10');
+    expect(h.wholesaleReads()[0].init).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+    expect(h.reads().every(call => !call.url.includes('wholesale'))).toBe(true);
+  });
+
+  it.each([
+    ['no branch at all', []],
+    ['several branches', branches],
+  ])('lists Ventas por mayor first with %s', async (_, destinations) => {
+    const row = { kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL', capacity_ah: '35',
+      polarities: ['L'], cells: [], prices: [] };
+    const h = harness({
+      page: () => json(JSON.stringify({ branches: destinations, rows: [row], page: 1, page_size: 10, total: 1 })),
+      wholesale: () => json(wholesalePageBody([wholesaleOf(1)])),
+    });
+    await ready(h);
+    const detail = openRow('CAR NS40ZL');
+    const labels = within(detail).getAllByRole('checkbox').map(box => box.getAttribute('aria-label'));
+    expect(labels[0]).toBe('Aplicar a ventas por mayor');
+    expect(labels).toHaveLength(destinations.length + 1);
+    expect(within(wholesaleEntry(detail)).getByText('sin precio')).toBeInTheDocument();
+  });
+
+  it('joins both reads by catalogue entry, whatever order the wholesale page comes in', async () => {
+    const h = harness({
+      wholesale: () => json(wholesalePageBody([wholesaleOf(3), wholesaleOf(1, wholesalePrice())])),
+    });
+    await ready(h);
+    // The amount of entry 1 lands on CAR NS40ZL even though it is listed second.
+    expect(within(wholesaleEntry(openRow('CAR NS40ZL'))).getByText('$ 84.000')).toBeInTheDocument();
+    expect(within(wholesaleEntry(openRow('TOYO NS60L'))).getByText('sin precio')).toBeInTheDocument();
+  });
+
+  it('refuses a wholesale amount the product money parsing refuses, writing nothing', async () => {
+    const h = harness();
+    await ready(h);
+    const detail = openRow('CAR NS40ZL');
+    fireEvent.change(amount(detail, 'Precio mayorista'), { target: { value: '84.000,00' } });
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a ventas por mayor' }));
+    fireEvent.click(within(detail).getByRole('button', { name: /^Aplicar a / }));
+    expect(within(detail).getByRole('alert')).toHaveTextContent(catalogPriceWholesaleMessage);
+    expect(h.writes()).toHaveLength(0);
+    expect(h.wholesaleWrites()).toHaveLength(0);
+    // The same parser the pair uses: three decimals are refused too.
+    fireEvent.change(amount(detail, 'Precio mayorista'), { target: { value: '84000.123' } });
+    fireEvent.click(within(detail).getByRole('button', { name: /^Aplicar a / }));
+    expect(within(detail).getByRole('alert')).toHaveTextContent(catalogPriceWholesaleMessage);
+    expect(h.wholesaleWrites()).toHaveLength(0);
+  });
+
+  it('writes the wholesale amount once when its box is ticked, and no branch at all', async () => {
+    const h = harness({ wholesaleWrite: () => json(wholesaleResultBody({ catalog_entry_id: 3 })) });
+    await ready(h);
+    const detail = openRow('TOYO NS60L');
+    fireEvent.change(amount(detail, 'Precio mayorista'), { target: { value: '84000' } });
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a ventas por mayor' }));
+    expect(within(detail).getByRole('button', { name: 'Aplicar a 1 destino' })).toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 1 destino' }));
+    await waitFor(() => expect(h.wholesaleWrites()).toHaveLength(1));
+    expect(h.wholesaleWrites()[0].init).toMatchObject({ method: 'PUT', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } });
+    expect(JSON.parse(String(h.wholesaleWrites()[0].init.body)))
+      .toEqual({ catalog_entry_id: 3, price: '84000' });
+    // A destination that is not ticked is not written, and no branch price travelled.
+    expect(h.writes()).toHaveLength(0);
+    expect(await screen.findByText('Precios aplicados: TOYO · NS60L · mayorista $ 84.000.')).toBeInTheDocument();
+    expect(pickRow('TOYO NS60L')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('leaves the wholesale amount untouched when its box is unticked', async () => {
+    const h = harness({ write: () => json(resultBody({ written: 3, branch_ids: [2, 3, 4] })) });
+    await ready(h);
+    const detail = openRow('CAR NS40ZL');
+    fireEvent.change(amount(detail, 'Precio mayorista'), { target: { value: '84000' } });
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal C' }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 3 destinos' }));
+    await waitFor(() => expect(h.writes()).toHaveLength(1));
+    // Byte for byte today's request: the unticked amount never travels and never deletes.
+    expect(String(h.writes()[0].init.body))
+      .toBe('{"catalog_entry_id":1,"min_price":"85000","suggested_price":"96000","branch_ids":[2,3,4]}');
+    expect(h.wholesaleWrites()).toHaveLength(0);
+  });
+
+  it('writes both destinations in one click, each through its own collection', async () => {
+    const h = harness({
+      wholesale: () => json(wholesalePageBody([wholesaleOf(1, wholesalePrice()), wholesaleOf(3)])),
+      write: () => json(resultBody({ written: 1, branch_ids: [4] })),
+    });
+    await ready(h);
+    const detail = openRow('CAR NS40ZL');
+    expect(within(detail).getByText('Se van a reemplazar 3 precios existentes.')).toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal A' }));
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal B' }));
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal C' }));
+    expect(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' })).toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' }));
+    await waitFor(() => expect(h.writes()).toHaveLength(1));
+    await waitFor(() => expect(h.wholesaleWrites()).toHaveLength(1));
+    // The pair travels in the branch payload and nowhere else.
+    expect(Object.keys(JSON.parse(String(h.writes()[0].init.body))).sort())
+      .toEqual(['branch_ids', 'catalog_entry_id', 'min_price', 'suggested_price']);
+    expect(JSON.parse(String(h.writes()[0].init.body)))
+      .toEqual({ catalog_entry_id: 1, min_price: '85000', suggested_price: '96000', branch_ids: [4] });
+    expect(JSON.parse(String(h.wholesaleWrites()[0].init.body)))
+      .toEqual({ catalog_entry_id: 1, price: '84000' });
+    expect(await screen.findByText(
+      'Precios aplicados: CAR · NS40ZL · mínimo $ 85.000 · sugerido $ 96.000 en 1 sucursal · mayorista $ 84.000.'))
+      .toBeInTheDocument();
+    // Both lists are re-read, so the chips and the amounts show what was written.
+    await waitFor(() => expect(h.wholesaleReads().length).toBeGreaterThan(1));
+  });
+
+  it('reports a refused wholesale amount without denying the branch prices it did write', async () => {
+    const h = harness({
+      wholesale: () => json(wholesalePageBody([wholesaleOf(1, wholesalePrice()), wholesaleOf(3)])),
+      write: () => json(resultBody({ written: 1, branch_ids: [4] })),
+      wholesaleWrite: () => json('{"error":"forbidden"}', 403),
+    });
+    await ready(h);
+    const detail = openRow('CAR NS40ZL');
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal A' }));
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal B' }));
+    fireEvent.click(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal C' }));
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' }));
+    await within(detail).findByRole('alert');
+    const alert = within(detail).getByRole('alert').textContent ?? '';
+    expect(alert).toContain('Los precios de las sucursales se aplicaron');
+    expect(alert).toContain('el precio mayorista no se guardó');
+    expect(alert).not.toContain('No se escribió ningún precio');
+    expect(amount(detail, 'Precio mayorista')).toHaveValue('84000');
+  });
+
+  it('never shows the wholesale amount in the product catalogue', async () => {
+    const h = harness();
+    await ready(h);
+    const batteryReads = h.wholesaleReads().length;
+    await productTab();
+    const detail = openRow('Agua acidulada');
+    expect(within(detail).queryByRole('textbox', { name: 'Precio mayorista' })).toBeNull();
+    expect(within(detail).queryByRole('checkbox', { name: 'Aplicar a ventas por mayor' })).toBeNull();
+    expect(within(detail).queryByText('Ventas por mayor')).toBeNull();
+    expect(within(detail).queryByText('Sólo el Almacén')).toBeNull();
+    // A product is never wholesale: the second collection is not even read.
+    expect(h.wholesaleReads()).toHaveLength(batteryReads);
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' }));
+    await waitFor(() => expect(h.writes()).toHaveLength(1));
+    expect(JSON.parse(String(h.writes()[0].init.body))).toEqual({
+      catalog_entry_id: 11, min_price: '1500', suggested_price: '1800', branch_ids: [2, 3],
+    });
+    expect(h.wholesaleWrites()).toHaveLength(0);
   });
 });

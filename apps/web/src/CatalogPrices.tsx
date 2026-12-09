@@ -3,17 +3,24 @@ import TransferDate from './shared/TransferDate';
 import { CatalogPricesAPIError, createCatalogPricesAPI } from './catalogPricesAPI';
 import {
   branchTag, catalogAmountEntry, catalogKindColumns, catalogKindLabels, catalogKinds, catalogPricesDefaultPageSize,
-  catalogPricesErrorMessages, catalogPricesListUnavailable, catalogPricesPageSizes, formatCatalogMoney, polaritiesLabel,
-  sharedPriceLabel, validateCatalogPriceDraft,
-  type CatalogKind, type CatalogPriceRow, type CatalogPricesErrorCode, type CatalogPricesPage,
+  catalogPricesErrorMessages, catalogPricesListUnavailable, catalogPricesPageSizes, catalogWholesaleAbsenceLabel,
+  formatCatalogMoney, polaritiesLabel, sharedPriceLabel, validateCatalogDestinations, wholesaleFailureMessage,
+  type CatalogKind, type CatalogPriceResult, type CatalogPriceRow, type CatalogPricesErrorCode, type CatalogPricesPage,
+  type WholesalePrice, type WholesalePriceResult,
 } from './catalogPricesModel';
 import './catalog-prices.css';
 
-interface PricesState { readonly phase: 'loading' | 'ready' | 'error'; readonly page: CatalogPricesPage | null; readonly problem: string }
+interface PricesState {
+  readonly phase: 'loading' | 'ready' | 'error'; readonly page: CatalogPricesPage | null;
+  /** The wholesale amounts of the page, by catalogue entry: its own collection, joined here. */
+  readonly wholesale: ReadonlyMap<number, WholesalePrice | null>; readonly problem: string;
+}
 /** The unfolded row: which catalogue entry, and the draft its form currently holds. */
 interface OpenRow { readonly entryId: number; readonly draft: Draft }
 interface Draft {
   readonly min: string; readonly suggested: string; readonly checked: readonly number[];
+  /** The wholesale amount and its destination box: unticked means untouched. */
+  readonly wholesale: string; readonly wholesaleChecked: boolean;
 }
 
 export interface CatalogPricesProps {
@@ -28,6 +35,21 @@ export interface CatalogPricesProps {
 // name of a product.
 const rowLabel = (row: CatalogPriceRow) => row.kind === 'battery' ? `${row.brand} · ${row.model}` : row.name;
 const branchWord = (count: number) => count === 1 ? 'sucursal' : 'sucursales';
+const destinationWord = (count: number) => count === 1 ? 'destino' : 'destinos';
+/**
+ * The confirmation of one click: the pair of the branches that were written and the
+ * wholesale amount when it was written, each only when it was actually sent.
+ */
+function applyNotice(label: string, branches: CatalogPriceResult | null,
+  wholesale: WholesalePriceResult | null): string {
+  let text = `Precios aplicados: ${label}`;
+  if (branches !== null) {
+    text += ` · mínimo ${formatCatalogMoney(branches.min_price)} · sugerido ${formatCatalogMoney(branches.suggested_price)}`
+      + ` en ${branches.written} ${branchWord(branches.written)}`;
+  }
+  if (wholesale !== null) text += ` · mayorista ${formatCatalogMoney(wholesale.price)}`;
+  return text + '.';
+}
 
 export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.fetch }: CatalogPricesProps) {
   const api = useMemo(() => createCatalogPricesAPI(fetcher), [fetcher]);
@@ -39,7 +61,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(catalogPricesDefaultPageSize);
   const [revision, setRevision] = useState(0);
-  const [state, setState] = useState<PricesState>({ phase: 'loading', page: null, problem: catalogPricesListUnavailable });
+  const [state, setState] = useState<PricesState>({ phase: 'loading', page: null, wholesale: new Map(), problem: catalogPricesListUnavailable });
   const [open, setOpen] = useState<OpenRow | null>(null);
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
@@ -59,18 +81,27 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
   useEffect(() => {
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
-    setState(current => ({ phase: 'loading', page: current.page, problem: catalogPricesListUnavailable }));
+    setState(current => ({ phase: 'loading', page: current.page, wholesale: current.wholesale, problem: catalogPricesListUnavailable }));
     void (async () => {
       try {
-        const page = await api.list({ kind, search, brand, capacity, page: pageNumber, page_size: pageSize }, controller.signal);
+        const [page, amounts] = await Promise.all([
+          api.list({ kind, search, brand, capacity, page: pageNumber, page_size: pageSize }, controller.signal),
+          // The wholesale amount is a collection of its own, warehouse-only, joined to
+          // the matrix by catalogue entry: it never travels inside a branch payload.
+          kind === 'battery'
+            ? api.wholesale({ search, brand, capacity, page: pageNumber, page_size: pageSize }, controller.signal)
+            : Promise.resolve(null),
+        ]);
         if (!alive()) return;
-        setState({ phase: 'ready', page, problem: '' });
+        const wholesale = new Map<number, WholesalePrice | null>(
+          (amounts?.rows ?? []).map(row => [row.catalog_entry_id, row.wholesale_price] as const));
+        setState({ phase: 'ready', page, wholesale, problem: '' });
       } catch (failure) {
         if (!alive()) return;
         const code: CatalogPricesErrorCode = failure instanceof CatalogPricesAPIError ? failure.code : 'invalid_response';
         const message = code === 'unauthenticated' ? catalogPricesErrorMessages.unauthenticated
           : code === 'forbidden' ? catalogPricesErrorMessages.forbidden : catalogPricesListUnavailable;
-        setState({ phase: 'error', page: null, problem: message });
+        setState({ phase: 'error', page: null, wholesale: new Map(), problem: message });
       }
     })();
     return () => controller.abort();
@@ -89,6 +120,12 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
   const firstRow = page && rows.length > 0 ? (page.page - 1) * page.page_size + 1 : 0;
   const lastRow = page && rows.length > 0 ? firstRow + rows.length - 1 : 0;
   const current = open === null ? null : rows.find(row => row.catalog_entry_id === open.entryId) ?? null;
+  /**
+   * The wholesale amount of one row, read from its own collection and joined by the
+   * catalogue entry: the matrix payload never carries it, and a product never has one.
+   */
+  const wholesaleAmount = (row: CatalogPriceRow): WholesalePrice | null =>
+    row.kind === 'battery' ? state.wholesale.get(row.catalog_entry_id) ?? null : null;
 
   /**
    * A tab is a new page: the unfolded draft and the battery-only filters of the other
@@ -101,8 +138,8 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
     setKind(next);
   }
 
-  /** The draft an unfolded row starts with: its first persisted pair and its priced branches. */
-  function draftFor(row: CatalogPriceRow, matrix: readonly { id: number }[]): Draft {
+  /** The draft an unfolded row starts with: its first persisted pair and the destinations it already reaches. */
+  function draftFor(row: CatalogPriceRow, matrix: readonly { id: number }[], amount: WholesalePrice | null): Draft {
     const priced = matrix
       .map(branch_ => row.prices.find(price => price.branch_location_id === branch_.id))
       .filter((price): price is NonNullable<typeof price> => price !== undefined);
@@ -111,6 +148,9 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
       min: first ? catalogAmountEntry(first.min_price) : '',
       suggested: first ? catalogAmountEntry(first.suggested_price) : '',
       checked: priced.map(price => price.branch_location_id),
+      // One amount and nothing else: the box is ticked when — and only when — one is set.
+      wholesale: amount ? catalogAmountEntry(amount.price) : '',
+      wholesaleChecked: amount !== null,
     };
   }
 
@@ -118,7 +158,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
     if (busy) return;
     setProblem(''); setNotice('');
     if (open?.entryId === row.catalog_entry_id) { setOpen(null); return; }
-    setOpen({ entryId: row.catalog_entry_id, draft: draftFor(row, branches) });
+    setOpen({ entryId: row.catalog_entry_id, draft: draftFor(row, branches, wholesaleAmount(row)) });
   }
   function close(entryId: number) {
     if (busy) return;
@@ -138,26 +178,48 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
 
   async function apply(row: CatalogPriceRow) {
     if (busy || pending.current || !open || open.entryId !== row.catalog_entry_id) return;
-    // The write is the same for both kinds: the entry, the pair and the branches.
-    const validation = validateCatalogPriceDraft(row.catalog_entry_id, {
+    // One click writes the ticked destinations: the pair of the branches and the
+    // wholesale amount when its box is ticked. An unticked one is simply not sent.
+    const validation = validateCatalogDestinations(row.catalog_entry_id, {
       min_price: open.draft.min, suggested_price: open.draft.suggested, branch_ids: open.draft.checked,
+      wholesale_price: open.draft.wholesale, wholesale: open.draft.wholesaleChecked,
     });
     setNotice('');
     if (!validation.valid) { setProblem(validation.message); return; }
+    const branchInput = validation.input.branches;
+    const wholesaleInput = validation.input.wholesale;
     pending.current = true; setBusy(true); setProblem('');
+    let branchesWritten = false;
     try {
-      const result = await api.apply(validation.input, csrf, lifetime.current.signal);
-      if (!mounted.current || lifetime.current.signal.aborted) return;
+      let branchResult: CatalogPriceResult | null = null;
+      if (branchInput !== null) {
+        branchResult = await api.apply(branchInput, csrf, lifetime.current.signal);
+        if (!mounted.current || lifetime.current.signal.aborted) return;
+        branchesWritten = true;
+      }
+      // The wholesale amount travels only through its own call: never inside the pair.
+      let wholesaleResult: WholesalePriceResult | null = null;
+      if (wholesaleInput !== null) {
+        wholesaleResult = await api.setWholesale(wholesaleInput, csrf, lifetime.current.signal);
+        if (!mounted.current || lifetime.current.signal.aborted) return;
+      }
       setOpen(null);
-      // The matrix is re-read so the chips and the per-branch values show what was written.
+      // Both collections are re-read so the chips and the amounts show what was written.
       setRevision(value => value + 1);
-      setNotice(`Precios aplicados: ${rowLabel(row)} · mínimo ${formatCatalogMoney(result.min_price)} · sugerido ${formatCatalogMoney(result.suggested_price)} en ${result.written} ${branchWord(result.written)}.`);
+      setNotice(applyNotice(rowLabel(row), branchResult, wholesaleResult));
     } catch (failure) {
       if (!mounted.current || lifetime.current.signal.aborted) return;
       const code: CatalogPricesErrorCode = failure instanceof CatalogPricesAPIError ? failure.code : 'invalid_response';
       const retired = failure instanceof CatalogPricesAPIError ? failure.branchId : null;
       // The typed values stay in the draft: only the message — and, when the server
       // names a retired branch, that one checkbox — is replaced.
+      if (branchInput === null) { setProblem(wholesaleFailureMessage(code, false)); return; }
+      // The pair of the branches did reach them, so the matrix is re-read to show it.
+      if (branchesWritten) {
+        setRevision(value => value + 1);
+        setProblem(wholesaleFailureMessage(code, true));
+        return;
+      }
       if (code === 'retired_branch' && retired !== null) {
         const named = branches.find(branch_ => branch_.id === retired);
         edit({ checked: open.draft.checked.filter(id => id !== retired) });
@@ -171,8 +233,12 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
     }
   }
 
+  const wholesale = current === null ? null : wholesaleAmount(current);
   const replaced = open === null || current === null ? 0 : open.draft.checked
-    .filter(id => current.prices.some(price => price.branch_location_id === id)).length;
+    .filter(id => current.prices.some(price => price.branch_location_id === id)).length
+    // The wholesale amount is one more destination, so a ticked box replaces one price too.
+    + (open.draft.wholesaleChecked && wholesale !== null ? 1 : 0);
+  const destinations = open === null ? 0 : open.draft.checked.length + (open.draft.wholesaleChecked ? 1 : 0);
   const latest = (row: CatalogPriceRow) => row.prices.reduce<(typeof row.prices)[number] | null>(
     (newest, price) => newest === null || Date.parse(price.updated_at) >= Date.parse(newest.updated_at) ? price : newest, null);
   const column = catalogKindColumns[kind];
@@ -182,7 +248,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
       <small>ALMACÉN / CATÁLOGO</small>
       <h1 id="catalog-prices-title">Catálogo de precios</h1>
       <p>{batteryTab
-        ? 'El Almacén define el precio mínimo y el sugerido de cada batería y elige a qué sucursales se les aplica. El precio vale para las dos polaridades de la batería y cada sucursal mantiene sus propios valores.'
+        ? 'Cada batería guarda tres importes: el mínimo y el sugerido que reciben las sucursales y el mayorista para vender al por mayor a un negocio. En la misma fila se elige a qué destinos se aplican, y ventas por mayor es uno más de esa lista. Ninguna sucursal ve el importe mayorista.'
         : 'El Almacén define el precio mínimo y el sugerido de cada producto y elige a qué sucursales se les aplica. Cada sucursal mantiene sus propios valores.'}</p>
     </header>
     {/* One page is one kind: the same two tabs the stock screens already use. */}
@@ -269,13 +335,13 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
                             {row.cells.length > 0 && ` · ${row.cells.length} ${row.cells.length === 1 ? 'celda de origen' : 'celdas de origen'} (${row.cells.join(', ')})`}</>
                           : row.detail}</p>
                       </div>
-                      <span className="catalog-tag">Mínimo y sugerido por sucursal</span>
+                      <span className="catalog-tag">{row.kind === 'battery' ? 'Mínimo, sugerido y mayorista' : 'Mínimo y sugerido por sucursal'}</span>
                     </header>
                     {/* A product has no polarity, so the shared-price line has nothing to say. */}
                     {row.kind === 'battery' && <p className="catalog-shared">{sharedPriceLabel(row.polarities)}</p>}
                     <div className="catalog-form">
                       <div>
-                        <div className="catalog-pair">
+                        <div className={row.kind === 'battery' ? 'catalog-pair catalog-pair-three' : 'catalog-pair'}>
                           <label htmlFor={`catalog-min-${row.catalog_entry_id}`}>Precio mínimo de venta
                             <input id={`catalog-min-${row.catalog_entry_id}`} inputMode="decimal" value={open.draft.min}
                               aria-describedby={`catalog-amounts-${row.catalog_entry_id}`} disabled={busy}
@@ -286,12 +352,34 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
                               aria-describedby={`catalog-amounts-${row.catalog_entry_id}`} disabled={busy}
                               onChange={event => edit({ suggested: event.target.value })} />
                           </label>
+                          {/* The third amount is the warehouse's own: a battery is the unit, not a branch. */}
+                          {row.kind === 'battery' && <div className="catalog-amount">
+                            <label htmlFor={`catalog-wholesale-${row.catalog_entry_id}`}>Precio mayorista
+                              <input id={`catalog-wholesale-${row.catalog_entry_id}`} inputMode="decimal" placeholder="—"
+                                value={open.draft.wholesale} disabled={busy}
+                                aria-describedby={`catalog-wholesale-hint-${row.catalog_entry_id}`}
+                                onChange={event => edit({ wholesale: event.target.value })} />
+                            </label>
+                            <span className="catalog-field-mark">Sólo el Almacén</span>
+                          </div>}
                         </div>
                         <p id={`catalog-amounts-${row.catalog_entry_id}`} className="catalog-hint">Montos con dos decimales. El sugerido nunca puede quedar por debajo del mínimo: por debajo del mínimo la sucursal no puede vender.</p>
+                        {row.kind === 'battery' && <p id={`catalog-wholesale-hint-${row.catalog_entry_id}`} className="catalog-hint">
+                          El mayorista no tiene piso ni se compara con el precio de ninguna sucursal: lo decide el Almacén. Ninguna sucursal lo ve.</p>}
                       </div>
                       <div>
                         <fieldset className="catalog-branches">
-                          <legend>Sucursales a las que se aplica este precio</legend>
+                          <legend>Destinos a los que se aplica este precio</legend>
+                          {/* Ventas por mayor is one more destination, first in the list, drawn like a branch. */}
+                          {row.kind === 'battery' && <label className="catalog-branch">
+                            <input type="checkbox" checked={open.draft.wholesaleChecked} disabled={busy}
+                              aria-label="Aplicar a ventas por mayor"
+                              onChange={event => edit({ wholesaleChecked: event.target.checked })} />
+                            <span><strong>Ventas por mayor</strong><small>sólo el Almacén</small></span>
+                            <span className="catalog-branch-values">{wholesale
+                              ? <span>{formatCatalogMoney(wholesale.price)}</span>
+                              : <span>{catalogWholesaleAbsenceLabel}</span>}</span>
+                          </label>}
                           {branches.map(branch_ => {
                             const price = row.prices.find(entry => entry.branch_location_id === branch_.id);
                             const checked = open.draft.checked.includes(branch_.id);
@@ -309,13 +397,15 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
                           <strong>{replaced === 0
                             ? 'No se reemplaza ningún precio existente.'
                             : `Se van a reemplazar ${replaced} ${replaced === 1 ? 'precio existente' : 'precios existentes'}.`}</strong>{' '}
-                          Las sucursales sin tildar no se tocan: las que hoy tienen precio quedan con este par mínimo/sugerido.
+                          {row.kind === 'battery'
+                            ? 'Las destinaciones sin tildar no se tocan, igual que las sucursales: si destildás ventas por mayor, su precio queda donde está. Un precio mayorista se reemplaza, nunca se borra.'
+                            : 'Las sucursales sin tildar no se tocan: las que hoy tienen precio quedan con este par mínimo/sugerido.'}
                         </div>
                         <div className="catalog-actions">
                           <button type="button" className="catalog-cancel" disabled={busy}
                             onClick={() => close(row.catalog_entry_id)}>Cancelar</button>
                           <button type="button" className="primary" disabled={busy}
-                            onClick={() => void apply(row)}>{`Aplicar a ${open.draft.checked.length} ${branchWord(open.draft.checked.length)}`}</button>
+                            onClick={() => void apply(row)}>{`Aplicar a ${destinations} ${destinationWord(destinations)}`}</button>
                         </div>
                         {problem !== '' && <p role="alert" className="catalog-status">{problem}</p>}
                       </div>

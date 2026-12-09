@@ -67,6 +67,50 @@ export type CatalogPriceValidation =
   | { readonly valid: true; readonly input: CatalogPriceInput }
   | { readonly valid: false; readonly message: string };
 
+/**
+ * The wholesale amount: one per sellable battery, administered only by the warehouse
+ * and stored beside the branch list, so it never travels inside a branch payload.
+ */
+export interface WholesalePrice {
+  readonly price: string; readonly updated_at: string;
+  readonly updated_by_account_id: number; readonly updated_by_display_name: string;
+}
+/** One battery of the wholesale collection, the same identity the matrix publishes. */
+export interface WholesalePriceRow {
+  readonly kind: 'battery';
+  readonly catalog_entry_id: number; readonly brand: string; readonly model: string;
+  readonly capacity_ah: string; readonly polarities: readonly CatalogPolarity[]; readonly cells: readonly string[];
+  /** The amount, or `null` when the warehouse has set none: the absence is a fact, never a zero. */
+  readonly wholesale_price: WholesalePrice | null;
+}
+export interface WholesalePricesPage {
+  readonly rows: readonly WholesalePriceRow[];
+  readonly page: number; readonly page_size: number; readonly total: number;
+}
+/** The wholesale read query: the filters of the matrix, and no kind, polarity or branch. */
+export interface WholesalePricesQuery {
+  readonly search: string; readonly brand: string; readonly capacity: string;
+  readonly page: number; readonly page_size: number;
+}
+/** One wholesale write: one battery and one amount, and nothing branch-shaped. */
+export interface WholesalePriceInput { readonly catalog_entry_id: number; readonly price: string }
+/** The persisted amount the server echoes back for the write. */
+export interface WholesalePriceResult { readonly catalog_entry_id: number; readonly price: string }
+/**
+ * The destinations of one unfolded row: the branches and the wholesale box, each
+ * with its own amount. Unticked means untouched, so an unticked destination writes nothing.
+ */
+export interface CatalogDestinationDraft extends CatalogPriceDraft {
+  readonly wholesale_price: string; readonly wholesale: boolean;
+}
+/** One click of Aplicar: what each ticked destination sends, and nothing else. */
+export interface CatalogDestinationInput {
+  readonly branches: CatalogPriceInput | null; readonly wholesale: WholesalePriceInput | null;
+}
+export type CatalogDestinationValidation =
+  | { readonly valid: true; readonly input: CatalogDestinationInput }
+  | { readonly valid: false; readonly message: string };
+
 export type CatalogPricesErrorCode = 'invalid_request' | 'retired_branch' | 'unauthenticated' | 'forbidden'
   | 'not_found' | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';
 
@@ -103,6 +147,12 @@ export const catalogPriceAmountMessage = 'El mínimo y el sugerido deben ser mon
 export const catalogPriceOrderMessage = 'El precio sugerido no puede ser menor que el precio mínimo de venta.';
 export const catalogPriceBranchMessage = 'Elegí al menos una sucursal a la que aplicar el precio.';
 export const catalogPriceBatteryMessage = 'La batería elegida no es válida. Actualizá la lista e intentá de nuevo.';
+/** The third amount is one positive amount: no floor, no suggested value and no comparison. */
+export const catalogPriceWholesaleMessage = 'El precio mayorista debe ser un monto positivo, con hasta dos decimales.';
+/** A click writes the ticked destinations, and at least one of them must be ticked. */
+export const catalogPriceDestinationMessage = 'Elegí al menos un destino al que aplicar el precio.';
+/** What the price screen holds while no amount is set: a battery without one is not sold wholesale. */
+export const catalogWholesaleAbsenceLabel = 'sin precio';
 
 /** Admitted error envelope per HTTP status; nothing else may reach the UI. */
 export const catalogPricesAdmittedErrors: ReadonlyMap<number, readonly CatalogPricesErrorCode[]> = new Map([
@@ -112,6 +162,35 @@ export const catalogPricesAdmittedErrors: ReadonlyMap<number, readonly CatalogPr
   [404, ['not_found']],
   [503, ['service_unavailable']],
 ]);
+/** The wholesale collection names no branch, so its 400 is never a retired branch. */
+export const wholesalePricesAdmittedErrors: ReadonlyMap<number, readonly CatalogPricesErrorCode[]> = new Map([
+  [400, ['invalid_request']],
+  [401, ['unauthenticated']],
+  [403, ['forbidden']],
+  [404, ['not_found']],
+  [503, ['service_unavailable']],
+]);
+/**
+ * The refusal of the wholesale amount, worded so a branch pair that was already
+ * written is not denied by it. The warehouse can act on the cause, so it is named.
+ */
+const wholesaleCauses: Readonly<Partial<Record<CatalogPricesErrorCode, string>>> = {
+  invalid_request: 'revisá el monto mayorista',
+  retired_branch: 'una de las sucursales elegidas fue retirada',
+  unauthenticated: 'la sesión no está activa',
+  forbidden: 'no tenés permiso para administrar precios del catálogo',
+  not_found: 'la batería ya no existe en el catálogo',
+  service_unavailable: 'el servicio no está disponible',
+  invalid_response: 'la respuesta del servidor no es válida',
+  network: 'no se pudo conectar con el servidor',
+  aborted: 'la aplicación de precios se interrumpió',
+};
+export function wholesaleFailureMessage(code: CatalogPricesErrorCode, branchesWritten: boolean): string {
+  const cause = wholesaleCauses[code] ?? 'no pudimos confirmar el precio';
+  return branchesWritten
+    ? `Los precios de las sucursales se aplicaron, pero el precio mayorista no se guardó: ${cause}. Conservamos lo que escribiste para reintentar.`
+    : `No se guardó el precio mayorista: ${cause}. Conservamos lo que escribiste para reintentar.`;
+}
 
 function invalidResponse(): never { throw new Error('Respuesta inválida del servidor.'); }
 function invalidDraft(): never { throw new Error('Precios inválidos.'); }
@@ -228,6 +307,35 @@ export function catalogPricesPath(query: CatalogPricesQuery): string {
 function validLabel(value: unknown): boolean {
   return typeof value === 'string' && !value.includes('\0') && value.isWellFormed();
 }
+/** A catalogue capacity filter: blank, or the inventory contract's canonical decimal. */
+function validCatalogueCapacity(value: unknown): boolean {
+  return typeof value === 'string'
+    && (value === '' || /^(0|[1-9]\d{0,5})(\.\d{1,6})?$/.test(value));
+}
+
+/**
+ * The wholesale read is a collection of its own: it names no kind, no polarity and no
+ * branch, because the amount belongs to the battery and a branch never reads it.
+ */
+export function wholesalePricesPath(query: WholesalePricesQuery): string {
+  if (!validWholesalePricesQuery(query)) return invalidResponse();
+  const params = new URLSearchParams();
+  if (query.search !== '') params.set('search', query.search);
+  if (query.brand !== '') params.set('brand', query.brand);
+  if (query.capacity !== '') params.set('capacity', query.capacity);
+  params.set('page', String(query.page));
+  params.set('page_size', String(query.page_size));
+  return '/api/catalog/wholesale-prices?' + params.toString();
+}
+
+export function validWholesalePricesQuery(query: WholesalePricesQuery): boolean {
+  const filters = query as unknown as Record<string, unknown>;
+  if (typeof filters.search !== 'string' || !validSearch(filters.search)) return false;
+  if (typeof filters.brand !== 'string' || !validLabel(filters.brand) || filters.brand.length > 128) return false;
+  if (!validCatalogueCapacity(filters.capacity)) return false;
+  return Number.isInteger(query.page) && query.page >= 1 && query.page <= catalogPricesMaxPage
+    && Number.isInteger(query.page_size) && catalogPricesPageSizes.includes(query.page_size);
+}
 
 export function validCatalogPricesQuery(query: CatalogPricesQuery): boolean {
   const filters = query as unknown as Record<string, unknown>;
@@ -235,7 +343,7 @@ export function validCatalogPricesQuery(query: CatalogPricesQuery): boolean {
   if (filters.kind !== 'battery' && filters.kind !== 'other') return false;
   if (typeof filters.search !== 'string' || !validSearch(filters.search)) return false;
   if (typeof filters.brand !== 'string' || !validLabel(filters.brand) || filters.brand.length > 128) return false;
-  if (typeof filters.capacity !== 'string' || (filters.capacity !== '' && !/^(0|[1-9]\d{0,5})(\.\d{1,6})?$/.test(filters.capacity))) return false;
+  if (!validCatalogueCapacity(filters.capacity)) return false;
   // The two battery filters are refused with a product page instead of being ignored.
   if (query.kind === 'other' && (query.brand !== '' || query.capacity !== '')) return false;
   return Number.isInteger(query.page) && query.page >= 1 && query.page <= catalogPricesMaxPage
@@ -348,6 +456,57 @@ export function parseCatalogPrices(raw: string): CatalogPricesPage {
   return Object.freeze({ branches: Object.freeze(branches), rows: Object.freeze(rows), page, page_size, total });
 }
 
+/**
+ * The amount of one battery: present with its writer and its timestamp, or exactly
+ * `null` when the warehouse has set none. A zero is not an absence, it is a refusal.
+ */
+function wholesaleAmount(value: unknown): WholesalePrice | null {
+  if (value === null) return null;
+  const amount = fields(value, ['price', 'updated_at', 'updated_by_account_id', 'updated_by_display_name']);
+  return Object.freeze({ price: money(amount.price), updated_at: timestamp(amount.updated_at),
+    updated_by_account_id: integer(amount.updated_by_account_id, 1, Number.MAX_SAFE_INTEGER),
+    updated_by_display_name: label(amount.updated_by_display_name) });
+}
+
+/**
+ * One row of the wholesale collection: the battery identity the matrix publishes and
+ * its own amount. Exact keys, so a branch pair can never ride along into it.
+ */
+function wholesaleRow(value: unknown): WholesalePriceRow {
+  const row = fields(value, ['kind', 'catalog_entry_id', 'brand', 'model', 'capacity_ah', 'polarities', 'cells',
+    'wholesale_price']);
+  if (row.kind !== 'battery') return invalidResponse();
+  const tags = polarities(row.polarities);
+  if (!Array.isArray(row.cells) || row.cells.length > 64) return invalidResponse();
+  const cells = row.cells.map(text);
+  if (new Set(cells).size !== cells.length) return invalidResponse();
+  return Object.freeze({ kind: 'battery' as const, catalog_entry_id: integer(row.catalog_entry_id, 1, catalogPricesMaxCatalogEntryID),
+    brand: text(row.brand), model: text(row.model), capacity_ah: capacity(row.capacity_ah), polarities: tags,
+    cells: Object.freeze(cells), wholesale_price: wholesaleAmount(row.wholesale_price) });
+}
+
+/**
+ * Parses one wholesale page strictly: exact keys, unique batteries, a stated page and
+ * size, and the absence of an amount as `null`.
+ */
+export function parseWholesalePrices(raw: string): WholesalePricesPage {
+  const record = fields(decode(raw), ['rows', 'page', 'page_size', 'total']);
+  const page = integer(record.page, 1, catalogPricesMaxPage);
+  const page_size = integer(record.page_size, 10, 50);
+  if (!catalogPricesPageSizes.includes(page_size)) return invalidResponse();
+  const total = integer(record.total, 0, Number.MAX_SAFE_INTEGER);
+  if (!Array.isArray(record.rows) || record.rows.length > page_size) return invalidResponse();
+  if (record.rows.length > 0 && (page - 1) * page_size + record.rows.length > total) return invalidResponse();
+  const entryIDs = new Set<number>();
+  const rows = record.rows.map(value => {
+    const row = wholesaleRow(value);
+    if (entryIDs.has(row.catalog_entry_id)) return invalidResponse();
+    entryIDs.add(row.catalog_entry_id);
+    return row;
+  });
+  return Object.freeze({ rows: Object.freeze(rows), page, page_size, total });
+}
+
 /** Exact cents of an admitted draft amount, so no comparison ever uses a float. */
 export function catalogAmountCents(amount: string): bigint {
   if (typeof amount !== 'string') return invalidDraft();
@@ -411,6 +570,18 @@ export function canonicalCatalogPriceInput(input: CatalogPriceInput): CatalogPri
   return Object.freeze({ catalog_entry_id, min_price, suggested_price, branch_ids });
 }
 
+/**
+ * Admits one wholesale write and freezes the exact payload: one battery and one
+ * positive amount. Any other key is refused, so no branch term can travel.
+ */
+export function canonicalWholesalePriceInput(input: WholesalePriceInput): WholesalePriceInput {
+  const record = fields(input, ['catalog_entry_id', 'price'], false);
+  const catalog_entry_id = typeof record.catalog_entry_id === 'number' && Number.isInteger(record.catalog_entry_id)
+    && record.catalog_entry_id >= 1 && record.catalog_entry_id <= catalogPricesMaxCatalogEntryID
+    ? record.catalog_entry_id : invalidDraft();
+  return Object.freeze({ catalog_entry_id, price: entryMoney(record.price) });
+}
+
 function draftProblem(draft: CatalogPriceDraft): string | null {
   const record = draft as unknown as Record<string, unknown>;
   let min: string;
@@ -436,6 +607,39 @@ export function validateCatalogPriceDraft(entryID: number, draft: CatalogPriceDr
 }
 
 /**
+ * Validates the destinations of one unfolded row: the pair of the branches that are
+ * ticked and the wholesale amount when its box is ticked. An unticked destination is
+ * untouched, so its typed value is never read and nothing travels for it.
+ */
+export function validateCatalogDestinations(entryID: number,
+  draft: CatalogDestinationDraft): CatalogDestinationValidation {
+  if (!Number.isInteger(entryID) || entryID < 1 || entryID > catalogPricesMaxCatalogEntryID) {
+    return { valid: false, message: catalogPriceBatteryMessage };
+  }
+  const action = draft as unknown as Record<string, unknown>;
+  if (!Array.isArray(action.branch_ids)) return { valid: false, message: catalogPriceBranchMessage };
+  const branchIDs = action.branch_ids as readonly number[];
+  const wholesale = action.wholesale === true;
+  if (branchIDs.length + (wholesale ? 1 : 0) === 0) return { valid: false, message: catalogPriceDestinationMessage };
+  let branches: CatalogPriceInput | null = null;
+  if (branchIDs.length > 0) {
+    // The pair rules are the ones the branch payload already had: validate them once.
+    const pair = validateCatalogPriceDraft(entryID, { min_price: draft.min_price,
+      suggested_price: draft.suggested_price, branch_ids: branchIDs });
+    if (!pair.valid) return { valid: false, message: pair.message };
+    branches = pair.input;
+  }
+  let amount: WholesalePriceInput | null = null;
+  if (wholesale) {
+    let price: string;
+    try { price = entryMoney(action.wholesale_price); } catch { return { valid: false, message: catalogPriceWholesaleMessage }; }
+    try { amount = canonicalWholesalePriceInput({ catalog_entry_id: entryID, price }); }
+    catch { return { valid: false, message: catalogPriceWholesaleMessage }; }
+  }
+  return { valid: true, input: { branches, wholesale: amount } };
+}
+
+/**
  * The reply is evidence only if it reports the exact write this client sent: the
  * same battery, the same branch set and the same pair in cents.
  */
@@ -450,6 +654,29 @@ export function matchesCatalogPriceInput(input: CatalogPriceInput, result: Catal
   if (catalogAmountCents(result.min_price) !== catalogAmountCents(expected.min_price)) return false;
   if (catalogAmountCents(result.suggested_price) !== catalogAmountCents(expected.suggested_price)) return false;
   return catalogAmountCents(result.suggested_price) >= catalogAmountCents(result.min_price);
+}
+
+/**
+ * The wholesale reply is evidence only if it reports the exact write this client sent:
+ * the same battery and the same amount in cents.
+ */
+export function matchesWholesalePriceInput(input: WholesalePriceInput, result: WholesalePriceResult): boolean {
+  let expected: WholesalePriceInput;
+  try {
+    expected = canonicalWholesalePriceInput(input);
+    return result.catalog_entry_id === expected.catalog_entry_id
+      && catalogAmountCents(result.price) === catalogAmountCents(expected.price);
+  } catch { return false; }
+}
+
+/**
+ * Parses the reply of one wholesale write: the battery and the amount it now holds,
+ * and no branch term at all.
+ */
+export function parseWholesalePriceResult(raw: string): WholesalePriceResult {
+  const record = fields(decode(raw), ['catalog_entry_id', 'price']);
+  return Object.freeze({ catalog_entry_id: integer(record.catalog_entry_id, 1, catalogPricesMaxCatalogEntryID),
+    price: money(record.price) });
 }
 
 /**
@@ -485,6 +712,11 @@ function admittedError<C extends string>(raw: string, status: number, table: Rea
 
 export function parseCatalogPricesError(raw: string, status: number): CatalogPricesErrorCode {
   return admittedError(raw, status, catalogPricesAdmittedErrors);
+}
+
+/** The wholesale collection answers the same house envelope the matrix does. */
+export function parseWholesalePricesError(raw: string, status: number): CatalogPricesErrorCode {
+  return admittedError(raw, status, wholesalePricesAdmittedErrors);
 }
 
 /** One rejected write: the code plus the branch the server named as retired. */
