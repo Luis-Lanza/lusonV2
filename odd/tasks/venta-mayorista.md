@@ -186,11 +186,11 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   motive (refused once collections are registered); HTTP contract and document. Specs: S1, S8, S9,
   S10, S11, S12, S13, S14, S17. Route: the same domain vertical +
   `apps/api/internal/httpapi`. Commit: 3f44d21.
-- [ ] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
-  the total, what was collected, the balance, the series and the two legends; download with its file
-  name. Specs: S15, S9, S16. Route: paper package + `apps/api/docs/`. Reopened for L25: the
-  «sin garantía» box is removed, so S15 now pins **one** legend and not two. It closes again with the
-  commit that removes that box. Commit: 1168cee.
+- [x] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
+  the total, what was collected, the balance, the series and **one** fiscal legend; no warranty
+  wording at all, with that absence pinned by a test; download with its file name. Specs: S15, S9,
+  S16. Route: paper package + `apps/api/docs/`. Reopened by L25, closed by the commit that removes
+  the «sin garantía» box. Commit: 1168cee, 29d0bc8.
 - [x] **T6 — Web: the wholesale price in the catalogue.** The wholesale price is entered as a
   third field in the unfolded row, beside «precio mínimo de venta» and «precio sugerido de venta»,
   and assigned by a «Ventas por mayor» checkbox in the same destination list as the branches —
@@ -582,3 +582,21 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   invoice or a sales receipt all stay exactly as they are, because that band is the fiscal statement
   and not the warranty copy. The removal lands under T5, which reopens for it and closes with the
   commit that takes the box out.
+- **L26** (the two changes the human asked for after using the demo; and T5 closing). Both came from
+  using the thing rather than from reading it. **The screen:** the desk kept the sold lines and the
+  cobro panel on screen after a sale — guarded, but visible — so a finished document read like
+  merchandise still waiting to be sold. It now **consumes the draft on issue**: the sold lines and
+  the cobro panel leave the screen, only the emitted summary and its paper remain, and a new sale
+  brings the empty desk back. The guard that makes a second issue impossible is **untouched** and
+  stays pinned by its own test, so this fix weakens nothing. **The paper:** the «sin garantía» box he
+  asked to remove, in his own words (L25), is gone, and the sheet carries no warranty wording at
+  all — the absence is pinned on an **issued** and on a **cancelled** sheet, so the removed copy
+  cannot come back on either of them. The closing block and the signatures keep their spacing
+  because the reserve now measures **only what is drawn**, so taking the box out leaves no gap where
+  it stood. The rendered artefacts were checked by the parent and not assumed: the old render
+  carried the two lines, and the new live and cancelled renders carry neither. One parent mistake
+  belongs here, because it is exactly what makes somebody distrust a fix that is in fact correct:
+  the first attempt looked failed because the demo's **original process was still serving the port**,
+  so the paper generated after a botched restart came from the old binary — the fix had been right
+  from the first build. **The branch is complete: every task T1-T9 is closed.** Delivery — push,
+  pull request and merge — is the human's decision, and he has now given it for this branch.
