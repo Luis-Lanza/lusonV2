@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -115,7 +116,7 @@ func (a *API) saleRoutes(store *sales.Store) http.Handler {
 	mux.HandleFunc(saleCollectionPath, a.sales(store))
 	mux.HandleFunc(saleSellablePath, a.saleSellable(store))
 	mux.HandleFunc(saleCollectionPath+"/{id}", a.saleDetail(store))
-	mux.HandleFunc(saleCollectionPath+"/{id}"+saleWarrantyPath, a.saleWarranty(store))
+	mux.HandleFunc(saleCollectionPath+"/{id}"+saleWarrantyPath, a.saleWarrantyWith(store, a.issuingAccount()))
 	mux.HandleFunc(saleCollectionPath+"/{id}"+saleReturnsPath, a.saleReturns(store))
 	mux.HandleFunc(saleCollectionPath+"/", func(w http.ResponseWriter, r *http.Request) {
 		failure(w, 404, "not_found")
@@ -2019,14 +2020,28 @@ type saleReturnedUnit struct {
 	serial    sales.SerialNumber
 }
 
+// saleWarrantyZone is the zone the certificate reads and states its dates in (S7): Bolivia, a fixed
+// -04:00 offset. It is a fixed zone on purpose, exactly like the acta's -- the production image
+// ships without zoneinfo, so a named lookup would fail there while passing on a machine that has
+// one, and Bolivia has not observed daylight saving since 1932. The instant of the sale is
+// converted here, at the boundary that reads the database, so the renderer receives the day the
+// counter sold the battery and never guesses a zone: the header's Fecha and every derived Vence are
+// the same calendar.
+var saleWarrantyZone = time.FixedZone("America/La_Paz", -4*60*60)
+
 // saleWarrantyDocument maps one persisted sale onto the printable warranty. Every amount and
 // every unit arrive from the document and are printed as persisted, so the PDF never
-// recomputes a price, a subtotal or the total. Each physical battery that is still sold is its
+// recomputes a price, a subtotal or a total. Each physical battery that is still sold is its
 // own row, with the serial the seller read and the term stated for it, or the recorded absence
 // of warranty; a unit that came back is not covered and states no row (S12). The payment rows
 // are only the methods that actually paid, in the store's own order, and the moment of issue is
-// the stored moment of the sale.
-func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus) (warranty.Document, error) {
+// the stored moment of the sale expressed in Bolivia time (S7).
+//
+// userName is the name the paper prints for the account that issued the sale (S8), already resolved by
+// the caller: this builder maps stored data and touches no SQL, and the empty string is the account
+// that no longer resolves, which the certificate prints as no line at all.
+func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus,
+	userName string) (warranty.Document, error) {
 	unavailable := func() (warranty.Document, error) { return warranty.Document{}, sales.ErrUnavailable }
 	// The guard the detail read publishes is reused here, so a document that cannot be
 	// described exactly is never printed either.
@@ -2108,8 +2123,12 @@ func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus) (warra
 	}
 	return warranty.Document{
 		WarrantyNumber: record.WarrantyNumber,
-		IssuedAt:       detail.CreatedAt,
-		BranchName:     detail.BranchName,
+		// S7: the certificate states the Bolivia calendar day and clock of the sale.
+		IssuedAt:   detail.CreatedAt.In(saleWarrantyZone),
+		BranchName: detail.BranchName,
+		// S8: the resolved name of the account that issued the sale. The empty string is the
+		// account that no longer resolves, and the paper draws no user line for it.
+		UserName: userName,
 		Customer: warranty.Customer{Name: record.Customer.Name, Phone: record.Customer.Phone,
 			Document: record.Customer.Document},
 		Lines:    lines,
@@ -2118,13 +2137,33 @@ func saleWarrantyDocument(detail sales.Detail, status sales.ReturnStatus) (warra
 	}, nil
 }
 
-// saleWarranty serves the printable warranty of one sale as a download. It carries the
-// guards of the document read -- the method, the session identity, no query string, the
-// same not-found rule for a segment that is not a document id and for a sale of another
-// branch -- and answers the document itself with the stable file name and the headers a
-// download needs. A render failure is service_unavailable: a warranty is either the whole
-// document or nothing.
+// saleWarranty serves the printable warranty of one sale as a download with the one read the paper
+// needs to name the account that issued the sale (S8): the API's own auth service, which owns
+// `auth_accounts` and therefore owns the SQL that names an account. A caller that mounts this route
+// without a service still gets the certificate; it prints no user line, which is what the resolver
+// being absent already means.
 func (a *API) saleWarranty(store *sales.Store) http.HandlerFunc {
+	return a.saleWarrantyWith(store, a.issuingAccount())
+}
+
+// issuingAccount is the resolver the warranty route mounts: the API's own service, handed to the
+// paper as the read it asks for. It is nil when the API holds no service, so the nil resolver stays
+// tolerated instead of being a panic.
+func (a *API) issuingAccount() AccountName {
+	if a == nil || a.service == nil {
+		return nil
+	}
+	return a.service
+}
+
+// saleWarrantyWith is saleWarranty with the one read the paper needs to name the account that issued
+// the sale (S8). The resolver is passed in rather than read from the API, because this package owns no
+// database handle and no SQL and every store it uses is handed to it by the vertical that owns it.
+//
+// A nil resolver is a paper that prints no user line, which is exactly what an account that no longer
+// exists prints: the certificate never invents a person. Making the resolver optional is what keeps
+// every existing constructor and every existing route of this package byte for byte unchanged.
+func (a *API) saleWarrantyWith(store *sales.Store, name AccountName) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !method(w, r, http.MethodGet) {
 			return
@@ -2163,7 +2202,7 @@ func (a *API) saleWarranty(store *sales.Store) http.HandlerFunc {
 			failure(w, 503, "service_unavailable")
 			return
 		}
-		document, err := saleWarrantyDocument(detail, status)
+		document, err := saleWarrantyDocument(detail, status, warrantyUserName(r.Context(), name, detail.CreatedByAccountID))
 		if err != nil {
 			saleFailure(w, err)
 			return
@@ -2179,4 +2218,39 @@ func (a *API) saleWarranty(store *sales.Store) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(pdf)
 	}
+}
+
+// AccountName is the one read the certificate needs to name the account that issued a sale (S8): one
+// account id, answered with the name the paper prints, or the empty string when that account no longer
+// resolves. It is the smallest seam the boundary can be given and it is read only: naming a
+// certificate writes nothing and reaches no other document.
+//
+// It is an interface because this package owns no database handle and no SQL, the same way every store
+// of this package arrives from the vertical that owns it. The acta prints its dispatcher from the
+// transfer's own activity, which froze the name it shows; a sale carries only the account id, so the
+// name has to be read once per document.
+type AccountName interface {
+	// AccountName answers the display name of one account, or its username when the account states no
+	// display name, or the empty string when no such account exists.
+	AccountName(ctx context.Context, accountID int64) (string, error)
+}
+
+// warrantyUserName resolves the account that issued the sale to the name the paper prints, once per
+// document. The name follows the convention the acta states (transferact/acta.go): the display name of
+// the account, with its username as the fallback, because an account created without a display name is
+// legal in this product and must be named by its username rather than printed blank.
+//
+// An account that no longer resolves, a resolver that is not mounted, and a resolver failure all leave
+// the line out. The sale, its units, its payments and its total are persisted and are what the client
+// came for, so a certificate that cannot name the clerk is still that certificate and never a service
+// failure; and it is never "No registrado" and never an invented string.
+func warrantyUserName(ctx context.Context, name AccountName, accountID int64) string {
+	if name == nil || accountID < 1 {
+		return ""
+	}
+	resolved, err := name.AccountName(ctx, accountID)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(resolved)
 }

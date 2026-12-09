@@ -1,4 +1,4 @@
-// Package proforma renders one quote (proforma/cotización) as a printed A4 sheet.
+// Package proforma renders one quote (proforma/cotización) as a printed Carta sheet.
 //
 // The quote is a printable presentation of a document that was already persisted: every
 // text and every amount arrives from the stored document and is drawn unchanged, so
@@ -30,6 +30,8 @@ package proforma
 import (
 	"errors"
 	"time"
+
+	"luson/api/internal/paper"
 )
 
 // ErrInvalidDocument rejects a document that cannot be rendered faithfully. It is the only
@@ -90,34 +92,38 @@ type Line struct {
 // sale number (S13). IssuedAt and ValidUntil are rendered in their own location (date, and
 // date and time), so the caller passes them already expressed in the time zone the document
 // must show. Total is the stored total of the document, not a sum computed here.
+//
+// BranchName is the branch that quotes and the only data a branch has: this system stores no
+// address and no phone of one (S9). UserName is the display name of the account that issued
+// the quote, or empty when that account no longer exists: an absent user is a line the paper
+// does not draw, never an invented name.
 type Document struct {
-	Number        string
-	BranchName    string
-	BranchAddress string
-	BranchPhone   string
-	IssuedAt      time.Time
-	ValidUntil    time.Time
-	Customer      Customer
-	Lines         []Line
-	Total         Money
+	Number     string
+	BranchName string
+	UserName   string
+	IssuedAt   time.Time
+	ValidUntil time.Time
+	Customer   Customer
+	Lines      []Line
+	Total      Money
 }
 
 const (
-	pageWidthMM  = 210.0
-	pageHeightMM = 297.0
-	marginLeft   = 12.0
-	marginRight  = 12.0
+	// The page of S1 and the geometry of the sheet come from the shared paper, so the quote is
+	// the same Carta sheet as the other three documents.
+	pageHeightMM = paper.HeightMM
+	marginLeft   = paper.MarginMM
+	marginRight  = paper.MarginMM
 	// marginTop leaves room for the header and the stamp band, which are drawn on every page
 	// by the fpdf header function, and starts the body of the first page below them.
-	marginTop    = 42.0
+	marginTop    = 39.0
 	marginBottom = 16.0
-	contentWidth = pageWidthMM - marginLeft - marginRight
+	contentWidth = paper.ContentWidthMM
 
 	lineHeight = 4.6
 	// tableRowHeight is the height of one quoted row: the product name and, under it, the
 	// kind. A row is written in one block, so it is never split across pages.
-	tableRowHeight  = 6.0
-	tableHeadHeight = 6.0
+	tableRowHeight = 5.4
 
 	// maxLines is the number of rows one quote admits. Beyond it the sheet would need more
 	// pages than a quote is worth; the document is refused instead of truncated.

@@ -1204,6 +1204,9 @@ type saleHTTPFixture struct {
 	handler http.Handler
 	tokens  []string
 	prices  *pricing.Store
+	// service is the auth service the handler was built with: a test that has to retire the account
+	// that issued a sale reaches the real administration path instead of rewriting the row behind it.
+	service *auth.Service
 }
 
 // saleFixture needs the isolated test PostgreSQL. Admission fails closed inside
@@ -1233,7 +1236,7 @@ func saleFixture(t *testing.T) *saleHTTPFixture {
 		t.Fatal("sale HTTP auth fixture failed")
 	}
 	f := &saleHTTPFixture{ctx: ctx, p: p, cfg: transferConfig(t), tokens: make([]string, 3),
-		prices: pricing.New(p)}
+		prices: pricing.New(p), service: svc}
 	for i, c := range credentials {
 		_, token, err := svc.Login(ctx, c.Username, c.Password, fmt.Sprintf("127.0.0.%d", i+1), "")
 		if err != nil {
@@ -2419,7 +2422,10 @@ func TestSaleHTTPWarrantyPrintsQRPayment(t *testing.T) {
 			t.Fatalf("a cash-and-QR sale must print %q in its warranty", want)
 		}
 	}
-	if got := bytes.Count(body, []byte("QR")); got != 1 {
+	// The row is counted as the drawn string, not as two bytes somewhere in the document: the
+	// certificate embeds a font subset whose compressed bytes are not text, and the label of a
+	// payment is the one that is drawn.
+	if got := bytes.Count(body, []byte("(QR)Tj")); got != 1 {
 		t.Fatalf("the QR payment must be one row, got %d", got)
 	}
 }
@@ -3482,5 +3488,127 @@ func expectSaleSerialRefusal(t *testing.T, w *httptest.ResponseRecorder, status 
 	if w.Code != status || w.Header().Get("Content-Type") != "application/json" ||
 		w.Body.String() != fmt.Sprintf(`{"error":%q,"serial_number":%q}`+"\n", code, serial) {
 		t.Fatalf("%s must name serial %q: %d %s", code, serial, w.Code, w.Body.String())
+	}
+}
+
+// TestSaleHTTPWarrantyNamesTheIssuingUser pins S8 on the real route: the served certificate of a sale
+// carries the name of the account that created it, and a sale whose account was retired still serves
+// its certificate with no user line at all.
+//
+// The resolver is the one the route mounts, and the fixture is the installation itself: the accounts
+// are the bootstrap's, the sale is created over HTTP by the operator of the branch, and the name is
+// read back from the downloaded bytes. Nothing here builds a document or hands the route a fake
+// resolver, so the read, the join and the omission are the product path and not a stand-in for it.
+func TestSaleHTTPWarrantyNamesTheIssuingUser(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	// The bootstrap names no account, so the sale's account is named by its username until a
+	// display name is stated. Both states are proven: the fallback and the stated name.
+	issued := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales",
+		saleBody(1, 1, "96000.00", 6))))
+	if issued.CreatedByAccountID != 2 {
+		t.Fatalf("the sale must be issued by the operator of its branch: %+v", issued)
+	}
+	var username string
+	if err := f.p.QueryRow(f.ctx, "SELECT username FROM auth_accounts WHERE id=2").Scan(&username); err != nil {
+		t.Fatal("the issuing account read failed")
+	}
+	target := fmt.Sprintf("/api/sales/%d/warranty.pdf", issued.ID)
+	// An account without a display name is named by its username, exactly as the acta names one.
+	withoutDisplayName := f.serve(t, f.request(2, "GET", target, ""))
+	if withoutDisplayName.Code != 200 {
+		t.Fatalf("the warranty must download: %d %s", withoutDisplayName.Code, withoutDisplayName.Body.String())
+	}
+	if !bytes.Contains(withoutDisplayName.Body.Bytes(), []byte("Usuario: "+username)) {
+		t.Fatalf("the certificate must name the issuing account by its username %q", username)
+	}
+
+	// The stated display name is the name the paper prints.
+	if _, err := f.p.Exec(f.ctx, `UPDATE auth_accounts SET display_name='Sebastián Velasquez' WHERE id=2`); err != nil {
+		t.Fatal("display name fixture failed")
+	}
+	named := f.serve(t, f.request(2, "GET", target, ""))
+	if named.Code != 200 {
+		t.Fatalf("the warranty must download: %d %s", named.Code, named.Body.String())
+	}
+	body := named.Body.Bytes()
+	if !bytes.Contains(body, []byte("Usuario: Sebasti\xe1n Velasquez")) {
+		t.Fatal("the served certificate does not name the account that issued the sale")
+	}
+	// The user is header furniture: the counter's own sale stays a complete certificate.
+	for _, want := range []string{"Sucursal A", issued.WarrantyNumber, "Fecha y hora:"} {
+		if !bytes.Contains(body, []byte(want)) {
+			t.Fatalf("naming the user must not cost the certificate %q", want)
+		}
+	}
+
+}
+
+// TestSaleHTTPWarrantyOmitsTheUserOfARetiredAccount pins the other side of S8 on the real route: the
+// account that issued a sale is retired (soft-deleted) afterwards, and the branch still serves that
+// sale's certificate -- printer paper does not disappear with a clerk -- with no user line at all.
+//
+// The absence is the paper's own rule, not the reader's: the certificate prints no "Usuario:" and
+// never a placeholder, while every other header fact of the sale is still there. The reader here is a
+// second clerk of the same branch, because retirement revokes the retired account's own session and a
+// branch document is unreadable from outside its branch.
+func TestSaleHTTPWarrantyOmitsTheUserOfARetiredAccount(t *testing.T) {
+	f := saleFixture(t)
+	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
+	password := "Retired-clerk-password-42"
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clerk int64
+	if err = f.p.QueryRow(f.ctx, `INSERT INTO auth_accounts(location_id,username,password_hash,
+ must_change_password,display_name) VALUES(2,$1,$2,false,'Cajero Retirado') RETURNING id`,
+		"cajero_retirado", hash).Scan(&clerk); err != nil {
+		t.Fatalf("the second clerk fixture failed: %v", err)
+	}
+	_, token, err := f.service.Login(f.ctx, "cajero_retirado", password, "192.0.2.10", "")
+	if err != nil {
+		t.Fatalf("the second clerk could not sign in: %v", err)
+	}
+	f.tokens = append(f.tokens, token)
+	issued := saleCreatedWire(t, f.serve(t, f.request(len(f.tokens), "POST", "/api/sales",
+		saleBody(1, 1, "96000.00", 6))))
+	if issued.CreatedByAccountID != clerk {
+		t.Fatalf("the sale must be issued by the clerk who wrote it: %+v", issued)
+	}
+	target := fmt.Sprintf("/api/sales/%d/warranty.pdf", issued.ID)
+	// While the account is live it is named, so the omission below is the retirement and not a paper
+	// that never had the line.
+	live := f.serve(t, f.request(len(f.tokens), "GET", target, ""))
+	if live.Code != 200 {
+		t.Fatalf("the warranty must download: %d %s", live.Code, live.Body.String())
+	}
+	if !bytes.Contains(live.Body.Bytes(), []byte("Usuario: Cajero Retirado")) {
+		t.Fatal("a live issuing account must be named on its certificate")
+	}
+
+	if err = f.service.RetireOperator(f.ctx, f.tokens[0], clerk); err != nil {
+		t.Fatalf("the fixture could not retire the issuing account: %v", err)
+	}
+	// Another clerk of the same branch reads the document the retired one issued.
+	served := f.serve(t, f.request(2, "GET", target, ""))
+	if served.Code != 200 || served.Header().Get("Content-Type") != "application/pdf" {
+		t.Fatalf("a retired clerk must not take the sale's certificate with it: %d %s",
+			served.Code, served.Body.String())
+	}
+	body := served.Body.Bytes()
+	if bytes.Contains(body, []byte("Usuario")) {
+		t.Fatal("a sale whose account is retired must not draw the user line")
+	}
+	for _, invented := range []string{"No registrado", "Desconocido", "Sin usuario", "N/A"} {
+		if bytes.Contains(body, []byte(invented)) {
+			t.Fatalf("the certificate invented a user value: %q", invented)
+		}
+	}
+	// The rest of the header block is untouched by the absence.
+	for _, want := range []string{"Sucursal A", issued.WarrantyNumber, "Fecha y hora:"} {
+		if !bytes.Contains(body, []byte(want)) {
+			t.Fatalf("a certificate without a user lost %q", want)
+		}
 	}
 }

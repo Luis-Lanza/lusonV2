@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -34,7 +35,7 @@ const (
 	// proformaCatalogPath is the sellable catalogue of the branch being quoted, a literal
 	// path beside the {id} pattern so it can never be read as a document id.
 	proformaCatalogPath = "/api/proformas/catalog"
-	// proformaVoidPath is the annulment of one document and proformaSheetPath its printed A4,
+	// proformaVoidPath is the annulment of one document and proformaSheetPath its printed Carta,
 	// both literal suffixes of the {id} pattern, so the document id stays one segment.
 	proformaVoidPath  = "/void"
 	proformaSheetPath = "/proforma.pdf"
@@ -838,12 +839,12 @@ func proformaLineKind(kind catalog.Kind) (proforma.LineKind, bool) {
 	return "", false
 }
 
-// proformaSheetDocument maps one persisted quote onto the printable A4 sheet. Every text and
+// proformaSheetDocument maps one persisted quote onto the printable Carta sheet. Every text and
 // every amount arrives from the stored document and is printed as persisted, so the paper never
-// recalculates a price, a subtotal or a total. The sheet names the branch whose prices it
-// prints -- the warehouse never quotes itself -- and the document stores no address or phone of
-// it, so the header carries the branch name alone.
-func proformaSheetDocument(document proformas.Proforma) (proforma.Document, error) {
+// recalculates a price, a subtotal or a total. The sheet names the branch whose prices it prints
+// -- the warehouse never quotes itself -- and a branch has a name and nothing else in this
+// system, so the header carries the branch name alone (S9).
+func proformaSheetDocument(document proformas.Proforma, userName string) (proforma.Document, error) {
 	record, err := proformaRecord(document)
 	if err != nil {
 		return proforma.Document{}, err
@@ -868,6 +869,9 @@ func proformaSheetDocument(document proformas.Proforma) (proforma.Document, erro
 	return proforma.Document{
 		Number:     record.Number,
 		BranchName: record.QuotedBranchName,
+		// S8: the resolved name of the account that issued the quote. The empty string is the
+		// account that no longer resolves, and the paper draws no user line for it.
+		UserName:   userName,
 		IssuedAt:   document.IssuedAt.UTC(),
 		ValidUntil: document.ValidUntil.UTC(),
 		Customer: proforma.Customer{Name: record.Customer.Name, Phone: record.Customer.Phone,
@@ -1052,12 +1056,23 @@ func (a *API) proformaVoid(store *proformas.Store) http.HandlerFunc {
 	}
 }
 
-// proformaSheet serves the rendered A4 of one quote as a download. It carries the guards of the
-// document read -- the method, the session identity, no query string, the same not-found rule
-// for a segment that is not a document id and for a quote of another origin -- and answers the
-// paper itself with the stable file name and the headers a download needs. A render failure is
-// service_unavailable: the paper is either the whole document or nothing.
+// proformaSheet serves the rendered Carta of one quote as a download with the one read the paper
+// needs to name the account that issued it (S8): the API's own auth service, which owns
+// `auth_accounts` and therefore owns the SQL that names an account. A caller that mounts this
+// route without a service still gets the quote; it prints no user line, which is what the resolver
+// being absent already means.
 func (a *API) proformaSheet(store *proformas.Store) http.HandlerFunc {
+	return a.proformaSheetWith(store, a.issuingAccount())
+}
+
+// proformaSheetWith is proformaSheet with the one read the paper needs to name the account that
+// issued the quote (S8). The resolver is passed in rather than read from the API, because this
+// package owns no database handle and no SQL and every store it uses is handed to it by the
+// vertical that owns it -- the same seam the warranty certificate mounts.
+//
+// A nil resolver is a paper that prints no user line, which is exactly what an account that no
+// longer exists prints: the quote never invents a person.
+func (a *API) proformaSheetWith(store *proformas.Store, name AccountName) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !method(w, r, http.MethodGet) {
 			return
@@ -1085,7 +1100,7 @@ func (a *API) proformaSheet(store *proformas.Store) http.HandlerFunc {
 			failure(w, 503, "service_unavailable")
 			return
 		}
-		sheet, err := proformaSheetDocument(document)
+		sheet, err := proformaSheetDocument(document, proformaUserName(r.Context(), name, document.CreatedByAccountID))
 		if err != nil {
 			proformaFailure(w, err)
 			return
@@ -1101,6 +1116,26 @@ func (a *API) proformaSheet(store *proformas.Store) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(pdf)
 	}
+}
+
+// proformaUserName resolves the account that issued the quote to the name the paper prints, once per
+// document (S8). It is the same policy the certificate states, taken from the same read: the display
+// name of the account with its username as the fallback, because an account created without a display
+// name is legal in this product and must be named rather than printed blank.
+//
+// An account that no longer resolves, a resolver that is not mounted and a resolver failure all leave
+// the line out. The quote, its prices and its client are persisted and are what the caller came for,
+// so a quote that cannot name the clerk is still that quote and never a service failure; and it is
+// never "No registrado" and never an invented string.
+func proformaUserName(ctx context.Context, name AccountName, accountID int64) string {
+	if name == nil || accountID < 1 {
+		return ""
+	}
+	resolved, err := name.AccountName(ctx, accountID)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(resolved)
 }
 
 // proformaCatalog serves the sellable catalogue of the branch being quoted: every entry with the

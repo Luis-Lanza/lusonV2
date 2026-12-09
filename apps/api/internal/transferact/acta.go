@@ -1,5 +1,5 @@
 // Package transferact renders the dispatch act (acta de despacho) of one transfer: the document
-// built from a transfer already dispatched, and the A4 sheet it prints on.
+// built from a transfer already dispatched, and the Carta sheet it prints on.
 //
 // The act exists from the dispatch onward and not before (S1): a pending, approved, rejected or
 // cancelled transfer has no act, so From refuses a record whose status is not in_transit or

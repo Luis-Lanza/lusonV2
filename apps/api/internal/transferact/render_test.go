@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -12,8 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-pdf/fpdf"
-
+	"luson/api/internal/paper"
 	"luson/api/internal/transferact"
 )
 
@@ -215,13 +215,14 @@ func longDocument(lines int) transferact.Document {
 	return doc
 }
 
-// TestRenderPinsTheSheet pins the paper of S2, S3, S4, S7, S8, S11, S14 and S16: one A4
-// portrait sheet that names itself an act, carries the transfer reference, states the business
-// and the two branches, the Bolivian dispatch instant and the person who dispatched, lists what
-// left with quantity, product and detail, closes with the two totals, and ends on the notes and
-// the two handwritten signatures -- with no column for what the destination counts.
+// TestRenderPinsTheSheet pins the paper of S1, S5, S7, S8, S11, S14 and S16: one Carta portrait
+// sheet that names itself an act, carries the transfer reference, states the business and the two
+// branches, the Bolivian dispatch instant and the person who dispatched, lists what left with
+// quantity, product and detail, closes with the two totals, and ends on the notes and the two
+// handwritten signatures -- with no column for what the destination counts.
 func TestRenderPinsTheSheet(t *testing.T) {
 	data := renderOK(t, smallDocument())
+	dumpPDF(t, data)
 
 	if !bytes.HasPrefix(data, []byte("%PDF-")) {
 		t.Fatalf("document does not start with %%PDF-: %q", string(data[:min(16, len(data))]))
@@ -232,8 +233,8 @@ func TestRenderPinsTheSheet(t *testing.T) {
 	if got := pageCount(data); got != 1 {
 		t.Fatalf("page count = %d, want 1", got)
 	}
-	if !bytes.Contains(data, []byte("/MediaBox [0 0 595.28 841.89]")) {
-		t.Fatal("the sheet is not A4 portrait")
+	if !bytes.Contains(data, []byte("/MediaBox [0 0 612.00 792.00]")) {
+		t.Fatal("the sheet is not the Carta portrait page of S1 (612x792 pt)")
 	}
 
 	// The bytes carry the reference, the business and the evidence of the dispatch.
@@ -245,6 +246,7 @@ func TestRenderPinsTheSheet(t *testing.T) {
 
 	text := drawn(data)
 	for _, want := range []string{
+		"ACTA DE DESPACHO",                      // S5: the title of the act, not the model's
 		"Acta de despacho",                      // the paper says what it is
 		"TR-418",                                // S7: the reference the transfer already has
 		"Luson",                                 // S8: the business
@@ -298,6 +300,14 @@ func TestRenderPinsTheSheet(t *testing.T) {
 		}
 	}
 
+	// S5: the act keeps its own words on the model's sheet -- its title and its date label -- and
+	// never borrows the model's, because a transfer is neither a delivery note nor a sale.
+	for _, absent := range []string{"NOTA DE ENTREGA", "Nota de entrega", "Fecha de venta"} {
+		if strings.Contains(text, absent) {
+			t.Errorf("the sheet borrows the model's copy %q:\n%s", absent, text)
+		}
+	}
+
 	// S4: the paper says what left. The destination counts in the system, never on the sheet.
 	if got := strings.Count(text, "Recibido conforme"); got != 1 {
 		t.Fatalf("the receiving signature is drawn %d times, want exactly one", got)
@@ -306,6 +316,131 @@ func TestRenderPinsTheSheet(t *testing.T) {
 		if strings.Contains(text, absent) {
 			t.Errorf("the sheet names the destination count %q:\n%s", absent, text)
 		}
+	}
+}
+
+// TestRenderPinsTheCartaSheet pins S1 on the act: the Carta page of the reference models,
+// 612x792 pt, with a 72 pt content margin on each side, so nothing is ever drawn outside the
+// 72..540 pt usable band.
+func TestRenderPinsTheCartaSheet(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	stream := contentStream(t, data)
+
+	if !bytes.Contains(data, []byte("/MediaBox [0 0 612.00 792.00]")) {
+		t.Fatalf("the sheet is not Carta portrait (612x792 pt)")
+	}
+	left, right := band(t, stream)
+	if math.Abs(left-72) > 0.01 {
+		t.Fatalf("the sheet draws from %.2f pt, want the 72 pt content margin", left)
+	}
+	if math.Abs(right-540) > 0.01 {
+		t.Fatalf("the sheet draws to %.2f pt, want the 540 pt right edge", right)
+	}
+}
+
+// TestRenderEmbedsTheLogoTopRight pins S2: the real logo is embedded as the icon image and drawn
+// 105 pt wide at the top right, in place of the wine square with the letter «L».
+func TestRenderEmbedsTheLogoTopRight(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	stream := contentStream(t, data)
+
+	for _, want := range []string{
+		"/Subtype /Image",
+		"/Width 1616",
+		"/Height 656",
+		"/ColorSpace /DeviceRGB",
+		"/BitsPerComponent 8",
+	} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Fatalf("the sheet does not embed the logo: %q missing", want)
+		}
+	}
+	placements := imageOp.FindAllStringSubmatch(stream, -1)
+	if len(placements) != 1 {
+		t.Fatalf("the sheet placed %d images, want exactly the one logo", len(placements))
+	}
+	width := parseNumber(t, placements[0][1])
+	height := parseNumber(t, placements[0][2])
+	x := parseNumber(t, placements[0][3])
+	y := parseNumber(t, placements[0][4])
+	if math.Abs(width-105) > 0.05 {
+		t.Fatalf("the logo is %.2f pt wide, want 105", width)
+	}
+	if want := 105 * float64(paper.LogoHeightPx) / float64(paper.LogoWidthPx); math.Abs(height-want) > 0.05 {
+		t.Fatalf("the logo is %.2f pt tall, want %.2f (the icon's 1616:656 aspect)", height, want)
+	}
+	if math.Abs(x+width-540) > 0.05 {
+		t.Fatalf("the logo ends at %.2f pt, want the right margin at 540", x+width)
+	}
+	if top := 792 - (y + height); top < 0 || top > 34 {
+		t.Fatalf("the logo sits %.2f pt from the top of the sheet, want it at the top", top)
+	}
+	if strings.Contains(stream, "(L)Tj") {
+		t.Fatal("the sheet still draws the letter «L» of the wine square")
+	}
+}
+
+// TestRenderPaintsTheRedPalette pins S3 on the act: the table heading is one 14 pt #C00000 band
+// across the usable width with its titles in white, and the alternating rows are filled #F2F2F2.
+// There is no red emphasis row in the closing block, because this paper moves no money and no
+// figure of it is the one the document closes on.
+func TestRenderPaintsTheRedPalette(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	stream := contentStream(t, data)
+
+	bands := redFill.FindAllStringSubmatch(stream, -1)
+	if len(bands) != 1 {
+		t.Fatalf("the sheet paints %d #C00000 bands, want only the table heading", len(bands))
+	}
+	head := bands[0]
+	if got := parseNumber(t, head[1]); math.Abs(got-72) > 0.05 {
+		t.Fatalf("the heading band starts at %.2f pt, want the 72 pt margin", got)
+	}
+	if got := parseNumber(t, head[3]); math.Abs(got-468) > 0.05 {
+		t.Fatalf("the heading band is %.2f pt wide, want the usable 468", got)
+	}
+	if got := parseNumber(t, head[4]); math.Abs(got+14) > 0.05 {
+		t.Fatalf("the heading band is %.2f pt tall, want the 14 pt of the models", -got)
+	}
+	for _, title := range []string{"Cant.", "Producto", "Detalle"} {
+		if !whiteText(title).MatchString(stream) {
+			t.Errorf("the heading does not draw %q in white over the red band", title)
+		}
+	}
+
+	rows := greyFill.FindAllStringSubmatch(stream, -1)
+	if len(rows) != 2 {
+		t.Fatalf("the sheet filled %d alternating rows, want 2 of the 3 dispatched lines", len(rows))
+	}
+	for _, row := range rows {
+		if got := parseNumber(t, row[1]); math.Abs(got-72) > 0.05 {
+			t.Fatalf("an alternating row starts at %.2f pt, want the 72 pt margin", got)
+		}
+		if got := parseNumber(t, row[3]); math.Abs(got-468) > 0.05 {
+			t.Fatalf("an alternating row is %.2f pt wide, want the usable 468", got)
+		}
+	}
+}
+
+// TestRenderClosesOnPlainTotalRows pins S5 on the closing block: the two figures of the act --
+// how many lines and how many units -- are plain black on the paper, flush with the right margin,
+// and never a red emphasis row: the model's red row says TOTAL A PAGAR, and a transfer moves no
+// money.
+func TestRenderClosesOnPlainTotalRows(t *testing.T) {
+	data := renderOK(t, smallDocument())
+	stream := contentStream(t, data)
+
+	for _, want := range []string{"Líneas", "Total de unidades"} {
+		if !strings.Contains(paperDrawn(data), want) {
+			t.Fatalf("the closing block does not draw %q", want)
+		}
+		if whiteText(want).MatchString(stream) {
+			t.Errorf("the closing row draws %q in white, so it is the red emphasis row of the models", want)
+		}
+	}
+	// The total the model emphasises is money, and this paper has none.
+	if strings.Contains(paperDrawn(data), "TOTAL A PAGAR") {
+		t.Fatal("the sheet prints the model's money total")
 	}
 }
 
@@ -350,8 +485,10 @@ func TestRenderCarriesNoMoneyOrSerials(t *testing.T) {
 		if strings.Contains(text, absent) {
 			t.Errorf("the sheet carries %q:\n%s", absent, text)
 		}
-		// The translated bytes are checked too, so a word hidden from the decoder is caught.
-		if bytes.Contains(data, []byte(absent)) {
+		// The translated bytes of the drawing are checked too, so a word hidden from the
+		// decoder is caught. The content stream is what the paper draws: the document also
+		// carries the compressed logo, whose binary pixels are not words of the sheet.
+		if strings.Contains(contentStream(t, data), absent) {
 			t.Errorf("the rendered bytes carry %q", absent)
 		}
 	}
@@ -417,8 +554,9 @@ func TestRenderPaginatesTheLongestAct(t *testing.T) {
 	const lines = 190
 	data := renderOK(t, longDocument(lines))
 
-	// 23 rows fit under the facts of the first page and 27 under the header of every later one,
-	// and the last page still holds its closing block, so the longest act is eight sheets.
+	// Measured on Carta: 23 rows fit under the facts of the first page and 27 under the header of
+	// every later one, and the last page still holds its five remaining rows and its closing
+	// block, so the longest act is eight sheets (23 + 6×27 + 5 = 190).
 	const wantPages = 8
 	pages := pageCount(data)
 	if pages != wantPages {
@@ -481,7 +619,7 @@ func TestRenderPaginatesTheLongestAct(t *testing.T) {
 		t.Fatal("the closing block is drawn before the last line of the act")
 	}
 
-	// The counter counts every sheet: 1..6, each one stating the same total.
+	// The counter counts every sheet: 1..8, each one stating the same total.
 	labels := pageLabel.FindAllStringSubmatch(drawn(data), -1)
 	if len(labels) != pages {
 		t.Fatalf("the page counter rendered %d times on %d page(s)", len(labels), pages)
@@ -494,10 +632,11 @@ func TestRenderPaginatesTheLongestAct(t *testing.T) {
 	}
 }
 
-// TestRenderKeepsAShortActOnOnePage pins that pagination never invents a second sheet: an act of
-// twelve rows and its closing block still fit on one A4 sheet.
+// TestRenderKeepsAShortActOnOnePage pins that pagination never invents a second sheet: on the
+// narrower Carta band the eleven rows measured as the most that fit share one sheet with the
+// closing block, and the twelfth row is the first that needs a second one.
 func TestRenderKeepsAShortActOnOnePage(t *testing.T) {
-	for _, lines := range []int{1, 8, 12} {
+	for _, lines := range []int{1, 8, 11} {
 		data := renderOK(t, longDocument(lines))
 		if got := pageCount(data); got != 1 {
 			t.Errorf("%d lines rendered on %d page(s), want exactly one", lines, got)
@@ -505,6 +644,9 @@ func TestRenderKeepsAShortActOnOnePage(t *testing.T) {
 		if !bytes.Contains(data, []byte("P\xe1gina 1 de 1")) {
 			t.Errorf("%d lines do not state Página 1 de 1", lines)
 		}
+	}
+	if got := pageCount(renderOK(t, longDocument(12))); got != 2 {
+		t.Errorf("12 lines rendered on %d page(s), want the two the measured boundary needs", got)
 	}
 }
 
@@ -558,7 +700,7 @@ func TestRenderTightensTheReferenceToItsComma(t *testing.T) {
 		}
 	}
 	// One space separates the comma from the kind, measured in the font it is drawn in.
-	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf := paper.Sheet()
 	pdf.SetFont("Arial", "B", 9)
 	width := pdf.GetStringWidth(reference.text)
 	if gap := kind.x - (reference.x + width); gap < 0.5 || gap > 1.8 {
@@ -619,11 +761,101 @@ func TestRenderMovesTheClosingBlockToItsOwnPage(t *testing.T) {
 	}
 }
 
-// contentWidthMM is the width of the text column of the sheet, restated so the test measures the
-// same box the layout draws.
-const contentWidthMM = 210 - 12 - 12
+// streamBody matches the /Length entry that opens a stream, so a stream is sliced by its own
+// length instead of by a delimiter one of its bytes could look like.
+var streamBody = regexp.MustCompile(`/Length (\d+)>>\s*stream\r?\n`)
 
-// tail returns the last n bytes of the document, for failure messages.
+// contentStream returns the uncompressed drawing streams of the document: the ones that carry
+// drawing or text operators, never the image or the font data.
+func contentStream(t *testing.T, data []byte) string {
+	t.Helper()
+	var parts []string
+	for _, match := range streamBody.FindAllSubmatchIndex(data, -1) {
+		n, err := strconv.Atoi(string(data[match[2]:match[3]]))
+		if err != nil || match[1]+n > len(data) {
+			continue
+		}
+		body := string(data[match[1] : match[1]+n])
+		if strings.Contains(body, " Td ") || strings.Contains(body, " re ") {
+			parts = append(parts, body)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// imageOp matches one placed image: its size and its lower-left corner, in points.
+var imageOp = regexp.MustCompile(`q ([0-9.]+) 0 0 ([0-9.]+) ([0-9.]+) ([0-9.]+) cm /I\w+ Do Q`)
+
+// redFill matches one filled #C00000 rectangle of the content stream: fpdf paints it as
+// 0.753 0 0 rg over its top-left corner and a negative height.
+var redFill = regexp.MustCompile(`0\.753 0\.000 0\.000 rg\s+([0-9.]+) ([0-9.]+) ([0-9.]+) (-[0-9.]+) re f`)
+
+// greyFill matches one filled #F2F2F2 rectangle of the content stream.
+var greyFill = regexp.MustCompile(`0\.949 g\s+([0-9.]+) ([0-9.]+) ([0-9.]+) (-[0-9.]+) re f`)
+
+// whiteText matches one drawn string painted white, which is what a red band carries.
+func whiteText(value string) *regexp.Regexp {
+	return regexp.MustCompile(`q 1\.000 g BT [0-9.]+ [0-9.]+ Td \(` + regexp.QuoteMeta(value) + `\)Tj ET Q`)
+}
+
+// outlined matches one rectangle of the content stream, and ruled one line, both with the
+// operators that write their geometry.
+var outlined = regexp.MustCompile(`([0-9.]+) [0-9.]+ ([0-9.]+) -?[0-9.]+ re `)
+
+// ruled matches one stroked line of the content stream: its two end points.
+var ruled = regexp.MustCompile(`([0-9.]+) [0-9.]+ m ([0-9.]+) [0-9.]+ l S`)
+
+// band returns the leftmost and the rightmost point the sheet draws at, in points.
+func band(t *testing.T, stream string) (float64, float64) {
+	t.Helper()
+	left, right := math.Inf(1), math.Inf(-1)
+	for _, match := range outlined.FindAllStringSubmatch(stream, -1) {
+		x, w := parseNumber(t, match[1]), parseNumber(t, match[2])
+		left, right = math.Min(left, x), math.Max(right, x+w)
+	}
+	for _, match := range ruled.FindAllStringSubmatch(stream, -1) {
+		x1, x2 := parseNumber(t, match[1]), parseNumber(t, match[2])
+		left, right = math.Min(left, math.Min(x1, x2)), math.Max(right, math.Max(x1, x2))
+	}
+	return left, right
+}
+
+func parseNumber(t *testing.T, value string) float64 {
+	t.Helper()
+	v, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		t.Fatalf("unreadable number %q", value)
+	}
+	return v
+}
+
+// TestDumpPDFWritesNothing names the artifact helper: it is inert unless PAPEL_PDF_DUMP holds
+// a path, so a normal run writes no file anywhere.
+func TestDumpPDFWritesNothing(t *testing.T) {
+	t.Setenv("PAPEL_PDF_DUMP", "")
+	dumpPDF(t, []byte("%PDF-1.3"))
+}
+
+// dumpPDF writes the rendered sheet to PAPEL_PDF_DUMP when the variable holds a path, so the
+// paper can be looked at: PAPEL_PDF_DUMP=/tmp/acta.pdf go -C apps/api test
+// ./internal/transferact/ -run TestRenderPinsTheSheet. A normal run writes nothing.
+func dumpPDF(t *testing.T, data []byte) {
+	t.Helper()
+	path := os.Getenv("PAPEL_PDF_DUMP")
+	if path == "" {
+		return
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatalf("PAPEL_PDF_DUMP: %v", err)
+	}
+	t.Logf("wrote %s (%d bytes)", path, len(data))
+}
+
+// contentWidthMM is the width of the text column of the sheet, restated so the test measures the
+// same box the layout draws: the Carta band of 468 pt between the two 72 pt margins.
+const contentWidthMM = 215.9 - 2*25.4
+
+// Tail returns the last n bytes of the document, for failure messages.
 func tail(data []byte, n int) string {
 	if len(data) < n {
 		return string(data)

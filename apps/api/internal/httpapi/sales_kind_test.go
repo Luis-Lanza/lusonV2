@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -172,6 +173,12 @@ func saleCreatedLines(t *testing.T, w *httptest.ResponseRecorder) (saleDTO, []ma
 // TestSaleHTTPProductSaleIsReadable is T2 over the wire: the same request answers 201 and its
 // detail, its history row and its printed document, and the product line publishes the shared
 // catalogue identity instead of the battery columns it does not have.
+// saleTermCell matches a drawn term cell of the sold table: the content stream draws the cell of
+// one row as "(<months> meses)Tj", so a document that prints no term draws no such cell. It is read
+// as the drawn string because the bytes of the document also carry a compressed font subset and the
+// legal copy of the closing legend, which states "por meses" as words of the model (S6).
+var saleTermCell = regexp.MustCompile(`\([0-9]+ meses\)Tj`)
+
 func TestSaleHTTPProductSaleIsReadable(t *testing.T) {
 	f := saleFixture(t)
 	_, variant := saleHTTPProduct(t, f, 2, "1500", "1900", 10, "Agua acidulada")
@@ -237,8 +244,11 @@ func TestSaleHTTPProductSaleIsReadable(t *testing.T) {
 			t.Fatalf("the product warranty must print %q", want)
 		}
 	}
-	if got := bytes.Count(body, []byte("meses")); got != 0 {
-		t.Fatalf("a product line must print no term, got %d", got)
+	// The term of a unit is drawn as its own cell, "<months> meses", so the absence is read on the
+	// drawn cell and not on the two bytes somewhere in the document: the closing legend of the
+	// certificate states "por meses" as legal copy (S6), and a product row carries no term cell.
+	if match := saleTermCell.Find(body); match != nil {
+		t.Fatalf("a product line must print no term, got %q", match)
 	}
 	if got := bytes.Count(body, []byte("Sin garant\xeda")); got != 0 {
 		t.Fatalf("a product line must print no absence of warranty, got %d", got)
