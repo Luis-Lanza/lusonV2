@@ -137,10 +137,12 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   total; what was collected and the outstanding balance; the wholesale series number; and the
   issuer, which is the warehouse (`locations.name` of location `1` is `Almacén`,
   `migrations/001_data_foundation.sql:2-5`) with the account that registered the sale (`Usuario:`,
-  as the certificate does, `docs/sales.md`). It carries two explicit legends, and the tests pin them
+  as the certificate does, `docs/sales.md`). It carries **one** explicit legend, and the tests pin it
   literally: `Este documento no es una factura fiscal ni un comprobante de venta.` (the copy the
-  product already uses, `internal/proforma/sheet.go:31`) and `Venta sin garantía y sin números de
-  serie: solo cantidades.`. It is served as a download with `Content-Type: application/pdf`,
+  product already uses, `internal/proforma/sheet.go:31`). It carries **no warranty wording at all**:
+  no «sin garantía» box, no title for one and no second line about the warehouse stock and a
+  branch's cash and metrics. That absence is a rule, pinned by a test (L25), so that no later reader
+  re-adds copy "for protection". It is served as a download with `Content-Type: application/pdf`,
   `Content-Disposition: attachment; filename="venta-mayorista-<number>.pdf"`, `Content-Length`,
   `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; a renderer failure is
   `503 service_unavailable`, because the paper is the whole document or nothing.
@@ -184,9 +186,11 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   motive (refused once collections are registered); HTTP contract and document. Specs: S1, S8, S9,
   S10, S11, S12, S13, S14, S17. Route: the same domain vertical +
   `apps/api/internal/httpapi`. Commit: 3f44d21.
-- [x] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
+- [ ] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
   the total, what was collected, the balance, the series and the two legends; download with its file
-  name. Specs: S15, S9, S16. Route: paper package + `apps/api/docs/`. Commit: 1168cee.
+  name. Specs: S15, S9, S16. Route: paper package + `apps/api/docs/`. Reopened for L25: the
+  «sin garantía» box is removed, so S15 now pins **one** legend and not two. It closes again with the
+  commit that removes that box. Commit: 1168cee.
 - [x] **T6 — Web: the wholesale price in the catalogue.** The wholesale price is entered as a
   third field in the unfolded row, beside «precio mínimo de venta» and «precio sugerido de venta»,
   and assigned by a «Ventas por mayor» checkbox in the same destination list as the branches —
@@ -563,3 +567,18 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   code reading, **not end to end**; and the fixture race behind the intermittent failures was
   **never reproduced on this host**, so its fix rests on the mechanism and the observed verdict
   divergence recorded in L23 and on nothing more.
+- **L25** (verbatim, the human removing a legend he had accepted; and what it decides). «en la venta
+  el papel que generamos, hay que eliminar ese recuadro que dice sin garantia, no es necesario
+  mostrar esto!» He is **removing a requirement, not adding one**: the stamp box that carried
+  `Venta sin garantía y sin números de serie: solo cantidades.` disappears whole — its frame, its
+  `Sin garantía` title and its two lines — and S15 is rewritten to state the absence instead of the
+  copy. Before complying, the parent put the consequence in front of him: the paper is the **only**
+  thing that states the mercadería goes without warranty, so a business that receives it has nothing
+  written to contradict a later warranty claim; and the box's second line — that the goods leave the
+  warehouse's stock and not a branch's, and that the sale enters no branch's cash or metrics — was
+  internal information that should not travel to a customer in the first place. He chose to remove
+  it knowing both. Nothing else on the sheet changes: the business's data, the lines, the totals,
+  the series, the issuer and the **separate stamp band** stating that the document is not a fiscal
+  invoice or a sales receipt all stay exactly as they are, because that band is the fiscal statement
+  and not the warranty copy. The removal lands under T5, which reopens for it and closes with the
+  commit that takes the box out.
