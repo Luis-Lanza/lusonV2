@@ -1,0 +1,354 @@
+# Wholesale sale in the warehouse (venta mayorista)
+
+The warehouse sells batteries to a business at a wholesale price it sets in its own catalogue,
+keeps one current account per business, and prints a Carta sheet for the sale. It is a document
+of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e87`.
+
+## Specs
+
+- **S1. A document of its own.** «bien, el almacen debe pode hacer una ventas mayoristas» and
+  «luego esto guardarse en sistema tambien» — a wholesale sale is a **new document of its own**,
+  issued by the warehouse (location `1`) to an external business. It is never a branch sale: it
+  does not live in `sales`, `sale_lines` or `sale_units`, it carries no `branch_sequence` and no
+  `warranty_number`, it has no route under `/api/sales`, it never appears in any branch's history,
+  and it shares no screen, guard or report with the point of sale. The existing guard that
+  prevents it stays untouched: `admit_sale()` refuses any sale from location `1`
+  (`migrations/025_sales.sql:51`, SQLSTATE `LV001`), so a wholesale sale **cannot** be a `sales`
+  row without breaking a rule that is already proven.
+- **S2. The wholesale price lives in the catalogue and the branch never sees it.** «en catalogo
+  debemos modificar porque actualmente se puede asignar precio a las sucursales. Pero ahora tambien
+  debe poder asignarse precio mayorista, este precio no lo pueden ver las sucursales.» One price
+  per **sellable battery** — the unit is the `catalog_entries` row of `kind = 'battery'`, exactly
+  as the branch price list does (`migrations/026_branch_prices_by_battery.sql`) — stored beside
+  `branch_prices` and administered only by the warehouse. **No floor and no comparison** with any
+  branch's `min_price` or `suggested_price`: «este precio lo decidira el propio almacen». The
+  surfaces that are branch-facing today must keep **excluding** it exactly as they do now, and no
+  branch-facing response, screen, PDF, ledger row or log line may carry it:
+  - the counter catalogue, `GET /api/sales/sellable` (`suggested_price`/`min_price`,
+    `internal/sales/store.go:806`, `internal/httpapi/sales.go:1135-1136`);
+  - the quote catalogue, `GET /api/proformas/catalog` (`suggested_price`/`min_price`,
+    `internal/httpapi/proformas.go:602-603`);
+  - the branch price matrix, `GET /api/catalog/prices`
+    (`internal/httpapi/branch_prices.go:297-298,339-340`).
+  That third one is also where the price is born: its read is already warehouse-only
+  (`pricing.warehouseAdmin`, `internal/pricing/pricing.go:207-209`) and a branch receives
+  `403 forbidden` (`internal/httpapi/branch_prices.go:102`), so the amount travels only through
+  reads a branch can no longer ask for.
+- **S3. The price is frozen at sale time and the sale has no price field.** «El del catálogo es el
+  precio; no se toca al vender» — the sale **copies** the stored amount into its line when it is
+  issued and leaves it frozen, exactly as `sale_lines.min_price` is frozen by `apply_sale_line()`
+  (`migrations/025_sales.sql:102-149`): a later catalogue change never rewrites an issued sale.
+  The sale **has no price field**: the request body admits no `unit_price`, `price`, `min_price`,
+  `suggested_price` or `total`, and naming any of them is `invalid_request`, with the token-exact
+  decoding the other verticals already use. That absence is a rule and is tested as one: there is
+  no way to write a sale's price by hand.
+- **S4. Without a wholesale price there is no wholesale sale.** A battery without a wholesale
+  price **is not sellable wholesale**: it does not appear in the wholesale catalogue, and naming
+  it is refused with the code the product already publishes for the same cause (`not_priced`,
+  `docs/proformas.md`). It is never sold at zero nor at a branch's price.
+- **S5. Batteries only.** L3: «Solo baterías». What is sold wholesale is what is
+  `catalog_entries.kind = 'battery'`. Other products (`kind = 'other'`), used batteries
+  (`used_battery_stock()`, `migrations/071_used_battery_stock.sql`), scrap, materials and supplier
+  offers stay out; a line naming anything else is refused.
+- **S6. The sale names a business from the registry, never a hand-typed recipient.**
+  «la venta mayorista debe asignarse a un cliente/negocio/tienda, a la que se se este vendiendo» and
+  «Ficha guardada: nombre, teléfono, documento, dirección — se elige al vender». The header carries
+  the **id of a registered business**; a free-text recipient is refused as `invalid_request`. The
+  free-text customer of a branch sale is not reused (`sales.customer_name`/`customer_phone`/
+  `customer_document`, `migrations/025_sales.sql:25-27`): there the name belongs to one sale, here
+  the business is a record that accumulates a balance across sales. An unknown business is
+  `invalid_request`; a retired one is refused naming its id, like the `retired_branch` of
+  `docs/branch-prices.md`.
+- **S7. The business registry.** «Ficha guardada: nombre, teléfono, documento, dirección — se elige
+  al vender». A record is a name, a phone, a document and an address, with the bounds the schema
+  already uses for a sale's customer: a mandatory name of `1..120`, optional phone and document of
+  up to `40` each (`migrations/025_sales.sql:25-27`), and an optional address of up to `200`
+  (`migrations/031_sale_unit_serial_warranty.sql:25-26`). It is created, edited and **retired**. A
+  business with sales is never deleted, only retired, and the database enforces it with the same
+  "replaced, never deleted" guard that protects the price list (`reject_branch_price_deletion()`,
+  `migrations/024_branch_prices.sql`). Retirement is **refused** while the business's outstanding
+  balance is not zero: the refusal names its id and its balance, in the same shape as the other
+  refusals of this document, because retiring it would leave its debt with no door to be collected
+  through (Resolved 9.1, L9). A business with a zero balance is retired normally, and its history
+  stays readable. The registry shows each business's **outstanding balance** (S10).
+- **S8. The stock that falls is the warehouse's, in the same transaction.** «Al hacer la venta
+  mayorista el stock de almacen se descuenta automaticamente.» What falls is
+  `inventory_balances.existing` of **location `1`** and of no other location, per sold variant (the
+  polarity is what holds stock, `migrations/001_data_foundation.sql:26-33`), under the balance row
+  lock and inside the document's own transaction, with the guards `apply_sale_line()` already
+  applies to a branch sale: never below zero, never below `reserved`, and `reserved` is never
+  written (`migrations/025_sales.sql:102-149`). Selling more than the warehouse holds is refused
+  with the code that already exists, `insufficient_stock`. A refused sale writes nothing: no
+  header, no line, no stock movement.
+- **S9. Its own series, and the paper's file name derived from it.** «luego esto guardarse en
+  sistema tambien». A wholesale sale has **its own numbering**, distinct from a sale's number
+  (`<branch>-<six digits>` and its `warranty_number`, `docs/sales.md`) and from a quote's
+  (`PF-<origin>-<six digits>`, `docs/proformas.md`). The proposed shape is
+  `VM-<location>-<six digits>` (the warehouse's first document: `VM-1-000001`), allocated by the
+  database under the location lock from the document's own history, following
+  `admit_proforma()` exactly (`migrations/086_proformas.sql:165-173`): the client never chooses and
+  never influences the correlative. The paper's file name is derived from that number and is
+  ASCII: `venta-mayorista-VM-1-000001.pdf`, like `proforma-<number>.pdf` and
+  `garantia-<number>.pdf`.
+- **S10. Collections and debt.** «Puede quedar a deber: cada negocio acumula saldo (cuenta
+  corriente)» and «Cobros parciales: cada pago baja el saldo». The sale is created with the amount
+  collected on the spot — `collected`, which may be `"0.00"` — and the rest becomes that business's
+  debt. A later collection is registered with a date (the database's clock), a payment method and
+  an amount; the method uses the vocabulary the product already has (`cash`, `card`, `transfer`,
+  `docs/sales.md`), without `mixed`, because a collection is one payment. Any amount may be
+  collected at any time as long as it does not exceed the **outstanding balance of the sale the
+  collection names** — a collection names its sale, so the sale, the paper and the business agree
+  and nobody has to invent an allocation across documents. `balance = total − collected`, per sale,
+  and a business's balance is the sum of its sales. The amount must be greater than zero.
+- **S11. Debt never blocks a sale and never falls due.** «Se puede vender siempre, aunque deba» and
+  «Sin vencimiento: solo el saldo». There is no credit limit, no due date, no late fee, no debt
+  ageing and no refusal for owing. A wholesale sale is refused only for a missing wholesale price
+  (S4) or for the warehouse's stock (S8).
+- **S12. The wholesale money is apart.** «Aparte: no toca la caja ni las métricas de ninguna
+  sucursal». Neither the sale nor its collections enter a branch's cash, a branch's closing, a
+  branch's metrics, the ledger, or the till expectation of any branch. The **negative** assertions a
+  test must observe, before and after issuing a wholesale sale and registering a collection:
+  `branch_cash_movements`, `branch_fund_movements`, `branch_closings` and the `closing_*` tables
+  stay identical; `GET /api/metrics` of every branch and the consolidated metric stay identical;
+  `GET /api/closings/cash-ledger` stays identical; and `GET /api/ledger` gains no row and no new
+  `kind` — the ledger's set stays `sale`, `purchase`, `transfer`, `settlement`, `cash`,
+  `adjustment`, `stock_entry`, `fund` (`docs/ledger.md:60`). No branch sale, no return and no
+  warranty is written either, and no branch's counter catalogue changes.
+- **S13. No warranty and no serial numbers.** «Solo papel de venta: sin garantía, sin seriales, con
+  cantidades». There is no unit table, no serial column, no warranty term, no warranty number and
+  no certificate route. A line carries a **quantity**, never one record per piece.
+- **S14. Cancellation with a motive, which restores the stock and cancels the debt.** «Sí, con
+  motivo, y el stock vuelve al almacén». Cancelling requires a motive (`1..200` characters after
+  trimming, the bound a quote is already voided with, `docs/proformas.md`); it returns the quantity
+  to the warehouse's `inventory_balances.existing` in the same transaction (without touching
+  `reserved`) and leaves that sale's pending debt at zero. A cancelled sale does not disappear: it
+  stays visible with its motive and its paper stays downloadable, exactly as a voided quote does. It
+  is cancelled once. It is **refused** when the sale already has collections registered, because
+  this vertical does not model refunds: the money would have to leave a till, and a wholesale sale
+  has no till of its own and touches no branch's (S12), so a refund needs a vertical that does not
+  exist. That is an explicit v1 limitation, with its reason, and it is recorded as a Follow-up.
+- **S15. The paper.** «ademas de generar un PDF con el detalle de la venta mayorista (considerando
+  los modelos actuales que tenemos, revisa en engram como implementamos el disenio de los PDFs
+  actuales)». A **Carta** sheet built on the shared vocabulary of `internal/paper` (`paper.Sheet`,
+  `MarginMM`, `ContentWidthMM`, `paper.RegisterLogo`/`DrawLogo`, `paper.TableHead`,
+  `paper.RowFill`, `paper.Totals`, `paper.Row`, `paper.Sanitize`, `paper.FitText`,
+  `internal/paper/paper.go`) — no new geometry and no second palette. It carries: the business's
+  data (name, phone, document, address); the line detail (quantity, unit price, subtotal); the
+  total; what was collected and the outstanding balance; the wholesale series number; and the
+  issuer, which is the warehouse (`locations.name` of location `1` is `Almacén`,
+  `migrations/001_data_foundation.sql:2-5`) with the account that registered the sale (`Usuario:`,
+  as the certificate does, `docs/sales.md`). It carries two explicit legends, and the tests pin them
+  literally: `Este documento no es una factura fiscal ni un comprobante de venta.` (the copy the
+  product already uses, `internal/proforma/sheet.go:31`) and `Venta sin garantía y sin números de
+  serie: solo cantidades.`. It is served as a download with `Content-Type: application/pdf`,
+  `Content-Disposition: attachment; filename="venta-mayorista-<number>.pdf"`, `Content-Length`,
+  `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`; a renderer failure is
+  `503 service_unavailable`, because the paper is the whole document or nothing.
+- **S16. The money.** Amounts as a **canonical decimal string** end to end (`"96000.00"`), stored in
+  `numeric(12,2)`, summed in **integer cents** in Go (`centsOf`/`moneyFromCents`,
+  `internal/sales/sales.go:736-781`) and never in floating point; a JSON number where an amount
+  belongs is `invalid_request`. On the paper it is printed in the product's presentation format,
+  `Bs 1.234,56`, with two decimals (`internal/proforma/proforma.go:47-54`).
+- **S17. Only the warehouse account.** «bien, el almacen debe pode hacer una ventas mayoristas». All
+  of this — the wholesale price, the business registry, the sales, the collections, the
+  cancellations and the paper — belongs to the warehouse administrator and to nobody else: the
+  predicate that already exists, account `1` at location `1` with the password already changed
+  (`warehouseAdmin`, `internal/pricing/pricing.go:207-209`; the identical copies in
+  `internal/closings/closing.go:994`, `internal/stockentries/entry.go:147` and
+  `internal/proformas/store.go:54-59`). A branch account is refused with **the same refusal it
+  already receives** on these surfaces: `403 forbidden` through the vertical's `ErrForbidden`
+  (`internal/httpapi/branch_prices.go:102`), never a new home-made guard, never a role, a flag or a
+  second condition. Authority always comes from the session, never from the body. A session that
+  still must change its password is refused as well. And the screens are not the branch's: there is
+  no branch navigation entry (`apps/web/src/navigation.ts`), and a branch that reaches the hash
+  receives the backend's same `403`.
+
+## Tasks
+
+- [ ] **T1 — Schema.** The migrations after `087_proforma_guards.sql`: the wholesale price per
+  battery beside `branch_prices` (with the scope and "replaced, never deleted" guards of `024`), the
+  business registry (record, retirement and no-delete), wholesale sales with their own series, lines
+  with quantity and a frozen price, collections and their balance, immutability and single
+  cancellation; money as `numeric(12,2)` like the rest of the schema. Specs: S2, S3, S6, S7, S8, S9,
+  S10, S13, S16. Route: `apps/api/migrations`. Commit: pending.
+- [ ] **T2 — Wholesale price in the catalogue and exclusion on the branch side.** Read and write of
+  the wholesale price in the price vertical, with the warehouse authority that already exists, plus
+  the test that the three branch surfaces of S2 still do not publish it. Specs: S2, S3, S4, S17.
+  Route: `apps/api/internal/pricing`, `apps/api/internal/httpapi`,
+  `apps/api/docs/branch-prices.md`. Commit: pending.
+- [ ] **T3 — Businesses, balances and collections.** Domain and contract of the business record, its
+  balance and the partial collections; contract document in `apps/api/docs/`. Specs: S6, S7, S10,
+  S11, S17. Route: new domain vertical + `apps/api/internal/httpapi`. Commit: pending.
+- [ ] **T4 — The wholesale sale.** Creation with the warehouse stock decrement, its own numbering
+  and cancellation with a motive (refused once collections are registered); HTTP contract and
+  document. Specs: S1, S8, S9, S12, S13, S14, S17. Route: the same domain vertical +
+  `apps/api/internal/httpapi`. Commit: pending.
+- [ ] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
+  the total, what was collected, the balance, the series and the two legends; download with its file
+  name. Specs: S15, S9, S16. Route: paper package + `apps/api/docs/`. Commit: pending.
+- [ ] **T6 — Web: the wholesale price in the catalogue.** The wholesale price is entered as a
+  third field in the unfolded row, beside «precio mínimo de venta» and «precio sugerido de venta»,
+  and assigned by a «Ventas por mayor» checkbox in the same destination list as the branches —
+  always present, drawn exactly like a branch entry, unticked meaning untouched — with the branch
+  destinations left exactly as they are today and carrying no trace of the wholesale amount; not a
+  new screen, not a new tab and no new navigation entry. Specs: S2, S3, S4, S12. Route: `apps/web`
+  (`CatalogPrices.tsx`, `catalogPricesAPI.ts`, `catalogPricesModel.ts`). Commit: pending.
+- [ ] **T7 — Web: the wholesale sale screen.** Choose the business, build lines with a quantity (no
+  price field), choose how much is collected now and issue. Specs: S5, S6, S8, S10, S11.
+  Route: `apps/web` (new screen + `navigation.ts`). Commit: pending.
+- [ ] **T8 — Web: businesses, balances, collections and history.** Create and edit the record, list
+  with the balance, collections per sale, and a history with the paper and the cancellation.
+  Specs: S7, S10, S11, S14. Route: `apps/web` (new screens + `navigation.ts`). Commit: pending.
+- [ ] **T9 — Independent verification.** Against a real stack, with the negative assertions of S12
+  and the absence of a price field of S3. Specs: all. Route: verifier. Commit: pending.
+
+## Follow-up
+
+- **Refunds of a wholesale sale that already has collections.** v1 refuses to cancel that sale (S14)
+  because it cannot give the money back: a refund needs a till, and this vertical has none and does
+  not touch a branch's (S12). A refund, a partial return of goods, or a credit note for the business
+  is a future vertical, not an exception to this one.
+- **A collection receipt of its own.** A paper for a payment a business makes against its debt — a
+  **collection receipt** — is a candidate vertical and explicitly **not** part of this one: v1 prints
+  the wholesale sale's Carta sheet only (S15), and a collection paper would be a second document with
+  its own numbering and its own legends (Resolved 9.2, L9). It is not an exception to this document
+  but a paper that does not exist yet.
+
+## Log
+
+- **L1** (verbatim, original request): «bien, el almacen debe pode hacer una ventas mayoristas, a un
+  precio diferente del registrado en catalogo, este precio lo decidira el propio almacen.
+
+  en catalogo debemos modificar porque actualmente se puede asignar precio a las sucursales. Pero
+  ahora tambien debe poder asignarse precio mayorista, este precio no lo pueden ver las sucursales.
+  Al hacer la venta mayorista el stock de almacen se descuenta automaticamente.
+
+  Entoneces la venta mayorista debe asignarse a un cliente/negocio/tienda, a la que se se este
+  vendiendo. y luego esto guardarse en sistema tambien, ademas de generar un PDF con el detalle de
+  la venta mayorista (considerando los modelos actuales que tenemos, revisa en engram como
+  implementamos el disenio de los PDFs actuales)
+
+  exploremos haber que datos mas necesitamos, y si entendiste lo que tenemos que hacer. Explora y
+  dime lo que ves sin tanto tecnisismo»
+- **L2** (verbatim, the human's answers by question): wholesale price → «El del catálogo es el
+  precio; no se toca al vender»; the business being sold to → «Ficha guardada: nombre, teléfono,
+  documento, dirección — se elige al vender»; warranty and serial numbers → «Solo papel de venta:
+  sin garantía, sin seriales, con cantidades»; how it is collected → «Puede quedar a deber: cada
+  negocio acumula saldo (cuenta corriente)»; where the wholesale sale's money counts → «Aparte: no
+  toca la caja ni las métricas de ninguna sucursal»; can a wholesale sale be cancelled? → «Sí, con
+  motivo, y el stock vuelve al almacén».
+- **L3** (verbatim, four follow-up answers): collections → «Cobros parciales: cada pago baja el
+  saldo»; debt → «Se puede vender siempre, aunque deba»; due date → «Sin vencimiento: solo el
+  saldo»; what is sold → «Solo baterías».
+- **L4** (the tension of L1 against L2, resolved and never silenced). L1 says the sale goes «a un
+  precio diferente del registrado en catalogo, este precio lo decidira el propio almacen»; L2 says
+  «El del catálogo es el precio; no se toca al vender». They are the same rule read twice: the
+  warehouse decides its wholesale price **in the catalogue** — that is where the price of its own
+  that L1 asks for lives, and that is where no branch sees it (S2) — and the sale always uses that
+  stored value (S3). That is why the sale **has no price field**, and S3 writes the absence
+  explicitly so that no later reader re-introduces an editable price "because L1 asked for one". If
+  the warehouse wants another price it changes it in the catalogue and the next sale goes out with
+  it; issued sales are never rewritten.
+- **L5** (exploration evidence, with `path:line`). Nothing about a wholesale sale exists in the repo
+  (a search for `mayorista|wholesale` under `apps/` finds nothing outside one test name and this
+  folder), and there is no business registry either: a sale's customer is free text in
+  `sales.customer_name`/`customer_phone`/`customer_document`
+  (`migrations/025_sales.sql:25-27`, address in
+  `migrations/031_sale_unit_serial_warranty.sql:25-26`). A sale cannot be the warehouse's:
+  `admit_sale()` raises `LV001` for location `1` (`migrations/025_sales.sql:51`), and that same
+  trigger allocates the correlative and the warranty number. A price cannot live in `branch_prices`:
+  the `admit_branch_price` trigger refuses location `1` (`migrations/024_branch_prices.sql`) and the
+  key is `(branch_location_id, catalog_entry_id)` after
+  `026_branch_prices_by_battery.sql`. The warehouse does hold stock: `inventory_balances` is keyed by
+  `(location_id, variant_id)` with `reserved <= existing`
+  (`migrations/001_data_foundation.sql:26-33`). The per-series numbering pattern is proven in
+  `admit_proforma()` (`migrations/086_proformas.sql:165-173`), the paper pattern in `internal/paper`
+  with four documents already on it, the integer-cents money pattern in
+  `internal/sales/sales.go:736-781`, and the warehouse authority pattern in `warehouseAdmin`
+  (`internal/pricing/pricing.go:207-209`, copied into three more packages). The three branch
+  surfaces that publish `suggested_price`/`min_price` today are the ones that must be left alone
+  (S2).
+- **L6** (decisions the agent took where the request left a choice, so they are not rediscovered).
+  The price is frozen by copying it into the line at issue (S3); it is not re-read when printing. A
+  collection names its sale (S10), so nobody has to split one payment across documents. There is no
+  wholesale price floor and no comparison with a branch's list (S2): the warehouse decides. The
+  proposed series is `VM-<location>-<six digits>` with the file
+  `venta-mayorista-VM-1-000001.pdf` (S9), by analogy with `PF-`. The paper reuses the two legends of
+  S15 literally instead of inventing new copy.
+- **L7** (explicit v1 limit, with its reason). A wholesale sale with collections registered cannot be
+  cancelled (S14): giving that money back would need a till this vertical does not have and cannot
+  touch (S12), and there is no other way to take the money out of the system. The refusal is a rule
+  and is tested; refunding the money stays a Follow-up, not a silent exception.
+- **L8** (state). This document is written; it contains no code and no migration. Design boards, if
+  any, are a separate deliverable and are not part of this one. Execution starts at T1 and the tasks
+  are delivered as reviewable slices, not as one block. Branches, push, PR and merge are the human's.
+- **L9** (the two open questions, decided; they are no longer open). **Resolved 9.1 — a business
+  with an outstanding balance cannot be retired.** Retirement is refused while that business's
+  balance is not zero, naming the id and the balance, in the same shape as the other refusals of
+  this document, because retiring it would leave its debt with no door to be collected through. A
+  business with a zero balance is retired normally, and its history stays readable. This is a rule
+  of S7 and is written there, so it is reachable from the Spec and not only from this entry.
+  **Resolved 9.2 — a collection prints no paper in this vertical.** The human asked for a paper for
+  the wholesale sale and for none for the collection, so v1 prints the sale's Carta sheet only
+  (S15). A collection paper is a second document with its own numbering and its own legends, and
+  inventing one here would be inventing a requirement. It is recorded in `## Follow-up` as a
+  candidate vertical.
+- **L10** (verbatim, the human's refinement of where the wholesale price is edited, after reviewing
+  the design boards; and what it decides): «revisa el de catalogo, ha tenemos actualmente un
+  desplegable, solo se agreria uno de ventas por mayor, que siempre esta ahi. Actualmente aparecen
+  sucurales. Ej: SUcursal A, Sucursal B, y las que esten creadas. Pero ahora por defecto aparecera
+  ventas por mayor. enticnes?» The wholesale price is **not** a new screen and **not** a new tab: it
+  is one more entry in the branch picker the Almacén's existing price screen already has, always
+  present, listed first, and the selection that screen opens with. Choosing a branch shows exactly
+  today's two amounts; choosing «Ventas por mayor» shows the single wholesale price. S2's visibility
+  rule is unchanged by this: a branch account still cannot obtain that list or that amount. This
+  changes only where the price is edited, so no Spec is rewritten and only T6 reopens.
+- **L11** (verbatim, the human's correction of where that price is edited; and the decision that
+  replaces L10's sentence): «mira revisa como es el catalogo y la asignacion de precios hoy». The
+  human reviewed the current screen and the parent, after inspecting the code, found that L10's
+  "the branch picker the Almacén's existing price screen already has" describes a picker that does
+  not exist: `apps/web/src/CatalogPrices.tsx` has **no branch selector**. Its only `<select>`s are
+  the Marca and Capacidad filters (`:211`, `:217`) and the page size (`:341`); the branches appear
+  as chips in a «Sucursales con precio» column (`:249`) and, when a row is unfolded, as checkboxes
+  inside `<fieldset className="catalog-branches">`, legend «Sucursales a las que se aplica este
+  precio» (`:293-299`), sent with «Aplicar a N sucursales» (`:318`). So **one write is one
+  `(min, suggested)` pair applied to N ticked branches at once** (`CatalogPriceInput`,
+  `catalogPricesModel.ts:53-56`), and the wholesale price cannot ride along as a default entry of
+  it. L10 keeps the human's words exactly as they were said; this entry is the correction, and the
+  decision is: the wholesale price enters the price screen as a **destination selector above the
+  table**, listed first and selected when the screen opens, and the other options are the branches
+  that exist. Choosing «Ventas por mayor» makes the table the wholesale list: **one amount per
+  battery, no floor, no suggested**, edited by unfolding the row, and that destination shows **no
+  branch checkboxes**. Choosing a branch leaves **exactly today's screen**: the chips column, the
+  min/suggested pair, the branch checkboxes and «Aplicar a N sucursales». Why not a checkbox inside
+  the unfolded row — a reason, not an opinion: that row's write is one pair × N ticked branches,
+  while the wholesale price is a single amount with no floor, so one list holding both would let a
+  branch price edit rewrite the wholesale price, which S2 and S3 require to stay independent, and
+  it would list among locations a destination that is not a location (S8, S12). The selector keeps
+  the two lists apart. Consequence for T2: the wholesale read must **name its destination**, and it
+  stays warehouse-only, so no branch response gains the amount and S2 is unchanged. T6 is reopened
+  to match; no other task changes.
+- **L12** (verbatim, the human's rejection of L11's selector and the model he wants instead; and
+  the decision that replaces L11's): «Al desplegar una fila se abre el formulario de esa batería:
+  precio mínimo de venta y precio sugerido de venta, y debajo el bloque "Sucursales a las que se
+  aplica este precio", con una casilla por sucursal que muestra al lado mín ... sug ... o "sin
+  precio". / Aqui esta la clave, lase las sucursales a las que se asigna y una casilla por sucursal.
+  / entonces debe haber una casilla que diga ventas por mayor, como si fuera una sucursal mas, me
+  entiendes o no? antes de tocar codigo dime si estas entendiento?» The human **rejected the
+  destination selector above the table that L11 chose**, and then approved the restatement of the
+  model he had described: «OKEY SI ESTA BIEN PA». The confirmed model, and the decision: **«Ventas
+  por mayor» is one more checkbox in the destination list that already exists** — inside the
+  unfolded row, at the top of the block, always present, drawn exactly like a branch entry and
+  showing its own value to its right (`mín … sug …` for a branch, a single amount for wholesale, or
+  «sin precio»). It is not a selector above the table, not a new screen and not a new tab: L11's
+  selector is withdrawn. The row's form gains a third amount, **«Precio mayorista»**, beside «precio
+  mínimo de venta» and «precio sugerido de venta»: one amount with no floor and no suggested value,
+  so S2 is unchanged. **One write stays one click of «Aplicar»**: it saves the pair for the ticked
+  branches and the wholesale amount when that box is ticked; **unticked means untouched**, exactly
+  as an unticked branch is not touched, so unticking never deletes a wholesale price — consistent
+  with the replaced-never-deleted guard the schema already has (S7, T1). The wholesale amount stays
+  invisible to branches (S2) and fixed at sale time (S3): nothing in this decision changes either
+  rule, only where the price is typed. Consequence for T2 and T6: the price read must now return,
+  for the same row, the branch pairs and the wholesale amount, the latter only ever to the
+  warehouse, while the branch-facing reads keep excluding it. T6 is reopened to match; no other
+  task and no Spec changes.
