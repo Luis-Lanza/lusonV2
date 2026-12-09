@@ -197,9 +197,10 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
 - [x] **T7 — Web: the wholesale sale screen.** Choose the business, build lines with a quantity (no
   price field), choose how much is collected now and issue. Specs: S5, S6, S8, S10, S11.
   Route: `apps/web` (new screen + `navigation.ts`). Commit: 3e61164.
-- [ ] **T8 — Web: businesses, balances, collections and history.** Create and edit the record, list
+- [x] **T8 — Web: businesses, balances, collections and history.** Create and edit the record, list
   with the balance, collections per sale, and a history with the paper and the cancellation.
-  Specs: S7, S10, S11, S14. Route: `apps/web` (new screens + `navigation.ts`). Commit: pending.
+  Specs: S7, S10, S11, S14. Route: `apps/web` (new screens + `navigation.ts`).
+  Commit: 091305d, 18cf2ad.
 - [ ] **T9 — Independent verification.** Against a real stack, with the negative assertions of S12
   and the absence of a price field of S3. Specs: all. Route: verifier. Commit: pending.
 
@@ -465,3 +466,21 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   business, the lines and the amount collected so far exactly as the operator typed them, because
   those two refusals are about the catalogue or the stock and not about the draft.
   Delivered as `3e61164`.
+- **L21** (T8 delivered in two commits: `091305d` the registry, `18cf2ad` the history, the
+  collections and the cancellation). The registry's balance is **the API's**: it is re-read after
+  every write — create, edit, retirement and collection — and never patched in the browser, so the
+  number on screen is always the one the server has just computed. The history reads
+  `GET /api/wholesale/sales?business_id=…`, newest first, and shows a cancelled sale with its motive
+  while **never** offering it a collection: the wire's own `balance` for a cancelled sale still
+  reads `total − collected` (L18), so the screen derives what is owed as zero from `status` and
+  never trusts that field for a decision. The cancellation action is always rendered for a live sale
+  and states `sale_has_collections` in the product's words when it fires, instead of hiding itself:
+  a limit the operator cannot see is a limit they will rediscover by pressing the button that is not
+  there. Four things from the board were deliberately **not** reproduced, with their reasons: its
+  three-figure band, because no aggregate route exists and this screen will not invent one by
+  summing pages; its sticky rail, because a collection must name one sale, so the form lives inside
+  that sale's history row; its date field, because the moment is the database's clock and the body
+  carries no date (S10); and its keyboard shortcuts, because those belong to a later pass and T8 is
+  the record, the history and the money. Evidence: 20 new tests RED first, then the whole web suite
+  (5,456), the typecheck, the lint and the build green; the parent re-ran its own check. T9 is with
+  an independent verifier right now and stays unticked here until that report lands.
