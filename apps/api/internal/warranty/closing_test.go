@@ -11,9 +11,9 @@ import (
 )
 
 // This file pins S6 on the three fixed copy blocks the certificate gains after its total: the
-// six-cause legend, the twelve-row monthly control table and the footer note. They are legal copy
-// of the product, so the words are asserted literal, accent by accent, and each block is drawn once
-// and only once -- a page break never repeats them.
+// nine-cause legend (four left, five right), the twelve-row monthly control table and the footer
+// note. They are legal copy of the product, so the words are asserted literal, accent by accent,
+// and each block is drawn once and only once -- a page break never repeats them.
 
 // The copy of the three blocks, exactly as the model states it: the heading of the legend, its nine
 // causes in the two columns of the paper (four left, five right), the heading of the control table

@@ -7,10 +7,11 @@ import (
 )
 
 // The three fixed copy blocks of the certificate (S6). They are legal copy of the product, drawn
-// verbatim from the paper model: the six-cause legend, the twelve-row monthly control table and the
-// note that closes the sheet. Nothing here is generated, measured from data or corrected: a cause,
-// a heading and the note are the words the model states, accents and spellings included, which is
-// why "bateria" stays without its accent in three of the causes.
+// verbatim from the paper model: the nine-cause legend in its two columns of four causes and five,
+// the twelve-row monthly control table and the note that closes the sheet. Nothing here is
+// generated, measured from data or corrected: a cause, a heading and the note are the words the
+// model states, accents and spellings included, which is why "bateria" stays without its accent in
+// two of the causes.
 //
 // The three blocks are one unit of the sheet: the legend, its control table and the note are never
 // split by a page break and never repeated, so they open a fresh page together when they do not fit
@@ -59,9 +60,10 @@ var controlColumns = []paper.Column{
 }
 
 // The geometry of the three blocks. The legend is set in the small italic of a note, wrapped by the
-// renderer so no cause of the model is ever clipped, and the control grid is ruled by its own cell
-// borders: no fill of the palette is painted here, because S3 gives the red of the sheet to the
-// heading of the sold table and to the row the document closes on, and to those two only.
+// renderer so no cause of the model is ever clipped, and the control grid is ruled by its own
+// drawn lines, not by cell borders: no fill of the palette is painted here, because S3 gives the
+// red of the sheet to the heading of the sold table and to the row the document closes on, and to
+// those two only.
 const (
 	causeFontSize     = 7.0
 	causeLineHeight   = 3.4
