@@ -171,17 +171,18 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   with quantity and a frozen price, collections and their balance, immutability and single
   cancellation; money as `numeric(12,2)` like the rest of the schema. Specs: S2, S3, S6, S7, S8, S9,
   S10, S13, S16. Route: `apps/api/migrations`. Commit: 8dfe1f5.
-- [ ] **T2 — Wholesale price in the catalogue and exclusion on the branch side.** Read and write of
+- [x] **T2 — Wholesale price in the catalogue and exclusion on the branch side.** Read and write of
   the wholesale price in the price vertical, with the warehouse authority that already exists, plus
   the test that the three branch surfaces of S2 still do not publish it. Specs: S2, S3, S4, S17.
   Route: `apps/api/internal/pricing`, `apps/api/internal/httpapi`,
-  `apps/api/docs/branch-prices.md`. Commit: pending.
-- [ ] **T3 — Businesses, balances and collections.** Domain and contract of the business record, its
-  balance and the partial collections; contract document in `apps/api/docs/`. Specs: S6, S7, S10,
-  S11, S17. Route: new domain vertical + `apps/api/internal/httpapi`. Commit: pending.
-- [ ] **T4 — The wholesale sale.** Creation with the warehouse stock decrement, its own numbering
-  and cancellation with a motive (refused once collections are registered); HTTP contract and
-  document. Specs: S1, S8, S9, S12, S13, S14, S17. Route: the same domain vertical +
+  `apps/api/docs/branch-prices.md`. Commit: 04876fa.
+- [ ] **T3 — Businesses and balances.** Domain and contract of the business record and its
+  outstanding balance; contract document in `apps/api/docs/`. Specs: S6, S7, S17. Route: new domain
+  vertical + `apps/api/internal/httpapi`. Commit: pending.
+- [ ] **T4 — The wholesale sale, with its collections.** Creation with the warehouse stock decrement,
+  its own numbering, the partial collections against the sale's balance, and cancellation with a
+  motive (refused once collections are registered); HTTP contract and document. Specs: S1, S8, S9,
+  S10, S12, S13, S14, S17. Route: the same domain vertical +
   `apps/api/internal/httpapi`. Commit: pending.
 - [ ] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
   the total, what was collected, the balance, the series and the two legends; download with its file
@@ -362,3 +363,37 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   shape, whether the schema travels as its own chained PR, is decided when publishing, by the
   human, not here. The schema also opens the `LM` SQLSTATE family, and `LM045` is the published
   `insufficient_stock` cause the API slices reuse for a warehouse that cannot cover a line (S8).
+- **L14** (T2 delivered, and the decisions it took so they are not rediscovered). The wholesale
+  amount is a **second, warehouse-only collection of the price vertical**, not a field of an
+  existing one: `GET` and `PUT /api/catalog/wholesale-prices`, one amount per battery, replaced in
+  place, with no delete path (the battery is the table's primary key and `LM003` refuses `DELETE`
+  and `TRUNCATE`). It is deliberately **not** a field of `/api/catalog/prices`: that payload's key
+  set is frozen by the web parsers, so a new key would either break them or ride along into a
+  branch response, and S2 wants the isolation **structural** rather than a field someone can forget
+  to strip — the wholesale table carries no location column, so a branch-scoped read cannot reach
+  the amount at all. Why a sibling collection and not a path below `/api/catalog/prices/`: every
+  path below that prefix is documented `404 not_found`, so a child of it would be a second contract
+  living inside a refusal. Read shape: the matrix's own battery identity (`kind`,
+  `catalog_entry_id`, `brand`, `model`, `capacity_ah`, `polarities`, `cells`) plus
+  `wholesale_price` — an object holding `price`, `updated_at`, `updated_by_account_id` and
+  `updated_by_display_name`, or JSON `null` when the warehouse has set none. The absence is `null`,
+  never `"0.00"` and never an omitted key, because a battery without a wholesale price is not
+  sellable wholesale (S4). Write shape: the request carries `price`, the response is exactly
+  `{"catalog_entry_id","price"}`. The schema's refusals map to refusals this document already
+  publishes: `LM001` (not a battery) and `LM002` (a retired battery) are `400 invalid_request`,
+  because the client can act on neither and nothing is written, and `LM004` is the same
+  `403 forbidden` the branch price matrix gives a non-warehouse account — the database's second
+  line, not a new message. The **exclusion proof** is what T2 was for: once a wholesale amount
+  exists, the counter catalogue, the quote catalogue and the branch price matrix payloads are
+  byte-identical to the ones taken before it existed and carry neither the key nor the amount
+  (`TestWholesalePriceHTTPExclusions`, `apps/api/internal/httpapi/wholesale_prices_test.go:512`).
+  The evidence: RED was observed first — the route absent, `404 page not found` — then GREEN, then
+  the whole `pricing` and `httpapi` packages and the full `make test-pg` green across 37 packages,
+  and the parent re-ran its own check on top. Delivered as `04876fa`.
+- **L15** (a routing change the parent decided, and its reason). T3 was named "businesses, balances
+  and collections", but a collection is a payment against a wholesale sale and the sale is created
+  by T4 — so collections moved to T4, which now owns the whole document together with its money.
+  T3 keeps the registry and the balance (S6, S7, S17) and T4 gains S10; no Spec is rewritten, only
+  the slice that implements it. The reason is ownership, not size: a collection writes the balance
+  of a sale and is refused against that sale (S10), so a slice without the sale would have had to
+  invent the very document it is paying against.
