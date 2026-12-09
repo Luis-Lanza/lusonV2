@@ -23,6 +23,10 @@ Money is a **canonical decimal string** end to end (`"85000.00"`), stored in
 `numeric(12,2)` and never parsed into a binary float. The currency symbol is a
 presentation concern of the client and is not part of this contract.
 
+The **wholesale price** is a contract of its own, [wholesale-prices.md](wholesale-prices.md):
+one amount per battery, administered by the same warehouse account, stored beside this list
+and never part of it — no branch-facing payload here carries it.
+
 ## Authorization
 
 Only the warehouse administrator reads and writes this contract: the
