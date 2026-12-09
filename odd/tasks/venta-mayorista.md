@@ -201,8 +201,8 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   with the balance, collections per sale, and a history with the paper and the cancellation.
   Specs: S7, S10, S11, S14. Route: `apps/web` (new screens + `navigation.ts`).
   Commit: 091305d, 18cf2ad.
-- [ ] **T9 — Independent verification.** Against a real stack, with the negative assertions of S12
-  and the absence of a price field of S3. Specs: all. Route: verifier. Commit: pending.
+- [x] **T9 — Independent verification.** Against a real stack, with the negative assertions of S12
+  and the absence of a price field of S3. Specs: all. Route: verifier. Commit: f7c4020.
 
 ## Follow-up
 
@@ -542,3 +542,24 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   is recorded that way on purpose. **Residual risk:** a very cold host spends more of the fixture's
   30 health retries in the socket-only phase, and an image that stopped binding TCP on start would
   make `up` wait for its timeout instead of failing fast.
+- **L24** (the closing state of the vertical). The verifier's **ten probes** now live in
+  `apps/api/internal/httpapi/wholesale_verifier_pg_test.go` as this package's own tests, each naming
+  the Spec it proves, with **no assertion weakened and no case dropped**; the only functional
+  adaptation is that the evidence PDF goes to a temporary directory instead of an absolute path
+  outside the repository. They prove what nothing else in the package did, because they mount every
+  vertical the document touches and drive the real router: **S1 end to end** — no branch sale is
+  written while the wholesale document is issued — **S12 with real branch activity present**, every
+  branch money table, closing table, metric, cash ledger and ledger payload byte-identical across a
+  sale plus a collection, the **collection ladder to the cent**, and the **consecutive series**. The
+  overlap with the existing per-vertical tests is known and was kept on purpose: a duplicated
+  assertion costs about a second of suite time and does nothing harmful, while the full-router
+  sweep is the only proof that the vertical leaves the rest of the system alone. The branch is now
+  **22 commits, 70 files, 23,416 insertions and 111 deletions against `master` at `a0c5e87`**, and
+  **the delivery shape is the human's decision and is not taken here**: push, pull request and merge
+  are his, and the ~400-line review slice was exceeded long ago (L13), so the shape has to be chosen
+  when publishing. What remains **unverified**, plainly and without softening: the Playwright
+  end-to-end proof of the catalogue price screen was **never written** — it needs a full stack and
+  browsers — and stays a Follow-up; the paper's `503` render path is proven at the unit level and by
+  code reading, **not end to end**; and the fixture race behind the intermittent failures was
+  **never reproduced on this host**, so its fix rests on the mechanism and the observed verdict
+  divergence recorded in L23 and on nothing more.
