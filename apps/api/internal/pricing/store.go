@@ -367,6 +367,196 @@ func (s *Store) Write(ctx context.Context, actor auth.Identity, input WriteInput
 	}, nil
 }
 
+// WholesaleMatrix reads one page of the wholesale list: every active battery of the
+// catalogue with the amount the warehouse set for it, or its absence. The read reuses
+// the matrix filter, so the search, the brand and the capacity answer exactly the
+// batteries the price matrix answers; it reads no branch at all, because the amount
+// belongs to the battery and to the warehouse. One page is always the battery kind, so
+// the total is the database's own count of the batteries matching the filters.
+func (s *Store) WholesaleMatrix(ctx context.Context, actor auth.Identity, q WholesaleQuery) (WholesaleMatrix, error) {
+	result := WholesaleMatrix{Page: q.Page, PageSize: q.PageSize, Rows: []WholesaleRow{}}
+	if ctx == nil || s == nil || s.pool == nil {
+		return WholesaleMatrix{}, ErrUnavailable
+	}
+	if !warehouseAdmin(actor) {
+		return WholesaleMatrix{}, ErrForbidden
+	}
+	// Every rejected page, size or filter stops here, before the first statement.
+	if !ValidWholesaleQuery(q) {
+		return WholesaleMatrix{}, ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := checkAssignment(ctx, s.pool, actor); err != nil {
+		return WholesaleMatrix{}, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return WholesaleMatrix{}, fail(ctx)
+	}
+	defer func() {
+		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		_ = tx.Rollback(cleanup)
+	}()
+	args := []any{literalPattern(q.Search), q.Brand, capacityArg(q.Capacity), string(catalog.BatteryKind)}
+	if tx.QueryRow(ctx, "SELECT count(*)"+matrixFilter, args...).Scan(&result.Total) != nil {
+		return WholesaleMatrix{}, fail(ctx)
+	}
+	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
+	// The row is the battery, so its polarities are aggregated in ascending order and the
+	// page carries one row per battery instead of one per polarity.
+	rows, err := tx.Query(ctx, `SELECT e.id,coalesce(e.brand,''),coalesce(e.model,''),e.capacity_ah::text,
+  (SELECT array_agg(v.polarity ORDER BY v.polarity) FROM catalog_variants v
+   WHERE v.catalog_entry_id=e.id AND v.polarity IS NOT NULL)`+
+		matrixFilter+` ORDER BY e.id LIMIT $5 OFFSET $6`, args...)
+	if err != nil {
+		return WholesaleMatrix{}, fail(ctx)
+	}
+	admitted := make([]WholesaleRow, 0, q.PageSize)
+	ids := make([]int32, 0, q.PageSize)
+	for rows.Next() {
+		var item WholesaleRow
+		var brand, model string
+		var capacity *string
+		if rows.Scan(&item.CatalogEntryID, &brand, &model, &capacity, &item.Polarities) != nil {
+			rows.Close()
+			return WholesaleMatrix{}, fail(ctx)
+		}
+		if item.CatalogEntryID < 1 ||
+			(len(admitted) > 0 && item.CatalogEntryID <= admitted[len(admitted)-1].CatalogEntryID) {
+			rows.Close()
+			return WholesaleMatrix{}, ErrUnavailable
+		}
+		// A wholesale row is a battery: a row without its battery attributes is not a row
+		// this contract could have produced, so it is never published partially.
+		if brand == "" || model == "" || capacity == nil || !validPolarities(item.Polarities) {
+			rows.Close()
+			return WholesaleMatrix{}, ErrUnavailable
+		}
+		item.Brand, item.Model = brand, model
+		if item.Capacity, err = catalog.ParseDecimal(*capacity); err != nil {
+			rows.Close()
+			return WholesaleMatrix{}, ErrUnavailable
+		}
+		if item.Cells, err = cellsOf(item.CatalogEntryID); err != nil {
+			rows.Close()
+			return WholesaleMatrix{}, err
+		}
+		admitted = append(admitted, item)
+		ids = append(ids, int32(item.CatalogEntryID))
+	}
+	if rows.Err() != nil {
+		rows.Close()
+		return WholesaleMatrix{}, fail(ctx)
+	}
+	rows.Close()
+	if len(ids) > 0 {
+		if err := loadWholesale(ctx, tx, ids, admitted); err != nil {
+			return WholesaleMatrix{}, err
+		}
+	}
+	result.Rows = admitted
+	if tx.Commit(ctx) != nil {
+		return WholesaleMatrix{}, fail(ctx)
+	}
+	return result, nil
+}
+
+// loadWholesale attaches the persisted amount of one page to its rows. Only the batteries
+// of the page are read, so a battery that was retired between two reads is never
+// published from an amount it still holds. The amount is read with the account that wrote
+// it, because the warehouse must be able to see who set it and when.
+func loadWholesale(ctx context.Context, q querier, ids []int32, page []WholesaleRow) error {
+	index := make(map[int64]int, len(page))
+	for i, item := range page {
+		index[item.CatalogEntryID] = i
+	}
+	rows, err := q.Query(ctx, `SELECT w.catalog_entry_id,w.price::text,w.updated_at,
+  w.updated_by_account_id,a.display_name
+ FROM wholesale_prices w
+ JOIN auth_accounts a ON a.id=w.updated_by_account_id
+ WHERE w.catalog_entry_id = ANY($1::integer[])
+ ORDER BY w.catalog_entry_id`, ids)
+	if err != nil {
+		return fail(ctx)
+	}
+	defer rows.Close()
+	var previousEntry int64
+	for rows.Next() {
+		var entryID int64
+		var amount WholesalePrice
+		var price string
+		if rows.Scan(&entryID, &price, &amount.UpdatedAt, &amount.UpdatedByAccountID,
+			&amount.UpdatedByDisplayName) != nil {
+			return fail(ctx)
+		}
+		money, err := ParseMoney(price)
+		if err != nil || string(money) != price {
+			return ErrUnavailable
+		}
+		amount.Price = money
+		position, known := index[entryID]
+		if !known || entryID <= previousEntry || amount.UpdatedAt.IsZero() ||
+			amount.UpdatedByAccountID < 1 {
+			return ErrUnavailable
+		}
+		previousEntry = entryID
+		page[position].Wholesale = &amount
+	}
+	if rows.Err() != nil {
+		return fail(ctx)
+	}
+	return nil
+}
+
+// WriteWholesale sets the wholesale amount of one battery, atomically and idempotently.
+// The warehouse administrator is the only admitted actor and the writing account is the
+// session identity, never a value from the request. The amount is replaced in place: this
+// store offers no deletion, because a wholesale price is replaced and never deleted
+// (LM003), and a screen expresses an unticked destination by simply not calling it.
+func (s *Store) WriteWholesale(ctx context.Context, actor auth.Identity, input WholesaleWrite) (WholesaleResult, error) {
+	if ctx == nil || s == nil || s.pool == nil {
+		return WholesaleResult{}, ErrUnavailable
+	}
+	if !warehouseAdmin(actor) {
+		return WholesaleResult{}, ErrForbidden
+	}
+	canonical, err := ValidateWholesaleWrite(input)
+	if err != nil {
+		return WholesaleResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return WholesaleResult{}, fail(ctx)
+	}
+	defer func() {
+		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		_ = tx.Rollback(cleanup)
+	}()
+	if err := checkAssignment(ctx, tx, actor); err != nil {
+		return WholesaleResult{}, err
+	}
+	// The key is the catalogue entry, so a second write replaces the amount of the same
+	// battery: the two polarities of one battery can never hold different wholesale
+	// amounts, and what a battery was sold at wholesale is never erased.
+	if _, err := tx.Exec(ctx, `INSERT INTO wholesale_prices(catalog_entry_id,price,updated_by_account_id,updated_at)
+ VALUES($1,$2,$3,now())
+ ON CONFLICT (catalog_entry_id) DO UPDATE
+ SET price=EXCLUDED.price,updated_by_account_id=EXCLUDED.updated_by_account_id,
+     updated_at=EXCLUDED.updated_at`,
+		int32(canonical.CatalogEntryID), string(canonical.Price), int64(actor.AccountID)); err != nil {
+		return WholesaleResult{}, mapFailure(ctx, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return WholesaleResult{}, mapFailure(ctx, err)
+	}
+	return WholesaleResult{CatalogEntryID: canonical.CatalogEntryID, Price: canonical.Price}, nil
+}
+
 // entryExists refuses an unknown catalogue entry before any pair is written: an
 // unknown id is a request error, and one assignment is applied completely or not at
 // all. Both kinds are admitted, because a price belongs to the entry and an other
@@ -493,6 +683,15 @@ func mapFailure(ctx context.Context, err error) error {
 		// different answer.
 		case "LP00N", "23503", "23514", "22003":
 			return ErrInvalid
+		// The wholesale price family of 088. LM001 (the entry is not a battery) and LM002
+		// (the battery is retired) are the same public refusal as an unknown entry, because
+		// the client cannot act on a different answer and nothing was written. LM004 is the
+		// database's own copy of the store's actor guard, so it answers the refusal the
+		// branch price matrix already gives a non-warehouse account instead of a new one.
+		case "LM001", "LM002":
+			return ErrInvalid
+		case "LM004":
+			return ErrForbidden
 		}
 	}
 	return ErrUnavailable

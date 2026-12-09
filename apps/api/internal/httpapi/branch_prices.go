@@ -32,10 +32,11 @@ const (
 	branchPriceMaxBranches = pricing.MaxBranches
 )
 
-// NewWithBranchPrices mounts the branch price list on a handler built by the stock
-// entry factory. The optional store keeps its own constructor untouched: without it
-// the price routes stay unregistered, exactly like ingress on the legacy factories,
-// and every other request is forwarded to the composed handler unchanged.
+// NewWithBranchPrices mounts the price vertical on a handler built by the stock entry
+// factory: the branch price list and, beside it, the wholesale amount of one battery.
+// The optional store keeps its own constructor untouched: without it the price routes stay
+// unregistered, exactly like ingress on the legacy factories, and every other request is
+// forwarded to the composed handler unchanged.
 func NewWithBranchPrices(base http.Handler, service *auth.Service, cfg config.Auth, store *pricing.Store) (http.Handler, error) {
 	if base == nil || service == nil || store == nil {
 		return nil, pricing.ErrUnavailable
@@ -46,10 +47,11 @@ func NewWithBranchPrices(base http.Handler, service *auth.Service, cfg config.Au
 	}
 	api := &API{service, cfg}
 	prices := api.branchPrices(store)
+	wholesale := api.wholesalePrices(store)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		if !branchPricePath(r) {
+		if !catalogPricePath(r) {
 			failure(w, 404, "not_found")
 			return
 		}
@@ -57,17 +59,22 @@ func NewWithBranchPrices(base http.Handler, service *auth.Service, cfg config.Au
 			prices.ServeHTTP(w, r)
 			return
 		}
+		if wholesalePricesRoute(r.URL.Path) {
+			wholesale.ServeHTTP(w, r)
+			return
+		}
 		base.ServeHTTP(w, r)
 	}), nil
 }
 
-// branchPricePath refuses ambiguous price paths before the handler can set its
-// response headers, exactly like the ingress and adjustment routes: a doubled slash,
-// a dot segment, a backslash, a NUL or an encoded alias is not_found, never a silent
-// redirect to a different resource.
-func branchPricePath(r *http.Request) bool {
+// catalogPricePath refuses ambiguous price paths before the handler can set its response
+// headers, exactly like the ingress and adjustment routes: a doubled slash, a dot
+// segment, a backslash, a NUL or an encoded alias is not_found, never a silent redirect to
+// a different resource. Both price collections are guarded, because both are mounted by
+// this wrapper.
+func catalogPricePath(r *http.Request) bool {
 	p := r.URL.Path
-	if p != branchPriceRoutePath && !strings.HasPrefix(p, branchPriceRoutePath+"/") {
+	if !priceCollectionPath(p) {
 		return true
 	}
 	if strings.Contains(p, "//") || strings.ContainsAny(p, "\\\x00") {
@@ -79,6 +86,18 @@ func branchPricePath(r *http.Request) bool {
 		}
 	}
 	return r.URL.EscapedPath() == p
+}
+
+// priceCollectionPath reports whether this path belongs to one of the price collections of
+// this wrapper. A path that merely shares the catalogue prefix is not one of them and it is
+// forwarded untouched.
+func priceCollectionPath(p string) bool {
+	for _, base := range []string{branchPriceRoutePath, wholesalePriceRoutePath} {
+		if p == base || strings.HasPrefix(p, base+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // branchPricesRoute reports whether this path belongs to the price contract. Any
@@ -152,23 +171,8 @@ func branchPriceBranchIDs(d *json.Decoder) ([]int64, error) {
 // are canonical decimal strings, never JSON numbers.
 func decodeBranchPrices(r *http.Request) (pricing.WriteInput, error) {
 	var in pricing.WriteInput
-	if r == nil || r.Body == nil || len(r.Header.Values("Content-Type")) != 1 {
-		return in, pricing.ErrInvalid
-	}
-	contentType := r.Header.Get("Content-Type")
-	media, params, err := mime.ParseMediaType(contentType)
-	// MIME parsing collapses identical duplicate parameters and admits a trailing
-	// separator; neither is an unambiguous framing here.
-	if err != nil || media != "application/json" || len(params) > 1 || strings.Count(contentType, ";") != len(params) {
-		return in, pricing.ErrInvalid
-	}
-	for key, value := range params {
-		if key != "charset" || !strings.EqualFold(value, "utf-8") {
-			return in, pricing.ErrInvalid
-		}
-	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, branchPriceBodyLimit+1))
-	if err != nil || len(body) > branchPriceBodyLimit || !utf8.Valid(body) {
+	body, err := priceBody(r, branchPriceBodyLimit)
+	if err != nil {
 		return in, pricing.ErrInvalid
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
@@ -219,6 +223,33 @@ func branchPriceMoney(d *json.Decoder) (pricing.Money, error) {
 		return "", pricing.ErrInvalid
 	}
 	return pricing.ParseMoney(text)
+}
+
+// priceBody admits the one media framing of the price writes and returns their bounded
+// body: exactly one application/json Content-Type with at most a UTF-8 charset, valid
+// UTF-8 and no more than limit bytes. Both price collections are framed by this reader, so
+// their writes cannot drift apart.
+func priceBody(r *http.Request, limit int64) ([]byte, error) {
+	if r == nil || r.Body == nil || len(r.Header.Values("Content-Type")) != 1 {
+		return nil, pricing.ErrInvalid
+	}
+	contentType := r.Header.Get("Content-Type")
+	media, params, err := mime.ParseMediaType(contentType)
+	// MIME parsing collapses identical duplicate parameters and admits a trailing
+	// separator; neither is an unambiguous framing here.
+	if err != nil || media != "application/json" || len(params) > 1 || strings.Count(contentType, ";") != len(params) {
+		return nil, pricing.ErrInvalid
+	}
+	for key, value := range params {
+		if key != "charset" || !strings.EqualFold(value, "utf-8") {
+			return nil, pricing.ErrInvalid
+		}
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil || int64(len(body)) > limit || !utf8.Valid(body) {
+		return nil, pricing.ErrInvalid
+	}
+	return body, nil
 }
 
 // branchPriceQuery reads the frozen read query: only the catalogue filters, the page
@@ -476,23 +507,17 @@ func branchPriceRow(item pricing.Row, prices []branchPriceDTO) (branchPriceRowDT
 	row := branchPriceRowDTO{Kind: item.Kind, CatalogEntryID: item.CatalogEntryID, Prices: prices}
 	switch item.Kind {
 	case catalog.BatteryKind:
-		if item.Name != "" || item.Detail != "" ||
-			!validBranchPriceText(item.Brand) || item.Brand == "" ||
-			!validBranchPriceText(item.Model) || item.Model == "" ||
-			!validBranchPriceCells(item.Cells) || !validBranchPricePolarities(item.Polarities) {
+		// A battery row is its battery attributes and never a product name or detail.
+		if item.Name != "" || item.Detail != "" {
 			return branchPriceRowDTO{}, pricing.ErrUnavailable
 		}
-		capacity, err := catalog.ParseDecimal(string(item.Capacity))
+		attributes, err := batteryAttributesOf(item.Brand, item.Model, item.Capacity,
+			item.Polarities, item.Cells)
 		if err != nil {
 			return branchPriceRowDTO{}, pricing.ErrUnavailable
 		}
-		for _, cell := range item.Cells {
-			if cell == "" || !validBranchPriceText(cell) {
-				return branchPriceRowDTO{}, pricing.ErrUnavailable
-			}
-		}
-		brand, model, capacityText := item.Brand, item.Model, string(capacity)
-		polarities, cells := item.Polarities, item.Cells
+		brand, model, capacityText := attributes.Brand, attributes.Model, attributes.Capacity
+		polarities, cells := attributes.Polarities, attributes.Cells
 		row.Brand, row.Model, row.Capacity = &brand, &model, &capacityText
 		row.Polarities, row.Cells = &polarities, &cells
 	case catalog.OtherKind:
@@ -518,6 +543,38 @@ func branchPriceRow(item pricing.Row, prices []branchPriceDTO) (branchPriceRowDT
 // payload: a nil list is refused, so the matrix keeps publishing an array either way.
 func validBranchPriceCells(cells []string) bool {
 	return cells != nil && (len(cells) == 0 || len(cells) == 3)
+}
+
+// batteryPriceAttributes is the catalogue identity both price reads publish for one
+// battery: its label attributes and its two arrays, already admitted.
+type batteryPriceAttributes struct {
+	Brand      string
+	Model      string
+	Capacity   string
+	Polarities []string
+	Cells      []string
+}
+
+// batteryAttributesOf admits the catalogue identity of one battery row, so both price
+// collections publish a battery the same way: a missing attribute, an unparsable capacity,
+// an inadmissible polarity or a cell list of the wrong shape is a payload this contract
+// could not have produced.
+func batteryAttributesOf(brand, model string, capacity catalog.Decimal, polarities, cells []string) (batteryPriceAttributes, error) {
+	if !validBranchPriceText(brand) || brand == "" || !validBranchPriceText(model) || model == "" ||
+		!validBranchPriceCells(cells) || !validBranchPricePolarities(polarities) {
+		return batteryPriceAttributes{}, pricing.ErrUnavailable
+	}
+	canonical, err := catalog.ParseDecimal(string(capacity))
+	if err != nil {
+		return batteryPriceAttributes{}, pricing.ErrUnavailable
+	}
+	for _, cell := range cells {
+		if cell == "" || !validBranchPriceText(cell) {
+			return batteryPriceAttributes{}, pricing.ErrUnavailable
+		}
+	}
+	return batteryPriceAttributes{Brand: brand, Model: model, Capacity: string(canonical),
+		Polarities: polarities, Cells: cells}, nil
 }
 
 // validBranchPricePolarities admits only the polarities that exist for one battery:

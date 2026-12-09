@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="es">
+<!--
+  Artboard 03 · Negocios y saldo.
+  Propósito: el registro de negocios del Almacén con el saldo de cada uno, la ficha del negocio
+  elegido, el alta de un cobro parcial (fecha, monto, forma de pago) y su historial de ventas
+  mayoristas con una venta cancelada a la vista.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Negocios y saldo · Venta mayorista · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86}
+body{margin:0}
+h1,h2,h3,p,ul,dl,dd,dt{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em}
+h2{font-size:18px;font-weight:600}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.6}
+ul{list-style:none;padding:0}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px}
+button:hover{background:var(--tint)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border:1px solid var(--muted);color:var(--muted);min-height:0;padding:6px 10px}
+button[disabled]{color:#595459;border-color:#AAA5AA;background:#EFEDEF;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-variant-numeric:tabular-nums}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.skip{position:fixed;top:-100px;background:var(--surface);color:var(--wine);padding:12px;z-index:10}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;overflow:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;display:flex;align-items:center;gap:8px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity strong{font-size:13px}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+main{margin-left:240px;padding:24px;max-width:1700px;min-width:0}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading p{color:var(--muted);margin-top:6px;max-width:76ch;font-size:13px}
+.heading p strong{color:var(--ink)}
+.heading .acts{display:flex;gap:8px;flex-wrap:wrap}
+.band{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:16px}
+.band div{background:var(--surface);padding:14px 18px;display:grid;gap:2px}
+.band small{font-size:11.5px;color:var(--muted)}
+.band b{font-size:22px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.band b.due{color:var(--wine)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;box-shadow:0 1px 2px #2421240D;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.tag{display:inline-block;border:1px solid var(--border);background:var(--page);padding:3px 7px;border-radius:3px;font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;border:1px solid var(--border);background:var(--page);color:var(--muted);white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.pill.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.pill.quiet{background:var(--page);color:var(--muted);border-color:var(--border)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+caption{text-align:left;font-size:12px;color:var(--muted);padding-bottom:10px;line-height:1.5}
+th{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--page);padding:10px 8px;border-bottom:1px solid var(--border);font-weight:600}
+td{padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:8px;white-space:nowrap}
+td strong{display:block}
+td small{display:block;margin-top:2px}
+tr.registry{cursor:pointer}
+tr.registry:hover{background:var(--page)}
+tr.registry.active td{background:var(--tint)}
+tr.registry.active td:first-child{box-shadow:inset 3px 0 0 var(--wine)}
+tr.registry.active strong{color:var(--wine)}
+tr.voided td{color:var(--muted)}
+tr.voided .doc{color:var(--muted);text-decoration:line-through}
+.doc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine);white-space:nowrap}
+.when{font-size:12px;color:var(--muted);font-weight:400}
+.rail{position:sticky;top:16px;display:grid;gap:16px}
+.ficha h2{font-size:18px}
+.biz-name{font-size:16px;font-weight:600;margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.facts{display:grid;gap:8px;margin-top:12px;padding:12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.facts div{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.facts dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.facts dd{font-size:13px;font-weight:600;margin:0;font-variant-numeric:tabular-nums;text-align:right}
+.saldo{margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+.saldo dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.saldo dd{font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:2px}
+.saldo dl{margin:0}
+.saldo p{font-size:12px;color:var(--muted);margin-top:4px}
+.cobro{margin-top:16px;padding-top:16px;border-top:1px solid var(--border);display:grid;gap:12px}
+.cobro h3{font-size:14px}
+.preview{background:var(--tint);border-radius:6px;padding:10px 12px;font-size:12.5px;color:var(--wine);display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums}
+.target{background:var(--page);border:1px solid var(--border);border-radius:4px;padding:8px 10px;font-size:12px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.target span{color:var(--muted)}
+.retire{margin-top:16px;padding-top:14px;border-top:1px solid var(--border);display:grid;gap:8px}
+.retire p{font-size:12px;color:var(--muted);line-height:1.5}
+kbd{font-family:inherit;font-size:11px;border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;padding:2px 6px;background:var(--surface);color:var(--muted)}
+.keys{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);border-top:1px solid var(--border);padding-top:10px}
+.keys span{white-space:nowrap}
+.preview b{font-weight:700}
+.left{display:grid;gap:16px;min-width:0}
+.history{min-width:0}
+.void-reason td{background:var(--page);font-size:12px;color:var(--muted);padding:8px;border-bottom:1px solid var(--border);line-height:1.5}
+.void-reason b{color:var(--ink);font-weight:600}
+.history-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.rule{margin-top:12px;font-size:12px;color:var(--muted);line-height:1.6}
+.foot{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.5}
+.status{font-size:12px;color:var(--wine);min-height:18px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1150px){.layout{grid-template-columns:1fr}.rail{position:static}}
+@media(max-width:1023px){.band{grid-template-columns:1fr}}
+@media(max-width:767px){aside.nav{position:static;width:auto;border-right:0;border-bottom:1px solid var(--border)}
+aside.nav .identity{display:none}
+nav{display:flex;flex-wrap:wrap}
+.top,main{margin-left:0}
+.top{height:auto;flex-wrap:wrap;gap:2px 12px}
+main{padding:16px}
+.panel{padding:16px}
+.facts{grid-template-columns:1fr}
+table{table-layout:fixed}
+th:nth-child(2),td:nth-child(2){display:none}
+td,th{padding:8px 6px;word-break:break-word}
+td.num{white-space:normal}
+.tablewrap{overflow-x:auto}}
+</style>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" data-demo>＋ Ingresos</button>
+      <button type="button" data-demo>≡ Ajustes</button>
+      <button type="button" data-demo>⌗ Catálogo de precios</button>
+      <button type="button" data-demo>Bs Precios por sucursal</button>
+      <button type="button" data-demo>⚖ Venta mayorista</button>
+      <button type="button" class="active" aria-current="page">⌂ Negocios</button>
+      <button type="button" data-demo>▥ Libro de todo</button>
+      <button type="button" data-demo>▣ Garantías</button>
+      <button type="button" data-demo>✎ Proformas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacen</strong><small>Almacén Central · Administrador</small></div>
+</aside>
+<header class="top"><strong>Negocios</strong><span>Almacén Central <small>/ Registro y saldos</small></span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="eyebrow">Almacén Central · Negocios</p>
+      <h1>Negocios y saldos</h1>
+      <p>El registro de los negocios que le compran al Almacén al por mayor. Cada venta puede cobrarse en parte y el resto queda como saldo del negocio: <strong>sin vencimiento y sin frenar la próxima venta</strong>. Un cobro se registra por vez, con su fecha y su forma de pago. Un negocio se retira, nunca se borra, y no se retira mientras deba.</p>
+    </div>
+    <div class="acts">
+      <button type="button" data-demo>＋ Nuevo negocio</button>
+      <button type="button" data-demo>Ir a la venta mayorista</button>
+    </div>
+  </div>
+
+  <div class="band">
+    <div><small>Negocios en el registro</small><b>5</b></div>
+    <div><small>Deuda pendiente de todos</small><b class="due">Bs 462.000,00</b></div>
+    <div><small>Cobrado en diciembre</small><b>Bs 380.000,00</b></div>
+  </div>
+
+  <div class="layout">
+    <div class="left">
+    <section class="panel" aria-labelledby="registro">
+      <div class="panel-head">
+        <div>
+          <h2 id="registro">Registro de negocios</h2>
+          <p class="muted" style="margin-top:4px">La fila marcada es la ficha que se lee al costado. El saldo es todo lo que el negocio debe hoy.</p>
+        </div>
+        <span class="tag">5 negocios · 3 con saldo</span>
+      </div>
+      <div style="margin-bottom:14px">
+        <label>Buscar por nombre, NIT o teléfono<input type="search" placeholder="San Jorge, 1842905011, 3 344…"></label>
+      </div>
+      <table>
+        <caption>5 negocios ordenados por saldo. El saldo en cero se escribe <b>Al día</b>: no es un dato faltante.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Negocio</th>
+            <th scope="col">Dirección</th>
+            <th scope="col" class="num">Saldo</th>
+            <th scope="col">Última venta</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="registry active">
+            <td><strong>Ferretería San Jorge</strong><small>NIT 1842905011 · 3 344 1120</small></td>
+            <td>Av. Grigotá 780</td>
+            <td class="num"><span class="pill warn">Bs 232.000,00</span></td>
+            <td>02/12/2026 <span class="when">11:05</span></td>
+          </tr>
+          <tr class="registry">
+            <td><strong>Ferretería El Tornillo</strong><small>NIT 2891473052 · 3 337 4488</small></td>
+            <td>Calle Sucre 92</td>
+            <td class="num"><span class="pill warn">Bs 134.000,00</span></td>
+            <td>29/11/2026 <span class="when">16:40</span></td>
+          </tr>
+          <tr class="registry">
+            <td><strong>Repuestos Doña Elvira</strong><small>NIT 3948127014 · 3 312 9044</small></td>
+            <td>Av. Beni 3350</td>
+            <td class="num"><span class="pill warn">Bs 96.000,00</span></td>
+            <td>24/11/2026 <span class="when">09:12</span></td>
+          </tr>
+          <tr class="registry">
+            <td><strong>Taller El Rayo</strong><small>NIT 2765403019 · 3 356 8821</small></td>
+            <td>Calle Warnes 145</td>
+            <td class="num"><span class="pill ok">Al día</span></td>
+            <td>18/11/2026 <span class="when">15:30</span></td>
+          </tr>
+          <tr class="registry">
+            <td><strong>Estación Los Pozos</strong><small>NIT 1729384056 · 3 301 5517</small></td>
+            <td>Av. Los Pozos 210</td>
+            <td class="num"><span class="pill ok">Al día</span></td>
+            <td>05/11/2026 <span class="when">10:48</span></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="foot">Un negocio sin ventas no aparece con saldo en cero inventado: aparece con <b>Al día</b> y su última venta en blanco cuando nunca compró.</p>
+    </section>
+
+    <section class="panel history" aria-labelledby="historial">
+        <div class="history-head">
+        <div>
+          <h2 id="historial">Ventas de Ferretería San Jorge</h2>
+          <p class="muted" style="margin-top:4px">5 ventas · 1 cancelada · la deuda abierta es la de la venta del 02/12.</p>
+        </div>
+        <span class="tag">Todo lo que el negocio compró al Almacén</span>
+      </div>
+      <div class="tablewrap">
+      <table>
+        <caption>Las ventas canceladas quedan a la vista con su motivo: no se borran. Una venta con plata cobrada no se puede cancelar.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Número</th>
+            <th scope="col">Fecha</th>
+            <th scope="col" class="num">Total</th>
+            <th scope="col" class="num">Cobrado</th>
+            <th scope="col" class="num">Saldo</th>
+            <th scope="col">Estado</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="doc">VM-1-000014</span></td>
+            <td>02/12/2026 <span class="when">11:05</span></td>
+            <td class="num">Bs 388.000,00</td>
+            <td class="num">Bs 156.000,00</td>
+            <td class="num">Bs 232.000,00</td>
+            <td><span class="pill warn">Deja saldo</span></td>
+          </tr>
+          <tr>
+            <td><span class="doc">VM-1-000011</span></td>
+            <td>20/11/2026 <span class="when">09:40</span></td>
+            <td class="num">Bs 336.000,00</td>
+            <td class="num">Bs 336.000,00</td>
+            <td class="num">Bs 0,00</td>
+            <td><span class="pill ok">Pagada</span></td>
+          </tr>
+          <tr>
+            <td><span class="doc">VM-1-000008</span></td>
+            <td>07/11/2026 <span class="when">17:22</span></td>
+            <td class="num">Bs 112.000,00</td>
+            <td class="num">Bs 112.000,00</td>
+            <td class="num">Bs 0,00</td>
+            <td><span class="pill ok">Pagada</span></td>
+          </tr>
+          <tr class="voided">
+            <td><span class="doc">VM-1-000006</span></td>
+            <td>21/10/2026 <span class="when">12:07</span></td>
+            <td class="num">Bs 84.000,00</td>
+            <td class="num">Bs 0,00</td>
+            <td class="num">Bs 0,00</td>
+            <td><span class="pill quiet">Cancelada</span></td>
+          </tr>
+          <tr class="void-reason">
+            <td colspan="6">Motivo de la cancelación: <b>se cargó la batería equivocada</b> · la canceló <b>almacen</b> el 21/10/2026 a las 12:31 · el stock volvió al Almacén. No se cobró nada, por eso se pudo cancelar.</td>
+          </tr>
+          <tr>
+            <td><span class="doc">VM-1-000003</span></td>
+            <td>14/10/2026 <span class="when">10:15</span></td>
+            <td class="num">Bs 296.000,00</td>
+            <td class="num">Bs 296.000,00</td>
+            <td class="num">Bs 0,00</td>
+            <td><span class="pill ok">Pagada</span></td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+      <p class="foot">Una venta se cancela con un motivo, devuelve la cantidad al stock del Almacén y deja su deuda pendiente en cero; sigue en esta lista con su motivo. Si ya tiene un cobro registrado no se cancela: esa plata se cobró y la venta queda.</p>
+    </section>
+    </div>
+
+    <aside class="rail">
+      <div class="panel ficha">
+        <div class="panel-head" style="margin-bottom:0">
+          <h2>Ficha del negocio</h2>
+          <span class="pill ok">Activo</span>
+        </div>
+        <p class="biz-name">Ferretería San Jorge</p>
+        <dl class="facts">
+          <div><dt>Documento</dt><dd>NIT 1842905011</dd></div>
+          <div><dt>Teléfono</dt><dd>3 344 1120</dd></div>
+          <div><dt>Dirección</dt><dd>Av. Grigotá 780</dd></div>
+        </dl>
+        <div class="saldo">
+          <dl>
+            <dt>Saldo pendiente</dt>
+            <dd>Bs 232.000,00</dd>
+          </dl>
+          <p>1 venta con saldo · sin vencimiento · se cobra cuando el negocio pague</p>
+        </div>
+
+        <div class="cobro">
+          <h3>Registrar un cobro</h3>
+          <p class="target"><span>Cobro de la venta</span><b class="doc">VM-1-000014</b></p>
+          <label>Fecha del cobro<input value="06/12/2026" inputmode="numeric"></label>
+          <label>Monto que entregó<input value="100.000,00" inputmode="decimal"></label>
+          <label>Forma de pago<select><option>Efectivo</option><option>Tarjeta</option><option>Transferencia</option></select></label>
+          <p class="preview"><span>Saldo después del cobro</span><b>Bs 132.000,00</b></p>
+          <button type="button" class="primary" data-demo>Registrar cobro</button>
+          <p class="status" role="status" aria-live="polite">Se guarda con fecha y forma de pago. Todavía no se registró nada.</p>
+          <p class="rule">Un cobro por vez, con su fecha y su forma de pago, y siempre sobre una venta con saldo: no puede pasarse de lo que esa venta debe. Cada cobro baja el saldo del negocio y no cambia la venta ya emitida.</p>
+          <div class="keys" aria-label="Teclado del registro">
+            <span><kbd>↑</kbd><kbd>↓</kbd> recorrer negocios</span>
+            <span><kbd>↵</kbd> abrir la ficha</span>
+            <span><kbd>Ctrl</kbd>+<kbd>↵</kbd> registrar el cobro</span>
+          </div>
+        </div>
+        <div class="retire">
+          <button type="button" class="quiet" data-demo disabled>Retirar negocio</button>
+          <p>No se retira mientras deba <b>Bs 232.000,00</b>: primero se cobra. Un negocio con ventas nunca se borra, y su historial queda legible aunque esté retirado.</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+</main>
+<script>
+document.querySelectorAll('tr.registry').forEach(function(row){
+  row.addEventListener('click',function(){
+    document.querySelectorAll('tr.registry').forEach(function(other){other.classList.remove('active');});
+    row.classList.add('active');
+  });
+});
+document.querySelectorAll('[data-demo]').forEach(function(button){
+  button.addEventListener('click',function(){
+    var status=button.closest('.cobro')?button.closest('.cobro').querySelector('.status'):null;
+    if(status){status.textContent='Acción de demostración: '+button.textContent.trim();}
+    else button.blur();
+  });
+});
+</script>
+</body>
+</html>

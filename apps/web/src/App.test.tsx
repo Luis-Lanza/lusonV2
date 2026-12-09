@@ -34,6 +34,13 @@ class AppSource {
   removeEventListener(kind: string, callback: EventListener) { this.listeners.get(kind)?.delete(callback); }
   emit(kind: string, data = '{}') { for (const callback of this.listeners.get(kind) ?? []) callback(new MessageEvent(kind, { data })); }
 }
+// The catalogue reads the wholesale amount from its own warehouse-only collection,
+// joined to the matrix by catalogue entry: a battery with none reads it as null.
+const wholesaleCatalogPage = JSON.stringify({
+  rows: [{ kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL', capacity_ah: '35',
+    polarities: ['L', 'R'], cells: ['B5', 'C5'], wholesale_price: null }],
+  page: 1, page_size: 10, total: 1,
+});
 function setup(current: unknown = anonymous, override?: (url: string, init: RequestInit) => Promise<Response> | undefined) {
   AppSource.instances = []; vi.stubGlobal('EventSource', AppSource);
   const mock = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -65,6 +72,11 @@ function setup(current: unknown = anonymous, override?: (url: string, init: Requ
           name: 'TOYO · NS40ZL', detail: '6.5 Ah · L',
           battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '6.5', polarity: 'L' }, fields: null }] }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+    // The catalogue reads the wholesale amount from its own warehouse-only collection.
+    if (url.startsWith('/api/catalog/wholesale-prices?')) {
+      return Promise.resolve(new Response(wholesaleCatalogPage,
+        { status: 200, headers: { 'Content-Type': 'application/json' } }));
     }
     if (!url.startsWith('/api/inventory?')) throw new Error('Unexpected mocked URL: ' + url);
     const params = new URL(url, 'http://localhost').searchParams;
@@ -2652,5 +2664,119 @@ describe('warehouse dispatch audit section', () => {
     expect(auditCalls(mock)).toHaveLength(1);
     expect(mock.mock.calls.some(([, init]) => init?.method !== undefined && init.method !== 'GET')).toBe(false);
     passiveCounts(mock);
+  });
+});
+
+// S7, S17 · el registro de negocios es del Almacén y de nadie más: la sucursal no lo ve en la barra
+// lateral ni lo alcanza con un hash escrito, y la pantalla del Almacén lista el saldo que la API manda.
+describe('warehouse business registry section', () => {
+  const businessPage = JSON.stringify({ businesses: [
+    { id: 1, name: 'Distribuidora Norte', phone: '555-1234', document: 'J-12345678-9',
+      address: 'Av. Principal 100', retired: false, retired_at: null, balance: '10000.00' },
+    { id: 9, name: 'Zeta Repuestos', phone: '', document: '', address: '',
+      retired: true, retired_at: '2026-11-04T10:00:00Z', balance: '0.00' },
+  ], page: 1, page_size: 10, total_businesses: 2 });
+  const registryCalls = (mock: ReturnType<typeof setup>) => mock.mock.calls
+    .filter(([url]) => String(url).startsWith('/api/wholesale/businesses'));
+
+  it('offers Negocios to the warehouse identity and opens the real section without any write', async () => {
+    const mock = setup(session, url => url.startsWith('/api/wholesale/businesses?')
+      ? Promise.resolve(new Response(businessPage, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      : undefined);
+    render(<App />); await inventory();
+    const navigation = screen.getByRole('navigation', { name: 'Navegación principal' });
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Negocios' }));
+    await screen.findByRole('heading', { level: 1, name: 'Negocios y saldos' });
+    expect(window.location.hash).toBe('#/negocios');
+    expect(screen.getByText('Luson Negocios')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Distribuidora Norte')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Negocios' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'negocios');
+    expect(registryCalls(mock)).toHaveLength(1);
+    expect(registryCalls(mock)[0][1]).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+    expect(registryCalls(mock)[0][0]).toBe('/api/wholesale/businesses?page=1&page_size=10');
+    expect(mock.mock.calls.some(([, init]) => init?.method !== undefined && init.method !== 'GET')).toBe(false);
+  });
+
+  it('hides Negocios from a branch identity and falls back from its typed hash to inventory', async () => {
+    window.history.replaceState(null, '', '/#/negocios');
+    const mock = setup({ ...session, identity: { ...identity, account_id: 2, location: metadata.locations[1] } });
+    render(<App />); await inventory();
+    expect(screen.queryByRole('button', { name: 'Negocios' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Negocios y saldos' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
+    expect(registryCalls(mock)).toHaveLength(0);
+  });
+
+  it('restores a typed #/negocios hash for the warehouse identity', async () => {
+    window.history.replaceState(null, '', '/#/negocios');
+    const mock = setup(session, url => url.startsWith('/api/wholesale/businesses?')
+      ? Promise.resolve(new Response(businessPage, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      : undefined);
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Negocios y saldos' });
+    expect(screen.getByRole('button', { name: 'Negocios' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Inventario' })).not.toHaveAttribute('aria-current');
+    expect(registryCalls(mock)).toHaveLength(1);
+  });
+});
+
+// S5, S6, S8, S10, S11 · el mostrador mayorista es del Almacén: vende baterías con precio
+// mayorista, elige el negocio del registro y no toca la caja ni la navegación de una sucursal.
+describe('warehouse wholesale sale section', () => {
+  const saleBusinesses = JSON.stringify({ businesses: [
+    { id: 1, name: 'Ferretería San Jorge', phone: '3 344 1120', document: '1842905011',
+      address: 'Av. Grigotá 780', retired: false, retired_at: null, balance: '232000.00' },
+  ], page: 1, page_size: 10, total_businesses: 1 });
+  const salePrices = JSON.stringify({ rows: [
+    { kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL', capacity_ah: '35',
+      polarities: ['L'], cells: ['B5'], wholesale_price: { price: '84000.00', updated_at: '2026-11-04T10:00:00Z',
+        updated_by_account_id: 1, updated_by_display_name: 'Almacén' } },
+  ], page: 1, page_size: 50, total: 1 });
+  const saleStock = JSON.stringify({ location: { id: 1, name: 'Almacén' }, items: [
+    { variant_id: 18, catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL', detail: '35 Ah · L',
+      battery: { brand: 'CAR', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null,
+      existing: 42, reserved: 0, available: 42 },
+  ], page: 1, page_size: 50, total_variants: 1 });
+  const saleCalls = (mock: ReturnType<typeof setup>, prefix: string) => mock.mock.calls
+    .filter(([url]) => String(url).startsWith(prefix));
+
+  it('offers Venta mayorista beside Negocios and opens the desk without issuing anything', async () => {
+    const mock = setup(session, url => url.startsWith('/api/wholesale/businesses?')
+      ? Promise.resolve(new Response(saleBusinesses, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      : url.startsWith('/api/catalog/wholesale-prices?')
+        ? Promise.resolve(new Response(salePrices, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        : url.startsWith('/api/inventory?')
+          ? Promise.resolve(new Response(saleStock, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+          : undefined);
+    render(<App />);
+    const navigation = await screen.findByRole('navigation', { name: 'Navegación principal' });
+    expect(within(navigation).getByRole('button', { name: 'Negocios' })).toBeInTheDocument();
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Venta mayorista' }));
+    await screen.findByRole('heading', { level: 1, name: 'Nueva venta mayorista' });
+    expect(window.location.hash).toBe('#/venta-mayorista');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'venta-mayorista');
+    expect(screen.getByText('Luson Venta mayorista')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Venta mayorista' })).toHaveAttribute('aria-current', 'page');
+    expect(saleCalls(mock, '/api/wholesale/businesses?')).toHaveLength(1);
+    expect(saleCalls(mock, '/api/catalog/wholesale-prices?')).toHaveLength(1);
+    // The shell reads its own inventory page and the desk reads the warehouse stock once.
+    expect(saleCalls(mock, '/api/inventory?').some(([url]) => String(url).includes('page_size=50'))).toBe(true);
+    expect(mock.mock.calls.some(([, init]) => init?.method !== undefined && init.method !== 'GET')).toBe(false);
+  });
+
+  it('hides the desk from a branch identity and falls back from its typed hash to inventory', async () => {
+    window.history.replaceState(null, '', '/#/venta-mayorista');
+    const mock = setup({ ...session, identity: { ...identity, account_id: 2, location: metadata.locations[1] } });
+    render(<App />); await inventory();
+    expect(screen.queryByRole('button', { name: 'Venta mayorista' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Nueva venta mayorista' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
+    expect(saleCalls(mock, '/api/wholesale/businesses?')).toHaveLength(0);
+    expect(saleCalls(mock, '/api/catalog/wholesale-prices?')).toHaveLength(0);
+    expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 });

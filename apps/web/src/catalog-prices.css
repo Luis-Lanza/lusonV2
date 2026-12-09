@@ -54,9 +54,14 @@
 .catalog-detail-inner > .catalog-shared { color: var(--wine); font-size: 13px; font-weight: 600; line-height: 1.6; }
 .catalog-form { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 24px; align-items: start; }
 .catalog-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.catalog-pair label { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; }
+/* The wholesale amount is the third field of the same row: one amount, no floor. */
+.catalog-pair.catalog-pair-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.catalog-pair label, .catalog-amount { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; }
 .catalog-pair input { width: 100%; min-height: 44px; padding: 10px 12px;
   border-color: var(--muted); color: #242124; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* The quiet marker of the boards: this amount is the warehouse's own. */
+.catalog-field-mark { display: inline-block; justify-self: start; padding: 3px 7px; background: var(--page);
+  border: 1px solid var(--border); border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .catalog-pair label + .catalog-hint { margin-top: 8px; }
 .catalog-branches { border: 0; padding: 0; margin: 0; min-width: 0; }
 .catalog-branches legend { padding: 0; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
@@ -98,7 +103,7 @@
   .catalog-detail-inner { padding: 16px; }
   .catalog-actions { justify-content: stretch; }
   .catalog-actions button { flex: 1 1 100%; }
-  .catalog-pair { grid-template-columns: minmax(0, 1fr); }
+  .catalog-pair, .catalog-pair.catalog-pair-three { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
   .catalog-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

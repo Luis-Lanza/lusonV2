@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="es">
+<!--
+  Artboard 04 · Papel de la venta mayorista.
+  Propósito: la hoja Carta que imprime el Almacén al confirmar una venta mayorista, como maqueta
+  de papel fiel a la familia de la proforma: banda roja con la marca y el número de la serie
+  mayorista, bloque del negocio, líneas numeradas con cantidad y precio unitario, totales con lo
+  cobrado y el saldo, y la leyenda de que no es comprobante fiscal y no lleva garantía.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Papel de la venta mayorista · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF}
+body{margin:0;padding:32px 16px 48px;display:grid;justify-items:center;gap:16px}
+h1,h2,p{margin:0}
+ul{margin:0;padding:0;list-style:none}
+.caption{max-width:216mm;width:100%;color:var(--muted);font-size:12px;line-height:1.6}
+.caption strong{color:var(--ink)}
+.sheet{width:216mm;min-height:279mm;background:var(--surface);border:1px solid var(--border);
+display:flex;flex-direction:column;box-shadow:0 20px 50px #24212433}
+.band{background:var(--wine);color:var(--surface);padding:12mm 16mm 10mm;
+display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.band-brand{display:flex;gap:12px;align-items:center}
+.logo{background:var(--surface);color:var(--wine);border-radius:4px;padding:8px 10px;font-weight:700;font-size:18px;line-height:1}
+.band-brand strong{display:block;font-size:18px;line-height:1.2;letter-spacing:-.01em}
+.band-brand small{display:block;font-size:11px;margin-top:3px;line-height:1.5;color:var(--tint)}
+.band-doc{text-align:right}
+.band-doc span{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--tint)}
+.band-doc .number{display:block;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:18px;font-weight:600;margin-top:6px;letter-spacing:.02em}
+.page{padding:11mm 16mm 11mm;display:flex;flex-direction:column;gap:12px;flex:1}
+.stamp{border:1px solid #D9B3C1;background:var(--tint);border-radius:4px;padding:9px 14px;
+display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.stamp strong{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wine)}
+.stamp span{font-size:11px;color:var(--wine)}
+.meta{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.meta div{border:1px solid var(--border);border-radius:4px;padding:10px 12px}
+.meta dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.meta dd{margin:3px 0 0;font-size:13px;font-weight:600}
+.meta dd.paid{color:var(--wine)}
+.biz{background:var(--tint);border:1px solid #D9B3C1;border-radius:4px;padding:11px 14px}
+.biz h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wine);margin-bottom:6px}
+.biz dl{margin:0;display:grid;grid-template-columns:1.3fr .9fr 1fr 1.4fr;gap:10px}
+.biz dt{font-size:11px;color:var(--muted)}
+.biz dd{margin:2px 0 0;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.biz dd.name{font-size:14px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12px}
+caption{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-bottom:6px}
+th{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);
+border-bottom:1px solid var(--border);padding:0 8px 8px 0;font-weight:600}
+td{padding:9px 8px 9px 0;border-bottom:1px solid var(--border);vertical-align:top}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:0}
+th:first-child,td:first-child{width:48px;padding-right:12px}
+td strong{display:block;font-size:13px}
+td small{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
+tfoot td{border-bottom:0;padding-top:6px;font-size:11px;color:var(--muted)}
+.settle{margin-left:auto;width:62%;min-width:300px}
+.settle h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.settle dl{margin:0;display:grid;gap:5px}
+.settle dl div{display:flex;justify-content:space-between;gap:16px;font-size:12px;font-variant-numeric:tabular-nums}
+.settle dt{color:var(--muted)}
+.settle dd{margin:0;font-weight:600}
+.settle-total{border-top:1px solid var(--border);padding-top:8px;margin-top:5px;align-items:baseline}
+.settle-total dt{color:var(--ink);font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.settle-total dd{font-size:20px;color:var(--wine)}
+.pay-note{font-size:11px;color:var(--muted);line-height:1.6;margin-top:6px}
+.legend{border:1px solid var(--wine);border-radius:4px;padding:11px 14px;display:grid;gap:6px}
+.legend h2{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--wine)}
+.legend p{font-size:11px;line-height:1.7;color:var(--ink)}
+.legend b{color:var(--wine)}
+footer{margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:grid;gap:6px}
+footer p{font-size:11px;line-height:1.65;color:var(--muted)}
+footer p b{color:var(--ink);font-weight:600}
+.sign{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin-top:18px}
+.sign div{border-top:1px solid var(--muted);padding-top:6px;font-size:11px;color:var(--muted)}
+.sign strong{display:block;font-size:11px;color:var(--ink);font-weight:600}
+.sign small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+@media(max-width:880px){body{padding:16px 12px 32px}
+.sheet{width:100%;min-height:0}
+.band{flex-wrap:wrap;gap:10px;padding:20px 16px 16px}
+.band-doc{text-align:left}
+.page{padding:16px}
+.meta,.biz dl,.sign{grid-template-columns:1fr;gap:10px}
+.settle{width:100%;min-width:0}
+th:first-child,td:first-child{width:auto;padding-right:8px}}
+@media print{body{padding:0;background:var(--surface);display:block}
+.caption{display:none}
+.sheet{border:0;box-shadow:none;width:auto;min-height:auto}
+.band{padding:12mm 14mm 10mm}
+.page{padding:10mm 14mm 12mm}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<body>
+<p class="caption">Hoja <strong>Carta</strong> de la venta mayorista del Almacén, tal como sale del servidor: se descarga como
+<strong>venta-mayorista-VM-1-000015.pdf</strong> y se imprime en 216 × 279 mm. La banda roja lleva la marca y el número de la
+serie mayorista del Almacén, que nunca se confunde con el de una venta de sucursal ni con el de una proforma. Los importes
+salen congelados del documento de venta: lo cobrado y el saldo impresos son los que quedaron guardados, no un recálculo del
+papel. El bloque de totales dice una sola vez cuánto se cobró y cuánto queda a cuenta, sin vencimiento.</p>
+
+<article class="sheet" aria-labelledby="titulo">
+  <header class="band">
+    <div class="band-brand">
+      <span class="logo" aria-hidden="true">L</span>
+      <div>
+        <strong>Luson</strong>
+        <small>Almacén Central · Av. Cristo Redentor 4520 · 3 345 678<br>Venta al por mayor a negocios</small>
+      </div>
+    </div>
+    <div class="band-doc">
+      <span id="titulo">Venta mayorista</span>
+      <span class="number">VM-1-000015</span>
+    </div>
+  </header>
+
+  <div class="page">
+    <div class="stamp">
+      <strong>Venta mayorista</strong>
+      <span>Este documento no es una factura fiscal ni un comprobante de venta.</span>
+    </div>
+
+    <dl class="meta">
+      <div><dt>Emitida</dt><dd>06/12/2026 · 11:20</dd></div>
+      <div><dt>Usuario</dt><dd>almacen</dd></div>
+      <div><dt>Forma de pago</dt><dd class="paid">Efectivo</dd></div>
+    </dl>
+
+    <section class="biz" aria-labelledby="negocio">
+      <h2 id="negocio">Negocio</h2>
+      <dl>
+        <div><dt>Nombre</dt><dd class="name">Ferretería San Jorge</dd></div>
+        <div><dt>NIT</dt><dd>1842905011</dd></div>
+        <div><dt>Teléfono</dt><dd>3 344 1120</dd></div>
+        <div><dt>Dirección</dt><dd>Av. Grigotá 780 · Santa Cruz</dd></div>
+      </dl>
+    </section>
+
+    <table>
+      <caption>Baterías vendidas al por mayor · 3 líneas · 16 baterías</caption>
+      <thead>
+        <tr>
+          <th scope="col">Cant.</th>
+          <th scope="col">Batería</th>
+          <th scope="col">Detalle</th>
+          <th scope="col" class="num">Precio unit.</th>
+          <th scope="col" class="num">Subtotal</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="num">6</td>
+          <td><strong>CAR NS40ZL</strong><small>Batería</small></td>
+          <td>35 Ah · Polaridad L</td>
+          <td class="num">Bs 84.000,00</td>
+          <td class="num">Bs 504.000,00</td>
+        </tr>
+        <tr>
+          <td class="num">8</td>
+          <td><strong>TOYO NS60L</strong><small>Batería</small></td>
+          <td>45 Ah · Polaridad L</td>
+          <td class="num">Bs 98.000,00</td>
+          <td class="num">Bs 784.000,00</td>
+        </tr>
+        <tr>
+          <td class="num">2</td>
+          <td><strong>BOSCH S4 75D23L</strong><small>Batería</small></td>
+          <td>65 Ah · Polaridad R</td>
+          <td class="num">Bs 182.000,00</td>
+          <td class="num">Bs 364.000,00</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <section class="settle" aria-labelledby="totales">
+      <h2 id="totales">Total, cobrado y saldo</h2>
+      <dl>
+        <div><dt>Total de la venta</dt><dd>Bs 1.652.000,00</dd></div>
+        <div><dt>Cobrado ahora</dt><dd>Bs 900.000,00</dd></div>
+        <div class="settle-total"><dt>Saldo a cuenta</dt><dd>Bs 752.000,00</dd></div>
+      </dl>
+      <p class="pay-note">El saldo no tiene vencimiento. Se registra un cobro por vez, con su fecha y su forma de pago, en la ficha del negocio.</p>
+    </section>
+
+    <section class="legend" aria-labelledby="leyenda">
+      <h2 id="leyenda">Sin garantía</h2>
+      <p><b>Venta sin garantía y sin números de serie: solo cantidades.</b> No se aceptan devoluciones por garantía sobre esta
+      mercadería; cualquier cambio se acuerda aparte con el Almacén y no queda cubierto por este papel.</p>
+    </section>
+
+    <footer>
+      <p>La mercadería sale del <b>stock del Almacén Central</b> y no del stock de ninguna sucursal. Esta venta no entra en la
+      caja ni en las métricas de una sucursal.</p>
+      <p>El número <b>VM-1-000015</b> identifica esta venta en el Almacén: con ese número se consulta el saldo y se registran
+      los cobros. Una venta cancelada conserva su número y su motivo; si ya tiene plata cobrada, no se cancela.</p>
+      <div class="sign">
+        <div><strong>Entregado por</strong><small>Almacén Central · aclaración y carnet</small></div>
+        <div><strong>Recibí conforme</strong><small>Negocio · aclaración y carnet</small></div>
+      </div>
+    </footer>
+  </div>
+</article>
+</body>
+</html>

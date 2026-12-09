@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="es">
+<!--
+  Artboard 02 · Venta mayorista (pantalla principal).
+  Propósito: el mostrador mayorista del Almacén. El negocio se elige del registro y muestra su
+  saldo; las baterías se agregan con cantidad y su precio unitario se lee del catálogo sin poder
+  escribirse; lo cobrado hoy y lo que queda a deber se separan en el rail de cobro. Al pie, el
+  mismo rail en sus otros estados: sin negocio, sin líneas y cobro total.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Venta mayorista · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86}
+body{margin:0}
+h1,h2,h3,h4,p,ul,dl,dd,dt{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em}
+h2{font-size:18px;font-weight:600}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.6}
+ul{list-style:none;padding:0}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px}
+button:hover{background:var(--tint)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border:1px solid var(--muted);color:var(--muted);min-height:0;padding:6px 10px}
+button[disabled]{color:#595459;border-color:#AAA5AA;background:#EFEDEF;cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+label small{font-size:11px;font-weight:400;letter-spacing:0;text-transform:none}
+kbd{font-family:inherit;font-size:11px;border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;padding:2px 6px;background:var(--surface);color:var(--muted)}
+.skip{position:fixed;top:-100px;background:var(--surface);color:var(--wine);padding:12px;z-index:10}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;overflow:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;display:flex;align-items:center;gap:8px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity strong{font-size:13px}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+main{margin-left:240px;padding:24px;max-width:1700px;min-width:0}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading p{color:var(--muted);margin-top:6px;max-width:76ch;font-size:13px}
+.heading p strong{color:var(--ink)}
+.declaration{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:8px 14px;font-size:12px;color:var(--muted);white-space:nowrap}
+.declaration b{color:var(--wine);font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;box-shadow:0 1px 2px #2421240D;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.step{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600;margin-bottom:2px}
+.tag{display:inline-block;border:1px solid var(--border);background:var(--page);padding:3px 7px;border-radius:3px;font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.chip{display:inline-block;background:var(--tint);color:var(--wine);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600}
+.searchrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end}
+.picks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.pick{display:grid;gap:4px;text-align:left;padding:12px;min-height:44px;background:var(--surface)}
+.pick b{font-size:13px;line-height:1.3}
+.pick small{font-size:11.5px;font-weight:400;letter-spacing:0;text-transform:none}
+.pick .saldo{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none}
+.pick .saldo.due{color:var(--warn-ink);font-weight:600}
+.pick[aria-pressed="true"]{border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)}
+.pick[aria-pressed="true"] b{color:var(--wine)}
+.note{background:var(--tint);border-radius:6px;padding:10px 12px;font-size:12.5px;color:var(--wine);line-height:1.5;margin-top:12px}
+.note strong{font-weight:700}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start;margin-top:16px}
+.left{display:grid;gap:16px;min-width:0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+caption{text-align:left;font-size:12px;color:var(--muted);padding-bottom:10px;line-height:1.5}
+th{text-align:left;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:var(--page);padding:10px 8px;border-bottom:1px solid var(--border);font-weight:600}
+td{padding:10px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:8px}
+td strong{display:block}
+td small{display:block;margin-top:2px}
+td.price{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+td.price small{font-weight:400;color:var(--muted)}
+.qty{display:flex;align-items:center;gap:6px}
+.qty button{min-height:32px;padding:2px 9px;line-height:1;font-size:14px}
+.qty input{width:56px;min-height:32px;text-align:center;padding:2px;font-variant-numeric:tabular-nums}
+.remove{border:0;background:transparent;color:var(--muted);min-height:32px;padding:2px 6px;font-size:12px;text-decoration:underline}
+.remove:hover{background:var(--tint);color:var(--wine)}
+.foot{margin-top:12px;font-size:12px;color:var(--muted);line-height:1.5}
+.foot button{margin-left:6px}
+.rail{position:sticky;top:16px;display:grid;gap:12px}
+.doc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine);white-space:nowrap}
+.settle{display:grid;gap:12px}
+.total{display:grid;gap:2px}
+.total dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.total dd{font-size:24px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.cobrado{display:grid;gap:6px}
+.cobrado input{font-size:18px;font-weight:600;text-align:right;letter-spacing:-.01em;font-variant-numeric:tabular-nums;min-height:44px}
+.debt{display:grid;gap:2px;border-top:1px solid var(--border);padding-top:12px}
+.debt dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.debt dd{font-size:20px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.debt.none dd{color:var(--ok-ink)}
+.debt-note{font-size:12px;color:var(--muted);line-height:1.5}
+.balance{background:var(--page);border:1px solid var(--border);border-radius:4px;padding:12px;display:grid;gap:8px;font-size:12px;font-variant-numeric:tabular-nums}
+.balance div{display:flex;justify-content:space-between;gap:12px}
+.balance dt{color:var(--muted)}
+.balance dd{font-weight:600}
+.method{display:grid}
+.confirm{display:grid;gap:8px;margin-top:4px}
+.confirm .primary{width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.confirm .primary kbd{background:transparent;border-color:var(--tint);color:var(--surface)}
+.reason{font-size:12px;color:var(--muted);line-height:1.5}
+.status{font-size:12px;color:var(--wine);min-height:18px;line-height:1.5}
+.keys{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);border-top:1px solid var(--border);padding-top:10px}
+.keys span{white-space:nowrap}
+.rail-note{font-size:12px;color:var(--muted);line-height:1.5}
+.states{margin-top:16px}
+.states-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.states-head p{font-size:12px;color:var(--muted)}
+.state-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.state{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px;display:grid;gap:10px;box-shadow:0 1px 2px #2421240D}
+.state h3{font-size:14px}
+.state .tag{justify-self:start}
+.state .settle-mini{display:grid;gap:6px;font-size:12px;font-variant-numeric:tabular-nums}
+.state .settle-mini div{display:flex;justify-content:space-between;gap:10px}
+.state .settle-mini dt{color:var(--muted)}
+.state .settle-mini dd{font-weight:600}
+.state .settle-mini .lead dd{font-size:18px;font-weight:700;letter-spacing:-.02em}
+.state button{width:100%}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1279px){.picks{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:1100px){.layout{grid-template-columns:1fr}.rail{position:static}.state-grid{grid-template-columns:1fr}}
+@media(max-width:767px){aside.nav{position:static;width:auto;border-right:0;border-bottom:1px solid var(--border)}
+aside.nav .identity{display:none}
+nav{display:flex;flex-wrap:wrap}
+.top,main{margin-left:0}
+.top{height:auto;flex-wrap:wrap;gap:2px 12px}
+main{padding:16px}
+.panel{padding:16px}
+.picks{grid-template-columns:1fr}
+.searchrow{grid-template-columns:1fr}
+td,th{padding:8px 6px;word-break:break-word}
+.tablewrap{overflow-x:auto}}
+</style>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" data-demo>＋ Ingresos</button>
+      <button type="button" data-demo>≡ Ajustes</button>
+      <button type="button" data-demo>⌗ Catálogo de precios</button>
+      <button type="button" data-demo>Bs Precios por sucursal</button>
+      <button type="button" class="active" aria-current="page">⚖ Venta mayorista</button>
+      <button type="button" data-demo>⌂ Negocios</button>
+      <button type="button" data-demo>▥ Libro de todo</button>
+      <button type="button" data-demo>▣ Garantías</button>
+      <button type="button" data-demo>✎ Proformas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacen</strong><small>Almacén Central · Administrador</small></div>
+</aside>
+<header class="top"><strong>Venta mayorista</strong><span>Almacén Central <small>/ Mostrador de negocios</small></span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="eyebrow">Almacén Central · Venta mayorista</p>
+      <h1>Nueva venta mayorista</h1>
+      <p>Se vende con el <strong>precio mayorista del Almacén</strong>, que ninguna sucursal ve ni cobra. El negocio sale del registro, no se escribe a mano. Lo que no se cobra hoy queda como deuda del negocio: <strong>sin vencimiento y sin bloquear la próxima venta</strong>.</p>
+    </div>
+    <span class="declaration">🔒 <span><b>Lista del Almacén</b> · fuera de toda caja de sucursal</span></span>
+  </div>
+
+  <section class="panel" aria-labelledby="negocio-paso">
+    <div class="panel-head">
+      <div>
+        <span class="step">Paso 1 · <kbd>F2</kbd></span>
+        <h2 id="negocio-paso">¿A qué negocio?</h2>
+      </div>
+      <span class="tag">34 negocios en el registro · los 4 últimos, con su saldo</span>
+    </div>
+    <div class="searchrow">
+      <label>Buscar negocio por nombre, NIT o teléfono<input type="search" placeholder="San Jorge, 1842905011, 3 344…" aria-describedby="pick-hint"></label>
+      <button type="button" data-demo>Ver el registro de negocios</button>
+    </div>
+    <div class="picks" role="group" aria-label="Elegir el negocio de esta venta" id="pick-hint">
+      <button type="button" class="pick" aria-pressed="true" data-pick>
+        <b>Ferretería San Jorge</b>
+        <small>NIT 1842905011 · 3 344 1120</small>
+        <span class="saldo due">Debe Bs 232.000,00</span>
+      </button>
+      <button type="button" class="pick" aria-pressed="false" data-pick>
+        <b>Repuestos Doña Elvira</b>
+        <small>NIT 3948127014 · 3 312 9044</small>
+        <span class="saldo due">Debe Bs 96.000,00</span>
+      </button>
+      <button type="button" class="pick" aria-pressed="false" data-pick>
+        <b>Taller El Rayo</b>
+        <small>NIT 2765403019 · 3 356 8821</small>
+        <span class="saldo">Al día</span>
+      </button>
+      <button type="button" class="pick" aria-pressed="false" data-pick>
+        <b>Estación Los Pozos</b>
+        <small>NIT 1729384056 · 3 301 5517</small>
+        <span class="saldo">Al día</span>
+      </button>
+    </div>
+    <p class="note">Vendés a <strong>Ferretería San Jorge</strong> · Av. Grigotá 780 · arrastra <strong>Bs 232.000,00</strong> de 3 ventas anteriores, sin vencimiento. Eso no impide la venta de hoy: el papel va a decir lo que se cobra y lo que queda debiendo.</p>
+  </section>
+
+  <div class="layout">
+    <div class="left">
+      <section class="panel" aria-labelledby="catalogo-paso">
+        <div class="panel-head">
+          <div>
+            <span class="step">Paso 2 · <kbd>F3</kbd></span>
+            <h2 id="catalogo-paso">Baterías con precio mayorista</h2>
+          </div>
+          <span class="tag">9 disponibles</span>
+        </div>
+        <div class="searchrow" style="margin-bottom:14px">
+          <label>Buscar batería<input type="search" value="car" placeholder="Marca, modelo o capacidad"></label>
+          <button type="button" data-demo>Agregar la primera <kbd>↵</kbd></button>
+        </div>
+        <div class="tablewrap">
+        <table>
+          <caption>2 resultados. El precio unitario sale del catálogo mayorista y no se escribe en la venta.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Batería</th>
+              <th scope="col" class="num">Precio mayorista</th>
+              <th scope="col" class="num">En stock</th>
+              <th scope="col">Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>CAR NS40ZL</strong><small>35 Ah · Polaridad L</small></td>
+              <td class="price num">Bs 84.000,00</td>
+              <td class="num">42</td>
+              <td><button type="button" data-demo>Agregar</button></td>
+            </tr>
+            <tr>
+              <td><strong>CAR N120</strong><small>120 Ah · Polaridad R</small></td>
+              <td class="price num">Bs 302.000,00</td>
+              <td class="num">9</td>
+              <td><button type="button" data-demo>Agregar</button></td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <p class="foot">3 baterías no aparecen en esta lista porque no tienen precio mayorista: HYBRID BT54L, VOLTA N120 y BOSCH S4 90D.<button type="button" class="quiet" data-demo>Ver el catálogo mayorista</button></p>
+      </section>
+
+      <section class="panel" aria-labelledby="venta-paso">
+        <div class="panel-head">
+          <div>
+            <span class="step">Paso 3</span>
+            <h2 id="venta-paso">Venta en curso</h2>
+          </div>
+          <span class="tag">3 líneas · 16 unidades</span>
+        </div>
+        <div class="tablewrap">
+        <table>
+          <caption>El precio unitario no se edita: viene del catálogo mayorista. Sólo se cambia la cantidad, y sale una línea por batería.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Batería</th>
+              <th scope="col">Cantidad</th>
+              <th scope="col" class="num">Precio unitario</th>
+              <th scope="col" class="num">Subtotal</th>
+              <th scope="col"><span class="muted">Quitar</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>CAR NS40ZL</strong><small>35 Ah · L</small></td>
+              <td>
+                <div class="qty">
+                  <button type="button" data-demo aria-label="Restar una CAR NS40ZL">−</button>
+                  <input value="6" aria-label="Cantidad de CAR NS40ZL" inputmode="numeric">
+                  <button type="button" data-demo aria-label="Sumar una CAR NS40ZL">+</button>
+                </div>
+              </td>
+              <td class="price num">Bs 84.000,00<small>del catálogo</small></td>
+              <td class="num">Bs 504.000,00</td>
+              <td><button type="button" class="remove" data-demo>Quitar</button></td>
+            </tr>
+            <tr>
+              <td><strong>TOYO NS60L</strong><small>45 Ah · L</small></td>
+              <td>
+                <div class="qty">
+                  <button type="button" data-demo aria-label="Restar una TOYO NS60L">−</button>
+                  <input value="8" aria-label="Cantidad de TOYO NS60L" inputmode="numeric">
+                  <button type="button" data-demo aria-label="Sumar una TOYO NS60L">+</button>
+                </div>
+              </td>
+              <td class="price num">Bs 98.000,00<small>del catálogo</small></td>
+              <td class="num">Bs 784.000,00</td>
+              <td><button type="button" class="remove" data-demo>Quitar</button></td>
+            </tr>
+            <tr>
+              <td><strong>BOSCH S4 75D23L</strong><small>65 Ah · R</small></td>
+              <td>
+                <div class="qty">
+                  <button type="button" data-demo aria-label="Restar una BOSCH S4 75D23L">−</button>
+                  <input value="2" aria-label="Cantidad de BOSCH S4 75D23L" inputmode="numeric">
+                  <button type="button" data-demo aria-label="Sumar una BOSCH S4 75D23L">+</button>
+                </div>
+              </td>
+              <td class="price num">Bs 182.000,00<small>del catálogo</small></td>
+              <td class="num">Bs 364.000,00</td>
+              <td><button type="button" class="remove" data-demo>Quitar</button></td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <p class="foot">No hay garantía ni números de serie: la venta mayorista lleva cantidades. Las baterías salen del stock del Almacén, no del de una sucursal.</p>
+      </section>
+    </div>
+
+    <aside class="rail" aria-labelledby="cobro-paso">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <span class="step">Paso 4 · <kbd>F4</kbd></span>
+            <h2 id="cobro-paso">Cobro de hoy</h2>
+          </div>
+          <span class="doc" title="Número que va a llevar el papel">VM-1-000015</span>
+        </div>
+        <div class="settle">
+          <dl class="total">
+            <dt>Total de la venta</dt>
+            <dd>Bs 1.652.000,00</dd>
+          </dl>
+          <label class="cobrado">Cobrado ahora en Bs
+            <input value="900.000,00" inputmode="decimal" aria-describedby="deuda-nota">
+          </label>
+          <dl class="debt" id="deuda-nota">
+            <dt>Queda a deber</dt>
+            <dd>Bs 752.000,00</dd>
+          </dl>
+          <p class="debt-note">Sin vencimiento. Se cobra cuando el negocio pague, por el monto que entregue.</p>
+        </div>
+        <dl class="balance" style="margin-top:12px">
+          <div><dt>Saldo que ya debía</dt><dd>Bs 232.000,00</dd></div>
+          <div><dt>Saldo con esta venta</dt><dd>Bs 984.000,00</dd></div>
+        </dl>
+        <label class="method" style="margin-top:12px">Forma de pago de lo cobrado
+          <select><option>Efectivo</option><option>Tarjeta</option><option>Transferencia</option></select>
+        </label>
+        <div class="confirm" style="margin-top:14px">
+          <button type="button" class="primary" data-demo>Confirmar la venta y sacar el papel <kbd>Ctrl+↵</kbd></button>
+          <p class="status" role="status" aria-live="polite">Lista para confirmar: 3 líneas, 16 unidades. Todavía no se descontó stock.</p>
+        </div>
+        <div class="keys" aria-label="Atajos del mostrador">
+          <span><kbd>F2</kbd> negocio</span>
+          <span><kbd>F3</kbd> batería</span>
+          <span><kbd>↵</kbd> agregar</span>
+          <span><kbd>F4</kbd> cobrado</span>
+          <span><kbd>Ctrl</kbd>+<kbd>↵</kbd> confirmar</span>
+        </div>
+        <p class="rail-note" style="margin-top:10px">Esta venta no entra en la caja ni en las métricas de ninguna sucursal: es plata y stock del Almacén. El papel sale en Carta y dice que no es comprobante fiscal y que no lleva garantía.</p>
+      </div>
+    </aside>
+  </div>
+
+  <section class="states" aria-labelledby="estados">
+    <div class="states-head">
+      <h2 id="estados" style="font-size:18px">El mismo rail en sus otros estados</h2>
+      <p>Lo único que cambia es qué falta para poder confirmar, y el motivo está escrito al lado del botón.</p>
+    </div>
+    <div class="state-grid">
+      <article class="state" aria-labelledby="estado-sin-negocio">
+        <h3 id="estado-sin-negocio">Sin negocio elegido</h3>
+        <span class="tag warn">Falta el negocio</span>
+        <dl class="settle-mini">
+          <div class="lead"><dt>Total de la venta</dt><dd>Bs 1.652.000,00</dd></div>
+          <div><dt>Cobrado ahora</dt><dd>—</dd></div>
+          <div><dt>Queda a deber</dt><dd>—</dd></div>
+        </dl>
+        <button type="button" disabled>Confirmar la venta</button>
+        <p class="reason">Elegí el negocio del registro con <kbd>F2</kbd> para confirmar: el papel y la deuda van a su nombre. La deuda que traiga no impide vender.</p>
+      </article>
+      <article class="state" aria-labelledby="estado-sin-lineas">
+        <h3 id="estado-sin-lineas">Sin líneas todavía</h3>
+        <span class="tag">Venta vacía</span>
+        <dl class="settle-mini">
+          <div class="lead"><dt>Total de la venta</dt><dd>Bs 0,00</dd></div>
+          <div><dt>Cobrado ahora</dt><dd>Bs 0,00</dd></div>
+          <div><dt>Queda a deber</dt><dd>Bs 0,00</dd></div>
+        </dl>
+        <button type="button" disabled>Confirmar la venta</button>
+        <p class="reason">Agregá al menos una batería del catálogo con <kbd>F3</kbd>. Sin líneas no hay nada que cobrar ni que deber.</p>
+      </article>
+      <article class="state" aria-labelledby="estado-cobro-total">
+        <h3 id="estado-cobro-total">Cobró todo</h3>
+        <span class="tag ok">Sin saldo nuevo</span>
+        <dl class="settle-mini">
+          <div class="lead"><dt>Total de la venta</dt><dd>Bs 1.652.000,00</dd></div>
+          <div><dt>Cobrado ahora</dt><dd>Bs 1.652.000,00</dd></div>
+          <div><dt>Queda a deber</dt><dd>Bs 0,00</dd></div>
+        </dl>
+        <button type="button" class="primary">Confirmar la venta y sacar el papel</button>
+        <p class="reason">El papel imprime el saldo en Bs 0,00. La deuda vieja del negocio sigue igual: esta venta no la toca.</p>
+      </article>
+    </div>
+  </section>
+</main>
+<script>
+document.querySelectorAll('[data-pick]').forEach(function(cell){
+  cell.addEventListener('click',function(){
+    document.querySelectorAll('[data-pick]').forEach(function(other){other.setAttribute('aria-pressed',String(other===cell));});
+  });
+});
+document.querySelectorAll('[data-demo]').forEach(function(button){
+  button.addEventListener('click',function(){
+    var status=document.querySelector('.status');
+    if(status){status.textContent='Acción de demostración: '+button.textContent.trim();}
+    else button.blur();
+  });
+});
+</script>
+</body>
+</html>

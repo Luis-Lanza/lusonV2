@@ -1,0 +1,35 @@
+{
+  "title": "Venta mayorista del Almacén",
+  "brief": "El Almacén vende al por mayor a negocios con un precio propio que ninguna sucursal ve: precio mayorista por batería en el catálogo, mostrador mayorista con negocio del registro y cobro parcial, registro de negocios con saldo y cobros, y el papel Carta de la venta. Sin garantía, sin números de serie y fuera de la caja de toda sucursal.",
+  "feature": "odd/tasks/venta-mayorista.md",
+  "artboards": [
+    {
+      "file": "01-catalogo-mayorista.html",
+      "title": "El mayorista en la misma fila del catálogo",
+      "tradeoff": "Ventas por mayor es una destinación más en la lista que ya existe y el precio mayorista un tercer importe en la misma fila: no hay pantalla nueva, ni pestaña, ni destino que elegir. El costo es que el formulario que hoy tiene dos importes pasa a tener tres y el bloque «Sucursales a las que se aplica este precio» aloja una entrada que no es una sucursal.",
+      "width": 1440,
+      "height": 2261
+    },
+    {
+      "file": "02-venta-mayorista.html",
+      "title": "Mostrador de la venta",
+      "tradeoff": "Cuatro pasos en una sola pantalla: negocio, baterías, líneas y cobro, con el rail mostrando lo cobrado y lo que queda a deber; el rail ocupa 380 px fijos y una venta de muchas líneas obliga a recorrerlo.",
+      "width": 1440,
+      "height": 1689
+    },
+    {
+      "file": "03-negocios-y-saldo.html",
+      "title": "Negocios y saldo",
+      "tradeoff": "El registro con el saldo de cada negocio y la ficha con el alta de cobro al costado, y el historial de ventas debajo del mismo negocio; la ficha fija el ancho del historial y una venta larga se lee en su propia pantalla.",
+      "width": 1440,
+      "height": 1432
+    },
+    {
+      "file": "04-papel-venta-mayorista.html",
+      "title": "Papel de la venta en Carta",
+      "tradeoff": "Especifica el documento impreso y no una pantalla: banda roja con la serie mayorista, total/cobrado/saldo y la leyenda de que no es comprobante fiscal ni lleva garantía; el bloque de saldo ocupa el papel y no explica cómo se cobra después.",
+      "width": 900,
+      "height": 1227
+    }
+  ]
+}

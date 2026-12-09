@@ -9,6 +9,13 @@
 // client. Only the warehouse administrator writes prices and only active branches keep
 // them; a retired pair is replaced, never deleted. The warranty term of a sale is not
 // part of this catalogue: the seller chooses it when the sale is made.
+//
+// The wholesale price is the second list of this package: one amount per sellable
+// battery (the same catalogue entry the branch list is keyed by), administered by the
+// same warehouse account and stored beside the branch list instead of inside it. It
+// states no floor and no suggested value - the warehouse decides - and it is replaced in
+// place and never deleted, exactly like a branch pair. No branch-facing read publishes
+// it, and the sale copies it when it is issued.
 package pricing
 
 import (
@@ -162,6 +169,64 @@ type Row struct {
 	Prices         []Price
 }
 
+// WholesalePrice is the warehouse's own amount for one sellable battery together with
+// the account that wrote it last. It is a single amount: there is no floor and no
+// suggested value, because the warehouse decides and the amount is never compared with
+// any branch's list. A branch never reads it.
+type WholesalePrice struct {
+	Price                Money     `json:"price"`
+	UpdatedAt            time.Time `json:"updated_at"`
+	UpdatedByAccountID   int64     `json:"updated_by_account_id"`
+	UpdatedByDisplayName string    `json:"updated_by_display_name"`
+}
+
+// WholesaleRow is one battery of the wholesale list: the catalogue identity the price
+// matrix publishes for the same battery, plus the amount when the warehouse has set
+// one. A battery without an amount carries nil, which is its absence and never a zero.
+type WholesaleRow struct {
+	CatalogEntryID int64
+	Brand          string
+	Model          string
+	Capacity       catalog.Decimal
+	Polarities     []string
+	Cells          []string
+	Wholesale      *WholesalePrice
+}
+
+// WholesaleMatrix is one page of the wholesale list. One page is always the battery
+// kind, because the amount belongs to a sellable battery, so the total counts the
+// active batteries matching the filters.
+type WholesaleMatrix struct {
+	Rows     []WholesaleRow
+	Page     int
+	PageSize int
+	Total    int64
+}
+
+// WholesaleQuery is the read filter of the wholesale list: the battery filters of the
+// price matrix and the page. There is no kind and no branch: the amount belongs to the
+// battery and to the warehouse alone.
+type WholesaleQuery struct {
+	Search   string
+	Brand    string
+	Capacity catalog.Decimal
+	Page     int
+	PageSize int
+}
+
+// WholesaleWrite is one wholesale amount for one battery. There is no branch, no floor,
+// no suggested value and no actor: authority always comes from the session.
+type WholesaleWrite struct {
+	CatalogEntryID int64
+	Price          Money
+}
+
+// WholesaleResult is the applied amount: the battery and the canonical text stored.
+type WholesaleResult struct {
+	CatalogEntryID int64
+	Price          Money
+}
+
 // Matrix is one page of the price list together with the active branches it is read
 // against. One page is one kind, so the total counts the rows of the asked kind.
 type Matrix struct {
@@ -244,12 +309,25 @@ func ValidQuery(q BranchQuery) bool {
 	if q.Kind.Filter() == catalog.OtherOnly && (q.Brand != "" || q.Capacity != "") {
 		return false
 	}
-	if q.Capacity != "" {
-		if _, err := catalog.ParseDecimal(string(q.Capacity)); err != nil {
-			return false
-		}
+	return validCapacity(q.Capacity)
+}
+
+// ValidWholesaleQuery admits the read filter of the wholesale list. One page is always
+// the battery kind, so there is no kind to admit, and a branch is never named: the
+// amount belongs to the battery and to the warehouse alone.
+func ValidWholesaleQuery(q WholesaleQuery) bool {
+	return ValidPage(q.Page, q.PageSize) && validText(q.Search) && validText(q.Brand) &&
+		validCapacity(q.Capacity)
+}
+
+// validCapacity admits the optional capacity filter as a catalogue decimal, so a value
+// the catalogue cannot hold never becomes a SQL parameter.
+func validCapacity(capacity catalog.Decimal) bool {
+	if capacity == "" {
+		return true
 	}
-	return true
+	_, err := catalog.ParseDecimal(string(capacity))
+	return err == nil
 }
 
 // ValidateWrite returns the canonical assignment used to persist and to answer.
@@ -296,4 +374,19 @@ func ValidateWrite(input WriteInput) (WriteInput, error) {
 		SuggestedPrice: suggested,
 		BranchIDs:      branches,
 	}, nil
+}
+
+// ValidateWholesaleWrite returns the canonical wholesale amount used to persist and to
+// answer. It admits one existing catalogue entry and one positive amount, and nothing
+// else: the warehouse decides the amount, so there is no floor to compare it with and no
+// branch to apply it to.
+func ValidateWholesaleWrite(input WholesaleWrite) (WholesaleWrite, error) {
+	if input.CatalogEntryID < 1 || input.CatalogEntryID > math.MaxInt32 {
+		return WholesaleWrite{}, ErrInvalid
+	}
+	price, err := ParseMoney(string(input.Price))
+	if err != nil {
+		return WholesaleWrite{}, ErrInvalid
+	}
+	return WholesaleWrite{CatalogEntryID: input.CatalogEntryID, Price: price}, nil
 }

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  branchTag, catalogAmountCents, catalogAmountEntry, catalogKindColumns, catalogKindLabels, catalogKinds,
-  catalogPriceAmountMessage, catalogPriceBatteryMessage, catalogPriceBranchMessage, catalogPriceOrderMessage,
-  catalogPricesPath, formatCatalogMoney, matchesCatalogPriceInput, parseCatalogPriceResult, parseCatalogPrices,
-  parseCatalogPricesError, parseCatalogPricesWriteError, polaritiesLabel, sharedPriceLabel, validCatalogPricesQuery,
-  validateCatalogPriceDraft, type CatalogPriceInput,
+  branchTag, canonicalWholesalePriceInput, catalogAmountCents, catalogAmountEntry, catalogKindColumns, catalogKindLabels,
+  catalogKinds, catalogPriceAmountMessage, catalogPriceBatteryMessage, catalogPriceBranchMessage,
+  catalogPriceDestinationMessage, catalogPriceOrderMessage, catalogPriceWholesaleMessage, catalogPricesPath,
+  formatCatalogMoney, matchesCatalogPriceInput, matchesWholesalePriceInput, parseCatalogPriceResult, parseCatalogPrices,
+  parseCatalogPricesError, parseCatalogPricesWriteError, parseWholesalePriceResult, parseWholesalePrices,
+  parseWholesalePricesError, polaritiesLabel, sharedPriceLabel, validCatalogPricesQuery, validWholesalePricesQuery,
+  validateCatalogDestinations, validateCatalogPriceDraft, wholesaleFailureMessage, wholesalePricesPath,
+  type CatalogPriceInput, type WholesalePriceInput,
 } from './catalogPricesModel';
 
 const branch = (id: number, name: string) => ({ id, name });
@@ -402,5 +405,223 @@ describe('catalog price reply parsing', () => {
     ['a suggested price below the minimum', reply({ suggested_price: '80000.00' })],
   ])('refuses %s', (_, body) => {
     expect(() => parseCatalogPriceResult(body)).toThrow();
+  });
+});
+
+describe('wholesale price read path', () => {
+  const query = { search: '', brand: '', capacity: '', page: 1, page_size: 10 } as const;
+
+  it('reads its own collection, and names no kind, no polarity and no branch', () => {
+    expect(wholesalePricesPath(query)).toBe('/api/catalog/wholesale-prices?page=1&page_size=10');
+    expect(wholesalePricesPath({ ...query, search: 'NS40ZL', brand: 'CAR', capacity: '35', page: 2, page_size: 25 }))
+      .toBe('/api/catalog/wholesale-prices?search=NS40ZL&brand=CAR&capacity=35&page=2&page_size=25');
+    const path = wholesalePricesPath(query);
+    expect(path).not.toContain('kind');
+    expect(path).not.toContain('polarity');
+    expect(path).not.toContain('branch');
+  });
+
+  it.each([
+    ['a page below one', { page: 0 }],
+    ['a page above the limit', { page: 1_000_001 }],
+    ['a page size outside the contract', { page_size: 15 }],
+    ['an oversized search', { search: 'x'.repeat(129) }],
+    ['a capacity that is not a catalogue decimal', { capacity: '35 Ah' }],
+    ['a brand with NUL', { brand: 'C\0R' }],
+  ])('refuses %s', (_, overrides) => {
+    expect(validWholesalePricesQuery({ ...query, ...overrides } as never)).toBe(false);
+    expect(validWholesalePricesQuery({ ...query, ...overrides } as never)).toBe(false);
+  });
+
+  it('admits the contract query', () => {
+    expect(validWholesalePricesQuery(query)).toBe(true);
+    expect(validWholesalePricesQuery({ search: 'NS40', brand: 'CAR', capacity: '6.5', page: 3, page_size: 50 }))
+      .toBe(true);
+  });
+});
+
+describe('wholesale price read mapping', () => {
+  const amount = (overrides: Record<string, unknown> = {}) => ({
+    price: '84000.00', updated_at: '2026-11-04T10:00:00Z', updated_by_account_id: 1,
+    updated_by_display_name: 'Almacén', ...overrides,
+  });
+  const row = (overrides: Record<string, unknown> = {}) => ({
+    kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL', capacity_ah: '35',
+    polarities: ['L', 'R'], cells: ['B5', 'C5', 'D5'], wholesale_price: amount(), ...overrides,
+  });
+  const page = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+    rows: [row()], page: 1, page_size: 10, total: 95, ...overrides,
+  });
+
+  it("maps one battery with its own amount, and the battery the warehouse hasn't priced as null", () => {
+    const parsed = parseWholesalePrices(JSON.stringify({
+      rows: [row(), row({ catalog_entry_id: 2, wholesale_price: null })], page: 1, page_size: 10, total: 95,
+    }));
+    expect(parsed.rows[0].wholesale_price).toEqual({
+      price: '84000.00', updated_at: '2026-11-04T10:00:00Z', updated_by_account_id: 1, updated_by_display_name: 'Almacén',
+    });
+    // The absence is a fact, never a zero and never an omitted key.
+    expect(parsed.rows[1].wholesale_price).toBeNull();
+    expect(parsed.rows[1]).toHaveProperty('wholesale_price');
+    expect(Object.keys(parsed).sort()).toEqual(['page', 'page_size', 'rows', 'total']);
+  });
+
+  it('admits a persisted writer whose account has no display name', () => {
+    const parsed = parseWholesalePrices(page({ rows: [row({ wholesale_price: amount({ updated_by_display_name: '' }) })] }));
+    expect(parsed.rows[0].wholesale_price?.updated_by_display_name).toBe('');
+  });
+
+  it.each([
+    ['a zero amount', () => row({ wholesale_price: amount({ price: '0.00' }) })],
+    ['an unpadded amount', () => row({ wholesale_price: amount({ price: '84000' }) })],
+    ['a JSON number amount', () => row({ wholesale_price: { ...amount(), price: 84000 } })],
+    ['the branch pair riding along', () => row({ prices: [price()] })],
+    ['a minimum inside the amount', () => row({ wholesale_price: amount({ min_price: '85000.00' }) })],
+    ['a branch inside the amount', () => row({ wholesale_price: amount({ branch_location_id: 2 }) })],
+    ['an omitted amount', () => {
+      const entry = row() as unknown as Record<string, unknown>;
+      delete entry.wholesale_price;
+      return entry;
+    }],
+    ['an amount without its writer', () => row({ wholesale_price: { price: '84000.00',
+      updated_at: '2026-11-04T10:00:00Z', updated_by_account_id: 1 } })],
+    ['another kind', () => row({ kind: 'other' })],
+    ['an impossible timestamp', () => row({ wholesale_price: amount({ updated_at: '2026-02-31T10:00:00Z' }) })],
+  ])('refuses %s', (_, entry) => {
+    expect(() => parseWholesalePrices(page({ rows: [entry()] }))).toThrow();
+  });
+
+  it.each([
+    ['a duplicated battery', { rows: [row(), row()] }],
+    ['more rows than the page size', { rows: Array.from({ length: 11 }, (_, index) => row({ catalog_entry_id: index + 1 })) }],
+    ['a page size outside the contract', { page_size: 15 }],
+    ['a branches list it never had', { branches: [] }],
+    ['more rows than the total', { total: 0 }],
+    ['a missing amount key', { rows: [{ kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL',
+      capacity_ah: '35', polarities: ['L'], cells: [] }] }],
+  ])('refuses a page with %s', (_, overrides) => {
+    expect(() => parseWholesalePrices(page(overrides))).toThrow();
+  });
+});
+
+describe('wholesale price write', () => {
+  it('canonicalizes the exact payload of one battery', () => {
+    expect(canonicalWholesalePriceInput({ catalog_entry_id: 1, price: ' 84000.5 ' }))
+      .toEqual({ catalog_entry_id: 1, price: '84000.5' });
+    expect(Object.keys(canonicalWholesalePriceInput({ catalog_entry_id: 1, price: '84000' })).sort())
+      .toEqual(['catalog_entry_id', 'price']);
+  });
+
+  it.each([
+    ['a zero amount', { price: '0' }],
+    ['a negative amount', { price: '-84000' }],
+    ['more than two decimals', { price: '84000.123' }],
+    ['a grouped amount', { price: '84.000' }],
+    ['a decimal comma', { price: '84000,5' }],
+    ['a JSON number', { price: 84000 }],
+    ['a missing amount', { price: undefined }],
+    ['a branch list riding along', { branch_ids: [2] }],
+    ['a floor riding along', { min_price: '80000' }],
+    ['an invalid battery', { catalog_entry_id: 0 }],
+  ])('refuses %s', (_, overrides) => {
+    expect(() => canonicalWholesalePriceInput({ catalog_entry_id: 1, price: '84000', ...overrides } as never)).toThrow();
+  });
+
+  it('admits only a reply that repeats the exact write', () => {
+    const input: WholesalePriceInput = { catalog_entry_id: 1, price: '84000' };
+    expect(matchesWholesalePriceInput(input, { catalog_entry_id: 1, price: '84000.00' })).toBe(true);
+    expect(matchesWholesalePriceInput(input, { catalog_entry_id: 2, price: '84000.00' })).toBe(false);
+    expect(matchesWholesalePriceInput(input, { catalog_entry_id: 1, price: '85000.00' })).toBe(false);
+  });
+
+  it('parses the exact reply of the write', () => {
+    expect(parseWholesalePriceResult('{"catalog_entry_id":1,"price":"84000.00"}'))
+      .toEqual({ catalog_entry_id: 1, price: '84000.00' });
+    expect(() => parseWholesalePriceResult('{"catalog_entry_id":1,"price":"84000.00","written":2}')).toThrow();
+    expect(() => parseWholesalePriceResult('{"catalog_entry_id":1,"price":"0.00"}')).toThrow();
+  });
+
+  it.each([[400, 'invalid_request'], [401, 'unauthenticated'], [403, 'forbidden'], [404, 'not_found'], [503, 'service_unavailable']])(
+    'reads the admitted %s %s', (status, code) => {
+      expect(parseWholesalePricesError(`{"error":"${code}"}`, status)).toBe(code);
+    });
+
+  it.each([[409, 'forbidden'], [400, 'retired_branch'], [500, 'invalid_request']])(
+    'refuses the unadmitted %s %s', (status, code) => {
+      expect(() => parseWholesalePricesError(`{"error":"${code}"}`, status)).toThrow();
+    });
+
+  it('words the refusal so the branch prices it did write are not denied', () => {
+    expect(wholesaleFailureMessage('forbidden', true)).toContain('Los precios de las sucursales se aplicaron');
+    expect(wholesaleFailureMessage('forbidden', true)).not.toContain('No se escribió ningún precio');
+    expect(wholesaleFailureMessage('forbidden', false)).toContain('No se guardó el precio mayorista');
+  });
+});
+
+describe('catalog destination validation', () => {
+  const draft = (overrides: Record<string, unknown> = {}) => ({
+    min_price: '85000', suggested_price: '96000', branch_ids: [3, 2],
+    wholesale_price: '', wholesale: false, ...overrides,
+  });
+
+  it('writes the pair of the ticked branches and no wholesale amount when its box is unticked', () => {
+    expect(validateCatalogDestinations(1, draft())).toEqual({ valid: true, input: {
+      branches: { catalog_entry_id: 1, min_price: '85000', suggested_price: '96000', branch_ids: [2, 3] },
+      wholesale: null,
+    } });
+  });
+
+  it('writes the wholesale amount alone when no branch is ticked', () => {
+    expect(validateCatalogDestinations(1, draft({ branch_ids: [], wholesale_price: '84000', wholesale: true })))
+      .toEqual({ valid: true, input: {
+        branches: null, wholesale: { catalog_entry_id: 1, price: '84000' },
+      } });
+  });
+
+  it('writes both destinations in one click', () => {
+    expect(validateCatalogDestinations(1, draft({ wholesale_price: '84000', wholesale: true }))).toEqual({
+      valid: true,
+      input: {
+        branches: { catalog_entry_id: 1, min_price: '85000', suggested_price: '96000', branch_ids: [2, 3] },
+        wholesale: { catalog_entry_id: 1, price: '84000' },
+      },
+    });
+  });
+
+  it('never puts the wholesale amount inside the branch payload', () => {
+    const validation = validateCatalogDestinations(1, draft({ wholesale_price: '84000', wholesale: true }));
+    expect(validation.valid && Object.keys(validation.input.branches ?? {}).sort())
+      .toEqual(['branch_ids', 'catalog_entry_id', 'min_price', 'suggested_price']);
+  });
+
+  it('ignores a typed wholesale amount while its box is unticked, because unticked is untouched', () => {
+    expect(validateCatalogDestinations(1, draft({ wholesale_price: 'ochenta', wholesale: false })))
+      .toEqual({ valid: true, input: {
+        branches: { catalog_entry_id: 1, min_price: '85000', suggested_price: '96000', branch_ids: [2, 3] },
+        wholesale: null,
+      } });
+  });
+
+  it.each([['a zero amount', '0'], ['three decimals', '84000.123'], ['a grouped amount', '84.000,00'],
+    ['an empty amount', ''], ['a text amount', 'ochenta']])(
+    'refuses %s while the wholesale box is ticked', (_, wholesale_price) => {
+      expect(validateCatalogDestinations(1, draft({ wholesale_price, wholesale: true })))
+        .toEqual({ valid: false, message: catalogPriceWholesaleMessage });
+    });
+
+  it('refuses a click with no destination at all', () => {
+    expect(validateCatalogDestinations(1, draft({ branch_ids: [], wholesale_price: '84000' })))
+      .toEqual({ valid: false, message: catalogPriceDestinationMessage });
+  });
+
+  it('still mirrors the branch pair rules when a branch is a destination', () => {
+    expect(validateCatalogDestinations(1, draft({ suggested_price: '80000' })))
+      .toEqual({ valid: false, message: catalogPriceOrderMessage });
+    expect(validateCatalogDestinations(1, draft({ min_price: '85000.123' })))
+      .toEqual({ valid: false, message: catalogPriceAmountMessage });
+    expect(validateCatalogDestinations(1, draft({ branch_ids: [2, 2] })))
+      .toEqual({ valid: false, message: catalogPriceBranchMessage });
+    expect(validateCatalogDestinations(0, draft({ wholesale_price: '84000', wholesale: true })))
+      .toEqual({ valid: false, message: catalogPriceBatteryMessage });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CatalogPricesAPIError, createCatalogPricesAPI } from './catalogPricesAPI';
-import type { CatalogPriceInput, CatalogPricesQuery } from './catalogPricesModel';
+import type { CatalogPriceInput, CatalogPricesQuery, WholesalePriceInput, WholesalePricesQuery } from './catalogPricesModel';
 
 const csrf = 'c'.repeat(43);
 const query: CatalogPricesQuery = { kind: 'battery', search: 'NS40ZL', brand: 'CAR', capacity: '35', page: 1, page_size: 10 };
@@ -195,5 +195,103 @@ describe('catalog prices write transport', () => {
     const aborted = mockFetch().mockRejectedValue(Object.assign(new Error('aborted'), { name: 'AbortError' }));
     await expect(createCatalogPricesAPI(aborted).apply(draft(), csrf, controller.signal))
       .rejects.toMatchObject({ code: 'aborted', status: null });
+  });
+});
+
+describe('wholesale price transport', () => {
+  const wholesaleQuery: WholesalePricesQuery = { search: '', brand: '', capacity: '', page: 1, page_size: 10 };
+  const wholesalePageBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+    rows: [{ kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL', capacity_ah: '35',
+      polarities: ['L', 'R'], cells: ['B5'],
+      wholesale_price: { price: '84000.00', updated_at: '2026-11-04T10:00:00Z', updated_by_account_id: 1,
+        updated_by_display_name: 'Almacén' } }],
+    page: 1, page_size: 10, total: 95, ...overrides,
+  });
+  const wholesaleResultBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+    catalog_entry_id: 1, price: '84000.00', ...overrides,
+  });
+  const input = (): WholesalePriceInput => ({ catalog_entry_id: 1, price: '84000' });
+
+  it('reads the wholesale collection with its own path and the session cookie', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(wholesalePageBody()));
+    const page = await createCatalogPricesAPI(fetch).wholesale(wholesaleQuery);
+    expect(page.total).toBe(95);
+    expect(page.rows[0].wholesale_price?.price).toBe('84000.00');
+    expect(fetch.mock.calls[0]).toEqual(['/api/catalog/wholesale-prices?page=1&page_size=10',
+      { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: undefined }]);
+  });
+
+  it('reads and writes the wholesale amount on its own route, never on the branch matrix', async () => {
+    const fetch = mockFetch()
+      .mockResolvedValueOnce(json(wholesalePageBody()))
+      .mockResolvedValueOnce(json(wholesaleResultBody()));
+    const api = createCatalogPricesAPI(fetch);
+    await api.wholesale({ ...wholesaleQuery, search: 'NS40', brand: 'CAR', capacity: '35' });
+    await api.setWholesale(input(), csrf);
+    expect(fetch.mock.calls.map(call => call[0]))
+      .toEqual(['/api/catalog/wholesale-prices?search=NS40&brand=CAR&capacity=35&page=1&page_size=10',
+        '/api/catalog/wholesale-prices']);
+  });
+
+  it('puts the exact write with the session CSRF header', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(wholesaleResultBody()));
+    const result = await createCatalogPricesAPI(fetch).setWholesale(input(), csrf);
+    expect(result).toEqual({ catalog_entry_id: 1, price: '84000.00' });
+    expect(fetch.mock.calls[0]).toEqual(['/api/catalog/wholesale-prices', {
+      method: 'PUT', credentials: 'same-origin', cache: 'no-store', signal: undefined,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: '{"catalog_entry_id":1,"price":"84000"}',
+    }]);
+  });
+
+  it.each([[400, 'invalid_request'], [401, 'unauthenticated'], [403, 'forbidden'], [404, 'not_found'], [503, 'service_unavailable']])(
+    'reports the admitted %s %s of the write with its status', async (status, code) => {
+      const fetch = mockFetch().mockResolvedValue(json(`{"error":"${code}"}`, status));
+      await expect(createCatalogPricesAPI(fetch).setWholesale(input(), csrf))
+        .rejects.toMatchObject({ code, status, branchId: null });
+    });
+
+  it.each([
+    ['a text/html body', new Response(wholesaleResultBody(), { status: 200, headers: { 'Content-Type': 'text/html' } })],
+    ['another battery', json(wholesaleResultBody({ catalog_entry_id: 2 }))],
+    ['another amount', json(wholesaleResultBody({ price: '85000.00' }))],
+    ['the branch reply shape', json(resultBody())],
+    ['an unadmitted success status', json(wholesaleResultBody(), 201)],
+  ])('refuses to interpret %s', async (_, reply) => {
+    const fetch = mockFetch().mockResolvedValue(reply);
+    await expect(createCatalogPricesAPI(fetch).setWholesale(input(), csrf))
+      .rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  it('refuses a page that does not answer the exact query', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(wholesalePageBody({ page: 2 })));
+    await expect(createCatalogPricesAPI(fetch).wholesale(wholesaleQuery))
+      .rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  it.each([
+    ['a zero amount', { catalog_entry_id: 1, price: '0' }],
+    ['an amount with three decimals', { catalog_entry_id: 1, price: '84000.123' }],
+    ['a branch list riding along', { catalog_entry_id: 1, price: '84000', branch_ids: [2] }],
+    ['an invalid battery', { catalog_entry_id: 0, price: '84000' }],
+  ])('fails closed on %s without any network call', async (_, payload) => {
+    const fetch = mockFetch();
+    await expect(createCatalogPricesAPI(fetch).setWholesale(payload as unknown as WholesalePriceInput, csrf))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on a missing CSRF token without any network call', async () => {
+    const fetch = mockFetch();
+    await expect(createCatalogPricesAPI(fetch).setWholesale(input(), ''))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on an inadmissible wholesale query without any call', async () => {
+    const fetch = mockFetch();
+    await expect(createCatalogPricesAPI(fetch).wholesale({ ...wholesaleQuery, page_size: 15 } as never))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
