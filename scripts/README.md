@@ -36,10 +36,14 @@ See `apps/api/docs/testing.md` for the test-side rules.
 5. Starts `luson-transfer-tests-<run_id>-pg` from `postgres:17.9-bookworm` on
    that network only, with `pgdata` bound `rw`/`rprivate` and the password file
    bound read-only from the private directory.
-6. Waits for the container health check (`pg_isready`). A container Docker marks
-   `unhealthy` fails the command immediately, with the last health-check output,
-   instead of burning the 120 second budget; a container that stops or never
-   reports health fails at once too.
+6. Waits for the container health check, `pg_isready -h 127.0.0.1 -p 5432`. The
+   probe goes over TCP to the container's own loopback, deliberately not over its
+   unix socket: the image answers on the socket from a temporary, socket-only
+   server it runs for the init scripts, before the real postmaster binds 5432, so
+   a socket probe would announce a fixture that nothing can connect to yet. A
+   container Docker marks `unhealthy` fails the command immediately, with the last
+   health-check output, instead of burning the 120 second budget; a container that
+   stops or never reports health fails at once too.
 7. Reads the real network and container back with `docker inspect` and writes
    `manifest.json` (`0600`) with the real network id, container id, image id,
    IPAM, labels, mount and address. `admin-dsn` (`0600`, owner 1000) holds the

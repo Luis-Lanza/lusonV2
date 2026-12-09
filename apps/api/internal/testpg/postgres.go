@@ -574,7 +574,7 @@ func Open(t *testing.T) *pgxpool.Pool {
 	}
 	admin, err := pgx.ConnectConfig(ctx, a.config.ConnConfig.Copy())
 	if err != nil {
-		t.Fatal("test PostgreSQL admin connection failed")
+		t.Fatalf("test PostgreSQL admin connection failed: %v", err)
 	}
 	defer admin.Close(context.Background())
 	if verifyAdmin(ctx, admin, a.binding) != nil || a.recheck(ctx, path) != nil {

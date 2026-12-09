@@ -304,6 +304,14 @@ remove_private_dir() {
 
 create_container() {
   local ctr=$1 net=$2 root=$3
+  # The health check must speak TCP, never the container's unix socket. The image
+  # runs a temporary, socket-only server (listen_addresses='') for its init scripts
+  # and only then starts the real postmaster, which is the one that binds 5432. A
+  # socket probe is therefore answered about a second before the address the
+  # manifest publishes exists, and a fixture announced in that window hands its
+  # consumers a refused dial that never reaches PostgreSQL. Probing the container's
+  # own loopback on the published port asks the very server those consumers connect
+  # to, so `healthy` cannot describe a server that does not listen yet.
   docker run --detach \
     --name "${ctr}" \
     "${DOCKER_LABEL_ARGS[@]}" \
@@ -311,7 +319,7 @@ create_container() {
     --env "POSTGRES_USER=${ADMIN_ROLE}" \
     --env "POSTGRES_DB=${ADMIN_DATABASE}" \
     --env POSTGRES_PASSWORD_FILE="/run/secrets/${SECRET_NAME}" \
-    --health-cmd "pg_isready -U ${ADMIN_ROLE} -d ${ADMIN_DATABASE}" \
+    --health-cmd "pg_isready -h 127.0.0.1 -p 5432 -U ${ADMIN_ROLE} -d ${ADMIN_DATABASE}" \
     --health-interval 1s \
     --health-timeout 2s \
     --health-retries "${HEALTH_RETRIES}" \
