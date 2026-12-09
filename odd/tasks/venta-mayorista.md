@@ -179,14 +179,14 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
 - [x] **T3 — Businesses and balances.** Domain and contract of the business record and its
   outstanding balance; contract document in `apps/api/docs/`. Specs: S6, S7, S17. Route: new domain
   vertical + `apps/api/internal/httpapi`. Commit: 7b9cb30.
-- [ ] **T4 — The wholesale sale, with its collections.** Creation with the warehouse stock decrement,
+- [x] **T4 — The wholesale sale, with its collections.** Creation with the warehouse stock decrement,
   its own numbering, the partial collections against the sale's balance, and cancellation with a
   motive (refused once collections are registered); HTTP contract and document. Specs: S1, S8, S9,
   S10, S11, S12, S13, S14, S17. Route: the same domain vertical +
-  `apps/api/internal/httpapi`. Commit: pending.
-- [ ] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
+  `apps/api/internal/httpapi`. Commit: 3f44d21.
+- [x] **T5 — The paper.** A Carta renderer on `internal/paper` with the business's data, the detail,
   the total, what was collected, the balance, the series and the two legends; download with its file
-  name. Specs: S15, S9, S16. Route: paper package + `apps/api/docs/`. Commit: pending.
+  name. Specs: S15, S9, S16. Route: paper package + `apps/api/docs/`. Commit: 1168cee.
 - [x] **T6 — Web: the wholesale price in the catalogue.** The wholesale price is entered as a
   third field in the unfolded row, beside «precio mínimo de venta» and «precio sugerido de venta»,
   and assigned by a «Ventas por mayor» checkbox in the same destination list as the branches —
@@ -194,9 +194,9 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   destinations left exactly as they are today and carrying no trace of the wholesale amount; not a
   new screen, not a new tab and no new navigation entry. Specs: S2, S3, S4, S12. Route: `apps/web`
   (`CatalogPrices.tsx`, `catalogPricesAPI.ts`, `catalogPricesModel.ts`). Commit: 789fa85.
-- [ ] **T7 — Web: the wholesale sale screen.** Choose the business, build lines with a quantity (no
+- [x] **T7 — Web: the wholesale sale screen.** Choose the business, build lines with a quantity (no
   price field), choose how much is collected now and issue. Specs: S5, S6, S8, S10, S11.
-  Route: `apps/web` (new screen + `navigation.ts`). Commit: pending.
+  Route: `apps/web` (new screen + `navigation.ts`). Commit: 3e61164.
 - [ ] **T8 — Web: businesses, balances, collections and history.** Create and edit the record, list
   with the balance, collections per sale, and a history with the paper and the cancellation.
   Specs: S7, S10, S11, S14. Route: `apps/web` (new screens + `navigation.ts`). Commit: pending.
@@ -426,3 +426,42 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   form (S16), while `Bs 1.234,56` remains the paper's presentation. Evidence: 11 component tests and
   51 model and transport tests RED first, then the full web suite (5,414), the typecheck, the lint
   and the build green; the parent re-ran its own check. Delivered as `789fa85`.
+- **L18** (T4 delivered, and the decisions a reviewer must not rediscover). Five routes under
+  `/api/wholesale/sales`: the list filtered by business, the issue, the detail, the collections and
+  the cancellation. The issue body has **no price token at all** — no `unit_price`, no `price`, no
+  `total` — and a body naming one is `400 invalid_request`, which is S3 tested as a rule and not as
+  a convention. `not_priced` (`LM044`) and `insufficient_stock` (`LM045`) are published as **409**
+  naming `variant_id`, because a line names a variant and not a catalogue battery; and
+  `retired_business` is `400`, `sale_cancelled` is `409`, `sale_has_collections` is `409` — the
+  S14/L7 v1 limit, refused the moment any money is registered — and `exceeds_balance` is `400`
+  naming the sale. The isolation proof S12 asks for is executable rather than asserted:
+  `TestSaleStoreIsolation` (`apps/api/internal/wholesale/sale_pg_test.go:596`) compares every other
+  table and the metrics, cash-ledger, ledger and sellable reads byte for byte, before and after
+  issuing a sale and registering a payment. A cancelled sale **keeps the money it was issued with**:
+  its own `balance` still reads `total − collected` while the business's debt drops to zero, so any
+  read must look at `status` first and must never treat that balance as collectable. One
+  `make test-pg` run failed only on `internal/auth` under load and passed in isolation and on the
+  retry; that is recorded as load-induced, not as a pass invented. Delivered as `3f44d21`.
+- **L19** (T5 delivered, and where the paper deliberately leaves the board). The sheet lives in
+  `internal/wholesale/sale_paper.go` and stands on `internal/paper` alone — no new geometry and no
+  second palette. The route is `GET /api/wholesale/sales/{id}/sale.pdf`, and the file name
+  `venta-mayorista-VM-1-000001.pdf` is derived from the series and from nothing else (S9). A
+  cancelled sale prints as cancelled with its motive, and a renderer that cannot draw the document
+  answers `503`, because the paper is the whole document or nothing (S15). It was inspected
+  rendered, not only asserted: a three-line sale, a cancelled one, and a 100-line sale that takes
+  four pages. Three deliberate deviations from the board, with their reasons: the field is labelled
+  **`Documento`** and not `NIT`, because the registry stores a free-text document and this vertical
+  never asks for a tax id; the row reads **`Cobrado`** and not `Cobrado ahora`, because the
+  persisted `collected` includes the later payments and a paper saying "ahora" would go stale the
+  moment one arrives; and the third facts box is **`Estado`** (`Vigente`/`Cancelada`), because this
+  document states no single payment method — the money may arrive in several — so a "Forma de
+  pago" box would be a fiction. Delivered as `1168cee`.
+- **L20** (T7 delivered). The desk is four steps — the business, the lines, how much is collected
+  now, the issue — and its body carries exactly
+  `{business_id, collected_at_issue, lines[{variant_id, quantity}]}`: no price, no total and no
+  actor. The unit amounts are read **read-only** from the wholesale price collection joined with the
+  warehouse stock, so the screen shows what the server would charge and never sends it back. A draft
+  survives `not_priced` and `insufficient_stock`: the refusal says nothing was issued and leaves the
+  business, the lines and the amount collected so far exactly as the operator typed them, because
+  those two refusals are about the catalogue or the stock and not about the draft.
+  Delivered as `3e61164`.
