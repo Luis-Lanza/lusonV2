@@ -1,0 +1,8 @@
+/* Business registry section: one rule only. The layout, colours, radii, shadows, spacing,
+   focus ring and 44px targets are the catalogue sheet's (catalog-prices.css), which this
+   screen reuses whole, so no new colour value and no new token enters the application.
+   What the catalogue has no block for is the balance figure of a row: the amount this
+   business owes today, read in its own column. */
+.wholesale-balance-value { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; }
+/* A field's own line: the control is called by its name, and its bound is a separate hint. */
+.wholesale-field { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; }

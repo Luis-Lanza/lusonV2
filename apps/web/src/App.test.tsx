@@ -2666,3 +2666,59 @@ describe('warehouse dispatch audit section', () => {
     passiveCounts(mock);
   });
 });
+
+// S7, S17 · el registro de negocios es del Almacén y de nadie más: la sucursal no lo ve en la barra
+// lateral ni lo alcanza con un hash escrito, y la pantalla del Almacén lista el saldo que la API manda.
+describe('warehouse business registry section', () => {
+  const businessPage = JSON.stringify({ businesses: [
+    { id: 1, name: 'Distribuidora Norte', phone: '555-1234', document: 'J-12345678-9',
+      address: 'Av. Principal 100', retired: false, retired_at: null, balance: '10000.00' },
+    { id: 9, name: 'Zeta Repuestos', phone: '', document: '', address: '',
+      retired: true, retired_at: '2026-11-04T10:00:00Z', balance: '0.00' },
+  ], page: 1, page_size: 10, total_businesses: 2 });
+  const registryCalls = (mock: ReturnType<typeof setup>) => mock.mock.calls
+    .filter(([url]) => String(url).startsWith('/api/wholesale/businesses'));
+
+  it('offers Negocios to the warehouse identity and opens the real section without any write', async () => {
+    const mock = setup(session, url => url.startsWith('/api/wholesale/businesses?')
+      ? Promise.resolve(new Response(businessPage, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      : undefined);
+    render(<App />); await inventory();
+    const navigation = screen.getByRole('navigation', { name: 'Navegación principal' });
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Negocios' }));
+    await screen.findByRole('heading', { level: 1, name: 'Negocios y saldos' });
+    expect(window.location.hash).toBe('#/negocios');
+    expect(screen.getByText('Luson Negocios')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Distribuidora Norte')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Negocios' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('main')).toHaveAttribute('id', 'negocios');
+    expect(registryCalls(mock)).toHaveLength(1);
+    expect(registryCalls(mock)[0][1]).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+    expect(registryCalls(mock)[0][0]).toBe('/api/wholesale/businesses?page=1&page_size=10');
+    expect(mock.mock.calls.some(([, init]) => init?.method !== undefined && init.method !== 'GET')).toBe(false);
+  });
+
+  it('hides Negocios from a branch identity and falls back from its typed hash to inventory', async () => {
+    window.history.replaceState(null, '', '/#/negocios');
+    const mock = setup({ ...session, identity: { ...identity, account_id: 2, location: metadata.locations[1] } });
+    render(<App />); await inventory();
+    expect(screen.queryByRole('button', { name: 'Negocios' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Negocios y saldos' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
+    expect(registryCalls(mock)).toHaveLength(0);
+  });
+
+  it('restores a typed #/negocios hash for the warehouse identity', async () => {
+    window.history.replaceState(null, '', '/#/negocios');
+    const mock = setup(session, url => url.startsWith('/api/wholesale/businesses?')
+      ? Promise.resolve(new Response(businessPage, { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      : undefined);
+    render(<App />);
+    await screen.findByRole('heading', { level: 1, name: 'Negocios y saldos' });
+    expect(screen.getByRole('button', { name: 'Negocios' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Inventario' })).not.toHaveAttribute('aria-current');
+    expect(registryCalls(mock)).toHaveLength(1);
+  });
+});

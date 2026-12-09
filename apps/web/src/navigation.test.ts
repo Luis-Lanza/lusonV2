@@ -147,6 +147,19 @@ describe('T6 private navigation and existing transfer paths', () => {
     window.history.replaceState(null, '', '/#/garantias/usadas/2');
     expect(readNavigation()).toEqual({ section: 'inventory' });
   });
+  it('gives the warehouse business registry a hash of its own', () => {
+    expect(navigationHash({ section: 'businesses' })).toBe('#/negocios');
+    writeNavigation({ section: 'businesses' });
+    expect(window.location.hash).toBe('#/negocios');
+    expect(readNavigation()).toEqual({ section: 'businesses' });
+    // The registry never swallows a sibling section, and a path below it is not a screen.
+    window.history.replaceState(null, '', '/#/catalogo');
+    expect(readNavigation()).toEqual({ section: 'catalog' });
+    for (const hash of ['/#/negocios/3', '/#/negocio']) {
+      window.history.replaceState(null, '', hash);
+      expect(readNavigation()).toEqual({ section: 'inventory' });
+    }
+  });
   it('preserves list/detail navigation and malformed-path refusal', () => {
     expect(navigationHash({ section: 'transfers', id: null })).toBe('#/transferencias');
     writeNavigation({ section: 'transfers', id: '9007199254740993' });
