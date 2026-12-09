@@ -484,3 +484,34 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   the record, the history and the money. Evidence: 20 new tests RED first, then the whole web suite
   (5,456), the typecheck, the lint and the build green; the parent re-ran its own check. T9 is with
   an independent verifier right now and stays unticked here until that report lands.
+- **L22** (independent verification, its outcome, and the two corrections it makes to earlier
+  entries). T9's verifier ran **read-only against a real stack at HEAD `e7b8b3e`** and returned
+  **pass with findings**, with **S1-S17 all satisfied**, each by its own observation and not by a
+  test name: the sale writes no `sales`, `sale_lines` or `sale_units` row (S1); a branch is locked
+  out of every branch-shaped payload and answered the same `403 forbidden` (S2, S17); the frozen
+  price survives a catalogue change in the detail **and** in the printed paper (S3); the stock moves
+  only at location `1`, `reserved` is never written, and a refused oversell leaves header, lines,
+  collections and balances byte-identical (S8); the cents arithmetic of a multi-line sale and the
+  one-cent collection boundary are exact (S10, S16); fifteen table families plus the metrics,
+  cash-ledger and ledger reads are identical before and after a sale and a collection (S12); the
+  cancellation returns every balance and clears the debt (S14); and the **31 pre-existing requests
+  of other verticals** answer byte-identically under the production composition, which is the shared
+  surfaces risk the slice boundary was there for (S12, S17). Three advisories were raised. First,
+  **the cancelled paper's balance — a real defect, being fixed now**: the sheet prints
+  `Saldo a cuenta` as `total − collected` for a cancelled sale, and that number is no longer owed
+  (S14, L18). The fix, as decided: a cancelled sale prints `Saldo a cuenta` as `0,00` beside its
+  cancellation note, while its `Total` and `Cobrado` stay exactly as issued, so nothing is
+  rewritten and a debt that has already left the business is never printed as collectable. Second,
+  **the second-cancellation wording**: L18's sentence "`sale_cancelled` is `409`" reads as if a
+  second cancellation answered `sale_cancelled`. The code is right and L18 is imprecise:
+  `sale_cancelled` is a **payment** against a cancelled sale (`LM051`), while a **second
+  cancellation** is `409 conflict` (`LM030`). L18 is left exactly as it was written and this entry
+  is the authority for it. Third, **the administration list is not the sellable catalogue**: L14's
+  list publishes every active battery and reports an unpriced one as `wholesale_price: null`,
+  because that surface exists to set the amount; S4's "does not appear in the wholesale catalogue"
+  speaks of the **sellable** catalogue a sale is built from, where a battery without an amount is
+  absent and naming it is `not_priced` (`LM044`). Two lists, two purposes — L14 administers, S4
+  sells — and neither contradicts the other. Still **unverified**, and not claimed: the Playwright
+  end-to-end proof of the catalogue screen, which needs a full stack and browsers, and the paper's
+  `503` path, which is code-read and unit-tested only and was never observed. T9 is **not** ticked
+  here: it closes once the paper fix above is verified.
