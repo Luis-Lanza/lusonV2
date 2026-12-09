@@ -25,6 +25,7 @@ import (
 	"luson/api/internal/transfers"
 	"luson/api/internal/warrantycase"
 	"luson/api/internal/webui"
+	"luson/api/internal/wholesale"
 	"net"
 	"net/http"
 	"os"
@@ -209,6 +210,13 @@ func run() (result error) {
 	// The warehouse's dispatch audit mounts after the ledger, on the same permission: it reads every
 	// transfer of every branch in one list, it owns only its own path, and it writes nothing at all.
 	api, err = httpapi.NewWithWarehouseTransfers(api, service, httpCfg, transfers.New(pool))
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
+	// The warehouse's customer book mounts last: it owns only its own prefix, it is the
+	// only surface that writes a business, and every composed surface keeps its exact
+	// behavior.
+	api, err = httpapi.NewWithBusinesses(api, service, httpCfg, wholesale.New(pool))
 	if err != nil {
 		return errors.New("API initialization failed")
 	}
