@@ -140,6 +140,7 @@ before touching any row.
 | `GET` | `/api/wholesale/sales/{id}` | `200` detail | One document with its business, its lines and its payments |
 | `POST` | `/api/wholesale/sales/{id}/collections` | `201` payment | Register one payment against that sale |
 | `POST` | `/api/wholesale/sales/{id}/cancellation` | `200` detail | Cancel that sale with its motive |
+| `GET` | `/api/wholesale/sales/{id}/sale.pdf` | `200` PDF | The Carta sheet of that sale, as a download |
 
 No other method is served on a route (`405 method_not_allowed`, `Allow` names the ones it
 does). `/api/wholesale` is this vertical's own prefix: the business book owns
@@ -308,6 +309,56 @@ The answer is `200` with the whole document (`"status":"cancelled"`, its `cancel
 {"error":"sale_has_collections","sale_id":1}
 ```
 
+## The paper
+
+`GET /api/wholesale/sales/{id}/sale.pdf`
+
+The rendered Carta of `internal/wholesale` (`RenderSalePaper`), served with:
+
+| header | value |
+|---|---|
+| `Content-Type` | `application/pdf` |
+| `Content-Disposition` | `attachment; filename="venta-mayorista-VM-1-000001.pdf"` |
+| `Content-Length` | the exact length of the bytes |
+| `Cache-Control` | `no-store` |
+| `X-Content-Type-Options` | `nosniff` |
+
+The file name is the sale's own number of the warehouse's series, ASCII only
+(`venta-mayorista-<number>.pdf`), so two documents never share a file and a client saves the
+paper it is looking at. It is built on the shared vocabulary of `internal/paper` — the same
+Carta page, 72 pt margin, logo, palette, heading band, alternating rows and closing block as
+the quote, the dispatch act, the warranty and the loan receipt — and adds no page, no colour
+and no geometry of its own.
+
+The sheet carries:
+
+* the **issuer**, which is the warehouse the sale belongs to (`locations.name` of the sale's own
+  location, read in the same snapshot as the document) and the account that registered it, as
+  `Usuario: <nombre>` — the line the certificate prints, omitted when the account names nobody;
+* the sale's **number** of its own series and the moment it was **issued**;
+* the **business of the registry** with its record: name, document, phone and address (a field
+  the record does not state is drawn as nothing at all, never as a zero);
+* the **line detail**: the quantity of each battery, its frozen unit price and its subtotal;
+* the **total**, what was **collected** and the **outstanding balance** — `balance = total −
+  collected` — with the note that the balance has no due date;
+* the two legends the product pins literally:
+  `Este documento no es una factura fiscal ni un comprobante de venta.` and
+  `Venta sin garantía y sin números de serie: solo cantidades.`
+
+A line is a **quantity** and never one record per piece: the paper carries no serial number, no
+warranty term and no unit table (S13). A **cancelled** sale keeps its paper and the sheet states
+the cancellation, its moment and its motive in its own block, repeated in the footer of every
+page, so a cancelled paper is never read as a live sale (S14).
+
+Money is printed the way the product prints money on paper — `Bs 1.234,56` — computed on integer
+cents, so no binary float ever touches a figure. The figures are the document's own: the lines
+add up to the total, and a stored value that does not is a document the renderer refuses.
+
+A renderer that refuses the document is `503 service_unavailable`: the paper is either the whole
+document or nothing, so no half sheet and no empty `200` are served. An unknown document is
+`404 not_found`, an ambiguous or non-canonical identity is `400 invalid_request`, a branch
+account is `403 forbidden` and a route that carries no query string refuses one that does.
+
 ## Money
 
 | Rule | Statement |
@@ -334,7 +385,7 @@ The answer is `200` with the whole document (`"status":"cancelled"`, its `cancel
 | 409 | `sale_cancelled` | A payment against a cancelled sale. The payload names `sale_id` |
 | 409 | `sale_has_collections` | The cancellation of a sale that already has payments — the v1 limit. The payload names `sale_id` |
 | 409 | `conflict` | A cancellation taken twice |
-| 503 | `service_unavailable` | Pool, database, or any unmapped failure |
+| 503 | `service_unavailable` | Pool, database, the renderer of the paper, or any unmapped failure |
 
 Failures never leak driver, SQL, or configuration details; only the database's own rejection is
 trusted. A refused request writes nothing, which the tests assert by comparing the document's

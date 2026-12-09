@@ -179,6 +179,60 @@ func (s *Store) ReadSale(ctx context.Context, actor auth.Identity, id int64) (Sa
 	return sale, nil
 }
 
+// ReadSalePaper reads one document for its paper: the sale the reader already owns and the
+// name of the warehouse that issues it (`locations.name` of the sale's own location), in one
+// snapshot, so the sheet states one moment of one document (S15). A cancelled sale is read
+// exactly like a live one: it keeps its number, its lines and its paper (S14).
+func (s *Store) ReadSalePaper(ctx context.Context, actor auth.Identity, id int64) (SalePaper, error) {
+	if ctx == nil || s == nil || s.pool == nil {
+		return SalePaper{}, ErrUnavailable
+	}
+	if !WarehouseAdmin(actor) {
+		return SalePaper{}, ErrForbidden
+	}
+	if id < 1 {
+		return SalePaper{}, ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	if err := checkAssignment(ctx, s.pool, actor); err != nil {
+		return SalePaper{}, err
+	}
+	tx, err := s.snapshot(ctx)
+	if err != nil {
+		return SalePaper{}, err
+	}
+	defer rollback(tx)
+	sale, err := readSale(ctx, tx, id)
+	if err != nil {
+		return SalePaper{}, err
+	}
+	issuer, err := salePaperIssuer(ctx, tx, id)
+	if err != nil {
+		return SalePaper{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return SalePaper{}, fail(ctx)
+	}
+	return SalePaper{Sale: sale, Issuer: issuer}, nil
+}
+
+// salePaperIssuer reads the name of the location the document belongs to, which is the issuer
+// the paper states. A sale whose location is not readable is not a paper this contract can
+// print, so it fails closed instead of printing an unnamed document.
+func salePaperIssuer(ctx context.Context, q querier, saleID int64) (string, error) {
+	var issuer string
+	err := q.QueryRow(ctx, `SELECT location.name FROM wholesale_sales sale
+ JOIN locations location ON location.id=sale.location_id WHERE sale.id=$1`, saleID).Scan(&issuer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrUnavailable
+	}
+	if err != nil {
+		return "", fail(ctx)
+	}
+	return issuer, nil
+}
+
 // Cancel cancels one sale with its motive (S14). The schema gives the quantity back to the
 // warehouse's shelf without touching `reserved`, states the moment and the motive once, and
 // leaves the document readable forever. A sale that already has collections is refused: this

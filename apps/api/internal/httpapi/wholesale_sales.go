@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,9 @@ const (
 	// wholesaleSaleCancellationSuffix is the one transition of the document, stated as its own
 	// path because cancelling is a decision and not an edit of the sale (S14).
 	wholesaleSaleCancellationSuffix = "/cancellation"
+	// wholesaleSalePaperSuffix is the printable Carta of one document: its own paper, beside the
+	// sale it prints and named after the number the database allocated (S9, S15).
+	wholesaleSalePaperSuffix = "/sale.pdf"
 	// wholesaleSaleBodyLimit bounds the decode: the widest admitted document is a hundred
 	// lines of two integers each.
 	wholesaleSaleBodyLimit = 6 << 10
@@ -50,6 +54,7 @@ type WholesaleSales interface {
 	Issue(ctx context.Context, actor auth.Identity, in wholesale.IssueInput) (wholesale.Sale, error)
 	ListSales(ctx context.Context, actor auth.Identity, q wholesale.SaleQuery) (wholesale.SalePage, error)
 	ReadSale(ctx context.Context, actor auth.Identity, id int64) (wholesale.Sale, error)
+	ReadSalePaper(ctx context.Context, actor auth.Identity, id int64) (wholesale.SalePaper, error)
 	Collect(ctx context.Context, actor auth.Identity, saleID int64, in wholesale.CollectInput) (wholesale.Collection, error)
 	Cancel(ctx context.Context, actor auth.Identity, saleID int64, motive string) (wholesale.Sale, error)
 }
@@ -122,6 +127,8 @@ func (a *API) wholesaleSaleRoutes(store WholesaleSales) http.Handler {
 		a.wholesaleSaleCollections(store))
 	mux.HandleFunc(wholesaleSaleRoutePath+"/{id}"+wholesaleSaleCancellationSuffix,
 		a.wholesaleSaleCancellation(store))
+	mux.HandleFunc(wholesaleSaleRoutePath+"/{id}"+wholesaleSalePaperSuffix,
+		a.wholesaleSalePaper(store))
 	mux.HandleFunc(wholesaleSaleRoutePath+"/", func(w http.ResponseWriter, r *http.Request) {
 		failure(w, 404, "not_found")
 	})
@@ -414,6 +421,63 @@ func (a *API) wholesaleSaleCancellation(store WholesaleSales) http.HandlerFunc {
 			return
 		}
 		respond(w, 200, record)
+	}
+}
+
+// wholesaleSalePaperFilename is the stable download name of one paper (S9): the warehouse's own
+// number, ASCII only, so two documents never share a file name and a client saves the document
+// it is looking at. A number that is not that series cannot name a file, so it fails closed.
+func wholesaleSalePaperFilename(number string) (string, bool) {
+	if !wholesaleSaleNumberPattern.MatchString(number) {
+		return "", false
+	}
+	return "venta-mayorista-" + number + ".pdf", true
+}
+
+// wholesaleSalePaper serves the rendered Carta of one wholesale sale as a download: the
+// document's own paper, named after the number the database allocated (S9, S15). A cancelled
+// sale keeps its paper (S14), and a render failure is service_unavailable, because the paper is
+// either the whole document or nothing.
+func (a *API) wholesaleSalePaper(store WholesaleSales) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := a.wholesaleSaleAdmin(w, r, store)
+		if !ok {
+			return
+		}
+		if r.URL.RawQuery != "" || r.URL.ForceQuery {
+			failure(w, 400, "invalid_request")
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			failure(w, 405, "method_not_allowed")
+			return
+		}
+		id, err := wholesaleSaleIdentity(r.PathValue("id"))
+		if err != nil {
+			wholesaleSaleFailure(w, err)
+			return
+		}
+		document, err := store.ReadSalePaper(r.Context(), actor, id)
+		if err != nil {
+			wholesaleSaleFailure(w, err)
+			return
+		}
+		filename, ok := wholesaleSalePaperFilename(document.Sale.Number)
+		if !ok {
+			failure(w, 503, "service_unavailable")
+			return
+		}
+		pdf, err := wholesale.RenderSalePaper(document)
+		if err != nil {
+			failure(w, 503, "service_unavailable")
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		w.Header().Set("Content-Length", strconv.Itoa(len(pdf)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(pdf)
 	}
 }
 
