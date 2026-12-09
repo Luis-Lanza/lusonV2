@@ -515,3 +515,30 @@ of its own: never a branch sale, never a branch's money. Base `master` = `a0c5e8
   end-to-end proof of the catalogue screen, which needs a full stack and browsers, and the paper's
   `503` path, which is code-read and unit-tested only and was never observed. T9 is **not** ticked
   here: it closes once the paper fix above is verified.
+- **L23** (the intermittent `internal/wholesale` database-test failure, and its two-sided fix). A
+  future reader must not re-diagnose this. **Symptom and rate:** the package's database tests failed
+  2 of 25 runs, batch-clustered, always as `test PostgreSQL admin connection failed` in 0.02-0.03 s,
+  while other tests of the same package connected fine in the same run. It is neither order- nor
+  concurrency-dependent: each test alone and the four together were green, the package holds no
+  `t.Parallel()`, and after a full run `max_connections=100` with zero databases and zero sessions
+  left behind. **Cause, measured:** `scripts/test-pg-fixture.sh` judged readiness with `pg_isready`
+  over the container's unix socket, and the postgres image answers that from a **temporary
+  socket-only server** it runs for its init scripts before the real postmaster binds 5432. When the
+  health check landed in that window the manifest was published with the port closed, the
+  postmaster appeared 0.7-1.1 s later, and a test connecting inside it got
+  `dial tcp <ip>:5432: connect: connection refused` — a refused dial that never reached
+  PostgreSQL, which is why the fixture log held no connection error at all. `testpg.Open` connected
+  once and discarded that error with `t.Fatal(...)`. **Fix, two sides:** the package now waits for
+  the admitted address to answer the PostgreSQL handshake before `testpg.Open` (15 s bound, pin
+  tests that fail if the wait is removed, mutation-proven, inert without a manifest); and the
+  shared cause was fixed upstream — the fixture's health command now probes `127.0.0.1:5432`,
+  which only the real postmaster answers, and `testpg.Open` includes the error it used to throw
+  away. **Evidence, including what was NOT proven:** ten green runs of the package; the same instant
+  answering `/var/run/postgresql:5432 - accepting connections` (exit 0) while `127.0.0.1:5432`
+  answered `no response` (exit 2), observed three times; and in forty start cycles under the new
+  probe the manifest always landed after the postmaster logged `listening`, by +1.0 s to +2.0 s.
+  **The losing race itself was never reproduced in forty cycles on this host:** the fix rests on
+  the proven mechanism and on the observed verdict divergence, not on an observed bad run, and it
+  is recorded that way on purpose. **Residual risk:** a very cold host spends more of the fixture's
+  30 health retries in the socket-only phase, and an image that stopped binding TCP on start would
+  make `up` wait for its timeout instead of failing fast.
