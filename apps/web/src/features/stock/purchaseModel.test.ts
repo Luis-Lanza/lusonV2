@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney } from './domains/pointOfSaleModel';
+import { formatMoney } from '../../domains/pointOfSaleModel';
 import {
   buildPurchaseInput, canonicalPurchaseInput, canonicalPurchaseModelCode, canonicalPurchaseReason,
   formatKg, formatSignedMoney, kgMilliFromWire, kgMilliToWire, lineAmountCents, newPurchaseDraft,

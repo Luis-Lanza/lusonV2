@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { identityOf, validSearch } from './domains/model';
-import type { Kind, Location, VariantIdentity } from './domains/model';
-import TransferDate from './shared/TransferDate';
-import HistoryPager from './shared/ui/HistoryPager';
+import { identityOf, validSearch } from '../../domains/model';
+import type { Kind, Location, VariantIdentity } from '../../domains/model';
+import TransferDate from '../../shared/TransferDate';
+import HistoryPager from '../../shared/ui/HistoryPager';
 import { createStockAdjustmentAPI, StockAdjustmentAPIError } from './stockAdjustmentAPI';
 import {
   canonicalStockAdjustmentInput, canonicalStockAdjustmentReason, canonicalStockAdjustmentReversalInput,

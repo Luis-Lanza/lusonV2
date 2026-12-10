@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createClosingAPI } from './features/closing/api';
 import { createProformasAPI } from './features/proformas/api';
-import { createPurchaseAPI } from './purchasesAPI';
+import { createPurchaseAPI } from './features/stock/purchasesAPI';
 import { createSalesAPI } from './domains/salesAPI';
 
 /**

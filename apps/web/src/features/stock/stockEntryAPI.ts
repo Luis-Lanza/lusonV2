@@ -8,8 +8,8 @@ import { canonicalStockEntryInput, canonicalStockEntryReversalInput, matchesStoc
   type StockEntryHistoryRow, type StockEntryInput, type StockEntryRecord, type StockEntryReversalErrorCode,
   type StockEntryReversalInput, type StockEntrySupplierErrorCode, type SupplierCatalogRow,
   type SupplierListPage } from './stockEntryModel';
-import type { Kind } from './domains/model';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import type { Kind } from '../../domains/model';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 
 export class StockEntryAPIError extends Error {
   constructor(public readonly code: StockEntryErrorCode, public readonly status: number | null) {

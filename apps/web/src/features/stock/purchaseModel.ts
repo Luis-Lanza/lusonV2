@@ -9,9 +9,9 @@
  */
 import {
   posExcessMessage, posMissingMessage, settlement, type PaymentSplit, type Settlement,
-} from './domains/pointOfSaleModel';
-import { centsToMoney, grouped, maxMoneyCents, moneyCents } from './shared/money';
-import { newTransferRetryKey } from './domains/transferModel';
+} from '../../domains/pointOfSaleModel';
+import { centsToMoney, grouped, maxMoneyCents, moneyCents } from '../../shared/money';
+import { newTransferRetryKey } from '../../domains/transferModel';
 
 // ---------------------------------------------------------------------------------
 // Frozen bounds and text shapes of the contract
@@ -127,7 +127,7 @@ export function kgMilliToWire(milli: bigint): string {
 }
 
 /** A signed amount for a counter-document, written by the one money formatter of the app. */
-export { formatSignedMoney } from './shared/money';
+export { formatSignedMoney } from '../../shared/money';
 
 // ---------------------------------------------------------------------------------
 // The two line kinds and their exact amounts

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Kind, VariantIdentity } from './domains/model';
-import { identityOf, validSearch } from './domains/model';
-import TransferDate from './shared/TransferDate';
-import HistoryPager from './shared/ui/HistoryPager';
+import type { Kind, VariantIdentity } from '../../domains/model';
+import { identityOf, validSearch } from '../../domains/model';
+import TransferDate from '../../shared/TransferDate';
+import HistoryPager from '../../shared/ui/HistoryPager';
 import { createStockEntryAPI, StockEntryAPIError, StockEntryDetailAPIError, StockEntryReversalAPIError } from './stockEntryAPI';
 import {
   canonicalStockEntryInput, canonicalStockEntryReversalInput, canonicalStockEntryReversalReason,

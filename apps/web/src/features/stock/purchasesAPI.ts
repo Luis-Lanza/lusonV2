@@ -4,8 +4,8 @@
  * no amount is ever coerced to a float.
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { moneyCents } from './shared/money';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { moneyCents } from '../../shared/money';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 import {
   canonicalPurchaseInput, canonicalPurchaseModelCode, canonicalPurchaseReversalInput,
   kgMilliFromWire, purchaseHistoryMaxPage, purchaseMaxBalanceRows, purchaseMaxID, purchaseMaxLines,

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { Location } from './domains/model';
+import type { Location } from '../../domains/model';
 import StockAdjustment, { type StockAdjustmentRealtime } from './StockAdjustment';
 import { stockAdjustmentApplyMessages, stockAdjustmentReversalMessages } from './stockAdjustmentModel';
 
