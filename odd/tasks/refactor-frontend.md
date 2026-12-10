@@ -202,8 +202,18 @@ commit when it closes.
   `src/useInventory` into `app/`, and `src/point-of-sale.css` into `features/pos` with the test that
   reads the sheet from disk moving with it. Depth coverage today is relative levels 1 and 2, which
   matches the planned `features/<name>/{api.ts,model.ts,ui/,*.test.ts}` shape.
-- [ ] **T7 — The money paths end to end.** Browser coverage of issuing, collecting and cancelling a
-  wholesale sale. Specs: S8. Route: `apps/web/e2e`. Commit: pending.
+- [x] **T7 — The money paths end to end.** Browser coverage of issuing, collecting and cancelling a
+  wholesale sale. Specs: S8. Route: `apps/web/e2e`. **Closed** in `c3dc944`: six tests over Chromium
+  against a real Go API and a real PostgreSQL, in a new `e2e/wholesale/` folder with one new playwright
+  project depending only on the session setups. Executed, not merely written: my own cycle gives 9
+  passed in 8.1s with the teardown leaving nothing behind. What they pin is the property that would be
+  worst to break silently — issuing 3 units moves warehouse stock 5 → 2 while **branch A's stock, cash
+  ledger and metrics stay byte-identical**, so the wholesale money is provably not the branch's money;
+  collecting moves no goods (deep stock comparison, not one field); cancelling returns stock and takes
+  the balance out of the business account while the document keeps its own total. Each path also pins
+  its refusal: paying above the balance, and cancelling a sale that already has a collection. The
+  assertions were proved by breaking one — an expected `7.300,00` failed against the screen's real
+  `Bs 7.200,00`.
 
 ## Follow-up
 
@@ -517,3 +527,20 @@ commit when it closes.
   `SalesHistory.test.tsx` authorised in writing before it was touched. The honest form of the claim, and
   the one a reviewer can check: in 35 commits no assertion, expected value or timeout of an existing test
   changed.
+
+- **L23.** T7 closed in `c3dc944` and **the vertical is delivered**: T0-T5 and T7 closed, T6 in its weak
+  form (proved by mutation) with the strong form blocked for a measured reason. The e2e coverage is the
+  first in this repo that runs a whole money path through the browser against a real database, and the
+  assertion worth keeping is not the arithmetic — it is that issuing a wholesale sale leaves **branch A's
+  stock, cash ledger and metrics byte-identical**, which says the Almacén's money is not the branch's
+  money at the level where a bug would hide for months. Every path also pins its refusal case, and the
+  assertions were mutation-proved: an expected `7.300,00` failed against the screen's real `Bs 7.200,00`.
+  One coupling is recorded rather than hidden: the branch-untouched assertion compares whole payloads, so
+  it is safe only while the new project runs with one worker. **What this vertical leaves for the next
+  one, in the order the tree asks for it:** (1) `useInventory` into `app/` after cutting its nine
+  `features/transfer/*` recovery reads — the only thing between the tree and T6's strong rule; (2) the
+  five oversized modules, which folders made findable but not smaller (`model.ts` 2,675, `api.ts` 1,569,
+  `salesAPI` 1,427, closing's `ui.tsx` 1,321, `Purchases.tsx` 1,214); (3) `App.tsx`/`navigation.ts` into
+  `app/`, which waits on the first; (4) the suite's load flake, which costs every future vertical a
+  re-run and deserves its own specs; (5) two ears left open on purpose: `e2e/` is typechecked but not
+  linted, and the unified-reconciliation fixture runs only through its own `run.mjs`.
