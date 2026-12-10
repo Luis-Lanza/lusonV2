@@ -1,4 +1,5 @@
 import { expect, test as base, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import { seedBranchFunds } from '../fixtures/branch-funds';
 import { sessionState, warehouseSessionState } from './sessions';
 
 /**
@@ -237,15 +238,18 @@ export async function arrangeBatterySale(
 
 /**
  * A used battery the branch bought: the only flow that fills the pool without a warranty case first
- * (S30). The purchase is paid from the branch's own fund, so the warehouse loads it first, exactly like
- * the administration screen does.
+ * (S30). The purchase is paid from the branch's own fund, which the warehouse used to load from the
+ * administration screen. Administration retired that act — the route answers `404` — so the fixture seeds
+ * the same audited rows the act wrote: the warehouse's `aporte` into the branch's purchase fund.
  */
 export async function arrangeUsedPool(
   sessions: { readonly branch: Session; readonly warehouse: Session }, tag: string,
 ): Promise<string> {
   const model = unique(`T14${tag.toUpperCase()}`);
-  await send(sessions.warehouse, 'post', `/api/admin/branches/${sessions.branch.locationId}/funds`,
-    { opening_cash: '0.00', purchase_fund: '200000.00' }, 204);
+  await seedBranchFunds({
+    branchId: sessions.branch.locationId, openingCash: '0.00', purchaseFund: '200000.00',
+    actorAccountId: sessions.warehouse.accountId,
+  });
   await send(sessions.branch, 'post', '/api/purchases', {
     operation_key: `t14-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
     note: '',

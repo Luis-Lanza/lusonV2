@@ -56,6 +56,17 @@
 #                            http://127.0.0.1:<port>; when it is not stated the
 #                            script asks the kernel for a free loopback port
 #
+# What the suite gets from this script, and never from an operator
+#   The suite seeds the two funds of a branch through the SQL function the
+#   product used to call from administration (apps/web/e2e/fixtures/
+#   branch-funds.ts), so it needs to reach the database this script created:
+#   LUSON_E2E_PG_CONTAINER, LUSON_E2E_PG_USER and LUSON_E2E_PG_DATABASE are
+#   exported for the `npx playwright test` it starts, stating the container, the
+#   cluster user and the database of this run. They are not operator inputs and
+#   they print no secret: they name the ephemeral container above. A run against
+#   a server started outside this script has to state all three itself; without
+#   them the fixture refuses instead of skipping the seed.
+#
 # Requirements: docker (no sudo), go, node/npm/npx, python3, curl.
 set -euo pipefail
 
@@ -507,6 +518,9 @@ suite_started=$(clock)
       PLAYWRIGHT_OUTPUT_DIR="$OUTPUT_DIR" \
       PLAYWRIGHT_SESSION_DIR="$SESSION_DIR" \
       "${ORIGIN_VARIABLE}=${ORIGIN}" \
+      LUSON_E2E_PG_CONTAINER="$PG_NAME" \
+      LUSON_E2E_PG_USER="$PG_USER" \
+      LUSON_E2E_PG_DATABASE="$PG_DATABASE" \
       npx playwright test "$@"
 ) &
 SUITE_PID=$!
