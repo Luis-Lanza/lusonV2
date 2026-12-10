@@ -8,6 +8,9 @@ import {
   type CatalogOtherProductRecord, type CatalogOtherProductsErrorCode,
 } from './catalogOtherProductsModel';
 import { catalogPricesDefaultPageSize, catalogPricesPageSizes } from './catalogPricesModel';
+import Chip from './shared/ui/Chip';
+import Message from './shared/ui/Message';
+import Pager from './shared/ui/Pager';
 // The catalogue's own layout, tokens and 44px targets: this screen adds no colour
 // and no new spacing, so it reuses the price screen's sheet instead of a new one.
 import './catalog-prices.css';
@@ -292,7 +295,7 @@ export default function CatalogOtherProducts({ csrf, fetcher = globalThis.fetch 
           <button type="submit" className="primary" disabled={busy}>Crear producto</button>
         </div>
       </form>
-      {createProblem !== '' && <p role="alert" className="catalog-status">{createProblem}</p>}
+      {createProblem !== '' && <Message tone="problem">{createProblem}</Message>}
     </section>
     <section className="catalog-panel" aria-labelledby="catalog-other-products-list-title" aria-busy={state.phase === 'loading'}>
       <div className="catalog-panel-head">
@@ -325,8 +328,8 @@ export default function CatalogOtherProducts({ csrf, fetcher = globalThis.fetch 
                   <small>{catalogOtherFieldsCountLabel(row.fields)}</small></td>
                 <td data-label="Campos"><div className="catalog-chips">
                   {row.fields.length === 0
-                    ? <span className="catalog-chip short">Sin campos</span>
-                    : row.fields.map(field => <span key={field.name} className="catalog-chip">{catalogOtherFieldLabel(field)}</span>)}
+                    ? <Chip tone="short">Sin campos</Chip>
+                    : row.fields.map(field => <Chip key={field.name}>{catalogOtherFieldLabel(field)}</Chip>)}
                 </div></td>
                 <td data-label="Acciones"><div className="catalog-actions">
                   <button type="button" disabled={busy} aria-label={`Editar ${productLabel(row)}`}
@@ -352,7 +355,7 @@ export default function CatalogOtherProducts({ csrf, fetcher = globalThis.fetch 
                       <button type="button" className="catalog-cancel" disabled={busy} onClick={closeEditor}>Cancelar</button>
                       <button type="submit" className="primary" disabled={busy}>Guardar cambios</button>
                     </div>
-                    {editProblem !== '' && <p role="alert" className="catalog-status">{editProblem}</p>}
+                    {editProblem !== '' && <Message tone="problem">{editProblem}</Message>}
                   </form>
                 </div>}
                 {archiving && <div className="catalog-detail-inner">
@@ -373,29 +376,17 @@ export default function CatalogOtherProducts({ csrf, fetcher = globalThis.fetch 
           })}</tbody>
         </table>
       </div>}
-      {state.phase === 'loading' && <p className="catalog-message" role="status">Consultando el catálogo de otros productos…</p>}
-      {state.phase === 'error' && <p className="catalog-message" role="alert">{state.problem}
-        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button></p>}
-      {state.phase === 'ready' && rows.length === 0 && <p className="catalog-message">Sin productos para esta consulta.</p>}
-      {listProblem !== '' && <p role="alert" className="catalog-status">{listProblem}</p>}
-      <footer className="pager" aria-label="Paginación del catálogo de otros productos">
-        <span className="range" aria-live="polite">{page
-          ? `Mostrando ${firstRow}–${lastRow} de ${total} ${total === 1 ? 'producto' : 'productos'}`
-          : 'Sin resultados cargados.'}</span>
-        <div className="page-controls">
-          <label htmlFor="catalog-other-products-page-size">Productos por página</label>
-          <select id="catalog-other-products-page-size" value={pageSize} disabled={busy}
-            onChange={event => {
-              const next = Number(event.target.value);
-              if (catalogPricesPageSizes.includes(next)) { setPageNumber(1); setPageSize(next); }
-            }}>{catalogPricesPageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
-          <button type="button" disabled={busy || pageNumber <= 1} onClick={() => setPageNumber(value => Math.max(1, value - 1))}>Página anterior</button>
-          <span className="current-page" aria-current="page">{pageNumber}</span>
-          <button type="button" disabled={busy || page === null || pageNumber * pageSize >= total}
-            onClick={() => setPageNumber(value => value + 1)}>Siguiente página</button>
-        </div>
-      </footer>
-      <p role="status" className="catalog-notice">{notice}</p>
+      {state.phase === 'loading' && <Message tone="loading">Consultando el catálogo de otros productos…</Message>}
+      {state.phase === 'error' && <Message tone="loadFailure">{state.problem}
+        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button></Message>}
+      {state.phase === 'ready' && rows.length === 0 && <Message tone="plain">Sin productos para esta consulta.</Message>}
+      {listProblem !== '' && <Message tone="problem">{listProblem}</Message>}
+      <Pager ariaLabel="Paginación del catálogo de otros productos" rowsLabel="Productos por página"
+        id="catalog-other-products-page-size" unit={{ one: 'producto', many: 'productos' }}
+        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={catalogPricesPageSizes}
+        total={total} firstRow={firstRow} lastRow={lastRow} busy={busy}
+        setPageNumber={setPageNumber} setPageSize={setPageSize} />
+      <Message tone="notice">{notice}</Message>
       <p className="catalog-hint">Retirar reemplaza a eliminar y no se deshace. Un producto retirado deja de aparecer en el catálogo aunque sus operaciones pasadas lo sigan nombrando.</p>
     </section>
   </section>;

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { centsToMoney, formatMoney, moneyCents } from './shared/money';
 import TransferDate from './shared/TransferDate';
+import Chip from './shared/ui/Chip';
+import Message from './shared/ui/Message';
+import Pager from './shared/ui/Pager';
 import { createWholesaleBusinessesAPI, WholesaleBusinessesAPIError } from './wholesaleBusinessesAPI';
 import {
   formatWholesaleBalance, validateWholesaleBusinessCreate, validateWholesaleBusinessEdit,
@@ -90,7 +93,7 @@ function BusinessForm({ label, prefix, title, busy, draft, problem, submit, onSu
       {onCancel && <button type="button" className="catalog-cancel" disabled={busy} onClick={onCancel}>Cancelar</button>}
       <button type="submit" className="primary" disabled={busy}>{submit}</button>
     </div>
-    {problem !== '' && <p role="alert" className="catalog-status">{problem}</p>}
+    {problem !== '' && <Message tone="problem">{problem}</Message>}
   </form>;
 }
 
@@ -472,7 +475,7 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                     <legend>{`Retirar ${business.name}`}</legend>
                     <p>Retirar a {business.name} es de una sola vía: deja de estar disponible para una venta nueva y su ficha queda como historial. No se borra, y no se retira mientras su saldo pendiente no sea cero.</p>
                     <p className="catalog-hint">{`Saldo pendiente: ${formatWholesaleBalance(business.balance)}.`}</p>
-                    {retirementProblem !== '' && <p role="alert" className="catalog-status">{retirementProblem}</p>}
+                    {retirementProblem !== '' && <Message tone="problem">{retirementProblem}</Message>}
                     <div className="catalog-actions">
                       <button type="button" className="catalog-cancel" disabled={busy}
                         onClick={() => { if (!busy) { setRetire(null); setRetirementProblem(''); } }}>Cancelar retiro</button>
@@ -515,8 +518,8 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                             <span className="wholesale-balance-value">{formatMoney(owed)}</span>
                             <small>{cancelled ? 'La cancelación dejó la deuda en cero'
                               : owed === 0n ? 'Sin deuda pendiente' : 'Saldo pendiente'}</small></td>
-                          <td data-label="Estado"><span className={'catalog-chip' + (cancelled ? ' short' : ' ok')}>
-                            {wholesaleSaleStateLabel(sale)}</span></td>
+                          <td data-label="Estado"><Chip tone={cancelled ? 'short' : 'ok'}>
+                            {wholesaleSaleStateLabel(sale)}</Chip></td>
                           <td data-label="Acciones"><div className="wholesale-sale-actions">
                             {!cancelled && owed > 0n && <button type="button" disabled={busy}
                               aria-label={`Cobrar la venta ${sale.number}`}
@@ -538,12 +541,12 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                       })}</tbody>
                     </table>
                   </div>}
-                  {historyState.phase === 'loading' && <p className="catalog-message" role="status">Consultando las ventas del negocio…</p>}
-                  {historyState.phase === 'error' && <p className="catalog-message" role="alert">{historyState.problem}
+                  {historyState.phase === 'loading' && <Message tone="loading">Consultando las ventas del negocio…</Message>}
+                  {historyState.phase === 'error' && <Message tone="loadFailure">{historyState.problem}
                     <button type="button" disabled={busy}
-                      onClick={() => setHistoryRevision(value => value + 1)}>Reintentar historial</button></p>}
+                      onClick={() => setHistoryRevision(value => value + 1)}>Reintentar historial</button></Message>}
                   {historyState.phase === 'ready' && sales.length === 0
-                    && <p className="catalog-message">Este negocio todavía no tiene ventas mayoristas.</p>}
+                    && <Message tone="plain">Este negocio todavía no tiene ventas mayoristas.</Message>}
 
                   {collection !== null && collectionValidation !== null && <fieldset className="catalog-branches wholesale-collection"
                     aria-label={`Cobro de la venta ${collection.number}`}>
@@ -584,9 +587,9 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                       <button type="button" className="primary" disabled={busy || !collectionValidation.valid}
                         onClick={() => void submitCollection()}>Registrar cobro</button>
                     </div>
-                    {collectionProblem !== '' && <p role="alert" className="catalog-status">{collectionProblem}</p>}
+                    {collectionProblem !== '' && <Message tone="problem">{collectionProblem}</Message>}
                     {collectionProblem === '' && !collectionValidation.valid && collectionAmount.trim() !== ''
-                      && <p role="alert" className="catalog-status">{collectionValidation.message}</p>}
+                      && <Message tone="problem">{collectionValidation.message}</Message>}
                   </fieldset>}
 
                   {cancellation !== null && <fieldset className="catalog-branches wholesale-collection"
@@ -613,7 +616,7 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                       <button type="button" className="primary" disabled={busy || !cancellationValidation.valid}
                         onClick={() => void submitCancellation()}>Confirmar cancelación</button>
                     </div>
-                    {cancellationProblem !== '' && <p role="alert" className="catalog-status">{cancellationProblem}</p>}
+                    {cancellationProblem !== '' && <Message tone="problem">{cancellationProblem}</Message>}
                   </fieldset>}
 
                   {historyState.page && salesTotal > historyState.page.page_size
@@ -641,9 +644,9 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
               aria-controls={detailID}>
               <td data-label="Negocio"><strong>{business.name}</strong>
                 <small>{wholesaleBusinessContactLine(business)}</small>
-                <span className={'catalog-chip' + (business.retired ? ' short' : ' ok')}>
+                <Chip tone={business.retired ? 'short' : 'ok'}>
                   {wholesaleBusinessBalanceLabel(business)}
-                </span></td>
+                </Chip></td>
               <td data-label="Dirección">{wholesaleBusinessAddressLine(business)}</td>
               <td data-label="Saldo"><span className="wholesale-balance-value">{formatWholesaleBalance(business.balance)}</span>
                 <small>{business.retired
@@ -653,7 +656,7 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                 ? <td data-label="Acciones"><div className="catalog-actions">
                   <button type="button" disabled={busy} aria-label={`Ver las ventas de ${business.name}`}
                     onClick={() => openHistory(business)}>Ventas</button>
-                  <span className="catalog-chip short">Solo lectura</span>
+                  <Chip tone="short">Solo lectura</Chip>
                 </div></td>
                 : <td data-label="Acciones"><div className="catalog-actions">
                   <button type="button" disabled={busy} aria-label={`Ver las ventas de ${business.name}`}
@@ -667,29 +670,16 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
           })}</tbody>
         </table>
       </div>}
-      {state.phase === 'loading' && <p className="catalog-message" role="status">Consultando los negocios…</p>}
-      {state.phase === 'error' && <p className="catalog-message" role="alert">{state.problem}
-        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar negocios</button></p>}
-      {state.phase === 'ready' && rows.length === 0 && <p className="catalog-message">Sin negocios para esta consulta.</p>}
-      <footer className="pager" aria-label="Paginación de negocios">
-        <span className="range" aria-live="polite">{page
-          ? `Mostrando ${firstRow}–${lastRow} de ${total} ${total === 1 ? 'negocio' : 'negocios'}`
-          : 'Sin resultados cargados.'}</span>
-        <div className="page-controls">
-          <label htmlFor="wholesale-businesses-page-size">Negocios por página</label>
-          <select id="wholesale-businesses-page-size" value={pageSize} disabled={busy}
-            onChange={event => {
-              const next = Number(event.target.value);
-              if (wholesaleBusinessesPageSizes.includes(next)) { setPageNumber(1); setPageSize(next); }
-            }}>{wholesaleBusinessesPageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
-          <button type="button" disabled={busy || pageNumber <= 1}
-            onClick={() => setPageNumber(value => Math.max(1, value - 1))}>Página anterior</button>
-          <span className="current-page" aria-current="page">{pageNumber}</span>
-          <button type="button" disabled={busy || page === null || pageNumber * pageSize >= total}
-            onClick={() => setPageNumber(value => value + 1)}>Siguiente página</button>
-        </div>
-      </footer>
-      <p role="status" className="catalog-notice">{notice}</p>
+      {state.phase === 'loading' && <Message tone="loading">Consultando los negocios…</Message>}
+      {state.phase === 'error' && <Message tone="loadFailure">{state.problem}
+        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar negocios</button></Message>}
+      {state.phase === 'ready' && rows.length === 0 && <Message tone="plain">Sin negocios para esta consulta.</Message>}
+      <Pager ariaLabel="Paginación de negocios" rowsLabel="Negocios por página"
+        id="wholesale-businesses-page-size" unit={{ one: 'negocio', many: 'negocios' }}
+        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={wholesaleBusinessesPageSizes}
+        total={total} firstRow={firstRow} lastRow={lastRow} busy={busy}
+        setPageNumber={setPageNumber} setPageSize={setPageSize} />
+      <Message tone="notice">{notice}</Message>
       <p className="catalog-hint">Un negocio nunca se borra: se retira. La fila retirada sigue en el registro, marcada, y su saldo y su historial se siguen leyendo. Un negocio con saldo pendiente no se retira hasta que su saldo quede en cero.</p>
     </section>
   </section>;

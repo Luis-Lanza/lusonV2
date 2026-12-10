@@ -8,6 +8,9 @@ import {
   type SuppliersErrorCode,
 } from './catalogSuppliersModel';
 import { catalogPricesDefaultPageSize, catalogPricesPageSizes } from './catalogPricesModel';
+import Chip from './shared/ui/Chip';
+import Message from './shared/ui/Message';
+import Pager from './shared/ui/Pager';
 // The catalogue's own layout, tokens and 44px targets: this screen adds no colour
 // and no new spacing, so it reuses the price screen's sheet instead of a new one.
 import './catalog-prices.css';
@@ -89,9 +92,9 @@ function OfferEditor({ name, busy, assigned, catalog, search, kind, pageSize, pr
           }}>{catalogPricesPageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
       </label>
     </div>
-    {assigned.phase === 'loading' && <p className="catalog-message" role="status">Consultando los productos que ofrece el proveedor…</p>}
-    {assigned.phase === 'error' && <p className="catalog-message" role="alert">{assigned.problem}
-      <button type="button" disabled={busy} onClick={onRetryAssigned}>Reintentar productos del proveedor</button></p>}
+    {assigned.phase === 'loading' && <Message tone="loading">Consultando los productos que ofrece el proveedor…</Message>}
+    {assigned.phase === 'error' && <Message tone="loadFailure">{assigned.problem}
+      <button type="button" disabled={busy} onClick={onRetryAssigned}>Reintentar productos del proveedor</button></Message>}
     {assigned.phase === 'ready' && <fieldset className="catalog-branches">
       <legend>Productos del catálogo</legend>
       {rows.length === 0 && <p className="catalog-hint">Sin productos para esta consulta.</p>}
@@ -101,10 +104,10 @@ function OfferEditor({ name, busy, assigned, catalog, search, kind, pageSize, pr
         <span><strong>{supplierEntryLabel(entry)}</strong><small>{supplierEntryDetail(entry)}</small></span>
       </label>)}
     </fieldset>}
-    {catalog.phase === 'loading' && <p className="catalog-message" role="status">Consultando el catálogo asignable…</p>}
-    {catalog.phase === 'error' && <p className="catalog-message" role="alert">{catalog.problem}
-      <button type="button" disabled={busy} onClick={onRetryCatalog}>Reintentar catálogo</button></p>}
-    {problem !== '' && <p role="alert" className="catalog-status">{problem}</p>}
+    {catalog.phase === 'loading' && <Message tone="loading">Consultando el catálogo asignable…</Message>}
+    {catalog.phase === 'error' && <Message tone="loadFailure">{catalog.problem}
+      <button type="button" disabled={busy} onClick={onRetryCatalog}>Reintentar catálogo</button></Message>}
+    {problem !== '' && <Message tone="problem">{problem}</Message>}
     <div className="catalog-actions">
       <button type="button" className="catalog-cancel" disabled={busy} onClick={onCancel}>Cancelar</button>
       <button type="submit" className="primary" disabled={busy || assigned.phase !== 'ready'}>Guardar asignación</button>
@@ -387,7 +390,7 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
           <button type="submit" className="primary" disabled={busy}>Crear proveedor</button>
         </div>
       </form>
-      {createProblem !== '' && <p role="alert" className="catalog-status">{createProblem}</p>}
+      {createProblem !== '' && <Message tone="problem">{createProblem}</Message>}
     </section>
     <section className="catalog-panel" aria-labelledby="catalog-suppliers-list-title" aria-busy={state.phase === 'loading'}>
       <div className="catalog-panel-head">
@@ -432,7 +435,7 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
                       <button type="button" className="catalog-cancel" disabled={busy} onClick={closeEditor}>Cancelar</button>
                       <button type="submit" className="primary" disabled={busy}>Guardar cambios</button>
                     </div>
-                    {editProblem !== '' && <p role="alert" className="catalog-status">{editProblem}</p>}
+                    {editProblem !== '' && <Message tone="problem">{editProblem}</Message>}
                   </form>
                 </div>}
                 {retiring && retire !== null && <div className="catalog-detail-inner">
@@ -465,13 +468,13 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
               aria-controls={row.retired ? undefined : detailID}>
               <td data-label="Proveedor"><strong>{row.name}</strong>
                 <small>{row.contact === '' ? 'Sin contacto' : row.contact}</small>
-                <span className={'catalog-chip' + (row.retired ? ' short' : ' ok')}>{supplierStateLabel(row.retired)}</span></td>
+                <Chip tone={row.retired ? 'short' : 'ok'}>{supplierStateLabel(row.retired)}</Chip></td>
               <td data-label="Productos"><strong>{supplierOffersLabel(row.offers)}</strong>
                 <div className="catalog-chips">{row.kinds.length === 0
-                  ? <span className="catalog-chip short">Sin productos asignados</span>
-                  : row.kinds.map(kind => <span key={kind} className="catalog-chip">{supplierKindLabel(kind)}</span>)}</div></td>
+                  ? <Chip tone="short">Sin productos asignados</Chip>
+                  : row.kinds.map(kind => <Chip key={kind}>{supplierKindLabel(kind)}</Chip>)}</div></td>
               {row.retired
-                ? <td data-label="Acciones"><span className="catalog-chip short">Solo lectura</span></td>
+                ? <td data-label="Acciones"><Chip tone="short">Solo lectura</Chip></td>
                 : <td data-label="Acciones"><div className="catalog-actions">
                   <button type="button" disabled={busy} aria-label={`Asignar productos a ${row.name}`}
                     onClick={() => openOffers(row)}>Asignar productos</button>
@@ -484,29 +487,17 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
           })}</tbody>
         </table>
       </div>}
-      {state.phase === 'loading' && <p className="catalog-message" role="status">Consultando los proveedores…</p>}
-      {state.phase === 'error' && <p className="catalog-message" role="alert">{state.problem}
-        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar proveedores</button></p>}
-      {state.phase === 'ready' && rows.length === 0 && <p className="catalog-message">Sin proveedores para esta página.</p>}
-      {listProblem !== '' && <p role="alert" className="catalog-status">{listProblem}</p>}
-      <footer className="pager" aria-label="Paginación de proveedores">
-        <span className="range" aria-live="polite">{page
-          ? `Mostrando ${firstRow}–${lastRow} de ${total} ${total === 1 ? 'proveedor' : 'proveedores'}`
-          : 'Sin resultados cargados.'}</span>
-        <div className="page-controls">
-          <label htmlFor="catalog-suppliers-page-size">Proveedores por página</label>
-          <select id="catalog-suppliers-page-size" value={pageSize} disabled={busy}
-            onChange={event => {
-              const next = Number(event.target.value);
-              if (catalogPricesPageSizes.includes(next)) { setPageNumber(1); setPageSize(next); }
-            }}>{catalogPricesPageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
-          <button type="button" disabled={busy || pageNumber <= 1} onClick={() => setPageNumber(value => Math.max(1, value - 1))}>Página anterior</button>
-          <span className="current-page" aria-current="page">{pageNumber}</span>
-          <button type="button" disabled={busy || page === null || pageNumber * pageSize >= total}
-            onClick={() => setPageNumber(value => value + 1)}>Siguiente página</button>
-        </div>
-      </footer>
-      <p role="status" className="catalog-notice">{notice}</p>
+      {state.phase === 'loading' && <Message tone="loading">Consultando los proveedores…</Message>}
+      {state.phase === 'error' && <Message tone="loadFailure">{state.problem}
+        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar proveedores</button></Message>}
+      {state.phase === 'ready' && rows.length === 0 && <Message tone="plain">Sin proveedores para esta página.</Message>}
+      {listProblem !== '' && <Message tone="problem">{listProblem}</Message>}
+      <Pager ariaLabel="Paginación de proveedores" rowsLabel="Proveedores por página"
+        id="catalog-suppliers-page-size" unit={{ one: 'proveedor', many: 'proveedores' }}
+        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={catalogPricesPageSizes}
+        total={total} firstRow={firstRow} lastRow={lastRow} busy={busy}
+        setPageNumber={setPageNumber} setPageSize={setPageSize} />
+      <Message tone="notice">{notice}</Message>
       <p className="catalog-hint">Retirar es de una sola vía: un proveedor retirado no se reactiva, deja de poder recibir productos nuevos y sus documentos pasados lo siguen nombrando.</p>
     </section>
   </section>;

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import TransferDate from './shared/TransferDate';
+import Message from './shared/ui/Message';
 import { subscribeCatalogueInvalidation } from './useInventory';
 import {
   CashCategoriesAPIError, cashCategoriesArchivedEmpty, cashCategoriesEmpty, cashCategoriesErrorMessages,
@@ -234,13 +235,13 @@ export default function CashCategories({ csrf, fetcher = globalThis.fetch }: Cas
         <span className="catalog-tag">{`${active.length} ${active.length === 1 ? 'activo' : 'activos'}`}</span>
       </div>
 
-      {state.phase === 'loading' && <p className="catalog-message" role="status">{cashCategoriesLoading}</p>}
-      {state.phase === 'error' && <p className="catalog-message" role="alert">{state.problem}
-        <button type="button" disabled={busy} onClick={retry}>Reintentar catálogo de motivos</button></p>}
+      {state.phase === 'loading' && <Message tone="loading">{cashCategoriesLoading}</Message>}
+      {state.phase === 'error' && <Message tone="loadFailure">{state.problem}
+        <button type="button" disabled={busy} onClick={retry}>Reintentar catálogo de motivos</button></Message>}
 
       {state.phase === 'ready' && <>
         {active.length === 0
-          ? <p className="catalog-message">{cashCategoriesEmpty}</p>
+          ? <Message tone="plain">{cashCategoriesEmpty}</Message>
           : <div className="catalog-table-wrap">
             <table className="catalog-table">
               <caption className="catalog-hint">Un motivo nuevo tarda lo que tarda el aviso en llegar: la sucursal lo ve sin recargar la página.</caption>
@@ -300,7 +301,7 @@ export default function CashCategories({ csrf, fetcher = globalThis.fetch }: Cas
                               onClick={closeRename}>Cancelar</button>
                             <button type="submit" className="primary" disabled={busy}>Guardar nombre</button>
                           </div>
-                          {renameProblem !== '' && <p role="alert" className="catalog-status">{renameProblem}</p>}
+                          {renameProblem !== '' && <Message tone="problem">{renameProblem}</Message>}
                         </form>
                       </div>}
                       {archiving && <div className="catalog-detail-inner">
@@ -352,7 +353,7 @@ export default function CashCategories({ csrf, fetcher = globalThis.fetch }: Cas
         <details className="cash-motives-archived">
           <summary>{`Archivados (${archived.length})`}</summary>
           {archived.length === 0
-            ? <p className="catalog-message">{cashCategoriesArchivedEmpty}</p>
+            ? <Message tone="plain">{cashCategoriesArchivedEmpty}</Message>
             : <div className="catalog-table-wrap">
               <table className="catalog-table">
                 <caption className="catalog-hint">No se ofrecen en el selector. Los gastos que los usaron los siguen mostrando.</caption>
@@ -371,8 +372,8 @@ export default function CashCategories({ csrf, fetcher = globalThis.fetch }: Cas
         </details>
       </>}
 
-      {listProblem !== '' && <p role="alert" className="catalog-status">{listProblem}</p>}
-      {notice !== '' && <p role="status" className="catalog-notice">{notice}</p>}
+      {listProblem !== '' && <Message tone="problem">{listProblem}</Message>}
+      {notice !== '' && <Message tone="notice">{notice}</Message>}
     </section>
   </section>;
 }

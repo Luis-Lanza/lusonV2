@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import TransferDate from './shared/TransferDate';
+import HistoryPager from './shared/ui/HistoryPager';
 import { settlement, type PaymentSplit } from './pointOfSaleModel';
 import { formatMoney, parseTypedMoney, typedMoney } from './shared/money';
 import {
@@ -951,19 +952,12 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
             : listing.period?.kind === 'all'
               ? 'Todavía no hay compras registradas.'
               : 'Este período no tiene compras registradas.'}</p>}
-        <footer className="pager"><div className="page-controls">
-          <label htmlFor="purchase-history-size">Compras por página</label>
-          <select id="purchase-history-size" value={historySize} onChange={event => {
-            const next = Number(event.target.value);
-            if (purchaseHistoryPageSizes.includes(next)) { setHistoryPage(1); setHistorySize(next); }
-          }}>{purchaseHistoryPageSizes.map(value => <option key={value}>{value}</option>)}</select>
-          <button type="button" disabled={historyPage <= 1}
-            onClick={() => { if (historyPage > 1) setHistoryPage(historyPage - 1); }}>Anterior página</button>
-          <span aria-current="page">Página {historyPage}</span>
-          <button type="button" disabled={!listingReady || historyPage >= purchaseHistoryMaxPage
-            || historyPage * historySize >= listing.total}
-            onClick={nextHistoryPage}>Siguiente página</button>
-        </div></footer>
+        <HistoryPager rowsLabel="Compras por página" id="purchase-history-size"
+          pageNumber={historyPage} pageSize={historySize} pageSizes={purchaseHistoryPageSizes}
+          nextDisabled={!listingReady || historyPage >= purchaseHistoryMaxPage || historyPage * historySize >= listing.total}
+          onPageSize={next => { if (purchaseHistoryPageSizes.includes(next)) { setHistoryPage(1); setHistorySize(next); } }}
+          onPrevious={() => { if (historyPage > 1) setHistoryPage(historyPage - 1); }}
+          onNext={nextHistoryPage} />
       </div>
     </section>
 

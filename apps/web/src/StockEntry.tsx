@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Kind, VariantIdentity } from './model';
 import { identityOf, validSearch } from './model';
 import TransferDate from './shared/TransferDate';
+import HistoryPager from './shared/ui/HistoryPager';
 import { createStockEntryAPI, StockEntryAPIError, StockEntryDetailAPIError, StockEntryReversalAPIError } from './stockEntryAPI';
 import {
   canonicalStockEntryInput, canonicalStockEntryReversalInput, canonicalStockEntryReversalReason,
@@ -755,17 +756,13 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
       {history.phase === 'error' && <p className="stock-message" role="alert">{history.problem}
         <button type="button" onClick={() => setHistoryRevision(value => value + 1)}>Reintentar historial</button></p>}
       {history.phase === 'ready' && historyRows.length === 0 && <p className="stock-message">Todavía no hay ingresos registrados.</p>}
-      <footer className="pager" aria-label="Paginación del historial de ingresos"><div className="page-controls">
-        <label htmlFor="stock-history-size">Ingresos por página</label>
-        <select id="stock-history-size" value={historySize} onChange={event => {
-          const next = Number(event.target.value);
-          if (stockEntryHistoryPageSizes.includes(next)) { setHistoryPage(1); setHistorySize(next); }
-        }}>{stockEntryHistoryPageSizes.map(value => <option key={value}>{value}</option>)}</select>
-        <button type="button" disabled={historyPage <= 1} onClick={() => { if (historyPage > 1) setHistoryPage(historyPage - 1); }}>Anterior página</button>
-        <span aria-current="page">Página {historyPage}</span>
-        <button type="button" disabled={historyPage >= stockEntryHistoryMaxPage || historyPage * historySize >= historyTotal}
-          onClick={nextHistoryPage}>Siguiente página</button>
-      </div></footer>
+      <HistoryPager ariaLabel="Paginación del historial de ingresos" rowsLabel="Ingresos por página"
+        id="stock-history-size" pageNumber={historyPage} pageSize={historySize}
+        pageSizes={stockEntryHistoryPageSizes}
+        nextDisabled={historyPage >= stockEntryHistoryMaxPage || historyPage * historySize >= historyTotal}
+        onPageSize={next => { if (stockEntryHistoryPageSizes.includes(next)) { setHistoryPage(1); setHistorySize(next); } }}
+        onPrevious={() => { if (historyPage > 1) setHistoryPage(historyPage - 1); }}
+        onNext={nextHistoryPage} />
     </section>
     {supplierSwitch && <div className="transfer-decision-backdrop"><section ref={supplierDialog} tabIndex={-1}
       className="transfer-decision-modal stock-supplier-modal" role="dialog" aria-modal="true"

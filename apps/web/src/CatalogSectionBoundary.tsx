@@ -1,4 +1,5 @@
 import { Component, Fragment, type ReactNode } from 'react';
+import Message from './shared/ui/Message';
 import './catalog-prices.css';
 
 /** The one message the reader sees when the section itself fails. */
@@ -29,7 +30,7 @@ export default class CatalogSectionBoundary extends Component<BoundaryProps, Bou
     if (this.state.failed) {
       return <section className="catalog-prices" role="alert">
         <section className="catalog-panel">
-          <p className="catalog-message">{catalogSectionFailureMessage}</p>
+          <Message tone="plain">{catalogSectionFailureMessage}</Message>
           <button type="button" onClick={this.retry}>Reintentar catálogo</button>
         </section>
       </section>;

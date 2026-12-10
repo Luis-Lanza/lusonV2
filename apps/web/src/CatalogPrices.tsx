@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from './shared/TransferDate';
+import Chip from './shared/ui/Chip';
+import Message from './shared/ui/Message';
 import { CatalogPricesAPIError, createCatalogPricesAPI } from './catalogPricesAPI';
 import {
   branchTag, catalogAmountEntry, catalogKindColumns, catalogKindLabels, catalogKinds, catalogPricesDefaultPageSize,
@@ -315,8 +317,8 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
                 <td data-label="Sucursales con precio"><div className="catalog-chips">{branches.map(branch_ => {
                   const price = row.prices.find(entry => entry.branch_location_id === branch_.id);
                   return price
-                    ? <span key={branch_.id} className="catalog-chip ok" title={`${branch_.name}: mínimo ${formatCatalogMoney(price.min_price)} · sugerido ${formatCatalogMoney(price.suggested_price)}`}>{branchTag(branch_.name)}</span>
-                    : <span key={branch_.id} className="catalog-chip short" title={`${branch_.name}: sin precio`}>{branchTag(branch_.name)} sin precio</span>;
+                    ? <Chip key={branch_.id} tone="ok" title={`${branch_.name}: mínimo ${formatCatalogMoney(price.min_price)} · sugerido ${formatCatalogMoney(price.suggested_price)}`}>{branchTag(branch_.name)}</Chip>
+                    : <Chip key={branch_.id} tone="short" title={`${branch_.name}: sin precio`}>{branchTag(branch_.name)} sin precio</Chip>;
                 })}</div></td>
                 <td data-label="Última actualización">{updated
                   ? <><TransferDate value={updated.updated_at} />{updated.updated_by_display_name !== ''
@@ -407,7 +409,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
                           <button type="button" className="primary" disabled={busy}
                             onClick={() => void apply(row)}>{`Aplicar a ${destinations} ${destinationWord(destinations)}`}</button>
                         </div>
-                        {problem !== '' && <p role="alert" className="catalog-status">{problem}</p>}
+                        {problem !== '' && <Message tone="problem">{problem}</Message>}
                       </div>
                     </div>
                   </div>}
@@ -417,11 +419,11 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
           })}</tbody>
         </table>
       </div>}
-      {state.phase === 'loading' && <p className="catalog-message" role="status">Consultando el catálogo de precios…</p>}
-      {state.phase === 'error' && <p className="catalog-message" role="alert">{state.problem}
-        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button></p>}
+      {state.phase === 'loading' && <Message tone="loading">Consultando el catálogo de precios…</Message>}
+      {state.phase === 'error' && <Message tone="loadFailure">{state.problem}
+        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button></Message>}
       {state.phase === 'ready' && rows.length === 0
-        && <p className="catalog-message">{batteryTab ? 'Sin baterías para esta consulta.' : 'Sin productos para esta consulta.'}</p>}
+        && <Message tone="plain">{batteryTab ? 'Sin baterías para esta consulta.' : 'Sin productos para esta consulta.'}</Message>}
       <footer className="pager" aria-label="Paginación del catálogo de precios">
         <span className="range" aria-live="polite">{page
           ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> {batteryTab ? 'baterías' : 'productos'}</>
@@ -439,7 +441,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
             onClick={() => setPageNumber(value => value + 1)}>Siguiente página</button>
         </div>
       </footer>
-      <p role="status" className="catalog-notice">{notice}</p>
+      <Message tone="notice">{notice}</Message>
       <p className="catalog-hint">{batteryTab
         ? 'Una fila por batería y un solo precio para sus polaridades. El formulario se despliega debajo de la fila elegida y se cierra con Cancelar.'
         : 'Una fila por producto y un solo par de precios por sucursal. El formulario se despliega debajo de la fila elegida y se cierra con Cancelar.'}</p>

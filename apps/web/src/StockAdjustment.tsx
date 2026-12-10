@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { identityOf, validSearch } from './model';
 import type { Kind, Location, VariantIdentity } from './model';
 import TransferDate from './shared/TransferDate';
+import HistoryPager from './shared/ui/HistoryPager';
 import { createStockAdjustmentAPI, StockAdjustmentAPIError } from './stockAdjustmentAPI';
 import {
   canonicalStockAdjustmentInput, canonicalStockAdjustmentReason, canonicalStockAdjustmentReversalInput,
@@ -520,17 +521,13 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
       {history.phase === 'error' && <p role="alert" className="stock-message">{history.problem}
         <button type="button" onClick={() => setHistoryRevision(value => value + 1)}>Reintentar historial</button></p>}
       {history.phase === 'ready' && rows.length === 0 && <p className="stock-message">Todavía no hay ajustes registrados.</p>}
-      <footer className="pager" aria-label="Paginación del historial de ajustes"><div className="page-controls">
-        <label htmlFor="adjustment-history-size">Ajustes por página</label>
-        <select id="adjustment-history-size" value={historySize} onChange={event => {
-          const next = Number(event.target.value);
-          if (validStockAdjustmentHistoryQuery(1, next)) { setHistoryPage(1); setHistorySize(next); }
-        }}>{stockAdjustmentPageSizes.map(value => <option key={value}>{value}</option>)}</select>
-        <button type="button" disabled={historyPage <= 1} onClick={() => { if (historyPage > 1) setHistoryPage(historyPage - 1); }}>Anterior página</button>
-        <span aria-current="page">Página {historyPage}</span>
-        <button type="button" disabled={historyPage >= stockAdjustmentMaxPage || historyPage * historySize >= historyTotal}
-          onClick={() => { if (historyPage < stockAdjustmentMaxPage) setHistoryPage(historyPage + 1); }}>Siguiente página</button>
-      </div></footer>
+      <HistoryPager ariaLabel="Paginación del historial de ajustes" rowsLabel="Ajustes por página"
+        id="adjustment-history-size" pageNumber={historyPage} pageSize={historySize}
+        pageSizes={stockAdjustmentPageSizes}
+        nextDisabled={historyPage >= stockAdjustmentMaxPage || historyPage * historySize >= historyTotal}
+        onPageSize={next => { if (validStockAdjustmentHistoryQuery(1, next)) { setHistoryPage(1); setHistorySize(next); } }}
+        onPrevious={() => { if (historyPage > 1) setHistoryPage(historyPage - 1); }}
+        onNext={() => { if (historyPage < stockAdjustmentMaxPage) setHistoryPage(historyPage + 1); }} />
     </section>
     {open && <div className="adjustment-drawer-backdrop">
       <aside className="adjustment-drawer" role="dialog" aria-modal="true" aria-labelledby="adjustment-drawer-title"

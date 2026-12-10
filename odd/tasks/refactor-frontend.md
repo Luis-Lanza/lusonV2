@@ -125,9 +125,16 @@ commit when it closes.
   alphabet in `transferAPI` and `transferUnifiedReconciliationAPI` now call `csrfTokenIsValid`. The
   bounded operation-key shapes (`{16,128}`) and the session token's `{43}` were left alone on purpose:
   different alphabets with different meanings, not copies of this one.
-- [ ] **T3 — `shared/ui/`.** The repeated pieces the screens already duplicate: the money wrapper, the
+- [x] **T3 — `shared/ui/`.** The repeated pieces the screens already duplicate: the money wrapper, the
   date cell that currently lives alone in `shared/`, the chips, the pager and the notice. Specs: S1,
-  S5. Route: `apps/web/src/shared`. Commit: pending.
+  S5. Route: `apps/web/src/shared`. **Closed** in this unit's commit, and the layer is real this time:
+  four pieces out of measured duplication (the feedback line 51 sites, the chip 14, the catalogue pager
+  4, the history pager 3 — 72 copies in 10 screens, +135/−180), each with its own test. What it refused
+  to extract is the interesting half: the money cell has ten sites but three different formatters and
+  the same class carries quantities, so no three identical copies; `TransferDate` is already shared and
+  moving it would edit its own test; and the `stock-message`/`warranty-message` families belong to one
+  area's stylesheet, which T5 will move back into that feature. **Lint went from 320 to 316 warnings
+  without fixing anything**: six copies of one a11y notice now live in two places instead of six.
 - [ ] **T4 — `app/routes.ts` + `app/shell.tsx`, and the per-identity test.** One entry per screen with
   hash, title, authority and component; `App.tsx` reduced below 120 lines; the route table test of
   S6 written first and green before the extraction. Specs: S4, S5, S6. Route: `apps/web/src/app`,
@@ -281,3 +288,10 @@ commit when it closes.
   caller passes one), and a private request that never reached an answer now throws the app's own
   `Error` instead of the browser's `TypeError` — `AccountAdministration` maps both to the same
   fallback, so no screen text moved.
+- **L11.** T3 closed: four `shared/ui/` pieces extracted from 72 measured copies across ten screens,
+  no existing test edited, 5,706 passed | 1 skipped, typecheck 0, lint 316 (from 320). The unit was
+  allowed to come back empty — only a piece with three or more copies qualified — and it reported the
+  ones it rejected with the counts, which is why the layer is four pieces and not a folder of invented
+  components. Three full runs on this tree failed 4, 2 and 0 tests over **four different tests**
+  (`AccountAdministration` ×2, `App.test` ×2, `TransferPending` ×2), each green alone, none in a file
+  T3 touched: the flake family again, now with three more instances and still pre-existing.
