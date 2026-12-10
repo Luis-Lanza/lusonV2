@@ -906,20 +906,6 @@ export class MetricsAPIError extends Error {
   }
 }
 
-/** The one content type this contract publishes its answers with, on success and on refusal alike. */
-export const metricsJSONContentType = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-
-/**
- * Classifies a failed request as the interruption it was or as the network it never reached. Every read of
- * this contract -- the branch's own and the administrator's consolidated one -- names its failures with it,
- * so the two screens can never disagree about what an unreachable server is called.
- */
-export function metricsTransportFailure(error: unknown, signal?: AbortSignal): MetricsAPIError {
-  const aborted = signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-  return new MetricsAPIError(aborted ? 'aborted' : 'network', null);
-}
-
 /**
  * Whether a published instant is the RFC3339 text this contract writes. The request builders judge their
  * bounds with the very rule the answers are judged with, so a window the client cannot express is refused

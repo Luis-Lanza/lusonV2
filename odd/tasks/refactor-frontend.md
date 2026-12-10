@@ -150,7 +150,11 @@ commit when it closes.
   After the movement nothing inside `http.send` can throw it (the function never throws), so the
   guard is unreachable; the verifier proved the only way to observe the difference is a fetcher that
   throws a module error class, which a real `fetch` cannot do. Any other thrown value is `network`,
-  which is the classifier's consistent answer.
+  which is the classifier's consistent answer. The same removal happened in `warehouseTransfersAPI`
+  in part 2b-1, and so did two cousins of the same family: `reply.headers?.get(...)` where the base
+  called `headers.get(...)`, so a reply with no `Headers` object now yields the module's
+  `invalid_response` instead of a raw `TypeError` — reachable only with a hand-built test double,
+  never with a real `Response`.
 
 - **The web suite's load-sensitive tests, now measured instead of rumoured.** Eleven full runs on
   2026-12-09, split evenly around T1's diff: **six with the change (two red) and five on the base
@@ -225,7 +229,23 @@ commit when it closes.
   routes eighteen more modules through the same function. Useful for part 2: every remaining `fetch(`
   already sends `credentials:'same-origin'` and `cache:'no-store'`, so the options do not diverge —
   what diverges is shape (extra headers, byte answers).
-- **L8.** T2 part 2a closed in `d367f05` (12 modules, 5600 passed | 1 skipped, typecheck 0, lint 320
+- **L9.** T2 part 2b-1 closed: the byte-answer option (`answer: 'text' | 'bytes'`, a byte answer carries
+  `bytes` and `raw: ''`), `transferAPI`, `transferUnifiedReconciliationAPI` and `warehouseTransfersAPI`
+  migrated, and `metricsAPI`'s `metricsJSONContentType`/`metricsTransportFailure` deleted with zero
+  references left in `src/` (A3 closed). `fetch` owners are down to the four `lossless-json` modules
+  plus `shared/http.ts`. Verified from the parent's tree (5613 passed | 1 skipped, typecheck 0, lint
+  320) and independently: the verifier drove candidate and base side by side over 12 restitution and
+  10 unified read scenarios plus 9 warehouse wire scenarios and found the fetch `url`, the init and the
+  outcome identical in every cell, with one negative control (deleting the stated-bag clause fails four
+  parity tests, so that pin is real). Its advisories are the A2 family in Follow-up. Thirteen durable
+  tests landed in `transfer-transport.answer.test.ts`, including **the first call site in the whole
+  suite for the warehouse audit read**, which had none — that is what makes moving it in T5 safe.
+  Honest limit of that net: the reconciliation strictness claim leans on the restitution case (whose
+  loose decoding is a body the parser admits), so dropping `fatal: true` in the reconciliation module
+  alone would not flip it. Three full runs during this unit each hit one instance of the documented
+  load-sensitive flake, in a different test each time (`WarrantyCases` S30, `TransferPending`, and a
+  third), each green alone — the family is now measured, not suspected.
+- **L8.** T2 part 2a closed in `d367f05` (12 modules, 5604 passed | 1 skipped, typecheck 0, lint 320
   = base, no pre-existing test edited, `fetch` owners down from 19 modules to 7). The independent
   verifier probed the two things I would not take on trust: the header merge keeps `Content-Type`
   and `X-CSRF-Token` authoritative in every case variant, a CRLF smuggling attempt dies before the

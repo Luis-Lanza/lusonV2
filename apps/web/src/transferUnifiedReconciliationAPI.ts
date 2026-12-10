@@ -1,3 +1,4 @@
+import { createHttp, type HttpRequest } from './shared/http';
 import { captureDecisionRecord } from './transferDecisionRecovery';
 import { transferDetailPath, type TransferRecord } from './transferModel';
 import { countActorLocation, parseCountCorrectionError } from './transferCountCorrectionModel';
@@ -23,25 +24,28 @@ function context(original: TransferRecord) {
   if (record.status !== 'received') throw new Error();
   return Object.freeze({ record, path: transferDetailPath(record.id) + '/unified-reconciliations' });
 }
+function readHeaders(options: TransferReadOptions): Readonly<Record<string, string>> {
+  return options.passive === true ? { 'X-Luson-Passive': '1' } : {};
+}
 /** Prepared transport only: no registration, automatic retries or session effects. */
 export function createUnifiedReconciliationAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
-  async function request<T>(path: string, init: RequestInit, parse: (raw: string) => T): Promise<T> {
-    const writing = init.method === 'POST';
-    let reply: Response; let bytes: ArrayBuffer;
-    try { reply = await fetch(path, init); bytes = await reply.arrayBuffer(); }
-    catch (error) {
-      const aborted = init.signal?.aborted || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-      throw new UnifiedReconciliationAPIError(aborted ? 'aborted' : 'network', null, writing);
-    }
-    const malformed = () => new UnifiedReconciliationAPIError('invalid_response', reply.status, writing);
+  const http = createHttp(fetch);
+  async function request<T>(sent: HttpRequest, parse: (raw: string) => T): Promise<T> {
+    const writing = sent.method === 'POST';
+    // The answer is read as bytes: this module decodes it itself, strictly, before it admits any JSON
+    // evidence or server error envelope.
+    const outcome = await http.send({ ...sent, answer: 'bytes' });
+    if (outcome.kind === 'refused') throw new UnifiedReconciliationAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new UnifiedReconciliationAPIError(outcome.failure, null, writing);
+    const malformed = () => new UnifiedReconciliationAPIError('invalid_response', outcome.status, writing);
     let raw: string;
-    try { raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { throw malformed(); }
-    if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 200) {
+    try { raw = new TextDecoder('utf-8', { fatal: true }).decode(outcome.bytes); } catch { throw malformed(); }
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== 200) {
       let code: string;
       try { code = parseCountCorrectionError(raw); } catch { throw malformed(); }
-      if (!serverCodes[reply.status]?.includes(code)) throw malformed();
-      throw new UnifiedReconciliationAPIError(code as TransferErrorCode, reply.status, writing && reply.status === 503);
+      if (!serverCodes[outcome.status]?.includes(code)) throw malformed();
+      throw new UnifiedReconciliationAPIError(code as TransferErrorCode, outcome.status, writing && outcome.status === 503);
     }
     try { return parse(raw); } catch { throw malformed(); }
   }
@@ -61,8 +65,8 @@ export function createUnifiedReconciliationAPI(fetch: typeof globalThis.fetch = 
       return Object.freeze({ ...base, actor, action, payload, csrf, signal });
     });
     const body = JSON.stringify(captured.payload, (_key, value: unknown) => typeof value === 'bigint' ? value.toString() : value);
-    return request(captured.path + '/' + captured.action, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: captured.signal,
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': captured.csrf }, body }, raw => {
+    return request({ path: captured.path + '/' + captured.action, method: 'POST', csrf: captured.csrf,
+      body, signal: captured.signal }, raw => {
       const op = parseUnifiedReconciliationOperation(raw, captured.record), p = captured.payload;
       if (op.request_id !== BigInt(captured.record.id) || op.actor_location_id !== captured.actor || op.action !== captured.action
         || op.variant_id !== p.variant_id || op.operation_key !== p.operation_key || op.expected_revision !== p.expected_revision
@@ -76,8 +80,9 @@ export function createUnifiedReconciliationAPI(fetch: typeof globalThis.fetch = 
   return {
     async read(original: TransferRecord, options: TransferReadOptions = {}) {
       const captured = local(() => context(original));
-      return request(captured.path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: options.signal,
-        headers: options.passive === true ? { 'X-Luson-Passive': '1' } : {} }, raw => parseUnifiedReconciliations(raw, captured.record));
+      // The read is stated before any await: callers cannot reclassify an in-flight read.
+      return request({ path: captured.path, signal: options.signal, headers: readHeaders(options) },
+        raw => parseUnifiedReconciliations(raw, captured.record));
     },
     propose(original: TransferRecord, actor: number, input: UnifiedReconciliationProposalInput, csrf: string, signal?: AbortSignal) {
       return write(original, actor, 'propose', input, csrf, signal);

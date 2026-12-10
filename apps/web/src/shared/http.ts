@@ -5,10 +5,11 @@
  * Every screen used to hand-roll the same trio -- the JSON content-type check, the CSRF token shape
  * and the header it guards, the abort/network classifier, the body text read -- in its own `*API.ts`.
  * This module owns that mechanical part once. What it does NOT own is any failure vocabulary: it
- * never throws, and it maps no status to any module's code. It hands back the status and the raw text
- * of the answer, plus whether the body is JSON at all, and the caller decides what that means -- the
- * `*APIError` class, the admitted-status map and the Spanish messages stay in the module that
- * publishes them, so two screens never share a vocabulary by accident.
+ * never throws, and it maps no status to any module's code. It hands back the status and the body of the
+ * answer -- as text, or as the bytes a module that decodes the answer itself needs -- plus whether the body
+ * is JSON at all, and the caller decides what that means -- the `*APIError` class, the admitted-status map
+ * and the Spanish messages stay in the module that publishes them, so two screens never share a vocabulary
+ * by accident.
  *
  * No module outside this one calls `fetch(`: every read and every write is described here.
  */
@@ -46,6 +47,14 @@ export function httpTransportFailure(error: unknown, signal?: AbortSignal): Http
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 /**
+ * How the answer's body is read. `text` is the ordinary read of this API and what every module of this app
+ * takes; `bytes` is the read of the two modules that decode the answer themselves and strictly, because a
+ * byte sequence that is not UTF-8 at all is a different answer from one that decodes to replacement
+ * characters. The two are one read of one body, chosen by the request, and never a second request.
+ */
+export type HttpAnswer = 'text' | 'bytes';
+
+/**
  * The body of a request: the serialised JSON the calling module composed, or the multipart form it framed
  * for the one write that carries a file. The form is sent as it is, because the boundary it travels with
  * is the browser's and stating a content type over it would break the write.
@@ -70,7 +79,8 @@ export interface HttpRequest {
    * The headers this request carries of its own -- the passive badge of a background read, or a token a
    * caller composed itself. They are additive: the two rules above stay authoritative, so an extra that
    * spells the content type of a body or the token of a write is not that header and never replaces it.
-   * Names are compared case-insensitively, the way the wire compares them.
+   * Names are compared case-insensitively, the way the wire compares them. A request that states a bag
+   * states it, even an empty one; a request that states none sends no header set at all.
    */
   readonly headers?: Readonly<Record<string, string>>;
   /**
@@ -80,6 +90,11 @@ export interface HttpRequest {
    */
   readonly credentials?: RequestCredentials;
   readonly cache?: RequestCache;
+  /**
+   * How the answer's body is read: as the text every module of this app parses, or as the bytes a module
+   * that decodes strictly needs. It is `text` when the request states nothing.
+   */
+  readonly answer?: HttpAnswer;
   readonly signal?: AbortSignal;
 }
 
@@ -96,12 +111,18 @@ export type HttpOutcome =
   | { readonly kind: 'refused'; readonly refusal: HttpRefusal }
   /** The request never reached an answer: the transport was interrupted or unreachable. */
   | { readonly kind: 'transport'; readonly failure: HttpTransportFailure }
-  /** One answer: its status, its body text, and whether that body is this API's JSON at all. */
+  /** One answer: its status, its body, and whether that body is this API's JSON at all. */
   | {
     readonly kind: 'answer';
     readonly status: number;
+    /** The body as text; the empty string when the request asked for the body as bytes. */
     readonly raw: string;
     readonly json: boolean;
+    /**
+     * The body as bytes, present exactly when the request asked for them and absent otherwise: an answer
+     * carries the one read that was asked for, so a text caller can never mistake bytes for text.
+     */
+    readonly bytes?: Uint8Array;
   };
 
 /** The transport, bound to one `fetch` so a test can inject its own. */
@@ -112,13 +133,15 @@ export interface Http {
 export function createHttp(fetch: typeof globalThis.fetch = globalThis.fetch): Http {
   /**
    * Builds one request, sends it and reads the answer. The headers are built here and only for what the
-   * request really carries: a read travels with none, a serialised body brings the JSON content type (a
-   * multipart one states its own boundary), and a token brings `X-CSRF-Token` -- never empty, and never a
-   * token this API could not send. The headers a caller states itself are added, never substituted: an
-   * extra of the same name spells neither the content type nor the token and does not travel.
+   * request really carries: a serialised body brings the JSON content type (a multipart one states its own
+   * boundary), and a token brings `X-CSRF-Token` -- never empty, and never a token this API could not send.
+   * The headers a caller states itself are added, never substituted: an extra of the same name spells
+   * neither the content type nor the token and does not travel. A request that states neither of those and
+   * no bag of its own travels with no header at all.
    */
   async function send(request: HttpRequest): Promise<HttpOutcome> {
-    const { path, method = 'GET', body, csrf, signal, credentials = 'same-origin', cache = 'no-store' } = request;
+    const { path, method = 'GET', body, csrf, signal, answer = 'text',
+      credentials = 'same-origin', cache = 'no-store' } = request;
     if (csrf !== undefined && !csrfTokenIsValid(csrf)) {
       return { kind: 'refused', refusal: 'invalid_csrf' };
     }
@@ -131,20 +154,26 @@ export function createHttp(fetch: typeof globalThis.fetch = globalThis.fetch): H
       const stated = Object.keys(headers).some(set => set.toLowerCase() === name.toLowerCase());
       if (!stated) headers[name] = value;
     }
-    const carriesHeaders = Object.keys(headers).length > 0;
+    // A request that states a bag states it, even an empty one: an empty bag and no bag are the same
+    // request on the wire, and the caller's shape is the one it was pinned on. A request that states no
+    // bag sends none at all.
+    const carriesHeaders = Object.keys(headers).length > 0 || request.headers !== undefined;
     let reply: Response;
-    let raw: string;
+    let raw = '';
+    let read: Uint8Array | undefined;
     try {
       reply = await fetch(path, { method, credentials, cache, signal,
         ...(carriesHeaders ? { headers } : {}), ...(body === undefined ? {} : { body }) });
-      raw = await reply.text();
+      if (answer === 'bytes') read = new Uint8Array(await reply.arrayBuffer());
+      else raw = await reply.text();
     } catch (error) {
-      // A reply whose text could not be read is not evidence about anything: there is nothing to judge.
+      // A reply whose body could not be read is not evidence about anything: there is nothing to judge.
       return { kind: 'transport', failure: httpTransportFailure(error, signal) };
     }
     return { kind: 'answer', status: reply.status, raw,
       // A reply that states no headers states no content type: its body is not this API's JSON.
-      json: jsonContentType.test(reply.headers?.get('Content-Type') ?? '') };
+      json: jsonContentType.test(reply.headers?.get('Content-Type') ?? ''),
+      ...(read === undefined ? {} : { bytes: read }) };
   }
 
   return { send };

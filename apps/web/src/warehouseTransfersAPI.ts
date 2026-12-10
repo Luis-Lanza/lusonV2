@@ -13,9 +13,9 @@
  * flag on purpose (S5), so that decision is the screen's and the paper stays the acta route's own authority.
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
+import { createHttp } from './shared/http';
 import {
-  metricsErrorMessages, metricsInstantIsValid, metricsInvalidResponseMessage, metricsJSONContentType,
-  metricsTransportFailure, type MetricsErrorCode,
+  metricsErrorMessages, metricsInstantIsValid, metricsInvalidResponseMessage, type MetricsErrorCode,
 } from './metricsAPI';
 
 /**
@@ -466,30 +466,29 @@ function parseWarehouseError(raw: string, status: number): WarehouseTransferErro
  * one.
  */
 export function createWarehouseTransfersAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
   /** One read of the audit: only its own 200 JSON answer is evidence about the branches. */
   async function read(path: string, signal?: AbortSignal): Promise<WarehouseTransferAnswer> {
     let asked: WarehouseRequest;
     try { asked = warehouseRequest(path); } catch { throw new WarehouseTransferAPIError('invalid_request', null); }
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-      raw = await reply.text();
-    } catch (error) {
-      if (error instanceof WarehouseTransferAPIError) throw error;
-      const failure = metricsTransportFailure(error, signal);
-      throw new WarehouseTransferAPIError(failure.code, failure.status);
+    const outcome = await http.send({ path, signal });
+    // This read states no token, so the transport has nothing to refuse here; a refusal is still the
+    // invalid request it is, and never a request this screen silently swallowed.
+    if (outcome.kind === 'refused') throw new WarehouseTransferAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') {
+      throw new WarehouseTransferAPIError(outcome.failure, null);
     }
-    const malformed = () => new WarehouseTransferAPIError('invalid_response', reply.status);
+    const malformed = () => new WarehouseTransferAPIError('invalid_response', outcome.status);
     // A proxy page or a non-JSON body is never evidence about the branches.
-    if (!metricsJSONContentType.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 200) {
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== 200) {
       let code: WarehouseTransferErrorCode;
-      try { code = parseWarehouseError(raw, reply.status); } catch { throw malformed(); }
-      throw new WarehouseTransferAPIError(code, reply.status);
+      try { code = parseWarehouseError(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new WarehouseTransferAPIError(code, outcome.status);
     }
     let answer: WarehouseTransferAnswer;
-    try { answer = parseWarehouseTransferAnswer(raw); } catch { throw malformed(); }
+    try { answer = parseWarehouseTransferAnswer(outcome.raw); } catch { throw malformed(); }
     // The answer states the read it answered: the page, its size and the state the filter applied. A page
     // or a size that differs is another read, and the screen would print a page it never asked for beside a
     // total it does not describe.
