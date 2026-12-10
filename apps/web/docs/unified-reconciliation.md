@@ -247,7 +247,7 @@ the real browser; source assembly checks alone were not treated as runtime proof
 From `apps/web`, the self-contained UI checks need no generated seam input:
 
 ```sh
-npm test -- src/TransferUnifiedReconciliation.test.tsx src/TransferDetail.unified.test.tsx src/TransferUnifiedReconciliationHistory.test.tsx src/transferUnifiedReconciliationView.test.ts
+npm test -- src/features/transfer/TransferUnifiedReconciliation.test.tsx src/features/transfer/TransferDetail.unified.test.tsx src/features/transfer/TransferUnifiedReconciliationHistory.test.tsx src/features/transfer/transferUnifiedReconciliationView.test.ts
 npm run typecheck
 ```
 
@@ -264,7 +264,7 @@ real App inventory controller, immutable receipt/history and exact recovery.
 Recovery engine checks remain separate:
 
 ```sh
-npm test -- src/transferUnifiedReconciliationRecovery.test.ts src/transferUnifiedReconciliationStore.test.ts src/useTransferUnifiedReconciliations.test.tsx
+npm test -- src/features/transfer/transferUnifiedReconciliationRecovery.test.ts src/features/transfer/transferUnifiedReconciliationStore.test.ts src/features/transfer/useTransferUnifiedReconciliations.test.tsx
 ```
 
 ## Actual HTTP-to-codec seam
@@ -285,7 +285,7 @@ production HTTP mutation routes are enabled and separately tested.
 From `apps/web`, pass the absolute captured stdout path explicitly:
 
 ```sh
-LUSON_UNIFIED_SEAM_STDOUT=/absolute/system-scratch/go.stdout npm test -- --no-cache src/transferUnifiedReconciliationSeam.test.ts
+LUSON_UNIFIED_SEAM_STDOUT=/absolute/system-scratch/go.stdout npm test -- --no-cache src/features/transfer/transferUnifiedReconciliationSeam.test.ts
 ```
 
 Missing input, a missing/duplicate export line, or rejected wire evidence fails;

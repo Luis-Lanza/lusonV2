@@ -376,8 +376,8 @@ browser resources. The prior R03 full-suite result was 145 passing tests; it and
 the 107-test history above are not new R04 run claims. Focused checks:
 
 ```sh
-npm --prefix apps/web run test -- src/transferModel.test.ts src/transferAPI.test.ts
-npm --prefix apps/web run test -- src/transferModel.test.ts src/transferAPI.test.ts -t 'R04'
+npm --prefix apps/web run test -- src/domains/transferModel.test.ts src/features/transfer/transferAPI.test.ts
+npm --prefix apps/web run test -- src/domains/transferModel.test.ts src/features/transfer/transferAPI.test.ts -t 'R04'
 ```
 
 At R04a1, hooks/epoch guards and single-stream callback integration were later
@@ -434,8 +434,8 @@ suite results of 107, 145 and 224 tests remain historical. R04 stays open for UI
 R05 actual independent-browser verification remains pending. Focused checks:
 
 ```sh
-npm --prefix apps/web run test -- src/useTransfers.test.ts src/App.test.tsx src/useRealtime.test.ts
-npm --prefix apps/web run test -- src/useTransfers.test.ts src/App.test.tsx src/useRealtime.test.ts -t 'R04'
+npm --prefix apps/web run test -- src/features/transfer/useTransfers.test.ts src/App.test.tsx src/useRealtime.test.ts
+npm --prefix apps/web run test -- src/features/transfer/useTransfers.test.ts src/App.test.tsx src/useRealtime.test.ts -t 'R04'
 ```
 
 The R04 title filter excludes historical/R03 titles; it is not full-suite skipping.
@@ -503,8 +503,8 @@ R04 remains open for creation/cart/review and private views; R05 actual browser
 transport/layout is still pending. Focused checks from repository root:
 
 ```sh
-npm --prefix apps/web run test -- src/transferCart.test.ts src/sourceInventory.test.ts
-npm --prefix apps/web run test -- src/transferCart.test.ts src/sourceInventory.test.ts -t 'R04'
+npm --prefix apps/web run test -- src/features/transfer/transferCart.test.ts src/features/transfer/sourceInventory.test.ts
+npm --prefix apps/web run test -- src/features/transfer/transferCart.test.ts src/features/transfer/sourceInventory.test.ts -t 'R04'
 ```
 
 ## R04b2b branch creation workspace
@@ -545,8 +545,8 @@ acceptance remain pending. Component and App mocks are deterministic checks only
 Focused checks from repository root:
 
 ```sh
-npm --prefix apps/web run test -- src/TransferCreation.test.tsx src/App.test.tsx
-npm --prefix apps/web run test -- src/TransferCreation.test.tsx src/App.test.tsx -t 'R04b2b'
+npm --prefix apps/web run test -- src/features/transfer/TransferCreation.test.tsx src/App.test.tsx
+npm --prefix apps/web run test -- src/features/transfer/TransferCreation.test.tsx src/App.test.tsx -t 'R04b2b'
 ```
 
 The title filter excludes historical cases; it is not a full-suite skip claim.
@@ -758,8 +758,8 @@ Manual user checklist (not executed):
 Suggested focused verification from `apps/web`, for the parent/verifier:
 
 ```sh
-npm test -- --run src/transferModel.test.ts src/transferAPI.test.ts src/transferDispatchRecovery.test.ts src/transferDecisionRecovery.test.ts
-npm test -- --run src/useTransfers.test.ts src/TransferDispatch.test.tsx src/TransferCreation.test.tsx src/TransferPending.test.tsx src/TransferDetail.test.tsx src/TransferReview.test.tsx src/App.test.tsx
+npm test -- --run src/domains/transferModel.test.ts src/features/transfer/transferAPI.test.ts src/features/transfer/transferDispatchRecovery.test.ts src/features/transfer/transferDecisionRecovery.test.ts
+npm test -- --run src/features/transfer/useTransfers.test.ts src/features/transfer/TransferDispatch.test.tsx src/features/transfer/TransferCreation.test.tsx src/features/transfer/TransferPending.test.tsx src/features/transfer/TransferDetail.test.tsx src/features/transfer/TransferReview.test.tsx src/App.test.tsx
 npm test
 npm run typecheck
 ```
