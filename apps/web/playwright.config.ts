@@ -104,6 +104,17 @@ export default defineConfig({
       testMatch: /auditoria-despachos\/.*\.spec\.ts/,
       dependencies: ['sesiones'],
     },
+    // La venta mayorista (odd/tasks/venta-mayorista.md; T7 de odd/tasks/refactor-frontend.md): su dueño es el
+    // Almacén, y su plata y su stock son los del Almacén, así que la suite la ejerce con esa sesión en un
+    // navegador propio y no con la sucursal A que declara `use`. Cada spec arma su batería, su precio
+    // mayorista, su stock y su negocio con los actos públicos de la suite, así que no necesita el piso de
+    // stock de la sucursal: depende sólo de las sesiones, y se declara antes de `flujos` por la misma razón
+    // que el consolidado, el libro y la auditoría.
+    {
+      name: 'mayorista',
+      testMatch: /wholesale\/.*\.spec\.ts/,
+      dependencies: ['sesiones'],
+    },
     // El resto del producto, un directorio por grupo de pantallas (odd/tasks/e2e-all-flows.md).
     {
       name: 'flujos',

@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useInventory } from './useInventory';
-import { decisionOwner } from './transferDecisionRecovery';
-import { appliedSnapshot, deferred } from './transferDispatchReconciliationStoreFixtures';
+import { decisionOwner } from './features/transfer/transferDecisionRecovery';
+import { appliedSnapshot, deferred } from './features/transfer/transferDispatchReconciliationStoreFixtures';
 class QuietSource {
   addEventListener() {}
   removeEventListener() {}

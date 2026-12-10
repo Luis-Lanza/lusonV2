@@ -271,7 +271,7 @@ jobs:
         working-directory: apps/web
         env:
           LUSON_UNIFIED_SEAM_STDOUT: /tmp/luson-unified-seam.out
-        run: npm test -- src/transferUnifiedReconciliationSeam.test.ts
+        run: npm test -- src/features/transfer/transferUnifiedReconciliationSeam.test.ts
 
       # `run` already tears the fixture down on success, on failure and on
       # SIGTERM. This second pass also runs after a cancellation, and `down`

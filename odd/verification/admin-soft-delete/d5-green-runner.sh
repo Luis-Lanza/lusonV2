@@ -27,6 +27,6 @@ run() {
   printf '%s: exit %s\n' "$name" "$code"
   return "$code"
 }
-run focused npm test -- src/AccountAdministration.test.tsx src/App.test.tsx src/useInventory.test.ts src/model.test.ts
+run focused npm test -- src/features/admin/AccountAdministration.test.tsx src/App.test.tsx src/useInventory.test.ts src/domains/model.test.ts
 run suite npm test
 run build npm run build

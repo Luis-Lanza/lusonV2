@@ -10,7 +10,7 @@ import {
  * (`apps/api/docs/transfers-api.md:350`, «Destination-only finalized receipt»): lo que el destino cuenta
  * se acredita con el mínimo entre lo recibido y lo enviado (`transfers-api.md:385`), y el faltante queda
  * registrado como excepción inmutable. El envío no tiene equivalente —el despacho consume el documento
- * entero y la pantalla lo declara «sin selección parcial» (`apps/web/src/TransferDispatch.tsx:164`)—, así
+ * entero y la pantalla lo declara «sin selección parcial» (`apps/web/src/features/transfer/TransferDispatch.tsx:164`)—, así
  * que este es el único acto parcial que existe.
  *
  * La prueba cuenta 3 de las 4 unidades despachadas y afirma lo que el operador ve antes y después de

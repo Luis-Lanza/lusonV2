@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InventoryView } from './App';
-import type { Metadata, Query, Session } from './model';
-import { createTransferRecovery } from './transferRecovery';
+import type { Metadata, Query, Session } from './domains/model';
+import { createTransferRecovery } from './features/transfer/transferRecovery';
 import type { Controller, TransferAuthority } from './useInventory';
 
 // App only mounts InventoryView for an authenticated identity without a pending
