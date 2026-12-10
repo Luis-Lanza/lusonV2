@@ -116,7 +116,7 @@ commit when it closes.
   PASS-with-findings with no weakened guard. **Part 2b open:** `salesAPI`, `closingsAPI`,
   `purchasesAPI`, `proformasAPI` (the three `lossless-json` parsers), `transferAPI`,
   `transferUnifiedReconciliationAPI` (raw `Response` and `arrayBuffer` answers, so the byte-answer
-  option is still missing) and `warehouseTransfersAPI`. **Part 2c closed** in this unit's commit, and
+  option is still missing) and `warehouseTransfersAPI`. **Part 2c closed** in `4f68a4d`, and
   with it **S3 is met**: `fetch(` lives only in `shared/http.ts`. `sourceInventory.ts` — a transport
   hidden behind a `fetcher` parameter that the grep could not see — migrated with the one option that
   made it honest, `readBody?: (status, json) => boolean`: refused, the answer's body is never read,
