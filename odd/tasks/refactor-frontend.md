@@ -551,3 +551,13 @@ commit when it closes.
   1,000 ms budget under a worker per file. The practical rule this vertical leaves behind is not «the
   suite is green» but **«the suite's green is a claim about a specific run», so a red is re-run by file
   before it is believed — and an exit code taken from the tail of a pipe is not the runner's.**
+
+- **L24.** The human chose to close the vertical as delivered — «Cerrar así y publicar» — rather than open
+  the behaviour cut that would unblock T6's strong rule. So this branch ends at T1-T5 closed, T7 closed
+  and T6 in its weak form, with the strong lock, the barrels, the size warning, `useInventory`'s move,
+  `App.tsx`'s move, the oversized modules and the suite's flake all **deferred with their reasons
+  measured** (L23) instead of silently dropped. The delivery is one PR against `master`: the repository
+  has no contribution policy and no PR template of its own, so nothing there requires chained slices, and
+  the 41 commits are already one coherent unit per task — the body maps commits to tasks so review can be
+  read commit by commit. If the reviewer would rather have smaller slices, splitting is a git operation on
+  a finished branch and costs nothing but re-review.
