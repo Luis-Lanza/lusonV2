@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import TransferDate from './shared/TransferDate';
-import { formatMoney, moneyCents } from './shared/money';
+import TransferDate from '../../shared/TransferDate';
+import { formatMoney, moneyCents } from '../../shared/money';
 import {
   defaultQuotePageSize, maxQuoteSearch, maxVoidMotive, maxVoidNote, prepareVoidQuote, proformaDay,
   quotePageSizes, quoteStatusLabel, validityPassed, voidMotiveLabel,
   type QuoteHistoryQuery, type QuoteStatusFilter,
-} from './proformasModel';
+} from './model';
 import {
   ProformasAPIError, createProformasAPI, proformasErrorMessages, quoteDetailUnavailable,
   quoteHistoryUnavailable, quoteSheetPath, type QuoteDocument, type QuotePage, type QuoteSummary,
-} from './proformasAPI';
+} from './api';
 import './proformas.css';
 
 interface HistoryState {

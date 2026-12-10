@@ -6,8 +6,8 @@ import {
   quoteVoidMotiveMessage, quoteVoidNoteMessage, quoteVoidMotiveRequired, quotePriceFloorMessage, setQuotedPrice,
   setQuotedQuantity, validityPassed, validityWindow, voidMotiveLabel, quoteStatusLabel,
   type QuotableEntry, type QuoteLine,
-} from './proformasModel';
-import { formatMoney, moneyCents, typedMoney } from './domains/pointOfSaleModel';
+} from './model';
+import { formatMoney, moneyCents, typedMoney } from '../../domains/pointOfSaleModel';
 
 const entry = (overrides: Partial<QuotableEntry> = {}): QuotableEntry => ({
   catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL', detail: '35 Ah',

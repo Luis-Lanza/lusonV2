@@ -7,11 +7,11 @@
  * belong to the server, whose address the body never names.
  */
 
-import { validSearch } from './domains/model';
-import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './domains/pointOfSaleModel';
+import { validSearch } from '../../domains/model';
+import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from '../../domains/pointOfSaleModel';
 import {
   centsToMoney, formatMoney, maxMoneyCents as maxSaleCents, moneyCents, parseTypedMoney,
-} from './shared/money';
+} from '../../shared/money';
 
 export type QuoteKind = 'battery' | 'other';
 

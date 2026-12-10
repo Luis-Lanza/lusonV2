@@ -1,13 +1,13 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { createCatalogPricesAPI } from './domains/catalogPricesAPI';
-import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './domains/pointOfSaleModel';
-import { centsToMoney, moneyCents } from './shared/money';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { createCatalogPricesAPI } from '../../domains/catalogPricesAPI';
+import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from '../../domains/pointOfSaleModel';
+import { centsToMoney, moneyCents } from '../../shared/money';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 import {
   defaultQuotePageSize, maxQuoteID, maxQuoteLines, maxQuotePage, maxQuoteQuantity, maxValidDays,
   minValidDays, quotePageSizes, validQuoteSearch,
   type CreateQuoteInput, type QuoteHistoryQuery, type QuoteKind, type QuoteStatus, type VoidQuoteInput,
-} from './proformasModel';
+} from './model';
 
 /**
  * Transport of the quote document: its branch catalogue, its creation, its history, its detail

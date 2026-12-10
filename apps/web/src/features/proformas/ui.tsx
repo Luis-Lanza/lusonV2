@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './domains/pointOfSaleModel';
-import { formatMoney, moneyCents, typedMoney } from './shared/money';
+import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from '../../domains/pointOfSaleModel';
+import { formatMoney, moneyCents, typedMoney } from '../../shared/money';
 import {
   addQuoted, belowSuggested, belowSuggestedAmount, changeQuotedQuantity, defaultQuotePageSize,
   defaultValidDays, emptyQuoteCustomer, lineSubtotal, maxQuoteLines, parseValidDays, prepareQuote, proformaDay,
@@ -8,11 +8,11 @@ import {
   quotePageSizes, quotePriceFloorMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage, removeQuoted,
   setQuotedPrice, setQuotedQuantity, validityWindow,
   type QuotableEntry, type QuoteCart, type QuoteCustomer, type QuoteKind, type QuoteLine,
-} from './proformasModel';
+} from './model';
 import {
   ProformasAPIError, branchPricingUnavailable, createProformasAPI, proformasErrorMessages,
   quoteCatalogUnavailable, quoteSheetPath, type BranchPricing, type QuoteCatalogPage, type QuoteDocument,
-} from './proformasAPI';
+} from './api';
 import './proformas.css';
 
 /** The kind tabs of the catalogue page: the same two kinds the counter publishes, plus both. */

@@ -6,8 +6,8 @@ import {
   quoteHistoryPath, quoteSheetPath, quoteVoidPath, summariseBranchPricing, validQuoteCatalogQuery,
   validQuoteHistoryQuery,
   type QuoteCatalogPage, type QuotePage,
-} from './proformasAPI';
-import type { CreateQuoteInput } from './proformasModel';
+} from './api';
+import type { CreateQuoteInput } from './model';
 
 const csrf = 'c'.repeat(43);
 const json = (body: unknown, status = 200) => new Response(

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import Proformas, { pricedLabel } from './Proformas';
-import { quotePriceFloorMessage, quoteValidityMessage } from './proformasModel';
+import Proformas, { pricedLabel } from './ui';
+import { quotePriceFloorMessage, quoteValidityMessage } from './model';
 
 const csrf = 'c'.repeat(43);
 const json = (body: unknown, status = 200) => new Response(
