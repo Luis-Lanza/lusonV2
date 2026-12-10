@@ -167,8 +167,10 @@ commit when it closes.
     import lines, 4,093 lines identical; its models and transport were already in `domains/`, so no
     `api.ts`, no `model.ts` and nothing renamed.
     **Round 6 closed** in `33fc453`: `features/stock` (three screens, three transports, three models, two
-    stylesheets, nine tests, 20 files, 37 import lines, 11,901 lines identical). **Rounds 7-9 open:**
-    `features/admin` (2), `features/catalog` (5), `features/pos` (2).
+    stylesheets, nine tests, 20 files, 37 import lines, 11,901 lines identical). **Round 7 closed** in
+    `bcf8b50`: `features/admin` (2 screens, 8 files, 13 import lines, 1,375 lines identical). **Round 8
+    closed** in `2a0d07c`: `features/catalog` (5 screens, 11 modules, 11 tests, 22 files, 37 import lines,
+    6,816 lines identical). **Round 9 open:** `features/pos` (2 screens, plus `point-of-sale.css`).
   - **Rounds 5-9:** `features/warranty` (4), `features/stock` (3), `features/admin` (2),
     `features/catalog` (5), and last `features/pos` — which owns nothing until `pointOfSaleModel` and
     `salesAPI` are homed, so `PointOfSale.tsx` and `SalesHistory.tsx` are the only screens still flat at
@@ -456,3 +458,16 @@ commit when it closes.
   stayed in `domains/` although warranty screens use it: a module's home is decided by who reads it, not by
   whose screens happen to feature it. `../../useInventory` grew by one module (`Purchases`) and remains the
   single blocker of the strong rule.
+
+- **L20.** Rounds 7 and 8 closed: `features/admin` (8 files, 13 import lines, 1,375 lines identical) and
+  `features/catalog` (22 files, 37 import lines, 6,816 lines identical). Neither renamed anything, and
+  neither decided that after the fact: L19's boundary — **`ui.tsx` marks a feature whose contract has a
+  root, and a star has no root** — was applied before the round ran, and the catalogue's star was verified
+  before being relied on rather than assumed. `password.css` travelled with `admin` although `App.tsx` uses
+  its `.password-gate` class, because class usage is not an import edge; the importer set decides, as it
+  did for `Purchases` in round 6. Catalogue is the first cluster with **no declared exception at all**.
+  Three rounds in a row now show the same shape — star clusters, no renames — and that is the rule working,
+  not the work getting lazy. **The flake, measured again from the parent's tree**: a full run after round 8
+  failed six tests across five files (`App.test.tsx` ×2, `UsedStock`, `TransferPending`, `TransferReceipt`,
+  `useTransfers`), none in a file the round touched, and those five files alone give 741 passing — so the
+  family is intact, and a parity claim is only honest when it carries that re-run behind it.
