@@ -106,7 +106,17 @@ commit when it closes.
   `warrantyCasesAPI.ts:137`, `transferAPI.ts:29`, `useInventory.ts:35-37`) and a byte answer
   (`arrayBuffer()` in `transferAPI.ts:86`, `transferUnifiedReconciliationAPI.ts:31`) — and
   `warehouseTransfersAPI` must move before `metricsAPI` can drop its leftover
-  `metricsJSONContentType`/`metricsTransportFailure`.
+  `metricsJSONContentType`/`metricsTransportFailure`. **Part 2a closed** in this unit's commit (L8): the
+  extra-headers option plus three widenings the delegated modules forced, each declared — `body`
+  accepts `FormData` because `cashAPI` uploads a photo (no content type, the browser owns the
+  boundary), the header bag is a plain record so the pre-existing `init.headers['X-CSRF-Token']`
+  assertions still hold without editing a test, and `credentials`/`cache` are passable so
+  `useInventory`'s `...init` keeps winning. Twelve modules migrated (54 `fetch` sites in 19 modules
+  are now 12 in 7), +39/−51 style movement, no pre-existing test edited, independently verified
+  PASS-with-findings with no weakened guard. **Part 2b open:** `salesAPI`, `closingsAPI`,
+  `purchasesAPI`, `proformasAPI` (the three `lossless-json` parsers), `transferAPI`,
+  `transferUnifiedReconciliationAPI` (raw `Response` and `arrayBuffer` answers, so the byte-answer
+  option is still missing) and `warehouseTransfersAPI`.
 - [ ] **T3 — `shared/ui/`.** The repeated pieces the screens already duplicate: the money wrapper, the
   date cell that currently lives alone in `shared/`, the chips, the pager and the notice. Specs: S1,
   S5. Route: `apps/web/src/shared`. Commit: pending.
@@ -130,7 +140,11 @@ commit when it closes.
   check refuses a *malformed* token but the absence of one is a read's absence. Hardening it — a
   non-GET method requiring a token, its own spec and its own test — is a separate slice, deliberately
   not folded into a movement, and it is not pinned as behaviour today because pinning it would
-  freeze the hole.
+  freeze the hole. The verifier sharpened it: with `csrf` absent, a caller-supplied `x-csrf-token`
+  header also travels unvalidated (`useInventory` did exactly that at the base), and a caller-stated
+  `Content-Type` beside a `FormData` body would break the multipart boundary. Neither is reachable
+  from a screen today; the type does not prevent them, only convention does, and both belong to the
+  same hardening slice.
 - **The removed `instanceof` rethrow (A2) is deliberate.** `metricsAPI`, `ledgerAPI` and
   `metricsConsolidatedAPI` used to rethrow their own error class from the `catch` around the fetch.
   After the movement nothing inside `http.send` can throw it (the function never throws), so the
@@ -211,3 +225,14 @@ commit when it closes.
   routes eighteen more modules through the same function. Useful for part 2: every remaining `fetch(`
   already sends `credentials:'same-origin'` and `cache:'no-store'`, so the options do not diverge —
   what diverges is shape (extra headers, byte answers).
+- **L8.** T2 part 2a closed (12 modules, 5600 passed | 1 skipped, typecheck 0, lint 320
+  = base, no pre-existing test edited, `fetch` owners down from 19 modules to 7). The independent
+  verifier probed the two things I would not take on trust: the header merge keeps `Content-Type`
+  and `X-CSRF-Token` authoritative in every case variant, a CRLF smuggling attempt dies before the
+  wire with zero fetches, and `useInventory`'s single ownership check still refuses a 200 read and a
+  204 write that resolve after the owner changed, with the same message and no extra session read.
+  Its advisories are F1/F2 in Follow-up plus two latent traps recorded here: `request()` types
+  `init.headers` as a plain record, so a real `Headers` instance would silently lose entries (no
+  caller passes one), and a private request that never reached an answer now throws the app's own
+  `Error` instead of the browser's `TypeError` — `AccountAdministration` maps both to the same
+  fallback, so no screen text moved.

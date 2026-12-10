@@ -11,6 +11,7 @@ import {
   type WarrantyClaimResolutionInput, type WarrantyDefectResolutionInput,
 } from './warehouseWarrantyModel';
 import { parseUsedStock, usedStockPath, type UsedStockRow } from './usedStockModel';
+import { createHttp, csrfTokenIsValid } from './shared/http';
 
 /**
  * Transport of the branch's side of the battery warranty case. Every answer is admitted only when it is
@@ -106,14 +107,6 @@ export class WarrantyCaseAPIError extends Error {
   }
 }
 
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-const csrfToken = /^[A-Za-z0-9_-]+$/;
-
-function aborted(signal: AbortSignal | undefined, error: unknown): boolean {
-  return signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-}
-
 /** The error envelope of this contract: one stable code, and never a message the server did not send. */
 function refusal(raw: string, status: number): WarrantyCaseErrorCode {
   const admitted = warrantyCaseAdmittedErrors.get(status);
@@ -128,52 +121,39 @@ function refusal(raw: string, status: number): WarrantyCaseErrorCode {
 export type WarrantyCasesAPI = ReturnType<typeof createWarrantyCasesAPI>;
 
 export function createWarrantyCasesAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
   async function read(path: string, signal?: AbortSignal, passive = false): Promise<string> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal,
-        // The badge of the section reads in the background: a passive read never slides the session.
-        ...(passive ? { headers: { 'X-Luson-Passive': '1' } } : {}) });
-      raw = await reply.text();
-    } catch (error) {
-      if (error instanceof WarrantyCaseAPIError) throw error;
-      throw new WarrantyCaseAPIError(aborted(signal, error) ? 'aborted' : 'network', null);
+    const outcome = await http.send({ path, signal,
+      // The badge of the section reads in the background: a passive read never slides the session.
+      ...(passive ? { headers: { 'X-Luson-Passive': '1' } } : {}) });
+    if (outcome.kind === 'refused') throw new WarrantyCaseAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new WarrantyCaseAPIError(outcome.failure, null);
+    if (!outcome.json) throw new WarrantyCaseAPIError('invalid_response', outcome.status);
+    if (outcome.status !== 200) {
+      const code = refusal(outcome.raw, outcome.status);
+      throw new WarrantyCaseAPIError(code, outcome.status);
     }
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw new WarrantyCaseAPIError('invalid_response', reply.status);
-    if (reply.status !== 200) {
-      const code = refusal(raw, reply.status);
-      throw new WarrantyCaseAPIError(code, reply.status);
-    }
-    return raw;
+    return outcome.raw;
   }
 
   async function write(path: string, body: string, csrf: string, status: number,
     signal?: AbortSignal): Promise<string> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, {
-        method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body,
-      });
-      raw = await reply.text();
-    } catch (error) {
-      if (error instanceof WarrantyCaseAPIError) throw error;
-      throw new WarrantyCaseAPIError(aborted(signal, error) ? 'aborted' : 'network', null);
+    const outcome = await http.send({ path, method: 'POST', body, csrf, signal });
+    if (outcome.kind === 'refused') throw new WarrantyCaseAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new WarrantyCaseAPIError(outcome.failure, null);
+    if (!outcome.json) throw new WarrantyCaseAPIError('invalid_response', outcome.status);
+    if (outcome.status !== status) {
+      const code = refusal(outcome.raw, outcome.status);
+      throw new WarrantyCaseAPIError(code, outcome.status);
     }
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw new WarrantyCaseAPIError('invalid_response', reply.status);
-    if (reply.status !== status) {
-      const code = refusal(raw, reply.status);
-      throw new WarrantyCaseAPIError(code, reply.status);
-    }
-    return raw;
+    return outcome.raw;
   }
 
   /** The payload and the token are captured before any await; a bad one never leaves this module. */
   function frozen<T>(body: () => unknown, csrf: string): { body: string; csrf: string; sent: T } {
     try {
-      if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new Error('Missing CSRF token');
+      if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
       const sent = body() as T;
       return { body: JSON.stringify(sent), csrf, sent };
     } catch (error) {

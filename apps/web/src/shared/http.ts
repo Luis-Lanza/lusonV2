@@ -46,6 +46,13 @@ export function httpTransportFailure(error: unknown, signal?: AbortSignal): Http
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 /**
+ * The body of a request: the serialised JSON the calling module composed, or the multipart form it framed
+ * for the one write that carries a file. The form is sent as it is, because the boundary it travels with
+ * is the browser's and stating a content type over it would break the write.
+ */
+export type HttpBody = string | FormData;
+
+/**
  * One request, exactly as the calling module intends it. Every per-module difference is an option here
  * and never a copy: `body` absent means a request that carries no body and therefore no content type,
  * and `csrf` absent means a request that carries no token -- a read.
@@ -56,9 +63,23 @@ export interface HttpRequest {
   /** The method; `GET` when the request is a read. */
   readonly method?: HttpMethod;
   /** The body, already serialised by the module that owns its shape. */
-  readonly body?: string;
+  readonly body?: HttpBody;
   /** The session's CSRF token, carried as `X-CSRF-Token` when the request has one. */
   readonly csrf?: string;
+  /**
+   * The headers this request carries of its own -- the passive badge of a background read, or a token a
+   * caller composed itself. They are additive: the two rules above stay authoritative, so an extra that
+   * spells the content type of a body or the token of a write is not that header and never replaces it.
+   * Names are compared case-insensitively, the way the wire compares them.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
+  /**
+   * The session the request travels against and the cache it bypasses. They are the transport's own pair
+   * -- every module of this app sends `same-origin` and `no-store` -- and a caller that forwards the
+   * request init it was handed states them itself instead of having them rewritten.
+   */
+  readonly credentials?: RequestCredentials;
+  readonly cache?: RequestCache;
   readonly signal?: AbortSignal;
 }
 
@@ -91,22 +112,30 @@ export interface Http {
 export function createHttp(fetch: typeof globalThis.fetch = globalThis.fetch): Http {
   /**
    * Builds one request, sends it and reads the answer. The headers are built here and only for what the
-   * request really carries: a read travels with none, a body brings the JSON content type, and a token
-   * brings `X-CSRF-Token` -- never empty, and never a token this API could not send.
+   * request really carries: a read travels with none, a serialised body brings the JSON content type (a
+   * multipart one states its own boundary), and a token brings `X-CSRF-Token` -- never empty, and never a
+   * token this API could not send. The headers a caller states itself are added, never substituted: an
+   * extra of the same name spells neither the content type nor the token and does not travel.
    */
   async function send(request: HttpRequest): Promise<HttpOutcome> {
-    const { path, method = 'GET', body, csrf, signal } = request;
+    const { path, method = 'GET', body, csrf, signal, credentials = 'same-origin', cache = 'no-store' } = request;
     if (csrf !== undefined && !csrfTokenIsValid(csrf)) {
       return { kind: 'refused', refusal: 'invalid_csrf' };
     }
-    const headers = new Headers();
-    if (body !== undefined) headers.set('Content-Type', 'application/json');
-    if (csrf !== undefined) headers.set('X-CSRF-Token', csrf);
-    const carriesHeaders = body !== undefined || csrf !== undefined;
+    // The header set is a plain record: it is what every module of this app sent before the transport was
+    // one implementation, and the shape a caller's own headers merge into without a conversion step.
+    const headers: Record<string, string> = {};
+    if (typeof body === 'string') headers['Content-Type'] = 'application/json';
+    if (csrf !== undefined) headers['X-CSRF-Token'] = csrf;
+    for (const [name, value] of Object.entries(request.headers ?? {})) {
+      const stated = Object.keys(headers).some(set => set.toLowerCase() === name.toLowerCase());
+      if (!stated) headers[name] = value;
+    }
+    const carriesHeaders = Object.keys(headers).length > 0;
     let reply: Response;
     let raw: string;
     try {
-      reply = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store', signal,
+      reply = await fetch(path, { method, credentials, cache, signal,
         ...(carriesHeaders ? { headers } : {}), ...(body === undefined ? {} : { body }) });
       raw = await reply.text();
     } catch (error) {
@@ -114,7 +143,8 @@ export function createHttp(fetch: typeof globalThis.fetch = globalThis.fetch): H
       return { kind: 'transport', failure: httpTransportFailure(error, signal) };
     }
     return { kind: 'answer', status: reply.status, raw,
-      json: jsonContentType.test(reply.headers.get('Content-Type') ?? '') };
+      // A reply that states no headers states no content type: its body is not this API's JSON.
+      json: jsonContentType.test(reply.headers?.get('Content-Type') ?? '') };
   }
 
   return { send };

@@ -10,6 +10,7 @@
  * catalogue wrote, so it is refused whole instead of being read as evidence.
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
+import { createHttp, csrfTokenIsValid } from './shared/http';
 import { cashMaxCategoryLabel } from './cashAPI';
 
 /** The two states a category can be in: offered to the branch, or archived and kept (S3). */
@@ -214,38 +215,28 @@ export class CashCategoriesAPIError extends Error {
   }
 }
 
-// Every answer is admitted only when it is JSON of exactly the contract's shape.
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-const csrfToken = /^[A-Za-z0-9_-]+$/;
 const collectionPath = '/api/admin/cash-categories';
 const actionPath = (id: number, action: 'rename' | 'retire' | 'reactivate') =>
   `${collectionPath}/${id}/${action}`;
 const validID = (id: number) => Number.isInteger(id) && id >= 1 && id <= cashCategoryMaxID;
 
-function transportError(signal: AbortSignal | undefined, error: unknown): CashCategoriesAPIError {
-  const aborted = signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-  return new CashCategoriesAPIError(aborted ? 'aborted' : 'network', null);
-}
-
 export function createCashCategoriesAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
   /** The whole catalogue: the active rows and the archived ones, in the catalogue's own order. */
   async function list(signal?: AbortSignal): Promise<readonly AdminCashCategory[]> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(collectionPath, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-      raw = await reply.text();
-    } catch (error) { throw transportError(signal, error); }
-    const malformed = () => new CashCategoriesAPIError('invalid_response', reply.status);
+    const outcome = await http.send({ path: collectionPath, signal });
+    if (outcome.kind === 'refused') throw new CashCategoriesAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new CashCategoriesAPIError(outcome.failure, null);
+    const malformed = () => new CashCategoriesAPIError('invalid_response', outcome.status);
     // A proxy page or a non-JSON body is never evidence about the catalogue.
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 200) {
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== 200) {
       let code: CashCategoriesErrorCode;
-      try { code = parseCashCategoriesError(raw, reply.status); } catch { throw malformed(); }
-      throw new CashCategoriesAPIError(code, reply.status);
+      try { code = parseCashCategoriesError(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new CashCategoriesAPIError(code, outcome.status);
     }
-    try { return parseAdminCashCategories(raw); } catch { throw malformed(); }
+    try { return parseAdminCashCategories(outcome.raw); } catch { throw malformed(); }
   }
 
   /**
@@ -300,26 +291,21 @@ export function createCashCategoriesAPI(fetch: typeof globalThis.fetch = globalT
   async function write(path: string, body: string | null, csrf: string, signal: AbortSignal | undefined,
     status: 200 | 201): Promise<AdminCashCategory> {
     // Capture the token before any await: a caller cannot reclassify an in-flight write.
-    if (typeof csrf !== 'string' || !csrfToken.test(csrf)) {
+    if (!csrfTokenIsValid(csrf)) {
       throw new CashCategoriesAPIError('invalid_request', null);
     }
-    const headers: Record<string, string> = { 'X-CSRF-Token': csrf };
-    if (body !== null) headers['Content-Type'] = 'application/json';
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal, headers,
-        ...(body === null ? {} : { body }) });
-      raw = await reply.text();
-    } catch (error) { throw transportError(signal, error); }
-    const malformed = () => new CashCategoriesAPIError('invalid_response', reply.status);
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== status) {
+    const outcome = await http.send({ path, method: 'POST', csrf, signal,
+      ...(body === null ? {} : { body }) });
+    if (outcome.kind === 'refused') throw new CashCategoriesAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new CashCategoriesAPIError(outcome.failure, null);
+    const malformed = () => new CashCategoriesAPIError('invalid_response', outcome.status);
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== status) {
       let code: CashCategoriesErrorCode;
-      try { code = parseCashCategoriesError(raw, reply.status); } catch { throw malformed(); }
-      throw new CashCategoriesAPIError(code, reply.status);
+      try { code = parseCashCategoriesError(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new CashCategoriesAPIError(code, outcome.status);
     }
-    try { return parseAdminCashCategory(raw); } catch { throw malformed(); }
+    try { return parseAdminCashCategory(outcome.raw); } catch { throw malformed(); }
   }
 
   return { list, create, rename, retire, reactivate };

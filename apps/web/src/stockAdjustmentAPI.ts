@@ -11,6 +11,7 @@ import {
   type StockAdjustmentReversalInput, type StockAdjustmentSummary,
 } from './stockAdjustmentModel';
 import type { Kind } from './model';
+import { createHttp, csrfTokenIsValid } from './shared/http';
 
 export class StockAdjustmentAPIError extends Error {
   constructor(public readonly code: StockAdjustmentErrorCode, public readonly status: number | null) {
@@ -20,9 +21,6 @@ export class StockAdjustmentAPIError extends Error {
 export interface StockAdjustmentApplyResult { readonly record: StockAdjustmentRecord; readonly replayed: boolean }
 export interface StockAdjustmentReversalResult { readonly record: StockAdjustmentRecord; readonly replayed: boolean }
 
-// Every read answer is admitted only when it is JSON of exactly the contract's shape.
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-
 /**
  * One transport per section, of the location the session counts for (S36): the document
  * belongs to that location and the server never publishes another one for this session, so
@@ -30,6 +28,8 @@ const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
  * every write is the key, the motive and the counted lines, and nothing else.
  */
 export function createStockAdjustmentAPI(locationID: number, fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
   return {
     async create(input: StockAdjustmentInput, csrf: string, signal?: AbortSignal): Promise<StockAdjustmentApplyResult> {
       // Capture the exact payload and the token before any await: callers cannot
@@ -37,35 +37,27 @@ export function createStockAdjustmentAPI(locationID: number, fetch: typeof globa
       let body: string;
       let sent: StockAdjustmentInput;
       try {
-        if (typeof csrf !== 'string' || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         if (!validStockAdjustmentLocation(locationID)) throw new Error('Missing session location');
         sent = canonicalStockAdjustmentInput(input);
         body = JSON.stringify(sent);
       } catch { throw new StockAdjustmentAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch('/api/stock-adjustments', { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body });
-        raw = await reply.text();
-      } catch (error) {
-        const aborted = signal?.aborted === true
-          || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-        throw new StockAdjustmentAPIError(aborted ? 'aborted' : 'network', null);
-      }
-      const malformed = () => new StockAdjustmentAPIError('invalid_response', reply.status);
+      const outcome = await http.send({ path: '/api/stock-adjustments', method: 'POST', body, csrf, signal });
+      if (outcome.kind === 'refused') throw new StockAdjustmentAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new StockAdjustmentAPIError(outcome.failure, null);
+      const malformed = () => new StockAdjustmentAPIError('invalid_response', outcome.status);
       // Never interpret a proxy page or a non-JSON body as evidence of a document.
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 200 && reply.status !== 201) {
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 200 && outcome.status !== 201) {
         let code: StockAdjustmentErrorCode;
-        try { code = parseStockAdjustmentApplyError(raw, reply.status); } catch { throw malformed(); }
-        throw new StockAdjustmentAPIError(code, reply.status);
+        try { code = parseStockAdjustmentApplyError(outcome.raw, outcome.status); } catch { throw malformed(); }
+        throw new StockAdjustmentAPIError(code, outcome.status);
       }
       let record: StockAdjustmentRecord;
-      try { record = parseStockAdjustmentRecord(raw); } catch { throw malformed(); }
+      try { record = parseStockAdjustmentRecord(outcome.raw); } catch { throw malformed(); }
       // The reply must repeat the exact counted document this client sent, in its location.
       if (!matchesStockAdjustmentInput(sent, record, locationID)) throw malformed();
-      return { record, replayed: reply.status === 200 };
+      return { record, replayed: outcome.status === 200 };
     },
 
     async reverse(row: StockAdjustmentSummary, input: StockAdjustmentReversalInput, csrf: string,
@@ -76,62 +68,46 @@ export function createStockAdjustmentAPI(locationID: number, fetch: typeof globa
       let sent: StockAdjustmentReversalInput;
       let path: string;
       try {
-        if (typeof csrf !== 'string' || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         if (!validStockAdjustmentLocation(locationID)) throw new Error('Missing session location');
         if (!stockAdjustmentReversible(row)) throw new Error('Not reversible');
         path = stockAdjustmentReversalPath(row.id);
         sent = canonicalStockAdjustmentReversalInput(input);
         body = JSON.stringify(sent);
       } catch { throw new StockAdjustmentAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body });
-        raw = await reply.text();
-      } catch (error) {
-        const aborted = signal?.aborted === true
-          || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-        throw new StockAdjustmentAPIError(aborted ? 'aborted' : 'network', null);
-      }
-      const malformed = () => new StockAdjustmentAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 200 && reply.status !== 201) {
+      const outcome = await http.send({ path, method: 'POST', body, csrf, signal });
+      if (outcome.kind === 'refused') throw new StockAdjustmentAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new StockAdjustmentAPIError(outcome.failure, null);
+      const malformed = () => new StockAdjustmentAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 200 && outcome.status !== 201) {
         let code: StockAdjustmentErrorCode;
-        try { code = parseStockAdjustmentReversalError(raw, reply.status); } catch { throw malformed(); }
-        throw new StockAdjustmentAPIError(code, reply.status);
+        try { code = parseStockAdjustmentReversalError(outcome.raw, outcome.status); } catch { throw malformed(); }
+        throw new StockAdjustmentAPIError(code, outcome.status);
       }
       let record: StockAdjustmentRecord;
-      try { record = parseStockAdjustmentReversalRecord(raw); } catch { throw malformed(); }
+      try { record = parseStockAdjustmentReversalRecord(outcome.raw); } catch { throw malformed(); }
       // The counter-entry must mirror the listed document and repeat this motive, in its location.
       if (record.reason !== sent.reason) throw malformed();
       if (!matchesStockAdjustmentReversal(row, record, locationID)) throw malformed();
-      return { record, replayed: reply.status === 200 };
+      return { record, replayed: outcome.status === 200 };
     },
 
     async history(page: number, pageSize: number, signal?: AbortSignal): Promise<StockAdjustmentPage> {
       // The page and size are the frozen read contract: a bad one never leaves here.
       if (!validStockAdjustmentHistoryQuery(page, pageSize)) throw new StockAdjustmentAPIError('invalid_request', null);
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch(stockAdjustmentHistoryPath(page, pageSize), {
-          method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-        raw = await reply.text();
-      } catch (error) {
-        const aborted = signal?.aborted === true
-          || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-        throw new StockAdjustmentAPIError(aborted ? 'aborted' : 'network', null);
-      }
-      const malformed = () => new StockAdjustmentAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 200) {
+      const outcome = await http.send({ path: stockAdjustmentHistoryPath(page, pageSize), signal });
+      if (outcome.kind === 'refused') throw new StockAdjustmentAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new StockAdjustmentAPIError(outcome.failure, null);
+      const malformed = () => new StockAdjustmentAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 200) {
         let code: StockAdjustmentErrorCode;
-        try { code = parseStockAdjustmentHistoryError(raw, reply.status); } catch { throw malformed(); }
-        throw new StockAdjustmentAPIError(code, reply.status);
+        try { code = parseStockAdjustmentHistoryError(outcome.raw, outcome.status); } catch { throw malformed(); }
+        throw new StockAdjustmentAPIError(code, outcome.status);
       }
       let result: StockAdjustmentPage;
-      try { result = parseStockAdjustmentHistory(raw); } catch { throw malformed(); }
+      try { result = parseStockAdjustmentHistory(outcome.raw); } catch { throw malformed(); }
       // A page that does not answer the exact query is not evidence about it.
       if (result.page !== page || result.page_size !== pageSize) throw malformed();
       return result;
@@ -144,25 +120,18 @@ export function createStockAdjustmentAPI(locationID: number, fetch: typeof globa
         if (!validStockAdjustmentLocation(locationID)) throw new Error('Missing session location');
         path = stockAdjustmentDetailPath(id);
       } catch { throw new StockAdjustmentAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-        raw = await reply.text();
-      } catch (error) {
-        const aborted = signal?.aborted === true
-          || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-        throw new StockAdjustmentAPIError(aborted ? 'aborted' : 'network', null);
-      }
-      const malformed = () => new StockAdjustmentAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 200) {
+      const outcome = await http.send({ path, signal });
+      if (outcome.kind === 'refused') throw new StockAdjustmentAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new StockAdjustmentAPIError(outcome.failure, null);
+      const malformed = () => new StockAdjustmentAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 200) {
         let code: StockAdjustmentErrorCode;
-        try { code = parseStockAdjustmentDetailError(raw, reply.status); } catch { throw malformed(); }
-        throw new StockAdjustmentAPIError(code, reply.status);
+        try { code = parseStockAdjustmentDetailError(outcome.raw, outcome.status); } catch { throw malformed(); }
+        throw new StockAdjustmentAPIError(code, outcome.status);
       }
       let detail: StockAdjustmentDetail;
-      try { detail = parseStockAdjustmentDetail(raw); } catch { throw malformed(); }
+      try { detail = parseStockAdjustmentDetail(outcome.raw); } catch { throw malformed(); }
       // A reply for another document, or for another location, is never evidence about the row that asked.
       if (detail.id !== id || !stockAdjustmentBelongsToLocation(detail, locationID)) throw malformed();
       return detail;
@@ -174,25 +143,18 @@ export function createStockAdjustmentAPI(locationID: number, fetch: typeof globa
       // one is simply absent from the query.
       let path: string;
       try { path = stockAdjustmentCatalogPath(search, kind); } catch { throw new StockAdjustmentAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-        raw = await reply.text();
-      } catch (error) {
-        const aborted = signal?.aborted === true
-          || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-        throw new StockAdjustmentAPIError(aborted ? 'aborted' : 'network', null);
-      }
-      const malformed = () => new StockAdjustmentAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 200) {
+      const outcome = await http.send({ path, signal });
+      if (outcome.kind === 'refused') throw new StockAdjustmentAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new StockAdjustmentAPIError(outcome.failure, null);
+      const malformed = () => new StockAdjustmentAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 200) {
         let code: StockAdjustmentErrorCode;
-        try { code = parseStockAdjustmentCatalogError(raw, reply.status); } catch { throw malformed(); }
-        throw new StockAdjustmentAPIError(code, reply.status);
+        try { code = parseStockAdjustmentCatalogError(outcome.raw, outcome.status); } catch { throw malformed(); }
+        throw new StockAdjustmentAPIError(code, outcome.status);
       }
       let page: StockAdjustmentCatalogPage;
-      try { page = parseStockAdjustmentCatalog(raw, kind); } catch { throw malformed(); }
+      try { page = parseStockAdjustmentCatalog(outcome.raw, kind); } catch { throw malformed(); }
       if (page.page !== 1 || page.page_size !== stockAdjustmentCatalogPageSize) throw malformed();
       return page;
     },

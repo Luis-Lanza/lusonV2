@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { initialQuery, parseInventory, parseMetadata, parseSession, queryURL, validSearch } from './model';
 import type { Inventory, Metadata, Query, Session } from './model';
+import { createHttp, type HttpMethod } from './shared/http';
 import { useRealtime } from './useRealtime';
 import type { Recovery } from './useRealtime';
 import { createTransferDecisionRecovery, decisionOwner, type DecisionOwner, type TransferDecisionRecovery } from './transferDecisionRecovery';
@@ -30,16 +31,24 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error && (error.message.startsWith('Respuesta inválida') || error.message.startsWith('La cuenta requiere'))
     ? error.message : 'No se pudo conectar con el servidor. Intentá de nuevo.';
 }
-async function request(path: string, init: RequestInit = {}, expected = 200, passive = false): Promise<Response> {
-  // Selectors are additive: never erase Content-Type or memory CSRF headers.
-  const headers = passive ? new Headers(init.headers) : init.headers;
-  if (passive) (headers as Headers).set('X-Luson-Passive', '1');
-  const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, ...(headers ? { headers } : {}) });
-  if (response.status !== expected) {
-    if (response.status >= 200 && response.status < 300) throw new Error('Respuesta inválida del servidor.');
-    throw new HTTPError(response.status);
+async function request(path: string, init: RequestInit = {}, expected = 200, passive = false): Promise<string> {
+  // Selectors are additive: never erase Content-Type or memory CSRF headers. The request's own headers
+  // travel as they were stated and the transport adds the pair it always added; the badge of a passive
+  // read is the last one in, so no caller can erase it.
+  const stated = init.headers as Record<string, string> | undefined;
+  const headers = passive ? { ...stated, 'X-Luson-Passive': '1' } : stated;
+  // The client reads the fetcher of this moment, as this module always did: a test that stubs the global
+  // one after the module was loaded still owns every request.
+  const outcome = await createHttp().send({ path, method: init.method as HttpMethod | undefined,
+    credentials: init.credentials, cache: init.cache, signal: init.signal ?? undefined,
+    body: (init.body ?? undefined) as string | FormData | undefined, headers });
+  // A request without an answer is the connection it never reached, worded as it always was.
+  if (outcome.kind !== 'answer') throw new Error('No se pudo conectar con el servidor. Intentá de nuevo.');
+  if (outcome.status !== expected) {
+    if (outcome.status >= 200 && outcome.status < 300) throw new Error('Respuesta inválida del servidor.');
+    throw new HTTPError(outcome.status);
   }
-  return response;
+  return outcome.raw;
 }
 type Job = { sequence: number; reason: 'initial' | 'manual' | 'event'; full: boolean };
 type Read = { auth: number; generation: number; dirty: boolean; full: boolean };
@@ -292,7 +301,7 @@ export function useInventory() {
     gate.cancelTimeout = () => clearTimeout(timer);
     try {
       const next = await Promise.race([
-        request('/api/auth/session', { signal: controller.signal }, 200, true).then(async response => parseSession(await response.text())), timeout,
+        request('/api/auth/session', { signal: controller.signal }, 200, true).then(raw => parseSession(raw)), timeout,
       ]);
       if (!current(auth)) return;
       if (anonymousOnly && next.authenticated && !reconcile) throw new Error('Respuesta inválida del servidor.');
@@ -323,7 +332,7 @@ export function useInventory() {
     if (!session?.authenticated || mutation.current) return 'anonymous';
     setRealtimeError('Se interrumpió la conexión. Podés volver a consultar.');
     try {
-      const raw = await (await request('/api/auth/validate', { signal }, 200, true)).text();
+      const raw = await request('/api/auth/validate', { signal }, 200, true);
       if (!current(auth) || signal.aborted || mutation.current) return 'anonymous';
       // Anonymous validate deliberately has no CSRF: only the distinct bootstrap
       // endpoint may establish the anonymous mutation token.
@@ -503,7 +512,7 @@ export function useInventory() {
     void (async () => {
       try {
         const meta = !metadata || job.full
-          ? parseMetadata(await (await request('/api/inventory/metadata', { signal: controller.signal }, 200, passive)).text()) : metadata;
+          ? parseMetadata(await request('/api/inventory/metadata', { signal: controller.signal }, 200, passive)) : metadata;
         if (!current(auth, read) || controller.signal.aborted) return;
         setMetadata(meta);
         if (!meta.locations.some(location => location.id === query.location)) {
@@ -513,7 +522,7 @@ export function useInventory() {
           change({ location: session.identity.location.id });
           return;
         }
-        const next = parseInventory(await (await request(queryURL(listedQuery(query, session.identity.location.id)), { signal: controller.signal }, 200, passive)).text());
+        const next = parseInventory(await request(queryURL(listedQuery(query, session.identity.location.id)), { signal: controller.signal }, 200, passive));
         if (!current(auth, read)) return;
         if (next.location.id !== query.location || next.page !== query.page || next.page_size !== query.size) throw new Error('Respuesta inválida del servidor.');
         if (!pending.dirty) {
@@ -555,10 +564,10 @@ export function useInventory() {
     cancelReads(); setAuthBusy(true); setFormError(''); setAuthNotice('');
     try {
       if (!await mutationBarrier() || !current(auth)) return;
-      const next = parseSession(await (await request('/api/auth/login', {
+      const next = parseSession(await request('/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.current },
         body: JSON.stringify({ username, password }),
-      })).text());
+      }));
       if (!current(auth)) return;
       if (!next.authenticated) throw new Error('Respuesta inválida del servidor.');
       setMetadata(null); setData(null); initial(next);
@@ -635,18 +644,20 @@ export function useInventory() {
     signal.addEventListener('abort', abort, { once: true }); privateActive.current.add(controller);
     const owned = () => !signal.aborted && !controller.signal.aborted && privateOwner(scope) === owner;
     try {
-      const headers = new Headers();
-      if (method === 'GET') headers.set('X-Luson-Passive', '1');
-      else { headers.set('Content-Type', 'application/json'); headers.set('X-CSRF-Token', csrf.current); }
-      const response = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store', headers,
-        signal: controller.signal, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      // The badge of a read and the token of a write are this request's own headers, exactly as this
+      // module always built them: it composes the token itself and the transport adds nothing on its own.
+      const headers: Record<string, string> = method === 'GET' ? { 'X-Luson-Passive': '1' }
+        : { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.current };
+      const outcome = await createHttp().send({ path, method, headers, signal: controller.signal,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
       if (!owned()) throw new Error('La sesión cambió. Cerrá esta pantalla.');
-      const raw = await response.text();
-      if (!owned()) throw new Error('La sesión cambió. Cerrá esta pantalla.');
-      if (response.status !== expected) {
+      // A request without an answer is the connection it never reached, worded as it always was.
+      if (outcome.kind !== 'answer') throw new Error('No se pudo conectar con el servidor. Intentá de nuevo.');
+      const raw = outcome.raw;
+      if (outcome.status !== expected) {
         let code = '';
         try { const value: unknown = JSON.parse(raw); if (value && typeof value === 'object' && 'error' in value && typeof value.error === 'string') code = value.error; } catch { /* Never display untrusted response bodies. */ }
-        if (response.status === 401 && code === 'unauthenticated') {
+        if (outcome.status === 401 && code === 'unauthenticated') {
           // Only the exact live owner may initiate cookie-writing restoration.
           if (owned()) await restore(true, 'La sesión venció. Iniciá sesión nuevamente.');
         }

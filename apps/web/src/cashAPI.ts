@@ -16,6 +16,7 @@ import {
   type ClosingEvidence, type ClosingEvidenceType,
 } from './closingModel';
 import { centsToMoney, moneyCents } from './shared/money';
+import { createHttp, csrfTokenIsValid } from './shared/http';
 
 /**
  * The five kinds of the book: the three directions the branch writes, the correction that answers one of
@@ -793,67 +794,42 @@ export class CashAPIError extends Error {
   }
 }
 
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-const csrfToken = /^[A-Za-z0-9_-]+$/;
-
-function transportFailure(error: unknown, signal?: AbortSignal): CashAPIError {
-  const aborted = signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-  return new CashAPIError(aborted ? 'aborted' : 'network', null);
-}
-
-async function readText(reply: Response, signal?: AbortSignal): Promise<string> {
-  try { return await reply.text(); } catch (error) { throw transportFailure(error, signal); }
-}
-
 export function createCashAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
   async function get<T>(path: string, parse: (raw: string) => T, signal?: AbortSignal): Promise<T> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-      raw = await readText(reply, signal);
-    } catch (error) {
-      if (error instanceof CashAPIError) throw error;
-      throw transportFailure(error, signal);
-    }
-    const malformed = () => new CashAPIError('invalid_response', reply.status);
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 200) {
+    const outcome = await http.send({ path, signal });
+    if (outcome.kind === 'refused') throw new CashAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new CashAPIError(outcome.failure, null);
+    const malformed = () => new CashAPIError('invalid_response', outcome.status);
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== 200) {
       let code: CashErrorCode;
-      try { code = parseCashError(raw, reply.status); } catch { throw malformed(); }
-      throw new CashAPIError(code, reply.status);
+      try { code = parseCashError(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new CashAPIError(code, outcome.status);
     }
-    try { return parse(raw); } catch { throw malformed(); }
+    try { return parse(outcome.raw); } catch { throw malformed(); }
   }
 
   async function post<T>(path: string, body: string | FormData, csrf: string,
     parse: (raw: string) => T, signal?: AbortSignal): Promise<T> {
-    // The browser states the boundary of a multipart body; the JSON form keeps the header it always had.
-    const headers: Record<string, string> = { 'X-CSRF-Token': csrf };
-    if (typeof body === 'string') headers['Content-Type'] = 'application/json';
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-        headers, body });
-      raw = await readText(reply, signal);
-    } catch (error) {
-      if (error instanceof CashAPIError) throw error;
-      throw transportFailure(error, signal);
-    }
-    const malformed = () => new CashAPIError('invalid_response', reply.status);
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 201) {
+    // The body states its own form: a serialised one travels as JSON and the multipart one is the form
+    // the browser framed, whose boundary this client never writes.
+    const outcome = await http.send({ path, method: 'POST', body, csrf, signal });
+    if (outcome.kind === 'refused') throw new CashAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new CashAPIError(outcome.failure, null);
+    const malformed = () => new CashAPIError('invalid_response', outcome.status);
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== 201) {
       let code: CashErrorCode;
-      try { code = parseCashError(raw, reply.status); } catch { throw malformed(); }
-      throw new CashAPIError(code, reply.status);
+      try { code = parseCashError(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new CashAPIError(code, outcome.status);
     }
-    try { return parse(raw); } catch { throw malformed(); }
+    try { return parse(outcome.raw); } catch { throw malformed(); }
   }
 
   function token(csrf: string): string {
-    if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new CashAPIError('invalid_request', null);
+    if (!csrfTokenIsValid(csrf)) throw new CashAPIError('invalid_request', null);
     return csrf;
   }
 

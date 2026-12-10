@@ -18,6 +18,7 @@ import {
   type WholesaleSaleCollection, type WholesaleSalesErrorCode, type WholesaleSalesPage,
   type WholesaleSalesQuery,
 } from './wholesaleSalesModel';
+import { createHttp, csrfTokenIsValid } from './shared/http';
 
 /** One refused read or issue of the wholesale desk, with the identity a refusal names. */
 export class WholesaleSalesAPIError extends Error {
@@ -38,23 +39,9 @@ export class WholesaleHistoryAPIError extends Error {
   }
 }
 
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-const csrfToken = /^[A-Za-z0-9_-]+$/;
 const pageSize = 50;
 // A bounded walk: a total the pages never reach is a malformed answer, not a reason to loop.
 const maxPages = 200;
-
-function transportError(signal: AbortSignal | undefined, error: unknown): WholesaleSalesAPIError {
-  const aborted = signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-  return new WholesaleSalesAPIError(aborted ? 'aborted' : 'network', null);
-}
-
-function historyTransportError(signal: AbortSignal | undefined, error: unknown): WholesaleHistoryAPIError {
-  const aborted = signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-  return new WholesaleHistoryAPIError(aborted ? 'aborted' : 'network', null);
-}
 
 /** The admitted envelope of a history read; nothing else may reach the screen. */
 const historyReadAdmitted: ReadonlyMap<number, readonly WholesaleHistoryErrorCode[]> = new Map([
@@ -102,19 +89,17 @@ function houseError(raw: string, status: number): WholesaleSalesErrorCode {
 
 export function createWholesaleSalesAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
   const businesses = createWholesaleBusinessesAPI(fetch);
+  const http = createHttp(fetch);
 
   async function read(path: string, signal: AbortSignal | undefined): Promise<string> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-      raw = await reply.text();
-    } catch (error) { throw transportError(signal, error); }
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) {
-      throw new WholesaleSalesAPIError('invalid_response', reply.status);
+    const outcome = await http.send({ path, signal });
+    if (outcome.kind === 'refused') throw new WholesaleSalesAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new WholesaleSalesAPIError(outcome.failure, null);
+    if (!outcome.json) {
+      throw new WholesaleSalesAPIError('invalid_response', outcome.status);
     }
-    if (reply.status !== 200) throw new WholesaleSalesAPIError(houseError(raw, reply.status), reply.status);
-    return raw;
+    if (outcome.status !== 200) throw new WholesaleSalesAPIError(houseError(outcome.raw, outcome.status), outcome.status);
+    return outcome.raw;
   }
 
   /** Every page of the wholesale amount of one search, so no priced battery hides behind a page. */
@@ -183,28 +168,23 @@ export function createWholesaleSalesAPI(fetch: typeof globalThis.fetch = globalT
       let body: string;
       let sent: WholesaleIssueInput;
       try {
-        if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         sent = canonicalWholesaleIssueInput(input);
         body = JSON.stringify(sent);
       } catch { throw new WholesaleSalesAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch('/api/wholesale/sales', { method: 'POST', credentials: 'same-origin',
-          cache: 'no-store', signal,
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body });
-        raw = await reply.text();
-      } catch (error) { throw transportError(signal, error); }
-      const malformed = () => new WholesaleSalesAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 201) {
+      const outcome = await http.send({ path: '/api/wholesale/sales', method: 'POST', body, csrf, signal });
+      if (outcome.kind === 'refused') throw new WholesaleSalesAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new WholesaleSalesAPIError(outcome.failure, null);
+      const malformed = () => new WholesaleSalesAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 201) {
         let refusal: ReturnType<typeof parseWholesaleSaleIssueError>;
-        try { refusal = parseWholesaleSaleIssueError(raw, reply.status); }
+        try { refusal = parseWholesaleSaleIssueError(outcome.raw, outcome.status); }
         catch { throw malformed(); }
-        throw new WholesaleSalesAPIError(refusal.code, reply.status, refusal.variantId, refusal.businessId);
+        throw new WholesaleSalesAPIError(refusal.code, outcome.status, refusal.variantId, refusal.businessId);
       }
       let sale: WholesaleSale;
-      try { sale = parseWholesaleSale(raw); } catch { throw malformed(); }
+      try { sale = parseWholesaleSale(outcome.raw); } catch { throw malformed(); }
       if (!matchesWholesaleSaleIssue(sent, sale)) throw malformed();
       return sale;
     },
@@ -219,19 +199,16 @@ export function createWholesaleSalesAPI(fetch: typeof globalThis.fetch = globalT
         if (!validWholesaleSalesQuery(query)) throw new Error('Invalid query');
         path = wholesaleSalesHistoryPath(query);
       } catch { throw new WholesaleHistoryAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-        raw = await reply.text();
-      } catch (error) { throw historyTransportError(signal, error); }
-      const malformed = () => new WholesaleHistoryAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 200) {
-        throw new WholesaleHistoryAPIError(historyReadError(raw, reply.status), reply.status);
+      const outcome = await http.send({ path, signal });
+      if (outcome.kind === 'refused') throw new WholesaleHistoryAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new WholesaleHistoryAPIError(outcome.failure, null);
+      const malformed = () => new WholesaleHistoryAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 200) {
+        throw new WholesaleHistoryAPIError(historyReadError(outcome.raw, outcome.status), outcome.status);
       }
       let page: WholesaleSalesPage;
-      try { page = parseWholesaleSalesPage(raw); } catch { throw malformed(); }
+      try { page = parseWholesaleSalesPage(outcome.raw); } catch { throw malformed(); }
       if (page.page !== query.page || page.page_size !== query.page_size) throw malformed();
       // The history of one business is never another business's.
       if (page.sales.some(sale => sale.business_id !== query.business_id)) throw malformed();
@@ -250,25 +227,21 @@ export function createWholesaleSalesAPI(fetch: typeof globalThis.fetch = globalT
       try {
         path = wholesaleCollectionPath(saleID);
         sent = canonicalWholesaleCollectionInput(input);
-        if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         body = JSON.stringify(sent);
       } catch { throw new WholesaleHistoryAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body });
-        raw = await reply.text();
-      } catch (error) { throw historyTransportError(signal, error); }
-      const malformed = () => new WholesaleHistoryAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 201) {
+      const outcome = await http.send({ path, method: 'POST', body, csrf, signal });
+      if (outcome.kind === 'refused') throw new WholesaleHistoryAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new WholesaleHistoryAPIError(outcome.failure, null);
+      const malformed = () => new WholesaleHistoryAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 201) {
         let refusal: ReturnType<typeof parseWholesaleCollectionError>;
-        try { refusal = parseWholesaleCollectionError(raw, reply.status); } catch { throw malformed(); }
-        throw new WholesaleHistoryAPIError(refusal.code, reply.status, refusal.saleId, refusal.balance);
+        try { refusal = parseWholesaleCollectionError(outcome.raw, outcome.status); } catch { throw malformed(); }
+        throw new WholesaleHistoryAPIError(refusal.code, outcome.status, refusal.saleId, refusal.balance);
       }
       let payment: WholesaleSaleCollection;
-      try { payment = parseWholesaleCollection(raw); } catch { throw malformed(); }
+      try { payment = parseWholesaleCollection(outcome.raw); } catch { throw malformed(); }
       if (!matchesWholesaleCollection(saleID, sent, payment)) throw malformed();
       return payment;
     },
@@ -286,25 +259,21 @@ export function createWholesaleSalesAPI(fetch: typeof globalThis.fetch = globalT
         const validation = validateWholesaleCancellationMotive(motive);
         if (!validation.valid) throw new Error('Invalid motive');
         trimmed = validation.motive;
-        if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         body = JSON.stringify({ motive: trimmed });
       } catch { throw new WholesaleHistoryAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body });
-        raw = await reply.text();
-      } catch (error) { throw historyTransportError(signal, error); }
-      const malformed = () => new WholesaleHistoryAPIError('invalid_response', reply.status);
-      if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 200) {
+      const outcome = await http.send({ path, method: 'POST', body, csrf, signal });
+      if (outcome.kind === 'refused') throw new WholesaleHistoryAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new WholesaleHistoryAPIError(outcome.failure, null);
+      const malformed = () => new WholesaleHistoryAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 200) {
         let refusal: ReturnType<typeof parseWholesaleCancellationError>;
-        try { refusal = parseWholesaleCancellationError(raw, reply.status); } catch { throw malformed(); }
-        throw new WholesaleHistoryAPIError(refusal.code, reply.status, refusal.saleId, null);
+        try { refusal = parseWholesaleCancellationError(outcome.raw, outcome.status); } catch { throw malformed(); }
+        throw new WholesaleHistoryAPIError(refusal.code, outcome.status, refusal.saleId, null);
       }
       let sale: WholesaleSale;
-      try { sale = parseWholesaleSale(raw); } catch { throw malformed(); }
+      try { sale = parseWholesaleSale(outcome.raw); } catch { throw malformed(); }
       if (!matchesWholesaleCancellation(saleID, trimmed, sale)) throw malformed();
       return sale;
     },
