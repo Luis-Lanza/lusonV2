@@ -561,3 +561,28 @@ commit when it closes.
   the 41 commits are already one coherent unit per task — the body maps commits to tasks so review can be
   read commit by commit. If the reviewer would rather have smaller slices, splitting is a git operation on
   a finished branch and costs nothing but re-review.
+
+- **L25.** Delivered: PR #51 against `master`, 44 commits, **CI green on all four jobs** (`frontend`,
+  `go`, `go-postgresql`, `image`) on the third cycle — `go-postgresql` at 14m25s because it now really
+  runs the seam spec and the new probe. Delivery cost two findings that no local check could see, and
+  they are the most useful thing this vertical produced after the tree itself:
+  1. **`verify.yml` named the seam spec by its old flat path.** Round 4 moved the file; the job died with
+     `No test files found, exiting with code 1`. Loud, therefore cheap: CI found it, and the fix is one
+     line (`fa86e77`).
+  2. **`odd/verification/admin-soft-delete/d5-green-runner.sh:30` named four test files, two of them
+     moved.** Because Vitest treats several positional filters as OR, a dead path does not error — it
+     stops matching. The gate ran **2 of 4 files, 211 tests instead of 292, exit 0**: eighty-one tests
+     silently dropped. A verifier found this one by reading, not a test. Fixed in `900e72b` together with
+     `apps/web/e2e/ci-gate-paths.test.mjs`, a probe that reads workflows, scripts, manifests and configs
+     as data and asserts every literal `src/...` path they name resolves — RED on exactly those two paths
+     before the fix, proven non-vacuous in a three-cell scratch mirror.
+  **The distinction worth keeping:** a gate fails either *loudly* (path wrong → non-zero, self-correcting
+  through CI) or *silently* (path wrong → fewer tests, still zero). Only the first is a gate; the second
+  is a green light wired to nothing. The probe's boundary is deliberate and written into the test: it
+  does **not** scan Markdown, because a README, a task log or a design receipt legitimately narrates what
+  a path used to be, and forbidding that would force the history into a lie — a gate's path, by contrast,
+  is a claim about what will run. For the same reason the 28 stale doc occurrences were repointed by hand
+  and their commands executed afterwards.
+  Local green never covered these: neither finding is reachable from typecheck, lint, Vitest or the
+  bounded e2e cycle, because nothing local runs those two steps. **«Green locally» is a claim about the
+  checks you ran, not about the gates that exist.**
