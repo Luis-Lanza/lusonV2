@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import SalesHistory from './SalesHistory';
+import SalesHistory from './features/pos/SalesHistory';
 import { anonymousCustomerLabel } from './domains/pointOfSaleModel';
 import { salesHistoryUnavailable } from './domains/salesAPI';
 import {
@@ -273,7 +273,7 @@ describe('the sales history', () => {
 // its spaces. jsdom lays nothing out, so the break itself is pinned on the rule the sheet gives the
 // header, exactly as the difference row of the branch panel pins its spacing.
 describe('the columns of the list', () => {
-  const styles = () => readFileSync(`${import.meta.dirname}/point-of-sale.css`, 'utf8');
+  const styles = () => readFileSync(`${import.meta.dirname}/shared/point-of-sale.css`, 'utf8');
 
   it('prints every header as the word it is, and never breaks one inside the column', async () => {
     const h = harness();

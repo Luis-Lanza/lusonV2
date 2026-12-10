@@ -8,8 +8,8 @@ import {
   posCustomerDocumentMessage, posCustomerNameMessage, posCustomerPhoneMessage, posEmptyCartMessage,
   posNoCustomerMessage, posNotSellableReason, posPriceFloorMessage, posMissingMessage, posSerialMessage,
   posWarrantyMessage,
-} from './domains/pointOfSaleModel';
-import { salesErrorMessages, sellableUnavailable } from './domains/salesAPI';
+} from '../../domains/pointOfSaleModel';
+import { salesErrorMessages, sellableUnavailable } from '../../domains/salesAPI';
 
 const csrf = 'c'.repeat(43);
 const json = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json' } });

@@ -16,7 +16,7 @@ import {
   type WholesaleCatalogueItem, type WholesaleLine, type WholesaleSale as WholesaleSaleDocument,
   type WholesaleSaleIssueRefusal,
 } from './wholesaleSalesModel';
-import '../../point-of-sale.css';
+import '../../shared/point-of-sale.css';
 import './wholesale-sale.css';
 
 interface BusinessState {

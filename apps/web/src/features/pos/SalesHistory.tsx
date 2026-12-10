@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import TransferDate from './shared/TransferDate';
-import { customerLabel, paymentLabel, warrantyLabel, type SaleCustomer } from './domains/pointOfSaleModel';
-import { formatMoney, moneyCents } from './shared/money';
+import TransferDate from '../../shared/TransferDate';
+import { customerLabel, paymentLabel, warrantyLabel, type SaleCustomer } from '../../domains/pointOfSaleModel';
+import { formatMoney, moneyCents } from '../../shared/money';
 import {
   SalesAPIError, createSalesAPI, saleDetailUnavailable, salesDefaultPageSize, salesErrorMessages,
   salesHistoryUnavailable, salesPageSizes, warrantyPath, type SaleDetail, type SaleDetailLine,
   type SalesPage, type SaleSummary, type SalesErrorCode, type SaleReturnKind, type SaleReturnLineInput,
   type SaleReturnStatus,
-} from './domains/salesAPI';
+} from '../../domains/salesAPI';
 import {
   canonicalReturnReason, chosenReturnLines, returnAmountCents, saleReturnAttempt,
   saleReturnEmptySelectionMessage, saleReturnFailureIsFinal, saleReturnKeyMessage, saleReturnLineLabel,
@@ -15,8 +15,8 @@ import {
   saleReturnRowOffer, saleReturnRowPosition, saleReturnRowState, saleReturnSelectionMessage,
   saleReturnSessionMessage, wholeReturnCents,
   type SaleReturnAttempt, type SaleReturnOffer,
-} from './domains/saleReturnModel';
-import './point-of-sale.css';
+} from '../../domains/saleReturnModel';
+import '../../shared/point-of-sale.css';
 
 interface HistoryState {
   readonly phase: 'loading' | 'ready' | 'error';

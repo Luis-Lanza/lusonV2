@@ -1,5 +1,5 @@
 import { Component, Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import TransferDate from './shared/TransferDate';
+import TransferDate from '../../shared/TransferDate';
 import {
   addToCart, cartTotal, changeQuantity, counterPaymentMethods, customerProblem, emptyCustomer, emptyPayments,
   fillRemaining, issuesWarranty,
@@ -12,13 +12,13 @@ import {
   warrantyLabel,
   type CartEdit, type CartLine, type CounterPaymentMethod, type PaymentSplit, type SaleCustomer, type SellablePage,
   type SellableVariant, type WarrantyCustomerField,
-} from './domains/pointOfSaleModel';
-import { formatMoney, moneyCents, typedMoney } from './shared/money';
+} from '../../domains/pointOfSaleModel';
+import { formatMoney, moneyCents, typedMoney } from '../../shared/money';
 import {
   SalesAPIError, createSalesAPI, salesDefaultPageSize, salesErrorMessages, salesPageSizes, sellableUnavailable,
   warrantyPath, type SaleDocument, type SalesErrorCode,
-} from './domains/salesAPI';
-import './point-of-sale.css';
+} from '../../domains/salesAPI';
+import '../../shared/point-of-sale.css';
 
 /** The one message the reader sees when the counter itself fails. */
 export const pointOfSaleFailureMessage =
