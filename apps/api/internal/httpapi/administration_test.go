@@ -359,7 +359,7 @@ func TestT5NewBranch(t *testing.T) {
 	}
 	defer warehouse.Close()
 	t5Event(t, warehouse, realtime.Resync)
-	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches", `{"name":"Sucursal Nueva","opening_cash":"500.00","purchase_fund":"300.00"}`), 201, "{\"id\":4,\"name\":\"Sucursal Nueva\"}\n")
+	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches", `{"name":"Sucursal Nueva"}`), 201, "{\"id\":4,\"name\":\"Sucursal Nueva\"}\n")
 	a := f.create("branch_four", 4, "private-password-four")
 	if a.ID != "4" || a.LocationID != 4 {
 		t.Fatal("coincident independent IDs")
@@ -436,29 +436,32 @@ func (f *t5Fixture) oldInventory() string {
 	return result
 }
 
-// TestT5BranchFoundingStatesItsTwoAmounts pins the contract of the founding at the
-// wire (S1, S13): the request states exactly its three keys, the two amounts are
-// canonical decimal text, and a body that omits or misstates one of them is refused
-// without creating anything (S12). It reads the money back from the books, because
-// what the branch is born with is the point (S2).
-func TestT5BranchFoundingStatesItsTwoAmounts(t *testing.T) {
+// TestT5BranchFoundingStatesItsNameOnly pins the contract of the founding at the wire
+// (S3, S4, S10): the request states exactly its one key, the name, and a body that still
+// carries one of the two funds of the retired load -- or any other leftover, unknown,
+// duplicate, mistyped or oversized value -- is refused without creating anything. It
+// reads the money back from the books, because the branch it admits is born with 0,00 and
+// no movement of either ledger.
+func TestT5BranchFoundingStatesItsNameOnly(t *testing.T) {
 	f := t5Setup(t)
 	before := f.snapshot()
 	for _, refused := range []struct{ name, body string }{
-		{"only the name", `{"name":"Otra"}`},
-		{"the purchase fund missing", `{"name":"Otra","opening_cash":"500.00"}`},
-		{"the opening cash missing", `{"name":"Otra","purchase_fund":"300.00"}`},
-		// A branch is never born without money, so an old client cannot create one.
+		// A client that still states the two funds of the retired load is refused, even
+		// when both are the zeroes the creation itself writes.
+		{"the opening cash of the retired load", `{"name":"Otra","opening_cash":"500.00"}`},
+		{"the purchase fund of the retired load", `{"name":"Otra","purchase_fund":"300.00"}`},
+		{"both funds of the retired load", `{"name":"Otra","opening_cash":"500.00","purchase_fund":"300.00"}`},
+		{"both funds at 0,00", `{"name":"Otra","opening_cash":"0.00","purchase_fund":"0.00"}`},
+		// The name is the whole founding, so nothing else is admitted and a name that is
+		// not one is refused.
 		{"an empty object", `{}`},
-		{"an extra key", `{"name":"Otra","opening_cash":"500.00","purchase_fund":"300.00","kind":"warehouse"}`},
-		{"a numeric amount", `{"name":"Otra","opening_cash":500,"purchase_fund":"300.00"}`},
-		{"a null amount", `{"name":"Otra","opening_cash":null,"purchase_fund":"300.00"}`},
-		// The amount is the exact text the database stores (S13).
-		{"an integer without decimals", `{"name":"Otra","opening_cash":"500","purchase_fund":"300.00"}`},
-		{"a decimal comma", `{"name":"Otra","opening_cash":"500,00","purchase_fund":"300.00"}`},
-		{"a bare zero", `{"name":"Otra","opening_cash":"0","purchase_fund":"300.00"}`},
-		{"a negative amount", `{"name":"Otra","opening_cash":"-1.00","purchase_fund":"300.00"}`},
-		{"padded text", `{"name":"Otra","opening_cash":" 500.00","purchase_fund":"300.00"}`},
+		{"a name that is not text", `{"name":400}`},
+		{"a null name", `{"name":null}`},
+		{"a blank name", `{"name":" "}`},
+		{"an unknown key", `{"name":"Otra","kind":"warehouse"}`},
+		{"a duplicate name", `{"name":"Otra","name":"Otra"}`},
+		{"an oversized body", `{"name":"` + strings.Repeat("a", 4096) + `"}`},
+		{"trailing input", `{"name":"Otra"}{}`},
 	} {
 		t.Run(refused.name, func(t *testing.T) {
 			t5Error(t, f.request(f.tokens[0], "POST", "/api/admin/branches", refused.body), 400, "invalid_request")
@@ -468,28 +471,23 @@ func TestT5BranchFoundingStatesItsTwoAmounts(t *testing.T) {
 		})
 	}
 
-	// The founding it admits is born with its two amounts, each as a movement of its
-	// own ledger signed by the administrator that created the branch.
+	// The founding it admits is a branch born at zero: the creation calls the house seam
+	// with the canonical zeroes (S4), so neither book receives a row for it.
 	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches",
-		`{"name":"Sucursal Nueva","opening_cash":"500.00","purchase_fund":"300.00"}`),
-		201, "{\"id\":4,\"name\":\"Sucursal Nueva\"}\n")
-	cash, fund := f.branchBalances(4)
-	if cash != "500.00" || fund != "300.00" {
-		t.Fatalf("the branch is born with the stated money, got %s and %s", cash, fund)
+		`{"name":"Sucursal Nueva"}`), 201, "{\"id\":4,\"name\":\"Sucursal Nueva\"}\n")
+	if cash, fund := f.branchBalances(4); cash != "0.00" || fund != "0.00" {
+		t.Fatalf("a branch is born at zero, got %s and %s", cash, fund)
 	}
-	// 0,00 is a valid and explicit answer (S3): the branch exists and its books stay
-	// empty, because a zero is the empty sum of a book and not a movement.
-	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches",
-		`{"name":"Sucursal Sur","opening_cash":"0.00","purchase_fund":"0.00"}`),
-		201, "{\"id\":5,\"name\":\"Sucursal Sur\"}\n")
-	if cash, fund = f.branchBalances(5); cash != "0.00" || fund != "0.00" {
-		t.Fatalf("a founding of 0,00 starts at zero, got %s and %s", cash, fund)
-	}
-	var rows int
+	var movements, ledgers int
 	if err := f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM branch_cash_movements
-         WHERE branch_location_id=5) + (SELECT count(*) FROM branch_fund_movements
-         WHERE branch_location_id=5)`).Scan(&rows); err != nil || rows != 0 {
-		t.Fatalf("a founding of 0,00 writes no movement, got %d rows: %v", rows, err)
+         WHERE branch_location_id=4) + (SELECT count(*) FROM branch_fund_movements
+         WHERE branch_location_id=4)`).Scan(&movements); err != nil || movements != 0 {
+		t.Fatalf("a founding writes no movement of either book, got %d rows: %v", movements, err)
+	}
+	if err := f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM branch_cash_ledger
+         WHERE branch_location_id=4) + (SELECT count(*) FROM purchase_fund_ledger
+         WHERE branch_location_id=4)`).Scan(&ledgers); err != nil || ledgers != 0 {
+		t.Fatalf("a founding writes no row of either ledger, got %d rows: %v", ledgers, err)
 	}
 }
 
@@ -687,90 +685,29 @@ func (f *t5Fixture) freeze(branch int) {
 	}
 }
 
-// TestT5BranchFundsLoadsBothEnvelopes pins the contract of the load at the wire (S1-S4, S6, S9): the
-// administration states exactly the two amounts of a branch that already exists, the response is
-// empty, and the two books receive one aporte each signed by the warehouse. The panel publishes the
-// two balances of the branch, and 0,00 is a stated answer that writes nothing.
-func TestT5BranchFundsLoadsBothEnvelopes(t *testing.T) {
+// TestT5BranchFundsPathIsNotServed pins S5 at the wire: loading the funds of an existing branch is
+// no longer a served route, so the path answers the house unknown-path response -- the same status
+// and the same body another path the administration does not serve answers -- and never a partial
+// route of its own. Nothing of the branch changes.
+func TestT5BranchFundsPathIsNotServed(t *testing.T) {
 	f := t5Setup(t)
 	before := f.snapshot()
-	for _, refused := range []struct {
-		name, path, body string
-		status           int
-		code             string
-	}{
-		{"only the opening cash", "/api/admin/branches/2/funds", `{"opening_cash":"500.00"}`, 400, "invalid_request"},
-		{"only the purchase fund", "/api/admin/branches/2/funds", `{"purchase_fund":"300.00"}`, 400, "invalid_request"},
-		{"an empty object", "/api/admin/branches/2/funds", `{}`, 400, "invalid_request"},
-		{"an extra key", "/api/admin/branches/2/funds", `{"opening_cash":"500.00","purchase_fund":"300.00","name":"Otra"}`, 400, "invalid_request"},
-		{"a numeric amount", "/api/admin/branches/2/funds", `{"opening_cash":500,"purchase_fund":"300.00"}`, 400, "invalid_request"},
-		{"a null amount", "/api/admin/branches/2/funds", `{"opening_cash":null,"purchase_fund":"300.00"}`, 400, "invalid_request"},
-		{"an integer without decimals", "/api/admin/branches/2/funds", `{"opening_cash":"500","purchase_fund":"300.00"}`, 400, "invalid_request"},
-		{"a decimal comma", "/api/admin/branches/2/funds", `{"opening_cash":"500,00","purchase_fund":"300.00"}`, 400, "invalid_request"},
-		{"a negative amount", "/api/admin/branches/2/funds", `{"opening_cash":"-1.00","purchase_fund":"300.00"}`, 400, "invalid_request"},
-		{"padded text", "/api/admin/branches/2/funds", `{"opening_cash":" 500.00","purchase_fund":"300.00"}`, 400, "invalid_request"},
-		// The warehouse is not a branch, an unknown identity is no branch, and the id is canonical.
-		{"the warehouse", "/api/admin/branches/1/funds", `{"opening_cash":"500.00","purchase_fund":"300.00"}`, 400, "invalid_request"},
-		{"a padded branch id", "/api/admin/branches/02/funds", `{"opening_cash":"500.00","purchase_fund":"300.00"}`, 400, "invalid_request"},
-		{"a branch that does not exist", "/api/admin/branches/99/funds", `{"opening_cash":"500.00","purchase_fund":"300.00"}`, 404, "not_found"},
-	} {
-		t.Run(refused.name, func(t *testing.T) {
-			t5Error(t, f.request(f.tokens[0], "POST", refused.path, refused.body), refused.status, refused.code)
-			if f.snapshot() != before {
-				t.Fatal("a refused load created a branch or changed state")
-			}
-		})
+	// The house answer, read from a path of the same shape that never existed.
+	unknown := f.request(f.tokens[0], "POST", "/api/admin/branches/2/envelopes", `{"amount":"500.00"}`)
+	t5Error(t, unknown, 404, "not_found")
+	w := f.request(f.tokens[0], "POST", "/api/admin/branches/2/funds",
+		`{"opening_cash":"5000.00","purchase_fund":"3000.00"}`)
+	t5Error(t, w, 404, "not_found")
+	if w.Body.String() != unknown.Body.String() {
+		t.Fatalf("the retired load answers the house body, got %q vs %q", w.Body.String(), unknown.Body.String())
 	}
-	// A branch account loads neither for itself nor for another branch (S4).
-	for _, branch := range []string{"2", "3"} {
-		t5Error(t, f.request(f.tokens[1], "POST", "/api/admin/branches/"+branch+"/funds",
-			`{"opening_cash":"500.00","purchase_fund":"300.00"}`), 403, "forbidden")
-	}
-	t5Error(t, f.request("", "POST", "/api/admin/branches/2/funds",
-		`{"opening_cash":"500.00","purchase_fund":"300.00"}`), 401, "unauthenticated")
-	// The funds of one branch are an act of POST and never a read.
-	t5Error(t, f.request(f.tokens[0], "GET", "/api/admin/branches/2/funds", ""), 405, "method_not_allowed")
+	// A body with no amounts at all is the same unknown path, not a decoder of its own.
+	t5Error(t, f.request(f.tokens[0], "POST", "/api/admin/branches/2/funds", `{}`), 404, "not_found")
 	if f.snapshot() != before {
-		t.Fatal("a refused load changed state")
+		t.Fatal("the retired load changed public state")
 	}
-
-	// The load it admits writes the two aportes of the warehouse and leaves the branch operating.
-	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches/2/funds",
-		`{"opening_cash":"5000.00","purchase_fund":"3000.00"}`), 204, "")
-	if cash, fund := f.branchBalances(2); cash != "5000.00" || fund != "3000.00" {
-		t.Fatalf("the branch holds the money it was given, got %s and %s", cash, fund)
-	}
-	var actors string
-	if err := f.p.QueryRow(f.ctx, `SELECT (SELECT string_agg(created_by_account_id::text,',')
-         FROM branch_cash_movements WHERE branch_location_id=2)||'/'||
-         (SELECT string_agg(created_by_account_id::text,',') FROM branch_fund_movements
-         WHERE branch_location_id=2)`).Scan(&actors); err != nil || actors != "1/1" {
-		t.Fatalf("both movements are signed by the warehouse, got %q %v", actors, err)
-	}
-	rows := f.balances()
-	if rows[0].CashBalance != "5000.00" || rows[0].FundBalance != "3000.00" || rows[0].Frozen {
-		t.Fatalf("the panel publishes the two balances of the branch, got %+v", rows[0])
-	}
-	// S6: the branch is not frozen and a sale-free day can still be recorded by its own account.
-	if _, err := f.p.Exec(f.ctx, `INSERT INTO branch_cash_movements(branch_location_id,kind,amount,
-         description,category_id,created_by_account_id) VALUES(2,'gasto',150.00,'Gasto del dia',1,2)`); err != nil {
-		t.Fatalf("the branch must keep operating after a load: %v", err)
-	}
-	if rows = f.balances(); rows[0].CashBalance != "4850.00" {
-		t.Fatalf("the drawer is the load minus what the branch spent, got %+v", rows[0])
-	}
-
-	// 0,00 on both sides is a stated answer and it writes nothing (S9).
-	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches/3/funds",
-		`{"opening_cash":"0.00","purchase_fund":"0.00"}`), 204, "")
-	var rows3 int
-	if err := f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM branch_cash_movements
-         WHERE branch_location_id=3) + (SELECT count(*) FROM branch_fund_movements
-         WHERE branch_location_id=3)`).Scan(&rows3); err != nil || rows3 != 0 {
-		t.Fatalf("a load of 0,00 writes nothing, got %d rows: %v", rows3, err)
-	}
-	if rows = f.balances(); rows[1].CashBalance != "0.00" || rows[1].FundBalance != "0.00" {
-		t.Fatalf("a branch loaded with 0,00 reads zero, got %+v", rows[1])
+	if cash, fund := f.branchBalances(2); cash != "0.00" || fund != "0.00" {
+		t.Fatalf("the retired load writes no money, got %s and %s", cash, fund)
 	}
 }
 
@@ -780,9 +717,15 @@ func TestT5BranchFundsLoadsBothEnvelopes(t *testing.T) {
 // computed twice: the panel and the branch read the same books.
 func TestT5BranchBalanceIsTheDrawersExpectation(t *testing.T) {
 	f := t5Setup(t)
-	if w := f.request(f.tokens[0], "POST", "/api/admin/branches/2/funds",
-		`{"opening_cash":"5000.00","purchase_fund":"3000.00"}`); w.Code != 204 {
-		t.Fatalf("the load must be admitted: %d %s", w.Code, w.Body.String())
+	// The money of a branch is its own (S2): the drawer receives the `aporte` its own account
+	// registers, and the fund receives money before it spends it, because it never goes negative.
+	if _, err := f.p.Exec(f.ctx, `INSERT INTO branch_cash_movements(branch_location_id,kind,amount,
+         description,created_by_account_id) VALUES(2,'aporte',5000.00,'Aporte de caja',2)`); err != nil {
+		t.Fatalf("the branch must be able to fund its own drawer: %v", err)
+	}
+	if _, err := f.p.Exec(f.ctx, `INSERT INTO branch_fund_movements(branch_location_id,kind,amount,
+         description,created_by_account_id) VALUES(2,'aporte',3000.00,'Aporte al fondo de compras',2)`); err != nil {
+		t.Fatalf("the branch must be able to fund its own purchase fund: %v", err)
 	}
 	// A purchase of the fund and an expense of the drawer, so the two balances are sums of rows and
 	// not the two amounts of one act.
@@ -810,7 +753,7 @@ func TestT5BranchBalanceIsTheDrawersExpectation(t *testing.T) {
 			rows[0].CashBalance, string(book.Expected))
 	}
 	if rows[0].CashBalance != "4750.00" {
-		t.Fatalf("the drawer is the load minus the expense, got %s", rows[0].CashBalance)
+		t.Fatalf("the drawer is its aporte minus the expense, got %s", rows[0].CashBalance)
 	}
 	var fund string
 	if err := f.p.QueryRow(f.ctx, `SELECT coalesce(sum(effective),0)::numeric(12,2)::text
@@ -828,6 +771,4 @@ func TestT5BranchBalanceIsTheDrawersExpectation(t *testing.T) {
 	if !rows[0].Frozen || rows[1].Frozen {
 		t.Fatalf("only the branch being counted is frozen, got %+v", rows)
 	}
-	t5Error(t, f.request(f.tokens[0], "POST", "/api/admin/branches/2/funds",
-		`{"opening_cash":"100.00","purchase_fund":"100.00"}`), 409, "branch_frozen")
 }

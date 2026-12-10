@@ -245,22 +245,21 @@ func (a *API) administration(w http.ResponseWriter, r *http.Request) {
 		if !method(w, r, http.MethodPost) || !a.GuardMutation(w, r) {
 			return
 		}
-		fields, err := administrationFields(r, "name", "opening_cash", "purchase_fund")
+		// A branch is founded from its name and nothing else (S3): the drawer and the
+		// purchase fund it is born with are the canonical zeroes the service states, so a
+		// body that still carries `opening_cash`, `purchase_fund` or any other key is
+		// refused here -- token-exactly, never ignored in silence.
+		fields, err := administrationFields(r, "name")
 		if err != nil {
 			administrationFailure(w, err)
 			return
 		}
-		// The founding states exactly its three keys (S1): a branch is never born
-		// without its opening cash and its purchase fund, and the two amounts are
-		// canonical decimal text the service canonicalizes nothing of (S13).
 		name, n := administrationText(fields, "name")
-		openingCash, o := administrationText(fields, "opening_cash")
-		purchaseFund, p := administrationText(fields, "purchase_fund")
-		if len(fields) != 3 || !n || !o || !p {
+		if len(fields) != 1 || !n {
 			failure(w, 400, "invalid_request")
 			return
 		}
-		branch, err := a.service.CreateBranch(r.Context(), token, name, openingCash, purchaseFund)
+		branch, err := a.service.CreateBranch(r.Context(), token, name)
 		if err != nil {
 			administrationFailure(w, err)
 			return
@@ -268,36 +267,10 @@ func (a *API) administration(w http.ResponseWriter, r *http.Request) {
 		respond(w, 201, branch)
 	default:
 		parts := strings.Split(path, "/")
-		// The load of the two funds of a branch that already exists (S1-S4, S9): exactly its two
-		// amounts, both mandatory and neither canonicalized here -- the text the caller states is
-		// the amount, and the service refuses anything that is not the canonical form.
-		if len(parts) == 3 && parts[0] == "branches" && parts[2] == "funds" {
-			id, ok := administrationID(parts[1])
-			if !ok || id > 32767 || id < 2 {
-				failure(w, 400, "invalid_request")
-				return
-			}
-			if !method(w, r, http.MethodPost) || !a.GuardMutation(w, r) {
-				return
-			}
-			fields, err := administrationFields(r, "opening_cash", "purchase_fund")
-			if err != nil {
-				administrationFailure(w, err)
-				return
-			}
-			openingCash, o := administrationText(fields, "opening_cash")
-			purchaseFund, p := administrationText(fields, "purchase_fund")
-			if len(fields) != 2 || !o || !p {
-				failure(w, 400, "invalid_request")
-				return
-			}
-			if err = a.service.LoadBranchFunds(r.Context(), token, int(id), openingCash, purchaseFund); err != nil {
-				administrationFailure(w, err)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
+		// Loading funds into a branch that already exists is no longer a served route (S5):
+		// the money of a branch enters from its own caja, and a `branches/{id}/...` path the
+		// administration does not serve answers the house unknown-path response, exactly like
+		// any other path of that shape.
 		if len(parts) == 3 && parts[0] == "branches" {
 			failure(w, 404, "not_found")
 			return

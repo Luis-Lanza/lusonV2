@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -53,18 +52,6 @@ func administrationName(value string) bool {
 	return utf8.ValidString(value) && len(value) <= 128 && strings.TrimSpace(value) != "" && !strings.ContainsRune(value, 0)
 }
 func branchLocation(id int) bool { return id > 1 && id <= 32767 }
-
-// administrationAmountPattern is the house money contract at a branch's founding
-// (S13): canonical decimal text with exactly two decimals and at most the ten
-// integral digits numeric(12,2) holds. The text the caller states is the amount,
-// never an approximation of it, so a padded, signed, comma or over-precision
-// spelling is refused instead of quietly rounded.
-var administrationAmountPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,9})\.[0-9]{2}$`)
-
-// administrationAmount admits the canonical amount of the founding. Unlike a
-// price it admits zero: 0,00 is the explicit answer of a branch that starts
-// without money (S3).
-func administrationAmount(value string) bool { return administrationAmountPattern.MatchString(value) }
 
 // Administrator is a passive pre-body gate, never a client role assertion.
 // Every operation rechecks it under locks in its own transaction.
@@ -488,66 +475,16 @@ func (s *Service) RetireBranch(ctx context.Context, token string, id int64) erro
 	return tx.Commit(ctx)
 }
 
-// loadFundsError publishes the decisions the load's own guards take: an act that states nothing
-// valid is invalid input, a branch that does not exist -- retired included, and the warehouse, which
-// is not a branch -- is not found, and a branch the warehouse is counting is the freeze of its
-// settlement, with the code that settlement states (S4, S5).
-func loadFundsError(err error) error {
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) {
-		switch pg.Code {
-		case "LG001":
-			return ErrAdminInvalid
-		case "LG002":
-			return ErrAdminNotFound
-		case "LC001":
-			return ErrBranchFrozen
-		}
-	}
-	return administrationError(err)
-}
-
-// LoadBranchFunds loads the two funds of a branch that already exists (S1-S4, S9): the warehouse
-// states the drawer's operating cash and the purchase fund, and the database writes them as the two
-// `aporte` rows of the two books, signed by the administering account. Both amounts are mandatory and
-// canonical decimal text, exactly as at a founding, and `0,00` is a valid and explicit answer that
-// writes nothing at all (S9). The branch must be alive and not frozen: a live settlement refuses the
-// load with the settlement's own code, because money in the till being counted would break the count
-// (S5). A load never freezes anything (S6): it opens no settlement and writes no row of one.
-func (s *Service) LoadBranchFunds(ctx context.Context, token string, branchID int, openingCash, purchaseFund string) error {
-	if err := s.Administrator(ctx, token); err != nil {
-		return err
-	}
-	if !branchLocation(branchID) || !administrationAmount(openingCash) || !administrationAmount(purchaseFund) {
-		return ErrAdminInvalid
-	}
-	tx, err := s.administrationTx(ctx, token, 0)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(context.WithoutCancel(ctx))
-	// load_branch_funds states the act and writes its two movements in one transaction: the
-	// warehouse as the actor -- 1 is the single administering identity Administrator resolved -- and
-	// the freeze through the guard of 035, which also takes the per-branch lock the files of that
-	// branch share.
-	if _, err = tx.Exec(ctx, `SELECT load_branch_funds($1::smallint,$2::numeric,$3::numeric,$4::integer)`,
-		int16(branchID), openingCash, purchaseFund, 1); err != nil {
-		return loadFundsError(err)
-	}
-	return tx.Commit(ctx)
-}
-
-// CreateBranch founds a branch with the two amounts the administration states:
-// the drawer's opening cash and its purchase fund (S1, S2). Both are mandatory and
-// both are canonical decimal text; 0,00 is a valid and explicit answer that the
-// branch starts without money (S3). The founding is one transaction (S12): the
-// branch and its two opening movements are written together or not at all.
-func (s *Service) CreateBranch(ctx context.Context, token, name, openingCash, purchaseFund string) (Location, error) {
+// CreateBranch founds a branch from its name alone: the drawer and the purchase fund it is born with
+// are the canonical zeroes, so no movement of either ledger is written (S4). The money of a branch is
+// not stated by the administration: its operating cash is the `aporte` the branch's own caja
+// registers, and its purchase fund is fed by the `reposicion` of a closing. The database keeps the
+// creation seam called here and `load_branch_funds`, with the rows it already wrote (S8).
+func (s *Service) CreateBranch(ctx context.Context, token, name string) (Location, error) {
 	if err := s.Administrator(ctx, token); err != nil {
 		return Location{}, err
 	}
-	if !administrationName(name) || strings.TrimSpace(name) == "Almacén" ||
-		!administrationAmount(openingCash) || !administrationAmount(purchaseFund) {
+	if !administrationName(name) || strings.TrimSpace(name) == "Almacén" {
 		return Location{}, ErrAdminInvalid
 	}
 	tx, err := s.administrationTx(ctx, token, 0)
@@ -556,14 +493,13 @@ func (s *Service) CreateBranch(ctx context.Context, token, name, openingCash, pu
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 	location := Location{Name: name}
-	// create_branch_funded reuses the initialized-catalog allocation lock,
-	// zero-stock and audience triggers of the allocation itself and writes the two
-	// openings of the branch in the same transaction. The creator is the
-	// administering identity Administrator already resolved -- the single warehouse
-	// account, 1 -- which is the actor the two openings are signed by (S4).
+	// create_branch_funded keeps the initialized-catalog allocation lock, the zero-stock and
+	// audience triggers of the allocation itself, and its two opening ledgers: it is called with
+	// the canonical zeroes, so it writes the branch and no money (S4). The creator is the
+	// administering identity Administrator already resolved -- the single warehouse account, 1 --
+	// which is the actor an opening would be signed by.
 	// No bootstrap import (bootstrap already depends on auth).
-	if err = tx.QueryRow(ctx, `SELECT create_branch_funded($1,$2::numeric,$3::numeric,$4::integer)`,
-		name, openingCash, purchaseFund, 1).Scan(&location.ID); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT create_branch_funded($1,'0.00','0.00',1)`, name).Scan(&location.ID); err != nil {
 		return Location{}, administrationError(err)
 	}
 	return location, tx.Commit(ctx)
