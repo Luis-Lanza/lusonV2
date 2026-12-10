@@ -1,9 +1,9 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import type { Item } from './domains/model';
-import type { WholesalePriceRow } from './domains/catalogPricesModel';
-import type { Polarity } from './domains/pointOfSaleModel';
-import { centsToMoney, formatMoney, moneyCents, parseTypedMoney } from './shared/money';
-import { parseWholesaleBusinessValue, type WholesaleBusiness } from './wholesaleBusinessesModel';
+import type { Item } from '../../domains/model';
+import type { WholesalePriceRow } from '../../domains/catalogPricesModel';
+import type { Polarity } from '../../domains/pointOfSaleModel';
+import { centsToMoney, formatMoney, moneyCents, parseTypedMoney } from '../../shared/money';
+import { parseWholesaleBusinessValue, type WholesaleBusiness } from './model';
 
 // The warehouse's wholesale desk: a sale is a business of the registry, a set of batteries
 // with a quantity, and the amount collected on the spot. It has no price field — every line

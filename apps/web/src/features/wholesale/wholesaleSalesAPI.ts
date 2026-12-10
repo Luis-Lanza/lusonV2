@@ -1,10 +1,10 @@
-import { parseInventory, queryURL, type Inventory } from './domains/model';
+import { parseInventory, queryURL, type Inventory } from '../../domains/model';
 import {
   parseWholesalePrices, wholesalePricesPath,
   type WholesalePriceRow, type WholesalePricesPage,
-} from './domains/catalogPricesModel';
-import { createWholesaleBusinessesAPI } from './wholesaleBusinessesAPI';
-import type { WholesaleBusinessQuery, WholesaleBusinessesPage } from './wholesaleBusinessesModel';
+} from '../../domains/catalogPricesModel';
+import { createWholesaleBusinessesAPI } from './api';
+import type { WholesaleBusinessQuery, WholesaleBusinessesPage } from './model';
 import {
   buildWholesaleCatalogue, canonicalWholesaleCollectionInput, canonicalWholesaleIssueInput,
   matchesWholesaleCancellation,
@@ -18,7 +18,7 @@ import {
   type WholesaleSaleCollection, type WholesaleSalesErrorCode, type WholesaleSalesPage,
   type WholesaleSalesQuery,
 } from './wholesaleSalesModel';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 
 /** One refused read or issue of the wholesale desk, with the identity a refusal names. */
 export class WholesaleSalesAPIError extends Error {

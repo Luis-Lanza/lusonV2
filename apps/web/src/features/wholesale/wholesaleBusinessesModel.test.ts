@@ -8,7 +8,7 @@ import {
   wholesaleBusinessPhoneMessage, wholesaleBusinessUnchangedMessage, wholesaleBusinessesPath,
   wholesaleBusinessBalanceLabel, wholesaleBusinessRetirementPath, wholesaleBusinessPath,
   wholesaleRetirementRefusalMessage, type WholesaleBusiness, type WholesaleBusinessDraft,
-} from './wholesaleBusinessesModel';
+} from './model';
 
 // The contract's own shape: the record with its four fields, its retirement fact and
 // the balance the database's view reports, as canonical money text.

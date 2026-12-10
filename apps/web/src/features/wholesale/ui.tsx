@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { centsToMoney, formatMoney, moneyCents } from './shared/money';
-import TransferDate from './shared/TransferDate';
-import Chip from './shared/ui/Chip';
-import Message from './shared/ui/Message';
-import Pager from './shared/ui/Pager';
-import { createWholesaleBusinessesAPI, WholesaleBusinessesAPIError } from './wholesaleBusinessesAPI';
+import { centsToMoney, formatMoney, moneyCents } from '../../shared/money';
+import TransferDate from '../../shared/TransferDate';
+import Chip from '../../shared/ui/Chip';
+import Message from '../../shared/ui/Message';
+import Pager from '../../shared/ui/Pager';
+import { createWholesaleBusinessesAPI, WholesaleBusinessesAPIError } from './api';
 import {
   formatWholesaleBalance, validateWholesaleBusinessCreate, validateWholesaleBusinessEdit,
   wholesaleBusinessAddressLine, wholesaleBusinessBalanceLabel, wholesaleBusinessContactLine,
@@ -13,7 +13,7 @@ import {
   wholesaleBusinessesPageSizes, wholesaleRetirementRefusalMessage,
   type WholesaleBusiness, type WholesaleBusinessDraft, type WholesaleBusinessesErrorCode,
   type WholesaleBusinessesPage,
-} from './wholesaleBusinessesModel';
+} from './model';
 import { createWholesaleSalesAPI, WholesaleHistoryAPIError } from './wholesaleSalesAPI';
 import {
   validateWholesaleCancellationMotive, validateWholesaleCollection, wholesaleCancellationMaxMotive,
@@ -25,7 +25,7 @@ import {
 } from './wholesaleSalesModel';
 // The catalogue's own layout, tokens and 44px targets: this screen adds no colour and no
 // new spacing, so it reuses the price screen's sheet instead of a fourth one.
-import './shared/catalog-prices.css';
+import '../../shared/catalog-prices.css';
 import './wholesale-businesses.css';
 
 interface ListState { readonly phase: 'loading' | 'ready' | 'error'; readonly page: WholesaleBusinessesPage | null; readonly problem: string }

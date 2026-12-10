@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import WholesaleBusinesses from './WholesaleBusinesses';
+import WholesaleBusinesses from './ui';
 import {
   wholesaleBusinessNameMessage, wholesaleBusinessUnchangedMessage, wholesaleBusinessesListUnavailable,
-} from './wholesaleBusinessesModel';
+} from './model';
 
 const csrf = 'c'.repeat(43);
 const at = '2026-11-04T10:00:00Z';

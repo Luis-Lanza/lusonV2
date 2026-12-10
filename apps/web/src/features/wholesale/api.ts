@@ -5,8 +5,8 @@ import {
   wholesaleBusinessPath, wholesaleBusinessRetirementPath, wholesaleBusinessesPath,
   type WholesaleBusiness, type WholesaleBusinessesErrorCode, type WholesaleBusinessesPage,
   type WholesaleBusinessFields, type WholesaleBusinessQuery,
-} from './wholesaleBusinessesModel';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+} from './model';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 
 /**
  * One refused operation of the business registry: the code the contract published, the

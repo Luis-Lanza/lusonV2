@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatMoney, moneyCents } from './shared/money';
-import { createWholesaleBusinessesAPI, WholesaleBusinessesAPIError } from './wholesaleBusinessesAPI';
+import { formatMoney, moneyCents } from '../../shared/money';
+import { createWholesaleBusinessesAPI, WholesaleBusinessesAPIError } from './api';
 import {
   wholesaleBusinessAddressLine, wholesaleBusinessContactLine, wholesaleBusinessesDefaultPageSize,
   wholesaleBusinessesListUnavailable,
   type WholesaleBusiness, type WholesaleBusinessesPage,
-} from './wholesaleBusinessesModel';
+} from './model';
 import { createWholesaleSalesAPI, WholesaleSalesAPIError } from './wholesaleSalesAPI';
 import {
   addWholesaleLine, parseWholesaleQuantity, removeWholesaleLine, setWholesaleQuantity,
@@ -16,7 +16,7 @@ import {
   type WholesaleCatalogueItem, type WholesaleLine, type WholesaleSale as WholesaleSaleDocument,
   type WholesaleSaleIssueRefusal,
 } from './wholesaleSalesModel';
-import './point-of-sale.css';
+import '../../point-of-sale.css';
 import './wholesale-sale.css';
 
 interface BusinessState {

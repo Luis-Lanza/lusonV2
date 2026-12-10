@@ -25,8 +25,8 @@ import TransferPending from '../TransferPending';
 import WarehouseTransferAudit from '../WarehouseTransferAudit';
 import WarehouseWarrantySection from '../WarehouseWarrantySection';
 import WarrantyCases from '../WarrantyCases';
-import WholesaleBusinesses from '../WholesaleBusinesses';
-import WholesaleSale from '../WholesaleSale';
+import WholesaleBusinesses from '../features/wholesale/ui';
+import WholesaleSale from '../features/wholesale/WholesaleSale';
 import type { ScreenProps } from './routes';
 
 /**
