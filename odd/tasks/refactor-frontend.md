@@ -260,6 +260,19 @@ commit when it closes.
   is outside its surface. Whoever runs `npm run test:e2e` on the unified-reconciliation scene will hit
   it; the fix is repointing three import lines (or deleting the scene, which `e2e/transfer-unified/run.mjs`
   still drives) and it belongs to the round that owns `e2e/`.
+  **Closed** in `677f8ce`: the three specifiers point at `features/transfer/ui`,
+  `features/transfer/transferUnifiedReconciliationFixtures` and `domains/model`, five prose citations name
+  the files and line spans as they are today (one had drifted by five lines), and all 254 relative
+  specifiers under `apps/web/e2e/` were swept — every one resolves. **The mechanism is closed too**
+  (`2d7f8c0`): `tsconfig.e2e.json` now includes `e2e/**/*.tsx`, which immediately surfaced ten real errors
+  that had never been checked, all of them `TS2882` on `*.css` side-effect imports because the config's
+  `types` override dropped `vite/client`. Restoring those declarations is the honest fix; a hand-written
+  `*.css` shim would have duplicated Vite's own. The gate was proved on a scratch mirror in three cells —
+  old include with the old fixture exits 0 (the rot passing), the widened include with the old fixture
+  exits 1 naming exactly the three stale imports, both with the repaired fixture exit 0. **Two ears are
+  still open and are named rather than implied:** `e2e/` is typechecked now but not linted
+  (`npm run lint` scopes to `src`), and this fixture is still executed only by its own
+  `e2e/transfer-unified/run.mjs`, which no repo command runs.
 
 ## Log
 
