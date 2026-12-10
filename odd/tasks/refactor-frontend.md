@@ -97,7 +97,7 @@ commit when it closes.
 - [~] **T2 — `shared/http.ts`.** One read/write pair carrying the content-type check, the CSRF regex
   and header, the abort classifier and the answer read, with the existing per-module differences as
   options. Specs: S3, S5. Route: the 21 `*API.ts` modules and `useInventory.ts`. **Part 1 closed** in
-  `91d0ba2`: `shared/http.ts` (121 lines, imports nothing, returns an `HttpOutcome` value and never
+  `ba10408`: `shared/http.ts` (121 lines, imports nothing, returns an `HttpOutcome` value and never
   throws, so every module keeps its own `*APIError`, admitted-status map and Spanish messages) plus
   72 tests, and the three read-only GETs migrated (`metricsAPI`, `ledgerAPI`,
   `metricsConsolidatedAPI`, +39/−51, no test edited). Independently verified PASS-with-findings;
@@ -201,7 +201,7 @@ commit when it closes.
   eleven full runs around the diff (six with T1, five on base, three distinct failing tests, none in a
   touched file) proved it pre-existing and load-driven — and it is now recorded in Follow-up with the
   numbers, so the next session does not have to re-measure it or mistake it for a regression.
-- **L7.** T2 part 1 closed in `91d0ba2`: `shared/http.ts` (121 lines) plus 72 tests and the three
+- **L7.** T2 part 1 closed in `ba10408`: `shared/http.ts` (121 lines) plus 72 tests and the three
   read-only GETs migrated, +39/−51 in the modules, no pre-existing test edited, `npx vitest run`
   5,593 passed | 1 skipped, typecheck 0, lint 320 = base. An independent verifier read it against the
   base and returned PASS-with-findings after probing the token alphabet (header-injection strings,
