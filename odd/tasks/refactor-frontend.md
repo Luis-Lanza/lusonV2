@@ -149,7 +149,7 @@ commit when it closes.
   `navigation.ts` went from 102 lines of if-chains to 33 of lookups. **`App.tsx` is 98 lines** (from
   629). `appSurface.test.tsx` and `App.test.tsx` were never edited — proven byte-identical to the
   previous commit — which is what says no identity gained or lost a screen.
-- [ ] **T5 — Feature folders.** Move each screen into `features/<name>/` with `api.ts`, `model.ts`,
+- [x] **T5 — Feature folders.** Move each screen into `features/<name>/` with `api.ts`, `model.ts`,
   `ui/` and its tests, one commit per feature, smallest first. Specs: S1, S5. Route:
   `apps/web/src/features`. Commit: pending.
   **Partition measured (L13): 9 features, not 28**, and the order that avoids doing any import twice.
@@ -170,7 +170,8 @@ commit when it closes.
     stylesheets, nine tests, 20 files, 37 import lines, 11,901 lines identical). **Round 7 closed** in
     `bcf8b50`: `features/admin` (2 screens, 8 files, 13 import lines, 1,375 lines identical). **Round 8
     closed** in `2a0d07c`: `features/catalog` (5 screens, 11 modules, 11 tests, 22 files, 37 import lines,
-    6,816 lines identical). **Round 9 open:** `features/pos` (2 screens, plus `point-of-sale.css`).
+    6,816 lines identical). **Round 9 closed** in `61b2ffc`: `features/pos` (2 screens + `PointOfSale`'s
+    test) and `shared/point-of-sale.css`, which closes decision B. **The folder work is done.**
   - **Rounds 5-9:** `features/warranty` (4), `features/stock` (3), `features/admin` (2),
     `features/catalog` (5), and last `features/pos` — which owns nothing until `pointOfSaleModel` and
     `salesAPI` are homed, so `PointOfSale.tsx` and `SalesHistory.tsx` are the only screens still flat at
@@ -471,3 +472,20 @@ commit when it closes.
   failed six tests across five files (`App.test.tsx` ×2, `UsedStock`, `TransferPending`, `TransferReceipt`,
   `useTransfers`), none in a file the round touched, and those five files alone give 741 passing — so the
   family is intact, and a parity claim is only honest when it carries that re-run behind it.
+
+- **L21.** Round 9 closed in `61b2ffc`, and with it the folder work: nine features — `ledger`, `proformas`,
+  `wholesale`, `closing`, `transfer`, `warranty`, `stock`, `admin`, `catalog`, `pos` — and **decision B
+  closed the wrong way round from the plan's prediction**. The sheet was believed held at the root by a
+  test that reads it from disk; the real third importer was `features/wholesale/WholesaleSale.tsx`, so
+  `features/pos/point-of-sale.css` would have handed wholesale a sibling-feature edge — measured as a
+  lint error — and the sheet would have cost the vertical the coupling it exists to remove. Its importer
+  set spans two features, and the tree already had the answer for that: `shared/`, beside
+  `catalog-prices.css` and `administration.css`. **New rule, with its boundary:** a test that *addresses*
+  a moved fixture by path may follow the fixture; a test that *pins behaviour* is never touched. The
+  first and only case is `SalesHistory.test.tsx`, whose two hunks are both paths — the module import and
+  the `readFileSync` path — while the two CSS rules it pins are untouched and still green. **T6's strong
+  rule cannot be written from here, and the reason is not a location:** `useInventory` is read by 59
+  files and reads back **nine `features/transfer/*` recovery modules**, so moving it into `app/` would
+  invert the seam instead of removing it. Cutting those recoveries loose is behaviour work, which means
+  the strong lock belongs to the same later vertical as `App.tsx` and the oversized modules — not to a
+  movement.
