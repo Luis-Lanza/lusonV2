@@ -84,11 +84,16 @@ record on branch `feat/refactor-frontend`.
 Not started — L5 authorizes all of T1-T7. Each task names its specs, its route and records its
 commit when it closes.
 
-- [ ] **T1 — `shared/money.ts`.** The single money vocabulary, seeded from `pointOfSaleModel.ts:11-64`,
+- [x] **T1 — `shared/money.ts`.** The single money vocabulary, seeded from `pointOfSaleModel.ts:11-64`,
   plus the deletion of the four re-derivations and the three screen-level wrapper copies, and the
   removal of the cross-feature imports they caused. Specs: S2, S5. Route: `apps/web/src/shared`,
   `apps/web/src/{catalogPricesModel,purchaseModel,closingModel,administrationModel,pointOfSaleModel}.ts`,
-  the importing screens. Commit: pending.
+  the importing screens. Commit: 4d7b071. Closed with the shared module importing nothing, the
+  eleven importers of `pointOfSaleModel` untouched, four re-derivations reduced to wrappers that keep
+  their own face (`$ 85.000`, `-Bs 300,00`, `− Bs 35,00`, `Bs 1.234,56`) and 60 new tests; no
+  pre-existing test edited. The slice is 456 lines (339 of them the new module and its tests): over
+  the ~400-line review unit, and declared here because the movement and its pinning test cannot be
+  separated.
 - [ ] **T2 — `shared/http.ts`.** One read/write pair carrying the content-type check, the CSRF regex
   and header, the abort classifier and the error envelope, with the existing per-module differences
   as options. Migrated module by module: the read-only GETs first. Specs: S3, S5. Route: the 21
@@ -110,6 +115,19 @@ commit when it closes.
   wholesale sale. Specs: S8. Route: `apps/web/e2e`. Commit: pending.
 
 ## Follow-up
+
+- **The web suite's load-sensitive tests, now measured instead of rumoured.** Eleven full runs on
+  2026-12-09, split evenly around T1's diff: **six with the change (two red) and five on the base
+  tree (one red)**, and the failures were three *different* tests — `WarrantyCases` S30, `App.test`
+  "does not carry the open decision" and `App.test` "restores a typed #/auditoria-despachos hash" —
+  none of them in a file T1 touched, each passing in isolation. The mechanism is the one the repo
+  has been recording since `odd/tasks/account-administration.md:65`: a test that awaits an effect
+  driven by a fetch (`findByRole` with Testing Library's 1,000 ms `asyncUtilTimeout`, a 5,000 ms
+  `testTimeout`) under ~117 vitest workers competing for CPU. Same family already written down in
+  `compras-por-periodo.md:49`, `conteo-asumido.md:44`, `closings-other-products.md:140`,
+  `rendicion-de-cuentas.md:146` and `transfer-requests.md:521-522`. **Declared, not fixed:** fixing it
+  is not a movement, and raising the timeouts would hide it. It costs every future vertical one
+  re-run to tell a flake from a regression, and the honest fix is its own vertical.
 
 - **The five largest modules stay large after the move.** `closingModel.ts` (2,681 lines) mixes the
   money layer, the payload builders, the document parsers and the view state; `closingsAPI.ts`
@@ -154,3 +172,10 @@ commit when it closes.
   So T1-T7 all run in this vertical, on branch `feat/refactor-frontend`, one work unit per task, and
   L2's «todavía no» is closed. The ordering of S10 holds: T1-T4 before T5, and the route-table test
   of S6 before any file moves.
+- **L6.** T1 closed in `4d7b071` (456 lines, 28 files, 60 new tests, no existing test edited).
+  Verification from the parent's tree, not the worker's report: `git diff --name-only | grep '\.test\.'`
+  empty, `npx vitest run` green (5,521 + 1 skipped), `npm run typecheck` exit 0, `npm run lint` 320
+  warnings before and after. The red seen on the first parent run was chased before it was believed:
+  eleven full runs around the diff (six with T1, five on base, three distinct failing tests, none in a
+  touched file) proved it pre-existing and load-driven — and it is now recorded in Follow-up with the
+  numbers, so the next session does not have to re-measure it or mistake it for a regression.
