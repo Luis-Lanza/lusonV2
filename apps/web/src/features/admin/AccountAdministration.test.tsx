@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import App from './App';
+import App from '../../App';
 
 const token = 'a'.repeat(43);
 const administrator = { authenticated: true, csrf_token: token, expires_at: '2030-01-01T00:00:00Z', identity: {

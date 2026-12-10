@@ -4,7 +4,7 @@ import Login from './app/login';
 import Shell from './app/shell';
 import type { NavigationRoute } from './app/routes';
 import { Brand } from './shared/ui/icons';
-import PasswordChange from './PasswordChange';
+import PasswordChange from './features/admin/PasswordChange';
 import { useInventory } from './useInventory';
 import type { Controller } from './useInventory';
 import { useTransfers } from './features/transfer/useTransfers';

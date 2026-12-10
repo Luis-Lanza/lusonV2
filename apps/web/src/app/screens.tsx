@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import AccountAdministration from '../AccountAdministration';
+import AccountAdministration from '../features/admin/AccountAdministration';
 import Cash from '../features/closing/Cash';
 import CashCategories from '../features/closing/CashCategories';
 import CatalogBatteries from '../CatalogBatteries';
@@ -12,7 +12,7 @@ import ClosingWorkspace from '../features/closing/ui';
 import Ledger from '../features/ledger/ui';
 import Metrics from '../features/closing/Metrics';
 import MetricsConsolidated from '../features/closing/MetricsConsolidated';
-import PasswordChange from '../PasswordChange';
+import PasswordChange from '../features/admin/PasswordChange';
 import PointOfSale, { SalesSectionBoundary, salesHistoryFailureMessage } from '../PointOfSale';
 import ProformaHistory from '../features/proformas/ProformaHistory';
 import Proformas from '../features/proformas/ui';

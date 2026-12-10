@@ -1,6 +1,6 @@
 import { parse, LosslessNumber } from 'lossless-json';
-import type { Location } from './domains/model';
-import { formatSignedMoney, signedMoneyCents } from './shared/money';
+import type { Location } from '../../domains/model';
+import { formatSignedMoney, signedMoneyCents } from '../../shared/money';
 
 export interface Account {
   id: string; username: string; display_name: string; location_id: number;

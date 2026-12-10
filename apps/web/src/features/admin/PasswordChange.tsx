@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { PrivateController } from './useInventory';
+import type { PrivateController } from '../../useInventory';
 import { validPassword } from './passwordModel';
 import './password.css';
 
