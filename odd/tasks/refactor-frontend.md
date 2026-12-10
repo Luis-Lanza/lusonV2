@@ -180,7 +180,7 @@ commit when it closes.
   test reads the sheet from disk, and the standing rule is that no pre-existing test is edited — which is
   what lets every round claim a pure move. It travels in round 9 with `features/pos`.
 - [~] **T6 — Linter locks.** `no-restricted-imports` between features, one barrel per feature, the
-  size warning. Specs: S7. Route: `apps/web/biome.jsonc`. **Weak lock in** in this unit's commit: a
+  size warning. Specs: S7. Route: `apps/web/biome.jsonc`. **Weak lock in** in `94891be`: a
   `noRestrictedImports` override scoped to `src/features/**` at level `error` forbids any relative
   specifier that resolves into a sibling feature, with a message that says what to do instead (reach
   `shared/`, `domains/` or `app/`, or move the shared contract into `domains/`). Proven by mutation: a
