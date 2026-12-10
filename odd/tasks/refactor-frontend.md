@@ -106,7 +106,7 @@ commit when it closes.
   `warrantyCasesAPI.ts:137`, `transferAPI.ts:29`, `useInventory.ts:35-37`) and a byte answer
   (`arrayBuffer()` in `transferAPI.ts:86`, `transferUnifiedReconciliationAPI.ts:31`) — and
   `warehouseTransfersAPI` must move before `metricsAPI` can drop its leftover
-  `metricsJSONContentType`/`metricsTransportFailure`. **Part 2a closed** in this unit's commit (L8): the
+  `metricsJSONContentType`/`metricsTransportFailure`. **Part 2a closed** in `d367f05`: the
   extra-headers option plus three widenings the delegated modules forced, each declared — `body`
   accepts `FormData` because `cashAPI` uploads a photo (no content type, the browser owns the
   boundary), the header bag is a plain record so the pre-existing `init.headers['X-CSRF-Token']`
@@ -225,7 +225,7 @@ commit when it closes.
   routes eighteen more modules through the same function. Useful for part 2: every remaining `fetch(`
   already sends `credentials:'same-origin'` and `cache:'no-store'`, so the options do not diverge —
   what diverges is shape (extra headers, byte answers).
-- **L8.** T2 part 2a closed (12 modules, 5600 passed | 1 skipped, typecheck 0, lint 320
+- **L8.** T2 part 2a closed in `d367f05` (12 modules, 5600 passed | 1 skipped, typecheck 0, lint 320
   = base, no pre-existing test edited, `fetch` owners down from 19 modules to 7). The independent
   verifier probed the two things I would not take on trust: the header merge keeps `Content-Type`
   and `X-CSRF-Token` authoritative in every case variant, a CRLF smuggling attempt dies before the
