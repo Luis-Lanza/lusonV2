@@ -594,11 +594,11 @@ func insertEvent(ctx context.Context, tx pgx.Tx, caseID int64, kind EventKind, p
 // Resolve records the verdict and the destination of each unit the case has. The warehouse refuses
 // before the factory and only with `refused_at_warehouse`, with its motive; the factory verdicts arrive
 // at the factory (S10). The two doors resolve by their own matrix: a claim states the reported battery
-// and the lent one -- `not_covered` leaves the loan with the client and the damaged unit in the used
-// pool, and a claim never states a stock destination -- while a finding states the units of its shelf,
-// which come back to its own branch when the verdict returns them repaired or replaced and stay written
-// off when it does not (S11). The resolution is final, and the stock it returns is the database's own
-// statement in the same transaction (069).
+// and never a stock destination, while a finding states the units of its shelf, which come back to its
+// own branch when the verdict returns them repaired or replaced and stay written off when it does not
+// (S11). The verdict describes the reported unit and states nothing about the loans, so the column the
+// retired field wrote stays NULL on every new row (S5). The resolution is final, and the stock it
+// returns is the database's own statement in the same transaction (069).
 func (s *Store) Resolve(ctx context.Context, actor auth.Identity, caseID int64,
 	input ResolutionInput) (Case, error) {
 	if ctx == nil || s == nil || s.pool == nil {
@@ -610,9 +610,6 @@ func (s *Store) Resolve(ctx context.Context, actor auth.Identity, caseID int64,
 	// The frozen vocabulary is refused before anything is read, exactly as before; which door states which
 	// destination is judged once the case's own origin is known.
 	if !input.Verdict.Valid() || !input.ReportedDestination.Valid() {
-		return Case{}, ErrInvalid
-	}
-	if input.LoanDestination != "" && !input.LoanDestination.Valid() {
 		return Case{}, ErrInvalid
 	}
 	note, ok := canonicalNote(input.Note)
@@ -678,10 +675,11 @@ func (s *Store) Resolve(ctx context.Context, actor auth.Identity, caseID int64,
 			shelf = string(destination)
 		}
 	}
+	// The verdict states nothing about the lent battery, so the column the retired field wrote is NULL on
+	// every new row: no migration rewrites it and a historic row keeps what it was written (S5).
 	if _, err := tx.Exec(ctx, `UPDATE warranty_cases SET verdict=$2,reported_destination=$3,
- loan_destination=NULLIF($4,''),stock_destination=NULLIF($5,'') WHERE id=$1`, caseID,
-		string(input.Verdict), string(input.ReportedDestination), string(input.LoanDestination),
-		shelf); err != nil {
+ loan_destination=NULL,stock_destination=NULLIF($4,'') WHERE id=$1`, caseID,
+		string(input.Verdict), string(input.ReportedDestination), shelf); err != nil {
 		return Case{}, mapFailure(ctx, err)
 	}
 	if _, err := insertEvent(ctx, tx, caseID, KindPhase, PhaseResolved, "",
@@ -911,20 +909,17 @@ func unitBoundForStock(header Case) bool {
 	return *header.Verdict == VerdictRepaired || *header.Verdict == VerdictReplaced
 }
 
-// judgeResolution applies the resolution matrix of a claim: the verdict and both
-// destinations are stated, every value is in the frozen vocabulary (S23), and the one
-// combination S11 names is enforced -- `not_covered` leaves the lent battery with the
-// client and the damaged unit either in the used pool or out of it as scrap. A claim
-// states no stock destination at all, so there is nothing to judge there.
+// judgeResolution applies the resolution matrix of a claim: the verdict and the destination of the
+// reported battery are stated, every value is in the frozen vocabulary (S23), and the one combination
+// S11 names is enforced -- `not_covered` leaves the damaged reported unit either in the used pool or out
+// of it as scrap. The verdict describes the reported unit and never the loans, so the matrix reads no
+// loan and the lent battery neither blocks nor decides anything here (S4). A claim states no stock
+// destination at all, so there is nothing to judge there.
 func judgeResolution(input ResolutionInput) error {
-	if !input.Verdict.Valid() || !input.ReportedDestination.Valid() ||
-		!input.LoanDestination.Valid() {
+	if !input.Verdict.Valid() || !input.ReportedDestination.Valid() {
 		return ErrInvalid
 	}
 	if input.Verdict == VerdictNotCovered {
-		if input.LoanDestination != DestinationCustomer {
-			return ErrMatrix
-		}
 		if input.ReportedDestination != DestinationStock &&
 			input.ReportedDestination != DestinationScrap {
 			return ErrMatrix
@@ -941,10 +936,6 @@ func judgeResolution(input ResolutionInput) error {
 // its lock (069).
 func judgeStockResolution(input ResolutionInput) error {
 	if !input.Verdict.Valid() || !input.ReportedDestination.Valid() {
-		return ErrInvalid
-	}
-	// A finding lends no battery, so a loan destination is a value this door could not have written.
-	if input.LoanDestination != "" {
 		return ErrInvalid
 	}
 	switch input.Verdict {

@@ -907,15 +907,9 @@ func warrantyDecoder(r *http.Request) (*json.Decoder, error) {
 }
 
 // warrantyObject walks one flat object whose keys are all required, refusing a duplicate, an unknown
-// key and a trailing statement, and hands each field to its own reader.
+// key and a trailing statement, and hands each field to its own reader. Every key of a warranty body is
+// required: a body that states a key this contract retired is refused token-exactly, never ignored.
 func warrantyObject(r *http.Request, fields map[string]func(*json.Decoder) error) error {
-	return warrantyFields(r, fields, nil)
-}
-
-// warrantyFields walks one flat object with two closed key sets -- the fields every body of that route
-// states and the ones only one door states -- refusing a duplicate, an unknown key and a trailing
-// statement, and hands each field to its own reader.
-func warrantyFields(r *http.Request, stated, optional map[string]func(*json.Decoder) error) error {
 	decoder, err := warrantyDecoder(r)
 	if err != nil {
 		return err
@@ -923,7 +917,7 @@ func warrantyFields(r *http.Request, stated, optional map[string]func(*json.Deco
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return warrantycase.ErrInvalid
 	}
-	seen := make(map[string]bool, len(stated)+len(optional))
+	seen := make(map[string]bool, len(fields))
 	for decoder.More() {
 		token, err := decoder.Token()
 		if err != nil {
@@ -933,10 +927,7 @@ func warrantyFields(r *http.Request, stated, optional map[string]func(*json.Deco
 		if !ok || seen[key] {
 			return warrantycase.ErrInvalid
 		}
-		read, known := stated[key]
-		if !known {
-			read, known = optional[key]
-		}
+		read, known := fields[key]
 		if !known {
 			return warrantycase.ErrInvalid
 		}
@@ -951,7 +942,7 @@ func warrantyFields(r *http.Request, stated, optional map[string]func(*json.Deco
 	if _, err := decoder.Token(); err != io.EOF {
 		return warrantycase.ErrInvalid
 	}
-	for key := range stated {
+	for key := range fields {
 		if !seen[key] {
 			return warrantycase.ErrInvalid
 		}
@@ -1107,10 +1098,11 @@ func decodeWarrantyAdvance(r *http.Request) (warrantycase.AdvanceInput, error) {
 	return input, err
 }
 
-// decodeWarrantyResolution reads the verdict and the destination of the units the case has. The frozen
-// vocabulary is judged here and again in the store and the database (S23). `loan_destination` is the
-// lent battery of a claim and the finding on the shelf lends none, so that key is the door's own and
-// the store decides which door states it (S11); the shelf destination is nobody's to state.
+// decodeWarrantyResolution reads the verdict, the destination of the reported unit and the motive. The
+// frozen vocabulary is judged here and again in the store and the database (S23). The verdict describes
+// the reported unit and never the loans, so `loan_destination` is no key of this body: a caller that
+// still sends it is refused token-exactly as a malformed body (S3). The shelf destination of a finding
+// is nobody's to state either, because it is the verdict's own reading.
 func decodeWarrantyResolution(r *http.Request) (warrantycase.ResolutionInput, error) {
 	input := warrantycase.ResolutionInput{}
 	verdict := func(d *json.Decoder) error {
@@ -1134,19 +1126,8 @@ func decodeWarrantyResolution(r *http.Request) (warrantycase.ResolutionInput, er
 		input.Note = value
 		return err
 	}
-	err := warrantyFields(r,
-		map[string]func(*json.Decoder) error{
-			"verdict": verdict, "reported_destination": reported, "note": note},
-		map[string]func(*json.Decoder) error{
-			"loan_destination": func(d *json.Decoder) error {
-				value, err := warrantyText(d, warrantyCaseMaxSearch)
-				input.LoanDestination = warrantycase.Destination(value)
-				if err == nil && !input.LoanDestination.Valid() {
-					return warrantycase.ErrInvalid
-				}
-				return err
-			},
-		})
+	err := warrantyObject(r, map[string]func(*json.Decoder) error{
+		"verdict": verdict, "reported_destination": reported, "note": note})
 	return input, err
 }
 
@@ -1190,7 +1171,9 @@ func decodeWarrantyDelivery(r *http.Request) (warrantycase.DeliveryInput, error)
 // can have come from, the phase of its journey, the resolution once it has one, and the loans and the
 // history that make it legible without a second read. The verdict and the three destinations are JSON
 // null until the case is resolved, and the stock destination is null on a claim, which never had
-// branch stock in play.
+// branch stock in play. `loan_destination` is the one field the verdict no longer states: what became of
+// a lent battery is read from the case's loans, and the key is only published with the value a historic
+// row still carries (S5, S8).
 type warrantyCaseDTO struct {
 	ID                  int64              `json:"id"`
 	CaseNumber          string             `json:"case_number"`
@@ -1306,9 +1289,10 @@ func warrantyCaseRecord(document warrantycase.Case) (warrantyCaseDTO, error) {
 	}
 	// The verdict and the destinations are the resolution of the case, and they are stated at once: a
 	// resolved case states its verdict and where its reported units end, and an open one states none
-	// (S11). Each door then states the units it has: a claim the reported battery and the lent one and
-	// never the shelf of a finding, a finding its own shelf -- which is the verdict's reading -- and never
-	// a lent battery, because it lends none.
+	// (S11). A claim states the reported battery and never the shelf of a finding; a finding states its
+	// own shelf -- which is the verdict's reading -- and never a lent battery, because it lends none. The
+	// lent battery of a claim is no part of the verdict any more: the column is NULL on every new row and
+	// only a historic row still carries a value, which is published as it was written (S5).
 	verdict, reported := document.Verdict, document.ReportedDestination
 	loan, stock := document.LoanDestination, document.StockDestination
 	switch {
@@ -1316,7 +1300,7 @@ func warrantyCaseRecord(document warrantycase.Case) (warrantyCaseDTO, error) {
 	case verdict == nil || reported == nil || !verdict.Valid() || !reported.Valid():
 		return unavailable()
 	case document.Origin == warrantycase.OriginWarrantyClaim:
-		if loan == nil || !loan.Valid() || stock != nil {
+		if (loan != nil && !loan.Valid()) || stock != nil {
 			return unavailable()
 		}
 	case document.Origin == warrantycase.OriginStockDefect:
@@ -1331,6 +1315,8 @@ func warrantyCaseRecord(document warrantycase.Case) (warrantyCaseDTO, error) {
 		statedReported := string(*reported)
 		record.Verdict, record.ReportedDestination = &stated, &statedReported
 		if loan != nil {
+			// The value a historic row carries is published as it was written: no read rewrites it and no
+			// writer of a new row states it (S5).
 			statedLoan := string(*loan)
 			record.LoanDestination = &statedLoan
 		}

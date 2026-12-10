@@ -127,11 +127,6 @@ func TestStockDefectResolvesTheShelfOfItsBranch(t *testing.T) {
 			warrantycase.ResolutionInput{Verdict: warrantycase.VerdictReplaced,
 				ReportedDestination: warrantycase.DestinationCustomer},
 			warrantycase.ErrMatrix},
-		"a finding lends no battery": {
-			warrantycase.ResolutionInput{Verdict: warrantycase.VerdictRepaired,
-				ReportedDestination: warrantycase.DestinationStock,
-				LoanDestination:     warrantycase.DestinationStock},
-			warrantycase.ErrInvalid},
 		"not_covered keeps the damaged units in the used pool": {
 			warrantycase.ResolutionInput{Verdict: warrantycase.VerdictNotCovered,
 				ReportedDestination: warrantycase.DestinationCustomer},

@@ -637,18 +637,19 @@ func TestWarrantyCaseJourneyOverPostgreSQL(t *testing.T) {
 		return f.request(1, "POST", fmt.Sprintf("/api/warranty-cases/%d/resolution", claim.ID), body)
 	}
 	f.refused(t, resolution(`{"verdict":"refused_at_warehouse","reported_destination":"scrap",`+
-		`"loan_destination":"customer","note":"No cubre"}`), 409, "warehouse_verdict")
-	f.refused(t, resolution(`{"verdict":"not_covered","reported_destination":"stock",`+
-		`"loan_destination":"stock","note":"No cubre"}`), 409, "resolution_matrix")
-	// A claim states the two units it has: a resolution without `loan_destination` is a malformed body,
-	// exactly as before, and a finding never states one.
+		`"note":"No cubre"}`), 409, "warehouse_verdict")
+	f.refused(t, resolution(`{"verdict":"not_covered","reported_destination":"customer",`+
+		`"note":"No cubre"}`), 409, "resolution_matrix")
+	// The verdict states the reported unit and never the lent one: a body that still sends
+	// `loan_destination` is a malformed body, token-exactly, and the resolution without it is admitted
+	// (S3).
 	f.refused(t, resolution(`{"verdict":"repaired","reported_destination":"customer",`+
-		`"note":"Reparada"}`), 400, "invalid_request")
+		`"loan_destination":"stock","note":"Reparada"}`), 400, "invalid_request")
 	resolved := f.caseWire(t, f.serve(t, resolution(`{"verdict":"repaired",`+
-		`"reported_destination":"customer","loan_destination":"stock","note":"Reparada"}`)), 200)
+		`"reported_destination":"customer","note":"Reparada"}`)), 200)
 	if resolved.Phase != "resolved" || resolved.Verdict == nil || *resolved.Verdict != "repaired" ||
 		resolved.ReportedDestination == nil || *resolved.ReportedDestination != "customer" ||
-		resolved.StockDestination != nil {
+		resolved.LoanDestination != nil || resolved.StockDestination != nil {
 		t.Fatalf("the resolution states the verdict and the destinations: %+v", resolved)
 	}
 
@@ -936,7 +937,7 @@ func TestWarrantyCaseOneOpenClaimOverPostgreSQL(t *testing.T) {
 		}
 	}
 	if w := f.serve(t, advance(1, "resolution", `{"verdict":"repaired",`+
-		`"reported_destination":"customer","loan_destination":"stock",`+
+		`"reported_destination":"customer",`+
 		`"note":"Reparada por fábrica"}`)); w.Code != 200 {
 		t.Fatalf("the factory answers the case: %d %s", w.Code, w.Body.String())
 	}
@@ -987,7 +988,7 @@ func TestWarrantyCaseStockBoundCaseOverPostgreSQL(t *testing.T) {
 		}
 	}
 	resolved := f.caseWire(t, f.serve(t, advance(1, "resolution", `{"verdict":"repaired",`+
-		`"reported_destination":"stock","loan_destination":"customer",`+
+		`"reported_destination":"stock",`+
 		`"note":"Reparada: el cliente no la retira"}`)), 200)
 	if resolved.Phase != "resolved" || resolved.ReportedDestination == nil ||
 		*resolved.ReportedDestination != "stock" {
@@ -1269,7 +1270,7 @@ func TestReleaseOfAUnitThatNeverCameBackOverPostgreSQL(t *testing.T) {
 			{1, "advance", `{"phase":"at_warehouse","factory_case_number":"","note":"Recibida"}`},
 			{1, "advance", `{"phase":"at_factory","factory_case_number":"LEG-9","note":"A fábrica"}`},
 			{1, "resolution", fmt.Sprintf(`{"verdict":%q,"reported_destination":"customer",`+
-				`"loan_destination":"customer","note":"Sin unidad vendible"}`, verdict)},
+				`"note":"Sin unidad vendible"}`, verdict)},
 		} {
 			if w := f.serve(t, f.request(tramo.actor, "POST",
 				fmt.Sprintf("/api/warranty-cases/%d/%s", claim.ID, tramo.path), tramo.body)); w.Code != 200 {
@@ -1378,5 +1379,71 @@ func TestWarrantyCaseLoanFateStatesPossessionOverPostgreSQL(t *testing.T) {
 		read.Loans[1].Fate != "kept_by_customer" || read.Loans[2].Fate != "lost" ||
 		read.Loans[3].Ordinal != 4 {
 		t.Fatalf("the case keeps every loan with its own fate: %+v", read.Loans)
+	}
+}
+
+// TestWarrantyClaimResolutionStatesNoLoanDestinationOverPostgreSQL pins S3, S5 and S9 of the verdict
+// without a loan destination through the route the warehouse presses: a claim resolves with its
+// verdict, the destination of its reported battery and its motive, and answers `loan_destination` as
+// null; a body that still sends the retired key is `400 invalid_request` and writes nothing at all;
+// and `not_covered` is registered without naming the loan.
+func TestWarrantyClaimResolutionStatesNoLoanDestinationOverPostgreSQL(t *testing.T) {
+	f := warrantyFixture(t)
+	// open sells one battery of the fixture, opens its claim, hands the client a used one and walks the
+	// case to the factory, which is where the factory verdicts arrive.
+	open := func() warrantyCaseWire {
+		t.Helper()
+		if w := f.serve(t, f.request(2, "POST", "/api/sales",
+			saleBody(f.variant, 1, "96000.00", 12))); w.Code != 201 {
+			t.Fatalf("the sale of the fixture must be admitted: %d %s", w.Code, w.Body.String())
+		}
+		claim := f.caseWire(t, f.serve(t, f.request(2, "POST", "/api/warranty-cases/claims",
+			fmt.Sprintf(`{"serial_number":%q,"declared_failure":"No arranca el motor"}`,
+				f.lastSerial(t)))), 201)
+		f.lendUsed(t, claim.ID)
+		for _, tramo := range []struct {
+			actor int
+			body  string
+		}{
+			{2, `{"phase":"in_transit","factory_case_number":"","note":"Sale al Almacén"}`},
+			{1, `{"phase":"at_warehouse","factory_case_number":"","note":"Recibida"}`},
+			{1, `{"phase":"at_factory","factory_case_number":"LEG-77","note":"A fábrica"}`},
+		} {
+			if w := f.serve(t, f.request(tramo.actor, "POST",
+				fmt.Sprintf("/api/warranty-cases/%d/advance", claim.ID), tramo.body)); w.Code != 200 {
+				t.Fatalf("the case must reach the factory: %d %s", w.Code, w.Body.String())
+			}
+		}
+		return claim
+	}
+	resolution := func(claim warrantyCaseWire, body string) *http.Request {
+		return f.request(1, "POST", fmt.Sprintf("/api/warranty-cases/%d/resolution", claim.ID), body)
+	}
+
+	// The retired key is refused token-exactly instead of being ignored in silence, and the refusal
+	// writes neither the resolution nor a tramo.
+	repair := open()
+	f.refused(t, resolution(repair, `{"verdict":"repaired","reported_destination":"customer",`+
+		`"loan_destination":"stock","note":"Reparada"}`), 400, "invalid_request")
+	// A claim states the reported unit: its verdict, where that unit ends and the motive.
+	resolved := f.caseWire(t, f.serve(t, resolution(repair,
+		`{"verdict":"repaired","reported_destination":"customer","note":"Reparada"}`)), 200)
+	if resolved.Phase != "resolved" || resolved.Verdict == nil ||
+		*resolved.Verdict != "repaired" || resolved.ReportedDestination == nil ||
+		*resolved.ReportedDestination != "customer" || resolved.LoanDestination != nil ||
+		resolved.StockDestination != nil {
+		t.Fatalf("the verdict states the reported unit and no loan: %+v", resolved)
+	}
+
+	// `not_covered` is registered with no reference to the loan at all: the factory verdict describes
+	// the reported battery and never the lent one (S4).
+	rejected := open()
+	kept := f.caseWire(t, f.serve(t, resolution(rejected,
+		`{"verdict":"not_covered","reported_destination":"stock",`+
+			`"note":"Fábrica rechazó la garantía"}`)), 200)
+	if kept.Verdict == nil || *kept.Verdict != "not_covered" ||
+		kept.ReportedDestination == nil ||
+		*kept.ReportedDestination != "stock" || kept.LoanDestination != nil {
+		t.Fatalf("not_covered states the damaged reported unit: %+v", kept)
 	}
 }

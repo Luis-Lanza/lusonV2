@@ -347,7 +347,7 @@ func (f LoanFate) Decided() bool {
 	return f.Valid() && f != LoanOpen
 }
 
-// Case is one persisted battery case. The verdict and the three destinations are null until
+// Case is one persisted battery case. The verdict and the destinations are null until
 // the case is resolved; the stock destination is always null on a claim, because a claim never
 // had branch stock in play.
 type Case struct {
@@ -363,9 +363,12 @@ type Case struct {
 	ClosedBy            *ClosedBy
 	Verdict             *Verdict
 	ReportedDestination *Destination
-	LoanDestination     *Destination
-	StockDestination    *Destination
-	SaleID              *int64
+	// LoanDestination is what a historic row still carries: the verdict states nothing about the lent
+	// battery on a new row, which writes the column NULL (S5), so this is nil there and the value a row
+	// written before the field retired keeps is published as it was written.
+	LoanDestination  *Destination
+	StockDestination *Destination
+	SaleID           *int64
 	// WarrantyNumber is the printed number of the claimed sale, which is what the receipt of the loan
 	// prints beside the case number (S8) and null on a finding, which was never sold.
 	WarrantyNumber  *string
@@ -488,14 +491,14 @@ type AdvanceInput struct {
 }
 
 // ResolutionInput is the decision the warehouse or the factory reached: the verdict and where the units
-// of the case end (S11). A claim states the reported battery and the lent one, and never a stock
-// destination. A finding states the units it wrote off its own shelf and nothing else: it lends no
-// battery, so `LoanDestination` is empty, and its shelf destination is the database's own reading of the
-// verdict, which no caller states.
+// of the case end (S11). The verdict describes the reported unit and never the loans: what became of a
+// lent battery is the fate of its loan, which the branch decides on the delivery. A claim states the
+// reported battery and never a stock destination; a finding states the units it wrote off its own shelf
+// and nothing else, so its shelf destination is the database's own reading of the verdict, which no
+// caller states.
 type ResolutionInput struct {
 	Verdict             Verdict
 	ReportedDestination Destination
-	LoanDestination     Destination
 	Note                string
 }
 

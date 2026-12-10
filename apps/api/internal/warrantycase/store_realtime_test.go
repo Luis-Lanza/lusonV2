@@ -183,7 +183,7 @@ func TestPendingCountsOnlyTheActsOfTheSide(t *testing.T) {
 
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRepaired, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "Reparada"}); err != nil {
+		Note: "Reparada"}); err != nil {
 		t.Fatalf("the warehouse must state the verdict: %v", err)
 	}
 	// The unit came back for the client: the branch owes the notice and the delivery, and the
@@ -217,7 +217,7 @@ func TestPendingNeverCountsAnActTheActorCannotTake(t *testing.T) {
 	f.atFactory(t, claim)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "No cubierta"}); err != nil {
+		Note: "No cubierta"}); err != nil {
 		t.Fatalf("the factory verdict must be admitted: %v", err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), claim.ID, "Avisado el cliente"); err != nil {
@@ -251,7 +251,7 @@ func TestPendingNeverCountsAnActTheActorCannotTake(t *testing.T) {
 	f.atFactory(t, kept)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), kept.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictLost, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "La fábrica retuvo la unidad"}); err != nil {
+		Note: "La fábrica retuvo la unidad"}); err != nil {
 		t.Fatalf("the factory verdict must be admitted: %v", err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), kept.ID, "Avisado el cliente"); err != nil {
