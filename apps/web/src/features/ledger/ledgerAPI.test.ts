@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ledgerPath, parseLedgerAnswer } from './ledgerAPI';
-import { metricsInvalidResponseMessage } from './metricsAPI';
+import { ledgerPath, parseLedgerAnswer } from './api';
+import { metricsInvalidResponseMessage } from '../../metricsAPI';
 
 /**
  * One answer of `GET /api/ledger` exactly as the server publishes it (`apps/api/docs/ledger.md`): the

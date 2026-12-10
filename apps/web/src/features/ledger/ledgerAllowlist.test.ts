@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
-import { useInventory } from './useInventory';
-import { ledgerPath, type LedgerKind } from './ledgerAPI';
+import { useInventory } from '../../useInventory';
+import { ledgerPath, type LedgerKind } from './api';
 
 /**
  * The browser admits the administrator's ledger through a CLOSED allowlist (`privateRequest`), and the

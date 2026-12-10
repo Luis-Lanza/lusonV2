@@ -9,7 +9,7 @@ import CatalogSectionBoundary from '../CatalogSectionBoundary';
 import CatalogSuppliers from '../CatalogSuppliers';
 import ClosingDecision from '../ClosingDecision';
 import ClosingWorkspace from '../ClosingWorkspace';
-import Ledger from '../Ledger';
+import Ledger from '../features/ledger/ui';
 import Metrics from '../Metrics';
 import MetricsConsolidated from '../MetricsConsolidated';
 import PasswordChange from '../PasswordChange';

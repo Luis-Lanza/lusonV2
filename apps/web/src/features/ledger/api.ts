@@ -13,8 +13,8 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import {
   metricsErrorMessages, metricsInstantIsValid, metricsInvalidResponseMessage, type MetricsErrorCode,
-} from './metricsAPI';
-import { createHttp } from './shared/http';
+} from '../../metricsAPI';
+import { createHttp } from '../../shared/http';
 
 /** The eight kinds the list mixes and the kind filter names, in the contract's own tokens (S7). */
 export type LedgerKind = 'sale' | 'purchase' | 'transfer' | 'settlement' | 'cash' | 'adjustment'

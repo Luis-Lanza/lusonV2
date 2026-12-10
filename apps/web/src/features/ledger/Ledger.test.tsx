@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import Ledger from './Ledger';
+import Ledger from './ui';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
