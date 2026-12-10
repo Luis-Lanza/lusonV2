@@ -104,8 +104,10 @@ A loan:
 `ordinal` is the database's own sequence inside the case, `model` and `quantity` are what the loan
 identifies — never a serial as an identity — and `serial_number` is optional free text that keys
 nothing. `source_location_id` is where the used battery came from: the case's branch, the warehouse or
-another branch; nothing moves between locations. `fate` is `open`, `returned`, `kept_by_customer`,
-`failed` or `lost`, and `fate_decided_at` is `null` exactly while the loan is open.
+another branch; nothing moves between locations. `fate` is `open`, `returned`, `kept_by_customer` or
+`lost`: it states what happened to the unit and never whether it still serves, so a used battery that
+comes back broken is `returned` and its discard is a later act of the business. `fate_decided_at` is
+`null` exactly while the loan is open.
 
 An event:
 
@@ -223,19 +225,20 @@ POST /api/warranty-cases/1/loans
   saw is `loan_model_unknown`. Two loans never consume one unit: the write takes a lock on the
   origin and the model before it reads the stock. The loan still writes no transfer and no balance —
   the battery it takes out is the loan itself, and the stock is what those loans sum.
-* A loan is born `open`; a case holds as many loans as it needs, and a failed used battery is marked
-  and replaced on the same case. Only the branch that owns the case lends: the warehouse is
-  `403 forbidden`.
+* A loan is born `open`; a case holds as many loans as it needs, and the used battery that came back
+  is replaced by another loan of the same case, whether or not it still serves. Only the branch that
+  owns the case lends: the warehouse is `403 forbidden`.
 
 ```
 POST /api/warranty-cases/1/loans/1/fate
-{"fate":"failed"}
+{"fate":"returned"}
 ```
 
-`fate` is `returned`, `kept_by_customer`, `failed` or `lost`; `open` is not a fate a caller states.
-The instant of the decision is the database's own. A fate once decided is final
-(`409 loan_fate_final`), and a `failed` battery is replaced by another loan of the same case, never by
-rewriting the one that failed.
+`fate` is `returned`, `kept_by_customer` or `lost`; `open` is not a fate a caller states. A value
+outside those three — the `failed` this contract used to admit included — is
+`400 invalid_request`, and it writes nothing at all. The instant of the decision is the database's
+own. A fate once decided is final (`409 loan_fate_final`), and the used battery that came back is
+replaced by another loan of the same case, never by rewriting the one that came back.
 
 ## The stock of used batteries
 

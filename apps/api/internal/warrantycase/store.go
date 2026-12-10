@@ -383,9 +383,11 @@ func (s *Store) AddLoan(ctx context.Context, actor auth.Identity, caseID int64, 
 	return loan, nil
 }
 
-// DecideLoan states what became of one lent battery. A fate once decided is final: a failed
-// used battery is replaced by another loan of the same case, never by rewriting the one that
-// failed (S7). The instant of the decision is the database's own and is not stated here.
+// DecideLoan states what became of one lent battery. The fate states what happened to the unit and
+// never whether it still serves (S3): a used battery that came back broken came back, so `returned`
+// is the fate it carries. A fate once decided is final, and a returned battery is replaced by another
+// loan of the same case, never by rewriting the one that came back (S6, S7). The instant of the
+// decision is the database's own and is not stated here.
 func (s *Store) DecideLoan(ctx context.Context, actor auth.Identity, caseID int64, ordinal int,
 	fate LoanFate) (Loan, error) {
 	if ctx == nil || s == nil || s.pool == nil {
@@ -843,8 +845,8 @@ func (s *Store) DeliverExchange(ctx context.Context, actor auth.Identity, caseID
 	if !branchClerk(actor) {
 		return Case{}, ErrForbidden
 	}
-	// A delivery decides the loan: the used battery comes back or stays with the client. The three
-	// other fates are stated by the counter before the delivery and never by it.
+	// A delivery decides the loan: the used battery comes back or stays with the client. Any other fate
+	// is stated by the counter before the delivery and never by it.
 	if input.LoanFate != LoanReturned && input.LoanFate != LoanKeptByCustomer {
 		return Case{}, ErrInvalid
 	}

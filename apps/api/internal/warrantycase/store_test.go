@@ -348,16 +348,23 @@ func TestLoansAreModelsAndQuantitiesFromAnywhere(t *testing.T) {
 		t.Fatalf("loans never open another case, got %d cases", got)
 	}
 
-	// A failed loan is marked and replaced by another loan of the same case, never by a new
-	// case; a decided fate is final (S7).
-	failed, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1, warrantycase.LoanFailed)
+	// The fate names what happened to the unit and never whether it still serves: `failed` is no fate
+	// at all, so the store refuses it as an invalid request before the database is asked and the loan
+	// stays open and undated (S3).
+	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1,
+		warrantycase.LoanFate("failed")); !errors.Is(err, warrantycase.ErrInvalid) {
+		t.Fatalf("failed is no fate the counter states, got %v", err)
+	}
+	// The client gave the used battery back, and it is back whether or not it still serves: the
+	// instant is the database's and a decided fate is final (S3, S5).
+	cameBack, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1, warrantycase.LoanReturned)
 	if err != nil {
-		t.Fatalf("a failed loan must be markable: %v", err)
+		t.Fatalf("a returned loan must be markable: %v", err)
 	}
-	if failed.Fate != warrantycase.LoanFailed || failed.FateDecidedAt == nil {
-		t.Fatalf("a decided fate is dated by the database: %+v", failed)
+	if cameBack.Fate != warrantycase.LoanReturned || cameBack.FateDecidedAt == nil {
+		t.Fatalf("a decided fate is dated by the database: %+v", cameBack)
 	}
-	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1, warrantycase.LoanReturned); !errors.Is(err, warrantycase.ErrLoanFateFinal) {
+	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1, warrantycase.LoanKeptByCustomer); !errors.Is(err, warrantycase.ErrLoanFateFinal) {
 		t.Fatalf("a decided fate is final, got %v", err)
 	}
 	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 2, warrantycase.LoanOpen); !errors.Is(err, warrantycase.ErrInvalid) {
@@ -375,8 +382,11 @@ func TestLoansAreModelsAndQuantitiesFromAnywhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the case must be readable: %v", err)
 	}
-	if len(read.Loans) != 4 || read.Loans[0].Fate != warrantycase.LoanFailed ||
-		read.Loans[1].Fate != warrantycase.LoanOpen || read.Loans[3].Ordinal != 4 {
+	// The refused `failed` wrote nothing: the second loan is still open and undated, the first one is
+	// the returned unit, and the replacement is the fourth loan of the same case (S3, S6).
+	if len(read.Loans) != 4 || read.Loans[0].Fate != warrantycase.LoanReturned ||
+		read.Loans[1].Fate != warrantycase.LoanOpen || read.Loans[1].FateDecidedAt != nil ||
+		read.Loans[3].Ordinal != 4 {
 		t.Fatalf("the case keeps every loan with its own fate: %+v", read.Loans)
 	}
 }

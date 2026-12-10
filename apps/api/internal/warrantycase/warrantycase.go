@@ -11,8 +11,8 @@
 //
 // A loan names a model code and a quantity and never a serial as an identity (S5). The serial
 // of a used battery is optional free text, two loans of the same model and quantity are two
-// independent rows, and a case holds as many loans as it needs because a failed used battery
-// is marked and replaced on the same case (S7). The source location is recorded and no stock moves
+// independent rows, and a case holds as many loans as it needs because the used battery that came
+// back is replaced by another loan of the same case (S6, S7). The source location is recorded and no stock moves
 // between locations: a loan writes no transfer and no inventory balance (S6), and the used-battery
 // stock of S24 is derived from these very rows. The origin must hold the requested model, which the
 // database refuses with its own code when it does not (S25), so a loan never invents a battery.
@@ -132,8 +132,8 @@ var (
 	// ErrNoteRequired says the warehouse refusal carries its motive.
 	ErrNoteRequired = errors.New("the warehouse refusal requires its motive")
 
-	// ErrLoanFateFinal says a decided loan fate is final: a failed loan is replaced by
-	// another loan of the same case (S7).
+	// ErrLoanFateFinal says a decided loan fate is final: the used battery that came back is
+	// replaced by another loan of the same case (S6, S7).
 	ErrLoanFateFinal = errors.New("a decided loan fate is final")
 	// ErrLoanFateOpen says only a decided fate is recorded: the loan is born open.
 	ErrLoanFateOpen = errors.New("a loan is born open and its fate is decided afterwards")
@@ -321,21 +321,22 @@ func (d Destination) Valid() bool {
 	return false
 }
 
-// LoanFate is what became of a lent used battery (S7, S23).
+// LoanFate is what became of a lent used battery (S3, S5): the fact states possession, never the
+// quality of the unit. A battery that comes back broken came back, and the pool counts it until the
+// business discards it.
 type LoanFate string
 
 const (
 	LoanOpen           LoanFate = "open"
 	LoanReturned       LoanFate = "returned"
 	LoanKeptByCustomer LoanFate = "kept_by_customer"
-	LoanFailed         LoanFate = "failed"
 	LoanLost           LoanFate = "lost"
 )
 
-// Valid reports whether the fate is one of the frozen five.
+// Valid reports whether the fate is one of the frozen four.
 func (f LoanFate) Valid() bool {
 	switch f {
-	case LoanOpen, LoanReturned, LoanKeptByCustomer, LoanFailed, LoanLost:
+	case LoanOpen, LoanReturned, LoanKeptByCustomer, LoanLost:
 		return true
 	}
 	return false

@@ -1295,3 +1295,88 @@ func TestReleaseOfAUnitThatNeverCameBackOverPostgreSQL(t *testing.T) {
 		}
 	}
 }
+
+// TestWarrantyCaseLoanFateStatesPossessionOverPostgreSQL proves the fate of a loan on the admitted
+// fixture (S3, S5, S6): the recorded fact says what happened to the unit and never whether it still
+// works, so the value that used to mark a broken battery is an invalid request that writes nothing,
+// the three fates that name possession are accepted and final, the unit that came back counts in the
+// pool of its source, and the case still takes the next loan afterwards.
+func TestWarrantyCaseLoanFateStatesPossessionOverPostgreSQL(t *testing.T) {
+	f := warrantyFixture(t)
+	if w := f.serve(t, f.request(2, "POST", "/api/sales",
+		saleBody(f.variant, 1, "96000.00", 12))); w.Code != 201 {
+		t.Fatalf("the sale of the fixture must be admitted: %d %s", w.Code, w.Body.String())
+	}
+	claim := f.caseWire(t, f.serve(t, f.request(2, "POST", "/api/warranty-cases/claims",
+		fmt.Sprintf(`{"serial_number":%q,"declared_failure":"No arranca el motor"}`,
+			f.lastSerial(t)))), 201)
+	fate := func(ordinal int, value string) *http.Request {
+		return f.request(2, "POST",
+			fmt.Sprintf("/api/warranty-cases/%d/loans/%d/fate", claim.ID, ordinal),
+			fmt.Sprintf(`{"fate":%q}`, value))
+	}
+	stock := func() warrantyUsedStockWire {
+		t.Helper()
+		w := f.serve(t, f.request(2, "GET", "/api/warranty-cases/used-stock", ""))
+		if w.Code != 200 {
+			t.Fatalf("the used stock must answer 200: %d %s", w.Code, w.Body.String())
+		}
+		var record warrantyUsedStockWire
+		if err := json.Unmarshal(w.Body.Bytes(), &record); err != nil || len(record.Stock) != 1 {
+			t.Fatalf("the used stock of the fixture is one row per model: %s", w.Body.String())
+		}
+		return record
+	}
+	// Three used batteries leave the branch in the hands of the client of one case, so the pool of the
+	// model nets nothing left: its terms are the documents and never a second balance (S5).
+	var loans []warrantyLoanWire
+	for i := 0; i < 3; i++ {
+		loans = append(loans, f.lendUsed(t, claim.ID))
+	}
+	if loans[0].Ordinal != 1 || loans[2].Ordinal != 3 || loans[0].Fate != "open" {
+		t.Fatalf("a case holds as many loans as it needs: %+v", loans)
+	}
+	if row := stock().Stock[0]; row.Purchased != "3" || row.LoansGiven != "3" ||
+		row.LoansReturned != "0" || row.Available != "0" {
+		t.Fatalf("three units were bought and three lent: %+v", row)
+	}
+	// The fate names possession, not quality: the value that judged the battery is refused as invalid
+	// input, with its own status and code, and nothing is written (S3).
+	f.refused(t, fate(loans[0].Ordinal, "failed"), 400, "invalid_request")
+	// `open` is the fate a loan is born with and never one the counter states.
+	f.refused(t, fate(loans[0].Ordinal, "open"), 400, "invalid_request")
+	// The three fates that name what happened to the unit are the whole list, each one dated by the
+	// database and final once stated (S3).
+	for i, decided := range []string{"returned", "kept_by_customer", "lost"} {
+		w := f.serve(t, fate(loans[i].Ordinal, decided))
+		if w.Code != 200 {
+			t.Fatalf("the branch decides the fate of the loan: %d %s", w.Code, w.Body.String())
+		}
+		var record warrantyLoanWire
+		if err := json.Unmarshal(w.Body.Bytes(), &record); err != nil ||
+			record.Ordinal != loans[i].Ordinal || record.Fate != decided ||
+			record.FateDecidedAt == nil {
+			t.Fatalf("a decided loan states the fate of the unit, dated: %s", w.Body.String())
+		}
+		f.refused(t, fate(loans[i].Ordinal, "returned"), 409, "loan_fate_final")
+	}
+	// The one that came back is a unit of the pool again and the two that did not are not: the system
+	// counts units and never their health (S5).
+	if row := stock().Stock[0]; row.Purchased != "3" || row.LoansGiven != "3" ||
+		row.LoansReturned != "1" || row.Available != "1" {
+		t.Fatalf("the returned unit counts in the pool of its source: %+v", row)
+	}
+	// The returned unit is replaced on the same case and by a new loan, never by a new case: no fate
+	// is required to allocate the next ordinal (S6).
+	replacement := f.lendUsed(t, claim.ID)
+	if replacement.Ordinal != 4 || replacement.Fate != "open" || replacement.FateDecidedAt != nil {
+		t.Fatalf("the replacement is the next loan of the same case: %+v", replacement)
+	}
+	read := f.caseWire(t, f.serve(t, f.request(2, "GET",
+		fmt.Sprintf("/api/warranty-cases/%d", claim.ID), "")), 200)
+	if len(read.Loans) != 4 || read.Loans[0].Fate != "returned" ||
+		read.Loans[1].Fate != "kept_by_customer" || read.Loans[2].Fate != "lost" ||
+		read.Loans[3].Ordinal != 4 {
+		t.Fatalf("the case keeps every loan with its own fate: %+v", read.Loans)
+	}
+}

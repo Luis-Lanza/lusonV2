@@ -289,8 +289,10 @@ func TestNoticeReleaseAndDeliverySplitTheActors(t *testing.T) {
 		LoanFate: warrantycase.LoanReturned, Note: "Entrega al cliente"}); !errors.Is(err, warrantycase.ErrForbidden) {
 		t.Fatalf("the warehouse never delivers the exchange, got %v", err)
 	}
-	// The delivery settles the loan as the counter states and never as an open one (S7).
-	for _, fate := range []warrantycase.LoanFate{warrantycase.LoanOpen, warrantycase.LoanFailed} {
+	// The delivery settles the loan as the counter states and never as an open or a lost one, and the
+	// value that judged the quality of the unit is no fate of this vertical at all (S3, S7).
+	for _, fate := range []warrantycase.LoanFate{warrantycase.LoanOpen, warrantycase.LoanLost,
+		warrantycase.LoanFate("failed")} {
 		if _, err := f.store.DeliverExchange(f.ctx, f.actor(2), claim.ID, warrantycase.DeliveryInput{
 			LoanFate: fate}); !errors.Is(err, warrantycase.ErrInvalid) {
 			t.Fatalf("a delivery states %s as the fate of the loan, got %v", fate, err)
