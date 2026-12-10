@@ -544,3 +544,10 @@ commit when it closes.
   `app/`, which waits on the first; (4) the suite's load flake, which costs every future vertical a
   re-run and deserves its own specs; (5) two ears left open on purpose: `e2e/` is typechecked but not
   linted, and the unified-reconciliation fixture runs only through its own `run.mjs`.
+  **The flake's amplitude, measured one last time so nobody has to re-derive it:** on a machine at load
+  average **24.48 with 16 cores**, one full run failed **16 tests across 7 files** — and those same 7
+  files, run with two workers, give **492 passing, exit 0**. The three amplitudes recorded on this branch
+  (4, 16 and 40 failures) are the same family: effect-driven `findByRole` reads with Testing Library's
+  1,000 ms budget under a worker per file. The practical rule this vertical leaves behind is not «the
+  suite is green» but **«the suite's green is a claim about a specific run», so a red is re-run by file
+  before it is believed — and an exit code taken from the tail of a pipe is not the runner's.**
