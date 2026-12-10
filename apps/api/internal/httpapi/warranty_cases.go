@@ -1063,7 +1063,8 @@ func decodeWarrantyLoan(r *http.Request) (warrantycase.LoanInput, error) {
 	return input, err
 }
 
-// decodeWarrantyFate reads what became of one lent battery: one of the frozen five.
+// decodeWarrantyFate reads what became of one lent battery: one of the frozen four -- the `open` a
+// loan is born with and the three the counter decides, `returned`, `kept_by_customer` and `lost`.
 func decodeWarrantyFate(r *http.Request) (warrantycase.LoanFate, error) {
 	var fate warrantycase.LoanFate
 	err := warrantyObject(r, map[string]func(*json.Decoder) error{
