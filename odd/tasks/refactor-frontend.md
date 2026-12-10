@@ -229,7 +229,7 @@ commit when it closes.
   routes eighteen more modules through the same function. Useful for part 2: every remaining `fetch(`
   already sends `credentials:'same-origin'` and `cache:'no-store'`, so the options do not diverge —
   what diverges is shape (extra headers, byte answers).
-- **L9.** T2 part 2b-1 closed: the byte-answer option (`answer: 'text' | 'bytes'`, a byte answer carries
+- **L9.** T2 part 2b-1 closed in `62fe7d9`: the byte-answer option (`answer: 'text' | 'bytes'`, a byte answer carries
   `bytes` and `raw: ''`), `transferAPI`, `transferUnifiedReconciliationAPI` and `warehouseTransfersAPI`
   migrated, and `metricsAPI`'s `metricsJSONContentType`/`metricsTransportFailure` deleted with zero
   references left in `src/` (A3 closed). `fetch` owners are down to the four `lossless-json` modules
