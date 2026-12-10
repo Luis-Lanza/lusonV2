@@ -1,5 +1,5 @@
 import { parse as parseJSON } from 'lossless-json';
-import { createHttp, type HttpRequest } from './shared/http';
+import { createHttp, csrfTokenIsValid, type HttpRequest } from './shared/http';
 import {
   parseRestitutionError, parseRestitutions, restitutionsPath, type Restitutions,
 } from './transferRestitutionModel';
@@ -121,7 +121,7 @@ export function createTransferAPI(fetch: typeof globalThis.fetch = globalThis.fe
     },
     async cancel(original: TransferRecord, csrf: string, signal?: AbortSignal): Promise<TransferRecord> {
       const captured = local(() => {
-        if (!['pending', 'approved', 'cancelled'].includes(original.status) || typeof csrf !== 'string' || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error();
+        if (!['pending', 'approved', 'cancelled'].includes(original.status) || !csrfTokenIsValid(csrf)) throw new Error();
         return captureDecisionRecord(original);
       });
       const path = local(() => transferDetailPath(captured.id)) + '/cancel';
@@ -134,7 +134,7 @@ export function createTransferAPI(fetch: typeof globalThis.fetch = globalThis.fe
     },
     async receive(original: TransferRecord, input: TransferReceiptInput, csrf: string, signal?: AbortSignal): Promise<TransferRecord> {
       const captured = local(() => {
-        if ((original.status !== 'in_transit' && original.status !== 'received') || typeof csrf !== 'string' || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error();
+        if ((original.status !== 'in_transit' && original.status !== 'received') || !csrfTokenIsValid(csrf)) throw new Error();
         return captureDecisionRecord(original);
       });
       const payload = local(() => canonicalTransferReceiptInput(input, captured));
@@ -148,7 +148,7 @@ export function createTransferAPI(fetch: typeof globalThis.fetch = globalThis.fe
     },
     async dispatch(original: TransferRecord, csrf: string, signal?: AbortSignal): Promise<TransferRecord> {
       const captured = local(() => {
-        if (!['approved', 'in_transit', 'received'].includes(original.status) || typeof csrf !== 'string' || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error();
+        if (!['approved', 'in_transit', 'received'].includes(original.status) || !csrfTokenIsValid(csrf)) throw new Error();
         return captureDecisionRecord(original);
       });
       const path = local(() => transferDetailPath(captured.id)) + '/dispatch';
@@ -161,7 +161,7 @@ export function createTransferAPI(fetch: typeof globalThis.fetch = globalThis.fe
     },
     async decide(original: TransferRecord, action: TransferDecision, csrf: string, signal?: AbortSignal): Promise<TransferRecord> {
       const captured = local(() => {
-        if ((action !== 'approve' && action !== 'reject') || typeof csrf !== 'string' || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error();
+        if ((action !== 'approve' && action !== 'reject') || !csrfTokenIsValid(csrf)) throw new Error();
         return captureDecisionRecord(original);
       });
       const path = local(() => transferDetailPath(captured.id)) + '/' + action;
@@ -199,7 +199,7 @@ export function createTransferAPI(fetch: typeof globalThis.fetch = globalThis.fe
     },
     async create(input: TransferCreateInput, csrf: string, signal?: AbortSignal): Promise<TransferCreateResult> {
       const body = local(() => {
-        if (typeof csrf !== 'string' || !csrf || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error();
+        if (!csrfTokenIsValid(csrf)) throw new Error();
         return JSON.stringify(canonicalTransferInput(input));
       });
       const reply = await request({ path: '/api/transfers', method: 'POST', csrf, body, signal }, [200, 201]);

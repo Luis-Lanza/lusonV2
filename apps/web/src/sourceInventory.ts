@@ -1,4 +1,5 @@
 import { initialQuery, parseInventory, queryURL, validSearch, type Item, type Kind, type KindFilter, type Location } from './model';
+import { createHttp } from './shared/http';
 import { validTransferLocation, type TransferLocationID } from './transferModel';
 
 export interface SourceCatalog {
@@ -29,8 +30,13 @@ const MAX_VARIANTS = 50000;
 const PAGE_SIZE = 50;
 
 // Complete catalog membership, NOT a transaction-wide quantity snapshot.
+//
+// The request itself is the shared transport's: it owns the content-type check, the abort/network
+// classifier and the body read, so this reader only composes the page it wants -- the URL of a page and
+// the passive badge -- and decides what the answer means. `fetcher` stays the seam a test injects.
 export async function loadSourceInventory(source: TransferLocationID, options: SourceInventoryOptions = {}, fetcher: typeof globalThis.fetch = globalThis.fetch): Promise<SourceCatalog> {
   if (!validTransferLocation(source)) throw new SourceInventoryError('invalid_source');
+  const http = createHttp(fetcher);
   const signal = options.signal;
   const passive = options.reason === 'passive';
   const kind = options.kind;
@@ -45,26 +51,25 @@ export async function loadSourceInventory(source: TransferLocationID, options: S
   let lastPage = 1;
   for (let page = 1; page <= lastPage; page++) {
     checkCanceled();
-    let reply: Response;
-    try {
-      reply = await fetcher(queryURL({ ...initialQuery(source, kind), page, size: PAGE_SIZE }), {
-        method: 'GET', credentials: 'same-origin', cache: 'no-store', signal,
-        headers: passive ? { 'X-Luson-Passive': '1' } : {},
-      });
-    } catch (error) {
-      const aborted = signal?.aborted || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-      throw new SourceInventoryError(aborted ? 'canceled' : 'unavailable');
-    }
+    // The bag is always stated, empty when the read is not passive, and a read carries no token: this
+    // module has never sent one, so the transport's own refusal is unreachable here. The body is read only
+    // for the one answer this reader judges -- a 200 that is this API's JSON -- so a private failure body,
+    // including proxy HTML, is never consumed.
+    const reply = await http.send({
+      path: queryURL({ ...initialQuery(source, kind), page, size: PAGE_SIZE }),
+      signal,
+      headers: passive ? { 'X-Luson-Passive': '1' } : {},
+      readBody: (status, json) => status === 200 && json,
+    });
+    if (reply.kind === 'refused') throw new SourceInventoryError('unavailable');
+    if (reply.kind === 'transport') throw new SourceInventoryError(reply.failure === 'aborted' ? 'canceled' : 'unavailable');
     checkCanceled();
     // Never consume or expose private error bodies, including proxy HTML.
     if (reply.status !== 200) throw new SourceInventoryError(reply.status === 401 ? 'unauthenticated' : 'unavailable', reply.status);
     const malformed = () => new SourceInventoryError('malformed', reply.status);
-    if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    let raw: string;
-    try { raw = await reply.text(); } catch { checkCanceled(); throw new SourceInventoryError('unavailable', reply.status); }
-    checkCanceled();
+    if (!reply.json) throw malformed();
     let data;
-    try { data = parseInventory(raw); } catch { throw malformed(); }
+    try { data = parseInventory(reply.raw); } catch { throw malformed(); }
     if (data.location.id !== source || data.page !== page || data.page_size !== PAGE_SIZE
       || (total !== undefined && data.total_variants !== total)
       || (location && data.location.name !== location.name)) throw malformed();

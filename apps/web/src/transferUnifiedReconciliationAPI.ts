@@ -1,4 +1,4 @@
-import { createHttp, type HttpRequest } from './shared/http';
+import { createHttp, csrfTokenIsValid, type HttpRequest } from './shared/http';
 import { captureDecisionRecord } from './transferDecisionRecovery';
 import { transferDetailPath, type TransferRecord } from './transferModel';
 import { countActorLocation, parseCountCorrectionError } from './transferCountCorrectionModel';
@@ -52,7 +52,7 @@ export function createUnifiedReconciliationAPI(fetch: typeof globalThis.fetch = 
   async function write(original: TransferRecord, actorLocation: number, action: UnifiedReconciliationAction,
     input: UnifiedReconciliationDecisionInput | UnifiedReconciliationProposalInput, csrf: string, signal?: AbortSignal) {
     const captured = local(() => {
-      if (!['propose', 'accept', 'reject'].includes(action) || typeof csrf !== 'string' || !/^[A-Za-z0-9_-]+$/.test(csrf)) throw new Error();
+      if (!['propose', 'accept', 'reject'].includes(action) || !csrfTokenIsValid(csrf)) throw new Error();
       const base = context(original), actor = countActorLocation(actorLocation);
       if (![base.record.origin_location_id, base.record.destination_location_id].includes(actor)) throw new Error();
       const payload = normalizeUnifiedReconciliationIntent(input, action === 'propose');

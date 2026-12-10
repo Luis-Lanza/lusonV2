@@ -94,7 +94,7 @@ commit when it closes.
   pre-existing test edited. The slice is 456 lines (339 of them the new module and its tests): over
   the ~400-line review unit, and declared here because the movement and its pinning test cannot be
   separated.
-- [~] **T2 — `shared/http.ts`.** One read/write pair carrying the content-type check, the CSRF regex
+- [x] **T2 — `shared/http.ts`.** One read/write pair carrying the content-type check, the CSRF regex
   and header, the abort classifier and the answer read, with the existing per-module differences as
   options. Specs: S3, S5. Route: the 21 `*API.ts` modules and `useInventory.ts`. **Part 1 closed** in
   `ba10408`: `shared/http.ts` (121 lines, imports nothing, returns an `HttpOutcome` value and never
@@ -116,7 +116,15 @@ commit when it closes.
   PASS-with-findings with no weakened guard. **Part 2b open:** `salesAPI`, `closingsAPI`,
   `purchasesAPI`, `proformasAPI` (the three `lossless-json` parsers), `transferAPI`,
   `transferUnifiedReconciliationAPI` (raw `Response` and `arrayBuffer` answers, so the byte-answer
-  option is still missing) and `warehouseTransfersAPI`.
+  option is still missing) and `warehouseTransfersAPI`. **Part 2c closed** in this unit's commit, and
+  with it **S3 is met**: `fetch(` lives only in `shared/http.ts`. `sourceInventory.ts` — a transport
+  hidden behind a `fetcher` parameter that the grep could not see — migrated with the one option that
+  made it honest, `readBody?: (status, json) => boolean`: refused, the answer's body is never read,
+  which is how that reader keeps its promise never to consume a private failure body, and
+  `TransferDetail.test.tsx` passes **unedited** as the proof. The six inline copies of the CSRF
+  alphabet in `transferAPI` and `transferUnifiedReconciliationAPI` now call `csrfTokenIsValid`. The
+  bounded operation-key shapes (`{16,128}`) and the session token's `{43}` were left alone on purpose:
+  different alphabets with different meanings, not copies of this one.
 - [ ] **T3 — `shared/ui/`.** The repeated pieces the screens already duplicate: the money wrapper, the
   date cell that currently lives alone in `shared/`, the chips, the pager and the notice. Specs: S1,
   S5. Route: `apps/web/src/shared`. Commit: pending.
@@ -245,6 +253,23 @@ commit when it closes.
   alone would not flip it. Three full runs during this unit each hit one instance of the documented
   load-sensitive flake, in a different test each time (`WarrantyCases` S30, `TransferPending`, and a
   third), each green alone — the family is now measured, not suspected.
+- **L10.** T2 part 2c closed, and **S3 met**. The unit found what the grep could not: `sourceInventory.ts`
+  still hand-rolled content-type, abort and body-read behind a `fetcher` parameter. Migrating it hit a
+  real conflict — the shared transport read the answer before the module judged the status, and
+  `TransferDetail.test.tsx:560` pins that a private 401/403/404/503 body is never read — and the worker
+  stopped instead of editing the test. The parent's scope had been too tight: forbidding changes to
+  `shared/http.ts` left only bad options (edit the pin; or widen the transport to skip non-JSON answers,
+  which would not have restored the property because these 401s *are* JSON; or revert the migration).
+  The fourth option, authorized: a read gate, `readBody?: (status, json) => boolean`, defaulting to
+  reading, so no migrated caller changes and `sourceInventory` passes the rule it already had
+  (`status === 200 && json`). `TransferDetail.test.tsx` then passed unedited, 68/68 — the purity proof.
+  One difference could not be restored and is recorded rather than hidden: a 200 whose body cannot be
+  read now reports `status: null` instead of the base's `200`, because that read does happen and its
+  failure travels the transport arm, which carries no status by design — reachable only with a
+  hand-built reply whose `text()` rejects. Fifty-two new tests in three files pin the gate, the reader's
+  wire and the six CSRF refusals. Verified from the parent's tree: `TransferDetail.test.tsx` untouched in
+  the diff, no test edited anywhere, that file 68/68 alone, 5,680 passed | 1 skipped, typecheck 0, lint
+  320 = base.
 - **L8.** T2 part 2a closed in `d367f05` (12 modules, 5604 passed | 1 skipped, typecheck 0, lint 320
   = base, no pre-existing test edited, `fetch` owners down from 19 modules to 7). The independent
   verifier probed the two things I would not take on trust: the header merge keeps `Content-Type`

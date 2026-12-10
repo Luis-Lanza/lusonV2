@@ -11,6 +11,12 @@
  * and the Spanish messages stay in the module that publishes them, so two screens never share a vocabulary
  * by accident.
  *
+ * The read of the body is here too, and so is the decision not to make it: some callers are handed private
+ * failure bodies they must not consume at all, and the `readBody` gate keeps that promise at the transport
+ * instead of moving a second copy of "which answers are read" into the caller. A gate that refuses answers a
+ * request with the status and the JSON judgement and nothing else, exactly as an answer this transport was
+ * never asked to read.
+ *
  * No module outside this one calls `fetch(`: every read and every write is described here.
  */
 
@@ -95,6 +101,14 @@ export interface HttpRequest {
    * that decodes strictly needs. It is `text` when the request states nothing.
    */
   readonly answer?: HttpAnswer;
+  /**
+   * Whether this request reads the answer's body at all, decided from the answer's status and whether its
+   * body is this API's JSON -- both already known before a byte is read. It is the one gate a caller needs
+   * for a private failure body it is handed and must not consume: refused, the body is never read, and the
+   * answer is published with `raw: ''` (and no `bytes`) exactly as an answer nobody asked to read. A request
+   * that states no gate reads the body, which is what every caller of this app asks for.
+   */
+  readonly readBody?: (status: number, json: boolean) => boolean;
   readonly signal?: AbortSignal;
 }
 
@@ -138,9 +152,13 @@ export function createHttp(fetch: typeof globalThis.fetch = globalThis.fetch): H
    * The headers a caller states itself are added, never substituted: an extra of the same name spells
    * neither the content type nor the token and does not travel. A request that states neither of those and
    * no bag of its own travels with no header at all.
+   *
+   * The body is read once, and only if this request reads it: a `readBody` gate is asked with the status and
+   * the JSON judgement that the content type already gave, so an answer the caller will refuse is never
+   * consumed -- not even partially -- and the outcome carries the empty body it carried no read for.
    */
   async function send(request: HttpRequest): Promise<HttpOutcome> {
-    const { path, method = 'GET', body, csrf, signal, answer = 'text',
+    const { path, method = 'GET', body, csrf, signal, answer = 'text', readBody,
       credentials = 'same-origin', cache = 'no-store' } = request;
     if (csrf !== undefined && !csrfTokenIsValid(csrf)) {
       return { kind: 'refused', refusal: 'invalid_csrf' };
@@ -161,18 +179,23 @@ export function createHttp(fetch: typeof globalThis.fetch = globalThis.fetch): H
     let reply: Response;
     let raw = '';
     let read: Uint8Array | undefined;
+    // Whether the body is this API's JSON is decided from the content type alone: it is known before the
+    // body is touched, which is what lets a `readBody` gate refuse an answer unread.
+    let json = false;
     try {
       reply = await fetch(path, { method, credentials, cache, signal,
         ...(carriesHeaders ? { headers } : {}), ...(body === undefined ? {} : { body }) });
-      if (answer === 'bytes') read = new Uint8Array(await reply.arrayBuffer());
-      else raw = await reply.text();
+      // A reply that states no headers states no content type: its body is not this API's JSON.
+      json = jsonContentType.test(reply.headers?.get('Content-Type') ?? '');
+      if (readBody === undefined || readBody(reply.status, json)) {
+        if (answer === 'bytes') read = new Uint8Array(await reply.arrayBuffer());
+        else raw = await reply.text();
+      }
     } catch (error) {
       // A reply whose body could not be read is not evidence about anything: there is nothing to judge.
       return { kind: 'transport', failure: httpTransportFailure(error, signal) };
     }
-    return { kind: 'answer', status: reply.status, raw,
-      // A reply that states no headers states no content type: its body is not this API's JSON.
-      json: jsonContentType.test(reply.headers?.get('Content-Type') ?? ''),
+    return { kind: 'answer', status: reply.status, raw, json,
       ...(read === undefined ? {} : { bytes: read }) };
   }
 
