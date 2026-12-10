@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { IconName } from '../shared/ui/icons';
 import type { Identity, Metadata } from '../domains/model';
-import type { createTransferRecovery } from '../transferRecovery';
+import type { createTransferRecovery } from '../features/transfer/transferRecovery';
 import type { Controller } from '../useInventory';
 import InventoryScreen from './inventory';
 import {

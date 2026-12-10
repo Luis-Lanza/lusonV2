@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Brand, Icon } from '../shared/ui/icons';
-import { transferViewOwner } from '../TransferPending';
+import { transferViewOwner } from '../features/transfer/ui';
 import { validTransferLocation } from '../domains/transferModel';
 import type { Controller } from '../useInventory';
 import {

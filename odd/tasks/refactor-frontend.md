@@ -160,9 +160,9 @@ commit when it closes.
     `salesAPI`, `usedStockModel`, `warrantyCasesAPI`; and to `shared/` the mechanics that cross areas:
     `metricsAPI` (a generic transport with no rule of its own) and `catalog-prices.css`,
     `point-of-sale.css`, `administration.css`.
-  - **Rounds 1-4, closed today:** `features/proformas` (2 screens, 3 modules), `features/wholesale`
-    (2/6), `features/closing` (6/7), `features/transfer` (3 screens, 40 modules, with `transferModel`
-    staying in `domains/`).
+  - **Rounds 1-3, closed:** `features/proformas` (2 screens, 3 modules), `features/wholesale` (2/6),
+    `features/closing` (6 screens, 7 modules). **Round 4 open:** `features/transfer` (3 screens, 40
+    modules, with `transferModel` staying in `domains/`).
   - **Rounds 5-9:** `features/warranty` (4), `features/stock` (3), `features/admin` (2),
     `features/catalog` (5), and last `features/pos` — which owns nothing until `pointOfSaleModel` and
     `salesAPI` are homed, so `PointOfSale.tsx` and `SalesHistory.tsx` are the only screens still flat at
@@ -241,6 +241,16 @@ commit when it closes.
 - **`shared/` is not a layer today.** Its whole content is `TransferDate.tsx`, which 23 screens
   import — the previous attempt at a shared layer delivered one helper, and that is the measured
   reason this vertical exists.
+- **`e2e/transfer-unified/fixture.tsx` is stale and no check can see it.** It imports
+  `../../src/TransferPending`, `../../src/transferUnifiedReconciliationFixtures` and `../../src/model` —
+  three paths that no longer exist: Round A moved `src/model` to `domains/model`, and round 4 moved the
+  other two into `features/transfer/`. It is **not typechecked** (`tsconfig.e2e.json` includes
+  `e2e/**/*.ts`, and this file is `.tsx`), **not linted** (`npm run lint` is `biome lint src`) and **not
+  run** by any command in T5's check list, which is why the rot predates this round and went unnoticed:
+  the `src/model` import has been broken since Round A. Round 4 cannot fix it because `apps/web/e2e/`
+  is outside its surface. Whoever runs `npm run test:e2e` on the unified-reconciliation scene will hit
+  it; the fix is repointing three import lines (or deleting the scene, which `e2e/transfer-unified/run.mjs`
+  still drives) and it belongs to the round that owns `e2e/`.
 
 ## Log
 

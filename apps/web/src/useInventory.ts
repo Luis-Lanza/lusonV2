@@ -4,16 +4,16 @@ import type { Inventory, Metadata, Query, Session } from './domains/model';
 import { createHttp, type HttpMethod } from './shared/http';
 import { useRealtime } from './useRealtime';
 import type { Recovery } from './useRealtime';
-import { createTransferDecisionRecovery, decisionOwner, type DecisionOwner, type TransferDecisionRecovery } from './transferDecisionRecovery';
+import { createTransferDecisionRecovery, decisionOwner, type DecisionOwner, type TransferDecisionRecovery } from './features/transfer/transferDecisionRecovery';
 import type { TransferRecord, TransferStatus } from './domains/transferModel';
-import { createTransferReceiptRecovery, type TransferReceiptRecovery } from './transferReceiptRecovery';
-import { createTransferDispatchRecovery, type TransferDispatchRecovery } from './transferDispatchRecovery';
-import { createTransferCancellationRecovery, type TransferCancellationRecovery } from './transferCancellationRecovery';
-import { createTransferCountCorrectionRecovery, type TransferCountCorrectionRecovery } from './transferCountCorrectionRecovery';
-import type { CountOperation } from './transferCountCorrectionModel';
-import { createTransferRestitutionRecovery, type TransferRestitutionRecovery } from './transferRestitutionRecovery';
-import type { RestitutionOperation } from './transferRestitutionModel';
-import type { DispatchReconciliationOperation } from './transferDispatchReconciliationModel';
+import { createTransferReceiptRecovery, type TransferReceiptRecovery } from './features/transfer/transferReceiptRecovery';
+import { createTransferDispatchRecovery, type TransferDispatchRecovery } from './features/transfer/transferDispatchRecovery';
+import { createTransferCancellationRecovery, type TransferCancellationRecovery } from './features/transfer/transferCancellationRecovery';
+import { createTransferCountCorrectionRecovery, type TransferCountCorrectionRecovery } from './features/transfer/transferCountCorrectionRecovery';
+import type { CountOperation } from './features/transfer/transferCountCorrectionModel';
+import { createTransferRestitutionRecovery, type TransferRestitutionRecovery } from './features/transfer/transferRestitutionRecovery';
+import type { RestitutionOperation } from './features/transfer/transferRestitutionModel';
+import type { DispatchReconciliationOperation } from './features/transfer/transferDispatchReconciliationModel';
 
 class HTTPError extends Error {
   constructor(public status: number) { super('HTTP request failed'); }

@@ -1,0 +1,210 @@
+import { parse as parseJSON } from 'lossless-json';
+import { createHttp, csrfTokenIsValid, type HttpRequest } from '../../shared/http';
+import {
+  parseRestitutionError, parseRestitutions, restitutionsPath, type Restitutions,
+} from './transferRestitutionModel';
+import {
+  canonicalTransferReceiptInput, matchesReceiptInput, canonicalTransferInput, parseTransferCounts, parseTransferPage, parseTransferRecord, transferDetailPath, transferListPath,
+  type TransferReceiptInput, type TransferCounts, type TransferCreateInput, type TransferPage, type TransferQuery, type TransferRecord,
+} from '../../domains/transferModel';
+import { captureDecisionRecord, matchesDecisionRecord, satisfiesDecision, type TransferDecision } from './transferDecisionRecovery';
+import { countCorrectionsPath, parseCountCorrections, type CountCorrections } from './transferCountCorrectionModel';
+export type TransferErrorCode = 'invalid_request' | 'unauthenticated' | 'forbidden' | 'not_found' | 'method_not_allowed' | 'insufficient_stock' | 'retry_conflict' | 'decision_conflict' | 'branch_frozen' | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';
+export class TransferAPIError extends Error {
+  constructor(public readonly code: TransferErrorCode, public readonly status: number | null, public readonly uncertainCreation = false, public readonly uncertainDecision = false, public readonly uncertainDispatch = false, public readonly uncertainReceipt = false, public readonly uncertainCancellation = false, public readonly uncertainCorrection = false) { super(code); this.name = 'TransferAPIError'; }
+}
+export class RestitutionAPIError extends Error {
+  constructor(public readonly code: TransferErrorCode, public readonly status: number | null,
+    public readonly uncertainRestitution = false) { super(code); this.name = 'RestitutionAPIError'; }
+}
+export interface TransferReadOptions { signal?: AbortSignal; passive?: boolean }
+/**
+ * The stable download of the dispatch acta (acta de despacho) of one transfer. The route is the
+ * paper the server already renders; the screen only links to it, never fetches it.
+ */
+export function transferDispatchActPath(id: string): string {
+  return `${transferDetailPath(id)}/dispatch-act.pdf`;
+}
+/**
+ * The file name of that download: the reference the transfer already has (S7), exactly as the
+ * server names the file (`acta-TR-418.pdf`), so the anchor and the response agree.
+ */
+export function transferDispatchActFileName(reference: string): string {
+  return `acta-${reference}.pdf`;
+}
+export interface TransferCreateResult { record: TransferRecord; replayed: boolean }
+const serverCodes: Record<number, readonly TransferErrorCode[]> = {
+  400: ['invalid_request'], 401: ['unauthenticated'], 403: ['forbidden'], 404: ['not_found'],
+  405: ['method_not_allowed'], 409: ['insufficient_stock', 'retry_conflict', 'branch_frozen'], 503: ['service_unavailable'],
+};
+function local<T>(build: () => T): T {
+  try { return build(); } catch { throw new TransferAPIError('invalid_request', null); }
+}
+/** The headers of one read, evaluated before any await: the badge of a passive read, else the empty bag. */
+function readHeaders(options: TransferReadOptions): Readonly<Record<string, string>> {
+  return options.passive === true ? { 'X-Luson-Passive': '1' } : {};
+}
+export function createTransferAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+  async function request(sent: HttpRequest, statuses: readonly number[], decision = false, dispatch = false, receipt = false, cancellation = false) {
+    const creating = sent.method === 'POST' && !decision && !dispatch && !receipt && !cancellation;
+    const outcome = await http.send(sent);
+    // The token of a write is judged by this module before it is sent, so the transport has nothing to
+    // refuse here; a refusal is still the invalid request it is.
+    if (outcome.kind === 'refused') throw new TransferAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') {
+      throw new TransferAPIError(outcome.failure, null, creating, decision, dispatch, receipt, cancellation);
+    }
+    const malformed = () => new TransferAPIError('invalid_response', outcome.status, creating, decision, dispatch, receipt, cancellation);
+    if (!outcome.json) throw malformed();
+    if (!statuses.includes(outcome.status)) {
+      let value: unknown;
+      try { value = parseJSON(outcome.raw, null, { parseNumber: Number, onDuplicateKey: () => { throw malformed(); } }); }
+      catch { throw malformed(); }
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, 'error')) throw malformed();
+      const code = (value as { error: unknown }).error;
+      const admitted = outcome.status === 409 && cancellation ? ['decision_conflict'] : outcome.status === 409 && receipt ? ['retry_conflict', 'decision_conflict', 'branch_frozen']
+        : outcome.status === 409 && (decision || dispatch) ? ['insufficient_stock', 'decision_conflict', 'branch_frozen'] : serverCodes[outcome.status];
+      if (typeof code !== 'string' || !admitted?.includes(code as TransferErrorCode)) throw malformed();
+      throw new TransferAPIError(code as TransferErrorCode, outcome.status);
+    }
+    return { body: outcome.raw, status: outcome.status };
+  }
+  function checked<T>(parse: () => T, status: number, creating = false, decision = false, dispatch = false, receipt = false, cancellation = false): T {
+    try { return parse(); } catch { throw new TransferAPIError('invalid_response', status, creating, decision, dispatch, receipt, cancellation); }
+  }
+  function restitutionLocal<T>(build: () => T): T {
+    try { return build(); } catch { throw new RestitutionAPIError('invalid_request', null); }
+  }
+  async function restitutionRequest<T>(sent: HttpRequest, parse: (body: string) => T): Promise<T> {
+    const writing = sent.method === 'POST';
+    // The answer is read as bytes: this module decodes it itself, strictly, before it admits any JSON
+    // evidence or server error envelope.
+    const outcome = await http.send({ ...sent, answer: 'bytes' });
+    if (outcome.kind === 'refused') throw new RestitutionAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new RestitutionAPIError(outcome.failure, null, writing);
+    const malformed = () => new RestitutionAPIError('invalid_response', outcome.status, writing);
+    let body: string;
+    // Decode strictly before admitting any JSON evidence or server error envelope.
+    try { body = new TextDecoder('utf-8', { fatal: true }).decode(outcome.bytes); } catch { throw malformed(); }
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== 200) {
+      let code: string;
+      try { code = parseRestitutionError(body); } catch { throw malformed(); }
+      const admitted = outcome.status === 409 ? ['retry_conflict', 'decision_conflict', 'insufficient_stock'] : serverCodes[outcome.status];
+      if (!admitted?.includes(code as TransferErrorCode)) throw malformed();
+      throw new RestitutionAPIError(code as TransferErrorCode, outcome.status, writing && outcome.status === 503);
+    }
+    try { return parse(body); } catch { throw malformed(); }
+  }
+  return {
+    async restitutions(id: string, options: TransferReadOptions = {}): Promise<Restitutions> {
+      const path = restitutionLocal(() => restitutionsPath(id));
+      const requestID = BigInt(id);
+      // The read is stated before any await: callers cannot reclassify an in-flight read.
+      const sent: HttpRequest = { path, signal: options.signal, headers: readHeaders(options) };
+      return restitutionRequest(sent, raw => {
+        const snapshot = parseRestitutions(raw);
+        if (snapshot.request_id !== requestID) throw new Error();
+        return snapshot;
+      });
+    },
+    async countCorrections(id: string, options: TransferReadOptions = {}): Promise<CountCorrections> {
+      const path = local(() => countCorrectionsPath(id));
+      const requestID = BigInt(id);
+      const reply = await request({ path, signal: options.signal, headers: readHeaders(options) }, [200]);
+      return checked(() => {
+        const snapshot = parseCountCorrections(reply.body);
+        if (snapshot.request_id !== requestID) throw new Error();
+        return snapshot;
+      }, reply.status);
+    },
+    async cancel(original: TransferRecord, csrf: string, signal?: AbortSignal): Promise<TransferRecord> {
+      const captured = local(() => {
+        if (!['pending', 'approved', 'cancelled'].includes(original.status) || !csrfTokenIsValid(csrf)) throw new Error();
+        return captureDecisionRecord(original);
+      });
+      const path = local(() => transferDetailPath(captured.id)) + '/cancel';
+      const reply = await request({ path, method: 'POST', csrf, body: '{}', signal }, [200], false, false, false, true);
+      return checked(() => {
+        const record = parseTransferRecord(reply.body);
+        if (record.status !== 'cancelled' || !matchesDecisionRecord(captured, record)) throw new Error();
+        return record;
+      }, reply.status, false, false, false, false, true);
+    },
+    async receive(original: TransferRecord, input: TransferReceiptInput, csrf: string, signal?: AbortSignal): Promise<TransferRecord> {
+      const captured = local(() => {
+        if ((original.status !== 'in_transit' && original.status !== 'received') || !csrfTokenIsValid(csrf)) throw new Error();
+        return captureDecisionRecord(original);
+      });
+      const payload = local(() => canonicalTransferReceiptInput(input, captured));
+      const path = local(() => transferDetailPath(captured.id)) + '/receive';
+      const reply = await request({ path, method: 'POST', csrf, body: JSON.stringify(payload), signal }, [200], false, false, true);
+      return checked(() => {
+        const record = parseTransferRecord(reply.body);
+        if (!matchesDecisionRecord(captured, record) || !matchesReceiptInput(payload, record)) throw new Error();
+        return record;
+      }, reply.status, false, false, false, true);
+    },
+    async dispatch(original: TransferRecord, csrf: string, signal?: AbortSignal): Promise<TransferRecord> {
+      const captured = local(() => {
+        if (!['approved', 'in_transit', 'received'].includes(original.status) || !csrfTokenIsValid(csrf)) throw new Error();
+        return captureDecisionRecord(original);
+      });
+      const path = local(() => transferDetailPath(captured.id)) + '/dispatch';
+      const reply = await request({ path, method: 'POST', csrf, body: '{}', signal }, [200], false, true);
+      return checked(() => {
+        const record = parseTransferRecord(reply.body);
+        if ((record.status !== 'in_transit' && record.status !== 'received') || !matchesDecisionRecord(captured, record)) throw new Error();
+        return record;
+      }, reply.status, false, false, true);
+    },
+    async decide(original: TransferRecord, action: TransferDecision, csrf: string, signal?: AbortSignal): Promise<TransferRecord> {
+      const captured = local(() => {
+        if ((action !== 'approve' && action !== 'reject') || !csrfTokenIsValid(csrf)) throw new Error();
+        return captureDecisionRecord(original);
+      });
+      const path = local(() => transferDetailPath(captured.id)) + '/' + action;
+      const reply = await request({ path, method: 'POST', csrf, body: '{}', signal }, [200], true);
+      return checked(() => {
+        const record = parseTransferRecord(reply.body);
+        if (!satisfiesDecision(action, record) || !matchesDecisionRecord(captured, record)
+          || record.decision_location_id !== captured.approver_location_id) throw new Error();
+        return record;
+      }, reply.status, false, true);
+    },
+    async counts(options: Pick<TransferReadOptions, 'signal'> = {}): Promise<TransferCounts> {
+      // This endpoint is intrinsically passive: no selector or caller headers.
+      const reply = await request({ path: '/api/transfers/counts', signal: options.signal }, [200]);
+      return checked(() => parseTransferCounts(reply.body), reply.status);
+    },
+    async list(query: TransferQuery = {}, options: TransferReadOptions = {}): Promise<TransferPage> {
+      const path = local(() => transferListPath(query));
+      const selected = query.status ?? 'pending';
+      const requiresAction = query.requires_action ?? false;
+      const selectedPage = query.page ?? 1;
+      const selectedSize = query.page_size ?? 25;
+      const reply = await request({ path, signal: options.signal, headers: readHeaders(options) }, [200]);
+      return checked(() => {
+        const page = parseTransferPage(reply.body);
+        if (page.status !== selected || (page.requires_action ?? false) !== requiresAction
+          || (requiresAction && !page.required_actions) || page.page !== selectedPage || page.page_size !== selectedSize) throw new Error();
+        return page;
+      }, reply.status);
+    },
+    async detail(id: string, options: TransferReadOptions = {}): Promise<TransferRecord> {
+      const path = local(() => transferDetailPath(id));
+      const reply = await request({ path, signal: options.signal, headers: readHeaders(options) }, [200]);
+      return checked(() => parseTransferRecord(reply.body), reply.status);
+    },
+    async create(input: TransferCreateInput, csrf: string, signal?: AbortSignal): Promise<TransferCreateResult> {
+      const body = local(() => {
+        if (!csrfTokenIsValid(csrf)) throw new Error();
+        return JSON.stringify(canonicalTransferInput(input));
+      });
+      const reply = await request({ path: '/api/transfers', method: 'POST', csrf, body, signal }, [200, 201]);
+      const record = checked(() => parseTransferRecord(reply.body), reply.status, true);
+      return { record, replayed: reply.status === 200 };
+    },
+  };
+}

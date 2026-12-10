@@ -7,10 +7,10 @@ import { Brand } from './shared/ui/icons';
 import PasswordChange from './PasswordChange';
 import { useInventory } from './useInventory';
 import type { Controller } from './useInventory';
-import { useTransfers } from './useTransfers';
+import { useTransfers } from './features/transfer/useTransfers';
 import { useWarrantyPending } from './useWarrantyPending';
-import { transferViewOwner } from './TransferPending';
-import { createTransferRecovery } from './transferRecovery';
+import { transferViewOwner } from './features/transfer/ui';
+import { createTransferRecovery } from './features/transfer/transferRecovery';
 
 // Exported for the hook-order test: App can never mount this with an unauthenticated
 // controller, so the invariant is only reachable by rendering the shell directly.
