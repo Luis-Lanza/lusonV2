@@ -21,7 +21,7 @@ import { branchBSession, warehouseSessionState } from '../warranty/sessions';
  *
  * **Cada corrida mueve un catálogo propio: una batería con sus dos polaridades y un producto.** El cargador
  * de origen de la pantalla de creación deriva sus páginas del total que la primera publica
- * (`apps/web/src/sourceInventory.ts:74`), así que el catálogo de baterías entero —más de quinientas
+ * (`apps/web/src/features/transfer/sourceInventory.ts:79`), así que el catálogo de baterías entero —más de quinientas
  * variantes en la base que comparten todos los grupos— se lee completo y los actos de creación se ejercen
  * sobre una batería que la corrida crea con marca y modelo propios. El documento de otros productos sigue
  * cubriendo los actos que no eligen el catálogo de la pantalla, y deja sus cifras en una variante que nadie

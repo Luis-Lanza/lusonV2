@@ -11,7 +11,7 @@ import {
  * El tablero elegido (`design/proformas/01-mostrador-con-rail.html`, con `06-historial-y-anulacion.html`)
  * promete que a 390 px el historial conserva cuatro cosas de la fila —el número, el cliente, el total y el
  * estado— y que ninguna de las dos pantallas se arrastra de costado. `design/system.md` pide leer cada
- * tablero a 1440 y 390 px antes de darlo por bueno, y `apps/web/src/proformas.css` ya escribe esa regla:
+ * tablero a 1440 y 390 px antes de darlo por bueno, y `apps/web/src/features/proformas/proformas.css` ya escribe esa regla:
  * a 767 px la tabla se apila, la fila esconde Emitida, Para y Vence, y la cotización pasa a una sola
  * columna. Nada de eso se probaba en un navegador: los cinco specs de la vertical recorren los flujos
  * completos a 1440 px y el ancho angosto sólo se había mirado a mano.

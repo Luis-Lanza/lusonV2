@@ -9,8 +9,8 @@ import { usedStockKey, usedStockSum, usedStockTable, type UsedStockTermRow } fro
  * batteries.
  *
  * The screen is **read-only**, and that is a fact of the product and not an omission of this spec:
- * `apps/web/src/UsedStock.tsx:17-22` says every number is derived and none is stored, and the only
- * button it ever renders is the retry of the read itself (`apps/web/src/UsedStock.tsx:99-100`). There
+ * `apps/web/src/features/warranty/UsedStock.tsx:17-22` says every number is derived and none is stored, and the only
+ * button it ever renders is the retry of the read itself (`apps/web/src/features/warranty/UsedStock.tsx:99-100`). There
  * is no act on the pool, because there is no balance to adjust: what moves the number is the fact, and
  * the fact belongs to another screen. So this spec asserts what the screen publishes instead of
  * inventing an act — the five terms of every warehouse row and their signed sum, the same numbers from

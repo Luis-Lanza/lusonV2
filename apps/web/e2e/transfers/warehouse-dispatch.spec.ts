@@ -10,7 +10,7 @@ import {
  * toca despachar—, confirma el despacho completo y ve el resultado: las unidades salen de Almacén, la
  * reserva propia de esta solicitud se consume y Sucursal B todavía no recibe stock. El despacho no admite
  * selección parcial: la pantalla despacha todas las unidades del documento
- * (`apps/web/src/TransferDispatch.tsx:164`), y por eso no hay un acto «despachar menos» que probar.
+ * (`apps/web/src/features/transfer/TransferDispatch.tsx:164`), y por eso no hay un acto «despachar menos» que probar.
  *
  * El despacho no tiene vuelta: la recepción del destino es la única salida. La prueba la registra al final
  * con el mismo contrato público para que las unidades que salieron queden contabilizadas donde llegaron.

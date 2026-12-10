@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../src/style.css';
-import TransferPending, { transferViewOwner } from '../../src/TransferPending';
-import { unifiedFixture, unifiedAgreement, wire } from '../../src/transferUnifiedReconciliationFixtures';
-import { parseSession } from '../../src/model';
+import TransferPending, { transferViewOwner } from '../../src/features/transfer/ui';
+import { unifiedFixture, unifiedAgreement, wire } from '../../src/features/transfer/transferUnifiedReconciliationFixtures';
+import { parseSession } from '../../src/domains/model';
 import type { TransferAuthority } from '../../src/useInventory';
 
 // E5, original A7/credit5: reused coherent public-codec fixture, NOT E10/D9/A8/R1.
