@@ -163,7 +163,9 @@ commit when it closes.
   - **Rounds 1-3, closed:** `features/proformas` (2 screens, 3 modules), `features/wholesale` (2/6),
     `features/closing` (6 screens, 7 modules). **Round 4 closed** in `63aee64`: `features/transfer`, 96
     files (14 screens/components, 28 modules, 10 stylesheets, 44 tests), 175 import lines and 22,651 lines
-    identical on both sides of the move.
+    identical on both sides of the move. **Round 5 closed** in `42f3582`: `features/warranty`, 12 files, 32
+    import lines, 4,093 lines identical; its models and transport were already in `domains/`, so no
+    `api.ts`, no `model.ts` and nothing renamed.
   - **Rounds 5-9:** `features/warranty` (4), `features/stock` (3), `features/admin` (2),
     `features/catalog` (5), and last `features/pos` — which owns nothing until `pointOfSaleModel` and
     `salesAPI` are homed, so `PointOfSale.tsx` and `SalesHistory.tsx` are the only screens still flat at
@@ -425,3 +427,15 @@ commit when it closes.
   `../../test-fixtures`. One test stayed at the root because it imports only `domains/`
   (`transferUnifiedReconciliationActivity`), and one e2e fixture has been stale since round A, recorded in
   Follow-up because no check can see it.
+
+- **L18.** Round 5 closed in `42f3582`: `features/warranty`, twelve files and thirty-two import lines with
+  4,093 lines identical. It is the first round of the folder work whose cluster was already closed by
+  round A — its transport and three models were homed there — so the feature has no `api.ts` and no
+  `model.ts` and nothing was renamed, which is the naming rule behaving as L17 wrote it rather than a
+  deviation. It is also the first round where `app/routes.ts` and `app/shell.tsx` needed no line at all:
+  the route table reaches the screen through an adapter and the shell carries `badge: 'warranty'` as a
+  string. **One real hole surfaced, and it is the parent's:** `biome.jsonc`'s restricted-import group
+  still names only the first four features, so `transfer` (round 4) and `warranty` (round 5) exist as
+  folders the lock does not know about. A lock that lists its folders by hand rots exactly this way, and
+  every remaining round would widen the gap — so the fix adds all nine planned names at once, not the two
+  that are missing.
