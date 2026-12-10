@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { Session } from './domains/model';
-import { subscribeWarrantyInvalidation, type TransferController } from './useInventory';
-import { createWarrantyCasesAPI, WarrantyCaseAPIError, type WarrantyCasesAPI } from './domains/warrantyCasesAPI';
+import type { Session } from '../../domains/model';
+import { subscribeWarrantyInvalidation, type TransferController } from '../../useInventory';
+import { createWarrantyCasesAPI, WarrantyCaseAPIError, type WarrantyCasesAPI } from '../../domains/warrantyCasesAPI';
 
 /**
  * The notification of the battery case section (S19): how many cases wait for the side this session

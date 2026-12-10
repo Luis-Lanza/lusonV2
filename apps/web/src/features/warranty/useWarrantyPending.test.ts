@@ -1,9 +1,9 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useWarrantyPending } from './useWarrantyPending';
-import { notifyWarrantyInvalidation } from './useInventory';
-import type { TransferController } from './useInventory';
-import type { WarrantyCasesAPI } from './domains/warrantyCasesAPI';
+import { notifyWarrantyInvalidation } from '../../useInventory';
+import type { TransferController } from '../../useInventory';
+import type { WarrantyCasesAPI } from '../../domains/warrantyCasesAPI';
 
 const csrf = 'c'.repeat(43);
 const session = {

@@ -1,4 +1,4 @@
-import type { Location } from './domains/model';
+import type { Location } from '../../domains/model';
 import UsedStock from './UsedStock';
 import WarehouseWarrantyCases from './WarehouseWarrantyCases';
 import './warranty-cases.css';

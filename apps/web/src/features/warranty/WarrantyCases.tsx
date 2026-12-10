@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { Location } from './domains/model';
-import TransferDate from './shared/TransferDate';
-import { warrantyLabel } from './domains/pointOfSaleModel';
-import { createSalesAPI, type SaleDetail } from './domains/salesAPI';
-import { usedStockUnavailable, type UsedStockRow } from './domains/usedStockModel';
+import type { Location } from '../../domains/model';
+import TransferDate from '../../shared/TransferDate';
+import { warrantyLabel } from '../../domains/pointOfSaleModel';
+import { createSalesAPI, type SaleDetail } from '../../domains/salesAPI';
+import { usedStockUnavailable, type UsedStockRow } from '../../domains/usedStockModel';
 import {
   WarrantyCaseAPIError, createWarrantyCasesAPI, warrantyCaseErrorMessages, warrantyCaseUnavailable,
   warrantyCatalogueUnavailable, warrantySaleUnavailable, warrantyTrayUnavailable,
-} from './domains/warrantyCasesAPI';
+} from '../../domains/warrantyCasesAPI';
 import {
   canonicalAdvanceBody, canonicalClaimBody, canonicalDefectBody, canonicalDeliveryBody,
   canonicalLoanBody, canonicalLoanFateBody, canonicalNoticeBody, warrantyCustodyUnits,
@@ -23,8 +23,8 @@ import {
   type WarrantyCase, type WarrantyCaseRow, type WarrantyDeliveryFate, type WarrantyLoan,
   type WarrantyLoanFateStated,
   type WarrantyOriginFilter, type WarrantyPhaseFilter,
-} from './domains/warrantyCasesModel';
-import { subscribeWarrantyInvalidation } from './useInventory';
+} from '../../domains/warrantyCasesModel';
+import { subscribeWarrantyInvalidation } from '../../useInventory';
 import './warranty-cases.css';
 
 /**

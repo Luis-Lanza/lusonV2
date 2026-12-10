@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import UsedStock from './UsedStock';
-import { notifyWarrantyInvalidation } from './useInventory';
+import { notifyWarrantyInvalidation } from '../../useInventory';
 
 const locations = [{ id: 1, name: 'Almacén' }, { id: 2, name: 'Sucursal A' }, { id: 3, name: 'Sucursal B' }];
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value),

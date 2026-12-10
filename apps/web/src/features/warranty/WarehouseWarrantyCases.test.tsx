@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import WarehouseWarrantyCases from './WarehouseWarrantyCases';
-import { notifyWarrantyInvalidation } from './useInventory';
+import { notifyWarrantyInvalidation } from '../../useInventory';
 
 const csrf = 'c'.repeat(43);
 const locations = [{ id: 1, name: 'Almacén' }, { id: 2, name: 'Sucursal A' }, { id: 3, name: 'Sucursal B' }];

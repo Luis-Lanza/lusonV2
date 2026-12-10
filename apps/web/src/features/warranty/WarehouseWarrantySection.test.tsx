@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import WarehouseWarrantySection from './WarehouseWarrantySection';
+import WarehouseWarrantySection from './ui';
 
 const csrf = 'c'.repeat(43);
 const locations = [{ id: 1, name: 'Almacén' }, { id: 2, name: 'Sucursal A' }];

@@ -8,7 +8,7 @@ import PasswordChange from './PasswordChange';
 import { useInventory } from './useInventory';
 import type { Controller } from './useInventory';
 import { useTransfers } from './features/transfer/useTransfers';
-import { useWarrantyPending } from './useWarrantyPending';
+import { useWarrantyPending } from './features/warranty/useWarrantyPending';
 import { transferViewOwner } from './features/transfer/ui';
 import { createTransferRecovery } from './features/transfer/transferRecovery';
 
