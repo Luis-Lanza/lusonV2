@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canonicalAdvanceBody, canonicalClaimBody, canonicalClaimSerial, canonicalDeclaration, canonicalDefectBody,
   canonicalDeliveryBody, canonicalLoanBody, canonicalLoanFateBody, canonicalLoanModel, canonicalLoanSerial,
-  canonicalNoticeBody, warrantyLoanFatePath,
+  canonicalNoticeBody, warrantyLoanFateLabels, warrantyLoanFates, warrantyLoanFatesStated, warrantyLoanFatePath,
   parseWarrantyCase, parseWarrantyLoan, parseWarrantyPending, parseWarrantyTray, warrantyClosedByRelease,
   warrantyCustodyUnits, warrantyDaysSince, warrantyEventLabel,
   warrantyDeliveryAvailable, warrantyDispatchAvailable, warrantyCloseAvailable, warrantyNotice,
@@ -354,9 +354,16 @@ describe('the paths and the bodies of the writes', () => {
     expect(() => canonicalLoanBody('NS60L', 1, '', 0)).toThrow();
   });
   it('states what became of one lent battery and refuses to state `open` again (S7)', () => {
-    expect(canonicalLoanFateBody('failed')).toEqual({ fate: 'failed' });
+    expect(canonicalLoanFateBody('returned')).toEqual({ fate: 'returned' });
     expect(canonicalLoanFateBody('kept_by_customer')).toEqual({ fate: 'kept_by_customer' });
-    expect(() => canonicalLoanFateBody('open' as never)).toThrow();
+    // El desenlace nombra la posesión de la usada y nunca su calidad: una que vuelve —rota o no— se
+    // marca `returned`, y la lista de fates escritos es la única puerta del lector, así que lo que el
+    // contrato ya no enumera no se puede declarar (S3, S7).
+    expect(warrantyLoanFates).toEqual(['open', 'returned', 'kept_by_customer', 'lost']);
+    expect(warrantyLoanFatesStated).toEqual(['returned', 'kept_by_customer', 'lost']);
+    expect(Object.keys(warrantyLoanFateLabels)).toEqual(['open', 'returned', 'kept_by_customer', 'lost']);
+    expect(() => canonicalLoanFateBody('open' as never))
+      .toThrow('Elegí qué pasó con la usada: volvió, se la quedó el cliente o se perdió.');
     expect(warrantyLoanFatePath(2, 3)).toBe('/api/warranty-cases/2/loans/3/fate');
     expect(() => warrantyLoanFatePath(2, 0)).toThrow();
     expect(() => warrantyLoanFatePath(2, 101)).toThrow();

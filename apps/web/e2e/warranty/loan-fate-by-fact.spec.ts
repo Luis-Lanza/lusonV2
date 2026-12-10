@@ -8,9 +8,10 @@ import {
  * confirmación".
  *
  * A decided fate is final (`LW012`) and it moves the pool's stock, so the screen never offers it as a
- * form: each loan says it is undecided, the four facts that can have happened are one action each, and
- * the action asks before it writes. The spec reads the absence of the field, the four facts, and — the
- * point of the confirmation — that nothing is written until the operator answers it.
+ * form: each loan says it is undecided, the three facts that can have happened are one action each, and
+ * the action asks before it writes. The fact states the possession of the battery and never its quality,
+ * so these are exactly three and there is no fourth (S7). The spec reads the absence of the field, the
+ * three facts, and — the point of the confirmation — that nothing is written until the operator answers it.
  */
 test('el desenlace no se ofrece como campo: se declara por el hecho ocurrido y exige confirmación',
   async ({ page, api }) => {
@@ -29,10 +30,12 @@ test('el desenlace no se ofrece como campo: se declara por el hecho ocurrido y e
     await expect(page.getByLabel(/desenlace/i)).toHaveCount(0);
     await expect(detail.getByText('En préstamo', { exact: true })).toBeVisible();
 
-    // Los cuatro hechos que pueden haber ocurrido, uno por acción.
-    for (const fact of ['La usada falló', 'El cliente la devolvió', 'El cliente se la quedó', 'Se perdió']) {
+    // Los tres hechos que pueden haber ocurrido, uno por acción, y ningún cuarto: el desenlace nombra
+    // la posesión de la usada y nunca su salud (S7).
+    for (const fact of ['El cliente la devolvió', 'El cliente se la quedó', 'Se perdió']) {
       await expect(page.getByRole('button', { name: fact })).toBeVisible();
     }
+    await expect(detail.locator('div.warranty-fate').first().getByRole('button')).toHaveCount(3);
 
     // Declarar un hecho exige confirmación, y hasta que se confirma no se escribió nada.
     await page.getByRole('button', { name: 'El cliente la devolvió' }).click();

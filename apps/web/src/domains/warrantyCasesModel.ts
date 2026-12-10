@@ -20,7 +20,7 @@ export const warrantyVerdicts = ['repaired', 'replaced', 'unrepairable', 'not_co
 export type WarrantyVerdict = (typeof warrantyVerdicts)[number];
 export const warrantyDestinations = ['customer', 'stock', 'scrap', 'retained_by_factory'] as const;
 export type WarrantyDestination = (typeof warrantyDestinations)[number];
-export const warrantyLoanFates = ['open', 'returned', 'kept_by_customer', 'failed', 'lost'] as const;
+export const warrantyLoanFates = ['open', 'returned', 'kept_by_customer', 'lost'] as const;
 export type WarrantyLoanFate = (typeof warrantyLoanFates)[number];
 export const warrantyEventKinds = ['phase', 'notice', 'release'] as const;
 export type WarrantyEventKind = (typeof warrantyEventKinds)[number];
@@ -28,11 +28,14 @@ export type WarrantyEventKind = (typeof warrantyEventKinds)[number];
 export const warrantyClosedActs = ['delivery', 'release'] as const;
 export type WarrantyClosedAct = (typeof warrantyClosedActs)[number];
 
-/** The two fates the counter states by delivering the exchange; the other three exclude each other. */
+/** The two fates the counter states by delivering the exchange; the rest of the loan's fates are stated
+ * by the loan's own act and exclude each other. */
 export const warrantyDeliveryFates = ['returned', 'kept_by_customer'] as const;
 export type WarrantyDeliveryFate = (typeof warrantyDeliveryFates)[number];
-/** The four fates a counter states about one lent battery; `open` is not a fate a caller writes (S7). */
-export const warrantyLoanFatesStated = ['returned', 'kept_by_customer', 'failed', 'lost'] as const;
+/** The three fates a counter states about one lent battery; `open` is not a fate a caller writes (S7).
+ * The fate names what became of the unit and never its quality: a used battery that comes back is
+ * `returned` even when it is broken, and the business scraps it later (S2, S7). */
+export const warrantyLoanFatesStated = ['returned', 'kept_by_customer', 'lost'] as const;
 export type WarrantyLoanFateStated = (typeof warrantyLoanFatesStated)[number];
 
 /** The labels the operator reads, one per frozen value. The value itself is never shown. */
@@ -77,7 +80,6 @@ export const warrantyLoanFateLabels: Record<WarrantyLoanFate, string> = {
   open: 'En préstamo',
   returned: 'Devuelta al canjear',
   kept_by_customer: 'Queda con el cliente',
-  failed: 'Falló',
   lost: 'Perdida',
 };
 export const warrantyEventKindLabels: Record<WarrantyEventKind, string> = {
@@ -702,10 +704,11 @@ export function canonicalDeliveryBody(fate: WarrantyDeliveryFate, noteText: stri
   return Object.freeze({ loan_fate: fate, note: note(noteText) });
 }
 
-/** What became of one lent battery. A fate once stated is final and the failed one is replaced (S7). */
+/** What became of one lent battery. A fate once stated is final, and a used battery that came back can
+ * be replaced by another loan of the same case — the fate states the possession, never the quality (S7). */
 export function canonicalLoanFateBody(fate: WarrantyLoanFate): { readonly fate: WarrantyLoanFateStated } {
   if (!warrantyLoanFatesStated.includes(fate as WarrantyLoanFateStated)) {
-    throw new Error('Elegí qué pasó con la usada: volvió, se la quedó el cliente, falló o se perdió.');
+    throw new Error('Elegí qué pasó con la usada: volvió, se la quedó el cliente o se perdió.');
   }
   return Object.freeze({ fate: fate as WarrantyLoanFateStated });
 }

@@ -125,15 +125,15 @@ describe('the transport of the case contract', () => {
     }
   });
   it('states the fate of one lent battery and keeps the decision final (S7)', async () => {
-    const failed = loan({ fate: 'failed', fate_decided_at: '2026-03-09T12:00:00Z' });
-    const api = createWarrantyCasesAPI(stub(json(failed)));
-    const settled = await api.decideLoan(1, 1, 'failed', csrf);
-    expect(settled.fate).toBe('failed');
+    const returned = loan({ fate: 'returned', fate_decided_at: '2026-03-09T12:00:00Z' });
+    const api = createWarrantyCasesAPI(stub(json(returned)));
+    const settled = await api.decideLoan(1, 1, 'returned', csrf);
+    expect(settled.fate).toBe('returned');
     expect(settled.fate_decided_at).toBe('2026-03-09T12:00:00Z');
     // A fate that did not change the loan is not a fate that was recorded.
-    await expect(createWarrantyCasesAPI(stub(json(loan()))).decideLoan(1, 1, 'failed', csrf))
+    await expect(createWarrantyCasesAPI(stub(json(loan()))).decideLoan(1, 1, 'returned', csrf))
       .rejects.toMatchObject({ code: 'invalid_response' });
-    await expect(createWarrantyCasesAPI(stub(failure('loan_fate_final', 409))).decideLoan(1, 1, 'failed', csrf))
+    await expect(createWarrantyCasesAPI(stub(failure('loan_fate_final', 409))).decideLoan(1, 1, 'returned', csrf))
       .rejects.toMatchObject({ code: 'loan_fate_final', status: 409 });
   });
   it('records the notice, the delivery and the tramo and refuses a reply that did not do it (S14, S4)', async () => {

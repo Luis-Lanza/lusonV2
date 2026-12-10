@@ -227,18 +227,20 @@ describe('the branch guarantee tray', () => {
     expect(screen.queryByText(/Habilita la liberación a stock que autoriza el Almacén/)).not.toBeInTheDocument();
   });
 
-  it('marks a failed used battery and scales the case with another loan, never a second case (S7)', async () => {
-    const failed = loan({ fate: 'failed', fate_decided_at: '2026-03-09T12:00:00Z' });
+  it('marks a returned used battery and scales the case with another loan, never a second case (S7)', async () => {
+    // La usada que vuelve se marca como devuelta, esté rota o no: el desenlace nombra la posesión y
+    // nunca la calidad (S7). El caso sigue siendo uno solo y recibe otra usada.
+    const returned = loan({ fate: 'returned', fate_decided_at: '2026-03-09T12:00:00Z' });
     const second = loan({ ordinal: 2, model: 'NS40L', quantity: 1, source_location_id: 2,
       given_at: '2026-03-09T12:30:00Z' });
-    let failedMarked = false;
+    let returnedMarked = false;
     const h = harness((url, init) => {
       if (url === '/api/warranty-cases') return tray([row({ id: 2, case_number: 'C-2-000002', phase: 'resolved' })]);
-      if (url === '/api/warranty-cases/2') return json({ ...resolvedCase(), loans: failedMarked ? [failed] : [loan()] });
+      if (url === '/api/warranty-cases/2') return json({ ...resolvedCase(), loans: returnedMarked ? [returned] : [loan()] });
       if (url === '/api/sales/12') return json(saleBody);
       if (url === '/api/warranty-cases/2/loans/1/fate' && init.method === 'POST') {
-        failedMarked = true;
-        return json(failed);
+        returnedMarked = true;
+        return json(returned);
       }
       if (url === '/api/warranty-cases/2/loans' && init.method === 'POST') return json(second, 201);
       return undefined;
@@ -247,14 +249,24 @@ describe('the branch guarantee tray', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000002' }));
     // The fate is stated by the fact that happened, and the fact asks for confirmation first (S33).
     await screen.findByText('Desenlace: sin decidir · se pide al cerrar el caso');
-    fireEvent.click(screen.getByRole('button', { name: 'La usada falló' }));
+    // El panel ofrece exactamente los tres hechos que pueden haber ocurrido, y ningún cuarto: nombra
+    // la posesión de la usada, nunca su salud (S7).
+    const panel = screen.getByRole('heading', { name: 'Desenlace de la usada' })
+      .closest('.warranty-action') as HTMLElement;
+    expect(within(panel).getAllByRole('button').map(button => button.textContent))
+      .toEqual(['El cliente la devolvió', 'El cliente se la quedó', 'Se perdió']);
+    // El texto del panel tampoco nombra una usada que falla: la devuelta se marca y se sigue.
+    expect(within(panel).getByText(
+      'Si el cliente devuelve la usada, se marca acá y se agrega otra al mismo caso: el cliente nunca queda sin batería y el caso sigue siendo uno solo.'))
+      .toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'El cliente la devolvió' }));
     fireEvent.click(within(await screen.findByRole('group', { name: 'Confirmar el desenlace del préstamo 1' }))
       .getByRole('button', { name: 'Sí, registrar el desenlace' }));
-    await screen.findByText(/Préstamo 1 de C-2-000002: falló/);
+    await screen.findByText(/Préstamo 1 de C-2-000002: devuelta al canjear/);
     expect(h.posts()[0].url).toBe('/api/warranty-cases/2/loans/1/fate');
-    expect(JSON.parse(String(h.posts()[0].init.body))).toEqual({ fate: 'failed' });
-    expect(await screen.findByText('Falló')).toBeInTheDocument();
-    // The case is still one case: the failed battery is replaced by another loan of the same case.
+    expect(JSON.parse(String(h.posts()[0].init.body))).toEqual({ fate: 'returned' });
+    expect(await screen.findByText('Devuelta al canjear')).toBeInTheDocument();
+    // The case is still one case: the returned battery is replaced by another loan of the same case.
     fireEvent.click(screen.getByRole('button', { name: 'Registrar préstamo' }));
     // The list is read before the loan is stated, so the field waits for the stock of the origin.
     fireEvent.change(await screen.findByLabelText('Modelo de la usada'), { target: { value: 'NS40L' } });
@@ -602,9 +614,9 @@ describe('the destination of the unit decides the act that closes the case (S31)
 });
 
 describe('the fate of a lent battery is registered by the fact that happened (S33)', () => {
-  // The four facts the counter can state, each one its own act and its own fate.
+  // The three facts the counter can state about a lent battery, each one its own act and its own
+  // fate: the fate names possession and never quality, so a usada that comes back is `returned` (S7).
   const loanFacts = [
-    ['La usada falló', 'failed'],
     ['El cliente la devolvió', 'returned'],
     ['El cliente se la quedó', 'kept_by_customer'],
     ['Se perdió', 'lost'],
@@ -616,17 +628,22 @@ describe('the fate of a lent battery is registered by the fact that happened (S3
     if (url === '/api/warranty-cases/2') return json({ ...resolvedCase(), loans });
     if (url === '/api/sales/12') return json(saleBody);
     if (url === '/api/warranty-cases/2/loans/1/fate' && init.method === 'POST') {
-      return json(loan({ fate: 'failed', fate_decided_at: '2026-03-20T13:00:00Z' }));
+      return json(loan({ fate: 'returned', fate_decided_at: '2026-03-20T13:00:00Z' }));
     }
     return undefined;
   });
 
-  it('states each open loan as undecided and offers the four facts, never a dropdown (S33)', async () => {
+  it('states each open loan as undecided and offers the three facts, never a dropdown (S33)', async () => {
     const h = openCase([loan()]);
     renderScreen(h);
     fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000002' }));
     // The state line says what the stage is: the answer is not owed at the counter, it is asked on closing.
     expect(await screen.findByText(undecided)).toBeInTheDocument();
+    // Los hechos ofrecidos son exactamente tres, en el orden en que el mostrador los dice, y ninguno más.
+    const panel = screen.getByRole('heading', { name: 'Desenlace de la usada' })
+      .closest('.warranty-action') as HTMLElement;
+    expect(within(panel).getAllByRole('button').map(button => button.textContent))
+      .toEqual(loanFacts.map(([fact]) => fact));
     // There is no field to leave empty and no button waiting behind a placeholder.
     expect(screen.queryByRole('combobox', { name: /Préstamo 1/ })).toBeNull();
     expect(screen.queryByText('Elegí el desenlace')).toBeNull();
@@ -639,16 +656,16 @@ describe('the fate of a lent battery is registered by the fact that happened (S3
     const h = openCase([loan()]);
     renderScreen(h);
     fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000002' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'La usada falló' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'El cliente la devolvió' }));
     // The confirmation says the decision is final: a decided fate is never rewritten (LW012).
     const asked = await confirmation();
-    expect(asked).toHaveTextContent('La usada falló: el desenlace es definitivo y no se puede editar.');
+    expect(asked).toHaveTextContent('El cliente la devolvió: el desenlace es definitivo y no se puede editar.');
     expect(h.posts()).toHaveLength(0);
-    // Cancelling writes nothing and gives the four facts back.
+    // Cancelling writes nothing and gives the three facts back.
     fireEvent.click(within(asked).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Confirmar el desenlace del préstamo 1' })).toBeNull());
     expect(screen.getByText(undecided)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'La usada falló' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'El cliente la devolvió' })).toBeEnabled();
     // Forcing the panel to submit changes nothing either: the fate is only written by its own fact.
     expect(h.posts()).toHaveLength(0);
   });

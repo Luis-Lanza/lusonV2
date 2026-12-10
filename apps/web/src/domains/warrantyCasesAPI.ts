@@ -252,7 +252,8 @@ export function createWarrantyCasesAPI(fetch: typeof globalThis.fetch = globalTh
       return loan;
     },
 
-    /** What became of one lent battery: `failed` is marked and replaced, never rewritten (S7). */
+    /** What became of one lent battery: the fate states its possession, never its quality, and a used
+     * battery that came back is replaced by another loan of the same case, never rewritten (S7). */
     async decideLoan(id: number, ordinal: number, fate: WarrantyLoanFateStated, csrf: string,
       signal?: AbortSignal): Promise<WarrantyLoan> {
       let path: string;

@@ -5,17 +5,19 @@ import {
 import { caseWithLoans, casesWithSerial, claimAttempt } from './loan-harness';
 
 /**
- * S7 · "si una usada prestada falla, se marca ese préstamo como `failed` y se agrega otro al mismo
- * caso, sin abrir un caso nuevo".
+ * S7 · "una usada que vuelve se marca `returned`, aunque venga rota, y el mismo caso recibe otra usada
+ * sin abrir un caso nuevo".
  *
- * The first used battery is arranged by the API — the handover has its own spec — and the failure is
- * the screen's own act: it is declared by the fact that happened, with its confirmation, and it
- * cannot be offered as a field (S33). What the spec then proves is the shape of the case: the failed
- * loan keeps its own fate, the same case offers another used battery and records it as loan two, the
- * client's serial still has exactly one case, and a second claim of the same serial is refused with
- * `claim_already_open` because the case is still open (S7, `076`).
+ * The first used battery is arranged by the API — the handover has its own spec — and the return is the
+ * screen's own act: it is declared by the fact that happened, with its confirmation, and it cannot be
+ * offered as a field (S33). The fate names the possession of the battery and never its quality (S7), so
+ * the fact the counter states is "El cliente la devolvió" and the screen offers no fourth action. What
+ * the spec then proves is the shape of the case: the returned loan keeps its own fate and is back in the
+ * pool, the same case offers another used battery and records it as loan two, the client's serial still
+ * has exactly one case, and a second claim of the same serial is refused with `claim_already_open`
+ * because the case is still open (S7, `076`).
  */
-test('una usada que falla se marca y el mismo caso recibe otra usada, sin abrir un segundo caso para el reclamo',
+test('una usada que vuelve se marca como devuelta y el mismo caso recibe otra usada, sin abrir un segundo caso para el reclamo',
   async ({ page, api }) => {
     const branch = await api.as(branchA);
     const warehouse = await api.as(warehouseRole);
@@ -30,23 +32,24 @@ test('una usada que falla se marca y el mismo caso recibe otra usada, sin abrir 
     await expect(page.getByText('Préstamos de usadas (1)')).toBeVisible();
     await expect(detail.locator('table.warranty-loans tbody tr').first()).toContainText(first);
 
-    // La usada que falló se marca por el hecho ocurrido, y el desenlace es definitivo: confirma.
-    await page.getByRole('button', { name: 'La usada falló' }).click();
+    // La usada que el cliente devolvió se marca por el hecho ocurrido, y el desenlace es definitivo: confirma.
+    await page.getByRole('button', { name: 'El cliente la devolvió' }).click();
     const confirmation = page.getByRole('group', { name: 'Confirmar el desenlace del préstamo 1' });
     await expect(confirmation).toBeVisible();
     await expect(confirmation.getByText(
-      'La usada falló: el desenlace es definitivo y no se puede editar.')).toBeVisible();
+      'El cliente la devolvió: el desenlace es definitivo y no se puede editar.')).toBeVisible();
     await confirmation.getByRole('button', { name: 'Sí, registrar el desenlace' }).click();
-    await expect(page.getByText(`Préstamo 1 de ${claim.case_number}: falló.`)).toBeVisible();
-    await expect(detail.getByText('Falló', { exact: true })).toBeVisible();
+    await expect(page.getByText(`Préstamo 1 de ${claim.case_number}: devuelta al canjear.`)).toBeVisible();
+    await expect(detail.getByText('Devuelta al canjear', { exact: true })).toBeVisible();
 
     // El caso no se abrió de nuevo: el mismo caso ofrece otra usada al cliente.
     await expect(detail.getByRole('heading', { name: 'Prestar otra usada' })).toBeVisible();
     await detail.getByRole('button', { name: 'Registrar préstamo' }).click();
     const modelField = detail.getByLabel('Modelo de la usada');
     await expect(modelField).toHaveValue('');
-    // La lista del origen ya no ofrece la usada que salió prestada y sí la que queda en el pool (S25, S30).
-    await expect(modelField.locator(`option[value="${first}"]`)).toHaveCount(0);
+    // La usada devuelta vuelve al pool del origen y se ofrece otra vez, junto a la que ya estaba (S5):
+    // el sistema cuenta unidades y no juzga su salud. El segundo préstamo toma la otra (S25, S30).
+    await expect(modelField.locator(`option[value="${first}"]`)).toHaveText([`${first} · 1 unidad`]);
     await expect(modelField.locator(`option[value="${second}"]`))
       .toHaveText([`${second} · 1 unidad`]);
     await modelField.selectOption(second);
@@ -59,7 +62,7 @@ test('una usada que falla se marca y el mismo caso recibe otra usada, sin abrir 
     const rows = detail.locator('table.warranty-loans tbody tr');
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText(first);
-    await expect(rows.nth(0)).toContainText('Falló');
+    await expect(rows.nth(0)).toContainText('Devuelta al canjear');
     await expect(rows.nth(1)).toContainText(second);
     await expect(rows.nth(1)).toContainText('En préstamo');
     // El segundo préstamo arranca sin decidir: su desenlace se pide al cerrar el caso (S33).
@@ -70,7 +73,7 @@ test('una usada que falla se marca y el mismo caso recibe otra usada, sin abrir 
     expect(stored.origin).toBe('warranty_claim');
     expect(stored.phase).toBe('received');
     expect(stored.loans.map(loan => [loan.ordinal, loan.model, loan.quantity, loan.fate])).toEqual([
-      [1, first, 1, 'failed'],
+      [1, first, 1, 'returned'],
       [2, second, 1, 'open'],
     ]);
 

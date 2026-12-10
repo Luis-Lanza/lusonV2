@@ -104,11 +104,12 @@ const locationName = (locations: readonly Location[], id: number): string =>
 const units = (quantity: number): string => `${quantity} ${quantity === 1 ? 'unidad' : 'unidades'}`;
 const days = (value: number): string => value === 1 ? '1 día' : `${value} días`;
 /**
- * The four facts a lent battery can have become, in the words the counter says them and with the fate
- * each one records (S33). The fate is never chosen from a list: it is the fact that happened.
+ * The three facts a lent battery can have become, in the words the counter says them and with the fate
+ * each one records (S33). The fate is never chosen from a list: it is the fact that happened. The fact
+ * states the possession of the battery and never its quality, so the one that comes back — broken or
+ * not — is `returned`, and the business decides later what to do with it (S7).
  */
 const warrantyLoanFateFacts: readonly { readonly fate: WarrantyLoanFateStated; readonly label: string }[] = [
-  { fate: 'failed', label: 'La usada falló' },
   { fate: 'returned', label: 'El cliente la devolvió' },
   { fate: 'kept_by_customer', label: 'El cliente se la quedó' },
   { fate: 'lost', label: 'Se perdió' },
@@ -512,7 +513,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
 
     {openLoans.length > 0 && record.phase !== 'closed' && <div className="warranty-action">
       <h4>Desenlace de la usada</h4>
-      <p className="warranty-note">Si la usada prestada falló, se marca acá y se agrega otra al mismo caso: el cliente nunca queda sin batería y el caso sigue siendo uno solo.</p>
+      <p className="warranty-note">Si el cliente devuelve la usada, se marca acá y se agrega otra al mismo caso: el cliente nunca queda sin batería y el caso sigue siendo uno solo.</p>
       {openLoans.map(entry => <LoanFateActions key={entry.ordinal} record={record} loan={entry} api={api} csrf={csrf}
         onChanged={onChanged} />)}
     </div>}
@@ -538,7 +539,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
           <h4>{record.loans.length === 0 ? 'Prestar la usada del cliente' : 'Prestar otra usada'}</h4>
           <p className="warranty-note">{openLoan === null
             ? 'El cliente nunca queda sin batería: la usada se presta por modelo y cantidad, y su serial es opcional.'
-            : `El caso tiene ${units(openLoan.quantity)} del modelo ${openLoan.model} en préstamo. Si esa usada falla, se marca y se agrega otra al mismo caso.`}</p>
+            : `El caso tiene ${units(openLoan.quantity)} del modelo ${openLoan.model} en préstamo. Si el cliente la devuelve, se marca acá y se agrega otra al mismo caso.`}</p>
           <button type="button" onClick={() => setLending(true)}>Registrar préstamo</button>
         </div>)}
 
