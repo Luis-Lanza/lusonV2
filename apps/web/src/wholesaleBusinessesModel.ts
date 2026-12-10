@@ -1,5 +1,5 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { catalogPricesMaxPage, catalogPricesPageSizes } from './catalogPricesModel';
+import { catalogPricesMaxPage, catalogPricesPageSizes } from './domains/catalogPricesModel';
 import { entryMoneyCents, formatPriceMoney } from './shared/money';
 
 // The warehouse's customer book: the businesses the warehouse sells to wholesale. A record

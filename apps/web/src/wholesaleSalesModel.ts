@@ -1,7 +1,7 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import type { Item } from './model';
-import type { WholesalePriceRow } from './catalogPricesModel';
-import type { Polarity } from './pointOfSaleModel';
+import type { Item } from './domains/model';
+import type { WholesalePriceRow } from './domains/catalogPricesModel';
+import type { Polarity } from './domains/pointOfSaleModel';
 import { centsToMoney, formatMoney, moneyCents, parseTypedMoney } from './shared/money';
 import { parseWholesaleBusinessValue, type WholesaleBusiness } from './wholesaleBusinessesModel';
 

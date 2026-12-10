@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TransferAuthority } from './useInventory';
 import { useTransfers } from './useTransfers';
-import { validTransferLocation, transferQuantityTotal, type TransferActionReason, type TransferRecord } from './transferModel';
+import { validTransferLocation, transferQuantityTotal, type TransferActionReason, type TransferRecord } from './domains/transferModel';
 import TransferActionSummary from './TransferActionSummary';
 import { transferActionLabels, transferActionWaiting } from './transferActionView';
 import TransferDetail, { detailAuthority, type DetailController, type StockAdvice } from './TransferDetail';
 import TransferDecision from './TransferDecision';
-import { Icon } from './icons';
+import { Icon } from './shared/ui/icons';
 import TransferDispatch from './TransferDispatch';
 import TransferReceipt from './TransferReceipt';
 import TransferCancellation from './TransferCancellation';

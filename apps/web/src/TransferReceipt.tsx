@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import './transfer-receipt.css';
 import type { TransferController } from './useInventory';
 import type { useTransfers } from './useTransfers';
-import type { VariantIdentity } from './model';
-import { canonicalTransferReceiptInput, previewTransferReceipt, type TransferReceiptData, type TransferReceiptInput, type TransferRecord } from './transferModel';
+import type { VariantIdentity } from './domains/model';
+import { canonicalTransferReceiptInput, previewTransferReceipt, type TransferReceiptData, type TransferReceiptInput, type TransferRecord } from './domains/transferModel';
 import { captureDecisionRecord } from './transferDecisionRecovery';
 import { detailAuthority } from './TransferDetail';
 import { transferViewOwner } from './TransferPending';

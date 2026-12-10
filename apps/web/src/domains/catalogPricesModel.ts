@@ -1,6 +1,6 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import { validSearch } from './model';
-import { entryMoneyCents, entryMoneyText, formatPriceMoney } from './shared/money';
+import { entryMoneyCents, entryMoneyText, formatPriceMoney } from '../shared/money';
 
 // Catalogue price matrix: one row per catalogue entry of the one kind the page asks
 // for, one minimum/suggested pair per (branch, entry), written by the warehouse

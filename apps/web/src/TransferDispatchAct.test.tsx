@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import TransferDispatchAct from './TransferDispatchAct';
 import TransferDetail from './TransferDetail';
 import { transferViewOwner } from './TransferPending';
-import { identityOf } from './model';
-import { parseTransferRecord, type TransferRecord, type TransferStatus } from './transferModel';
+import { identityOf } from './domains/model';
+import { parseTransferRecord, type TransferRecord, type TransferStatus } from './domains/transferModel';
 import type { DetailController } from './TransferDetail';
 import type { TransferAuthority } from './useInventory';
 

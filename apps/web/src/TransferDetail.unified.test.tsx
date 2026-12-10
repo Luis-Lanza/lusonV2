@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { parseSession } from './model';
+import { parseSession } from './domains/model';
 import TransferDetail from './TransferDetail';
 import { transferViewOwner } from './TransferPending';
 import type { TransferAuthority, TransferController } from './useInventory';

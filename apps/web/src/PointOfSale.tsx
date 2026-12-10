@@ -12,12 +12,12 @@ import {
   warrantyLabel,
   type CartEdit, type CartLine, type CounterPaymentMethod, type PaymentSplit, type SaleCustomer, type SellablePage,
   type SellableVariant, type WarrantyCustomerField,
-} from './pointOfSaleModel';
+} from './domains/pointOfSaleModel';
 import { formatMoney, moneyCents, typedMoney } from './shared/money';
 import {
   SalesAPIError, createSalesAPI, salesDefaultPageSize, salesErrorMessages, salesPageSizes, sellableUnavailable,
   warrantyPath, type SaleDocument, type SalesErrorCode,
-} from './salesAPI';
+} from './domains/salesAPI';
 import './point-of-sale.css';
 
 /** The one message the reader sees when the counter itself fails. */

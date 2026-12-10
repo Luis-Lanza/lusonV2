@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import TransferDate from './shared/TransferDate';
 import HistoryPager from './shared/ui/HistoryPager';
-import { settlement, type PaymentSplit } from './pointOfSaleModel';
+import { settlement, type PaymentSplit } from './domains/pointOfSaleModel';
 import { formatMoney, parseTypedMoney, typedMoney } from './shared/money';
 import {
   buildPurchaseInput, canonicalPurchaseModelCode, canonicalPurchaseReason, canonicalPurchaseReversalInput,
@@ -17,10 +17,10 @@ import {
   type PurchaseBalanceUsed, type PurchaseDocument, type PurchaseErrorCode, type PurchaseLastPrices,
   type PurchaseMaterial, type PurchasePeriod, type PurchaseReceived, type PurchaseTotals,
 } from './purchasesAPI';
-import { createWarrantyCasesAPI } from './warrantyCasesAPI';
-import { usedStockLoansOf, usedStockUnavailable, type UsedStockRow } from './usedStockModel';
+import { createWarrantyCasesAPI } from './domains/warrantyCasesAPI';
+import { usedStockLoansOf, usedStockUnavailable, type UsedStockRow } from './domains/usedStockModel';
 import { subscribeWarrantyInvalidation } from './useInventory';
-import './administration.css';
+import './shared/administration.css';
 import './stock-entry.css';
 
 /** The received hero tabs: the two material kinds plus the documents themselves. */

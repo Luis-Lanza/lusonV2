@@ -1,6 +1,6 @@
-import { initialQuery, parseInventory, queryURL, validSearch, type Item, type Kind, type KindFilter, type Location } from './model';
+import { initialQuery, parseInventory, queryURL, validSearch, type Item, type Kind, type KindFilter, type Location } from './domains/model';
 import { createHttp } from './shared/http';
-import { validTransferLocation, type TransferLocationID } from './transferModel';
+import { validTransferLocation, type TransferLocationID } from './domains/transferModel';
 
 export interface SourceCatalog {
   readonly location: Readonly<Location>;

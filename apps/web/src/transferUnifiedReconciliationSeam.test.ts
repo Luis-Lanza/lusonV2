@@ -5,7 +5,7 @@
 // default run stays honest instead of permanently red on a clean checkout.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseTransferRecord } from './transferModel';
+import { parseTransferRecord } from './domains/transferModel';
 import { parseUnifiedReconciliations } from './transferUnifiedReconciliationModel';
 
 const output = process.env.LUSON_UNIFIED_SEAM_STDOUT;

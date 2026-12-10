@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Location } from './model';
-import { WarrantyCaseAPIError, createWarrantyCasesAPI, warrantyCaseErrorMessages } from './warrantyCasesAPI';
+import type { Location } from './domains/model';
+import { WarrantyCaseAPIError, createWarrantyCasesAPI, warrantyCaseErrorMessages } from './domains/warrantyCasesAPI';
 import {
   usedStockAt, usedStockTotals, usedStockUnits, usedStockUnavailable, usedStockWarehouse,
   type UsedStockRow,
-} from './usedStockModel';
+} from './domains/usedStockModel';
 import { subscribeWarrantyInvalidation } from './useInventory';
 import './warranty-cases.css';
 import './warehouse-warranty.css';

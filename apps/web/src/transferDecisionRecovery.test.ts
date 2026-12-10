@@ -1,7 +1,7 @@
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { describe, expect, it, vi } from 'vitest';
 import { createTransferDecisionRecovery, decisionOwner, matchesDecisionRecord, type DecisionOwner } from './transferDecisionRecovery';
-import { parseTransferRecord, type TransferRecord } from './transferModel';
+import { parseTransferRecord, type TransferRecord } from './domains/transferModel';
 
 const wire = { id: '9007199254740993', reference: 'TR-9007199254740993', kind: 'request_stock', status: 'pending', created_at: '2026-04-02T00:00:00.000000001Z',
   creator_location_id: 2, creator_location_name: 'Branch A', origin_location_id: 1, origin_location_name: 'Warehouse',

@@ -1,11 +1,11 @@
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { describe, expect, it } from 'vitest';
 import { createTransferRestitutionRecovery, restitutionRetryPayload, type RestitutionReviewPin, type RestitutionFlight } from './transferRestitutionRecovery';
 import { RestitutionAPIError } from './transferAPI';
 import { captureCountCorrections } from './transferCountCorrectionRecovery';
 import type { CountCorrections, CountProposal, CountOperation } from './transferCountCorrectionModel';
 import type { RestitutionAction, RestitutionOperation, Restitutions } from './transferRestitutionModel';
-import { parseTransferRecord, type TransferRecord } from './transferModel';
+import { parseTransferRecord, type TransferRecord } from './domains/transferModel';
 import { captureRestitutions } from './transferRestitutionModel';
 const origin = { account: 11, location: 1, epoch: 1, generation: 1 };
 const destination = { account: 22, location: 2, epoch: 1, generation: 1 };

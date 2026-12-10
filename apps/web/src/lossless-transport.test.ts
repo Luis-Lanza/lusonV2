@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createClosingAPI } from './closingsAPI';
 import { createProformasAPI } from './proformasAPI';
 import { createPurchaseAPI } from './purchasesAPI';
-import { createSalesAPI } from './salesAPI';
+import { createSalesAPI } from './domains/salesAPI';
 
 /**
  * The four modules that decode the answer themselves still send through the one transport of

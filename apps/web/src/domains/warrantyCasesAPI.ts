@@ -11,7 +11,7 @@ import {
   type WarrantyClaimResolutionInput, type WarrantyDefectResolutionInput,
 } from './warehouseWarrantyModel';
 import { parseUsedStock, usedStockPath, type UsedStockRow } from './usedStockModel';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { createHttp, csrfTokenIsValid } from '../shared/http';
 
 /**
  * Transport of the branch's side of the battery warranty case. Every answer is admitted only when it is

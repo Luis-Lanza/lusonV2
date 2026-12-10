@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Metrics, { isBranchAnswer } from './Metrics';
-import { parseMetricsAnswer } from './metricsAPI';
+import { parseMetricsAnswer } from './shared/metricsAPI';
 
 const json = (body: string, status = 200) =>
   new Response(body, { status, headers: { 'Content-Type': 'application/json' } });

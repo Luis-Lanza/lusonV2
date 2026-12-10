@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import TransferPending, { transferViewOwner } from './TransferPending';
 import { createTransferDispatchRecovery } from './transferDispatchRecovery';
 import { createTransferDecisionRecovery, decisionOwner } from './transferDecisionRecovery';
-import { identityOf } from './model';
-import { parseTransferRecord } from './transferModel';
+import { identityOf } from './domains/model';
+import { parseTransferRecord } from './domains/transferModel';
 import type { TransferAuthority } from './useInventory';
 import type { DetailController } from './TransferDetail';
 

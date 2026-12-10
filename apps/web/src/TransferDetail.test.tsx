@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import TransferDetail from './TransferDetail';
 import { transferViewOwner } from './TransferPending';
-import { identityOf } from './model';
-import { parseTransferRecord } from './transferModel';
+import { identityOf } from './domains/model';
+import { parseTransferRecord } from './domains/transferModel';
 import type { DetailController } from './TransferDetail';
 import type { TransferAuthority } from './useInventory';
 

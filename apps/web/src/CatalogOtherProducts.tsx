@@ -7,13 +7,13 @@ import {
   type CatalogOtherFieldKind, type CatalogOtherProductDraft, type CatalogOtherProductPage,
   type CatalogOtherProductRecord, type CatalogOtherProductsErrorCode,
 } from './catalogOtherProductsModel';
-import { catalogPricesDefaultPageSize, catalogPricesPageSizes } from './catalogPricesModel';
+import { catalogPricesDefaultPageSize, catalogPricesPageSizes } from './domains/catalogPricesModel';
 import Chip from './shared/ui/Chip';
 import Message from './shared/ui/Message';
 import Pager from './shared/ui/Pager';
 // The catalogue's own layout, tokens and 44px targets: this screen adds no colour
 // and no new spacing, so it reuses the price screen's sheet instead of a new one.
-import './catalog-prices.css';
+import './shared/catalog-prices.css';
 
 interface ListState { readonly phase: 'loading' | 'ready' | 'error'; readonly page: CatalogOtherProductPage | null; readonly problem: string }
 /** One field row of the form: every box is a string, and the kind picks the value. */

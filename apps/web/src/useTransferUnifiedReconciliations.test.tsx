@@ -1,8 +1,8 @@
 import { act, fireEvent, render, renderHook, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { parseSession } from './model';
+import { parseSession } from './domains/model';
 import type { TransferReadOptions } from './transferAPI';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 import type { TransferAuthority, TransferController } from './useInventory';
 import { UnifiedReconciliationAPIError } from './transferUnifiedReconciliationAPI';
 import type { UnifiedReconciliationOperation, UnifiedReconciliations } from './transferUnifiedReconciliationModel';

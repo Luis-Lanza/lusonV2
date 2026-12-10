@@ -1,8 +1,8 @@
-import { parseInventory, queryURL, type Inventory } from './model';
+import { parseInventory, queryURL, type Inventory } from './domains/model';
 import {
   parseWholesalePrices, wholesalePricesPath,
   type WholesalePriceRow, type WholesalePricesPage,
-} from './catalogPricesModel';
+} from './domains/catalogPricesModel';
 import { createWholesaleBusinessesAPI } from './wholesaleBusinessesAPI';
 import type { WholesaleBusinessQuery, WholesaleBusinessesPage } from './wholesaleBusinessesModel';
 import {

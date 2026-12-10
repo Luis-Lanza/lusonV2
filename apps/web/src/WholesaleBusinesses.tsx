@@ -25,7 +25,7 @@ import {
 } from './wholesaleSalesModel';
 // The catalogue's own layout, tokens and 44px targets: this screen adds no colour and no
 // new spacing, so it reuses the price screen's sheet instead of a fourth one.
-import './catalog-prices.css';
+import './shared/catalog-prices.css';
 import './wholesale-businesses.css';
 
 interface ListState { readonly phase: 'loading' | 'ready' | 'error'; readonly page: WholesaleBusinessesPage | null; readonly problem: string }

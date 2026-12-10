@@ -1,5 +1,5 @@
 import { captureDecisionRecord, matchesDecisionRecord, type DecisionOwner } from './transferDecisionRecovery';
-import { canonicalTransferReceiptInput, matchesReceiptInput, type TransferReceiptInput, type TransferRecord } from './transferModel';
+import { canonicalTransferReceiptInput, matchesReceiptInput, type TransferReceiptInput, type TransferRecord } from './domains/transferModel';
 import type { TransferErrorCode } from './transferAPI';
 
 export interface ReceiptFailure { readonly code: TransferErrorCode; readonly status: number | null; readonly uncertainReceipt: boolean }

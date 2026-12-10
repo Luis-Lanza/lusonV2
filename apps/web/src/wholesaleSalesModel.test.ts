@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Item } from './model';
-import type { WholesalePriceRow } from './catalogPricesModel';
-import { formatMoney, moneyCents } from './pointOfSaleModel';
+import type { Item } from './domains/model';
+import type { WholesalePriceRow } from './domains/catalogPricesModel';
+import { formatMoney, moneyCents } from './domains/pointOfSaleModel';
 import {
   addWholesaleLine, buildWholesaleCatalogue, matchesWholesaleCancellation, parseWholesaleCancellationError,
   parseWholesaleCollectionError,

@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import TransferReceipt, { ReceiptPreview, type TransferReceiptProps } from './TransferReceipt';
-import { identityOf } from './model';
-import { parseTransferRecord, previewTransferReceipt } from './transferModel';
+import { identityOf } from './domains/model';
+import { parseTransferRecord, previewTransferReceipt } from './domains/transferModel';
 
 // Exercise the existing App/controller boundary, not an import of the planned
 // component. Before R2 these fail at the destination receipt affordance.

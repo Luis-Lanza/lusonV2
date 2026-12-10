@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { Brand, Icon } from '../icons';
+import { Brand, Icon } from '../shared/ui/icons';
 import { transferViewOwner } from '../TransferPending';
-import { validTransferLocation } from '../transferModel';
+import { validTransferLocation } from '../domains/transferModel';
 import type { Controller } from '../useInventory';
 import {
   entryForRoute, ROUTES, type Audience, type NavigationRoute, type Recovery, type RouteEntry, type ScreenContext,

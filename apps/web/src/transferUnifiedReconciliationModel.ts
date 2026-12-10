@@ -2,7 +2,7 @@ import { parse as parseJSON } from 'lossless-json';
 import { countActorLocation, parseCountCorrections } from './transferCountCorrectionModel';
 import { parseRestitutions } from './transferRestitutionModel';
 import { parseDispatchReconciliations } from './transferDispatchReconciliationModel';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 
 const max = 9223372036854775807n;
 function invalid(): never { throw new Error('Invalid unified reconciliation evidence'); }

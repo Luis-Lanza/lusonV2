@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { createTransferAPI } from './transferAPI';
-import { parseTransferRecord, type TransferCreateInput } from './transferModel';
+import { parseTransferRecord, type TransferCreateInput } from './domains/transferModel';
 import { createUnifiedReconciliationAPI } from './transferUnifiedReconciliationAPI';
 import { unifiedFixture } from './transferUnifiedReconciliationFixtures';
 

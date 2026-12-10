@@ -1,6 +1,6 @@
 import { createHttp, csrfTokenIsValid, type HttpRequest } from './shared/http';
 import { captureDecisionRecord } from './transferDecisionRecovery';
-import { transferDetailPath, type TransferRecord } from './transferModel';
+import { transferDetailPath, type TransferRecord } from './domains/transferModel';
 import { countActorLocation, parseCountCorrectionError } from './transferCountCorrectionModel';
 import { normalizeUnifiedReconciliationIntent, parseUnifiedReconciliationOperation, parseUnifiedReconciliations,
   type UnifiedReconciliationAction, type UnifiedReconciliationDecisionInput, type UnifiedReconciliationProposalInput } from './transferUnifiedReconciliationModel';

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { initialQuery, parseInventory, parseMetadata, parseSession, queryURL, validSearch } from './model';
-import type { Inventory, Metadata, Query, Session } from './model';
+import { initialQuery, parseInventory, parseMetadata, parseSession, queryURL, validSearch } from './domains/model';
+import type { Inventory, Metadata, Query, Session } from './domains/model';
 import { createHttp, type HttpMethod } from './shared/http';
 import { useRealtime } from './useRealtime';
 import type { Recovery } from './useRealtime';
 import { createTransferDecisionRecovery, decisionOwner, type DecisionOwner, type TransferDecisionRecovery } from './transferDecisionRecovery';
-import type { TransferRecord, TransferStatus } from './transferModel';
+import type { TransferRecord, TransferStatus } from './domains/transferModel';
 import { createTransferReceiptRecovery, type TransferReceiptRecovery } from './transferReceiptRecovery';
 import { createTransferDispatchRecovery, type TransferDispatchRecovery } from './transferDispatchRecovery';
 import { createTransferCancellationRecovery, type TransferCancellationRecovery } from './transferCancellationRecovery';

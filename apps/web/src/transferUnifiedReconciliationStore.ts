@@ -6,7 +6,7 @@ import { parseUnifiedReconciliations, parseUnifiedReconciliationOperation, type 
   type UnifiedReconciliationProposalInput } from './transferUnifiedReconciliationModel';
 import { captureUnifiedReconciliationAttempt, captureUnifiedReconciliationRecord, matchesUnifiedReconciliationOperation, resolveUnifiedReconciliationAttempt,
   type UnifiedReconciliationAttempt } from './transferUnifiedReconciliationRecovery';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 
 export interface OwnedUnifiedReconciliationAttempt extends UnifiedReconciliationAttempt {
   readonly owner: Readonly<DecisionOwner>;

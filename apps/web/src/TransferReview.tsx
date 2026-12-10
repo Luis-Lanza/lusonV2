@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
-import type { Metadata } from './model';
+import type { Metadata } from './domains/model';
 import type { RecoverySnapshot } from './transferRecovery';
-import type { TransferCreateInput } from './transferModel';
+import type { TransferCreateInput } from './domains/transferModel';
 import type { TransferCreateResult } from './transferAPI';
 import type { TransferAuthority, TransferController } from './useInventory';
 import { useTransfers } from './useTransfers';
 import TransferDate from './shared/TransferDate';
-import { validTransferLocation } from './transferModel';
+import { validTransferLocation } from './domains/transferModel';
 
 export interface TransferReviewProps {
   controller: TransferController;

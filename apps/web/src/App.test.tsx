@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { catalogSectionFailureMessage } from './CatalogSectionBoundary';
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { useInventory } from './useInventory';
 
 const csrf = 'c'.repeat(43);

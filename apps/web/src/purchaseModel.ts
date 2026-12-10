@@ -9,9 +9,9 @@
  */
 import {
   posExcessMessage, posMissingMessage, settlement, type PaymentSplit, type Settlement,
-} from './pointOfSaleModel';
+} from './domains/pointOfSaleModel';
 import { centsToMoney, grouped, maxMoneyCents, moneyCents } from './shared/money';
-import { newTransferRetryKey } from './transferModel';
+import { newTransferRetryKey } from './domains/transferModel';
 
 // ---------------------------------------------------------------------------------
 // Frozen bounds and text shapes of the contract

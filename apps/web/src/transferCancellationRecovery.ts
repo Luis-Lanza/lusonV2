@@ -1,5 +1,5 @@
 import { captureDecisionRecord, matchesDecisionRecord, type DecisionOwner } from './transferDecisionRecovery';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 import type { TransferErrorCode } from './transferAPI';
 
 export interface CancellationFailure { readonly code: TransferErrorCode; readonly status: number | null; readonly uncertainCancellation: boolean }

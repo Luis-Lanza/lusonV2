@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TransferController } from './useInventory';
 import type { useTransfers } from './useTransfers';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 import { captureDecisionRecord } from './transferDecisionRecovery';
 import { detailAuthority, TransferItems, transferStatusLabel } from './TransferDetail';
 import { transferViewOwner } from './TransferPending';

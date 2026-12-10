@@ -5,7 +5,7 @@ import {
 } from './closingModel';
 import TransferDate from './shared/TransferDate';
 import { centsToMoney, moneyText, parseTypedMoney } from './shared/money';
-import { createMetricsAPI, metricsPeriodToken, MetricsAPIError, type MetricsPeriod } from './metricsAPI';
+import { createMetricsAPI, metricsPeriodToken, MetricsAPIError, type MetricsPeriod } from './shared/metricsAPI';
 import { subscribeCatalogueInvalidation } from './useInventory';
 import {
   CashAPIError, cashCatalogueUnavailable, cashErrorMessages, cashEvidenceRefusal, cashKindLabels,

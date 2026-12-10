@@ -6,7 +6,7 @@ import {
 import {
   canonicalTransferReceiptInput, matchesReceiptInput, canonicalTransferInput, parseTransferCounts, parseTransferPage, parseTransferRecord, transferDetailPath, transferListPath,
   type TransferReceiptInput, type TransferCounts, type TransferCreateInput, type TransferPage, type TransferQuery, type TransferRecord,
-} from './transferModel';
+} from './domains/transferModel';
 import { captureDecisionRecord, matchesDecisionRecord, satisfiesDecision, type TransferDecision } from './transferDecisionRecovery';
 import { countCorrectionsPath, parseCountCorrections, type CountCorrections } from './transferCountCorrectionModel';
 export type TransferErrorCode = 'invalid_request' | 'unauthenticated' | 'forbidden' | 'not_found' | 'method_not_allowed' | 'insufficient_stock' | 'retry_conflict' | 'decision_conflict' | 'branch_frozen' | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';

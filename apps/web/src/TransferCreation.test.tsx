@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import TransferCreation from './TransferCreation';
-import { identityOf, type Item, type Metadata } from './model';
+import { identityOf, type Item, type Metadata } from './domains/model';
 import { loadSourceInventory, SourceInventoryError, type SourceCatalog } from './sourceInventory';
 import type { TransferAuthority } from './useInventory';
 import { createTransferRecovery } from './transferRecovery';

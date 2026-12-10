@@ -1,4 +1,4 @@
-import type { TransferActivityEntry } from './transferModel';
+import type { TransferActivityEntry } from './domains/transferModel';
 import TransferDate from './shared/TransferDate';
 
 const labels: Record<string, Record<string, string>> = {

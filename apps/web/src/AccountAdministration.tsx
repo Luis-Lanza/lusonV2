@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Location } from './model';
+import type { Location } from './domains/model';
 import type { PrivateController } from './useInventory';
 import { accountPatch, amountInput, balanceText, branchFounding, branchFundLoad, commissionInput, commissionMoment, commissionText, fundsZeroNotice, parseAccount, parseAccounts, parseBalances, parseBranch, parseBranches, parseCommissions, validName, type Account, type BranchBalance, type Commission } from './administrationModel';
 import { generateTemporaryPassword, validPassword } from './passwordModel';
-import './administration.css';
+import './shared/administration.css';
 
 function publicError(failure: unknown): string {
   const message = failure instanceof Error ? failure.message : '';

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TransferAuthority } from './useInventory';
 import type { SourceCatalog } from './sourceInventory';
-import { newTransferRetryKey, type TransferFlow } from './transferModel';
+import { newTransferRetryKey, type TransferFlow } from './domains/transferModel';
 import { createTransferRecovery } from './transferRecovery';
 import { addCartItem, restoreTransferCart, cartStatus, clearTransferCart, createTransferCart, refreshCart, removeCartItem, reviewCart, setCartQuantity } from './transferCart';
 

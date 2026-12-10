@@ -1,5 +1,5 @@
-import { identityOf } from './model';
-import type { TransferRecord } from './transferModel';
+import { identityOf } from './domains/model';
+import type { TransferRecord } from './domains/transferModel';
 import { parseDispatchReconciliations } from './transferDispatchReconciliationModel';
 // One published battery line built from the shared identity: the fixture never
 // keeps a second, hand-composed shape the decoder would have to tolerate.

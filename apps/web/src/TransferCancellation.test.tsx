@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import TransferPending, { transferViewOwner } from './TransferPending';
 import { useInventory } from './useInventory';
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { pageJSON } from './test-fixtures';
 
 // Exercise the existing entry point: no absent TransferCancellation import can

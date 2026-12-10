@@ -7,7 +7,7 @@ import {
   metricsUnavailable, type MetricsAnswer, type MetricsFundToday, type MetricsMaterials,
   type MetricsModel, type MetricsPeriod, type MetricsPeriodKind, type MetricsSource,
   type MetricsToday,
-} from './metricsAPI';
+} from './shared/metricsAPI';
 
 export interface MetricsProps {
   /** The branch of the session: the only branch this contract publishes. */

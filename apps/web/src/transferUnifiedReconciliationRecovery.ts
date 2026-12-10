@@ -1,6 +1,6 @@
 import { captureDecisionRecord } from './transferDecisionRecovery';
 import { countActorLocation } from './transferCountCorrectionModel';
-import type { TransferRecord, TransferLocationID } from './transferModel';
+import type { TransferRecord, TransferLocationID } from './domains/transferModel';
 import { normalizeUnifiedReconciliationIntent, type UnifiedReconciliationAction, type UnifiedReconciliationDecisionInput,
   type UnifiedReconciliationProposalInput, type UnifiedReconciliationOperation, type UnifiedReconciliations } from './transferUnifiedReconciliationModel';
 

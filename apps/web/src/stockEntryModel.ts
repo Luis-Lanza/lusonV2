@@ -1,7 +1,7 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { parseInventory, parseVariantIdentity, queryURL, validSearch } from './model';
-import type { Item, Kind, VariantIdentity } from './model';
-import { newTransferRetryKey } from './transferModel';
+import { parseInventory, parseVariantIdentity, queryURL, validSearch } from './domains/model';
+import type { Item, Kind, VariantIdentity } from './domains/model';
+import { newTransferRetryKey } from './domains/transferModel';
 
 // Warehouse ingress contract: one document, applied atomically or not at all.
 // A new document always names the supplier whose products it brings in: there is

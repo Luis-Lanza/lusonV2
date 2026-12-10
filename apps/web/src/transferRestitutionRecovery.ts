@@ -2,7 +2,7 @@ import { RestitutionAPIError } from './transferAPI';
 import { captureDecisionRecord, type DecisionOwner } from './transferDecisionRecovery';
 import { captureCountCorrections, sameCountOwner } from './transferCountCorrectionRecovery';
 import type { CountCorrections, CountCorrectionLine } from './transferCountCorrectionModel';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 import { captureRestitutionOperation, captureRestitutions, matchesRestitutionOperation, normalizeRestitutionDecision,
   normalizeRestitutionProposal, restitutionActorLocation, type RestitutionAction, type RestitutionDecisionInput,
   type RestitutionProposalInput, type RestitutionNormalizedDecision, type RestitutionNormalizedProposal,

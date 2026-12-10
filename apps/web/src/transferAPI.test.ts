@@ -1,7 +1,7 @@
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { describe, expect, it, vi } from 'vitest';
 import { createTransferAPI, transferDispatchActFileName, transferDispatchActPath, TransferAPIError } from './transferAPI';
-import { parseTransferRecord, type TransferCreateInput } from './transferModel';
+import { parseTransferRecord, type TransferCreateInput } from './domains/transferModel';
 
 const wire = {
   id: '1', reference: 'TR-001', kind: 'request_stock', status: 'pending', created_at: '2026-04-02T00:00:00Z',

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDispatchReconciliations, parseDispatchReconciliationOperation, type DispatchReconciliationOperation } from './transferDispatchReconciliationModel';
 type Wire<T> = T extends bigint ? string : T extends object ? { -readonly [K in keyof T]: Wire<T[K]> } : T;
 import { batteryLine } from './transferDispatchReconciliationStoreFixtures';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 const stamp = '2026-01-02T12:00:00.123456789Z';
 const key = 'dispatch-proposal-0001';
 function fixture() {

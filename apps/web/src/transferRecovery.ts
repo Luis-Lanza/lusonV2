@@ -1,6 +1,6 @@
 import { archivedCartDescriptor, type CartDescriptor, type TransferCart } from './transferCart';
 import type { TransferAuthority } from './useInventory';
-import { canonicalTransferInput, transferDirection, transferFlow, validTransferLocation, type TransferCreateInput, type TransferDirection, type TransferLocationID } from './transferModel';
+import { canonicalTransferInput, transferDirection, transferFlow, validTransferLocation, type TransferCreateInput, type TransferDirection, type TransferLocationID } from './domains/transferModel';
 export interface RecoveryHandle { readonly __recoveryHandle?: never }
 export interface RecoveryFlight { readonly __recoveryFlight?: never }
 // The archived selection is the cart descriptor itself plus the requested quantity,

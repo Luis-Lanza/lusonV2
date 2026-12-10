@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { parseSession } from './model';
+import { parseSession } from './domains/model';
 import type { TransferAuthority, TransferController } from './useInventory';
 import { unifiedAgreement, unifiedFixture, wire } from './transferUnifiedReconciliationFixtures';
 import { parseUnifiedReconciliations } from './transferUnifiedReconciliationModel';

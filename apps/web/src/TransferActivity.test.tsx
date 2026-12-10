@@ -1,7 +1,7 @@
 import { render, screen, cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import TransferActivity from './TransferActivity';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 
 afterEach(cleanup);
 it('T10 displays Spanish actions, snapshot names, locations and times with escaped fallback', () => {

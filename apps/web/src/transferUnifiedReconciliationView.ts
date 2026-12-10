@@ -1,5 +1,5 @@
 import type { UnifiedReconciliations } from './transferUnifiedReconciliationModel';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 import type { ReceivedQuantities, ReceivedRow, UnifiedReceivedProjection } from './transferReceivedModel';
 
 export function projectUnifiedReceived(record: TransferRecord, snapshot: UnifiedReconciliations | null,

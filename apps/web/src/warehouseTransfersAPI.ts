@@ -16,7 +16,7 @@ import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import { createHttp } from './shared/http';
 import {
   metricsErrorMessages, metricsInstantIsValid, metricsInvalidResponseMessage, type MetricsErrorCode,
-} from './metricsAPI';
+} from './shared/metricsAPI';
 
 /**
  * The six states a transfer can be in, and the token that names none of them (S2, S6). The list offers

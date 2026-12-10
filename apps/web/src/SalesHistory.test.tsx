@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import SalesHistory from './SalesHistory';
-import { anonymousCustomerLabel } from './pointOfSaleModel';
-import { salesHistoryUnavailable } from './salesAPI';
+import { anonymousCustomerLabel } from './domains/pointOfSaleModel';
+import { salesHistoryUnavailable } from './domains/salesAPI';
 import {
   saleReturnCompleteReason, saleReturnExpiredReason, saleReturnReasonMessage, saleReturnSessionMessage,
   saleReturnUnknownReason,
-} from './saleReturnModel';
+} from './domains/saleReturnModel';
 
 const csrf = 'c'.repeat(43);
 

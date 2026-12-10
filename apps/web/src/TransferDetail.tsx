@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TransferController, SourceInventoryController } from './useInventory';
 import { loadSourceInventory, SourceInventoryError, type SourceCatalog } from './sourceInventory';
-import { transferQuantityTotal, type TransferRecord } from './transferModel';
+import { transferQuantityTotal, type TransferRecord } from './domains/transferModel';
 import { transferViewOwner } from './TransferPending';
 import { ReceiptTable } from './TransferReceipt';
 import TransferDate from './shared/TransferDate';
@@ -12,7 +12,7 @@ import type { TransferModalFocusBinding } from './transferModalFocus';
 import { projectUnifiedReceived } from './transferUnifiedReconciliationView';
 import TransferActivity from './TransferActivity';
 import TransferDispatchAct from './TransferDispatchAct';
-import { Icon } from './icons';
+import { Icon } from './shared/ui/icons';
 import './transfer-detail.css';
 import './transfer-approved.css';
 import './transfer-transit.css';

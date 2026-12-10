@@ -3,7 +3,7 @@ import {
   consolidatedMetricsPath, consolidatedMetricsRangePath, consolidatedProblem,
   createConsolidatedMetricsAPI, parseConsolidatedMetrics,
 } from './metricsConsolidatedAPI';
-import { metricsInvalidResponseMessage } from './metricsAPI';
+import { metricsInvalidResponseMessage } from './shared/metricsAPI';
 
 const json = (body: string, status = 200, type = 'application/json') =>
   new Response(body, { status, headers: { 'Content-Type': type } });

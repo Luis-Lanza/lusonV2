@@ -1,4 +1,4 @@
-import type { TransferActionReason, TransferRecord } from './transferModel';
+import type { TransferActionReason, TransferRecord } from './domains/transferModel';
 
 export const transferActionLabels: Record<TransferActionReason, string> = {
   approve: 'Aprobar o rechazar',

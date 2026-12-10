@@ -10,7 +10,7 @@ import {
   type StockAdjustmentInput, type StockAdjustmentPage, type StockAdjustmentRecord,
   type StockAdjustmentReversalInput, type StockAdjustmentSummary,
 } from './stockAdjustmentModel';
-import type { Kind } from './model';
+import type { Kind } from './domains/model';
 import { createHttp, csrfTokenIsValid } from './shared/http';
 
 export class StockAdjustmentAPIError extends Error {

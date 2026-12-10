@@ -6,7 +6,7 @@ import type { UnifiedReconciliationAction, UnifiedReconciliationDecisionInput, U
   UnifiedReconciliationOperation } from './transferUnifiedReconciliationModel';
 import { createTransferUnifiedReconciliationStore, safeUnifiedReconciliationError, type TransferUnifiedReconciliationStore,
   type UnifiedReconciliationReadTicket, type UnifiedReconciliationWriteTicket } from './transferUnifiedReconciliationStore';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 import type { TransferController } from './useInventory';
 export interface TransferUnifiedReconciliationsOptions {
   controller: TransferController;

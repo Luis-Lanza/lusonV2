@@ -9,7 +9,7 @@
  * it does everywhere else in the counter.
  */
 
-import { moneyCents } from './shared/money';
+import { moneyCents } from '../shared/money';
 import { newTransferRetryKey } from './transferModel';
 import type {
   SaleDetail, SaleDetailLine, SalesErrorCode, SaleReturnDocument, SaleReturnErrorCode, SaleReturnKind,

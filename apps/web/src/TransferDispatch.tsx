@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TransferController } from './useInventory';
 import type { useTransfers } from './useTransfers';
-import { transferQuantityTotal, type TransferRecord } from './transferModel';
+import { transferQuantityTotal, type TransferRecord } from './domains/transferModel';
 import { captureDecisionRecord, matchesDecisionRecord } from './transferDecisionRecovery';
 import { detailAuthority, TransferItems } from './TransferDetail';
 import { transferViewOwner } from './TransferPending';
 import { TransferAPIError } from './transferAPI';
 import TransferDate from './shared/TransferDate';
-import { Icon } from './icons';
+import { Icon } from './shared/ui/icons';
 import './transfer-dispatch.css';
 import { useTransferModalFocus, type TransferModalFocusBinding } from './transferModalFocus';
 

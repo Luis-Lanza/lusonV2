@@ -1,4 +1,4 @@
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { createElement } from 'react';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import TransferCreation from './TransferCreation';
@@ -6,11 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useInventory } from './useInventory';
 import { useTransfers } from './useTransfers';
 import { createTransferAPI } from './transferAPI';
-import { parseTransferRecord } from './transferModel';
+import { parseTransferRecord } from './domains/transferModel';
 import { decisionOwner } from './transferDecisionRecovery';
 import type { TransferAuthority, TransferController } from './useInventory';
 import { pageJSON } from './test-fixtures';
-import type { TransferCreateInput } from './transferModel';
+import type { TransferCreateInput } from './domains/transferModel';
 
 class Source {
   static instances: Source[] = [];

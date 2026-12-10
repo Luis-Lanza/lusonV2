@@ -1,7 +1,7 @@
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { describe, expect, it, vi } from 'vitest';
 import { createTransferCancellationRecovery } from './transferCancellationRecovery';
-import { parseTransferRecord } from './transferModel';
+import { parseTransferRecord } from './domains/transferModel';
 
 const owner = { account: 2, location: 2, epoch: 1, generation: 1 };
 const wire = { id: '1', reference: 'TR-001', kind: 'request_stock', status: 'pending',

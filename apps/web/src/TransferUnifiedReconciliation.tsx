@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { TransferController } from './useInventory';
-import { newTransferRetryKey, type TransferRecord } from './transferModel';
+import { newTransferRetryKey, type TransferRecord } from './domains/transferModel';
 import type { useTransferUnifiedReconciliations } from './useTransferUnifiedReconciliations';
 import { detailAuthority } from './TransferDetail';
 import { useTransferModalFocus, type TransferModalFocusBinding } from './transferModalFocus';

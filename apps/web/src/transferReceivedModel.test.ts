@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { appliedSnapshot, fixture as dispatchFixture } from './transferDispatchReconciliationStoreFixtures';
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import type { CountCorrectionLine, CountProposal } from './transferCountCorrectionModel';
-import { previewTransferReceipt, type TransferRecord } from './transferModel';
+import { previewTransferReceipt, type TransferRecord } from './domains/transferModel';
 import { projectTransferReceived, type ReceivedProjectionInput } from './transferReceivedModel';
 
 function fixture(): ReceivedProjectionInput {

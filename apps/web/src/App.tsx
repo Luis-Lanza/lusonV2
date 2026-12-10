@@ -3,7 +3,7 @@ import { readNavigation, writeNavigation } from './navigation';
 import Login from './app/login';
 import Shell from './app/shell';
 import type { NavigationRoute } from './app/routes';
-import { Brand } from './icons';
+import { Brand } from './shared/ui/icons';
 import PasswordChange from './PasswordChange';
 import { useInventory } from './useInventory';
 import type { Controller } from './useInventory';

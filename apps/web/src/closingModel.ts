@@ -13,7 +13,7 @@
  * empty till (S10, S11, L13); the contribution is money put in and never money collected, so it
  * is in no sale and in no commission.
  */
-import { validSearch } from './model';
+import { validSearch } from './domains/model';
 import {
   centsToMoney, formatDifference as closingSignedText, formatMoney, moneyCents, moneyText, parseTypedMoney,
   signedMoneyCents, typedMoney,

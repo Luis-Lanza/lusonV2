@@ -1,8 +1,8 @@
-import { identityOf, parseNumberVariantIdentity } from './model';
-import type { Battery, Field, VariantIdentity } from './model';
+import { identityOf, parseNumberVariantIdentity } from './domains/model';
+import type { Battery, Field, VariantIdentity } from './domains/model';
 import type { TransferAuthority } from './useInventory';
 import type { SourceCatalog } from './sourceInventory';
-import { canonicalTransferInput, newTransferRetryKey, transferDirection, transferFlow, validTransferLocation, type TransferCreateInput, type TransferDirection, type TransferFlow, type TransferLocationID } from './transferModel';
+import { canonicalTransferInput, newTransferRetryKey, transferDirection, transferFlow, validTransferLocation, type TransferCreateInput, type TransferDirection, type TransferFlow, type TransferLocationID } from './domains/transferModel';
 
 // A transfer moves one catalogue kind, and the cart keeps the shared identity of
 // the row it selected: the entry it belongs to and the identity its labels are

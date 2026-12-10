@@ -1,7 +1,7 @@
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { describe, expect, it } from 'vitest';
 import { createTransferDispatchRecovery } from './transferDispatchRecovery';
-import { parseTransferRecord } from './transferModel';
+import { parseTransferRecord } from './domains/transferModel';
 const dispatchWire = (overrides = {}) => ({
   id: '9007199254740993', reference: 'TR-9007199254740993', kind: 'request_stock', status: 'in_transit',
   creator_location_id: 2, creator_location_name: 'Sucursal A', origin_location_id: 1, origin_location_name: 'Almacén',

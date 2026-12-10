@@ -1,8 +1,8 @@
-import { identityOf } from './model';
-import type { VariantIdentity } from './model';
+import { identityOf } from './domains/model';
+import type { VariantIdentity } from './domains/model';
 import type { DispatchReconciliations } from './transferDispatchReconciliationModel';
 import type { CountCorrections } from './transferCountCorrectionModel';
-import type { TransferRecord } from './transferModel';
+import type { TransferRecord } from './domains/transferModel';
 
 export interface ReceivedProjectionInput {
   readonly record: TransferRecord | null;

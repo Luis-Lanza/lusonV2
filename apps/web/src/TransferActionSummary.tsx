@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react';
-import { transferActionReasons, type TransferCounts } from './transferModel';
+import { transferActionReasons, type TransferCounts } from './domains/transferModel';
 import { transferActionCategoryLabels } from './transferActionView';
-import { Icon } from './icons';
+import { Icon } from './shared/ui/icons';
 import './transfer-actions.css';
 
 export default function TransferActionSummary({ counts, busy, unavailable, location, compact, onShow, onRetry }: {

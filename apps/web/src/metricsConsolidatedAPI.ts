@@ -12,7 +12,7 @@ import {
   metricsErrorMessages, metricsInvalidResponseMessage, metricsInstantIsValid,
   MetricsAPIError, parseMetricsAnswer, parseMetricsError,
   type MetricsAnswer, type MetricsErrorCode,
-} from './metricsAPI';
+} from './shared/metricsAPI';
 import { createHttp } from './shared/http';
 
 /** The two states a row publishes: a read, or the honest reason the branch has none (S9). */

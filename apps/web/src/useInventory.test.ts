@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { subscribeClosingInvalidation, useInventory } from './useInventory';
-import type { Session } from './model';
+import type { Session } from './domains/model';
 
 afterEach(() => vi.unstubAllGlobals());
 it('does not bootstrap operations or realtime for a mandatory-password session', async () => {

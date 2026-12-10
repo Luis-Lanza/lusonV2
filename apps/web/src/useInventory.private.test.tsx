@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useInventory } from './useInventory';
-import type { Session } from './model';
+import type { Session } from './domains/model';
 
 /**
  * The private client of the shell hands one answer at a time to a pane, and that answer is evidence only

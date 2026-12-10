@@ -9,7 +9,7 @@
 import { rowLabel, type Battery, type Kind, type VariantIdentity } from './model';
 import {
   centsToMoney, formatMoney, maxMoneyCents, moneyCents, parseTypedMoney, typedMoney,
-} from './shared/money';
+} from '../shared/money';
 
 // ---------------------------------------------------------------------------------
 // Money

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TransferController } from './useInventory';
-import type { Session } from './model';
+import type { Session } from './domains/model';
 import { captureDecisionRecord, decisionOwner, matchesDecisionRecord, satisfiesDecision, type DecisionFlight, type TransferDecision } from './transferDecisionRecovery';
 import type { CancellationFlight } from './transferCancellationRecovery';
 import type { DispatchFlight } from './transferDispatchRecovery';
@@ -9,7 +9,7 @@ import { createTransferAPI, TransferAPIError, type TransferCreateResult } from '
 import {
   validTransferLocation, matchesReceiptInput, canonicalTransferInput, transferDetailPath, transferListPath, validateTransferActions,
   type TransferReceiptInput, type TransferCounts, type TransferCreateInput, type TransferPage, type TransferQuery, type TransferRecord,
-} from './transferModel';
+} from './domains/transferModel';
 
 export interface TransferHookOptions {
   controller: TransferController; api?: ReturnType<typeof createTransferAPI>;

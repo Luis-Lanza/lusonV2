@@ -1,5 +1,5 @@
 import { entryForHash, hashOfRoute, type NavigationRoute } from './app/routes';
-import { transferDetailPath } from './transferModel';
+import { transferDetailPath } from './domains/transferModel';
 
 /**
  * The hash a session reads and writes. The hash-to-screen mapping itself is the route table's

@@ -1,7 +1,7 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { parseVariantIdentity, validSearch } from './model';
-import type { Kind, VariantIdentity } from './model';
-import { newTransferRetryKey } from './transferModel';
+import { parseVariantIdentity, validSearch } from './domains/model';
+import type { Kind, VariantIdentity } from './domains/model';
+import { newTransferRetryKey } from './domains/transferModel';
 
 // Warehouse stock adjustment contract: one immutable document that corrects the
 // warehouse stock against a blind physical count, corrected only by a counter-entry.

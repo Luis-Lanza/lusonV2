@@ -4,8 +4,8 @@ import TransferReview, { type TransferReviewProps } from './TransferReview';
 import { addCartItem, createTransferCart, reviewCart } from './transferCart';
 import { createTransferRecovery, type RecoverySnapshot } from './transferRecovery';
 import type { TransferAuthority } from './useInventory';
-import { identityOf, type Metadata } from './model';
-import { parseTransferRecord, type TransferRecord } from './transferModel';
+import { identityOf, type Metadata } from './domains/model';
+import { parseTransferRecord, type TransferRecord } from './domains/transferModel';
 
 const metadata: Metadata = { locations: [{ id: 1, name: 'Almacén' }, { id: 2, name: 'Sucursal A' }, { id: 3, name: 'Sucursal B' }], brands: ['TOYO'] };
 function setup(flow: 'requestWarehouse' | 'requestOther' | 'sendWarehouse' = 'requestWarehouse') {

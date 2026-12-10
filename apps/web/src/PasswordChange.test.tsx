@@ -2,7 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { useInventory } from './useInventory';
-import type { Session } from './model';
+import type { Session } from './domains/model';
 
 const token = 'a'.repeat(43);
 const restricted = { authenticated: true, csrf_token: token, expires_at: '2030-01-01T00:00:00Z',

@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { Location } from './model';
+import type { Location } from './domains/model';
 import TransferDate from './shared/TransferDate';
 import {
   WarrantyCaseAPIError, createWarrantyCasesAPI, warrantyCaseErrorMessages, warrantyCaseUnavailable,
   warrantyTrayUnavailable,
-} from './warrantyCasesAPI';
+} from './domains/warrantyCasesAPI';
 import {
   warrantyDaysSince, warrantyDestinationLabels, warrantyEventLabel, warrantyLoanFateLabels,
   warrantyNotice, warrantyNoticeDays, warrantyOriginLabels, warrantyPhaseShortLabel, warrantyPhaseTone,
   warrantyRowPhaseLabel, warrantyUnitsWrittenOff, warrantyVerdictLabels,
   type WarrantyCase,
   type WarrantyCaseRow, type WarrantyDestination, type WarrantyVerdict,
-} from './warrantyCasesModel';
+} from './domains/warrantyCasesModel';
 import {
   canonicalClaimResolutionBody, canonicalDefectResolutionBody, canonicalFactoryShipment,
   canonicalReleaseBody, canonicalWarehouseArrival, warehouseArrivalAvailable, warehouseBuckets,
@@ -21,7 +21,7 @@ import {
   warehouseShipmentAvailable,
   warehouseStockCrossings, warehouseVerdictAvailable, warehouseVerdicts, type WarehouseCrossingState,
   type WarehousePhase,
-} from './warehouseWarrantyModel';
+} from './domains/warehouseWarrantyModel';
 import './warranty-cases.css';
 import { subscribeWarrantyInvalidation } from './useInventory';
 import './warehouse-warranty.css';

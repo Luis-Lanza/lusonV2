@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Kind, Metadata } from './model';
-import { batteryRows, groupItems, rowLabel, validSearch } from './model';
+import type { Kind, Metadata } from './domains/model';
+import { batteryRows, groupItems, rowLabel, validSearch } from './domains/model';
 import { filterSourceInventory, loadSourceInventory, SourceInventoryError } from './sourceInventory';
 import { addCartItem, cartStatus, createTransferCart, refreshCart, removeCartItem, setCartQuantity, reviewCart, restoreTransferCart } from './transferCart';
 import { createTransferRecovery, type RecoveryFlight, type RecoverySnapshot } from './transferRecovery';
 import { TransferAPIError, type TransferCreateResult } from './transferAPI';
-import type { TransferCreateInput } from './transferModel';
+import type { TransferCreateInput } from './domains/transferModel';
 import TransferReview from './TransferReview';
 import type { TransferCart } from './transferCart';
-import { transferCatalogueKindLabels, transferCatalogueKinds, transferDirection, transferFlow, validTransferLocation } from './transferModel';
-import type { TransferFlow } from './transferModel';
+import { transferCatalogueKindLabels, transferCatalogueKinds, transferDirection, transferFlow, validTransferLocation } from './domains/transferModel';
+import type { TransferFlow } from './domains/transferModel';
 import type { SourceInventoryController, TransferAuthority, TransferController } from './useInventory';
 
 export interface TransferCreationProps {

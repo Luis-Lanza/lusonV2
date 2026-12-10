@@ -1,4 +1,4 @@
-import { parseTransferRecord, type TransferItem, type TransferRecord } from './transferModel';
+import { parseTransferRecord, type TransferItem, type TransferRecord } from './domains/transferModel';
 import type { TransferAuthority } from './useInventory';
 import type { TransferErrorCode } from './transferAPI';
 

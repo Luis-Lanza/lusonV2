@@ -2,7 +2,7 @@ import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import {
   catalogPricesPath, parseCatalogPrices, validCatalogPricesQuery,
   type CatalogPolarity, type CatalogPricesQuery,
-} from './catalogPricesModel';
+} from './domains/catalogPricesModel';
 
 // The polarity of a battery is the price contract's own vocabulary: one battery,
 // one or two variants, never a third.

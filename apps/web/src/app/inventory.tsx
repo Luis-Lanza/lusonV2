@@ -1,6 +1,6 @@
-import { Icon } from '../icons';
-import { groupItems } from '../model';
-import type { Item } from '../model';
+import { Icon } from '../shared/ui/icons';
+import { groupItems } from '../domains/model';
+import type { Item } from '../domains/model';
 import type { Controller } from '../useInventory';
 import type { ScreenProps } from './routes';
 

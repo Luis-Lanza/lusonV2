@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { transferQuantityTotal, type TransferRecord } from './transferModel';
+import { transferQuantityTotal, type TransferRecord } from './domains/transferModel';
 import { transferDispatchActFileName, transferDispatchActPath } from './transferAPI';
 
 /**

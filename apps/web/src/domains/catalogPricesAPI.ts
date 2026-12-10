@@ -7,7 +7,7 @@ import {
   type CatalogPricesPage, type CatalogPricesQuery, type WholesalePriceInput, type WholesalePriceResult,
   type WholesalePricesPage, type WholesalePricesQuery,
 } from './catalogPricesModel';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { createHttp, csrfTokenIsValid } from '../shared/http';
 
 export class CatalogPricesAPIError extends Error {
   constructor(public readonly code: CatalogPricesErrorCode, public readonly status: number | null,

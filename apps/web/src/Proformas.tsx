@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './pointOfSaleModel';
+import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './domains/pointOfSaleModel';
 import { formatMoney, moneyCents, typedMoney } from './shared/money';
 import {
   addQuoted, belowSuggested, belowSuggestedAmount, changeQuotedQuantity, defaultQuotePageSize,

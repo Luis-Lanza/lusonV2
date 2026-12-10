@@ -1,6 +1,6 @@
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { expect, it } from 'vitest';
-import { parseTransferRecord, parseTransferPage, parseTransferCounts, validateTransferActions } from './transferModel';
+import { parseTransferRecord, parseTransferPage, parseTransferCounts, validateTransferActions } from './domains/transferModel';
 
 const record = {
   id: '1', reference: 'TR-001', kind: 'request_stock', status: 'received',

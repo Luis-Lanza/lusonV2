@@ -1,6 +1,6 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { createCatalogPricesAPI } from './catalogPricesAPI';
-import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './pointOfSaleModel';
+import { createCatalogPricesAPI } from './domains/catalogPricesAPI';
+import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './domains/pointOfSaleModel';
 import { centsToMoney, moneyCents } from './shared/money';
 import { createHttp, csrfTokenIsValid } from './shared/http';
 import {

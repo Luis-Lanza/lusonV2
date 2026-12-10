@@ -1,7 +1,7 @@
-import { identityOf } from './model';
+import { identityOf } from './domains/model';
 import { describe, expect, it, vi } from 'vitest';
 import { createTransferReceiptRecovery } from './transferReceiptRecovery';
-import { parseTransferRecord } from './transferModel';
+import { parseTransferRecord } from './domains/transferModel';
 
 // Deliberately isolated planned-module suite. Existing model/API/UI suites carry
 // behavior RED independently of this module's initial absence.

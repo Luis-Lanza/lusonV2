@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { metricsInvalidResponseMessage } from './metricsAPI';
+import { metricsInvalidResponseMessage } from './shared/metricsAPI';
 import {
   parseWarehouseTransferAnswer, warehouseTransfersPath, type WarehouseTransferQuery,
 } from './warehouseTransfersAPI';

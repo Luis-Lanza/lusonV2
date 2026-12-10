@@ -8,8 +8,8 @@ import {
   type CreateSaleInput, type PaymentWire, type SaleUnitWire, type SellablePage, type SellableVariant,
   type WarrantyCustomerField,
 } from './pointOfSaleModel';
-import { centsToMoney, moneyCents } from './shared/money';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { centsToMoney, moneyCents } from '../shared/money';
+import { createHttp, csrfTokenIsValid } from '../shared/http';
 
 /**
  * Transport of the branch point of sale and of its history. Every answer is admitted

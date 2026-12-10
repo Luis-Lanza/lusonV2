@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Brand, Icon } from '../icons';
+import { Brand, Icon } from '../shared/ui/icons';
 import type { Controller } from '../useInventory';
 
 /** The anonymous screen: the one surface that is not a hash of the route table. */

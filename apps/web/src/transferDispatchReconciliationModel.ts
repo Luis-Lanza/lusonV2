@@ -1,6 +1,6 @@
 import { parse as parseJSON } from 'lossless-json';
 import { countActorLocation } from './transferCountCorrectionModel';
-import type { TransferRecord, TransferLocationID } from './transferModel';
+import type { TransferRecord, TransferLocationID } from './domains/transferModel';
 
 export type DispatchReconciliationAction = 'propose' | 'accept' | 'reject';
 export type DispatchReconciliationState = 'pending' | 'superseded' | 'rejected' | 'applied';

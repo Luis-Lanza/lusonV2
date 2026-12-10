@@ -1,5 +1,5 @@
 import { parse as parseJSON } from 'lossless-json';
-import { transferDetailPath, type TransferLocationID } from './transferModel';
+import { transferDetailPath, type TransferLocationID } from './domains/transferModel';
 
 export type RestitutionAction = 'propose' | 'accept' | 'reject';
 export type RestitutionState = 'pending' | 'superseded' | 'rejected' | 'applied';

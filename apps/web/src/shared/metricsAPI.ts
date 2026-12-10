@@ -7,7 +7,7 @@
  * Money and weights stay exact integer units; no amount is ever coerced to a float (S8).
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { createHttp } from './shared/http';
+import { createHttp } from './http';
 
 export type MetricsErrorCode = 'invalid_request' | 'forbidden' | 'not_found'
   | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';

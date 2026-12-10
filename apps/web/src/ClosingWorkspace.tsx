@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { validSearch, type Location } from './model';
+import { validSearch, type Location } from './domains/model';
 import {
   canonicalCorrection, canonicalCountPayload, canonicalDrawerPayload, closingAccountLabel,
   closingAcceptedCorrections, closingAddLine, closingBalanceStrip, closingBalancesLabel,

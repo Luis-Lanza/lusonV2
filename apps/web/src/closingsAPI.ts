@@ -8,7 +8,7 @@
  * facts — a commission inside a cash figure, for instance — is never described as valid.
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { parseInventory, queryURL, validSearch } from './model';
+import { parseInventory, queryURL, validSearch } from './domains/model';
 import {
   canonicalCorrectionBody, closingCataloguePageSize, closingCents, closingCountRequestLines,
   closingDecisionPayload,

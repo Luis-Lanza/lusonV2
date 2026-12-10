@@ -152,6 +152,33 @@ commit when it closes.
 - [ ] **T5 — Feature folders.** Move each screen into `features/<name>/` with `api.ts`, `model.ts`,
   `ui/` and its tests, one commit per feature, smallest first. Specs: S1, S5. Route:
   `apps/web/src/features`. Commit: pending.
+  **Partition measured (L13): 9 features, not 28**, and the order that avoids doing any import twice.
+  Layers and one direction, enforced by the linter: `features/* → domains/ → shared/`, plus `app/`
+  (shell, routes, session, inventory controller). `features/*` never imports `features/*`.
+  - **Round A, first and blocking:** the seven business contracts read by more than one area move to
+    `domains/`: `transferModel`, `pointOfSaleModel`, `catalogPricesModel`, `catalogPricesAPI`,
+    `salesAPI`, `usedStockModel`, `warrantyCasesAPI`; and to `shared/` the mechanics that cross areas:
+    `metricsAPI` (a generic transport with no rule of its own) and `catalog-prices.css`,
+    `point-of-sale.css`, `administration.css`.
+  - **Rounds 1-4, closed today:** `features/proformas` (2 screens, 3 modules), `features/wholesale`
+    (2/6), `features/closing` (6/7), `features/transfer` (3 screens, 40 modules, with `transferModel`
+    staying in `domains/`).
+  - **Rounds 5-9:** `features/warranty` (4), `features/stock` (3), `features/admin` (2),
+    `features/catalog` (5), and last `features/pos` — which owns nothing until `pointOfSaleModel` and
+    `salesAPI` are homed, so `PointOfSale.tsx` and `SalesHistory.tsx` are the only screens still flat at
+    the end.
+  - **Close:** flip the linter to the strong rule (`features/*` imports only `shared/`, `domains/`,
+    `app/`) and assert no module is left at the `src/` root.
+  - Each round is one commit, green on its own, and a feature moves only when its closure is closed.
+  **Round A closed.** `domains/` holds eleven contracts with their tests (`model`, `transferModel`,
+  `pointOfSaleModel`, `catalogPricesModel`, `catalogPricesAPI`, `salesAPI`, `saleReturnModel`,
+  `usedStockModel`, `warrantyCasesModel`, `warehouseWarrantyModel`, `warrantyCasesAPI`) and reaches
+  only `../shared/` — no `domains/` module imports anything left at the `src/` root. `shared/` gained
+  `metricsAPI`, `catalog-prices.css`, `administration.css` and `ui/icons.tsx`. Twenty-seven `git mv`,
+  155 files touched, **220 insertions for 220 deletions and every one of them an import path**, each
+  moved file's line count identical. `point-of-sale.css` stays at the root by decision B: its consumer
+  test reads the sheet from disk, and the standing rule is that no pre-existing test is edited — which is
+  what lets every round claim a pure move. It travels in round 9 with `features/pos`.
 - [ ] **T6 — Linter locks.** `no-restricted-imports` between features, one barrel per feature, the
   size warning. Specs: S7. Route: `apps/web/biome.jsonc`. Commit: pending.
 - [ ] **T7 — The money paths end to end.** Browser coverage of issuing, collecting and cancelling a
@@ -322,3 +349,21 @@ commit when it closes.
   covered until the verifier looked. Verified from the parent's tree: 322 tests across the four relevant
   files, both key tests byte-identical to `1e5f864`, no test edited anywhere, full suite 5,839 passed |
   1 skipped, typecheck 0, lint 315 (from 316).
+- **L13.** The partition was measured before a single screen moved, and the measurement changed the plan:
+  the screens are **one connected component**, joined by eleven modules, so a folder per screen would make
+  one feature import another. The clusters that are closed today are proformas, wholesale, closing and
+  transfer; the leak list names each joining module with its consumers by area, which is how the five
+  business contracts (`pointOfSaleModel`, `catalogPricesModel`, `catalogPricesAPI`, `salesAPI`,
+  `usedStockModel`, `warrantyCasesAPI`, `transferModel`) were separated from the mechanics
+  (`metricsAPI`, three stylesheets). The human chose the three-layer answer (`features → domains →
+  shared`) over putting business rules in `shared/`. Result: **nine features, not twenty-eight**, and the
+  last two screens (`PointOfSale.tsx`, `SalesHistory.tsx`) own nothing until their modules are homed.
+- **L14.** Round A closed: the eleven `domains/` contracts and the four `shared/` additions, 27 `git mv`
+  and 220 import lines. The worker stopped twice instead of bending a rule, and both stops were right:
+  `point-of-sale.css` cannot move without editing a test that reads the sheet from disk (decision B: it
+  waits for the feature that will move that test with its subject), and two `domains/` modules still
+  reached up to files left at the root, which would have inverted the layer direction on its first day —
+  so `model`, `warrantyCasesModel`, `warehouseWarrantyModel` and `saleReturnModel` came down too, and
+  `icons` went to `shared/ui`. Verified: `grep` shows no upward edge from `domains/`, every changed line
+  is an import path, every moved file keeps its line count, 5,839 passed | 1 skipped, typecheck 0,
+  lint 315.
