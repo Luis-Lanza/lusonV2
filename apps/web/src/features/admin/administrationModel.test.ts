@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountInput, balanceText, branchFounding, branchFundLoad, commissionInput, commissionText, fundsZeroNotice, parseBalances, parseCommissions } from './administrationModel';
+import { balanceText, branchFounding, commissionInput, commissionText, parseBalances, parseCommissions } from './administrationModel';
 
 const listed = JSON.stringify([
   { branch_location_id: 2, commission_rate_percent: '4.50', updated_at: '2026-11-15T04:48:56Z', updated_by: 'Almacén' },
@@ -11,37 +11,21 @@ const books = JSON.stringify([
   { branch_id: 3, cash_balance: '-20.50', fund_balance: '0.00', frozen: true },
 ]);
 
-describe('the two mandatory amounts of a founding', () => {
-  it('turns what the operator types into the canonical amount the server states', () => {
-    expect(amountInput('500')).toBe('500.00');
-    expect(amountInput('500,5')).toBe('500.50');
-    expect(amountInput(' 300.00 ')).toBe('300.00');
-    expect(amountInput('0')).toBe('0.00');
-    expect(amountInput('0,00')).toBe('0.00');
-    expect(amountInput('9999999999.99')).toBe('9999999999.99');
-    for (const refused of ['', '   ', '500,005', '-1', '1e3', '0500', '00', '500.000', 'mil', '12345678901.00']) {
-      expect(amountInput(refused), refused).toBeNull();
-    }
+describe('the founding of a branch states only its name', () => {
+  it('sends the name and nothing else as the strict payload the server admits (S6)', () => {
+    expect(branchFounding('Sucursal Sur')).toEqual({ name: 'Sucursal Sur' });
+    // No amount is declared when a branch is founded: its drawer and its purchase fund are born
+    // at zero, and its money enters from its own caja and from its closings (S6, S7).
+    expect(Object.keys(branchFounding('Sucursal Sur'))).toEqual(['name']);
   });
 
-  it('states the name and both amounts as the strict payload the server admits', () => {
-    expect(branchFounding('Sucursal Sur', '500', '300,5')).toEqual({ name: 'Sucursal Sur', opening_cash: '500.00', purchase_fund: '300.50' });
-    // 0,00 is a stated answer and it is sent as one (S3).
-    expect(branchFounding('Sucursal Sur', '0', '0,00')).toEqual({ name: 'Sucursal Sur', opening_cash: '0.00', purchase_fund: '0.00' });
-  });
-
-  it('refuses to state a founding the server would not admit, naming what is missing', () => {
-    // Both amounts are required (S1): silence is not an answer, and it never is 0,00.
-    expect(() => branchFounding('Sucursal Sur', '', '300.00')).toThrow('Ingresá el fondo de caja operativa en bolivianos, con hasta dos decimales.');
-    expect(() => branchFounding('Sucursal Sur', '500.00', '')).toThrow('Ingresá el fondo de compras en bolivianos, con hasta dos decimales.');
-    expect(() => branchFounding('Sucursal Sur', '', '')).toThrow('Ingresá el fondo de caja operativa');
-    expect(() => branchFounding('Sucursal Sur', '500.005', '300.00')).toThrow('Ingresá el fondo de caja operativa');
-    expect(() => branchFounding('Sucursal Sur', '500.00', '-300')).toThrow('Ingresá el fondo de compras');
-    expect(() => branchFounding(' ', '500.00', '300.00')).toThrow('Ingresá un nombre válido de hasta 128 bytes UTF-8.');
+  it('refuses a name the server would not admit', () => {
+    expect(() => branchFounding(' ')).toThrow('Ingresá un nombre válido de hasta 128 bytes UTF-8.');
+    expect(() => branchFounding('a'.repeat(129))).toThrow('Ingresá un nombre válido de hasta 128 bytes UTF-8.');
   });
 });
 
-describe('the two balances of each branch and the load of its funds', () => {
+describe('the two balances of each branch are a read-only reading', () => {
   it('reads the balances the server publishes, signed, in branch order, each with its own frozen state', () => {
     expect(parseBalances(books)).toEqual([
       { branch_id: 2, cash_balance: '5000.00', fund_balance: '3000.00', frozen: false },
@@ -97,26 +81,6 @@ describe('the two balances of each branch and the load of its funds', () => {
     }
   });
 
-  it('states the two amounts of a load as the strict payload, naming the box that is not an amount', () => {
-    expect(branchFundLoad('500', '300,5')).toEqual({ opening_cash: '500.00', purchase_fund: '300.50' });
-    // A stated 0,00 is an answer and it is sent as one (S2, S9).
-    expect(branchFundLoad('0', '0,00')).toEqual({ opening_cash: '0.00', purchase_fund: '0.00' });
-    expect(() => branchFundLoad('', '300.00')).toThrow('Ingresá el fondo de caja operativa en bolivianos, con hasta dos decimales.');
-    expect(() => branchFundLoad('500.00', '')).toThrow('Ingresá el fondo de compras en bolivianos, con hasta dos decimales.');
-    expect(() => branchFundLoad('500,005', '300.00')).toThrow('Ingresá el fondo de caja operativa');
-    expect(() => branchFundLoad('500.00', '-300')).toThrow('Ingresá el fondo de compras');
-  });
-
-  it('says what a stated 0,00 means on each side and stays silent when nothing is zero', () => {
-    expect(fundsZeroNotice('0', '0,00')).toBe('Declaraste 0,00 en las dos cajas: la carga no escribe ningún movimiento.');
-    expect(fundsZeroNotice('0,00', '300')).toBe('Declaraste 0,00 en la caja operativa: esa caja no recibe ningún movimiento.');
-    expect(fundsZeroNotice('500', '0')).toBe('Declaraste 0,00 en el fondo de compras: esa caja no recibe ningún movimiento.');
-    // Silence is not a zero, and the notice speaks only for the box that stated one.
-    expect(fundsZeroNotice('', '0')).toBe('Declaraste 0,00 en el fondo de compras: esa caja no recibe ningún movimiento.');
-    // Nothing stated is not a stated zero, and text that is not an amount earns no notice.
-    expect(fundsZeroNotice('', '')).toBe('');
-    expect(fundsZeroNotice('500,005', '300')).toBe('');
-  });
 });
 
 describe('the configured commissions of the panel', () => {

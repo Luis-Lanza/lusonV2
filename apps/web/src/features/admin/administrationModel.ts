@@ -104,46 +104,12 @@ export function commissionInput(value: string): string | null {
 export function validName(value: string): boolean {
   return !!value.trim() && value.isWellFormed() && !value.includes('\0') && new TextEncoder().encode(value).length <= 128;
 }
-/** What the operator types turned into the canonical wire amount, or null when it is
- *  not an amount the server would admit: comma or dot, at most two decimals, never
- *  negative, never padded. The canonical form is exactly two decimals and at most the
- *  ten integral digits `numeric(12,2)` holds, and zero is an amount. */
-export function amountInput(value: string): string | null {
-  const typed = value.trim().replace(',', '.');
-  const match = /^(0|[1-9][0-9]{0,9})(?:\.([0-9]{1,2}))?$/.exec(typed);
-  if (!match) return null;
-  return `${match[1]}.${(match[2] ?? '').padEnd(2, '0')}`;
-}
-/** The founding the server admits (S1, S13): the name and its two mandatory amounts,
- *  exactly those three keys and never a fourth. Both amounts are required -- that is
- *  what the human asked for -- and 0,00 is a stated answer, not a missing one (S3). */
-export function branchFounding(name: string, openingCash: string, purchaseFund: string): Record<string, string> {
+/** The founding the server admits (S6): the name and nothing else, never an amount and never a
+ *  second key. The branch is born with its stock, its drawer and its purchase fund at zero, and
+ *  its money enters from its own caja (movement `aporte`) and from its closings (S7). */
+export function branchFounding(name: string): Record<string, string> {
   if (!validName(name)) throw new Error('Ingresá un nombre válido de hasta 128 bytes UTF-8.');
-  return { name, ...fundAmounts(openingCash, purchaseFund) };
-}
-/** The two mandatory amounts of one load, as the strict payload the server admits (S2):
- *  the drawer's operating cash and the purchase fund, and never a third key. Silence is
- *  not an answer here either; 0,00 is a stated answer and it is sent as one (S9). */
-export function branchFundLoad(openingCash: string, purchaseFund: string): Record<string, string> {
-  return fundAmounts(openingCash, purchaseFund);
-}
-function fundAmounts(openingCash: string, purchaseFund: string): Record<string, string> {
-  const cash = amountInput(openingCash);
-  if (cash === null) throw new Error('Ingresá el fondo de caja operativa en bolivianos, con hasta dos decimales.');
-  const fund = amountInput(purchaseFund);
-  if (fund === null) throw new Error('Ingresá el fondo de compras en bolivianos, con hasta dos decimales.');
-  return { opening_cash: cash, purchase_fund: fund };
-}
-/** What a stated 0,00 answers, in the words of the load it describes (S9). It is a stated
- *  answer, not a missing one: nothing is written into that box's ledger and the act is not
- *  an error. Text that is not an amount earns no notice; the payload refuses it first. */
-export function fundsZeroNotice(openingCash: string, purchaseFund: string): string {
-  const cash = amountInput(openingCash) === '0.00';
-  const fund = amountInput(purchaseFund) === '0.00';
-  if (cash && fund) return 'Declaraste 0,00 en las dos cajas: la carga no escribe ningún movimiento.';
-  if (cash) return 'Declaraste 0,00 en la caja operativa: esa caja no recibe ningún movimiento.';
-  if (fund) return 'Declaraste 0,00 en el fondo de compras: esa caja no recibe ningún movimiento.';
-  return '';
+  return { name };
 }
 /** One balance of the panel (S7): the branch, the drawer's expectation and the purchase
  *  fund -- both signed text the server read from the ledgers -- and whether a live

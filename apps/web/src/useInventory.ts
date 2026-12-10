@@ -611,12 +611,9 @@ export function useInventory() {
     // the rule: it is the warehouse's own configuration, refused by the server for any other actor.
     const commission = path === '/api/closings/branches/commissions' ? method === 'GET'
       : method === 'POST' && /^\/api\/closings\/branches\/[1-9]\d{0,4}\/commission$/.test(path);
-    // The two balances of the panel are a read of its own, and the load of a branch's two funds is
-    // the warehouse's act on that branch: both belong to the administration surface and nowhere else,
-    // and each one is admitted with the one method it exists for -- the read never writes and the
-    // load is never a read.
+    // The two balances of the panel are a read of its own: they belong to the administration surface
+    // and nowhere else, and the read is admitted as the one method it exists for -- a read never writes.
     const fundBooks = method === 'GET' && path === '/api/admin/branches/balances';
-    const fundLoad = method === 'POST' && /^\/api\/admin\/branches\/[1-9]\d*\/funds$/.test(path);
     // The administrator's consolidated read is one literal with two modes told apart by the query alone: the
     // last-closing read states no query and the calendar one states exactly its two bounds. Both are the one
     // passive GET they are, and neither is a branch id, so the closed list admits them by name (S1, S5b).
@@ -637,7 +634,7 @@ export function useInventory() {
       || new RegExp(String.raw`^/api/ledger\?(?:(?:branch=[1-9]\d{0,4})&)?(?:(?:kind=(?:sale|purchase|transfer|settlement|cash|adjustment|stock_entry|fund))&)?(?:window=(?:today|yesterday|week)&page=[1-9]\d{0,6}&page_size=(?:10|25|50)|window=range&from=${ledgerInstant}&to=${ledgerInstant}&page=[1-9]\d{0,6}&page_size=(?:10|25|50))$`).test(path));
     const allowed = scope === 'password' ? path === '/api/auth/password' && method === 'POST'
       : method === 'DELETE' ? /^\/api\/admin\/(accounts|branches)\/[1-9]\d*$/.test(path)
-      : commission || fundBooks || fundLoad || consolidatedMetrics || ledger || /^\/api\/admin\/(accounts(?:\/[1-9]\d*(?:\/password)?)?|branches)$/.test(path);
+      : commission || fundBooks || consolidatedMetrics || ledger || /^\/api\/admin\/(accounts(?:\/[1-9]\d*(?:\/password)?)?|branches)$/.test(path);
     if (!allowed || signal.aborted || privateOwner(scope) !== owner) throw new Error('La sesión cambió. Cerrá esta pantalla.');
     const controller = new AbortController();
     const abort = () => controller.abort();

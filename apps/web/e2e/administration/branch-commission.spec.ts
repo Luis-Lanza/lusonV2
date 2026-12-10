@@ -11,7 +11,7 @@ import {
  * tarjeta. La tarjeta publica la tasa, la cuenta que la fijó y el momento en que lo hizo: un parámetro
  * de plata nunca se muestra anónimo.
  *
- * La sucursal es propia de la corrida —se crea por el contrato público con sus dos cajones en cero y se
+ * La sucursal es propia de la corrida —se crea por el contrato público, sólo con su nombre, y se
  * retira al final—: la comisión que se escribe acá no altera la rendición de ninguna sucursal que ya
  * exista ni la de las demás suites (S4).
  */
@@ -22,7 +22,7 @@ test('el Almacén configura y corrige la comisión de una sucursal y la tarjeta 
   const warehouse = await api.as(warehouseRole);
   const tag = uniqueTag();
   const name = `Sucursal ${tag}`;
-  const branch = await createBranch(warehouse, { name, opening_cash: '0.00', purchase_fund: '0.00' });
+  const branch = await createBranch(warehouse, { name });
 
   await openBranchesPanel(page);
   const card = branchCard(page, name);
