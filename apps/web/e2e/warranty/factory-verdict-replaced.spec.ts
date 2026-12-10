@@ -52,7 +52,7 @@ test('fábrica reemplaza la unidad: se entrega contra la venta original, el plaz
       await openCase(desk, arranged.claim.case_number);
       await desk.getByLabel('Veredicto', { exact: true }).selectOption({ label: 'Reemplazada' });
       await desk.getByLabel('Unidad reclamada').selectOption({ label: 'Al cliente' });
-      await desk.getByLabel('Usada prestada').selectOption({ label: 'A stock vendible' });
+      await expect(desk.getByLabel('Usada prestada')).toHaveCount(0);
       await desk.getByLabel('Motivo del veredicto').fill('Fábrica entregó una unidad nueva en reemplazo');
       await desk.getByRole('button', { name: 'Registrar veredicto' }).click();
       await expect(desk.getByText(`${arranged.claim.case_number}: veredicto reemplazada.`)).toBeVisible();

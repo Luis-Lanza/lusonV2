@@ -319,10 +319,10 @@ export function createWarrantyCasesAPI(fetch: typeof globalThis.fetch = globalTh
         throw new WarrantyCaseAPIError('invalid_response', null);
       }
       const sent = frozenInput.sent;
-      // A reply about another verdict, or about another unit, is never evidence of this act.
+      // A reply about another verdict, or about another unit, is never evidence of this act. The verdict states
+      // nothing about the lent battery (S7), so no loan destination is sent or required back here.
       if (record.id !== id || record.verdict !== sent.verdict
-        || record.reported_destination !== sent.reported_destination
-        || ('loan_destination' in sent && record.loan_destination !== sent.loan_destination)) {
+        || record.reported_destination !== sent.reported_destination) {
         throw new WarrantyCaseAPIError('invalid_response', 200);
       }
       return record;

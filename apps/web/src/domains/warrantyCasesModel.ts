@@ -246,6 +246,10 @@ export interface WarrantyEvent {
 export interface WarrantyCase extends WarrantyCaseRow {
   readonly verdict: WarrantyVerdict | null;
   readonly reported_destination: WarrantyDestination | null;
+  /** Where the verdict used to send the lent battery. The verdict says nothing about the usada any more (S7):
+   *  a case resolved after that change publishes `null` here, and only a row resolved before it still carries
+   *  a value. That value is a past fact of the case (`warrantyHistoricLoanDestination`), never a field the form
+   *  fills and never a datum the detail presents as current. */
   readonly loan_destination: WarrantyDestination | null;
   readonly stock_destination: WarrantyDestination | null;
   readonly sale_id: number | null;
@@ -311,7 +315,8 @@ function record(value: unknown): WarrantyCase {
     if (reported !== null || loanDestination !== null || stockDestination !== null) return invalid();
   } else if (reported === null) return invalid();
   if (row.origin === 'warranty_claim') {
-    if (verdict !== null && loanDestination === null) return invalid();
+    // S7: the verdict no longer states the destination of the lent battery, so a claim resolved after that
+    // change publishes `null` here. The historic value stays readable, and neither shape is required.
     if (stockDestination !== null) return invalid();
   } else {
     if (loanDestination !== null) return invalid();
@@ -371,6 +376,18 @@ const dayMilliseconds = 86_400_000;
  */
 export function warrantyUnitsWrittenOff(quantity: number): string {
   return quantity === 1 ? '1 unidad dada de baja' : `${quantity} unidades dadas de baja`;
+}
+
+/**
+ * The destination an older verdict declared for the lent battery, or null when the case declares none (S7). The
+ * verdict asks nothing about the usada any more — what happens to it is read from its own loans — so a case
+ * resolved after that change carries no value at all. A historic one is a past fact of the case and never a
+ * datum left to complete, and the sentence says so whole because both screens present the same fact.
+ */
+export function warrantyHistoricLoanDestination(value: WarrantyCase): string | null {
+  if (value.loan_destination === null) return null;
+  return `Usada prestada: ${warrantyDestinationLabels[value.loan_destination]}. Dato histórico del caso:`
+    + ' el veredicto ya no decide sobre la usada y este valor no se completa ni se reescribe.';
 }
 
 /** Whole days between a persisted instant and now. A clock behind the instant never counts backwards. */

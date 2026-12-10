@@ -7,7 +7,8 @@ import {
   warrantyTrayUnavailable,
 } from '../../domains/warrantyCasesAPI';
 import {
-  warrantyDaysSince, warrantyDestinationLabels, warrantyEventLabel, warrantyLoanFateLabels,
+  warrantyDaysSince, warrantyDestinationLabels, warrantyEventLabel, warrantyHistoricLoanDestination,
+  warrantyLoanFateLabels,
   warrantyNotice, warrantyNoticeDays, warrantyOriginLabels, warrantyPhaseShortLabel, warrantyPhaseTone,
   warrantyRowPhaseLabel, warrantyUnitsWrittenOff, warrantyVerdictLabels,
   type WarrantyCase,
@@ -16,7 +17,7 @@ import {
 import {
   canonicalClaimResolutionBody, canonicalDefectResolutionBody, canonicalFactoryShipment,
   canonicalReleaseBody, canonicalWarehouseArrival, warehouseArrivalAvailable, warehouseBuckets,
-  warehouseDaysInPhase, warehouseLoanDestinations, warehousePhaseOrder, warehouseReleaseAvailable,
+  warehouseDaysInPhase, warehousePhaseOrder, warehouseReleaseAvailable,
   warehouseReleaseBlocked, warehouseReleaseSubjectKind, warehouseReportedDestinations,
   warehouseShipmentAvailable,
   warehouseStockCrossings, warehouseVerdictAvailable, warehouseVerdicts, type WarehouseCrossingState,
@@ -310,6 +311,7 @@ function WarehouseCaseDetail({ record, api, csrf, locations, today, onChanged, o
   const noticeEntry = warrantyNotice(record);
   const noticeAge = warrantyNoticeDays(record, today);
   const lastLoan = record.loans.at(-1) ?? null;
+  const historicLoan = warrantyHistoricLoanDestination(record);
   const custody = record.origin === 'warranty_claim'
     ? warehouseStockCrossings(record).find(entry => entry.key === 'custody')?.units ?? 0
     : 0;
@@ -408,8 +410,6 @@ function WarehouseCaseDetail({ record, api, csrf, locations, today, onChanged, o
       {record.verdict !== null && <div><dt>Veredicto</dt><dd>{warrantyVerdictLabels[record.verdict]}</dd></div>}
       {record.reported_destination !== null && <div><dt>Unidad reclamada</dt>
         <dd>{warrantyDestinationLabels[record.reported_destination]}</dd></div>}
-      {record.loan_destination !== null && <div><dt>Usada prestada</dt>
-        <dd>{warrantyDestinationLabels[record.loan_destination]}</dd></div>}
       {record.stock_destination !== null && <div><dt>Stock de la góndola</dt>
         <dd>{warrantyDestinationLabels[record.stock_destination]}</dd></div>}
     </dl>
@@ -440,6 +440,9 @@ function WarehouseCaseDetail({ record, api, csrf, locations, today, onChanged, o
     {noticeEntry !== null && <p className="warranty-note">
       {`Último aviso al cliente: ${days(noticeAge ?? 0)} (${noticeEntry.note === '' ? 'sin palabras registradas' : noticeEntry.note}).`}
     </p>}
+    {/* S7: a destination an older verdict stated for the lent battery is part of the history of the case and
+        never a datum of it: the verdict asks nothing about the usada, so this line is never a field to fill. */}
+    {historicLoan !== null && <p className="warranty-note">{historicLoan}</p>}
 
     <h3 className="warranty-section-title">Stock, custodia y liberación</h3>
     <ul className="warranty-crossings">
@@ -542,30 +545,26 @@ function VerdictForm({ record, api, csrf, onChanged }: {
   const allowed = warehouseVerdicts(record.phase);
   const [verdict, setVerdict] = useState<WarrantyVerdict | ''>(allowed.length === 1 ? allowed[0] : '');
   const [reported, setReported] = useState<WarrantyDestination | ''>('');
-  const [loan, setLoan] = useState<WarrantyDestination | ''>('');
   const [note, setNote] = useState('');
   const [state, setState] = useState({ busy: false, problem: '' });
   const reportedOptions = verdict === '' ? [] : warehouseReportedDestinations(record.origin, verdict);
-  const loanOptions = verdict === '' ? [] : warehouseLoanDestinations(verdict);
   const reportedValue = reportedOptions.includes(reported as WarrantyDestination)
     ? reported : reportedOptions.length === 1 ? reportedOptions[0] : '';
-  const loanValue = loanOptions.includes(loan as WarrantyDestination)
-    ? loan : loanOptions.length === 1 ? loanOptions[0] : '';
   const gate = record.phase === 'at_warehouse';
-  const ready = verdict !== '' && reportedValue !== '' && note.trim() !== ''
-    && (record.origin === 'stock_defect' || loanValue !== '');
+  const ready = verdict !== '' && reportedValue !== '' && note.trim() !== '';
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (state.busy || verdict === '') return;
     let body: ReturnType<typeof canonicalClaimResolutionBody> | ReturnType<typeof canonicalDefectResolutionBody>;
     try {
+      // S7: the verdict states the claimed unit and nothing about the lent battery, whose outcome is the
+      // fate of its own loan. Both doors send the same three keys.
       body = record.origin === 'warranty_claim'
-        ? canonicalClaimResolutionBody(verdict, reportedValue as WarrantyDestination,
-          (loanValue === '' ? null : loanValue) as WarrantyDestination | null, note)
+        ? canonicalClaimResolutionBody(verdict, reportedValue as WarrantyDestination, note)
         : canonicalDefectResolutionBody(verdict, reportedValue as WarrantyDestination, note);
     } catch (invalid) {
-      // The motive and the pair of destinations are judged here, before anything is sent.
+      // The motive and the destination of the unit are judged here, before anything is sent.
       setState({ busy: false, problem: invalid instanceof Error
         ? invalid.message : 'No se pudo registrar el veredicto.' });
       return;
@@ -585,14 +584,13 @@ function VerdictForm({ record, api, csrf, onChanged }: {
     <h4>{gate ? 'Rechazar antes de fábrica' : 'Registrar el veredicto'}</h4>
     <p className="warranty-note">{gate
       ? 'En la puerta del Almacén el único veredicto posible es el rechazo, con su motivo: la unidad vuelve a la sucursal sin haber gastado el flete a fábrica.'
-      : 'El veredicto de la fábrica y el destino de cada unidad son campos distintos: la misma resolución mueve la unidad reclamada y, en un reclamo, también la usada prestada.'}</p>
+      : 'El veredicto dice qué pasó con la unidad reclamada y a dónde va, con su motivo. La usada prestada no está en juego acá: lo que pasa con ella lo decide la sucursal en el desenlace de su préstamo.'}</p>
     <label htmlFor={`verdict-${record.id}`}>Veredicto</label>
     <select id={`verdict-${record.id}`} value={verdict} onChange={event => {
       const next = event.target.value;
       if (allowed.includes(next as WarrantyVerdict)) {
         setVerdict(next as WarrantyVerdict);
         setReported('');
-        setLoan('');
       }
     }}>
       {verdict === '' && <option value="">Elegí el veredicto</option>}
@@ -607,21 +605,13 @@ function VerdictForm({ record, api, csrf, onChanged }: {
         {reportedValue === '' && <option value="">Elegí el destino</option>}
         {reportedOptions.map(value => <option key={value} value={value}>{warrantyDestinationLabels[value]}</option>)}
       </select>
-      {record.origin === 'warranty_claim' && <>
-        <label htmlFor={`verdict-loan-${record.id}`}>Usada prestada</label>
-        <select id={`verdict-loan-${record.id}`} value={loanValue}
-          onChange={event => setLoan(event.target.value as WarrantyDestination)}>
-          {loanValue === '' && <option value="">Elegí el destino</option>}
-          {loanOptions.map(value => <option key={value} value={value}>{warrantyDestinationLabels[value]}</option>)}
-        </select>
-      </>}
     </>}
     <label htmlFor={`verdict-note-${record.id}`}>Motivo del veredicto</label>
     <textarea id={`verdict-note-${record.id}`} value={note} maxLength={500} required rows={2}
       onChange={event => setNote(event.target.value)} />
     <button type="submit" className="primary" disabled={state.busy || !ready}>Registrar veredicto</button>
     {verdict !== '' && !ready && <p className="warranty-reason">
-      Falta el destino de cada unidad y el motivo: el veredicto se registra una sola vez y es definitivo.
+      Falta el destino de la unidad reclamada y el motivo: el veredicto se registra una sola vez y es definitivo.
     </p>}
     {state.problem !== '' && <p className="warranty-problem" role="alert">{state.problem}</p>}
   </form>;

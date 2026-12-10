@@ -3,7 +3,7 @@ import { parseWarrantyCase, canonicalAdvanceBody } from './warrantyCasesModel';
 import {
   canonicalClaimResolutionBody, canonicalDefectResolutionBody, canonicalFactoryShipment,
   canonicalReleaseBody, canonicalWarehouseArrival, warehouseBuckets, warehouseDaysInPhase,
-  warehouseLoanDestinations, warehousePhaseSince, warehouseReleaseAvailable, warehouseReleaseBlocked,
+  warehousePhaseSince, warehouseReleaseAvailable, warehouseReleaseBlocked,
   warehouseReleaseSubject, warehouseReleaseSubjectKind, warehouseReportedDestinations,
   warehouseShipmentAvailable, warehouseStockCrossings,
   warehouseVerdicts, warehouseVerdictAvailable, warehouseArrivalAvailable, warehouseResolutionPath,
@@ -146,9 +146,9 @@ describe('the acts the contract gives the warehouse', () => {
     expect(warehouseReportedDestinations('stock_defect', 'not_covered')).toEqual(['stock', 'scrap']);
     // A claim never states the shelf's destination, and a refused bank of the factory leaves it out.
     expect(warehouseReportedDestinations('warranty_claim', 'repaired')).toContain('customer');
-    // S11: the uncovered claim leaves the lent battery with the client and nothing else.
-    expect(warehouseLoanDestinations('not_covered')).toEqual(['customer']);
-    expect(warehouseLoanDestinations('repaired')).toContain('stock');
+    expect(warehouseReportedDestinations('warranty_claim', 'not_covered')).toEqual(['stock', 'scrap']);
+    // S6, S7: the verdict offers no destination for the lent battery. What happens to the usada is read from
+    // its own loans, so this module states no list for it at all.
   });
 });
 
@@ -319,14 +319,19 @@ describe('the bodies and the paths of the warehouse writes', () => {
     expect(() => canonicalFactoryShipment('F-2214', '  ')).toThrow(/motivo/);
   });
 
-  it('states the verification refusal and the factory verdict, each door with its own units (S10, S11)', () => {
-    expect(canonicalClaimResolutionBody('refused_at_warehouse', 'customer', 'stock', 'No pasa la prueba'))
+  it('states the verification refusal and the factory verdict, each door with its own units (S7, S10, S11)', () => {
+    // S7: the body is exactly the verdict, the destination of the claimed unit and the motive. The lent
+    // battery is not named, so nothing here can fail for a missing or contradictory loan destination.
+    expect(canonicalClaimResolutionBody('refused_at_warehouse', 'customer', 'No pasa la prueba'))
       .toEqual({ verdict: 'refused_at_warehouse', reported_destination: 'customer',
-        loan_destination: 'stock', note: 'No pasa la prueba' });
-    // A finding lends nothing, so its body states no loan destination at all.
+        note: 'No pasa la prueba' });
+    // S4: an uncovered claim is registered without any reference to the loan it may or may not have.
+    expect(canonicalClaimResolutionBody('not_covered', 'stock', 'Fábrica no cubrió la garantía'))
+      .toEqual({ verdict: 'not_covered', reported_destination: 'stock',
+        note: 'Fábrica no cubrió la garantía' });
     expect(canonicalDefectResolutionBody('repaired', 'stock', 'Reparadas por fábrica'))
       .toEqual({ verdict: 'repaired', reported_destination: 'stock', note: 'Reparadas por fábrica' });
-    expect(() => canonicalClaimResolutionBody('repaired', 'customer', null, 'Reparada')).toThrow(/usada/);
+    expect(() => canonicalClaimResolutionBody('repaired', 'customer', ' ')).toThrow(/motivo/);
     expect(() => canonicalDefectResolutionBody('repaired', 'customer', 'Reparadas')).toThrow(/stock/);
     expect(() => canonicalDefectResolutionBody('repaired', 'stock', ' ')).toThrow(/motivo/);
   });

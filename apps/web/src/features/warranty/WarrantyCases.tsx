@@ -13,7 +13,8 @@ import {
   canonicalAdvanceBody, canonicalClaimBody, canonicalDefectBody, canonicalDeliveryBody,
   canonicalLoanBody, canonicalLoanFateBody, canonicalNoticeBody, warrantyCustodyUnits,
   warrantyDeliveryFates, warrantyDestinationLabels, warrantyDispatchAvailable, warrantyEventLabel,
-  warrantyCloseAvailable, warrantyDaysSince, warrantyDeliveryAvailable, warrantyLendAvailable,
+  warrantyCloseAvailable, warrantyDaysSince, warrantyDeliveryAvailable,
+  warrantyHistoricLoanDestination, warrantyLendAvailable,
   warrantyLoanFateLabels, warrantyLoanRegistered, warrantyNoticeAvailable,
   warrantyNotice, warrantyNoticeDays, warrantyOriginLabels, warrantyPhaseShortLabel,
   warrantyPhaseShortLabels, warrantyPhaseTone, warrantyPhases, warrantyReleased, warrantyReceiptAvailable,
@@ -352,6 +353,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
   const noticeEntry = warrantyNotice(record);
   const noticeAge = warrantyNoticeDays(record, today);
   const lastLoan = record.loans.at(-1) ?? null;
+  const historicLoan = warrantyHistoricLoanDestination(record);
   const openLoans = record.loans.filter(loan => loan.fate === 'open');
   const openLoan = openLoans.at(-1) ?? null;
   const tone = warrantyPhaseTone(record.phase);
@@ -448,7 +450,6 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
       <div><dt>Qué falló</dt><dd>{record.declared_failure}</dd></div>
       {record.verdict !== null && <div><dt>Veredicto</dt><dd>{warrantyVerdictLabels[record.verdict]}</dd></div>}
       {record.reported_destination !== null && <div><dt>Unidad reclamada</dt><dd>{warrantyDestinationLabels[record.reported_destination]}</dd></div>}
-      {record.loan_destination !== null && <div><dt>Usada prestada</dt><dd>{warrantyDestinationLabels[record.loan_destination]}</dd></div>}
       {record.stock_destination !== null && <div><dt>Stock de la góndola</dt><dd>{warrantyDestinationLabels[record.stock_destination]}</dd></div>}
       {record.origin === 'warranty_claim' && <div><dt>Costo al cliente</dt><dd>Sin costo</dd></div>}
     </dl>
@@ -485,6 +486,9 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
     {noticeEntry !== null && <p className="warranty-note">
       {`Último aviso al cliente: ${days(noticeAge ?? 0)} (${noticeEntry.note === '' ? 'sin palabras registradas' : noticeEntry.note}).`}
     </p>}
+    {/* S7: a destination an older verdict stated for the lent battery is part of the history of the case and
+        never a datum of it: the verdict asks nothing about the usada, so this line is never a field to fill. */}
+    {historicLoan !== null && <p className="warranty-note">{historicLoan}</p>}
 
     <h3 className="warranty-section-title">{`Préstamos de usadas (${record.loans.length})`}</h3>
     {record.loans.length === 0

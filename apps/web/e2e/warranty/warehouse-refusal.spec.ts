@@ -54,22 +54,23 @@ test('el Almacén rechaza el caso antes de fábrica: queda devuelto con su motiv
       await expect(verdict).toHaveValue('refused_at_warehouse');
       await expect(verdict.locator('option')).toHaveText(['Rechazada en el Almacén']);
 
-      // El motivo es obligatorio: elegidos los dos destinos, el acto sigue sin habilitarse.
+      // El motivo es obligatorio: elegido el destino de la unidad reclamada, el acto sigue sin habilitarse.
       await desk.getByLabel('Unidad reclamada').selectOption({ label: 'A stock vendible' });
-      await desk.getByLabel('Usada prestada').selectOption({ label: 'Al cliente' });
+      // El veredicto no pregunta por la usada prestada: la mesa no ofrece ese campo (S7).
+      await expect(desk.getByLabel('Usada prestada')).toHaveCount(0);
       const submit = desk.getByRole('button', { name: 'Registrar veredicto' });
       await expect(submit).toBeDisabled();
       await expect(desk.getByText(
-        'Falta el destino de cada unidad y el motivo: el veredicto se registra una sola vez y es definitivo.',
+        'Falta el destino de la unidad reclamada y el motivo: el veredicto se registra una sola vez y es definitivo.',
       )).toBeVisible();
 
       // Y el servidor exige lo mismo a quien pide la ruta: sin motivo la negativa es 400 y no escribe nada.
       const noMotive = await resolutionAttempt(warehouse, claim.id,
-        { verdict: 'refused_at_warehouse', reported_destination: 'stock', loan_destination: 'customer', note: '' }, 400);
+        { verdict: 'refused_at_warehouse', reported_destination: 'stock', note: '' }, 400);
       expect(noMotive.body.error).toBe('reason_required');
       // La puerta no dicta el veredicto de la fábrica: eso llega con el tramo de fábrica (S10).
       const factoryVerdict = await resolutionAttempt(warehouse, claim.id,
-        { verdict: 'repaired', reported_destination: 'customer', loan_destination: 'stock', note: 'Reparada' }, 409);
+        { verdict: 'repaired', reported_destination: 'customer', note: 'Reparada' }, 409);
       expect(factoryVerdict.body.error).toBe('warehouse_verdict');
       const unchanged = await caseRecord(branch, claim.id);
       expect(unchanged.phase).toBe('at_warehouse');
@@ -88,12 +89,13 @@ test('el Almacén rechaza el caso antes de fábrica: queda devuelto con su motiv
       await desk.close();
     }
 
-    // El caso quedó en su estado de devolución: resuelto por el rechazo, con su motivo y sus destinos.
+    // El caso quedó en su estado de devolución: resuelto por el rechazo, con su motivo y el destino de su unidad.
     const returned = await caseRecord(branch, claim.id);
     expect(returned.phase).toBe('resolved');
     expect(returned.verdict).toBe('refused_at_warehouse');
     expect(returned.reported_destination).toBe('stock');
-    expect(returned.loan_destination).toBe('customer');
+    // La usada prestada no se declara en el veredicto: la fila nueva deja el campo vacío (S7).
+    expect(returned.loan_destination).toBeNull();
     expect(returned.stock_destination).toBeNull();
     expect(returned.events.map(entry => entry.phase)).toEqual(['in_transit', 'at_warehouse', 'resolved']);
     const refusal = returned.events.at(-1);

@@ -173,6 +173,11 @@ describe('the branch guarantee tray', () => {
     expect(screen.getByText('Reparada por fábrica')).toBeInTheDocument();
     expect(screen.getByText(/Legajo de fábrica F-2214/)).toBeInTheDocument();
     expect(screen.getByText(/Último aviso al cliente: 4 días/)).toBeInTheDocument();
+    // The destination the old verdict stated for the lent battery is a past fact of the case (S7): it is not a
+    // current datum of the facts list, so nothing reads as a field left to complete.
+    const facts = screen.getByText('Veredicto').closest('dl')!;
+    expect(within(facts).queryByText('Usada prestada')).not.toBeInTheDocument();
+    expect(screen.getByText(/Usada prestada: A stock vendible\. Dato histórico del caso/)).toBeInTheDocument();
     // The receipt is downloadable at the address the contract names, with a stable file name.
     expect(receiptLink()).toHaveAttribute('href', '/api/warranty-cases/2/receipt.pdf');
     expect(receiptLink()).toHaveAttribute('download', 'comprobante-C-2-000002.pdf');

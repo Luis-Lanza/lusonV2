@@ -40,7 +40,7 @@ test('la pantalla del stock de usadas del Almacén publica el stock derivado por
     // La devolución de fábrica no cubierta: el hecho que suma al Almacén y a la sucursal no (S27).
     const before = await usedStockTable(warehouse);
     await resolveClaim(warehouse, claim.id, {
-      verdict: 'not_covered', reported_destination: 'stock', loan_destination: 'customer',
+      verdict: 'not_covered', reported_destination: 'stock',
       note: 'Fábrica rechazó la garantía: la unidad queda en el pool de usadas',
     });
     const after = await usedStockTable(warehouse);

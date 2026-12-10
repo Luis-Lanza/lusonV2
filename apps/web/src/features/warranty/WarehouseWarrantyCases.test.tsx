@@ -167,6 +167,12 @@ describe('the factory desk of the warehouse', () => {
     // The unit that waits for the client is custody, and it is never written as sellable stock.
     expect(within(pane).getByText('En custodia por garantía: 1 unidad')).toBeInTheDocument();
     expect(within(pane).getByText(/no es stock vendible/)).toBeInTheDocument();
+    // The destination the old verdict stated for the lent battery is a past fact of the case (S7): it is
+    // never a current datum of the case and the desk never presents it as something to complete.
+    const facts = within(pane).getByText('Veredicto').closest('dl')!;
+    expect(within(facts).queryByText('Usada prestada')).not.toBeInTheDocument();
+    expect(within(pane).getByText(/Usada prestada: A stock vendible\. Dato histórico del caso/))
+      .toBeInTheDocument();
     // The three crossings are legible where they happen.
     expect(within(pane).getByRole('heading', { name: 'Stock, custodia y liberación' })).toBeInTheDocument();
     expect(within(pane).getByText('Baja del hallazgo')).toBeInTheDocument();
@@ -250,7 +256,7 @@ describe('the acts the warehouse owns', () => {
     const h = desk((url, init) => {
       if (url === '/api/warranty-cases/2') return json(refused ? claim({
         phase: 'resolved', verdict: 'refused_at_warehouse', reported_destination: 'customer',
-        loan_destination: 'stock', events: [...tramos().slice(0, 3),
+        loan_destination: null, events: [...tramos().slice(0, 3),
           event({ ordinal: 4, phase: 'resolved', actor_account_id: 1, recorded_at: '2026-03-11T12:00:00Z',
             note: 'No pasa la prueba' })],
       }) : claimAtWarehouse());
@@ -260,7 +266,7 @@ describe('the acts the warehouse owns', () => {
         refused = true;
         return json(claim({
           phase: 'resolved', verdict: 'refused_at_warehouse', reported_destination: 'customer',
-          loan_destination: 'stock', events: [...tramos().slice(0, 3),
+          loan_destination: null, events: [...tramos().slice(0, 3),
             event({ ordinal: 4, phase: 'resolved', actor_account_id: 1, recorded_at: '2026-03-11T12:00:00Z',
               note: 'No pasa la prueba' })],
         }));
@@ -274,7 +280,8 @@ describe('the acts the warehouse owns', () => {
     expect(within(verdict).getAllByRole('option').map(option => option.textContent))
       .toEqual(['Rechazada en el Almacén']);
     fireEvent.change(screen.getByLabelText('Unidad reclamada'), { target: { value: 'customer' } });
-    fireEvent.change(screen.getByLabelText('Usada prestada'), { target: { value: 'stock' } });
+    // S7: the verdict asks nothing about the lent battery, so the claim has no such field to fill.
+    expect(screen.queryByLabelText('Usada prestada')).not.toBeInTheDocument();
     // Without a motive the screen writes nothing at all.
     fireEvent.submit(verdict.closest('form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent(/motivo/);
@@ -283,37 +290,39 @@ describe('the acts the warehouse owns', () => {
       { target: { value: 'No pasa la prueba de carga' } });
     fireEvent.click(screen.getByRole('button', { name: 'Registrar veredicto' }));
     await screen.findByText(/C-2-000002: veredicto rechazada en el almacén/);
+    // The body is the verdict, the destination of the claimed unit and the motive, and nothing else.
     expect(JSON.parse(String(h.posts().at(-1)!.init.body))).toEqual({
       verdict: 'refused_at_warehouse', reported_destination: 'customer',
-      loan_destination: 'stock', note: 'No pasa la prueba de carga',
+      note: 'No pasa la prueba de carga',
     });
   });
 
-  it('states the factory verdict of a claim with the destination of its lent battery (S11)', async () => {
+  it('states the factory verdict of a claim with the destination of its claimed unit (S7)', async () => {
     const factoryClaim = { id: 3, case_number: 'C-2-000003' };
     const h = desk((url, init) => {
       if (url === '/api/warranty-cases/3') return json(claim(factoryClaim));
       if (url === '/api/warranty-cases/3/resolution' && init.method === 'POST') {
+        // A claim resolved after the change publishes no destination for the lent battery (S5, S7).
         return json(claim({ ...factoryClaim, phase: 'resolved', verdict: 'repaired', reported_destination: 'customer',
-          loan_destination: 'stock', events: [...tramos(),
+          loan_destination: null, events: [...tramos(),
             event({ ordinal: 5, phase: 'resolved', actor_account_id: 1,
               recorded_at: '2026-03-19T12:00:00Z', note: 'Reparada por fábrica' })] }));
       }
       return undefined;
     });
     renderDesk(h);
-    // The claim states where its reported battery and its lent one end: two fields, one resolution.
+    // The claim states where its claimed battery ends: one unit, one destination, and the motive.
     fireEvent.click(await screen.findByRole('button', { name: /En fábrica/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000003' }));
     fireEvent.change(await screen.findByLabelText('Veredicto'), { target: { value: 'repaired' } });
     fireEvent.change(screen.getByLabelText('Unidad reclamada'), { target: { value: 'customer' } });
-    fireEvent.change(screen.getByLabelText('Usada prestada'), { target: { value: 'stock' } });
+    // The lent battery has no field here: its outcome is decided by the loan's own fate, not by this act.
+    expect(screen.queryByLabelText('Usada prestada')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Motivo del veredicto'), { target: { value: 'Reparada por fábrica' } });
     fireEvent.click(screen.getByRole('button', { name: 'Registrar veredicto' }));
     await screen.findByText(/C-2-000003: veredicto reparada/);
     expect(JSON.parse(String(h.posts().at(-1)!.init.body))).toEqual({
-      verdict: 'repaired', reported_destination: 'customer', loan_destination: 'stock',
-      note: 'Reparada por fábrica',
+      verdict: 'repaired', reported_destination: 'customer', note: 'Reparada por fábrica',
     });
   });
 

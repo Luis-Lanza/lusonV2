@@ -78,7 +78,9 @@ export function warehouseVerdictAvailable(value: WarrantyCase): boolean {
 /**
  * Where the reported battery ends, for the verdict the desk is about to state. The contract states the
  * pair of a finding that returns its units and of an uncovered resolution; the rest of the vocabulary
- * stays open and the server's own matrix is what refuses a pair that does not belong (S11).
+ * stays open and the server's own matrix is what refuses a pair that does not belong (S11). The lent
+ * battery has no entry here: the verdict says nothing about the usada (S7), and what becomes of it is
+ * decided by the fate of its own loan.
  */
 export function warehouseReportedDestinations(origin: WarrantyOrigin,
   verdict: WarrantyVerdict): readonly WarrantyDestination[] {
@@ -87,15 +89,10 @@ export function warehouseReportedDestinations(origin: WarrantyOrigin,
     if (verdict === 'repaired' || verdict === 'replaced') return ['stock'];
     if (verdict === 'not_covered') return ['stock', 'scrap'];
   } else if (verdict === 'not_covered') {
-    // The damaged unit goes to the used pool or out as scrap; the lent one stays with the client.
+    // The damaged unit goes to the used pool or out as scrap. Nothing here decides about the lent battery.
     return ['stock', 'scrap'];
   }
   return warrantyDestinations;
-}
-
-/** Where the lent battery ends. An uncovered claim leaves it with the client and nowhere else (S11). */
-export function warehouseLoanDestinations(verdict: WarrantyVerdict): readonly WarrantyDestination[] {
-  return verdict === 'not_covered' ? ['customer'] : warrantyDestinations;
 }
 
 /**
@@ -309,11 +306,10 @@ export function canonicalFactoryShipment(fileNumber: string, note: string): Warr
   return Object.freeze({ phase: 'at_factory', factory_case_number: file, note: motive(note) });
 }
 
-/** The body of a claim's verdict: it states the reported unit and the lent one (S11). */
+/** The body of a claim's verdict: the claimed unit and the motive, and nothing about the lent battery (S7). */
 export interface WarrantyClaimResolutionInput {
   readonly verdict: WarrantyVerdict;
   readonly reported_destination: WarrantyDestination;
-  readonly loan_destination: WarrantyDestination;
   readonly note: string;
 }
 
@@ -340,17 +336,9 @@ function verdictGate(verdict: WarrantyVerdict, origin: WarrantyOrigin, reported:
 }
 
 export function canonicalClaimResolutionBody(verdict: WarrantyVerdict, reported: WarrantyDestination,
-  loanDestination: WarrantyDestination | null, note: string): WarrantyClaimResolutionInput {
+  note: string): WarrantyClaimResolutionInput {
   verdictGate(verdict, 'warranty_claim', reported);
-  if (loanDestination === null) {
-    throw new Error('El veredicto de un reclamo dice también qué pasa con la usada prestada.');
-  }
-  if (verdict === 'not_covered' && loanDestination !== 'customer') {
-    throw new Error('La garantía no cubierta deja la usada con el cliente.');
-  }
-  return Object.freeze({
-    verdict, reported_destination: reported, loan_destination: loanDestination, note: motive(note),
-  });
+  return Object.freeze({ verdict, reported_destination: reported, note: motive(note) });
 }
 
 export function canonicalDefectResolutionBody(verdict: WarrantyVerdict, reported: WarrantyDestination,

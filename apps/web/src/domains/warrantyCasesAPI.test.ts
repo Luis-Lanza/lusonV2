@@ -163,6 +163,22 @@ describe('the transport of the case contract', () => {
       .advance(1, { phase: 'in_transit', factory_case_number: '', note: 'Sale' }, csrf))
       .rejects.toMatchObject({ code: 'transition_not_allowed' });
   });
+  it('registers the verdict with the reported destination and the motive, and nothing about the loan (S7)', async () => {
+    let sent: Record<string, unknown> = {};
+    // The reply of a claim resolved after the change: the loan destination stays empty (S5, S7).
+    const api = createWarrantyCasesAPI(stub((url, init) => {
+      sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return json(resolvedCase({ loan_destination: null }));
+    }));
+    const record = await api.resolution(1, { verdict: 'repaired', reported_destination: 'customer',
+      note: 'Reparada por fábrica' }, csrf);
+    expect(record.verdict).toBe('repaired');
+    expect(record.reported_destination).toBe('customer');
+    expect(record.loan_destination).toBeNull();
+    // Exactly the three keys the contract states: no loan destination travels with the verdict, and a
+    // stored one is neither required by the payload nor produced by it.
+    expect(sent).toEqual({ verdict: 'repaired', reported_destination: 'customer', note: 'Reparada por fábrica' });
+  });
   it('reads the derived stock of used batteries as one table and refuses any other shape', async () => {
     const stockRow = { location_id: 1, model: 'NS60ZL', purchased: '0', factory_returns: '2',
       loans_returned: '1', delivered: '3', loans_given: '1', available: '5' };
