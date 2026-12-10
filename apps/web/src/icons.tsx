@@ -17,7 +17,9 @@ const paths = {
   // The metrics of a period: the axes of the acta and the three bars of the ranking.
   metrics: 'M4 4v16h16 M8 17v-5 M13 17V7 M18 17v-3',
 };
-export function Icon({ name }: { name: keyof typeof paths }) {
+/** The name of one drawn icon: the whole set the shell and its screens can state. */
+export type IconName = keyof typeof paths;
+export function Icon({ name }: { name: IconName }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
 export function Brand() {

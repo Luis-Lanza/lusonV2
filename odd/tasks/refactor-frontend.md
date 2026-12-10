@@ -135,11 +135,20 @@ commit when it closes.
   moving it would edit its own test; and the `stock-message`/`warranty-message` families belong to one
   area's stylesheet, which T5 will move back into that feature. **Lint went from 320 to 316 warnings
   without fixing anything**: six copies of one a11y notice now live in two places instead of six.
-- [ ] **T4 — `app/routes.ts` + `app/shell.tsx`, and the per-identity test.** One entry per screen with
+- [x] **T4 — `app/routes.ts` + `app/shell.tsx`, and the per-identity test.** One entry per screen with
   hash, title, authority and component; `App.tsx` reduced below 120 lines; the route table test of
   S6 written first and green before the extraction. Specs: S4, S5, S6. Route: `apps/web/src/app`,
   `apps/web/src/App.tsx`, `apps/web/src/{navigation.ts,App.test.tsx,navigation.test.ts}`.
   Commit: pending.
+  **Closed.** Part 1 wrote the net first (`1e5f864`): `appSurface.test.tsx`, 113 tests, 28 hashes × 4
+  identities with literal expectations, mutation-proved by the parent (removing one screen's gate makes
+  it fail). Part 2 landed the table and the frame: `app/routes.ts` states 27 entries with `hash`,
+  `route`, `title`, `main`, `menu`, `audience`, `tag`, `branches`, `unready`, `private` and
+  `component`; `app/shell.tsx` holds `maySee`/`tagReady`/`contentOf`/`viewOf` and the table-driven
+  navigation; the screen adapters moved to `app/screens.tsx`, `app/inventory.tsx` and `app/login.tsx`;
+  `navigation.ts` went from 102 lines of if-chains to 33 of lookups. **`App.tsx` is 98 lines** (from
+  629). `appSurface.test.tsx` and `App.test.tsx` were never edited — proven byte-identical to the
+  previous commit — which is what says no identity gained or lost a screen.
 - [ ] **T5 — Feature folders.** Move each screen into `features/<name>/` with `api.ts`, `model.ts`,
   `ui/` and its tests, one commit per feature, smallest first. Specs: S1, S5. Route:
   `apps/web/src/features`. Commit: pending.
@@ -295,3 +304,21 @@ commit when it closes.
   components. Three full runs on this tree failed 4, 2 and 0 tests over **four different tests**
   (`AccountAdministration` ×2, `App.test` ×2, `TransferPending` ×2), each green alone, none in a file
   T3 touched: the flake family again, now with three more instances and still pre-existing.
+- **L12.** T4 closed over two commits. The independent verifier compared base and candidate mount by
+  mount — 28 hashes × both main identities, menu labels and order, `aria-current`, title, `main` id,
+  inventory region, classes and URL — and found **56/56 identical**, no audience widened, and proved
+  that `validTransferLocation` and `parseSession`'s location bound are the same set over 23 values,
+  which is what makes replacing that gate with `audience: 'everyone'` exact rather than convenient. It
+  also found the one thing no test covered: **the twenty section navigators refused a click on the
+  section already shown, and the single `navigate` did not** — so a warehouse sitting on
+  `#/catalogo/baterias` who clicked «Catálogo» was thrown to `#/catalogo` with two new requests (four
+  from `#/garantias/usadas`), where the base did nothing. That is a behaviour change, it violates S5,
+  and it was fixed by declaring `inert` on the 18 entries the base gated that way — per section, never
+  per hash, with `#/inventario`, `#/transferencias`, `#/administracion` and `#/mi-contrasena`
+  deliberately left out because the base never gated them. New pins: `app/routes.test.ts` (the literal
+  27-row surface and the 13 hashes a branch is refused) and `app/navigationInert.test.tsx` (the four
+  inert cases, red 4/4 with the guard disabled). **Lesson worth keeping: the per-identity net pins what
+  each role sees, not how navigation behaves with itself** — two different properties, and only one was
+  covered until the verifier looked. Verified from the parent's tree: 322 tests across the four relevant
+  files, both key tests byte-identical to `1e5f864`, no test edited anywhere, full suite 5,839 passed |
+  1 skipped, typecheck 0, lint 315 (from 316).
