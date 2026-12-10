@@ -7,6 +7,7 @@
  * Money and weights stay exact integer units; no amount is ever coerced to a float (S8).
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
+import { createHttp } from './shared/http';
 
 export type MetricsErrorCode = 'invalid_request' | 'forbidden' | 'not_found'
   | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';
@@ -929,6 +930,8 @@ export function metricsInstantIsValid(value: string): boolean {
 }
 
 export function createMetricsAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
   return {
     /**
      * The metrics of one period of the actor's own branch. The answer is evidence only when it
@@ -937,24 +940,18 @@ export function createMetricsAPI(fetch: typeof globalThis.fetch = globalThis.fet
     async read(token: string, signal?: AbortSignal): Promise<MetricsAnswer> {
       let path: string;
       try { path = metricsPath(token); } catch { throw new MetricsAPIError('invalid_request', null); }
-      let reply: Response;
-      let raw: string;
-      try {
-        reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-        raw = await reply.text();
-      } catch (error) {
-        if (error instanceof MetricsAPIError) throw error;
-        throw metricsTransportFailure(error, signal);
-      }
-      const malformed = () => new MetricsAPIError('invalid_response', reply.status);
-      if (!metricsJSONContentType.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-      if (reply.status !== 200) {
+      const outcome = await http.send({ path, signal });
+      if (outcome.kind === 'refused') throw new MetricsAPIError('invalid_request', null);
+      if (outcome.kind === 'transport') throw new MetricsAPIError(outcome.failure, null);
+      const malformed = () => new MetricsAPIError('invalid_response', outcome.status);
+      if (!outcome.json) throw malformed();
+      if (outcome.status !== 200) {
         let code: MetricsErrorCode;
-        try { code = parseMetricsError(raw, reply.status); } catch { throw malformed(); }
-        throw new MetricsAPIError(code, reply.status);
+        try { code = parseMetricsError(outcome.raw, outcome.status); } catch { throw malformed(); }
+        throw new MetricsAPIError(code, outcome.status);
       }
       let answer: MetricsAnswer;
-      try { answer = parseMetricsAnswer(raw); } catch { throw malformed(); }
+      try { answer = parseMetricsAnswer(outcome.raw); } catch { throw malformed(); }
       if (metricsPeriodToken(answer.period) !== token) throw malformed();
       return answer;
     },

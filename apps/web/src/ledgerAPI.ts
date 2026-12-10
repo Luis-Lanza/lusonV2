@@ -12,9 +12,9 @@
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import {
-  metricsErrorMessages, metricsInstantIsValid, metricsInvalidResponseMessage, metricsJSONContentType,
-  metricsTransportFailure, type MetricsErrorCode,
+  metricsErrorMessages, metricsInstantIsValid, metricsInvalidResponseMessage, type MetricsErrorCode,
 } from './metricsAPI';
+import { createHttp } from './shared/http';
 
 /** The eight kinds the list mixes and the kind filter names, in the contract's own tokens (S7). */
 export type LedgerKind = 'sale' | 'purchase' | 'transfer' | 'settlement' | 'cash' | 'adjustment'
@@ -471,30 +471,25 @@ function parseLedgerError(raw: string, status: number): LedgerErrorCode {
 }
 
 export function createLedgerAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
   /** One read of the ledger: only its own 200 JSON answer is evidence about the branches. */
   async function read(path: string, signal?: AbortSignal): Promise<LedgerAnswer> {
     let asked: LedgerRequest;
     try { asked = ledgerRequest(path); } catch { throw new LedgerAPIError('invalid_request', null); }
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-      raw = await reply.text();
-    } catch (error) {
-      if (error instanceof LedgerAPIError) throw error;
-      const failure = metricsTransportFailure(error, signal);
-      throw new LedgerAPIError(failure.code, failure.status);
-    }
-    const malformed = () => new LedgerAPIError('invalid_response', reply.status);
+    const outcome = await http.send({ path, signal });
+    if (outcome.kind === 'refused') throw new LedgerAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new LedgerAPIError(outcome.failure, null);
+    const malformed = () => new LedgerAPIError('invalid_response', outcome.status);
     // A proxy page or a non-JSON body is never evidence about the branches.
-    if (!metricsJSONContentType.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 200) {
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== 200) {
       let code: LedgerErrorCode;
-      try { code = parseLedgerError(raw, reply.status); } catch { throw malformed(); }
-      throw new LedgerAPIError(code, reply.status);
+      try { code = parseLedgerError(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new LedgerAPIError(code, outcome.status);
     }
     let answer: LedgerAnswer;
-    try { answer = parseLedgerAnswer(raw); } catch { throw malformed(); }
+    try { answer = parseLedgerAnswer(outcome.raw); } catch { throw malformed(); }
     // The answer states the read it answered: a page, a size or a filter that differs is another read, and
     // the screen would print a page it never asked for beside a total it does not describe.
     if (answer.page !== asked.page || answer.page_size !== asked.page_size

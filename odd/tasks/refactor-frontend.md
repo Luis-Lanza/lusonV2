@@ -94,10 +94,19 @@ commit when it closes.
   pre-existing test edited. The slice is 456 lines (339 of them the new module and its tests): over
   the ~400-line review unit, and declared here because the movement and its pinning test cannot be
   separated.
-- [ ] **T2 — `shared/http.ts`.** One read/write pair carrying the content-type check, the CSRF regex
-  and header, the abort classifier and the error envelope, with the existing per-module differences
-  as options. Migrated module by module: the read-only GETs first. Specs: S3, S5. Route: the 21
-  `*API.ts` modules and `useInventory.ts`. Commit: pending.
+- [~] **T2 — `shared/http.ts`.** One read/write pair carrying the content-type check, the CSRF regex
+  and header, the abort classifier and the answer read, with the existing per-module differences as
+  options. Specs: S3, S5. Route: the 21 `*API.ts` modules and `useInventory.ts`. **Part 1 closed** in
+  `91d0ba2`: `shared/http.ts` (121 lines, imports nothing, returns an `HttpOutcome` value and never
+  throws, so every module keeps its own `*APIError`, admitted-status map and Spanish messages) plus
+  72 tests, and the three read-only GETs migrated (`metricsAPI`, `ledgerAPI`,
+  `metricsConsolidatedAPI`, +39/−51, no test edited). Independently verified PASS-with-findings;
+  decisions recorded in L7. **Part 2 open:** the 18 remaining `fetch(` sites. Two of them need
+  options the interface does not have yet — an extra request header (`X-Luson-Passive` in
+  `warrantyCasesAPI.ts:137`, `transferAPI.ts:29`, `useInventory.ts:35-37`) and a byte answer
+  (`arrayBuffer()` in `transferAPI.ts:86`, `transferUnifiedReconciliationAPI.ts:31`) — and
+  `warehouseTransfersAPI` must move before `metricsAPI` can drop its leftover
+  `metricsJSONContentType`/`metricsTransportFailure`.
 - [ ] **T3 — `shared/ui/`.** The repeated pieces the screens already duplicate: the money wrapper, the
   date cell that currently lives alone in `shared/`, the chips, the pager and the notice. Specs: S1,
   S5. Route: `apps/web/src/shared`. Commit: pending.
@@ -115,6 +124,19 @@ commit when it closes.
   wholesale sale. Specs: S8. Route: `apps/web/e2e`. Commit: pending.
 
 ## Follow-up
+
+- **`send` cannot tell a read from a write with no token (A1).** A `POST` carrying a body and no
+  `csrf` travels with no `X-CSRF-Token`, which is exactly what every module does today: the shape
+  check refuses a *malformed* token but the absence of one is a read's absence. Hardening it — a
+  non-GET method requiring a token, its own spec and its own test — is a separate slice, deliberately
+  not folded into a movement, and it is not pinned as behaviour today because pinning it would
+  freeze the hole.
+- **The removed `instanceof` rethrow (A2) is deliberate.** `metricsAPI`, `ledgerAPI` and
+  `metricsConsolidatedAPI` used to rethrow their own error class from the `catch` around the fetch.
+  After the movement nothing inside `http.send` can throw it (the function never throws), so the
+  guard is unreachable; the verifier proved the only way to observe the difference is a fetcher that
+  throws a module error class, which a real `fetch` cannot do. Any other thrown value is `network`,
+  which is the classifier's consistent answer.
 
 - **The web suite's load-sensitive tests, now measured instead of rumoured.** Eleven full runs on
   2026-12-09, split evenly around T1's diff: **six with the change (two red) and five on the base
@@ -179,3 +201,13 @@ commit when it closes.
   eleven full runs around the diff (six with T1, five on base, three distinct failing tests, none in a
   touched file) proved it pre-existing and load-driven — and it is now recorded in Follow-up with the
   numbers, so the next session does not have to re-measure it or mistake it for a regression.
+- **L7.** T2 part 1 closed in `91d0ba2`: `shared/http.ts` (121 lines) plus 72 tests and the three
+  read-only GETs migrated, +39/−51 in the modules, no pre-existing test edited, `npx vitest run`
+  5,593 passed | 1 skipped, typecheck 0, lint 320 = base. An independent verifier read it against the
+  base and returned PASS-with-findings after probing the token alphabet (header-injection strings,
+  non-ASCII, non-strings), an empty-string body, the exact request init, the abort classifier and the
+  content-type rule; its three advisories are A1 and A2 in Follow-up and A3 (a leftover export that
+  part 2 removes). Its probes were folded into `shared/http.test.ts` as durable tests, because part 2
+  routes eighteen more modules through the same function. Useful for part 2: every remaining `fetch(`
+  already sends `credentials:'same-origin'` and `cache:'no-store'`, so the options do not diverge —
+  what diverges is shape (extra headers, byte answers).

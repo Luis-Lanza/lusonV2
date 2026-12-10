@@ -9,10 +9,11 @@
 import { LosslessNumber, parse as parseJSON, stringify } from 'lossless-json';
 import { closingFirstBranch, closingMaxBranch } from './closingModel';
 import {
-  metricsErrorMessages, metricsInvalidResponseMessage, metricsJSONContentType, metricsInstantIsValid,
-  metricsTransportFailure, MetricsAPIError, parseMetricsAnswer, parseMetricsError,
+  metricsErrorMessages, metricsInvalidResponseMessage, metricsInstantIsValid,
+  MetricsAPIError, parseMetricsAnswer, parseMetricsError,
   type MetricsAnswer, type MetricsErrorCode,
 } from './metricsAPI';
+import { createHttp } from './shared/http';
 
 /** The two states a row publishes: a read, or the honest reason the branch has none (S9). */
 export type ConsolidatedMetricsState = 'metrics' | 'no_closing';
@@ -202,28 +203,23 @@ export function consolidatedProblem(code: MetricsErrorCode): string {
 // ---------------------------------------------------------------------------------
 
 export function createConsolidatedMetricsAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
   /** One read of the consolidated collection: only its own 200 JSON answer is evidence about the branches. */
   async function read(path: string, signal?: AbortSignal):
     Promise<readonly ConsolidatedBranchMetrics[]> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store',
-        signal });
-      raw = await reply.text();
-    } catch (error) {
-      if (error instanceof MetricsAPIError) throw error;
-      throw metricsTransportFailure(error, signal);
-    }
-    const malformed = () => new MetricsAPIError('invalid_response', reply.status);
+    const outcome = await http.send({ path, signal });
+    if (outcome.kind === 'refused') throw new MetricsAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new MetricsAPIError(outcome.failure, null);
+    const malformed = () => new MetricsAPIError('invalid_response', outcome.status);
     // A proxy page or a non-JSON body is never evidence about the branches.
-    if (!metricsJSONContentType.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 200) {
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== 200) {
       let code: MetricsErrorCode;
-      try { code = parseMetricsError(raw, reply.status); } catch { throw malformed(); }
-      throw new MetricsAPIError(code, reply.status);
+      try { code = parseMetricsError(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new MetricsAPIError(code, outcome.status);
     }
-    try { return parseConsolidatedMetrics(raw); } catch { throw malformed(); }
+    try { return parseConsolidatedMetrics(outcome.raw); } catch { throw malformed(); }
   }
 
   return {
