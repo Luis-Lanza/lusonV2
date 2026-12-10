@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import TransferDate from './shared/TransferDate';
-import Chip from './shared/ui/Chip';
-import Message from './shared/ui/Message';
-import { CatalogPricesAPIError, createCatalogPricesAPI } from './domains/catalogPricesAPI';
+import TransferDate from '../../shared/TransferDate';
+import Chip from '../../shared/ui/Chip';
+import Message from '../../shared/ui/Message';
+import { CatalogPricesAPIError, createCatalogPricesAPI } from '../../domains/catalogPricesAPI';
 import {
   branchTag, catalogAmountEntry, catalogKindColumns, catalogKindLabels, catalogKinds, catalogPricesDefaultPageSize,
   catalogPricesErrorMessages, catalogPricesListUnavailable, catalogPricesPageSizes, catalogWholesaleAbsenceLabel,
   formatCatalogMoney, polaritiesLabel, sharedPriceLabel, validateCatalogDestinations, wholesaleFailureMessage,
   type CatalogKind, type CatalogPriceResult, type CatalogPriceRow, type CatalogPricesErrorCode, type CatalogPricesPage,
   type WholesalePrice, type WholesalePriceResult,
-} from './domains/catalogPricesModel';
-import './shared/catalog-prices.css';
+} from '../../domains/catalogPricesModel';
+import '../../shared/catalog-prices.css';
 
 interface PricesState {
   readonly phase: 'loading' | 'ready' | 'error'; readonly page: CatalogPricesPage | null;

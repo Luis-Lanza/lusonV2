@@ -2,7 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import { catalogSectionFailureMessage } from './CatalogSectionBoundary';
+import { catalogSectionFailureMessage } from './features/catalog/CatalogSectionBoundary';
 import { identityOf } from './domains/model';
 import { useInventory } from './useInventory';
 

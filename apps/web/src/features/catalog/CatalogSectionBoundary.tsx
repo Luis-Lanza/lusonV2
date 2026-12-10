@@ -1,6 +1,6 @@
 import { Component, Fragment, type ReactNode } from 'react';
-import Message from './shared/ui/Message';
-import './shared/catalog-prices.css';
+import Message from '../../shared/ui/Message';
+import '../../shared/catalog-prices.css';
 
 /** The one message the reader sees when the section itself fails. */
 export const catalogSectionFailureMessage =

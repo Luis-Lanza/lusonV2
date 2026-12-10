@@ -1,5 +1,5 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { catalogPricesMaxPage, catalogPricesPageSizes } from './domains/catalogPricesModel';
+import { catalogPricesMaxPage, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
 
 // The suppliers of the warehouse: who brings the products the catalogue holds.
 // A supplier never offers stock variants: it offers catalogue ENTRIES, so a

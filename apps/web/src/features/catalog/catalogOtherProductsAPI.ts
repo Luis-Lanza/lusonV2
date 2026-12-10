@@ -5,7 +5,7 @@ import {
   type CatalogOtherProductsErrorCode, type CatalogOtherProductDraft, type CatalogOtherProductPage,
   type CatalogOtherProductRecord, type CatalogOtherProductsQuery,
 } from './catalogOtherProductsModel';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 
 /** One refused other-product operation: the code, and the status the server answered. */
 export class CatalogOtherProductsAPIError extends Error {

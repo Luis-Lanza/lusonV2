@@ -4,7 +4,7 @@ import CatalogPrices from './CatalogPrices';
 import {
   catalogPriceDestinationMessage, catalogPriceOrderMessage, catalogPriceWholesaleMessage,
   catalogPricesErrorMessages, catalogPricesListUnavailable,
-} from './domains/catalogPricesModel';
+} from '../../domains/catalogPricesModel';
 
 const csrf = 'c'.repeat(43);
 const json = (body: string, status = 200) => new Response(body, { status, headers: { 'Content-Type': 'application/json' } });

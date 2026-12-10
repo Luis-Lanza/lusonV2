@@ -7,7 +7,7 @@ import {
   type SupplierInput, type SupplierListPage, type SupplierListQuery, type SupplierRecord,
   type SuppliersErrorCode,
 } from './catalogSuppliersModel';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 
 /** One refused supplier operation: the code, and the status the server answered. */
 export class SuppliersAPIError extends Error {

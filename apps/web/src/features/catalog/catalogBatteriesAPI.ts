@@ -1,5 +1,5 @@
-import { catalogPricesPath, validCatalogPricesQuery, type CatalogPricesQuery } from './domains/catalogPricesModel';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { catalogPricesPath, validCatalogPricesQuery, type CatalogPricesQuery } from '../../domains/catalogPricesModel';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 import {
   canonicalCatalogBatteryCreate, canonicalCatalogBatteryIdentity, catalogBatteriesMaxID,
   matchesCatalogBatteryCreate, matchesCatalogBatteryIdentity, parseCatalogBatteriesError,

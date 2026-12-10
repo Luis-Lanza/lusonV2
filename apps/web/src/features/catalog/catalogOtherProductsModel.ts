@@ -1,5 +1,5 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { catalogPricesMaxPage, catalogPricesPageSizes } from './domains/catalogPricesModel';
+import { catalogPricesMaxPage, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
 
 // The other products of the warehouse catalogue: a free-form name and the custom
 // fields the operator assigns to that product, one product per record. The kind
