@@ -489,3 +489,18 @@ commit when it closes.
   invert the seam instead of removing it. Cutting those recoveries loose is behaviour work, which means
   the strong lock belongs to the same later vertical as `App.tsx` and the oversized modules — not to a
   movement.
+
+- **L22.** After round 9 the branch's own rot surfaced, and it was mine: nine rounds moved modules while
+  `apps/web/e2e/transfer-unified/fixture.tsx` kept importing `src/TransferPending`, `src/model` and the
+  reconciliation fixtures at their old flat paths. **No gate could see it** — `tsconfig.e2e.json` included
+  `e2e/**/*.ts` and the file is `.tsx`, `npm run lint` scopes to `src`, and no playwright project matches
+  that folder — so the repair (`677f8ce`) was verified by the one command that typechecks what the configs
+  skip, plus a sweep of all 254 relative specifiers under `apps/web/e2e/` with the three old ones as the
+  negative control. The mechanism is now its own unit: widening the include so the next rot is visible.
+  **And the integrity accounting got corrected here, because «no test edited» was imprecise.** Measured
+  across the whole branch, test files changed in three ways: **52 import-path repoints** (a test following
+  the module it imports — part of the move, not an edit), **10 new test files** (additions only, zero
+  deleted lines), and **exactly one non-import line of content in the entire branch**, the fixture path in
+  `SalesHistory.test.tsx` authorised in writing before it was touched. The honest form of the claim, and
+  the one a reviewer can check: in 35 commits no assertion, expected value or timeout of an existing test
+  changed.
