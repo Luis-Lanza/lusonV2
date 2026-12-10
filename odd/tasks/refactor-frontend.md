@@ -179,8 +179,20 @@ commit when it closes.
   moved file's line count identical. `point-of-sale.css` stays at the root by decision B: its consumer
   test reads the sheet from disk, and the standing rule is that no pre-existing test is edited — which is
   what lets every round claim a pure move. It travels in round 9 with `features/pos`.
-- [ ] **T6 — Linter locks.** `no-restricted-imports` between features, one barrel per feature, the
-  size warning. Specs: S7. Route: `apps/web/biome.jsonc`. Commit: pending.
+- [~] **T6 — Linter locks.** `no-restricted-imports` between features, one barrel per feature, the
+  size warning. Specs: S7. Route: `apps/web/biome.jsonc`. **Weak lock in** in this unit's commit: a
+  `noRestrictedImports` override scoped to `src/features/**` at level `error` forbids any relative
+  specifier that resolves into a sibling feature, with a message that says what to do instead (reach
+  `shared/`, `domains/` or `app/`, or move the shared contract into `domains/`). Proven by mutation: a
+  forbidden import fails `npm run lint` with that exact message, and the same mutation with the rule
+  off does not — so the error is the rule's, not a pre-existing one. The specifier list is written out
+  per feature name on purpose: Biome matches the glob against the specifier string, so `**/ledger/**`
+  would also catch a legitimate `../../shared/ledger/ui`. **Still open:** the strong rule (a feature
+  may not read anything at the `src/` root), the one-barrel-per-feature rule and the oversized-file
+  warning. The strong rule is only writable once the two declared root reads are homed:
+  `src/useInventory` into `app/`, and `src/point-of-sale.css` into `features/pos` with the test that
+  reads the sheet from disk moving with it. Depth coverage today is relative levels 1 and 2, which
+  matches the planned `features/<name>/{api.ts,model.ts,ui/,*.test.ts}` shape.
 - [ ] **T7 — The money paths end to end.** Browser coverage of issuing, collecting and cancelling a
   wholesale sale. Specs: S8. Route: `apps/web/e2e`. Commit: pending.
 
@@ -367,3 +379,17 @@ commit when it closes.
   `icons` went to `shared/ui`. Verified: `grep` shows no upward edge from `domains/`, every changed line
   is an import path, every moved file keeps its line count, 5,839 passed | 1 skipped, typecheck 0,
   lint 315.
+- **L15.** Rounds 1-3 of the folder work closed: `features/proformas` (13 files, 25 lines),
+  `features/wholesale` (13 files, 34 lines) and `features/closing` (24 renames, 56 lines), every changed
+  line an import path, every moved file keeping its line count, suite at base parity each time. Two rules
+  were derived rather than invented and now govern the rest: **the primary screen is the one lowest in
+  its cluster's own import graph** (the one its siblings read) and becomes `ui.tsx`/`model.ts`/`api.ts`,
+  every other screen keeping its subject name; and **a stylesheet-reading test travels with its sheet**,
+  which `ClosingDecision.test.tsx` proved by needing no edit at all. Declared root exceptions while the
+  migration runs: `../../useInventory` (the shell's controller, 23 screens) and
+  `../../point-of-sale.css` (waits for round 9). **Remaining: rounds 4-9** — `transfer` (3 screens, ~40
+  modules, the largest), then `warranty`, `stock`, `admin`, `catalog` and last `pos`.
+- **L16.** The weak linter lock landed and was proven by mutation: a feature importing a sibling feature
+  is now a build error with a message that names the way out, and the same import passes when the rule is
+  off. Deliberately not the strong rule yet — it would have to carve out the two declared root reads,
+  and a carve-out list is the rot this lock exists to prevent.

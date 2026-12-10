@@ -51,6 +51,66 @@
   },
   "overrides": [
     {
+      // The one prohibition that must never be broken (S7): a feature folder is a leaf of
+      // the feature graph. features/<a> importing features/<b> is what made one screen's
+      // change ripple into another and is the reason the folders exist, so it is an error,
+      // not a review note. A feature reaches down to src/shared/, src/domains/ or src/app/.
+      //
+      // Deliberately still allowed: a feature reading a module left at the src/ root
+      // (`../../useInventory`, `../../point-of-sale.css`). Forbidding that is the strong
+      // rule and belongs to the end of the migration, when nothing is left at the root;
+      // writing it now would need a carve-out list that rots.
+      "includes": ["src/features/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    // One dotdot is a sibling feature of a file at features/<name>/, two
+                    // dotdots is one of a file inside features/<name>/ui/, and the long
+                    // `../../features/<name>/` form resolves to the same sibling. Every
+                    // feature name is listed for every feature, because the override
+                    // cannot tell which feature it is linting — and each one has to be
+                    // named here when it is created.
+                    "group": [
+                      "../ledger",
+                      "../ledger/**",
+                      "../proformas",
+                      "../proformas/**",
+                      "../wholesale",
+                      "../wholesale/**",
+                      "../closing",
+                      "../closing/**",
+                      "../../ledger",
+                      "../../ledger/**",
+                      "../../proformas",
+                      "../../proformas/**",
+                      "../../wholesale",
+                      "../../wholesale/**",
+                      "../../closing",
+                      "../../closing/**",
+                      "../../features/ledger",
+                      "../../features/ledger/**",
+                      "../../features/proformas",
+                      "../../features/proformas/**",
+                      "../../features/wholesale",
+                      "../../features/wholesale/**",
+                      "../../features/closing",
+                      "../../features/closing/**"
+                    ],
+                    "message": "A feature may not import another feature. features/<a> and features/<b> are peers: reach down to src/shared/, src/domains/ or src/app/, or move the contract both screens need into src/domains/. This edge is what the feature folders exist to remove (odd/tasks/refactor-frontend.md, S7)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       // The boundary that keeps src/shared/ from becoming a dumping ground:
       // shared modules sit at the bottom of the import graph and may not reach up.
       "includes": ["src/shared/**"],
