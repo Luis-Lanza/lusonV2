@@ -2,6 +2,7 @@ import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import { createCatalogPricesAPI } from './catalogPricesAPI';
 import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './pointOfSaleModel';
 import { centsToMoney, moneyCents } from './shared/money';
+import { createHttp, csrfTokenIsValid } from './shared/http';
 import {
   defaultQuotePageSize, maxQuoteID, maxQuoteLines, maxQuotePage, maxQuoteQuantity, maxValidDays,
   minValidDays, quotePageSizes, validQuoteSearch,
@@ -684,61 +685,42 @@ export class ProformasAPIError extends Error {
   }
 }
 
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-const csrfToken = /^[A-Za-z0-9_-]+$/;
-
-function aborted(error: unknown, signal?: AbortSignal): boolean {
-  return signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-}
-
-function failure(reply: Response, raw: string, status: number): never {
+function failure(raw: string, status: number): never {
   let detail: ProformasErrorDetail;
-  try { detail = parseProformasError(raw, status); } catch { throw new ProformasAPIError('invalid_response', reply.status); }
+  try { detail = parseProformasError(raw, status); } catch { throw new ProformasAPIError('invalid_response', status); }
   throw new ProformasAPIError(detail.code, status, detail.catalog_entry_id, detail.minimum);
 }
 
 export function createProformasAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
   const prices = createCatalogPricesAPI(fetch);
+  const http = createHttp(fetch);
 
-  async function read(reply: Response, signal?: AbortSignal): Promise<string> {
-    try { return await reply.text(); } catch (error) {
-      throw new ProformasAPIError(aborted(error, signal) ? 'aborted' : 'network', null);
-    }
+  /**
+   * One request of this module, judged by this module: the transport's own two failures become its
+   * codes, a body that is not this API's JSON is `invalid_response` under the status it came with,
+   * and any other status is the quote's refusal envelope.
+   */
+  async function request(path: string, method: 'GET' | 'POST', status: number,
+    signal?: AbortSignal, body?: string, csrf?: string): Promise<string> {
+    const outcome = await http.send({ path, method, signal,
+      ...(body === undefined ? {} : { body }), ...(csrf === undefined ? {} : { csrf }) });
+    if (outcome.kind === 'refused') throw new ProformasAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new ProformasAPIError(outcome.failure, null);
+    if (!outcome.json) throw new ProformasAPIError('invalid_response', outcome.status);
+    if (outcome.status !== status) failure(outcome.raw, outcome.status);
+    return outcome.raw;
   }
 
   async function get<T>(path: string, status: number, parse: (raw: string) => T,
     signal?: AbortSignal): Promise<T> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-      raw = await read(reply, signal);
-    } catch (error) {
-      if (error instanceof ProformasAPIError) throw error;
-      throw new ProformasAPIError(aborted(error, signal) ? 'aborted' : 'network', null);
-    }
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw new ProformasAPIError('invalid_response', reply.status);
-    if (reply.status !== status) failure(reply, raw, reply.status);
-    try { return parse(raw); } catch { throw new ProformasAPIError('invalid_response', reply.status); }
+    const raw = await request(path, 'GET', status, signal);
+    try { return parse(raw); } catch { throw new ProformasAPIError('invalid_response', status); }
   }
 
   /** One write: the token and the canonical body are frozen before the first await. */
   async function post(path: string, body: string, csrf: string, status: number,
     signal?: AbortSignal): Promise<string> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body });
-      raw = await read(reply, signal);
-    } catch (error) {
-      if (error instanceof ProformasAPIError) throw error;
-      throw new ProformasAPIError(aborted(error, signal) ? 'aborted' : 'network', null);
-    }
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw new ProformasAPIError('invalid_response', reply.status);
-    if (reply.status !== status) failure(reply, raw, reply.status);
-    return raw;
+    return request(path, 'POST', status, signal, body, csrf);
   }
 
   return {
@@ -773,7 +755,7 @@ export function createProformasAPI(fetch: typeof globalThis.fetch = globalThis.f
       let body: string;
       let sent: CreateQuoteInput;
       try {
-        if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         sent = canonicalCreateQuoteInput(input);
         body = JSON.stringify(sent);
       } catch { throw new ProformasAPIError('invalid_request', null); }
@@ -791,7 +773,7 @@ export function createProformasAPI(fetch: typeof globalThis.fetch = globalThis.f
       let body: string;
       let sent: VoidQuoteInput;
       try {
-        if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         path = quoteVoidPath(id);
         sent = canonicalVoidQuoteInput(input);
         body = JSON.stringify(sent);

@@ -5,6 +5,7 @@
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import { moneyCents } from './shared/money';
+import { createHttp, csrfTokenIsValid } from './shared/http';
 import {
   canonicalPurchaseInput, canonicalPurchaseModelCode, canonicalPurchaseReversalInput,
   kgMilliFromWire, purchaseHistoryMaxPage, purchaseMaxBalanceRows, purchaseMaxID, purchaseMaxLines,
@@ -781,60 +782,39 @@ export class PurchaseAPIError extends Error {
   }
 }
 
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-const csrfToken = /^[A-Za-z0-9_-]+$/;
-
-function transportFailure(error: unknown, signal?: AbortSignal): PurchaseAPIError {
-  const aborted = signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-  return new PurchaseAPIError(aborted ? 'aborted' : 'network', null);
-}
-
-async function readText(reply: Response, signal?: AbortSignal): Promise<string> {
-  try { return await reply.text(); } catch (error) { throw transportFailure(error, signal); }
-}
-
 export function createPurchaseAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
-  async function get<T>(path: string, parse: (raw: string) => T, signal?: AbortSignal): Promise<T> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal });
-      raw = await readText(reply, signal);
-    } catch (error) {
-      if (error instanceof PurchaseAPIError) throw error;
-      throw transportFailure(error, signal);
-    }
-    const malformed = () => new PurchaseAPIError('invalid_response', reply.status);
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 200) {
+  const http = createHttp(fetch);
+
+  /**
+   * One request of this module, judged by this module: the transport's own two failures become its
+   * codes, a body that is not this API's JSON is `invalid_response` under the status it came with,
+   * and any other status is the purchase's refusal envelope.
+   */
+  async function request(path: string, method: 'GET' | 'POST', status: number,
+    signal?: AbortSignal, body?: string, csrf?: string): Promise<string> {
+    const outcome = await http.send({ path, method, signal,
+      ...(body === undefined ? {} : { body }), ...(csrf === undefined ? {} : { csrf }) });
+    if (outcome.kind === 'refused') throw new PurchaseAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new PurchaseAPIError(outcome.failure, null);
+    const malformed = () => new PurchaseAPIError('invalid_response', outcome.status);
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== status) {
       let code: PurchaseErrorCode;
-      try { code = parsePurchaseError(raw, reply.status); } catch { throw malformed(); }
-      throw new PurchaseAPIError(code, reply.status);
+      try { code = parsePurchaseError(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new PurchaseAPIError(code, outcome.status);
     }
-    try { return parse(raw); } catch { throw malformed(); }
+    return outcome.raw;
+  }
+
+  async function get<T>(path: string, parse: (raw: string) => T, signal?: AbortSignal): Promise<T> {
+    const raw = await request(path, 'GET', 200, signal);
+    try { return parse(raw); } catch { throw new PurchaseAPIError('invalid_response', 200); }
   }
 
   async function post<T>(path: string, body: string, csrf: string,
     parse: (raw: string) => T, signal?: AbortSignal): Promise<T> {
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body });
-      raw = await readText(reply, signal);
-    } catch (error) {
-      if (error instanceof PurchaseAPIError) throw error;
-      throw transportFailure(error, signal);
-    }
-    const malformed = () => new PurchaseAPIError('invalid_response', reply.status);
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== 201) {
-      let code: PurchaseErrorCode;
-      try { code = parsePurchaseError(raw, reply.status); } catch { throw malformed(); }
-      throw new PurchaseAPIError(code, reply.status);
-    }
-    try { return parse(raw); } catch { throw malformed(); }
+    const raw = await request(path, 'POST', 201, signal, body, csrf);
+    try { return parse(raw); } catch { throw new PurchaseAPIError('invalid_response', 201); }
   }
 
   return {
@@ -843,7 +823,7 @@ export function createPurchaseAPI(fetch: typeof globalThis.fetch = globalThis.fe
       let sent: PurchaseInput;
       let body: string;
       try {
-        if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         sent = canonicalPurchaseInput(input);
         body = JSON.stringify(sent);
       } catch { throw new PurchaseAPIError('invalid_request', null); }
@@ -882,7 +862,7 @@ export function createPurchaseAPI(fetch: typeof globalThis.fetch = globalThis.fe
       let body: string;
       let path: string;
       try {
-        if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new Error('Missing CSRF token');
+        if (!csrfTokenIsValid(csrf)) throw new Error('Missing CSRF token');
         if (!purchaseReversible(row)) throw new Error('Not reversible');
         path = purchaseReversePath(row.id);
         sent = canonicalPurchaseReversalInput(input);

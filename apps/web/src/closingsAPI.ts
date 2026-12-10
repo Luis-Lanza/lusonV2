@@ -31,6 +31,7 @@ import {
   type CountPayloadLine, type DrawerPayload, type MaterialCountedInput,
 } from './closingModel';
 import { formatMoney } from './shared/money';
+import { createHttp, csrfTokenIsValid } from './shared/http';
 
 export type ClosingErrorCode =
   | 'invalid_request' | 'unauthenticated' | 'forbidden' | 'not_found' | 'method_not_allowed'
@@ -1280,48 +1281,35 @@ export class ClosingAPIError extends Error {
   }
 }
 
-const jsonHeader = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
-const csrfToken = /^[A-Za-z0-9_-]+$/;
-
-function transportFailure(error: unknown, signal?: AbortSignal): ClosingAPIError {
-  const aborted = signal?.aborted === true
-    || (typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError');
-  return new ClosingAPIError(aborted ? 'aborted' : 'network', null);
-}
-
-async function readText(reply: Response, signal?: AbortSignal): Promise<string> {
-  try { return await reply.text(); } catch (error) { throw transportFailure(error, signal); }
-}
-
 export function createClosingAPI(fetch: typeof globalThis.fetch = globalThis.fetch) {
+  const http = createHttp(fetch);
+
+  /**
+   * One request of this module, judged by this module, with the token rule of this module: it frames
+   * a header set on every request, and the token travels on POST and nowhere else -- not on "a
+   * request with a body", because offering a settlement carries no body at all and still proves the
+   * write (S3).
+   */
   async function send<T>(method: 'GET' | 'POST', path: string, status: number,
     parse: (raw: string) => T, body: string | null, csrf: string,
     signal?: AbortSignal): Promise<T> {
-    const headers = new Headers();
-    if (body !== null) headers.set('Content-Type', 'application/json');
-    if (method === 'POST') headers.set('X-CSRF-Token', csrf);
-    let reply: Response;
-    let raw: string;
-    try {
-      reply = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store', signal,
-        headers, ...(body === null ? {} : { body }) });
-      raw = await readText(reply, signal);
-    } catch (error) {
-      if (error instanceof ClosingAPIError) throw error;
-      throw transportFailure(error, signal);
-    }
-    const malformed = () => new ClosingAPIError('invalid_response', reply.status);
-    if (!jsonHeader.test(reply.headers.get('Content-Type') ?? '')) throw malformed();
-    if (reply.status !== status) {
+    const outcome = await http.send({ path, method, signal,
+      ...(body === null ? {} : { body }),
+      ...(method === 'POST' ? { csrf } : { headers: {} }) });
+    if (outcome.kind === 'refused') throw new ClosingAPIError('invalid_request', null);
+    if (outcome.kind === 'transport') throw new ClosingAPIError(outcome.failure, null);
+    const malformed = () => new ClosingAPIError('invalid_response', outcome.status);
+    if (!outcome.json) throw malformed();
+    if (outcome.status !== status) {
       let refusal: ClosingRefusal;
-      try { refusal = parseClosingRefusal(raw, reply.status); } catch { throw malformed(); }
-      throw new ClosingAPIError(refusal.code, reply.status, refusal);
+      try { refusal = parseClosingRefusal(outcome.raw, outcome.status); } catch { throw malformed(); }
+      throw new ClosingAPIError(refusal.code, outcome.status, refusal);
     }
-    try { return parse(raw); } catch { throw malformed(); }
+    try { return parse(outcome.raw); } catch { throw malformed(); }
   }
 
   function token(csrf: string): string {
-    if (typeof csrf !== 'string' || !csrfToken.test(csrf)) throw new ClosingAPIError('invalid_request', null);
+    if (!csrfTokenIsValid(csrf)) throw new ClosingAPIError('invalid_request', null);
     return csrf;
   }
 
