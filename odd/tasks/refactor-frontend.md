@@ -166,6 +166,9 @@ commit when it closes.
     identical on both sides of the move. **Round 5 closed** in `42f3582`: `features/warranty`, 12 files, 32
     import lines, 4,093 lines identical; its models and transport were already in `domains/`, so no
     `api.ts`, no `model.ts` and nothing renamed.
+    **Round 6 closed** in `33fc453`: `features/stock` (three screens, three transports, three models, two
+    stylesheets, nine tests, 20 files, 37 import lines, 11,901 lines identical). **Rounds 7-9 open:**
+    `features/admin` (2), `features/catalog` (5), `features/pos` (2).
   - **Rounds 5-9:** `features/warranty` (4), `features/stock` (3), `features/admin` (2),
     `features/catalog` (5), and last `features/pos` — which owns nothing until `pointOfSaleModel` and
     `salesAPI` are homed, so `PointOfSale.tsx` and `SalesHistory.tsx` are the only screens still flat at
@@ -439,3 +442,17 @@ commit when it closes.
   folders the lock does not know about. A lock that lists its folders by hand rots exactly this way, and
   every remaining round would widen the gap — so the fix adds all nine planned names at once, not the two
   that are missing.
+
+- **L19.** Round 6 closed in `33fc453`: `features/stock`, twenty files and thirty-seven import lines with
+  11,901 lines identical. It is the **first round that renames nothing**, and that is the naming rule
+  being applied rather than skipped: the three screens form a star (none imports another), so no screen is
+  lowest in the cluster's graph and none earns `ui.tsx`. The rule's boundary is now explicit — **`ui.tsx`
+  marks a feature whose contract has a root; a star has no root**, and the route table already names the
+  landing entry, so the folder does not repeat it. No `api.ts` either (three transports, none canonical)
+  and no `model.ts` (three models, none homed in `domains/`). `Purchases.tsx` is the round's one placement
+  judgement and it is recorded rather than left to a future reader: the branch's purchases desk lives in
+  `features/stock` because it is the third importer of `stock-entry.css` and shares the stock-entry panel
+  family — splitting it out would have created the sibling-feature edge the lock forbids. `usedStockModel`
+  stayed in `domains/` although warranty screens use it: a module's home is decided by who reads it, not by
+  whose screens happen to feature it. `../../useInventory` grew by one module (`Purchases`) and remains the
+  single blocker of the strong rule.
