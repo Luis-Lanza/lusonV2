@@ -161,8 +161,9 @@ commit when it closes.
     `metricsAPI` (a generic transport with no rule of its own) and `catalog-prices.css`,
     `point-of-sale.css`, `administration.css`.
   - **Rounds 1-3, closed:** `features/proformas` (2 screens, 3 modules), `features/wholesale` (2/6),
-    `features/closing` (6 screens, 7 modules). **Round 4 open:** `features/transfer` (3 screens, 40
-    modules, with `transferModel` staying in `domains/`).
+    `features/closing` (6 screens, 7 modules). **Round 4 closed** in `63aee64`: `features/transfer`, 96
+    files (14 screens/components, 28 modules, 10 stylesheets, 44 tests), 175 import lines and 22,651 lines
+    identical on both sides of the move.
   - **Rounds 5-9:** `features/warranty` (4), `features/stock` (3), `features/admin` (2),
     `features/catalog` (5), and last `features/pos` — which owns nothing until `pointOfSaleModel` and
     `salesAPI` are homed, so `PointOfSale.tsx` and `SalesHistory.tsx` are the only screens still flat at
@@ -403,3 +404,24 @@ commit when it closes.
   is now a build error with a message that names the way out, and the same import passes when the rule is
   off. Deliberately not the strong rule yet — it would have to carve out the two declared root reads,
   and a carve-out list is the rot this lock exists to prevent.
+
+- **L17.** Round 4 closed in `63aee64`: `features/transfer`, the largest cluster, 96 files and 175 import
+  lines with 22,651 lines identical on both sides. Two things made it different from rounds 1-3. First, the
+  cluster was **not** closed, so every root module was judged by its whole importer set before moving: the
+  recoveries, the stores, the hooks and `sourceInventory` moved because every importer is a transfer file,
+  and `useInventory`/`useRealtime` stayed because they are not. Moving everything with `transfer` in the
+  name would have created the upward edge the lock exists to forbid. Second, the round stopped before
+  writing, and correctly: the brief said «repoint every importer» while forbidding `app/routes.ts` and
+  `app/shell.tsx`, which import a recovery type and a screen helper. **The scope was the parent's error** —
+  repointing an importer is part of the move — and two import-only lines were authorised. Expect the same
+  conversation whenever the shell needs a module that lives in a feature. **Naming rule, now written down
+  because rounds 1-4 were applying it implicitly:** the primary screen is the one lowest in its cluster's
+  own import graph and becomes `ui.tsx`; a transport takes the canonical `api.ts` name only when the cluster
+  has exactly one and it belongs to the primary corridor (transfer has three, so none is renamed); a model
+  already homed in `domains/` never becomes `model.ts`. The seam is two-way now and that is the honest
+  state: the feature reads `../../useInventory` 29 times and `useInventory` reads nine transfer modules —
+  the same edges as before under new paths, with no new cycle. Homing `useInventory` into `app/` is what
+  still blocks the strong rule. Declared test-only root reads, now precedents: `../../App` and
+  `../../test-fixtures`. One test stayed at the root because it imports only `domains/`
+  (`transferUnifiedReconciliationActivity`), and one e2e fixture has been stale since round A, recorded in
+  Follow-up because no check can see it.
