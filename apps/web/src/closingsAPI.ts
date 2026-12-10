@@ -30,7 +30,7 @@ import {
   type ClosingRound, type ClosingStatus,
   type CountPayloadLine, type DrawerPayload, type MaterialCountedInput,
 } from './closingModel';
-import { formatMoney } from './pointOfSaleModel';
+import { formatMoney } from './shared/money';
 
 export type ClosingErrorCode =
   | 'invalid_request' | 'unauthenticated' | 'forbidden' | 'not_found' | 'method_not_allowed'

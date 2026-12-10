@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatMoney, moneyCents } from './pointOfSaleModel';
+import { formatMoney, moneyCents } from './shared/money';
 import { createWholesaleBusinessesAPI, WholesaleBusinessesAPIError } from './wholesaleBusinessesAPI';
 import {
   wholesaleBusinessAddressLine, wholesaleBusinessContactLine, wholesaleBusinessesDefaultPageSize,

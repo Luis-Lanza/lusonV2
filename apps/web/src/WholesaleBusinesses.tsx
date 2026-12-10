@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { centsToMoney, formatMoney, moneyCents } from './pointOfSaleModel';
+import { centsToMoney, formatMoney, moneyCents } from './shared/money';
 import TransferDate from './shared/TransferDate';
 import { createWholesaleBusinessesAPI, WholesaleBusinessesAPIError } from './wholesaleBusinessesAPI';
 import {

@@ -1,7 +1,8 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import type { Item } from './model';
 import type { WholesalePriceRow } from './catalogPricesModel';
-import { centsToMoney, formatMoney, moneyCents, parseTypedMoney, type Polarity } from './pointOfSaleModel';
+import type { Polarity } from './pointOfSaleModel';
+import { centsToMoney, formatMoney, moneyCents, parseTypedMoney } from './shared/money';
 import { parseWholesaleBusinessValue, type WholesaleBusiness } from './wholesaleBusinessesModel';
 
 // The warehouse's wholesale desk: a sale is a business of the registry, a set of batteries

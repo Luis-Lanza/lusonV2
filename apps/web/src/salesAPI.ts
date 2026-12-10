@@ -2,12 +2,13 @@ import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import { parseVariantIdentity, validSearch, type VariantIdentity } from './model';
 import { canonicalReturnReason, saleReturnKeyShape } from './saleReturnModel';
 import {
-  centsToMoney, maxCartLines, maxCustomerAddress, maxCustomerDocument, maxCustomerName, maxCustomerPhone,
+  maxCartLines, maxCustomerAddress, maxCustomerDocument, maxCustomerName, maxCustomerPhone,
   maxQuantity, maxSaleUnits, maxSerialLength, maxWarrantyMonths,
-  minWarrantyMonths, moneyCents, warrantyCustomerFields,
+  minWarrantyMonths, warrantyCustomerFields,
   type CreateSaleInput, type PaymentWire, type SaleUnitWire, type SellablePage, type SellableVariant,
   type WarrantyCustomerField,
 } from './pointOfSaleModel';
+import { centsToMoney, moneyCents } from './shared/money';
 
 /**
  * Transport of the branch point of sale and of its history. Every answer is admitted

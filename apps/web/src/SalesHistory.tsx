@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from './shared/TransferDate';
-import { customerLabel, formatMoney, moneyCents, paymentLabel, warrantyLabel, type SaleCustomer } from './pointOfSaleModel';
+import { customerLabel, paymentLabel, warrantyLabel, type SaleCustomer } from './pointOfSaleModel';
+import { formatMoney, moneyCents } from './shared/money';
 import {
   SalesAPIError, createSalesAPI, saleDetailUnavailable, salesDefaultPageSize, salesErrorMessages,
   salesHistoryUnavailable, salesPageSizes, warrantyPath, type SaleDetail, type SaleDetailLine,

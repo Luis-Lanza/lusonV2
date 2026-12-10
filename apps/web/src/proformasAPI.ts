@@ -1,6 +1,7 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import { createCatalogPricesAPI } from './catalogPricesAPI';
-import { centsToMoney, maxCustomerDocument, maxCustomerName, maxCustomerPhone, moneyCents } from './pointOfSaleModel';
+import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './pointOfSaleModel';
+import { centsToMoney, moneyCents } from './shared/money';
 import {
   defaultQuotePageSize, maxQuoteID, maxQuoteLines, maxQuotePage, maxQuoteQuantity, maxValidDays,
   minValidDays, quotePageSizes, validQuoteSearch,

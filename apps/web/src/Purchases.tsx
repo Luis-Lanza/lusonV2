@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import TransferDate from './shared/TransferDate';
-import { formatMoney, parseTypedMoney, settlement, typedMoney, type PaymentSplit } from './pointOfSaleModel';
+import { settlement, type PaymentSplit } from './pointOfSaleModel';
+import { formatMoney, parseTypedMoney, typedMoney } from './shared/money';
 import {
   buildPurchaseInput, canonicalPurchaseModelCode, canonicalPurchaseReason, canonicalPurchaseReversalInput,
   formatKg, formatSignedMoney, lineAmountCents, newPurchaseOperationKey,

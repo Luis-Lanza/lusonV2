@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { closingDifferenceName, closingMaterialQuantityText, closingMoneyText } from './closingModel';
+import { closingDifferenceName, closingMaterialQuantityText } from './closingModel';
+import { moneyText } from './shared/money';
 import TransferDate from './shared/TransferDate';
 import {
   createMetricsAPI, metricsErrorMessages, metricsPeriodToken, MetricsAPIError,
@@ -57,7 +58,6 @@ const initialMetricsState: MetricsState = Object.freeze({
   phase: 'loading', answer: null, problem: '', periods: [],
 });
 
-const money = (cents: bigint): string => closingMoneyText(cents);
 /** A quantity is written by the settlement's own formatter: `78` units and `214,500` kilos. */
 const units = (value: number): string => closingMaterialQuantityText('unit', BigInt(value) * 1000n);
 const kilos = (value: bigint): string => closingMaterialQuantityText('kg', value);
@@ -113,10 +113,10 @@ function cashReading(
   }
   const difference = cash.difference_cents;
   if (cash.counted_cents === null) {
-    return { value: money(cash.expected_cents), note: 'todavía no se contó' };
+    return { value: moneyText(cash.expected_cents), note: 'todavía no se contó' };
   }
   return {
-    value: money(cash.counted_cents),
+    value: moneyText(cash.counted_cents),
     note: difference === null ? 'contada' : `contada · ${closingDifferenceName(difference).toLowerCase()}`,
   };
 }
@@ -132,7 +132,7 @@ function fundReading(
   if (fund.replacement_cents === null) {
     return { value: 'Sin declarar', note: 'el Almacén todavía no lo declaró' };
   }
-  return { value: money(fund.replacement_cents), note: 'recambio del Almacén' };
+  return { value: moneyText(fund.replacement_cents), note: 'recambio del Almacén' };
 }
 
 /** The delivery of the period: the counted units and kilos, never a zero nobody counted. */
@@ -168,7 +168,7 @@ function PeriodFigures({ answer }: { answer: BranchAnswer }) {
   const materials = materialReading(answer.materials, answer.period.kind);
   return <section className="metrics-figures" aria-label="Lo que dejó el período">
     <dl>
-      <Figure title="Plata del período" value={money(sales.total_cents)}
+      <Figure title="Plata del período" value={moneyText(sales.total_cents)}
         note={sales.sales === 1 ? '1 venta' : `${sales.sales} ventas`} />
       <Figure title="Caja entregada" value={cash.value} note={cash.note} />
       <Figure title="Fondo que queda" value={fund.value} note={fund.note} />
@@ -198,14 +198,14 @@ function TodayLine({ today, fundToday }: { today: MetricsToday; fundToday: Metri
       ? 'desde el comienzo de la sucursal'
       : <>desde el corte del <TransferDate value={today.since} /></>}</p>
     <dl>
-      <div><dt>Efectivo en el cajón</dt><dd>{money(today.expected_cents)}</dd></div>
-      <div><dt>Fondo de compras disponible</dt><dd>{money(fundToday.balance_cents)}</dd></div>
+      <div><dt>Efectivo en el cajón</dt><dd>{moneyText(today.expected_cents)}</dd></div>
+      <div><dt>Fondo de compras disponible</dt><dd>{moneyText(fundToday.balance_cents)}</dd></div>
       <div><dt>Vendido desde el corte</dt><dd>{today.sold_cents === 0n
-        ? 'Sin ventas' : money(today.sold_cents)}</dd></div>
+        ? 'Sin ventas' : moneyText(today.sold_cents)}</dd></div>
       <div><dt>Comisión devengada</dt><dd>{today.rate_percent === null
         ? 'Sin tasa'
         : today.commission_cents > 0n
-          ? money(today.commission_cents)
+          ? moneyText(today.commission_cents)
           : 'Sin comisión todavía'}</dd></div>
       {/* The purchases of the window, because the envelope is what pays them: a branch that bought a
           used battery today reads it here instead of going back to Compras to check it landed (S15). */}
@@ -235,7 +235,7 @@ function CollectionMix({ answer }: { answer: BranchAnswer }) {
         <span className="metrics-mix-track" aria-hidden="true">
           <span className="metrics-mix-fill" style={{ width: mixWidth(cents, sales.total_cents) }} />
         </span>
-        <span className="metrics-mix-amount">{money(cents)}</span>
+        <span className="metrics-mix-amount">{moneyText(cents)}</span>
         <span className="metrics-mix-pct">{moneyShareText(cents, sales.total_cents)}</span>
       </li>)}
     </ul>
@@ -250,7 +250,7 @@ function CollectionMix({ answer }: { answer: BranchAnswer }) {
  */
 function SoldByKind({ answer }: { answer: BranchAnswer }) {
   const { sales } = answer;
-  const reading = (cents: bigint): ReactNode => cents === 0n ? 'Sin ventas' : money(cents);
+  const reading = (cents: bigint): ReactNode => cents === 0n ? 'Sin ventas' : moneyText(cents);
   return <section className="metrics-sold" aria-labelledby="metrics-sold-title">
     <h2 id="metrics-sold-title">Qué se vendió</h2>
     <dl>
@@ -286,7 +286,7 @@ function Ranking({ models, total }: { models: readonly MetricsModel[]; total: nu
                 ? <>{model.brand} {model.model}<small>{model.capacity_ah} Ah</small></>
                 : model.name}</td>
               <td className="num">{model.units}</td>
-              <td className="num">{money(model.money_cents)}</td>
+              <td className="num">{moneyText(model.money_cents)}</td>
             </tr>)}
           </tbody>
         </table>

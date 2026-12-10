@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatMoney, maxCustomerDocument, maxCustomerName, maxCustomerPhone, moneyCents, typedMoney } from './pointOfSaleModel';
+import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './pointOfSaleModel';
+import { formatMoney, moneyCents, typedMoney } from './shared/money';
 import {
   addQuoted, belowSuggested, belowSuggestedAmount, changeQuotedQuantity, defaultQuotePageSize,
   defaultValidDays, emptyQuoteCustomer, lineSubtotal, maxQuoteLines, parseValidDays, prepareQuote, proformaDay,

@@ -15,7 +15,7 @@ import {
   closingEvidenceTypes, closingMaxEvidenceBytes, closingMaxEvidenceSide,
   type ClosingEvidence, type ClosingEvidenceType,
 } from './closingModel';
-import { centsToMoney, moneyCents } from './pointOfSaleModel';
+import { centsToMoney, moneyCents } from './shared/money';
 
 /**
  * The five kinds of the book: the three directions the branch writes, the correction that answers one of

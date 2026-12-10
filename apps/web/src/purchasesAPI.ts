@@ -4,7 +4,7 @@
  * no amount is ever coerced to a float.
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { moneyCents } from './pointOfSaleModel';
+import { moneyCents } from './shared/money';
 import {
   canonicalPurchaseInput, canonicalPurchaseModelCode, canonicalPurchaseReversalInput,
   kgMilliFromWire, purchaseHistoryMaxPage, purchaseMaxBalanceRows, purchaseMaxID, purchaseMaxLines,

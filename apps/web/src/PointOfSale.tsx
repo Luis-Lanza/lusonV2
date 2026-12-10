@@ -2,17 +2,18 @@ import { Component, Fragment, useEffect, useMemo, useRef, useState, type ReactNo
 import TransferDate from './shared/TransferDate';
 import {
   addToCart, cartTotal, changeQuantity, counterPaymentMethods, customerProblem, emptyCustomer, emptyPayments,
-  fillRemaining, formatMoney, issuesWarranty,
+  fillRemaining, issuesWarranty,
   lineBattery, lineIdentity, lineKind,
-  maxCustomerAddress, maxSerialLength, maxWarrantyMonths, minWarrantyMonths, moneyCents, moneySumMessage,
+  maxCustomerAddress, maxSerialLength, maxWarrantyMonths, minWarrantyMonths, moneySumMessage,
   paymentAmount, paymentBreakdown, posEmptyCartMessage, posNoCustomerMessage, posNotSellableReason, posQuantityMessage,
   posWarrantyMessage, prepareSale, removeFromCart, serialSoldProblem, setPayment, setQuantity, setUnitPrice,
   setUnitSerial,
-  setUnitWarranty, setWarranty, settlement, typedMoney, unitsProblem, variantLabel, warrantyCustomerRefusal,
+  setUnitWarranty, setWarranty, settlement, unitsProblem, variantLabel, warrantyCustomerRefusal,
   warrantyLabel,
   type CartEdit, type CartLine, type CounterPaymentMethod, type PaymentSplit, type SaleCustomer, type SellablePage,
   type SellableVariant, type WarrantyCustomerField,
 } from './pointOfSaleModel';
+import { formatMoney, moneyCents, typedMoney } from './shared/money';
 import {
   SalesAPIError, createSalesAPI, salesDefaultPageSize, salesErrorMessages, salesPageSizes, sellableUnavailable,
   warrantyPath, type SaleDocument, type SalesErrorCode,

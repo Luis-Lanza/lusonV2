@@ -1,5 +1,6 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { catalogAmountCents, catalogPricesMaxPage, catalogPricesPageSizes, formatCatalogMoney } from './catalogPricesModel';
+import { catalogPricesMaxPage, catalogPricesPageSizes } from './catalogPricesModel';
+import { entryMoneyCents, formatPriceMoney } from './shared/money';
 
 // The warehouse's customer book: the businesses the warehouse sells to wholesale. A record
 // is a name, a phone, a document and an address, it is created, edited and RETIRED — never
@@ -364,12 +365,12 @@ export interface WholesaleRetirementRefusal {
  */
 export function wholesaleBusinessBalanceLabel(business: WholesaleBusiness): string {
   if (business.retired) return wholesaleBusinessRetiredLabel;
-  return catalogAmountCents(business.balance) === 0n ? wholesaleBusinessSettledLabel : wholesaleBusinessOwingLabel;
+  return entryMoneyCents(business.balance) === 0n ? wholesaleBusinessSettledLabel : wholesaleBusinessOwingLabel;
 }
 
 /** The balance in the app's own money presentation, built by hand and never by a locale. */
 export function formatWholesaleBalance(amount: string): string {
-  return formatCatalogMoney(amount);
+  return formatPriceMoney(entryMoneyCents(amount));
 }
 
 /** The document and the phone of a record, in the one line the listing reads. */

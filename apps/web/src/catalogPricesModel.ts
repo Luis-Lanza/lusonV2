@@ -1,5 +1,6 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import { validSearch } from './model';
+import { entryMoneyCents, entryMoneyText, formatPriceMoney } from './shared/money';
 
 // Catalogue price matrix: one row per catalogue entry of the one kind the page asks
 // for, one minimum/suggested pair per (branch, entry), written by the warehouse
@@ -507,37 +508,29 @@ export function parseWholesalePrices(raw: string): WholesalePricesPage {
   return Object.freeze({ rows: Object.freeze(rows), page, page_size, total });
 }
 
-/** Exact cents of an admitted draft amount, so no comparison ever uses a float. */
+/**
+ * Exact cents of an admitted draft amount, so no comparison ever uses a float. The amount
+ * vocabulary is the app's one (`shared/money.ts`); this name states what the price columns read.
+ */
 export function catalogAmountCents(amount: string): bigint {
-  if (typeof amount !== 'string') return invalidDraft();
-  const match = /^(0|[1-9]\d{0,9})(?:\.(\d{1,2}))?$/.exec(amount.trim());
-  if (!match) return invalidDraft();
-  return BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0'));
+  return entryMoneyCents(amount);
 }
 
 /** A positive entry amount with at most two decimals. */
 function entryMoney(value: unknown): string {
   if (typeof value !== 'string') return invalidDraft();
-  const trimmed = value.trim();
-  if (!/^(0|[1-9]\d{0,9})(\.\d{1,2})?$/.test(trimmed)) return invalidDraft();
-  if (catalogAmountCents(trimmed) <= 0n) return invalidDraft();
-  return trimmed;
+  if (entryMoneyCents(value) <= 0n) return invalidDraft();
+  return value.trim();
 }
 
-/** The grouping the price columns use, built by hand so it never depends on a locale. */
+/** The price columns' presentation: grouped thousands, the fraction when it exists and `$`. */
 export function formatCatalogMoney(amount: string): string {
-  const cents = catalogAmountCents(amount);
-  const whole = (cents / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  const fraction = cents % 100n;
-  return fraction === 0n ? `$ ${whole}` : `$ ${whole},${fraction.toString().padStart(2, '0')}`;
+  return formatPriceMoney(catalogAmountCents(amount));
 }
 
 /** The value the entry field shows for a persisted amount, without padded zeros. */
 export function catalogAmountEntry(amount: string): string {
-  const cents = catalogAmountCents(amount);
-  const whole = (cents / 100n).toString();
-  const fraction = (cents % 100n).toString().padStart(2, '0').replace(/0+$/, '');
-  return fraction === '' ? whole : `${whole}.${fraction}`;
+  return entryMoneyText(catalogAmountCents(amount));
 }
 
 function branchesOf(value: unknown): readonly number[] {

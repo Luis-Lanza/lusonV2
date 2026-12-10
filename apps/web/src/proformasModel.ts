@@ -8,10 +8,10 @@
  */
 
 import { validSearch } from './model';
+import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from './pointOfSaleModel';
 import {
-  centsToMoney, formatMoney, maxCustomerDocument, maxCustomerName, maxCustomerPhone, maxSaleCents,
-  moneyCents, parseTypedMoney,
-} from './pointOfSaleModel';
+  centsToMoney, formatMoney, maxMoneyCents as maxSaleCents, moneyCents, parseTypedMoney,
+} from './shared/money';
 
 export type QuoteKind = 'battery' | 'other';
 

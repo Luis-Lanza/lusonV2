@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { closingDifferenceName, closingMaterialQuantityText, closingMoneyText } from './closingModel';
+import { closingDifferenceName, closingMaterialQuantityText } from './closingModel';
+import { moneyText } from './shared/money';
 import TransferDate from './shared/TransferDate';
 import { MetricsAPIError } from './metricsAPI';
 import {
@@ -87,7 +88,6 @@ function dayText(day: string): string {
   return match === null ? day : `${match[3]}/${match[2]}/${match[1]}`;
 }
 
-const money = (cents: bigint): string => closingMoneyText(cents);
 /** A count of units is written by the settlement's own formatter, so both screens count alike. */
 const units = (value: number): string => closingMaterialQuantityText('unit', BigInt(value) * 1000n);
 const kilos = (value: bigint): string => closingMaterialQuantityText('kg', value);
@@ -112,16 +112,16 @@ function cashFigure(row: ConsolidatedBranchMetrics): { value: ReactNode; note: s
   const cash = metrics.cash;
   if (cash === null) return { value: 'Sin caja', note: 'este período no tiene caja' };
   if (cash.counted_cents === null) {
-    return { value: money(cash.expected_cents), note: 'todavía no se contó' };
+    return { value: moneyText(cash.expected_cents), note: 'todavía no se contó' };
   }
   const difference = cash.difference_cents;
   const magnitude = difference === null || difference === 0n ? 0n
     : difference < 0n ? -difference : difference;
   return {
-    value: money(cash.counted_cents),
+    value: moneyText(cash.counted_cents),
     note: difference === null || difference === 0n
       ? 'contada · sin diferencia'
-      : `contada · ${closingDifferenceName(difference).toLowerCase()} de ${money(magnitude)}`,
+      : `contada · ${closingDifferenceName(difference).toLowerCase()} de ${moneyText(magnitude)}`,
   };
 }
 
@@ -135,7 +135,7 @@ function fundFigure(row: ConsolidatedBranchMetrics): { value: ReactNode; note: s
   if (fund.replacement_cents === null) {
     return { value: 'Sin declarar', note: 'el Almacén todavía no lo declaró' };
   }
-  return { value: money(fund.replacement_cents), note: 'recambio del Almacén' };
+  return { value: moneyText(fund.replacement_cents), note: 'recambio del Almacén' };
 }
 
 /** The commission the period earned. A window earns none: a commission is frozen when a settlement is
@@ -148,8 +148,8 @@ function commissionFigure(row: ConsolidatedBranchMetrics): { value: ReactNode; n
   }
   const { batteries_cents: base, commission_cents: commission } = metrics.sales;
   return {
-    value: money(commission),
-    note: base === 0n ? 'el período no vendió baterías' : `sobre ${money(base)} de baterías`,
+    value: moneyText(commission),
+    note: base === 0n ? 'el período no vendió baterías' : `sobre ${moneyText(base)} de baterías`,
   };
 }
 
@@ -210,7 +210,7 @@ function BranchBlock({ row }: { row: ConsolidatedBranchMetrics }) {
     </div>
 
     <dl className="consolidated-figures">
-      <Figure title="Vendió" value={metrics === null ? 'sin cierre' : money(metrics.sales.total_cents)}
+      <Figure title="Vendió" value={metrics === null ? 'sin cierre' : moneyText(metrics.sales.total_cents)}
         note={soldNote(row)} />
       <Figure title="Comisión devengada" value={commission.value} note={commission.note} />
       <Figure title="Caja contada" value={cash.value} note={cash.note} />
@@ -237,9 +237,9 @@ function BranchBlock({ row }: { row: ConsolidatedBranchMetrics }) {
           && <section className="consolidated-detail" aria-label={`Detalle de ${row.branch_name}`}>
           <dl className="consolidated-detail-figures">
             <div><dt>Cajón esperado</dt><dd>{metrics.cash === null
-              ? 'Sin acta' : money(metrics.cash.expected_cents)}</dd></div>
+              ? 'Sin acta' : moneyText(metrics.cash.expected_cents)}</dd></div>
             <div><dt>Fondo esperado</dt><dd>{metrics.fund === null
-              ? 'Sin acta' : money(metrics.fund.expected_cents)}</dd></div>
+              ? 'Sin acta' : moneyText(metrics.fund.expected_cents)}</dd></div>
           </dl>
           <h4>Más vendidas</h4>
           {metrics.top_models.length === 0
@@ -248,7 +248,7 @@ function BranchBlock({ row }: { row: ConsolidatedBranchMetrics }) {
               {metrics.top_models.map(model => <li key={model.catalog_entry_id}>
                 <span>{'capacity_ah' in model
                   ? `${model.brand} ${model.model} ${model.capacity_ah} Ah` : model.name}</span>
-                <b>{`${count(model.units)} · ${money(model.money_cents)}`}</b>
+                <b>{`${count(model.units)} · ${moneyText(model.money_cents)}`}</b>
               </li>)}
             </ul>}
           <h4>Materiales comprados</h4>

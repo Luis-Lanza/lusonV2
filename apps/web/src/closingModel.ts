@@ -14,7 +14,10 @@
  * is in no sale and in no commission.
  */
 import { validSearch } from './model';
-import { centsToMoney, formatMoney, moneyCents, parseTypedMoney, typedMoney } from './pointOfSaleModel';
+import {
+  centsToMoney, formatDifference as closingSignedText, formatMoney, moneyCents, moneyText, parseTypedMoney,
+  signedMoneyCents, typedMoney,
+} from './shared/money';
 
 // ---------------------------------------------------------------------------------
 // Bounds and vocabulary
@@ -436,8 +439,6 @@ export interface ClosingPurchaseFund {
 // Money
 // ---------------------------------------------------------------------------------
 
-const signedMoneyShape = /^-?(0|[1-9]\d{0,9})\.\d{2}$/;
-
 export const closingAmountMessage = 'Escribí un monto válido, con hasta dos decimales.';
 
 function invalidMoney(): never { throw new Error(closingAmountMessage); }
@@ -449,19 +450,14 @@ export function closingCents(amount: string): bigint {
 
 /** Exact cents of a derived amount, which carries its sign: `"-35.00"` is a shortage. */
 export function closingSignedCents(amount: string): bigint {
-  if (typeof amount !== 'string' || !signedMoneyShape.test(amount)) return invalidMoney();
-  const negative = amount.startsWith('-');
-  const cents = closingCents(negative ? amount.slice(1) : amount);
-  if (negative && cents === 0n) return invalidMoney();
-  return negative ? -cents : cents;
+  try { return signedMoneyCents(amount); } catch { return invalidMoney(); }
 }
 
-/** A derived amount with its sign, the way the rail names a difference: `− Bs 35,00`. */
-export function closingSignedText(cents: bigint): string {
-  if (cents < 0n) return `− ${formatMoney(-cents)}`;
-  if (cents > 0n) return `+ ${formatMoney(cents)}`;
-  return formatMoney(0n);
-}
+/**
+ * A derived amount with its sign, the way the rail names a difference: `− Bs 35,00`. The
+ * presentation is the app's one (`shared/money.ts`), re-exported under the name the screens read.
+ */
+export { closingSignedText };
 
 /**
  * A published amount rendered as it is. Most of them are never negative, but the second envelope is
@@ -470,9 +466,7 @@ export function closingSignedText(cents: bigint): string {
  * both are shown with their sign instead of failing to render a settlement the server published
  * (S3, S11).
  */
-export function closingMoneyText(cents: bigint): string {
-  return cents < 0n ? closingSignedText(cents) : formatMoney(cents);
-}
+export { moneyText as closingMoneyText };
 
 /** The name of a difference, never only its sign (S8). */
 export function closingDifferenceName(cents: bigint): string {

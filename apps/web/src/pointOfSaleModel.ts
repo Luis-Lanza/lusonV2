@@ -7,65 +7,22 @@
  */
 
 import { rowLabel, type Battery, type Kind, type VariantIdentity } from './model';
+import {
+  centsToMoney, formatMoney, maxMoneyCents, moneyCents, parseTypedMoney, typedMoney,
+} from './shared/money';
 
 // ---------------------------------------------------------------------------------
 // Money
 // ---------------------------------------------------------------------------------
 
-/** The whole range of `numeric(12,2)` expressed in cents. */
-export const maxSaleCents = 999_999_999_999n;
-
-const canonicalMoney = /^(0|[1-9]\d{0,9})\.\d{2}$/;
-/** The typed shape: dot thousands groups and an optional comma fraction. */
-const typedMoneyShape = /^(0|[1-9]\d*(?:\.\d{3})*)(?:,(\d{1,2}))?$/;
-
-function invalidMoney(): never { throw new Error('Monto inválido.'); }
-
-/** Exact cents of a canonical wire amount (`"96000.00"`). */
-export function moneyCents(amount: string): bigint {
-  if (typeof amount !== 'string' || !canonicalMoney.test(amount)) return invalidMoney();
-  const [whole, fraction] = amount.split('.');
-  const cents = BigInt(whole) * 100n + BigInt(fraction);
-  if (cents > maxSaleCents) return invalidMoney();
-  return cents;
-}
-
-/** The canonical wire amount of an exact amount of cents. */
-export function centsToMoney(cents: bigint): string {
-  if (typeof cents !== 'bigint' || cents < 0n || cents > maxSaleCents) return invalidMoney();
-  const whole = (cents / 100n).toString();
-  return `${whole}.${(cents % 100n).toString().padStart(2, '0')}`;
-}
-
-function grouped(whole: bigint): string {
-  return whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-}
-
-/** The presentation format the counter and the warranty use: `Bs 1.234,56`. */
-export function formatMoney(cents: bigint): string {
-  if (typeof cents !== 'bigint' || cents < 0n || cents > maxSaleCents) return invalidMoney();
-  return `Bs ${grouped(cents / 100n)},${(cents % 100n).toString().padStart(2, '0')}`;
-}
-
 /**
- * Exact cents of what the seller typed. In this shape the dot is always the thousands
- * separator and the comma the decimal one, so `1.234` is `1234` and never `1,234`.
+ * The money vocabulary has one home, `shared/money.ts`, and it is re-exported here so the counter,
+ * the quote model and every screen that already imports this model keep reading it by the same
+ * name. Nothing below re-derives an amount.
  */
-export function parseTypedMoney(text: string): bigint {
-  if (typeof text !== 'string') return invalidMoney();
-  const trimmed = text.trim().replace(/^bs\s*/i, '');
-  const match = typedMoneyShape.exec(trimmed);
-  if (!match) return invalidMoney();
-  const cents = BigInt(match[1].replace(/\./g, '')) * 100n + BigInt((match[2] ?? '').padEnd(2, '0'));
-  if (cents > maxSaleCents) return invalidMoney();
-  return cents;
-}
-
-/** The value an amount field shows for a known amount of cents. */
-export function typedMoney(cents: bigint): string {
-  if (typeof cents !== 'bigint' || cents < 0n || cents > maxSaleCents) return invalidMoney();
-  return `${grouped(cents / 100n)},${(cents % 100n).toString().padStart(2, '0')}`;
-}
+export {
+  centsToMoney, formatMoney, maxMoneyCents as maxSaleCents, moneyCents, parseTypedMoney, typedMoney,
+};
 
 // ---------------------------------------------------------------------------------
 // The sellable catalogue, as the counter reads it

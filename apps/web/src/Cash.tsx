@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  closingEvidencePath, closingEvidenceSizeText, closingEvidenceText, closingMoneyText,
+  closingEvidencePath, closingEvidenceSizeText, closingEvidenceText,
   closingSignedText,
 } from './closingModel';
-import { centsToMoney, parseTypedMoney } from './pointOfSaleModel';
 import TransferDate from './shared/TransferDate';
+import { centsToMoney, moneyText, parseTypedMoney } from './shared/money';
 import { createMetricsAPI, metricsPeriodToken, MetricsAPIError, type MetricsPeriod } from './metricsAPI';
 import { subscribeCatalogueInvalidation } from './useInventory';
 import {
@@ -68,7 +68,6 @@ interface Evidence {
   readonly preview: string | null;
 }
 
-const money = (cents: bigint): string => closingMoneyText(cents);
 const signed = (cents: bigint): string => closingSignedText(cents);
 
 /** One cell of the band: the figure and, under it, what the figure is about. */
@@ -296,8 +295,8 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
   function drawerRefusal(problem: unknown, requested: bigint): string | null {
     if (!(problem instanceof CashAPIError) || problem.code !== 'drawer_insufficient') return null;
     if (book === null) return cashErrorMessages.drawer_insufficient;
-    return `${cashErrorMessages.drawer_insufficient} El cajón tiene ${closingMoneyText(
-      book.expected_cents)} y el movimiento pide ${closingMoneyText(requested)}.`;
+    return `${cashErrorMessages.drawer_insufficient} El cajón tiene ${moneyText(
+      book.expected_cents)} y el movimiento pide ${moneyText(requested)}.`;
   }
 
   /** The browser's own URL of the chosen file: the preview an <img> can show before anything is sent. */
@@ -491,11 +490,11 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
         <h2 id="cash-band-title" className="cash-section-title">Qué debería haber en el cajón</h2>
         <div role="group" aria-label="Números del cajón">
           <dl className="cash-band">
-            <BandCell title="Quedó al cerrar" value={money(book.opening_cents)}
+            <BandCell title="Quedó al cerrar" value={moneyText(book.opening_cents)}
               note={book.since === null
                 ? 'Sin cierre previo: la caja arranca en este período'
                 : 'lo que dejó el último corte'} />
-            <BandCell title="Ventas en efectivo" value={money(book.sales_cents)}
+            <BandCell title="Ventas en efectivo" value={moneyText(book.sales_cents)}
               note={chosen === null ? 'desde el corte' : 'del período del cierre'} />
             <BandCell title="Neto del libro" value={signed(book.effective_cents)}
               tone={book.effective_cents < 0n ? 'out' : book.effective_cents > 0n ? 'in' : undefined}
@@ -503,7 +502,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
             {/* The expectation of a settled window is what that settlement already asked for, and the
                 live one is still what the next rendición is going to ask: the same number read as the
                 fact it is instead of a promise about a period that is closed (S4, S13). */}
-            <BandCell title="Esperado en el cajón" value={money(book.expected_cents)}
+            <BandCell title="Esperado en el cajón" value={moneyText(book.expected_cents)}
               tone="lead" note={chosen === null ? 'lo que la rendición va a pedir'
                 : 'lo que esa rendición pidió'} />
           </dl>
@@ -619,9 +618,9 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
                   <h3 className="cash-form-title">{`Corregir el movimiento #${correcting.id}`}</h3>
                   <dl className="cash-correction-facts">
                     <div><dt>Movimiento</dt>
-                      <dd>{`${cashKindLabels[correcting.kind]} · ${money(correcting.amount_cents)}`}</dd></div>
+                      <dd>{`${cashKindLabels[correcting.kind]} · ${moneyText(correcting.amount_cents)}`}</dd></div>
                     <div><dt>Queda por corregir</dt>
-                      <dd>{`Quedan ${money(remainingOf(correcting))} de ${money(correcting.amount_cents)} por corregir.`}</dd></div>
+                      <dd>{`Quedan ${moneyText(remainingOf(correcting))} de ${moneyText(correcting.amount_cents)} por corregir.`}</dd></div>
                   </dl>
                   <label htmlFor="cash-correction-amount">Monto de la corrección</label>
                   <input ref={correctionInput} id="cash-correction-amount" inputMode="decimal"

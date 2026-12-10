@@ -8,9 +8,9 @@
  * and no amount or weight is ever parsed into a binary float.
  */
 import {
-  centsToMoney, formatMoney, moneyCents, posExcessMessage, posMissingMessage,
-  settlement, type PaymentSplit, type Settlement,
+  posExcessMessage, posMissingMessage, settlement, type PaymentSplit, type Settlement,
 } from './pointOfSaleModel';
+import { centsToMoney, grouped, maxMoneyCents, moneyCents } from './shared/money';
 import { newTransferRetryKey } from './transferModel';
 
 // ---------------------------------------------------------------------------------
@@ -30,8 +30,8 @@ export const purchaseMaxQuantity = 1_000_000;
 export const purchaseMaxNote = 500;
 export const purchaseMaxReason = 500;
 export const purchaseMaxID = 2_147_483_647;
-/** `numeric(12,2)`: the whole range of money the contract persists. */
-export const purchaseMaxMoneyCents = 999_999_999_999n;
+/** `numeric(12,2)`: the whole range of money the contract persists, stated once by the vocabulary. */
+export const purchaseMaxMoneyCents = maxMoneyCents;
 /** `numeric(12,3)`: nine integral digits and three decimals of kilograms. */
 export const purchaseMaxWeightMilli = 999_999_999_999n;
 export const purchaseHistoryPageSizes: readonly number[] = [10, 25, 50];
@@ -48,10 +48,6 @@ function invalidModel(): never { throw new Error('Modelo inválido.'); }
 function invalidWeight(): never { throw new Error('Peso inválido.'); }
 function invalidPurchase(): never { throw new Error('Compra inválida.'); }
 function invalidReason(): never { throw new Error('Motivo inválido.'); }
-
-function groupedInteger(whole: bigint): string {
-  return whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-}
 
 function isWellFormed(value: string): boolean {
   return value.isWellFormed() && !value.includes('\0');
@@ -102,7 +98,7 @@ export function typedKg(milli: bigint): string {
   }
   const magnitude = milli < 0n ? -milli : milli;
   const sign = milli < 0n ? '-' : '';
-  return `${sign}${groupedInteger(magnitude / 1000n)},${(magnitude % 1000n).toString().padStart(3, '0')}`;
+  return `${sign}${grouped(magnitude / 1000n)},${(magnitude % 1000n).toString().padStart(3, '0')}`;
 }
 
 /** The presentation format of the received panel and the receipt: `12,400 kg`. */
@@ -130,11 +126,8 @@ export function kgMilliToWire(milli: bigint): string {
   return `${sign}${(magnitude / 1000n).toString()}.${(magnitude % 1000n).toString().padStart(3, '0')}`;
 }
 
-/** A signed amount for a counter-document, reusing the one money formatter. */
-export function formatSignedMoney(cents: bigint): string {
-  if (cents < 0n) return `-${formatMoney(-cents)}`;
-  return formatMoney(cents);
-}
+/** A signed amount for a counter-document, written by the one money formatter of the app. */
+export { formatSignedMoney } from './shared/money';
 
 // ---------------------------------------------------------------------------------
 // The two line kinds and their exact amounts

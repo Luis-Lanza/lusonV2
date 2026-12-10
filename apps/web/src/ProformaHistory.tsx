@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from './shared/TransferDate';
-import { formatMoney, moneyCents } from './pointOfSaleModel';
+import { formatMoney, moneyCents } from './shared/money';
 import {
   defaultQuotePageSize, maxQuoteSearch, maxVoidMotive, maxVoidNote, prepareVoidQuote, proformaDay,
   quotePageSizes, quoteStatusLabel, validityPassed, voidMotiveLabel,

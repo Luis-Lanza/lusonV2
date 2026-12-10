@@ -1,5 +1,6 @@
 import { parse, LosslessNumber } from 'lossless-json';
 import type { Location } from './model';
+import { formatSignedMoney, signedMoneyCents } from './shared/money';
 
 export interface Account {
   id: string; username: string; display_name: string; location_id: number;
@@ -179,9 +180,7 @@ export function parseBalances(raw: string): BranchBalance[] {
  *  and `-Bs 300,00` for a shortage). Presentation only: the number is the server's and it is
  *  never recomputed, clamped or rounded here (S7). */
 export function balanceText(amount: string): string {
-  const match = /^(-?)(0|[1-9][0-9]{0,9})\.([0-9]{2})$/.exec(amount);
-  if (!match || amount === '-0.00') return invalid();
-  return `${match[1]}Bs ${match[2].replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${match[3]}`;
+  try { return formatSignedMoney(signedMoneyCents(amount)); } catch { return invalid(); }
 }
 export function accountPatch(before: Account, name: string, location: number, enabled: boolean): Record<string, string | number | boolean> {
   const patch: Record<string, string | number | boolean> = {};

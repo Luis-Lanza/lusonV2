@@ -50,10 +50,13 @@ record on branch `feat/refactor-frontend`.
   list at `App.tsx:140`, which is 19 negated terms and has to grow by one every time. Completion is
   measurable: `App.tsx` under 120 lines, and the "no branch ever sees the wholesale surfaces" promise
   enforced by the table instead of by the menu plus a fallthrough.
-- **S5. Pure movement.** The 2,756 existing tests (114 files) are the contract: a slice that moves
-  code changes no observable behaviour, and every pre-existing test passes **unchanged** — a test
-  that has to be edited to keep passing is evidence the move was not pure, and belongs to a separate
-  slice that states the behaviour change. A slice that fixes something is not a refactor slice.
+- **S5. Pure movement.** The 5,461 existing tests over 116 files (one skipped) are the contract —
+  counted by the runner, not by grepping `it(`: that undercounts by half because `it.each` and the
+  table-driven files are invisible to it, and this document carried the wrong number until T1
+  measured it. A slice that moves code changes no observable behaviour, and every pre-existing test
+  passes **unchanged** — a test that has to be edited to keep passing is evidence the move was not
+  pure, and belongs to a separate slice that states the behaviour change. A slice that fixes
+  something is not a refactor slice.
 - **S6. The safety net comes before the move.** Today access per identity is asserted only by
   scattered absences (`App.test.tsx:1794`, `:2327`, `:2428`, `:2650`, `:2706`, `:2774`) over 144
   mounts of `<App />`, with no test that enumerates the whole surface. Before any file moves, one
@@ -134,10 +137,10 @@ commit when it closes.
   in T1-T7 stays pending until the human authorizes them.
 - **L3.** Measured on `master` `606e66a` before writing this document, by reading the tree and by one
   read-only exploration: 89 `.tsx` + 140 `.ts` flat, one subdirectory, 98,318 lines total, `App.tsx`
-  629, `style.css` 1,336, `navigation.ts` 102; 114 test files and ~2,756 test declarations; the
-  transport tallies of S3 (14 / 14 in 17 sites / 15 in 29 sites, 31 and 20 error tables); the money
-  re-derivations of S2; the 10 touch points per new screen of S4. The numbers in S1-S6 are these, not
-  estimates.
+  629, `style.css` 1,336, `navigation.ts` 102; 5,461 tests over 116 files as `vitest` counts them;
+  the transport tallies of S3 (14 / 14 in 17 sites / 15 in 29 sites, 31 and 20 error tables); the
+  money re-derivations of S2; the 10 touch points per new screen of S4. The numbers in S1-S6 are
+  these, not estimates.
 - **L4.** The earlier request this vertical answers, from the previous session, verbatim: «en una
   futura vertical me gustaria refactorizar el front mejorar arquitectura y buenas practicas», and
   «yo abro web/src y automaticamente veo muchos archivos .tsx y .ts, es dificil navegar por

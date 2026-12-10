@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import TransferDate from './shared/TransferDate';
-import { formatMoney, moneyCents } from './pointOfSaleModel';
+import { formatMoney, moneyCents } from './shared/money';
 import {
   LedgerAPIError, createLedgerAPI, ledgerPath, ledgerProblem, ledgerUnitUnit,
   type LedgerAnswer, type LedgerKind, type LedgerLine, type LedgerQuery,
