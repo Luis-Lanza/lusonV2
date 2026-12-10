@@ -1,0 +1,153 @@
+# Frontend architecture refactor (refactor del frontend)
+
+`apps/web/src` is 89 `.tsx` and 140 `.ts` files flat in one directory — ~98,318 lines with a single
+subdirectory — and every screen builds its own transport, its own money format and its own place in
+an authorization ternary. This vertical gives the tree a shape, the money one home, the transport one
+implementation and the authority a declared table, **without changing behaviour**: the existing test
+suite is the contract. Base `master` = `606e66a`, clean tree, 2026-12-09. The diagnosis and this
+document were the first slice (L2); **L5 authorizes the whole vertical**, so T1-T7 are the plan of
+record on branch `feat/refactor-frontend`.
+
+## Specs
+
+- **S1. One screen is one folder.** «yo abro web/src y automaticamente veo muchos archivos .tsx y
+  .ts, es dificil navegar por pantallas/feature» and «en una futura vertical me gustaria refactorizar
+  el front mejorar arquitectura y buenas practicas». The target tree is
+  `app/` (routes + shell), `shared/` (money, http, ui, dates), `features/<name>/`
+  (`api.ts`, `model.ts`, `ui/`, its own `*.test.ts`). Two rules carry the change: **a feature is a
+  folder** — everything a screen needs lives together instead of six root files sharing a camel-case
+  prefix — and **a feature never imports from another feature**, only from `shared/`. Measured
+  today: 89 `.tsx` and 140 `.ts` at the root, one subdirectory (`src/shared/`), whose entire content
+  is `TransferDate.tsx` plus its test, imported by 23 screens.
+- **S2. The money has one home.** «mejorar arquitectura y buenas practicas». There is exactly one
+  implementation of the money vocabulary — parse, format, group, cap — in `shared/money.ts`, taken
+  from the canonical one that already exists (`pointOfSaleModel.ts:11-64`) and never re-derived.
+  Measured today there are four independent re-derivations (`catalogPricesModel.ts:511,528,537`,
+  `purchaseModel.ts:34,53,134`, `closingModel.ts:439,446,451,473,1265`,
+  `administrationModel.ts:184`), three different typed-amount parsers, and the same
+  thousands-separator regex in four files. The cross-feature imports that the duplication created
+  must be gone: `wholesaleSale` reads `pointOfSaleModel` (`WholesaleSale.tsx:2`,
+  `wholesaleSalesModel.ts:4`), `wholesaleBusinesses` reads the price catalogue
+  (`wholesaleBusinessesModel.ts:2`), `Purchases.tsx:3` reads the counter's payment splitter, and
+  eight more screens read `pointOfSaleModel` for nothing but a formatter. The three verbatim copies
+  of `const money = (cents) => closingMoneyText(cents)` (`Metrics.tsx:60`,
+  `MetricsConsolidated.tsx:90`, `Cash.tsx:71`) collapse into the shared one.
+- **S3. The transport has one implementation.** The JSON content-type check, the CSRF token regex,
+  the abort/network classifier and the error envelope are declared **once**, in `shared/http.ts`,
+  and no module outside it calls `fetch(`. Measured today: 21 `*API.ts` modules plus
+  `useInventory.ts` hand-roll the same trio — `jsonHeader` declared in 14 files, the CSRF regex in
+  14 files across 17 sites, the abort classifier in 15 files across 29 sites — with 31
+  `*AdmittedErrors` tables and 20 `*ErrorMessages` tables. The extraction keeps every existing
+  difference that a test pins (CSRF sent only with a body, `closingsAPI.ts:1295` sending it on POST
+  only, the three modules that parse with `lossless-json`, the two that hand back a raw `Response`)
+  as an option of the shared function, not as a copy.
+- **S4. Authority is declared, not branched.** «no estamos siguiendo buenas practicas». A screen's
+  hash, title, authority and component are **one entry in one table** (`app/routes.ts`), and the
+  shell reads the table. Today the decision is a ternary per section (`App.tsx:269`
+  `identity.location.id === 1`, then `warehouse && …` / `branch && …` between `:283` and `:336`),
+  the menu is the only thing that hides the warehouse's screens from a branch (`App.tsx:489-513`),
+  and adding a screen means touching ~10 places in 3 files — including the `aria-current` exclusion
+  list at `App.tsx:140`, which is 19 negated terms and has to grow by one every time. Completion is
+  measurable: `App.tsx` under 120 lines, and the "no branch ever sees the wholesale surfaces" promise
+  enforced by the table instead of by the menu plus a fallthrough.
+- **S5. Pure movement.** The 2,756 existing tests (114 files) are the contract: a slice that moves
+  code changes no observable behaviour, and every pre-existing test passes **unchanged** — a test
+  that has to be edited to keep passing is evidence the move was not pure, and belongs to a separate
+  slice that states the behaviour change. A slice that fixes something is not a refactor slice.
+- **S6. The safety net comes before the move.** Today access per identity is asserted only by
+  scattered absences (`App.test.tsx:1794`, `:2327`, `:2428`, `:2650`, `:2706`, `:2774`) over 144
+  mounts of `<App />`, with no test that enumerates the whole surface. Before any file moves, one
+  test walks **every entry of the route table** with **every identity** and asserts menu presence or
+  absence, title, `main` id and `aria-current` — that test is what makes moving 98k lines safe, and
+  it must exist and be red-or-green by construction before T4.
+- **S7. The linter holds the shape.** `no-restricted-imports` forbids a feature importing another
+  feature, each feature exposes one public barrel, and an oversized-file warning exists. Biome is
+  already configured (`biome.jsonc`, `npm run lint`) and the convention must be enforced by the tool,
+  not by review attention.
+- **S8. The money paths have browser coverage.** The end-to-end suite covers issuing a wholesale
+  sale, collecting on it and cancelling it — the paths that move money and stock, which today are
+  covered by unit and component tests only.
+- **S9. No new machinery.** No state library (Redux, Zustand, TanStack Query), no component library,
+  no CSS rewrite, no visual redesign, no new runtime dependency. The refactor is movement and
+  ownership, not a new stack: a refactor that also changes how things look cannot be reviewed as a
+  refactor.
+- **S10. Sequencing and review size.** This runs as its own vertical, after any in-flight feature is
+  merged — never mixed with new functionality. Cuts 1-3 (shared money, shared transport, route
+  table) are one reviewable unit; the folder migration is **one commit per feature**, ordered from
+  the smallest screens to the largest, so no commit is unreviewable.
+
+## Tasks
+
+Not started — L5 authorizes all of T1-T7. Each task names its specs, its route and records its
+commit when it closes.
+
+- [ ] **T1 — `shared/money.ts`.** The single money vocabulary, seeded from `pointOfSaleModel.ts:11-64`,
+  plus the deletion of the four re-derivations and the three screen-level wrapper copies, and the
+  removal of the cross-feature imports they caused. Specs: S2, S5. Route: `apps/web/src/shared`,
+  `apps/web/src/{catalogPricesModel,purchaseModel,closingModel,administrationModel,pointOfSaleModel}.ts`,
+  the importing screens. Commit: pending.
+- [ ] **T2 — `shared/http.ts`.** One read/write pair carrying the content-type check, the CSRF regex
+  and header, the abort classifier and the error envelope, with the existing per-module differences
+  as options. Migrated module by module: the read-only GETs first. Specs: S3, S5. Route: the 21
+  `*API.ts` modules and `useInventory.ts`. Commit: pending.
+- [ ] **T3 — `shared/ui/`.** The repeated pieces the screens already duplicate: the money wrapper, the
+  date cell that currently lives alone in `shared/`, the chips, the pager and the notice. Specs: S1,
+  S5. Route: `apps/web/src/shared`. Commit: pending.
+- [ ] **T4 — `app/routes.ts` + `app/shell.tsx`, and the per-identity test.** One entry per screen with
+  hash, title, authority and component; `App.tsx` reduced below 120 lines; the route table test of
+  S6 written first and green before the extraction. Specs: S4, S5, S6. Route: `apps/web/src/app`,
+  `apps/web/src/App.tsx`, `apps/web/src/{navigation.ts,App.test.tsx,navigation.test.ts}`.
+  Commit: pending.
+- [ ] **T5 — Feature folders.** Move each screen into `features/<name>/` with `api.ts`, `model.ts`,
+  `ui/` and its tests, one commit per feature, smallest first. Specs: S1, S5. Route:
+  `apps/web/src/features`. Commit: pending.
+- [ ] **T6 — Linter locks.** `no-restricted-imports` between features, one barrel per feature, the
+  size warning. Specs: S7. Route: `apps/web/biome.jsonc`. Commit: pending.
+- [ ] **T7 — The money paths end to end.** Browser coverage of issuing, collecting and cancelling a
+  wholesale sale. Specs: S8. Route: `apps/web/e2e`. Commit: pending.
+
+## Follow-up
+
+- **The five largest modules stay large after the move.** `closingModel.ts` (2,681 lines) mixes the
+  money layer, the payload builders, the document parsers and the view state; `closingsAPI.ts`
+  (1,581) carries a 29-member error union; `salesAPI.ts` (1,427) holds sale and return with two
+  vocabularies; `ClosingWorkspace.tsx` (1,321) holds 23 `useState` and 25+ effects; `Purchases.tsx`
+  (1,214) holds 35 `useState` and two drafts. Folders make them findable; splitting them is its own
+  vertical with its own specs.
+- **`shared/` is not a layer today.** Its whole content is `TransferDate.tsx`, which 23 screens
+  import — the previous attempt at a shared layer delivered one helper, and that is the measured
+  reason this vertical exists.
+
+## Log
+
+- **L1.** The request that opens this vertical, verbatim:
+
+  > Bien, creo que toca mejorar frontend no?  no me gusta como esta organizado la arquitectura,
+  > siendo que hay mucha deuda tecnica y algo de codigo espagueti, no estamos siguiendo buenas
+  > practicas, etc.
+  > ponte al dia con el contexto y si es necesario lanza un explore para ver bien
+
+- **L2.** Decision on the slice offered with the diagnosis, verbatim: «Todavía no: dejá el documento
+  ODD y el diagnóstico escritos — Escribo odd/tasks/refactor-frontend.md con los specs y las
+  mediciones de hoy, sin tocar código. Vos decidís después cuándo arrancar.» So this slice produces
+  **this document and the measurements**, and no code, no test, no linter change. Plumbing the cuts
+  in T1-T7 stays pending until the human authorizes them.
+- **L3.** Measured on `master` `606e66a` before writing this document, by reading the tree and by one
+  read-only exploration: 89 `.tsx` + 140 `.ts` flat, one subdirectory, 98,318 lines total, `App.tsx`
+  629, `style.css` 1,336, `navigation.ts` 102; 114 test files and ~2,756 test declarations; the
+  transport tallies of S3 (14 / 14 in 17 sites / 15 in 29 sites, 31 and 20 error tables); the money
+  re-derivations of S2; the 10 touch points per new screen of S4. The numbers in S1-S6 are these, not
+  estimates.
+- **L4.** The earlier request this vertical answers, from the previous session, verbatim: «en una
+  futura vertical me gustaria refactorizar el front mejorar arquitectura y buenas practicas», and
+  «yo abro web/src y automaticamente veo muchos archivos .tsx y .ts, es dificil navegar por
+  pantallas/feature, etc.». Kept here because they are the words the specs quote.
+- **L5.** The human authorized the whole vertical, verbatim:
+
+  > bien pa, quiero hacerlo todo entonces.
+  >
+  > pero antes dime que ventajas logramos con esta vertical de refactor total del frontend
+
+  So T1-T7 all run in this vertical, on branch `feat/refactor-frontend`, one work unit per task, and
+  L2's «todavía no» is closed. The ordering of S10 holds: T1-T4 before T5, and the route-table test
+  of S6 before any file moves.
