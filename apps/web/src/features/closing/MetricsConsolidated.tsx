@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { closingDifferenceName, closingMaterialQuantityText } from './closingModel';
-import { moneyText } from './shared/money';
-import TransferDate from './shared/TransferDate';
-import { MetricsAPIError } from './shared/metricsAPI';
+import { closingDifferenceName, closingMaterialQuantityText } from './model';
+import { moneyText } from '../../shared/money';
+import TransferDate from '../../shared/TransferDate';
+import { MetricsAPIError } from '../../shared/metricsAPI';
 import {
   consolidatedProblem, createConsolidatedMetricsAPI, type ConsolidatedBranchMetrics,
 } from './metricsConsolidatedAPI';

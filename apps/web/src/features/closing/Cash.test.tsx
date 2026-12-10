@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Cash from './Cash';
 import { cashErrorMessages, cashMaxEvidenceBytes } from './cashAPI';
-import { notifyCatalogueInvalidation } from './useInventory';
+import { notifyCatalogueInvalidation } from '../../useInventory';
 
 // jsdom answers no image source of its own, so the preview is pinned on the URL the screen asks for: the
 // browser is the one that turns the chosen file into something an <img> can show.

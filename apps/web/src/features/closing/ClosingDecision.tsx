@@ -21,12 +21,12 @@ import {
   emptyMaterialDraft,
   type Closing, type ClosingAcceptance, type ClosingRail, type ClosingStockChange,
   type ClosingMaterialUnit, type ClosingTab,
-} from './closingModel';
+} from './model';
 import {
   ClosingAPIError, closingDocumentUnavailable, closingErrorMessages, closingRefusalMessage,
   createClosingAPI, type ClosingRefusal,
-} from './closingsAPI';
-import { subscribeClosingInvalidation } from './useInventory';
+} from './api';
+import { subscribeClosingInvalidation } from '../../useInventory';
 import './closings.css';
 
 export interface ClosingDecisionProps {

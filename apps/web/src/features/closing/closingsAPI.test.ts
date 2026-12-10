@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { closingRail, closingCorrectedAmounts, closingCorrectedCommission,
-  closingCorrectedCounts, closingCorrectedMaterials } from './closingModel';
+  closingCorrectedCounts, closingCorrectedMaterials } from './model';
 import {
   ClosingAPIError, closingCashPath, closingCorrectionDecisionPath, closingCorrectionPath,
   closingCountPath, closingDecisionPath, closingDetailPath,
   closingHistoryPath, closingMaterialsPath, closingProposePath, closingRefusalMessage,
   createClosingAPI, parseClosing,
   parseClosingCorrection, parseClosingPage, parseClosingRefusal,
-} from './closingsAPI';
+} from './api';
 
 const csrf = 'c'.repeat(43);
 const json = (body: unknown, status = 200) => new Response(

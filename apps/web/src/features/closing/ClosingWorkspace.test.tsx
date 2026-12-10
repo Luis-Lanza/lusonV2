@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import ClosingWorkspace from './ClosingWorkspace';
-import { closingMaterialShelfHelp } from './closingModel';
-import { notifyClosingInvalidation } from './useInventory';
+import ClosingWorkspace from './ui';
+import { closingMaterialShelfHelp } from './model';
+import { notifyClosingInvalidation } from '../../useInventory';
 
 const csrf = 'c'.repeat(43);
 const branches = [{ id: 2, name: 'Sopocachi' }, { id: 3, name: 'Miraflores' }];

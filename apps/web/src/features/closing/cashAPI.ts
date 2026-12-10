@@ -14,9 +14,9 @@ import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import {
   closingEvidenceTypes, closingMaxEvidenceBytes, closingMaxEvidenceSide,
   type ClosingEvidence, type ClosingEvidenceType,
-} from './closingModel';
-import { centsToMoney, moneyCents } from './shared/money';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+} from './model';
+import { centsToMoney, moneyCents } from '../../shared/money';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 
 /**
  * The five kinds of the book: the three directions the branch writes, the correction that answers one of

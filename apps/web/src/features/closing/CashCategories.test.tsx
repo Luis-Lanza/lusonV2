@@ -5,7 +5,7 @@ import {
   cashCategoriesArchivedEmpty, cashCategoriesEmpty, cashCategoriesErrorMessages,
   cashCategoriesListUnavailable, cashCategoriesLoading,
 } from './cashCategoriesAPI';
-import { notifyCatalogueInvalidation } from './useInventory';
+import { notifyCatalogueInvalidation } from '../../useInventory';
 
 const csrf = 'c'.repeat(43);
 const json = (body: string, status = 200) =>

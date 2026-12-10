@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   closingEvidencePath, closingEvidenceSizeText, closingEvidenceText,
   closingSignedText,
-} from './closingModel';
-import TransferDate from './shared/TransferDate';
-import { centsToMoney, moneyText, parseTypedMoney } from './shared/money';
-import { createMetricsAPI, metricsPeriodToken, MetricsAPIError, type MetricsPeriod } from './shared/metricsAPI';
-import { subscribeCatalogueInvalidation } from './useInventory';
+} from './model';
+import TransferDate from '../../shared/TransferDate';
+import { centsToMoney, moneyText, parseTypedMoney } from '../../shared/money';
+import { createMetricsAPI, metricsPeriodToken, MetricsAPIError, type MetricsPeriod } from '../../shared/metricsAPI';
+import { subscribeCatalogueInvalidation } from '../../useInventory';
 import {
   CashAPIError, cashCatalogueUnavailable, cashErrorMessages, cashEvidenceRefusal, cashKindLabels,
   cashLedgerUnavailable, cashWrittenKinds, createCashAPI, type CashCategory, type CashLedger,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { validSearch, type Location } from './domains/model';
+import { validSearch, type Location } from '../../domains/model';
 import {
   canonicalCorrection, canonicalCountPayload, canonicalDrawerPayload, closingAccountLabel,
   closingAcceptedCorrections, closingAddLine, closingBalanceStrip, closingBalancesLabel,
@@ -39,12 +39,12 @@ import {
   type ClosingMaterialUnit, type ClosingRail, type ClosingTab,
   type CorrectionDraft, type CorrectionBody,
   type DrawerDraft, type MaterialDraft, type PurchaseFundDraft,
-} from './closingModel';
+} from './model';
 import {
   ClosingAPIError, closingErrorMessages, closingHistoryUnavailable, closingRefusalMessage,
   createClosingAPI, type ClosingRefusal,
-} from './closingsAPI';
-import { subscribeClosingInvalidation } from './useInventory';
+} from './api';
+import { subscribeClosingInvalidation } from '../../useInventory';
 import './closings.css';
 
 export interface ClosingWorkspaceProps {

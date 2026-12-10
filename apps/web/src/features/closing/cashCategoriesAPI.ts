@@ -10,7 +10,7 @@
  * catalogue wrote, so it is refused whole instead of being read as evidence.
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 import { cashMaxCategoryLabel } from './cashAPI';
 
 /** The two states a category can be in: offered to the branch, or archived and kept (S3). */

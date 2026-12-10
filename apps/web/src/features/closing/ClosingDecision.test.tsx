@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import ClosingDecision from './ClosingDecision';
-import { notifyClosingInvalidation } from './useInventory';
+import { notifyClosingInvalidation } from '../../useInventory';
 
 const csrf = 'c'.repeat(43);
 const json = (body: unknown, status = 200) => new Response(

@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { closingDifferenceName, closingMaterialQuantityText } from './closingModel';
-import { moneyText } from './shared/money';
-import TransferDate from './shared/TransferDate';
+import { closingDifferenceName, closingMaterialQuantityText } from './model';
+import { moneyText } from '../../shared/money';
+import TransferDate from '../../shared/TransferDate';
 import {
   createMetricsAPI, metricsErrorMessages, metricsPeriodToken, MetricsAPIError,
   metricsUnavailable, type MetricsAnswer, type MetricsFundToday, type MetricsMaterials,
   type MetricsModel, type MetricsPeriod, type MetricsPeriodKind, type MetricsSource,
   type MetricsToday,
-} from './shared/metricsAPI';
+} from '../../shared/metricsAPI';
 
 export interface MetricsProps {
   /** The branch of the session: the only branch this contract publishes. */

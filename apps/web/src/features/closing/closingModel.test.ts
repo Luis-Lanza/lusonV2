@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as model from './closingModel';
+import * as model from './model';
 import {
   canonicalCountPayload, canonicalDrawerPayload, closingAcceptance, closingAccountLabel,
   closingBlockers, closingBlockReason, closingCents, closingDecisionPayload, closingDecisionReadiness,
@@ -32,7 +32,7 @@ import {
   type ClosingMaterialLine, type ClosingOffer, type ClosingPurchaseFund, type ClosingRound,
   type MaterialCountedInput,
   type CorrectionDraft, type DrawerDraft, type PurchaseFundDraft,
-} from './closingModel';
+} from './model';
 
 // The numbers of the chosen artboard (design/rendicion-de-cuentas/03-mesa-conteo.html), read as
 // a fixture: Bs 7.015,00 expected, Bs 6.980,00 counted, Bs 900,00 fund, 4,50 % of Bs 32.480,00.

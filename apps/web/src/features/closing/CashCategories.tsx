@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import TransferDate from './shared/TransferDate';
-import Message from './shared/ui/Message';
-import { subscribeCatalogueInvalidation } from './useInventory';
+import TransferDate from '../../shared/TransferDate';
+import Message from '../../shared/ui/Message';
+import { subscribeCatalogueInvalidation } from '../../useInventory';
 import {
   CashCategoriesAPIError, cashCategoriesArchivedEmpty, cashCategoriesEmpty, cashCategoriesErrorMessages,
   cashCategoriesListUnavailable, cashCategoriesLoading, cashCategoryDuplicateMessage,
@@ -10,7 +10,7 @@ import {
 } from './cashCategoriesAPI';
 // The catalogue's own layout, tokens and 44px targets: this screen adds no colour
 // and no new spacing, so it reuses the price screen's sheet instead of a new one.
-import './shared/catalog-prices.css';
+import '../../shared/catalog-prices.css';
 
 /** The cajón de sastre: named here because the server pins this one motive and never archives it (S10). */
 export const pinnedCashMotiveLabel = 'Otros gastos';

@@ -8,7 +8,7 @@
  * facts — a commission inside a cash figure, for instance — is never described as valid.
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { parseInventory, queryURL, validSearch } from './domains/model';
+import { parseInventory, queryURL, validSearch } from '../../domains/model';
 import {
   canonicalCorrectionBody, closingCataloguePageSize, closingCents, closingCountRequestLines,
   closingDecisionPayload,
@@ -29,9 +29,9 @@ import {
   type ClosingPage, type ClosingPolarity, type ClosingPurchaseFund, type ClosingRail,
   type ClosingRound, type ClosingStatus,
   type CountPayloadLine, type DrawerPayload, type MaterialCountedInput,
-} from './closingModel';
-import { formatMoney } from './shared/money';
-import { createHttp, csrfTokenIsValid } from './shared/http';
+} from './model';
+import { formatMoney } from '../../shared/money';
+import { createHttp, csrfTokenIsValid } from '../../shared/http';
 
 export type ClosingErrorCode =
   | 'invalid_request' | 'unauthenticated' | 'forbidden' | 'not_found' | 'method_not_allowed'

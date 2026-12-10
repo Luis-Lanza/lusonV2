@@ -7,13 +7,13 @@
  * same shape: two readers of one answer would eventually publish two numbers for one fact.
  */
 import { LosslessNumber, parse as parseJSON, stringify } from 'lossless-json';
-import { closingFirstBranch, closingMaxBranch } from './closingModel';
+import { closingFirstBranch, closingMaxBranch } from './model';
 import {
   metricsErrorMessages, metricsInvalidResponseMessage, metricsInstantIsValid,
   MetricsAPIError, parseMetricsAnswer, parseMetricsError,
   type MetricsAnswer, type MetricsErrorCode,
-} from './shared/metricsAPI';
-import { createHttp } from './shared/http';
+} from '../../shared/metricsAPI';
+import { createHttp } from '../../shared/http';
 
 /** The two states a row publishes: a read, or the honest reason the branch has none (S9). */
 export type ConsolidatedMetricsState = 'metrics' | 'no_closing';
