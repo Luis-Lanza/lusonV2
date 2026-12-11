@@ -342,3 +342,74 @@ found by running this script — the machine that failed does not name it.
   migration is outside it: run the script right before applying `076`, not hours
   earlier.
 * **Any other migration.** This file knows the one index of `076`.
+
+## `demo-seed.mjs`
+
+A fictional demo dataset for a running local trial, created entirely over the
+server's public HTTP contracts. It connects to nothing else: no database, no
+migration, no Docker, no repository write. Every amount is a canonical
+two-decimal Bs string, every name, phone and document is invented, and no
+password is ever printed, logged or written anywhere.
+
+```sh
+node scripts/demo-seed.mjs --accounts-file "$HOME/.local/share/luson-demo/demo-accounts.json"
+```
+
+What it seeds, in this order (the closing is last because it freezes the branch):
+
+1. a branch price for every battery of the catalogue, strictly below 1000 Bs, in
+   both branches (`PUT /api/catalog/prices`, one write per battery, both branches
+   at once);
+2. four other products with typed fields — including *Agua destilada de 1
+   litro* — and their price in both branches;
+3. two suppliers, one for batteries and one for other products, each with the
+   offers its own ingress documents name;
+4. five warehouse ingresses: three of batteries and two of other products, one
+   kind per document, with deterministic `operation_key`s and remito notes;
+5. five transfers — two `send_to_warehouse` (from Sucursal A and from Sucursal B)
+   and three `direct_shipment` (warehouse → A, warehouse → B, warehouse → A) —
+   each driven through its documented acts (approve by the warehouse, dispatch by
+   the physical origin, receipt by the physical destination);
+6. two wholesale businesses, the wholesale amount of the batteries they buy, and
+   five wholesale sales (three to the first business, two to the second) with
+   `collected_at_issue` covering part of each total;
+7. ten retail sales in each branch: eight batteries sold at the branch's
+   suggested price with one physical unit per piece, unique serials
+   (`DMO-A-0001`…, `DMO-B-0001`…), terms of 6/12/24 months and a couple sold with
+   no term, settled in cash, by card and mixed cash + transfer; plus two
+   product-only sales per branch that include the distilled water (`"units": []`);
+8. two warranty returns over sold serials, one per branch: the factory rejects one
+   claim (`not_covered`) and repairs the other, which goes back to its client and
+   closes with the delivery. A loan is unavoidable there and a loan may only hand
+   over a model the used-battery pool already knows and holds, so the script
+   first fills that pool through the documented factory-refusal route: one
+   `stock_defect` finding on the shelf resolved `not_covered` + `stock`, whose
+   units stay in the warehouse's used pool under the battery's catalogue model;
+9. one settlement of Sucursal A: commission rate, opening, count, drawer draft,
+   proposal by the warehouse and acceptance by the branch.
+
+It prints one line per phase with its `created`/`reused` counts and the document
+ids, then a set of independent read-backs, and exits non-zero if any of them
+contradicts the dataset.
+
+Re-running it is safe and creates nothing new: every idempotent document carries a
+deterministic `operation_key`/`retry_key`, and every record is looked up first by
+its list route (prices, products, suppliers, businesses, transfers, stock entries,
+sales by their serials, warranty cases by their serial, the settlement). A
+`200` replay is treated as success.
+
+Credentials, in this order (nothing is ever echoed beyond the username and the
+source):
+
+* `--accounts-file <path>`, else `DEMO_ACCOUNTS_FILE`, else the trial's own
+  private file (`$HOME/.local/share/luson-demo/demo-accounts.json`), whose shape is
+  `{"origin":"…","accounts":{"warehouse":{…},"branch_a":{…},"branch_b":{…}}}` with a
+  `username` and a `password` per account;
+* `DEMO_WAREHOUSE_PASSWORD`, `DEMO_BRANCH_A_PASSWORD` and
+  `DEMO_BRANCH_B_PASSWORD` (plus the optional `DEMO_*_USERNAME`) as the fallback
+  when no accounts file is readable.
+
+`DEMO_BASE_URL` overrides the server address (`http://127.0.0.1:8080` by default).
+Each account logs in exactly once, because the server throttles login attempts; a
+`429` is waited out once (`Retry-After`) and a login the server refuses a second
+time aborts the run with one line.
