@@ -28,7 +28,7 @@ test('la entrega al cliente pide el desenlace del préstamo y cierra el caso com
     await advance(warehouse, claim.id, 'at_factory', 'Enviada a fábrica',
       `LEG-${Date.now().toString(36).toUpperCase()}`);
     const resolved = await resolveClaim(warehouse, claim.id, {
-      verdict: 'repaired', reported_destination: 'customer', loan_destination: 'stock',
+      verdict: 'repaired', reported_destination: 'customer',
       note: 'Reparada por fábrica',
     });
     if (resolved.phase !== 'resolved' || resolved.reported_destination !== 'customer') {

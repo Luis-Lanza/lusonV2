@@ -252,7 +252,8 @@ export function createWarrantyCasesAPI(fetch: typeof globalThis.fetch = globalTh
       return loan;
     },
 
-    /** What became of one lent battery: `failed` is marked and replaced, never rewritten (S7). */
+    /** What became of one lent battery: the fate states its possession, never its quality, and a used
+     * battery that came back is replaced by another loan of the same case, never rewritten (S7). */
     async decideLoan(id: number, ordinal: number, fate: WarrantyLoanFateStated, csrf: string,
       signal?: AbortSignal): Promise<WarrantyLoan> {
       let path: string;
@@ -318,10 +319,10 @@ export function createWarrantyCasesAPI(fetch: typeof globalThis.fetch = globalTh
         throw new WarrantyCaseAPIError('invalid_response', null);
       }
       const sent = frozenInput.sent;
-      // A reply about another verdict, or about another unit, is never evidence of this act.
+      // A reply about another verdict, or about another unit, is never evidence of this act. The verdict states
+      // nothing about the lent battery (S7), so no loan destination is sent or required back here.
       if (record.id !== id || record.verdict !== sent.verdict
-        || record.reported_destination !== sent.reported_destination
-        || ('loan_destination' in sent && record.loan_destination !== sent.loan_destination)) {
+        || record.reported_destination !== sent.reported_destination) {
         throw new WarrantyCaseAPIError('invalid_response', 200);
       }
       return record;

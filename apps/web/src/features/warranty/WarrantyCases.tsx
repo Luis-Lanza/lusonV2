@@ -13,7 +13,8 @@ import {
   canonicalAdvanceBody, canonicalClaimBody, canonicalDefectBody, canonicalDeliveryBody,
   canonicalLoanBody, canonicalLoanFateBody, canonicalNoticeBody, warrantyCustodyUnits,
   warrantyDeliveryFates, warrantyDestinationLabels, warrantyDispatchAvailable, warrantyEventLabel,
-  warrantyCloseAvailable, warrantyDaysSince, warrantyDeliveryAvailable, warrantyLendAvailable,
+  warrantyCloseAvailable, warrantyDaysSince, warrantyDeliveryAvailable,
+  warrantyHistoricLoanDestination, warrantyLendAvailable,
   warrantyLoanFateLabels, warrantyLoanRegistered, warrantyNoticeAvailable,
   warrantyNotice, warrantyNoticeDays, warrantyOriginLabels, warrantyPhaseShortLabel,
   warrantyPhaseShortLabels, warrantyPhaseTone, warrantyPhases, warrantyReleased, warrantyReceiptAvailable,
@@ -104,11 +105,12 @@ const locationName = (locations: readonly Location[], id: number): string =>
 const units = (quantity: number): string => `${quantity} ${quantity === 1 ? 'unidad' : 'unidades'}`;
 const days = (value: number): string => value === 1 ? '1 día' : `${value} días`;
 /**
- * The four facts a lent battery can have become, in the words the counter says them and with the fate
- * each one records (S33). The fate is never chosen from a list: it is the fact that happened.
+ * The three facts a lent battery can have become, in the words the counter says them and with the fate
+ * each one records (S33). The fate is never chosen from a list: it is the fact that happened. The fact
+ * states the possession of the battery and never its quality, so the one that comes back — broken or
+ * not — is `returned`, and the business decides later what to do with it (S7).
  */
 const warrantyLoanFateFacts: readonly { readonly fate: WarrantyLoanFateStated; readonly label: string }[] = [
-  { fate: 'failed', label: 'La usada falló' },
   { fate: 'returned', label: 'El cliente la devolvió' },
   { fate: 'kept_by_customer', label: 'El cliente se la quedó' },
   { fate: 'lost', label: 'Se perdió' },
@@ -351,6 +353,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
   const noticeEntry = warrantyNotice(record);
   const noticeAge = warrantyNoticeDays(record, today);
   const lastLoan = record.loans.at(-1) ?? null;
+  const historicLoan = warrantyHistoricLoanDestination(record);
   const openLoans = record.loans.filter(loan => loan.fate === 'open');
   const openLoan = openLoans.at(-1) ?? null;
   const tone = warrantyPhaseTone(record.phase);
@@ -447,7 +450,6 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
       <div><dt>Qué falló</dt><dd>{record.declared_failure}</dd></div>
       {record.verdict !== null && <div><dt>Veredicto</dt><dd>{warrantyVerdictLabels[record.verdict]}</dd></div>}
       {record.reported_destination !== null && <div><dt>Unidad reclamada</dt><dd>{warrantyDestinationLabels[record.reported_destination]}</dd></div>}
-      {record.loan_destination !== null && <div><dt>Usada prestada</dt><dd>{warrantyDestinationLabels[record.loan_destination]}</dd></div>}
       {record.stock_destination !== null && <div><dt>Stock de la góndola</dt><dd>{warrantyDestinationLabels[record.stock_destination]}</dd></div>}
       {record.origin === 'warranty_claim' && <div><dt>Costo al cliente</dt><dd>Sin costo</dd></div>}
     </dl>
@@ -484,6 +486,9 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
     {noticeEntry !== null && <p className="warranty-note">
       {`Último aviso al cliente: ${days(noticeAge ?? 0)} (${noticeEntry.note === '' ? 'sin palabras registradas' : noticeEntry.note}).`}
     </p>}
+    {/* S7: a destination an older verdict stated for the lent battery is part of the history of the case and
+        never a datum of it: the verdict asks nothing about the usada, so this line is never a field to fill. */}
+    {historicLoan !== null && <p className="warranty-note">{historicLoan}</p>}
 
     <h3 className="warranty-section-title">{`Préstamos de usadas (${record.loans.length})`}</h3>
     {record.loans.length === 0
@@ -512,7 +517,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
 
     {openLoans.length > 0 && record.phase !== 'closed' && <div className="warranty-action">
       <h4>Desenlace de la usada</h4>
-      <p className="warranty-note">Si la usada prestada falló, se marca acá y se agrega otra al mismo caso: el cliente nunca queda sin batería y el caso sigue siendo uno solo.</p>
+      <p className="warranty-note">Si el cliente devuelve la usada, se marca acá y se agrega otra al mismo caso: el cliente nunca queda sin batería y el caso sigue siendo uno solo.</p>
       {openLoans.map(entry => <LoanFateActions key={entry.ordinal} record={record} loan={entry} api={api} csrf={csrf}
         onChanged={onChanged} />)}
     </div>}
@@ -538,7 +543,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
           <h4>{record.loans.length === 0 ? 'Prestar la usada del cliente' : 'Prestar otra usada'}</h4>
           <p className="warranty-note">{openLoan === null
             ? 'El cliente nunca queda sin batería: la usada se presta por modelo y cantidad, y su serial es opcional.'
-            : `El caso tiene ${units(openLoan.quantity)} del modelo ${openLoan.model} en préstamo. Si esa usada falla, se marca y se agrega otra al mismo caso.`}</p>
+            : `El caso tiene ${units(openLoan.quantity)} del modelo ${openLoan.model} en préstamo. Si el cliente la devuelve, se marca acá y se agrega otra al mismo caso.`}</p>
           <button type="button" onClick={() => setLending(true)}>Registrar préstamo</button>
         </div>)}
 

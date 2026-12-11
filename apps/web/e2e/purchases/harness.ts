@@ -1,4 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
+import { seedBranchFunds } from '../fixtures/branch-funds';
 import { expect, type Session } from '../warranty/harness';
 
 /**
@@ -11,7 +12,9 @@ import { expect, type Session } from '../warranty/harness';
  * (`apps/api/docs/purchases.md`), los formatos con los que la pantalla imprime un monto y un peso, y los
  * actos del mostrador, sin ningún atajo por API: registrar compras es justamente lo que la prueba
  * ejerce. El arreglo previo —el fondo de compras que paga el documento, el precio que ancla cada línea y
- * la compra que una pantalla de sólo lectura lista— va por la API pública de la misma sesión (S3).
+ * la compra que una pantalla de sólo lectura lista— va por la API pública de la misma sesión (S3), con
+ * una excepción: el fondo de compras lo siembra el fixture `../fixtures/branch-funds`, porque el producto
+ * retiró la carga de fondos y el fixture escribe por SQL las mismas filas auditadas que ese acto.
  *
  * Nada de acá importa módulos de la aplicación: una prueba no puede pasar por coincidir con el código
  * que revisa.
@@ -223,15 +226,21 @@ async function post<T>(session: Session, path: string, body: unknown, expected: 
 }
 
 /**
- * El fondo de compras de la sucursal, cargado por el Almacén: el único dinero con el que se paga una
+ * El fondo de compras de la sucursal, sembrado por el Almacén: el único dinero con el que se paga una
  * compra y el que la pantalla gasta al confirmar. Es un `aporte` del libro, así que cargarlo dos veces
  * suma y nunca reemplaza.
+ *
+ * Lo siembra el fixture (`../fixtures/branch-funds`) con el mismo `aporte` firmado por la cuenta del
+ * Almacén: el producto ya no ofrece la carga por administración, y esa ruta responde hoy
+ * `404 not_found`.
  */
 export async function loadPurchaseFund(
   sessions: { readonly branch: Session; readonly warehouse: Session }, amountCents: bigint,
 ): Promise<void> {
-  await post<void>(sessions.warehouse, `/api/admin/branches/${sessions.branch.locationId}/funds`,
-    { opening_cash: '0.00', purchase_fund: amountOf(amountCents) }, 204);
+  await seedBranchFunds({
+    branchId: sessions.branch.locationId, openingCash: '0.00',
+    purchaseFund: amountOf(amountCents), actorAccountId: sessions.warehouse.accountId,
+  });
 }
 
 /** Una línea de usada de un arreglo: el modelo, las unidades y el precio de cada una. */

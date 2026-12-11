@@ -1,4 +1,5 @@
 import { expect, test as base, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import { seedBranchFunds } from '../fixtures/branch-funds';
 import { sessionState, warehouseSessionState } from './sessions';
 
 /**
@@ -63,6 +64,8 @@ export interface CaseRecord {
   readonly origin: string;
   readonly verdict: string | null;
   readonly reported_destination: string | null;
+  /** The destination an older verdict declared for the lent battery. The verdict says nothing about the usada
+   *  any more (S7), so a case resolved now publishes `null` here; a historic row may still carry one. */
   readonly loan_destination: string | null;
   readonly stock_destination: string | null;
   readonly sale_id: number | null;
@@ -237,15 +240,18 @@ export async function arrangeBatterySale(
 
 /**
  * A used battery the branch bought: the only flow that fills the pool without a warranty case first
- * (S30). The purchase is paid from the branch's own fund, so the warehouse loads it first, exactly like
- * the administration screen does.
+ * (S30). The purchase is paid from the branch's own fund, which the warehouse used to load from the
+ * administration screen. Administration retired that act — the route answers `404` — so the fixture seeds
+ * the same audited rows the act wrote: the warehouse's `aporte` into the branch's purchase fund.
  */
 export async function arrangeUsedPool(
   sessions: { readonly branch: Session; readonly warehouse: Session }, tag: string,
 ): Promise<string> {
   const model = unique(`T14${tag.toUpperCase()}`);
-  await send(sessions.warehouse, 'post', `/api/admin/branches/${sessions.branch.locationId}/funds`,
-    { opening_cash: '0.00', purchase_fund: '200000.00' }, 204);
+  await seedBranchFunds({
+    branchId: sessions.branch.locationId, openingCash: '0.00', purchaseFund: '200000.00',
+    actorAccountId: sessions.warehouse.accountId,
+  });
   await send(sessions.branch, 'post', '/api/purchases', {
     operation_key: `t14-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
     note: '',
@@ -319,19 +325,21 @@ export async function registerNotice(branch: Session, caseId: number, note: stri
   return send<CaseRecord>(branch, 'post', `/api/warranty-cases/${caseId}/notice`, { note }, 200);
 }
 
-/** The verdict and both destinations are the Almacén's, and the same body resolves either door. */
+/**
+ * The verdict as the desk states it: the claimed unit and the motive. The lent battery is not part of the body —
+ * the verdict says nothing about it (S7) and the contract refuses a body that still names it.
+ */
 export async function resolveClaim(warehouse: Session, caseId: number, resolution: {
   readonly verdict: string;
   readonly reported_destination: string;
-  readonly loan_destination: string;
   readonly note: string;
 }): Promise<CaseRecord> {
   return send<CaseRecord>(warehouse, 'post', `/api/warranty-cases/${caseId}/resolution`, resolution, 200);
 }
 
 /**
- * The resolution, answered raw: a spec that expects the refusal reads its status and its code. The body is
- * the door's own — a claim states `loan_destination` and a finding does not — so the caller states it.
+ * The resolution, answered raw: a spec that expects the refusal reads its status and its code. Any extra key is
+ * the caller's own — a spec may pass one to prove the contract refuses it — so the body is not narrowed here.
  */
 export async function resolutionAttempt(session: Session, caseId: number, body: Record<string, unknown>,
   expected: number): Promise<{ readonly status: number; readonly body: { readonly error?: string } }> {

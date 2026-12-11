@@ -123,7 +123,7 @@ func TestUsedStockDerivesTheTermsOfEachLocation(t *testing.T) {
 	f.atFactory(t, claim)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "Fábrica rechazó la garantía"}); err != nil {
+		Note: "Fábrica rechazó la garantía"}); err != nil {
 		t.Fatalf("the factory refusal must be admitted: %v", err)
 	}
 	warehouse := stockRow(t, f.usedStock(t, 1), 1, "NP7-12")

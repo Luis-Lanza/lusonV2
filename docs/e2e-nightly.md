@@ -78,7 +78,9 @@ exits instead of stopping a process it did not start.
    download it again.
 7. **`npx playwright test`**, with fresh session and output directories inside
    the private workspace, so a cookie from another database is never reused and
-   a red run leaves the worktree clean.
+   a red run leaves the worktree clean, plus the three `LUSON_E2E_PG_*`
+   variables below, which are how the suite seeds a branch's funds in the
+   container this run created.
 8. **Teardown**, always, on success, failure, `SIGINT` and `SIGTERM`: the suite
    is stopped, the API this script started is stopped (SIGTERM, wait, SIGKILL)
    and the port is re-probed, the container is removed by its exact generated
@@ -98,6 +100,51 @@ exists to prove the Go suites' admission, not to serve a browser. The cycle abov
 therefore uses a plain service container shaped like the one
 `apps/web/e2e/run-real.mjs` already creates for an owned trial database, and the
 `e2e` workflow needs no uid-1000 preparation step for that reason.
+
+## The branch fund fixture
+
+`POST /api/admin/branches/{id}/funds` no longer exists: administration stopped
+loading funds for a branch, a branch is created at `0,00` and its money enters
+from its own till (the `aporte` movement) and from its settlements. The API
+answers that route with the house `404 not_found`, and the Administration screen
+no longer offers the action.
+
+Four harnesses of other verticals still need a purchase-fund balance before they
+can arrange their own data: `e2e/warranty/harness.ts` (`arrangeUsedPool`),
+`e2e/closings/harness.ts` (`arrangeUsedPurchase`), `e2e/purchases/harness.ts`
+(`loadPurchaseFund`) and `e2e/ledger/harness.ts` (`arrangeFundMovement`). None of
+them calls the removed route. They call one shared fixture,
+`apps/web/e2e/fixtures/branch-funds.ts`, which runs `docker exec -i` against the
+run's PostgreSQL container:
+
+```sh
+docker exec -i <container> psql -U <user> -d <database> -v ON_ERROR_STOP=1 -c "SELECT load_branch_funds(...)"
+```
+
+`load_branch_funds` is the SQL function of migration `054` that the route used
+in turn, so the fixture writes the same audited rows the act wrote — the
+warehouse's `aporte` into the drawer and into the purchase fund — and passes the
+same guards: the warehouse account, a live branch, and a branch with no open
+settlement. A frozen branch comes back as `BranchFrozen` (`SQLSTATE LC001`),
+which the ledger harness keeps reading as a real product state and not as a
+harness failure.
+
+The fixture reads three inputs from the environment, and the cycle states them
+for the container it created:
+
+| Variable | Value `scripts/test-e2e.sh` states |
+| --- | --- |
+| `LUSON_E2E_PG_CONTAINER` | the container of the run, `luson-e2e-pg-<run id>` |
+| `LUSON_E2E_PG_USER` | the cluster's user |
+| `LUSON_E2E_PG_DATABASE` | the database of the run |
+
+A run against a server started outside the script — a developer's own
+`luson-local-db`, say — therefore has to state all three of them, **plus**
+`LUSON_E2E_ORIGIN`, before `npx playwright test`. Without them the fixture
+throws, naming the missing variable and saying the harness cannot seed funds
+against an externally started server: it never skips the seed and never falls
+back to the removed route. The fixture is suite tooling only; nothing under
+`apps/web/src` imports it, and no product path was reopened for it.
 
 ## Continuous integration
 

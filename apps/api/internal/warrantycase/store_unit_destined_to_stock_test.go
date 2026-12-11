@@ -33,7 +33,7 @@ func (f *fixture) stockBoundClaim(t *testing.T, serial string) warrantycase.Case
 	f.atFactory(t, claim)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRepaired, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "Reparada: el cliente no la retira"}); err != nil {
+		Note: "Reparada: el cliente no la retira"}); err != nil {
 		t.Fatalf("the factory returns the usable unit to the branch's shelf: %v", err)
 	}
 	return claim
@@ -175,7 +175,7 @@ func TestTheDamagedUnitOfTheUsedPoolIsNeverReleased(t *testing.T) {
 	f.atFactory(t, claim)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "Fábrica rechazó la garantía"}); err != nil {
+		Note: "Fábrica rechazó la garantía"}); err != nil {
 		t.Fatalf("the factory refusal sends the damaged unit to the used pool: %v", err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), claim.ID, "Avisado el cliente"); err != nil {
@@ -210,7 +210,7 @@ func TestTheCustomerCaseStillClosesWithItsDelivery(t *testing.T) {
 	f.atFactory(t, claim)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRepaired, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "Reparada por fábrica"}); err != nil {
+		Note: "Reparada por fábrica"}); err != nil {
 		t.Fatalf("the factory repaired the unit of the client: %v", err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), claim.ID, "Avisado el cliente"); err != nil {

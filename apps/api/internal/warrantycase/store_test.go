@@ -269,7 +269,7 @@ func TestLoansAreModelsAndQuantitiesFromAnywhere(t *testing.T) {
 	f.atFactory(t, returned)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), returned.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "Fábrica rechazó la garantía"}); err != nil {
+		Note: "Fábrica rechazó la garantía"}); err != nil {
 		t.Fatalf("the factory refusal must be admitted: %v", err)
 	}
 	claim := f.openClaim(t, "PRESTAMO/1")
@@ -348,16 +348,23 @@ func TestLoansAreModelsAndQuantitiesFromAnywhere(t *testing.T) {
 		t.Fatalf("loans never open another case, got %d cases", got)
 	}
 
-	// A failed loan is marked and replaced by another loan of the same case, never by a new
-	// case; a decided fate is final (S7).
-	failed, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1, warrantycase.LoanFailed)
+	// The fate names what happened to the unit and never whether it still serves: `failed` is no fate
+	// at all, so the store refuses it as an invalid request before the database is asked and the loan
+	// stays open and undated (S3).
+	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1,
+		warrantycase.LoanFate("failed")); !errors.Is(err, warrantycase.ErrInvalid) {
+		t.Fatalf("failed is no fate the counter states, got %v", err)
+	}
+	// The client gave the used battery back, and it is back whether or not it still serves: the
+	// instant is the database's and a decided fate is final (S3, S5).
+	cameBack, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1, warrantycase.LoanReturned)
 	if err != nil {
-		t.Fatalf("a failed loan must be markable: %v", err)
+		t.Fatalf("a returned loan must be markable: %v", err)
 	}
-	if failed.Fate != warrantycase.LoanFailed || failed.FateDecidedAt == nil {
-		t.Fatalf("a decided fate is dated by the database: %+v", failed)
+	if cameBack.Fate != warrantycase.LoanReturned || cameBack.FateDecidedAt == nil {
+		t.Fatalf("a decided fate is dated by the database: %+v", cameBack)
 	}
-	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1, warrantycase.LoanReturned); !errors.Is(err, warrantycase.ErrLoanFateFinal) {
+	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 1, warrantycase.LoanKeptByCustomer); !errors.Is(err, warrantycase.ErrLoanFateFinal) {
 		t.Fatalf("a decided fate is final, got %v", err)
 	}
 	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), claim.ID, 2, warrantycase.LoanOpen); !errors.Is(err, warrantycase.ErrInvalid) {
@@ -375,8 +382,11 @@ func TestLoansAreModelsAndQuantitiesFromAnywhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the case must be readable: %v", err)
 	}
-	if len(read.Loans) != 4 || read.Loans[0].Fate != warrantycase.LoanFailed ||
-		read.Loans[1].Fate != warrantycase.LoanOpen || read.Loans[3].Ordinal != 4 {
+	// The refused `failed` wrote nothing: the second loan is still open and undated, the first one is
+	// the returned unit, and the replacement is the fourth loan of the same case (S3, S6).
+	if len(read.Loans) != 4 || read.Loans[0].Fate != warrantycase.LoanReturned ||
+		read.Loans[1].Fate != warrantycase.LoanOpen || read.Loans[1].FateDecidedAt != nil ||
+		read.Loans[3].Ordinal != 4 {
 		t.Fatalf("the case keeps every loan with its own fate: %+v", read.Loans)
 	}
 }
@@ -605,7 +615,6 @@ func TestTheWarehouseMovesTheCaseAndTheBranchClosesIt(t *testing.T) {
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict:             warrantycase.VerdictRefusedAtWarehouse,
 		ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination:     warrantycase.DestinationStock,
 		Note:                "No cubre la garantía"}); err != nil {
 		t.Fatalf("the warehouse must be able to refuse the claim: %v", err)
 	}
@@ -655,7 +664,7 @@ func TestOneSerialCarriesOneOpenClaim(t *testing.T) {
 	f.atFactory(t, first)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), first.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRepaired, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "Reparada por fábrica"}); err != nil {
+		Note: "Reparada por fábrica"}); err != nil {
 		t.Fatalf("the factory verdict must be admitted: %v", err)
 	}
 	if _, err := f.store.DeliverExchange(f.ctx, f.actor(2), first.ID, warrantycase.DeliveryInput{
@@ -705,9 +714,10 @@ func (f *fixture) atFactory(t *testing.T, claim warrantycase.Case) {
 
 // TestResolveStatesTheVerdictAndTheDestinationsOfTheClaim pins S11 on the claim door: the
 // warehouse refuses before the factory with its own verdict and a mandatory motive, the
-// factory verdicts arrive at the factory, `not_covered` leaves the loan with the client and
-// the damaged unit in the used pool, a claim never states a stock destination, a resolution
-// is final, and no resolution touches inventory_balances or the sold units (S3, S11).
+// factory verdicts arrive at the factory, `not_covered` leaves the damaged reported unit in
+// the used pool or out as scrap and says nothing about the loan, a claim never states a stock
+// destination, a resolution is final, and no resolution touches inventory_balances or the sold
+// units (S3, S11).
 func TestResolveStatesTheVerdictAndTheDestinationsOfTheClaim(t *testing.T) {
 	f := newFixture(t)
 	// Every case is opened and sent on its way before the stock matrix is read, because a
@@ -728,19 +738,12 @@ func TestResolveStatesTheVerdictAndTheDestinationsOfTheClaim(t *testing.T) {
 		input warrantycase.ResolutionInput
 		want  error
 	}{
-		{warrantycase.ResolutionInput{Verdict: "refunded", ReportedDestination: warrantycase.DestinationCustomer,
-			LoanDestination: warrantycase.DestinationStock}, warrantycase.ErrInvalid},
+		{warrantycase.ResolutionInput{Verdict: "refunded", ReportedDestination: warrantycase.DestinationCustomer},
+			warrantycase.ErrInvalid},
 		{warrantycase.ResolutionInput{Verdict: warrantycase.VerdictRepaired,
-			ReportedDestination: warrantycase.DestinationCustomer}, warrantycase.ErrInvalid},
-		{warrantycase.ResolutionInput{Verdict: warrantycase.VerdictNotCovered,
-			ReportedDestination: warrantycase.DestinationStock,
-			LoanDestination:     warrantycase.DestinationStock}, warrantycase.ErrMatrix},
-		{warrantycase.ResolutionInput{Verdict: warrantycase.VerdictRepaired,
-			ReportedDestination: warrantycase.DestinationCustomer,
-			LoanDestination:     warrantycase.DestinationStock}, warrantycase.ErrWarehouseVerdict},
+			ReportedDestination: warrantycase.DestinationCustomer}, warrantycase.ErrWarehouseVerdict},
 		{warrantycase.ResolutionInput{Verdict: warrantycase.VerdictRefusedAtWarehouse,
-			ReportedDestination: warrantycase.DestinationCustomer,
-			LoanDestination:     warrantycase.DestinationStock}, warrantycase.ErrNoteRequired},
+			ReportedDestination: warrantycase.DestinationCustomer}, warrantycase.ErrNoteRequired},
 	} {
 		if _, err := f.store.Resolve(f.ctx, f.actor(2), claim.ID, refused.input); !errors.Is(err, refused.want) {
 			t.Fatalf("the resolution must be refused as %v, got %v", refused.want, err)
@@ -755,7 +758,6 @@ func TestResolveStatesTheVerdictAndTheDestinationsOfTheClaim(t *testing.T) {
 	refused, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict:             warrantycase.VerdictRefusedAtWarehouse,
 		ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination:     warrantycase.DestinationStock,
 		Note:                " No cubre la garantía "})
 	if err != nil {
 		t.Fatalf("the warehouse must be able to refuse the claim: %v", err)
@@ -763,7 +765,7 @@ func TestResolveStatesTheVerdictAndTheDestinationsOfTheClaim(t *testing.T) {
 	if refused.Phase != warrantycase.PhaseResolved || refused.Verdict == nil ||
 		*refused.Verdict != warrantycase.VerdictRefusedAtWarehouse ||
 		refused.ReportedDestination == nil || *refused.ReportedDestination != warrantycase.DestinationCustomer ||
-		refused.LoanDestination == nil || *refused.LoanDestination != warrantycase.DestinationStock ||
+		refused.LoanDestination != nil ||
 		refused.StockDestination != nil {
 		t.Fatalf("the warehouse refusal states its verdict and destinations: %+v", refused)
 	}
@@ -773,8 +775,7 @@ func TestResolveStatesTheVerdictAndTheDestinationsOfTheClaim(t *testing.T) {
 		t.Fatalf("a warehouse refusal records no factory shipment: %+v", last)
 	}
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
-		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer}); !errors.Is(err, warrantycase.ErrResolutionFinal) {
+		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationStock}); !errors.Is(err, warrantycase.ErrResolutionFinal) {
 		t.Fatalf("a resolution is final, got %v", err)
 	}
 	closed, err := f.store.Advance(f.ctx, f.actor(2), claim.ID, warrantycase.AdvanceInput{
@@ -786,38 +787,37 @@ func TestResolveStatesTheVerdictAndTheDestinationsOfTheClaim(t *testing.T) {
 	// The factory verdicts arrive at the factory and never at the warehouse.
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), second.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRefusedAtWarehouse, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "No cubre"}); err != nil {
+		Note: "No cubre"}); err != nil {
 		t.Fatalf("the warehouse refusal is admitted at the warehouse: %v", err)
 	}
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), third.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRefusedAtWarehouse, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "No cubre"}); !errors.Is(err, warrantycase.ErrWarehouseVerdict) {
+		Note: "No cubre"}); !errors.Is(err, warrantycase.ErrWarehouseVerdict) {
 		t.Fatalf("the warehouse refuses before the factory, got %v", err)
 	}
 
-	// `not_covered` leaves the loan with the client and the damaged unit in the used pool
-	// (S11); a claim never states a stock destination.
+	// `not_covered` leaves the damaged reported unit in the used pool or out as scrap and states nothing
+	// about the loan (S4, S11); a claim never states a stock destination.
 	notCovered, err := f.store.Resolve(f.ctx, f.actor(1), third.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "Fábrica rechazó la garantía"})
+		Note: "Fábrica rechazó la garantía"})
 	if err != nil {
 		t.Fatalf("the factory verdict must be admitted: %v", err)
 	}
 	if notCovered.Verdict == nil || *notCovered.Verdict != warrantycase.VerdictNotCovered ||
 		notCovered.ReportedDestination == nil || *notCovered.ReportedDestination != warrantycase.DestinationStock ||
-		notCovered.LoanDestination == nil || *notCovered.LoanDestination != warrantycase.DestinationCustomer ||
+		notCovered.LoanDestination != nil ||
 		notCovered.StockDestination != nil {
-		t.Fatalf("not_covered states the used pool and the client: %+v", notCovered)
+		t.Fatalf("not_covered states the used pool and no loan: %+v", notCovered)
 	}
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), fourth.ID, warrantycase.ResolutionInput{
-		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationStock}); !errors.Is(err, warrantycase.ErrMatrix) {
-		t.Fatalf("not_covered leaves the loan with the client, got %v", err)
+		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationCustomer}); !errors.Is(err, warrantycase.ErrMatrix) {
+		t.Fatalf("not_covered keeps the damaged unit in the used pool or out as scrap, got %v", err)
 	}
 	// `replaced` of a claim never touches the stock matrix (S11).
 	replaced, err := f.store.Resolve(f.ctx, f.actor(1), fifth.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictReplaced, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "Fábrica repuso la unidad"})
+		Note: "Fábrica repuso la unidad"})
 	if err != nil || replaced.Verdict == nil || *replaced.Verdict != warrantycase.VerdictReplaced {
 		t.Fatalf("replaced of a claim must be admitted: %+v %v", replaced, err)
 	}
@@ -845,7 +845,7 @@ func TestReleaseRefusesACaseWithAnUndecidedLoan(t *testing.T) {
 	f.atFactory(t, claim)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRepaired, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "Reparada: el cliente no la retira"}); err != nil {
+		Note: "Reparada: el cliente no la retira"}); err != nil {
 		t.Fatalf("the factory returns the usable unit to the branch's shelf: %v", err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), claim.ID, "Avisado el cliente"); err != nil {
@@ -922,7 +922,7 @@ func TestClosedByNamesTheActThatEndedTheCase(t *testing.T) {
 	f.atFactory(t, delivered)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), delivered.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRepaired, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "Reparada por fábrica"}); err != nil {
+		Note: "Reparada por fábrica"}); err != nil {
 		t.Fatalf("the factory returns the repaired unit for the client: %v", err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), delivered.ID,
@@ -953,7 +953,7 @@ func TestClosedByNamesTheActThatEndedTheCase(t *testing.T) {
 	f.atFactory(t, stockBound)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), stockBound.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRepaired, ReportedDestination: warrantycase.DestinationStock,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "Reparada: nadie la retira"}); err != nil {
+		Note: "Reparada: nadie la retira"}); err != nil {
 		t.Fatalf("the factory returns the usable unit to the branch's shelf: %v", err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), stockBound.ID,

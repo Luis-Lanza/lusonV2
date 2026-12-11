@@ -35,7 +35,7 @@ async function arrangeStockBoundCase(api: Api): Promise<StockBoundCase> {
   await advance(warehouse, claim.id, 'at_factory', 'Enviada a fábrica',
     `LEG-${Date.now().toString(36).toUpperCase()}`);
   const resolved = await resolveClaim(warehouse, claim.id, {
-    verdict: 'repaired', reported_destination: 'stock', loan_destination: 'customer',
+    verdict: 'repaired', reported_destination: 'stock',
     note: 'Reparada por fábrica',
   });
   if (resolved.phase !== 'resolved' || resolved.reported_destination !== 'stock') {

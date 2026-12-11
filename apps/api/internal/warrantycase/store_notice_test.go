@@ -208,7 +208,7 @@ func TestNoticeReleaseAndDeliverySplitTheActors(t *testing.T) {
 	}
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictRepaired, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "Reparada por fábrica"}); err != nil {
+		Note: "Reparada por fábrica"}); err != nil {
 		t.Fatalf("the factory verdict must be recorded: %v", err)
 	}
 	// The notice is the branch's and the warehouse never registers one (S19).
@@ -270,7 +270,7 @@ func TestNoticeReleaseAndDeliverySplitTheActors(t *testing.T) {
 	}
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), literal.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictNotCovered, ReportedDestination: warrantycase.DestinationScrap,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "No cubre"}); err != nil {
+		Note: "No cubre"}); err != nil {
 		t.Fatalf("the factory refusal of the second claim must be recorded: %v", err)
 	}
 	if _, err := f.store.AuthorizeRelease(f.ctx, f.actor(1), literal.ID, "Sin aviso"); !errors.Is(err, warrantycase.ErrNoticeRequired) {
@@ -289,8 +289,10 @@ func TestNoticeReleaseAndDeliverySplitTheActors(t *testing.T) {
 		LoanFate: warrantycase.LoanReturned, Note: "Entrega al cliente"}); !errors.Is(err, warrantycase.ErrForbidden) {
 		t.Fatalf("the warehouse never delivers the exchange, got %v", err)
 	}
-	// The delivery settles the loan as the counter states and never as an open one (S7).
-	for _, fate := range []warrantycase.LoanFate{warrantycase.LoanOpen, warrantycase.LoanFailed} {
+	// The delivery settles the loan as the counter states and never as an open or a lost one, and the
+	// value that judged the quality of the unit is no fate of this vertical at all (S3, S7).
+	for _, fate := range []warrantycase.LoanFate{warrantycase.LoanOpen, warrantycase.LoanLost,
+		warrantycase.LoanFate("failed")} {
 		if _, err := f.store.DeliverExchange(f.ctx, f.actor(2), claim.ID, warrantycase.DeliveryInput{
 			LoanFate: fate}); !errors.Is(err, warrantycase.ErrInvalid) {
 			t.Fatalf("a delivery states %s as the fate of the loan, got %v", fate, err)

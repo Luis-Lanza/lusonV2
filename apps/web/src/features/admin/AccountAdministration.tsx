@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Location } from '../../domains/model';
 import type { PrivateController } from '../../useInventory';
-import { accountPatch, amountInput, balanceText, branchFounding, branchFundLoad, commissionInput, commissionMoment, commissionText, fundsZeroNotice, parseAccount, parseAccounts, parseBalances, parseBranch, parseBranches, parseCommissions, validName, type Account, type BranchBalance, type Commission } from './administrationModel';
+import { accountPatch, balanceText, branchFounding, commissionInput, commissionMoment, commissionText, parseAccount, parseAccounts, parseBalances, parseBranch, parseBranches, parseCommissions, validName, type Account, type BranchBalance, type Commission } from './administrationModel';
 import { generateTemporaryPassword, validPassword } from './passwordModel';
 import '../../shared/administration.css';
 
@@ -126,13 +126,10 @@ export default function AccountAdministration({ controller, owner, initialTab = 
   const [editor, setEditor] = useState<Account | 'create' | null>(null);
   const [handoff, setHandoff] = useState('');
   const [branchName, setBranchName] = useState('');
-  const [openingCash, setOpeningCash] = useState('');
-  const [purchaseFund, setPurchaseFund] = useState('');
   const [deleteBranch, setDeleteBranch] = useState<Location | null>(null);
   const [commissions, setCommissions] = useState<Commission[]>([]);
   const [balances, setBalances] = useState<BranchBalance[]>([]);
   const [editingRate, setEditingRate] = useState<{ branch: number; value: string } | null>(null);
-  const [fundLoad, setFundLoad] = useState<{ branch: number; openingCash: string; purchaseFund: string } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -163,27 +160,7 @@ export default function AccountAdministration({ controller, owner, initialTab = 
     // A revision is an explicit refetch, not an automatic mutation retry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner, revision]);
-  function closePrivate() { setEditor(null); setHandoff(''); setDeleteBranch(null); setEditingRate(null); setFundLoad(null); }
-  async function loadBranchFunds(event: FormEvent) {
-    event.preventDefault();
-    if (pending.current || !current() || !fundLoad) return;
-    // The two amounts are mandatory and they travel as the canonical text the server stores;
-    // 0,00 is a stated answer and it is sent as one (S2, S9).
-    let payload: Record<string, string>;
-    try { payload = branchFundLoad(fundLoad.openingCash, fundLoad.purchaseFund); }
-    catch (failure) { setError(publicError(failure)); return; }
-    pending.current = true; setBusy(true); setError(''); setNotice('');
-    try {
-      await controller.privateRequest(owner, 'admin', `/api/admin/branches/${fundLoad.branch}/funds`,
-        lifetime.current.signal, 'POST', payload, 204);
-      if (!current()) return;
-      setFundLoad(null);
-      // A load is two append-only movements signed by the warehouse; it never freezes the branch (S6).
-      setNotice('Fondos cargados: quedaron asentados como aporte del almacén y la sucursal sigue operando.');
-      setRevision(previous => previous + 1);
-    } catch (failure) { if (current()) setError(publicError(failure)); }
-    finally { pending.current = false; if (current()) setBusy(false); }
-  }
+  function closePrivate() { setEditor(null); setHandoff(''); setDeleteBranch(null); setEditingRate(null); }
   async function retireBranch() {
     if (pending.current || !current() || !deleteBranch || deleteBranch.id === 1) return;
     pending.current = true; setBusy(true); setError(''); setNotice('');
@@ -215,17 +192,17 @@ export default function AccountAdministration({ controller, owner, initialTab = 
   async function createBranch(event: FormEvent) {
     event.preventDefault();
     if (pending.current || !current()) return;
-    // Both amounts are required and both are stated as canonical text; 0,00 is the
-    // explicit answer of a branch that starts without money (S1, S3).
+    // The founding is the name and nothing else: the branch is born with its stock, its drawer
+    // and its purchase fund at zero, and no money is stated from here (S6, S7).
     let payload: Record<string, string>;
-    try { payload = branchFounding(branchName, openingCash, purchaseFund); }
+    try { payload = branchFounding(branchName); }
     catch (failure) { setError(publicError(failure)); return; }
     pending.current = true; setBusy(true); setError(''); setNotice('');
     try {
       const result = parseBranch(await controller.privateRequest(owner, 'admin', '/api/admin/branches', lifetime.current.signal, 'POST', payload, 201));
       if (!current()) return;
       if (result.id === 1) throw new Error('Respuesta inválida del servidor.');
-      setBranchName(''); setOpeningCash(''); setPurchaseFund('');
+      setBranchName('');
       setNotice(`Sucursal creada: ${result.name}. Stock inicial cero.`);
       controller.refreshBranches(owner); setRevision(previous => previous + 1);
     } catch (failure) { if (current()) setError(publicError(failure)); }
@@ -250,7 +227,6 @@ export default function AccountAdministration({ controller, owner, initialTab = 
       : <><section className="admin-panel"><h2>Sucursales</h2><p>El almacén único es contexto, no una sucursal asignable.</p><div className="admin-branches">{branches.map(branch => {
           const rate = commissions.find(item => item.branch_id === branch.id);
           const book = balances.find(item => item.branch_id === branch.id);
-          const zero = fundLoad?.branch === branch.id ? fundsZeroNotice(fundLoad.openingCash, fundLoad.purchaseFund) : '';
           return <article key={branch.id}><h3>{branch.name}</h3><p>{branch.id === 1 ? 'Almacén protegido' : `${accounts.filter(account => account.location_id === branch.id).length} cuentas asignadas`}</p>
             {branch.id !== 1 && <p className="admin-commission">Comisión: {rate === undefined
               ? <strong>Sin configurar</strong>
@@ -264,17 +240,6 @@ export default function AccountAdministration({ controller, owner, initialTab = 
                 : <><div><small>Fondo de caja operativa</small><strong>{balanceText(book.cash_balance)}</strong></div>
                   <div><small>Fondo de compras</small><strong>{balanceText(book.fund_balance)}</strong></div></>}
             </section>}
-            {branch.id !== 1 && book && (book.frozen
-              ? <p className="admin-commission">Con una rendición en curso no se carga plata: el cajón se está contando.</p>
-              : fundLoad?.branch === branch.id
-                ? <form onSubmit={event => void loadBranchFunds(event)} aria-busy={busy}>
-                  <label>Fondo de caja operativa<input required inputMode="decimal" autoComplete="off" placeholder="0,00" value={fundLoad.openingCash} disabled={busy} onChange={event => setFundLoad({ branch: branch.id, openingCash: event.target.value, purchaseFund: fundLoad.purchaseFund })} /></label>
-                  <label>Fondo de compras<input required inputMode="decimal" autoComplete="off" placeholder="0,00" value={fundLoad.purchaseFund} disabled={busy} onChange={event => setFundLoad({ branch: branch.id, openingCash: fundLoad.openingCash, purchaseFund: event.target.value })} /></label>
-                  <p>Los dos montos son obligatorios y se suman como aporte del almacén. Lo ya cargado no se edita: una carga equivocada se corrige con un movimiento.</p>
-                  {zero && <p role="status">{zero}</p>}
-                  <button className="primary" type="submit" disabled={busy}>Confirmar carga</button>
-                  <button type="button" disabled={busy} onClick={() => setFundLoad(null)}>Cancelar</button></form>
-                : <button type="button" disabled={busy} onClick={() => { if (current()) { closePrivate(); setNotice(''); setFundLoad({ branch: branch.id, openingCash: '', purchaseFund: '' }); } }}>Cargar fondos</button>)}
             {branch.id !== 1 && (editingRate?.branch === branch.id
               ? <form onSubmit={event => void saveCommission(event)}><label>Porcentaje de comisión
                 <input value={editingRate.value} disabled={busy} inputMode="decimal" autoComplete="off"
@@ -284,11 +249,7 @@ export default function AccountAdministration({ controller, owner, initialTab = 
               : <button type="button" disabled={busy} onClick={() => { if (current()) { closePrivate(); setNotice(''); setEditingRate({ branch: branch.id, value: rate ? rate.rate.replace('.', ',') : '' }); } }}>{rate ? 'Cambiar comisión' : 'Configurar comisión'}</button>)}
             {branch.id !== 1 && <button type="button" disabled={busy} onClick={() => { if (current()) { closePrivate(); setNotice(''); setDeleteBranch(branch); } }}>Eliminar sucursal</button>}
           </article>;
-        })}</div>{deleteBranch && <div className="admin-actions"><p>Eliminar {deleteBranch.name} la oculta de las operaciones nuevas. Se conserva su historial. Resolvé stock, usuarios y operaciones pendientes antes de eliminarla.</p><button type="button" disabled={busy} onClick={() => void retireBranch()}>Confirmar eliminación</button><button type="button" disabled={busy} onClick={() => setDeleteBranch(null)}>Cancelar</button></div>}</section><section className="admin-panel"><h2>Crear sucursal</h2><p>Empieza con stock cero. Nace con la plata que declares: el fondo de caja operativa es el cajón con el que arranca y el fondo de compras es lo que puede gastar en mercadería. Recibe más mercadería mediante transferencias.</p><form onSubmit={event => void createBranch(event)}><label>Nombre de sucursal<input required value={branchName} disabled={busy} onChange={event => setBranchName(event.target.value)} /></label>
-              <label>Fondo de caja operativa<input required inputMode="decimal" autoComplete="off" placeholder="0,00" value={openingCash} disabled={busy} onChange={event => setOpeningCash(event.target.value)} /></label>
-              <label>Fondo de compras<input required inputMode="decimal" autoComplete="off" placeholder="0,00" value={purchaseFund} disabled={busy} onChange={event => setPurchaseFund(event.target.value)} /></label>
-              <p>Los dos montos son obligatorios. Se declaran en bolivianos, con hasta dos decimales.</p>
-              {[openingCash, purchaseFund].some(amount => amountInput(amount) === '0.00') && <p role="status">Declaraste 0,00: la sucursal nace sin plata para gastar hasta que el almacén cargue ese fondo.</p>}
+        })}</div>{deleteBranch && <div className="admin-actions"><p>Eliminar {deleteBranch.name} la oculta de las operaciones nuevas. Se conserva su historial. Resolvé stock, usuarios y operaciones pendientes antes de eliminarla.</p><button type="button" disabled={busy} onClick={() => void retireBranch()}>Confirmar eliminación</button><button type="button" disabled={busy} onClick={() => setDeleteBranch(null)}>Cancelar</button></div>}</section><section className="admin-panel"><h2>Crear sucursal</h2><p>Empieza con stock cero y sus saldos en cero. El dinero entra desde la caja de la propia sucursal, registrando un movimiento aporte, y desde sus cierres. Recibe más mercadería mediante transferencias.</p><form onSubmit={event => void createBranch(event)}><label>Nombre de sucursal<input required value={branchName} disabled={busy} onChange={event => setBranchName(event.target.value)} /></label>
               <button className="primary" disabled={busy}>Crear sucursal</button></form></section></>}
   </section>;
 }

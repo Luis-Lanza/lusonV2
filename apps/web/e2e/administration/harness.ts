@@ -8,8 +8,8 @@ import { expect, type Session } from '../warranty/harness';
  * `e2e/warranty/auth.setup.ts` (`warehouseRole`), el fixture `api` que dispone una sesión por rol y el
  * `test`/`expect` de Playwright. Este archivo sólo agrega lo que estas pantallas tienen de propio: las
  * dos pantallas del panel —el directorio de cuentas y las sucursales— más el cambio de contraseña, el
- * alta por API de lo que el acto no ejercita (la cuenta cuyo acceso se cambia, la sucursal que recibe
- * fondos) y las lecturas con las que se contrasta lo que la pantalla afirmó: siempre el contrato que el
+ * alta por API de lo que el acto no ejercita (la cuenta cuyo acceso se cambia, la sucursal que abre una
+ * rendición) y las lecturas con las que se contrasta lo que la pantalla afirmó: siempre el contrato que el
  * servidor ya publica (`apps/api/docs/administration.md` y `authentication.md`).
  *
  * Nada de acá importa módulos de la aplicación: la prueba no puede pasar por coincidir con el código
@@ -105,10 +105,10 @@ export interface AccountDraft {
   readonly temporary_password: string;
 }
 
+/** El alta de una sucursal: sólo su nombre. La sucursal nace con stock y saldos en cero, y su dinero
+ *  entra desde su propia caja (movimiento `aporte`) y desde sus cierres (S6, S7). */
 export interface BranchDraft {
   readonly name: string;
-  readonly opening_cash: string;
-  readonly purchase_fund: string;
 }
 
 /** El directorio de cuentas: la lectura que la pestaña «Usuarios» hace. */
@@ -158,7 +158,7 @@ export async function branchByName(session: Session, name: string): Promise<Bran
   return branch;
 }
 
-/** Una sucursal con su plata de nacimiento, creada por el contrato público. */
+/** Una sucursal creada por el contrato público: la pantalla no declara montos al crearla. */
 export async function createBranch(session: Session, draft: BranchDraft): Promise<BranchRecord> {
   return write<BranchRecord>(session, 'post', '/api/admin/branches', draft, 201);
 }

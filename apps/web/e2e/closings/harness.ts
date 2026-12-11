@@ -1,4 +1,5 @@
 import type { APIResponse, Locator, Page } from '@playwright/test';
+import { seedBranchFunds } from '../fixtures/branch-funds';
 import { branchB, expect, test, usedStock, warehouseRole, type Session } from '../warranty/harness';
 
 /**
@@ -34,7 +35,9 @@ import { branchB, expect, test, usedStock, warehouseRole, type Session } from '.
  * Nada de acá importa los módulos de la aplicación: la prueba no puede pasar por coincidir con el
  * código que revisa. Cada arreglo previo va por la API pública de la misma sesión (S3) y lleva el
  * sello de la corrida, porque la base es una sola y los demás grupos corren contra ella al mismo
- * tiempo.
+ * tiempo. La única excepción es la siembra de los dos fondos de una sucursal
+ * (`../fixtures/branch-funds`): el producto retiró esa carga, así que el fixture escribe por SQL las
+ * mismas filas auditadas que el acto escribía.
  */
 
 export { branchB, expect, origin, test, warehouseRole } from '../warranty/harness';
@@ -637,9 +640,13 @@ export async function usedBatteryStock(session: Session, location: number,
 }
 
 /**
- * Compra una batería usada de un modelo propio de esta corrida, después de cargar en el sobre
+ * Compra una batería usada de un modelo propio de esta corrida, después de sembrar en el sobre
  * exactamente lo que la compra cuesta: la estantería de materiales del cierre la publica como su
  * línea, y el modelo único hace que la prueba afirme su propia fila y ninguna otra (S4).
+ *
+ * El sobre se siembra con el fixture y no con una carga por administración: el producto ya no ofrece
+ * ese acto (la carga de fondos de Administración responde `404`), y el fixture escribe el mismo `aporte`
+ * firmado por la cuenta del Almacén, en la misma base.
  */
 export async function arrangeUsedPurchase(warehouse: Session, branch: Session,
   branchId: number, unitPrice = '25000.00'): Promise<string> {
@@ -647,8 +654,10 @@ export async function arrangeUsedPurchase(warehouse: Session, branch: Session,
   const held = centsOf(await fundBalance(warehouse, branchId));
   const price = centsOf(unitPrice);
   if (held < price) {
-    await send<unknown>(warehouse, 'post', `/api/admin/branches/${branchId}/funds`,
-      { opening_cash: '0.00', purchase_fund: wire(price - held) }, 204);
+    await seedBranchFunds({
+      branchId, openingCash: '0.00', purchaseFund: wire(price - held),
+      actorAccountId: warehouse.accountId,
+    });
   }
   await send<unknown>(branch, 'post', '/api/purchases', {
     operation_key: `t6-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,

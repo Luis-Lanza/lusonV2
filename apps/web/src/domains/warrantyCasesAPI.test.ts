@@ -125,15 +125,15 @@ describe('the transport of the case contract', () => {
     }
   });
   it('states the fate of one lent battery and keeps the decision final (S7)', async () => {
-    const failed = loan({ fate: 'failed', fate_decided_at: '2026-03-09T12:00:00Z' });
-    const api = createWarrantyCasesAPI(stub(json(failed)));
-    const settled = await api.decideLoan(1, 1, 'failed', csrf);
-    expect(settled.fate).toBe('failed');
+    const returned = loan({ fate: 'returned', fate_decided_at: '2026-03-09T12:00:00Z' });
+    const api = createWarrantyCasesAPI(stub(json(returned)));
+    const settled = await api.decideLoan(1, 1, 'returned', csrf);
+    expect(settled.fate).toBe('returned');
     expect(settled.fate_decided_at).toBe('2026-03-09T12:00:00Z');
     // A fate that did not change the loan is not a fate that was recorded.
-    await expect(createWarrantyCasesAPI(stub(json(loan()))).decideLoan(1, 1, 'failed', csrf))
+    await expect(createWarrantyCasesAPI(stub(json(loan()))).decideLoan(1, 1, 'returned', csrf))
       .rejects.toMatchObject({ code: 'invalid_response' });
-    await expect(createWarrantyCasesAPI(stub(failure('loan_fate_final', 409))).decideLoan(1, 1, 'failed', csrf))
+    await expect(createWarrantyCasesAPI(stub(failure('loan_fate_final', 409))).decideLoan(1, 1, 'returned', csrf))
       .rejects.toMatchObject({ code: 'loan_fate_final', status: 409 });
   });
   it('records the notice, the delivery and the tramo and refuses a reply that did not do it (S14, S4)', async () => {
@@ -162,6 +162,22 @@ describe('the transport of the case contract', () => {
     await expect(createWarrantyCasesAPI(stub(failure('transition_not_allowed', 409)))
       .advance(1, { phase: 'in_transit', factory_case_number: '', note: 'Sale' }, csrf))
       .rejects.toMatchObject({ code: 'transition_not_allowed' });
+  });
+  it('registers the verdict with the reported destination and the motive, and nothing about the loan (S7)', async () => {
+    let sent: Record<string, unknown> = {};
+    // The reply of a claim resolved after the change: the loan destination stays empty (S5, S7).
+    const api = createWarrantyCasesAPI(stub((url, init) => {
+      sent = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return json(resolvedCase({ loan_destination: null }));
+    }));
+    const record = await api.resolution(1, { verdict: 'repaired', reported_destination: 'customer',
+      note: 'Reparada por fábrica' }, csrf);
+    expect(record.verdict).toBe('repaired');
+    expect(record.reported_destination).toBe('customer');
+    expect(record.loan_destination).toBeNull();
+    // Exactly the three keys the contract states: no loan destination travels with the verdict, and a
+    // stored one is neither required by the payload nor produced by it.
+    expect(sent).toEqual({ verdict: 'repaired', reported_destination: 'customer', note: 'Reparada por fábrica' });
   });
   it('reads the derived stock of used batteries as one table and refuses any other shape', async () => {
     const stockRow = { location_id: 1, model: 'NS60ZL', purchased: '0', factory_returns: '2',

@@ -81,7 +81,7 @@ so on the side that may ask — the branch for the notice, the warehouse for the
 | `closed_by` | The act that closed the case (S34): `delivery` when the last event is a `phase` tramo entering `closed`, `release` when it is the release event that sells the unit bound for stock, and `null` while the case is not closed — and also `null` on a closed case whose last event is neither, because the last event of a closed case can be a notice registered after the close and that states no act. It is derived from the same last event the phase is derived from, and a document where the two disagree is never published |
 | `verdict` | `null` until the case is resolved, then `repaired`, `replaced`, `unrepairable`, `not_covered`, `lost` or `refused_at_warehouse` |
 | `reported_destination` | Where the reported battery ends: `customer`, `stock`, `scrap` or `retained_by_factory`; `null` until the verdict |
-| `loan_destination` | Where the lent battery ends, in the same vocabulary; `null` until the verdict on a claim and always `null` on a finding, which lends none |
+| `loan_destination` | The field the verdict stopped stating (S3, S8): `null` on every case resolved since, and only a historic row still carries the value it was written with, published as it was written. What became of a lent battery is never a fact of the case's resolution: it is read from the case's `loans` |
 | `stock_destination` | Where the shelf of a finding ends: `stock` when the verdict returns its units to the branch, `null` on every claim and whenever the write-off stands |
 | `sale_id`, `warranty_number` | The claimed sale and its printed warranty number (S8); both `null` on a finding, which was never sold |
 | `variant_id` | The battery: the unit's on a claim, the shelf's on a finding |
@@ -104,8 +104,10 @@ A loan:
 `ordinal` is the database's own sequence inside the case, `model` and `quantity` are what the loan
 identifies — never a serial as an identity — and `serial_number` is optional free text that keys
 nothing. `source_location_id` is where the used battery came from: the case's branch, the warehouse or
-another branch; nothing moves between locations. `fate` is `open`, `returned`, `kept_by_customer`,
-`failed` or `lost`, and `fate_decided_at` is `null` exactly while the loan is open.
+another branch; nothing moves between locations. `fate` is `open`, `returned`, `kept_by_customer` or
+`lost`: it states what happened to the unit and never whether it still serves, so a used battery that
+comes back broken is `returned` and its discard is a later act of the business. `fate_decided_at` is
+`null` exactly while the loan is open.
 
 An event:
 
@@ -223,19 +225,20 @@ POST /api/warranty-cases/1/loans
   saw is `loan_model_unknown`. Two loans never consume one unit: the write takes a lock on the
   origin and the model before it reads the stock. The loan still writes no transfer and no balance —
   the battery it takes out is the loan itself, and the stock is what those loans sum.
-* A loan is born `open`; a case holds as many loans as it needs, and a failed used battery is marked
-  and replaced on the same case. Only the branch that owns the case lends: the warehouse is
-  `403 forbidden`.
+* A loan is born `open`; a case holds as many loans as it needs, and the used battery that came back
+  is replaced by another loan of the same case, whether or not it still serves. Only the branch that
+  owns the case lends: the warehouse is `403 forbidden`.
 
 ```
 POST /api/warranty-cases/1/loans/1/fate
-{"fate":"failed"}
+{"fate":"returned"}
 ```
 
-`fate` is `returned`, `kept_by_customer`, `failed` or `lost`; `open` is not a fate a caller states.
-The instant of the decision is the database's own. A fate once decided is final
-(`409 loan_fate_final`), and a `failed` battery is replaced by another loan of the same case, never by
-rewriting the one that failed.
+`fate` is `returned`, `kept_by_customer` or `lost`; `open` is not a fate a caller states. A value
+outside those three — the `failed` this contract used to admit included — is
+`400 invalid_request`, and it writes nothing at all. The instant of the decision is the database's
+own. A fate once decided is final (`409 loan_fate_final`), and the used battery that came back is
+replaced by another loan of the same case, never by rewriting the one that came back.
 
 ## The stock of used batteries
 
@@ -332,28 +335,30 @@ POST /api/warranty-cases/1/advance
 ## The verdict
 
 The same route resolves both doors, and each door states the units it has: a claim states the reported
-battery and the lent one, a finding states the units of its own shelf.
+battery, a finding states the units of its own shelf. Neither door states the lent battery: what became
+of it is read from the case's `loans`, and the branch decides it at the delivery (S3, S4).
 
 A claim:
 
 ```
 POST /api/warranty-cases/1/resolution
-{"verdict":"repaired","reported_destination":"customer","loan_destination":"stock",
- "note":"Reparada por fábrica"}
+{"verdict":"repaired","reported_destination":"customer","note":"Reparada por fábrica"}
 ```
 
 * `verdict` is `repaired`, `replaced`, `unrepairable`, `not_covered`, `lost` or
-  `refused_at_warehouse`; both destinations are `customer`, `stock`, `scrap` or
+  `refused_at_warehouse`; `reported_destination` is `customer`, `stock`, `scrap` or
   `retained_by_factory`.
 * The gate before the factory is the warehouse's: at `at_warehouse` the only admitted verdict is
   `refused_at_warehouse` and `note` is mandatory (`409 warehouse_verdict`,
   `400 reason_required`). The factory verdicts arrive at `at_factory`.
-* `not_covered` leaves the lent battery with the client and the damaged unit in the used pool or out as
-  scrap: any other pair is `409 resolution_matrix`.
+* The verdict describes the reported unit and never the loans: `not_covered` leaves that damaged unit in
+  the used pool or out as scrap, and any other value is `409 resolution_matrix`.
 * A resolution is stated once and is final (`409 resolution_final`). The stock destination of a claim
   is never stated here: a client that sends `stock_destination` is `400 invalid_request`, and the case
   keeps the field `null`.
-* `loan_destination` is required on a claim: a body without it is `400 invalid_request`.
+* `loan_destination` is no key of this body: a body that still sends it is `400 invalid_request`,
+  token-exactly, and never silently ignored (S3). What became of the lent battery is not a fact of the
+  resolution — it is read from the case's `loans` and decided by the branch at the delivery.
 * Only the warehouse records the verdict.
 
 A finding on the shelf (S11):
@@ -364,7 +369,7 @@ POST /api/warranty-cases/2/resolution
 ```
 
 * The same two gates and the same frozen vocabulary, and one rule of its own: a finding lends no
-  battery, so it states no `loan_destination`, and a body that sends one is `400 invalid_request`.
+  battery, so a body that sends `loan_destination` is `400 invalid_request`, exactly as on a claim.
 * `repaired` and `replaced` return the case's units to the branch's own sellable stock: the repaired
   ones, or the replacement that enters in their place. They are the branch's own, so
   `reported_destination` is `stock` and any other value is `409 resolution_matrix`. The resolution

@@ -44,15 +44,17 @@ async function arrangeAtFactory(api: Api, tag: string): Promise<RepairedCase> {
   return { claim, sale };
 }
 
-/** The verdict as the desk states it: the vocabulary of the contract, chosen from its own controls. */
-async function repairOnDesk(desk: Page, caseNumber: string, reported: string,
-  loan: string): Promise<void> {
+/**
+ * The verdict as the desk states it: the vocabulary of the contract, chosen from its own controls. The claimed
+ * unit and the motive are the whole form — the desk asks nothing about the lent battery.
+ */
+async function repairOnDesk(desk: Page, caseNumber: string, reported: string): Promise<void> {
   await openDeskBucket(desk, 'En fábrica');
   await openCase(desk, caseNumber);
   await expect(desk.getByRole('heading', { name: 'Registrar el veredicto' })).toBeVisible();
   await desk.getByLabel('Veredicto', { exact: true }).selectOption({ label: 'Reparada' });
   await desk.getByLabel('Unidad reclamada').selectOption({ label: reported });
-  await desk.getByLabel('Usada prestada').selectOption({ label: loan });
+  await expect(desk.getByLabel('Usada prestada')).toHaveCount(0);
   await desk.getByLabel('Motivo del veredicto').fill('Reparada por fábrica');
   await desk.getByRole('button', { name: 'Registrar veredicto' }).click();
   await expect(desk.getByText(`${caseNumber}: veredicto reparada.`)).toBeVisible();
@@ -68,17 +70,18 @@ test('la reparada con destino al cliente resuelve el caso y deja la unidad en cu
 
     const desk = await warehouseDeskPage(browser);
     try {
-      await repairOnDesk(desk, arranged.claim.case_number, 'Al cliente', 'A stock vendible');
+      await repairOnDesk(desk, arranged.claim.case_number, 'Al cliente');
     } finally {
       await desk.close();
     }
 
-    // El veredicto movió la etapa del caso y quedó guardado, con los dos destinos que se declararon.
+    // El veredicto movió la etapa del caso y quedó guardado, con el destino de la unidad reclamada.
     const resolved = await caseRecord(branch, arranged.claim.id);
     expect(resolved.phase).toBe('resolved');
     expect(resolved.verdict).toBe('repaired');
     expect(resolved.reported_destination).toBe('customer');
-    expect(resolved.loan_destination).toBe('stock');
+    // La usada prestada no se declara en el veredicto: la fila nueva deja el campo vacío (S7).
+    expect(resolved.loan_destination).toBeNull();
     expect(resolved.stock_destination).toBeNull();
     expect(resolved.events.map(entry => entry.phase))
       .toEqual(['in_transit', 'at_warehouse', 'at_factory', 'resolved']);
@@ -109,7 +112,7 @@ test('la reparada con destino a stock vuelve al stock vendible una sola vez y el
 
     const desk = await warehouseDeskPage(browser);
     try {
-      await repairOnDesk(desk, arranged.claim.case_number, 'A stock vendible', 'Al cliente');
+      await repairOnDesk(desk, arranged.claim.case_number, 'A stock vendible');
     } finally {
       await desk.close();
     }

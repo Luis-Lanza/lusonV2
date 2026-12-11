@@ -34,7 +34,7 @@ test('un caso cuya unidad la fábrica no devolvió no ofrece liberación, la rut
       `LEG-${Date.now().toString(36).toUpperCase()}`);
     // La fábrica retuvo la unidad y el caso la declaró al cliente: no volvió nada que la sucursal pueda vender.
     const resolved = await resolveClaim(warehouse, claim.id, {
-      verdict: 'lost', reported_destination: 'customer', loan_destination: 'customer',
+      verdict: 'lost', reported_destination: 'customer',
       note: 'La fábrica retuvo la unidad: no volvió',
     });
     if (resolved.phase !== 'resolved' || resolved.verdict !== 'lost') {

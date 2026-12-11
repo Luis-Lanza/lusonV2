@@ -11,8 +11,8 @@
 //
 // A loan names a model code and a quantity and never a serial as an identity (S5). The serial
 // of a used battery is optional free text, two loans of the same model and quantity are two
-// independent rows, and a case holds as many loans as it needs because a failed used battery
-// is marked and replaced on the same case (S7). The source location is recorded and no stock moves
+// independent rows, and a case holds as many loans as it needs because the used battery that came
+// back is replaced by another loan of the same case (S6, S7). The source location is recorded and no stock moves
 // between locations: a loan writes no transfer and no inventory balance (S6), and the used-battery
 // stock of S24 is derived from these very rows. The origin must hold the requested model, which the
 // database refuses with its own code when it does not (S25), so a loan never invents a battery.
@@ -132,8 +132,8 @@ var (
 	// ErrNoteRequired says the warehouse refusal carries its motive.
 	ErrNoteRequired = errors.New("the warehouse refusal requires its motive")
 
-	// ErrLoanFateFinal says a decided loan fate is final: a failed loan is replaced by
-	// another loan of the same case (S7).
+	// ErrLoanFateFinal says a decided loan fate is final: the used battery that came back is
+	// replaced by another loan of the same case (S6, S7).
 	ErrLoanFateFinal = errors.New("a decided loan fate is final")
 	// ErrLoanFateOpen says only a decided fate is recorded: the loan is born open.
 	ErrLoanFateOpen = errors.New("a loan is born open and its fate is decided afterwards")
@@ -321,21 +321,22 @@ func (d Destination) Valid() bool {
 	return false
 }
 
-// LoanFate is what became of a lent used battery (S7, S23).
+// LoanFate is what became of a lent used battery (S3, S5): the fact states possession, never the
+// quality of the unit. A battery that comes back broken came back, and the pool counts it until the
+// business discards it.
 type LoanFate string
 
 const (
 	LoanOpen           LoanFate = "open"
 	LoanReturned       LoanFate = "returned"
 	LoanKeptByCustomer LoanFate = "kept_by_customer"
-	LoanFailed         LoanFate = "failed"
 	LoanLost           LoanFate = "lost"
 )
 
-// Valid reports whether the fate is one of the frozen five.
+// Valid reports whether the fate is one of the frozen four.
 func (f LoanFate) Valid() bool {
 	switch f {
-	case LoanOpen, LoanReturned, LoanKeptByCustomer, LoanFailed, LoanLost:
+	case LoanOpen, LoanReturned, LoanKeptByCustomer, LoanLost:
 		return true
 	}
 	return false
@@ -346,7 +347,7 @@ func (f LoanFate) Decided() bool {
 	return f.Valid() && f != LoanOpen
 }
 
-// Case is one persisted battery case. The verdict and the three destinations are null until
+// Case is one persisted battery case. The verdict and the destinations are null until
 // the case is resolved; the stock destination is always null on a claim, because a claim never
 // had branch stock in play.
 type Case struct {
@@ -362,9 +363,12 @@ type Case struct {
 	ClosedBy            *ClosedBy
 	Verdict             *Verdict
 	ReportedDestination *Destination
-	LoanDestination     *Destination
-	StockDestination    *Destination
-	SaleID              *int64
+	// LoanDestination is what a historic row still carries: the verdict states nothing about the lent
+	// battery on a new row, which writes the column NULL (S5), so this is nil there and the value a row
+	// written before the field retired keeps is published as it was written.
+	LoanDestination  *Destination
+	StockDestination *Destination
+	SaleID           *int64
 	// WarrantyNumber is the printed number of the claimed sale, which is what the receipt of the loan
 	// prints beside the case number (S8) and null on a finding, which was never sold.
 	WarrantyNumber  *string
@@ -487,14 +491,14 @@ type AdvanceInput struct {
 }
 
 // ResolutionInput is the decision the warehouse or the factory reached: the verdict and where the units
-// of the case end (S11). A claim states the reported battery and the lent one, and never a stock
-// destination. A finding states the units it wrote off its own shelf and nothing else: it lends no
-// battery, so `LoanDestination` is empty, and its shelf destination is the database's own reading of the
-// verdict, which no caller states.
+// of the case end (S11). The verdict describes the reported unit and never the loans: what became of a
+// lent battery is the fate of its loan, which the branch decides on the delivery. A claim states the
+// reported battery and never a stock destination; a finding states the units it wrote off its own shelf
+// and nothing else, so its shelf destination is the database's own reading of the verdict, which no
+// caller states.
 type ResolutionInput struct {
 	Verdict             Verdict
 	ReportedDestination Destination
-	LoanDestination     Destination
 	Note                string
 }
 

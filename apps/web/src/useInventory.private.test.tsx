@@ -67,13 +67,13 @@ describe('the private client refuses a reply that outlived the session that aske
     async () => {
       let deliver!: (response: Response) => void;
       const held = new Promise<Response>(resolve => { deliver = resolve; });
-      const fetcher = privateSetup(url => url === '/api/admin/branches/4/funds' ? held : undefined);
+      const fetcher = privateSetup(url => url === '/api/admin/branches' ? held : undefined);
       const { result } = renderHook(() => useInventory());
       await waitFor(() => expect(result.current.data).not.toBeNull());
       const owner = result.current.privateOwner('admin')!;
       const session = result.current.session as Extract<Session, { authenticated: true }>;
       const token = session.csrf_token;
-      const pending = result.current.privateRequest(owner, 'admin', '/api/admin/branches/4/funds',
+      const pending = result.current.privateRequest(owner, 'admin', '/api/admin/branches',
         new AbortController().signal, 'POST', {}, 204);
       const refused = expect(pending).rejects.toThrow('La sesión cambió. Cerrá esta pantalla.');
       // The session is re-established with another token while the write is already on its way.
@@ -82,7 +82,7 @@ describe('the private client refuses a reply that outlived the session that aske
       await refused;
       // One write left, with the token it captured before the first await, and nothing was re-sent with
       // the new one: a stale answer is refused, never replayed.
-      const writes = fetcher.mock.calls.filter(([url]) => String(url) === '/api/admin/branches/4/funds');
+      const writes = fetcher.mock.calls.filter(([url]) => String(url) === '/api/admin/branches');
       expect(writes).toHaveLength(1);
       expect(new Headers(writes[0][1]?.headers).get('X-CSRF-Token')).toBe(token);
       expect(sessionReads(fetcher)).toHaveLength(1);

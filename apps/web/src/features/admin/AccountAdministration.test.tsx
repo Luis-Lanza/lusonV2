@@ -44,15 +44,8 @@ function setup(override?: (url: string, init: RequestInit) => Promise<Response> 
     }
     if (url === '/api/admin/accounts/4' && init.method === 'PATCH') { Object.assign(accounts[1], JSON.parse(String(init.body))); return Promise.resolve(new Response(null, { status: 204 })); }
     if (url === '/api/admin/accounts/4/password' && init.method === 'POST') { accounts[1].must_change_password = true; return Promise.resolve(new Response(null, { status: 204 })); }
-    if (url === '/api/admin/branches' && init.method === 'POST') { const body = JSON.parse(String(init.body)); const branch = { id: 5, name: body.name }; branches.push(branch); balances.push({ branch_id: 5, cash_balance: body.opening_cash, fund_balance: body.purchase_fund, frozen: false }); return Promise.resolve(json(branch, 201)); }
+    if (url === '/api/admin/branches' && init.method === 'POST') { const body = JSON.parse(String(init.body)); const branch = { id: 5, name: body.name }; branches.push(branch); balances.push({ branch_id: 5, cash_balance: '0.00', fund_balance: '0.00', frozen: false }); return Promise.resolve(json(branch, 201)); }
     if (url === '/api/admin/branches/balances' && init.method === 'GET') return Promise.resolve(json(balances));
-    const funds = /^\/api\/admin\/branches\/(\d+)\/funds$/.exec(url);
-    if (funds && init.method === 'POST') {
-      const body = JSON.parse(String(init.body)); const row = balances.find(item => item.branch_id === Number(funds[1]))!;
-      row.cash_balance = plus(row.cash_balance, body.opening_cash);
-      row.fund_balance = plus(row.fund_balance, body.purchase_fund);
-      return Promise.resolve(new Response(null, { status: 204 }));
-    }
     if (url === '/api/closings/branches/commissions' && init.method === 'GET') return Promise.resolve(json(commissions));
     const commission = /^\/api\/closings\/branches\/(\d+)\/commission$/.exec(url);
     if (commission && init.method === 'POST') {
@@ -67,13 +60,6 @@ function setup(override?: (url: string, init: RequestInit) => Promise<Response> 
   });
   vi.stubGlobal('fetch', fetcher);
   return { fetcher, accounts, branches, commissions, balances };
-}
-/** Exact cents of a balance, added the way the ledgers add them: the mock server only. */
-function plus(balance: string, amount: string): string {
-  const cents = (text: string) => { const [whole, fraction] = text.split('.'); return BigInt(whole) * 100n + BigInt(fraction); };
-  const total = cents(balance) + cents(amount);
-  const magnitude = total < 0n ? -total : total;
-  return `${total < 0n ? '-' : ''}${magnitude / 100n}.${(magnitude % 100n).toString().padStart(2, '0')}`;
 }
 async function open() {
   render(<App />); await screen.findByRole('heading', { name: 'Inventario' });
@@ -221,17 +207,14 @@ describe('T6 directory real API workflows', () => {
     expect(screen.getByLabelText('Acceso')).toHaveValue('disabled'); expect(screen.getByLabelText('Contraseña temporal')).toHaveValue('');
     expect(screen.getByText('Cambio obligatorio', { selector: 'td small' })).toBeInTheDocument();
   });
-  it('creates a branch and refetches actual inventory metadata without login or physical reassignment', async () => {
+  it('creates a branch with only its name and refetches actual inventory metadata without login or physical reassignment', async () => {
     const h = setup(); await open();
     fireEvent.click(screen.getByRole('button', { name: 'Sucursales' }));
     fireEvent.change(screen.getByLabelText('Nombre de sucursal'), { target: { value: 'Sucursal Sur' } });
-    fireEvent.change(screen.getByLabelText('Fondo de caja operativa'), { target: { value: '500' } });
-    fireEvent.change(screen.getByLabelText('Fondo de compras'), { target: { value: '300,5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' }));
     await screen.findByText('Sucursal creada: Sucursal Sur. Stock inicial cero.');
-    // The two amounts are mandatory in the payload and they are the canonical text the
-    // server stores, whatever the operator typed (S1, S13).
-    exactWrite(h, 0, '/api/admin/branches', 'POST', { name: 'Sucursal Sur', opening_cash: '500.00', purchase_fund: '300.50' });
+    // The founding is the name and nothing else: no amount travels with it (S6).
+    exactWrite(h, 0, '/api/admin/branches', 'POST', { name: 'Sucursal Sur' });
     await waitFor(() => expect(h.fetcher.mock.calls.filter(([url]) => url === '/api/inventory/metadata')).toHaveLength(2));
     fireEvent.click(screen.getByRole('link', { name: 'Inventario' }));
     await screen.findByRole('button', { name: /Sucursal Sur.*Solo consulta/ });
@@ -239,38 +222,28 @@ describe('T6 directory real API workflows', () => {
     expect(h.fetcher.mock.calls.filter(([url]) => url === '/api/auth/session')).toHaveLength(1);
     expect(writes(h)).toHaveLength(1);
   });
-  it('asks for both amounts, refuses to submit without them and warns what 0,00 means (S1, S3)', async () => {
+  it('asks only for the name, explains where the money comes from and refuses an empty founding (S6, S7)', async () => {
     const h = setup(); await open();
     fireEvent.click(screen.getByRole('button', { name: 'Sucursales' }));
-    // Both boxes are stated as required fields of the form and of the payload: silence is
-    // never an answer, and it is never read as 0,00 behind the operator's back.
-    expect(screen.getByLabelText('Fondo de caja operativa')).toBeRequired();
-    expect(screen.getByLabelText('Fondo de compras')).toBeRequired();
-    fireEvent.change(screen.getByLabelText('Nombre de sucursal'), { target: { value: 'Sucursal Sur' } });
+    const creation = screen.getByRole('heading', { name: 'Crear sucursal', level: 2 }).closest('section')!;
+
+    // The creation asks for the name: the two amount fields and their validation are gone (S6).
+    expect(within(creation).getByLabelText('Nombre de sucursal')).toBeRequired();
+    expect(within(creation).queryByLabelText('Fondo de caja operativa')).not.toBeInTheDocument();
+    expect(within(creation).queryByLabelText('Fondo de compras')).not.toBeInTheDocument();
+    expect(within(creation).queryByRole('spinbutton')).not.toBeInTheDocument();
+
+    // The copy says the branch starts with stock and balances at zero, and that money enters
+    // from the branch's own drawer (`aporte`) and from its closings (S7).
+    expect(within(creation).getByText(/stock cero/i)).toHaveTextContent(/saldos en cero/i);
+    expect(within(creation).getByText(/movimiento aporte/i)).toHaveTextContent(/cierres/i);
+    expect(within(creation).queryByText(/aportes del almac[eé]n|montos son obligatorios|declaraste/i)).toBeNull();
+
+    // A blank name is not a founding: it is refused before the wire, and nothing is sent.
+    fireEvent.change(screen.getByLabelText('Nombre de sucursal'), { target: { value: '   ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ingresá un nombre válido de hasta 128 bytes UTF-8.');
     expect(writes(h)).toHaveLength(0);
-    // Filling only one of them is still not a founding, and it is not sent.
-    fireEvent.change(screen.getByLabelText('Fondo de caja operativa'), { target: { value: '500' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' }));
-    expect(writes(h)).toHaveLength(0);
-    // Text that is not an amount this house admits is refused before the wire, and it
-    // says which of the two boxes is wrong.
-    fireEvent.change(screen.getByLabelText('Fondo de caja operativa'), { target: { value: '500,005' } });
-    fireEvent.change(screen.getByLabelText('Fondo de compras'), { target: { value: '300' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ingresá el fondo de caja operativa');
-    expect(writes(h)).toHaveLength(0);
-    // 0,00 is admitted as the explicit answer it is, and the form says what it means: the
-    // branch is born unable to spend until the warehouse loads that fund.
-    fireEvent.change(screen.getByLabelText('Fondo de caja operativa'), { target: { value: '500' } });
-    fireEvent.change(screen.getByLabelText('Fondo de compras'), { target: { value: '0,00' } });
-    expect(await screen.findByText(/Declaraste 0,00/)).toHaveTextContent(/sin plata para gastar hasta que el almacén cargue ese fondo/);
-    fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' }));
-    await screen.findByText('Sucursal creada: Sucursal Sur. Stock inicial cero.');
-    exactWrite(h, 0, '/api/admin/branches', 'POST', { name: 'Sucursal Sur', opening_cash: '500.00', purchase_fund: '0.00' });
-    expect(writes(h)).toHaveLength(1);
-    // The warning is about a stated zero, so it does not outlive the form it described.
-    expect(screen.queryByText(/Declaraste 0,00/)).not.toBeInTheDocument();
   });
   it('filters locally by search, status and branch without additional HTTP', async () => {
     const h = setup(); await open(); const before = h.fetcher.mock.calls.length;
@@ -286,8 +259,6 @@ describe('T6 directory real API workflows', () => {
       ? code === 'network' ? Promise.reject(new Error('private detail')) : Promise.resolve(json({ error: code }, Number(status))) : undefined);
     await open(); fireEvent.click(screen.getByRole('button', { name: 'Sucursales' }));
     fireEvent.change(screen.getByLabelText('Nombre de sucursal'), { target: { value: 'Not created' } });
-    fireEvent.change(screen.getByLabelText('Fondo de caja operativa'), { target: { value: '500' } });
-    fireEvent.change(screen.getByLabelText('Fondo de compras'), { target: { value: '300' } });
     fireEvent.click(screen.getByRole('button', { name: 'Crear sucursal' })); await screen.findByRole('alert');
     expect(screen.queryByText(/Sucursal creada:/)).not.toBeInTheDocument(); expect(writes(h)).toHaveLength(1);
     expect(screen.getByLabelText('Nombre de sucursal')).toHaveValue('Not created');
@@ -384,7 +355,7 @@ describe('the commission of each branch', () => {
   });
 });
 
-describe('the two balances of each branch and the load of its funds', () => {
+describe('the two balances of each branch, read only', () => {
   const card = (name: string) => screen.getByRole('heading', { name, level: 3 }).closest('article')!;
   async function branchesTab() {
     await open(); fireEvent.click(screen.getByRole('button', { name: 'Sucursales' }));
@@ -406,13 +377,27 @@ describe('the two balances of each branch and the load of its funds', () => {
     expect(within(card('Almacén')).queryByRole('region')).toBeNull();
   });
 
-  it('offers no load and no number for the warehouse', async () => {
+  it('shows the two balances of a branch as read-only numbers (S6)', async () => {
     setup(); await branchesTab();
 
-    // The warehouse owns no drawer and no fund: it receives no money from itself.
-    const w = within(card('Almacén'));
-    expect(w.queryByRole('region')).toBeNull();
-    expect(w.queryByRole('button', { name: 'Cargar fondos' })).toBeNull();
+    const book = screen.getByRole('region', { name: 'Saldos de Sucursal A' });
+    // The numbers are the server's and they are read, never stated here: no field, no button.
+    expect(book.querySelectorAll('input, select, textarea, button')).toHaveLength(0);
+    expect(within(book).queryAllByRole('textbox')).toHaveLength(0);
+    expect(within(book).queryAllByRole('spinbutton')).toHaveLength(0);
+    expect(within(book).getByText('Bs 5.000,00')).toBeTruthy();
+    expect(within(book).getByText('Bs 3.000,00')).toBeTruthy();
+  });
+
+  it('offers no load of funds on any card (S6)', async () => {
+    setup(); await branchesTab();
+
+    // The action left the screen with its dialog: no card offers to state money into a branch.
+    expect(screen.queryByRole('button', { name: 'Cargar fondos' })).toBeNull();
+    expect(screen.queryByText(/Confirmar carga/)).toBeNull();
+    expect(screen.queryByText(/Fondos cargados/)).toBeNull();
+    // The warehouse owns no drawer and no fund: it never carried the action either.
+    expect(within(card('Almacén')).queryByRole('region')).toBeNull();
   });
 
   it('says a frozen branch is being counted instead of publishing numbers about to change', async () => {
@@ -422,82 +407,8 @@ describe('the two balances of each branch and the load of its funds', () => {
     expect(b.getByText(/Rendición en curso/)).toHaveTextContent(/congelada/);
     expect(b.queryByText(/^Bs /)).toBeNull();
     expect(b.queryByText(/^-Bs /)).toBeNull();
-    // Money stated into a till being counted would break the count, so the panel does not
-    // offer the load at all while the settlement holds the branch (S5).
+    // Nothing states money into a till being counted, so the panel carries no load at all (S6).
     expect(b.queryByRole('button', { name: 'Cargar fondos' })).toBeNull();
-  });
-
-  it('loads both funds of a branch that already exists and shows the numbers the server returns', async () => {
-    const h = setup(); await branchesTab();
-
-    const a = within(card('Sucursal A'));
-    fireEvent.click(a.getByRole('button', { name: 'Cargar fondos' }));
-    const cash = a.getByLabelText('Fondo de caja operativa');
-    const fund = a.getByLabelText('Fondo de compras');
-    // Both boxes are required fields: silence is never read as 0,00 behind the operator (S2).
-    expect(cash).toBeRequired(); expect(fund).toBeRequired();
-    fireEvent.click(a.getByRole('button', { name: 'Confirmar carga' }));
-    expect(writes(h)).toHaveLength(0);
-    fireEvent.change(cash, { target: { value: '500' } });
-    fireEvent.click(a.getByRole('button', { name: 'Confirmar carga' }));
-    expect(writes(h)).toHaveLength(0);
-    // Text that is not an amount this house admits is refused before the wire, naming the box.
-    fireEvent.change(cash, { target: { value: '500,005' } });
-    fireEvent.change(fund, { target: { value: '300' } });
-    fireEvent.click(a.getByRole('button', { name: 'Confirmar carga' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ingresá el fondo de caja operativa');
-    expect(writes(h)).toHaveLength(0);
-
-    fireEvent.change(cash, { target: { value: '1000' } });
-    fireEvent.click(a.getByRole('button', { name: 'Confirmar carga' }));
-    await screen.findByText(/Fondos cargados/);
-    exactWrite(h, 0, '/api/admin/branches/2/funds', 'POST', { opening_cash: '1000.00', purchase_fund: '300.00' });
-    expect(writes(h)).toHaveLength(1);
-    // The panel reads the books again and shows the server's new number; the branch keeps
-    // operating, because a load does not freeze it (S6, S7).
-    await waitFor(() => expect(within(card('Sucursal A')).getByText('Bs 6.000,00')).toBeTruthy());
-    expect(within(card('Sucursal A')).getByText('Bs 3.300,00')).toBeTruthy();
-    expect(h.fetcher.mock.calls.filter(([url]) => url === '/api/admin/branches/balances')).toHaveLength(2);
-    // The form is gone: the create-branch box is the only one left on the screen.
-    expect(screen.getAllByLabelText('Fondo de caja operativa')).toHaveLength(1);
-  });
-
-  it('warns what a stated 0,00 means and still sends it as the answer it is', async () => {
-    const h = setup(); await branchesTab();
-
-    const c = within(card('Sucursal C'));
-    fireEvent.click(c.getByRole('button', { name: 'Cargar fondos' }));
-    fireEvent.change(c.getByLabelText('Fondo de caja operativa'), { target: { value: '0,00' } });
-    fireEvent.change(c.getByLabelText('Fondo de compras'), { target: { value: '0' } });
-    expect(await c.findByText(/Declaraste 0,00 en las dos cajas/)).toHaveTextContent(/no escribe ningún movimiento/);
-    fireEvent.click(c.getByRole('button', { name: 'Confirmar carga' }));
-    await screen.findByText(/Fondos cargados/);
-    exactWrite(h, 0, '/api/admin/branches/4/funds', 'POST', { opening_cash: '0.00', purchase_fund: '0.00' });
-    expect(writes(h)).toHaveLength(1);
-  });
-
-  it.each([
-    ['branch_frozen', 409, /rendición en curso/i],
-    ['forbidden', 403, /permiso/i],
-    ['network', 0, /confirmar|consultá/i],
-  ] as const)('keeps the form and explains a refused load (%s)', async (code, status, explanation) => {
-    const h = setup((url, init) => url === '/api/admin/branches/2/funds' && init.method === 'POST'
-      ? code === 'network' ? Promise.reject(new Error('private detail')) : Promise.resolve(json({ error: code }, status)) : undefined);
-    await branchesTab();
-    const a = within(card('Sucursal A'));
-    fireEvent.click(a.getByRole('button', { name: 'Cargar fondos' }));
-    fireEvent.change(a.getByLabelText('Fondo de caja operativa'), { target: { value: '1000' } });
-    fireEvent.change(a.getByLabelText('Fondo de compras'), { target: { value: '300' } });
-    fireEvent.click(a.getByRole('button', { name: 'Confirmar carga' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(explanation);
-    expect(screen.queryByText('private detail')).toBeNull();
-    expect(screen.queryByText(/Fondos cargados/)).toBeNull();
-    // Nothing is retried and the stated amounts are still there to be checked.
-    expect(writes(h)).toHaveLength(1);
-    expect(a.getByLabelText('Fondo de caja operativa')).toHaveValue('1000');
-    expect(a.getByLabelText('Fondo de compras')).toHaveValue('300');
-    expect(within(card('Sucursal A')).getByText('Bs 5.000,00')).toBeTruthy();
   });
 
   it('refuses a balance the panel could not have read instead of inventing a number', async () => {

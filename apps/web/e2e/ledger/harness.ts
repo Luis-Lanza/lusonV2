@@ -1,4 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
+import { BranchFrozen, seedBranchFunds } from '../fixtures/branch-funds';
 import { branchA, expect, origin, test, warehouseRole, type Session } from '../warranty/harness';
 import { warehouseSessionState } from '../warranty/sessions';
 
@@ -74,10 +75,14 @@ export async function readLedger(session: Session, query = ''): Promise<LedgerAn
 }
 
 /**
- * Un hecho de hoy en una sucursal: la carga de sus dos fondos, que es la escritura más barata del producto
- * —no necesita stock ni precios— y que el libro publica como aporte del cajón y aporte del fondo de compras,
- * dos líneas de dos familias distintas (`POST /api/admin/branches/{id}/funds`, migración 054, que escribe
- * las filas `aporte` de los dos ledgers).
+ * Un hecho de hoy en una sucursal: la siembra de sus dos fondos, que es la escritura más barata del armado
+ * —no necesita stock ni precios— y que el libro publica como aporte del cajón y aporte del fondo de
+ * compras, dos líneas de dos familias distintas (migración 054, que escribe las filas `aporte` de los dos
+ * ledgers).
+ *
+ * El producto ya no expone ese acto —la carga de fondos desde Administración se retiró y esa ruta
+ * responde `404 not_found`—, así que lo escribe el fixture `../fixtures/branch-funds` por SQL, en la misma
+ * base: las mismas filas auditadas, firmadas por la cuenta del Almacén.
  *
  * El importe tiene que ser distinto en cada corrida: el acto es historia append-only y `0.00` en los dos
  * lados no escribe nada, que es exactamente el silencio que esta prueba no puede confundir con un fallo.
@@ -87,15 +92,16 @@ export async function arrangeFundMovement(warehouse: Session, branchId: number):
   // escriben el mismo importe y ninguna de las dos choca con lo que ya está cargado.
   const opening = (1_000 + (Date.now() % 9_000)) + '.00';
   const fund = (2_000 + (Date.now() % 7_000)) + '.00';
-  const reply = await warehouse.request.post(`/api/admin/branches/${branchId}/funds`, {
-    headers: { 'X-CSRF-Token': warehouse.csrf, Origin: origin },
-    data: { opening_cash: opening, purchase_fund: fund },
-  });
-  // `204` es el acto aplicado; `409 branch_frozen` es una sucursal con rendición abierta, que es un estado
-  // real del producto y no un fallo del arnés: la prueba lo informa y se conforma con los hechos que ya hay.
-  if (reply.status() === 409) return;
-  if (reply.status() !== 204) {
-    throw new Error(`POST /api/admin/branches/${branchId}/funds respondió ${reply.status()}: ${await reply.text()}`);
+  try {
+    await seedBranchFunds({
+      branchId, openingCash: opening, purchaseFund: fund, actorAccountId: warehouse.accountId,
+    });
+  } catch (error) {
+    // Una sucursal con rendición abierta (la guarda `assert_branch_not_frozen`, SQLSTATE `LC001`) es un
+    // estado real del producto y no un fallo del arnés: la prueba lo informa y se conforma con los hechos
+    // que ya hay.
+    if (error instanceof BranchFrozen) return;
+    throw error;
   }
 }
 

@@ -26,7 +26,7 @@ func (f *fixture) customerDestinedClaimThatNeverCameBack(t *testing.T, serial st
 	f.atFactory(t, claim)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: verdict, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationCustomer, Note: "La fábrica no devolvió la unidad"}); err != nil {
+		Note: "La fábrica no devolvió la unidad"}); err != nil {
 		t.Fatalf("the factory verdict %s must be recorded: %v", verdict, err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), claim.ID, "Avisado el cliente"); err != nil {
@@ -87,7 +87,7 @@ func TestAReplacedUnitDestinedToTheClientIsStillReleased(t *testing.T) {
 	f.atFactory(t, claim)
 	if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
 		Verdict: warrantycase.VerdictReplaced, ReportedDestination: warrantycase.DestinationCustomer,
-		LoanDestination: warrantycase.DestinationStock, Note: "Reemplazada por fábrica"}); err != nil {
+		Note: "Reemplazada por fábrica"}); err != nil {
 		t.Fatalf("the factory replacement of the client's unit must be recorded: %v", err)
 	}
 	if _, err := f.store.RegisterNotice(f.ctx, f.actor(2), claim.ID, "Avisado el cliente"); err != nil {
