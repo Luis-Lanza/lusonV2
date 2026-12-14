@@ -159,14 +159,14 @@ const chronological = (v: string) => v.slice(0, 19) + (v.slice(19, -1).slice(1) 
 function validate(s: UnifiedReconciliations, record: TransferRecord): void {
   if (record.status !== 'received' || s.request_id !== BigInt(record.id) || s.origin_location_id !== record.origin_location_id
     || s.destination_location_id !== record.destination_location_id || s.received_at !== record.received_at
-    || s.original.length !== record.receipt.items.length || s.current.length !== s.original.length || s.lines.length !== record.items.length) return invalid();
+    || s.original.length !== record.receipt.items.length || s.current.length !== s.original.length || s.lines.length !== record.items.length) invalid();
   const endpoints = [s.origin_location_id, s.destination_location_id];
   for (const ledger of [s.legacy.count, s.legacy.restitution, s.legacy.dispatch]) {
     // Operation identities belong to their ledger, not a synthetic global keyspace.
     const ledgerKeys = new Set<string>();
-    if (ledger.request_id !== s.request_id) return invalid();
+    if (ledger.request_id !== s.request_id) invalid();
     for (const op of ledger.operations) {
-      if (ledgerKeys.has(op.operation_key) || !endpoints.includes(op.actor_location_id)) return invalid();
+      if (ledgerKeys.has(op.operation_key) || !endpoints.includes(op.actor_location_id)) invalid();
       ledgerKeys.add(op.operation_key);
     }
   }
@@ -176,32 +176,32 @@ function validate(s: UnifiedReconciliations, record: TransferRecord): void {
   const countUsed = new Set<string>();
   let countPrevious = 0;
   for (const l of s.legacy.count.lines) {
-    if (l.variant_id <= countPrevious || l.workflow_revision !== BigInt(l.proposals.length)) return invalid();
+    if (l.variant_id <= countPrevious || l.workflow_revision !== BigInt(l.proposals.length)) invalid();
     countPrevious = l.variant_id; let applied = 0n;
     for (let i = 0; i < l.proposals.length; i++) {
       const p = l.proposals[i], op = countOps.get(p.operation_key);
       if (!op || countUsed.has(op.operation_key) || op.action !== 'propose' || op.variant_id !== l.variant_id
         || op.revision !== BigInt(i + 1) || p.revision !== op.revision || p.base_revision !== applied
         || op.actual_quantity !== p.actual_quantity || op.actor_location_id !== p.initiator_location_id
-        || op.reason !== p.reason || op.recorded_at !== p.recorded_at) return invalid();
+        || op.reason !== p.reason || op.recorded_at !== p.recorded_at) invalid();
       countUsed.add(op.operation_key);
       let state = i === l.proposals.length - 1 ? 'pending' : 'superseded';
       if (p.decision) {
         const d = p.decision, dop = countOps.get(d.operation_key);
         if (!dop || countUsed.has(dop.operation_key) || dop.action !== (d.accepted ? 'accept' : 'reject')
           || dop.variant_id !== l.variant_id || dop.revision !== p.revision || dop.actor_location_id !== d.actor_location_id
-          || d.actor_location_id === p.initiator_location_id || dop.reason !== d.reason || dop.recorded_at !== d.recorded_at) return invalid();
+          || d.actor_location_id === p.initiator_location_id || dop.reason !== d.reason || dop.recorded_at !== d.recorded_at) invalid();
         countUsed.add(dop.operation_key); state = d.accepted ? 'applied' : 'rejected';
         if (d.accepted) {
-          if (!p.application || p.application.recorded_at !== d.recorded_at || p.application.delta !== p.application.effective_credit - p.base_credit) return invalid();
+          if (!p.application || p.application.recorded_at !== d.recorded_at || p.application.delta !== p.application.effective_credit - p.base_credit) invalid();
           applied = p.revision;
         }
       }
-      if (p.state !== state) return invalid();
+      if (p.state !== state) invalid();
     }
-    if (applied !== l.applied_revision) return invalid();
+    if (applied !== l.applied_revision) invalid();
   }
-  if (countUsed.size !== countOps.size) return invalid();
+  if (countUsed.size !== countOps.size) invalid();
   const ops = new Map<string, UnifiedReconciliationOperation>(); const used = new Set<string>();
   for (const op of s.operations) {
     if (ops.has(op.operation_key) || op.request_id !== s.request_id || !endpoints.includes(op.actor_location_id)
@@ -209,7 +209,7 @@ function validate(s: UnifiedReconciliations, record: TransferRecord): void {
       || op.revision !== (op.action === 'propose' ? op.expected_revision + 1n : op.expected_revision)
       || [op.dispatch_quantity, op.arrival_quantity, op.retained_quantity].some(v => op.action === 'propose' ? v === null : v !== null)
       || [op.source_existing_before, op.source_existing_after, op.destination_existing_before, op.destination_existing_after].some(v => op.action === 'accept' ? v === null : v !== null)
-      || op.retained_at_origin && op.actor_location_id !== s.origin_location_id) return invalid();
+      || op.retained_at_origin && op.actor_location_id !== s.origin_location_id) invalid();
     ops.set(op.operation_key, op);
   }
   let previous = 0;
@@ -217,16 +217,16 @@ function validate(s: UnifiedReconciliations, record: TransferRecord): void {
     const o = s.original[index], c = s.current[index];
     const receipt = record.receipt.items.find(r => r.variant_id === o.variant_id);
     if (!receipt || o.variant_id <= previous || c.variant_id !== o.variant_id || o.expected_quantity !== receipt.expected_quantity
-      || o.actual_quantity !== receipt.actual_quantity || o.available_quantity !== receipt.available_quantity) return invalid();
+      || o.actual_quantity !== receipt.actual_quantity || o.available_quantity !== receipt.available_quantity) invalid();
     previous = o.variant_id;
     const count = s.legacy.count.lines.find(l => l.variant_id === o.variant_id);
     const rest = s.legacy.restitution.lines.find(l => l.variant_id === o.variant_id);
     const dispatch = s.legacy.dispatch.lines.find(l => l.variant_id === o.variant_id);
-    if (!count || count.expected_quantity !== o.expected_quantity || count.actual_quantity !== o.actual_quantity || count.available_quantity !== o.available_quantity) return invalid();
+    if (!count || count.expected_quantity !== o.expected_quantity || count.actual_quantity !== o.actual_quantity || count.available_quantity !== o.available_quantity) invalid();
     const countGeneration = BigInt(s.legacy.count.operations.filter(op => op.variant_id === o.variant_id).length);
     const restGeneration = BigInt(s.legacy.restitution.operations.filter(op => op.variant_id === o.variant_id).length);
     const dispatchGeneration = BigInt(s.legacy.dispatch.operations.filter(op => op.variant_id === o.variant_id).length);
-    if (c.version.count !== countGeneration || c.version.restitution !== restGeneration || c.version.dispatch !== dispatchGeneration) return invalid();
+    if (c.version.count !== countGeneration || c.version.restitution !== restGeneration || c.version.dispatch !== dispatchGeneration) invalid();
     let sourceDebit = o.expected_quantity, credit = o.available_quantity;
     for (const p of rest?.proposals ?? []) if (p.application) sourceDebit -= p.application.quantity;
     for (const p of dispatch?.proposals ?? []) if (p.application) { sourceDebit -= p.application.source_delta; credit += p.application.destination_delta; }
@@ -236,10 +236,10 @@ function validate(s: UnifiedReconciliations, record: TransferRecord): void {
       || rest.effective_credit !== count.effective_credit || dispatch.effective_credit !== count.effective_credit
       || dispatch.effective_actual !== count.effective_actual || rest.applied_retained_quantity !== dispatch.applied_retained_quantity
       || rest.count_generation !== countGeneration || dispatch.count_generation !== countGeneration
-      || dispatch.restitution_generation !== restGeneration || dispatch.reconciliation_generation !== dispatchGeneration)) return invalid();
-    if (credit !== count.effective_credit) return invalid();
+      || dispatch.restitution_generation !== restGeneration || dispatch.reconciliation_generation !== dispatchGeneration)) invalid();
+    if (credit !== count.effective_credit) invalid();
     const l = s.lines.find(l => l.variant_id === o.variant_id);
-    if (o.expected_quantity === 0n ? l !== undefined || rest !== undefined || dispatch !== undefined : !l) return invalid();
+    if (o.expected_quantity === 0n ? l !== undefined || rest !== undefined || dispatch !== undefined : !l) invalid();
     let generation = 0n, applied = 0n;
     let lastApplied: UnifiedReconciliationProposal | undefined;
     let prior: UnifiedReconciliationProposal | undefined;
@@ -255,7 +255,7 @@ function validate(s: UnifiedReconciliations, record: TransferRecord): void {
         || p.retained_at_origin && p.initiator_location_id !== s.origin_location_id
         || r > 0n && p.initiator_location_id === s.origin_location_id && !p.retained_at_origin
         || prior && (p.count_generation < prior.count_generation || p.restitution_generation < prior.restitution_generation
-          || p.reconciliation_generation < prior.reconciliation_generation || prior.decision === null && prior.initiator_location_id !== p.initiator_location_id)) return invalid();
+          || p.reconciliation_generation < prior.reconciliation_generation || prior.decision === null && prior.initiator_location_id !== p.initiator_location_id)) invalid();
       used.add(op.operation_key); generation++;
       let state = i === l!.proposals.length - 1 ? 'pending' : 'superseded';
       if (p.decision) {
@@ -264,7 +264,7 @@ function validate(s: UnifiedReconciliations, record: TransferRecord): void {
           || dop.revision !== p.revision || dop.actor_location_id !== dec.actor_location_id || dec.actor_location_id === p.initiator_location_id
           || dop.retained_at_origin !== dec.retained_at_origin || dop.reason !== dec.reason || dop.recorded_at !== dec.recorded_at
           || chronological(dec.recorded_at) < chronological(p.recorded_at)
-          || dec.retained_at_origin && (!dec.accepted || dec.actor_location_id !== s.origin_location_id)) return invalid();
+          || dec.retained_at_origin && (!dec.accepted || dec.actor_location_id !== s.origin_location_id)) invalid();
         used.add(dop.operation_key); generation++; state = dec.accepted ? 'applied' : 'rejected';
         if (dec.accepted) {
           const app = p.application, targetDebit = (o.expected_quantity > d ? o.expected_quantity : d) - r, targetCredit = min(d, a);
@@ -272,27 +272,27 @@ function validate(s: UnifiedReconciliations, record: TransferRecord): void {
             || dec.actor_location_id === s.origin_location_id && dec.retained_at_origin)
             || !app || app.operation_key !== dec.operation_key || app.source_delta !== sourceDebit - targetDebit
             || app.destination_delta !== targetCredit - credit || dop.source_existing_after! - dop.source_existing_before! !== app.source_delta
-            || dop.destination_existing_after! - dop.destination_existing_before! !== app.destination_delta) return invalid();
+            || dop.destination_existing_after! - dop.destination_existing_before! !== app.destination_delta) invalid();
           sourceDebit = targetDebit; credit = targetCredit; applied = p.revision; lastApplied = p;
-        } else if (p.application !== null) return invalid();
-      } else if (p.application !== null) return invalid();
-      if (p.state !== state) return invalid(); prior = p;
+        } else if (p.application !== null) invalid();
+      } else if (p.application !== null) invalid();
+      if (p.state !== state) invalid(); prior = p;
     }
     if (l && (l.expected_quantity !== o.expected_quantity || l.actual_quantity !== o.actual_quantity || l.available_quantity !== o.available_quantity
-      || l.workflow_revision !== BigInt(l.proposals.length) || l.applied_revision !== applied || l.unified_generation !== generation)) return invalid();
+      || l.workflow_revision !== BigInt(l.proposals.length) || l.applied_revision !== applied || l.unified_generation !== generation)) invalid();
     if (c.owner !== (l?.proposals.length ? 'unified' : 'legacy') || c.source !== (lastApplied ? 'unified' : 'legacy')
       || c.version.unified !== generation || c.applied_revision !== applied || c.application_operation_key !== (lastApplied?.application?.operation_key ?? null)
-      || c.source_debit !== sourceDebit || c.effective_credit !== credit || sourceDebit < 0n || sourceDebit > max || credit < 0n || credit > max) return invalid();
+      || c.source_debit !== sourceDebit || c.effective_credit !== credit || sourceDebit < 0n || sourceDebit > max || credit < 0n || credit > max) invalid();
     if (lastApplied) {
       const p = lastApplied, d = p.dispatch_quantity, a = p.arrival_quantity, r = p.retained_quantity;
       if (c.effective_dispatch !== d || c.effective_actual !== a || c.retained_quantity !== r
-        || c.origin_unknown !== positivePart(o.expected_quantity - d) - r || c.transit_unknown !== positivePart(d - a) || c.excess !== positivePart(a - d)) return invalid();
+        || c.origin_unknown !== positivePart(o.expected_quantity - d) - r || c.transit_unknown !== positivePart(d - a) || c.excess !== positivePart(a - d)) invalid();
     } else if (c.effective_dispatch !== count.effective_dispatch || c.effective_actual !== count.effective_actual
-      || [c.retained_quantity, c.origin_unknown, c.transit_unknown, c.excess].some(v => v !== null)) return invalid();
+      || [c.retained_quantity, c.origin_unknown, c.transit_unknown, c.excess].some(v => v !== null)) invalid();
   }
   if (used.size !== ops.size || new Set(s.lines.map(l => l.variant_id)).size !== s.lines.length
     || s.lines.some((l, i) => i > 0 && l.variant_id <= s.lines[i - 1].variant_id)
-    || s.legacy.count.lines.length !== s.original.length || s.legacy.restitution.lines.length !== s.lines.length) return invalid();
+    || s.legacy.count.lines.length !== s.original.length || s.legacy.restitution.lines.length !== s.lines.length) invalid();
 }
 /** Strict, deeply captured audit and authoritative current state; grants no capability. */
 export function parseUnifiedReconciliations(raw: string, record: TransferRecord): UnifiedReconciliations {

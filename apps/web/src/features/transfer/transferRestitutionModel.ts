@@ -229,7 +229,7 @@ function line(value: unknown): RestitutionLine {
     applied_retained_quantity: decimal(o.applied_retained_quantity), proposals: array(o.proposals, proposal) });
 }
 function history(snapshot: Restitutions): void {
-  if (!snapshot.lines.length) return invalid();
+  if (!snapshot.lines.length) invalid();
   const ops = new Map<string, RestitutionOperation>();
   const used = new Set<string>();
   // The GET DTO omits the header participants. Infer only observed role evidence,
@@ -238,12 +238,12 @@ function history(snapshot: Restitutions): void {
   let destination: TransferLocationID | null = null;
   function participant(actor: TransferLocationID, source: boolean): void {
     const previous = source ? origin : destination;
-    if (previous !== null && previous !== actor) return invalid();
+    if (previous !== null && previous !== actor) invalid();
     if (source) origin = actor; else destination = actor;
-    if (origin !== null && origin === destination) return invalid();
+    if (origin !== null && origin === destination) invalid();
   }
   for (const op of snapshot.operations) {
-    if (op.request_id !== snapshot.request_id || ops.has(op.operation_key)) return invalid();
+    if (op.request_id !== snapshot.request_id || ops.has(op.operation_key)) invalid();
     participant(op.actor_location_id, op.action === 'propose');
     ops.set(op.operation_key, op);
   }
@@ -253,23 +253,23 @@ function history(snapshot: Restitutions): void {
       || l.reconciliation_revision === 0n && l.effective_dispatch !== l.expected_quantity
       || l.count_applied_revision > l.count_generation || l.workflow_revision !== BigInt(l.proposals.length)
       || l.applied_retained_quantity > l.effective_dispatch - l.effective_credit
-      || l.count_applied_revision === 0n && l.reconciliation_revision === 0n && l.effective_credit !== l.original_credit) return invalid();
+      || l.count_applied_revision === 0n && l.reconciliation_revision === 0n && l.effective_credit !== l.original_credit) invalid();
     previousVariant = l.variant_id;
     let applied = 0n;
     let quantity = 0n;
     for (let j = 0; j < l.proposals.length; j++) {
       const p = l.proposals[j];
-      if (applied !== 0n) return invalid();
+      if (applied !== 0n) invalid();
       const previous = l.proposals[j - 1];
       if (previous && (p.count_generation < previous.count_generation || p.count_applied_revision < previous.count_applied_revision
-        || chronological(p.recorded_at) < chronological(previous.recorded_at))) return invalid();
+        || chronological(p.recorded_at) < chronological(previous.recorded_at))) invalid();
       const op = ops.get(p.operation_key);
       if (!op || used.has(p.operation_key) || op.action !== 'propose' || op.variant_id !== l.variant_id
         || p.revision !== BigInt(j + 1) || op.revision !== p.revision || p.base_revision !== p.revision - 1n
         || p.retained_quantity !== op.retained_quantity || p.reason !== op.reason || p.recorded_at !== op.recorded_at
         || p.count_generation > l.count_generation || p.count_applied_revision > p.count_generation
         || p.count_applied_revision > l.count_applied_revision || p.base_credit > p.base_dispatch
-        || p.base_restitution !== 0n || p.retained_quantity > p.base_dispatch - p.base_credit) return invalid();
+        || p.base_restitution !== 0n || p.retained_quantity > p.base_dispatch - p.base_credit) invalid();
       participant(p.initiator_location_id, true);
       used.add(p.operation_key);
       let state: RestitutionState = p.revision === l.workflow_revision ? 'pending' : 'superseded';
@@ -280,22 +280,22 @@ function history(snapshot: Restitutions): void {
         if (!decisionOp || used.has(d.operation_key) || decisionOp.action !== (d.accepted ? 'accept' : 'reject')
           || decisionOp.variant_id !== l.variant_id || decisionOp.revision !== p.revision
           || decisionOp.reason !== d.reason || decisionOp.recorded_at !== d.recorded_at
-          || chronological(d.recorded_at) < chronological(p.recorded_at)) return invalid();
+          || chronological(d.recorded_at) < chronological(p.recorded_at)) invalid();
         participant(d.actor_location_id, false);
         used.add(d.operation_key);
         if (d.accepted) {
           const a = p.application;
           if (a === null || a.operation_key !== d.operation_key || a.quantity !== p.retained_quantity
-            || a.recorded_at !== d.recorded_at || decisionOp.source_existing_after! - decisionOp.source_existing_before! !== a.quantity) return invalid();
+            || a.recorded_at !== d.recorded_at || decisionOp.source_existing_after! - decisionOp.source_existing_before! !== a.quantity) invalid();
           participant(a.origin_location_id, true);
           applied = p.revision; quantity = a.quantity;
-        } else if (p.application !== null) return invalid();
-      } else if (p.application !== null) return invalid();
-      if (p.state !== state) return invalid();
+        } else if (p.application !== null) invalid();
+      } else if (p.application !== null) invalid();
+      if (p.state !== state) invalid();
     }
-    if (applied !== l.applied_revision || quantity !== l.applied_retained_quantity) return invalid();
+    if (applied !== l.applied_revision || quantity !== l.applied_retained_quantity) invalid();
   }
-  if (used.size !== ops.size) return invalid();
+  if (used.size !== ops.size) invalid();
 }
 export function parseRestitutionError(raw: string): string {
   const o = object(decode(raw), ['error']);

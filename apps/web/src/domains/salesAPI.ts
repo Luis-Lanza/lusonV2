@@ -580,8 +580,8 @@ function pageOf(record: Record<string, unknown>): { page: number; page_size: num
   return { page, page_size };
 }
 function fitsPage(rows: number, page: number, page_size: number, total: number): void {
-  if (rows > page_size) return invalidResponse();
-  if (rows > 0 && (page - 1) * page_size + rows > total) return invalidResponse();
+  if (rows > page_size) invalidResponse();
+  if (rows > 0 && (page - 1) * page_size + rows > total) invalidResponse();
 }
 
 // ---------------------------------------------------------------------------------

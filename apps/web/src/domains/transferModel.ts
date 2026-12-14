@@ -296,7 +296,7 @@ function assertUniqueJSONKeys(raw: string): void {
         // escape validity is checked when decoding keys, or by the final parser.
         index += raw[index] === '\\' ? 2 : 1;
       }
-      if (index >= raw.length) return invalid();
+      if (index >= raw.length) invalid();
       const end = ++index;
       const frame = stack.at(-1);
       if (frame?.kind === '{' && frame.expectingKey) {
@@ -305,7 +305,7 @@ function assertUniqueJSONKeys(raw: string): void {
         if (raw[next] === ':') {
           // Decode only this quoted key token, never values or the whole DTO.
           const key: unknown = JSON.parse(raw.slice(start, end));
-          if (typeof key !== 'string' || frame.keys.has(key)) return invalid();
+          if (typeof key !== 'string' || frame.keys.has(key)) invalid();
           frame.keys.add(key); frame.expectingKey = false;
         }
       }
@@ -314,14 +314,14 @@ function assertUniqueJSONKeys(raw: string): void {
     if (char === '{' || char === '[') stack.push({ kind: char, keys: new Set<string>(), expectingKey: char === '{' });
     else if (char === '}' || char === ']') {
       const frame = stack.pop();
-      if (!frame || frame.kind !== (char === '}' ? '{' : '[')) return invalid();
+      if (!frame || frame.kind !== (char === '}' ? '{' : '[')) invalid();
     } else if (char === ',') {
       const frame = stack.at(-1);
       if (frame?.kind === '{') frame.expectingKey = true;
     }
     index++;
   }
-  if (stack.length !== 0) return invalid();
+  if (stack.length !== 0) invalid();
 }
 function decode(raw: string): unknown {
   try {
@@ -444,22 +444,22 @@ export function parseTransferPage(raw: string): TransferPage {
 // useTransfers separately enforces physical participation before admitting a page.
 export function validateTransferActions(page: TransferPage, assigned?: number): void {
   if (page.requires_action === undefined && page.required_actions === undefined) return;
-  if (typeof page.requires_action !== 'boolean') return invalid();
+  if (typeof page.requires_action !== 'boolean') invalid();
   const metadata = object(page.required_actions, page.records.map(r => r.id));
   for (const record of page.records) {
     exact(record.id);
     const reasons = metadata[record.id];
-    if (!Array.isArray(reasons) || (page.requires_action && reasons.length === 0)) return invalid();
+    if (!Array.isArray(reasons) || (page.requires_action && reasons.length === 0)) invalid();
     let previous = -1;
     for (const reason of reasons) {
       const index = transferActionReasons.indexOf(reason);
-      if (index <= previous) return invalid();
+      if (index <= previous) invalid();
       previous = index;
       const expected = reason === 'approve' ? 'pending' : reason === 'dispatch' ? 'approved' : reason === 'receive' ? 'in_transit' : 'received';
-      if (record.status !== expected) return invalid();
+      if (record.status !== expected) invalid();
       const owner = reason === 'approve' ? record.approver_location_id : reason === 'dispatch' ? record.origin_location_id
         : reason === 'review_unified_reconciliation' ? assigned : record.destination_location_id;
-      if (assigned !== undefined && owner !== assigned) return invalid();
+      if (assigned !== undefined && owner !== assigned) invalid();
     }
   }
 }

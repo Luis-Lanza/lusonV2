@@ -209,14 +209,14 @@ function contextOperation(op: DispatchReconciliationOperation, record: TransferR
   if (record.status !== 'received' || op.request_id !== decimal(record.id, 1n)
     || ![record.origin_location_id, record.destination_location_id].includes(op.actor_location_id)
     || !record.items.some(i => i.variant_id === op.variant_id)
-    || !record.receipt.items.some(i => i.variant_id === op.variant_id && i.expected_quantity > 0n)) return invalid();
+    || !record.receipt.items.some(i => i.variant_id === op.variant_id && i.expected_quantity > 0n)) invalid();
 }
 function history(s: DispatchReconciliations, record: TransferRecord): void {
-  if (record.status !== 'received' || s.request_id !== decimal(record.id, 1n) || s.lines.length !== record.items.length) return invalid();
+  if (record.status !== 'received' || s.request_id !== decimal(record.id, 1n) || s.lines.length !== record.items.length) invalid();
   const ops = new Map<string, DispatchReconciliationOperation>(); const used = new Set<string>();
   for (const op of s.operations) {
     contextOperation(op, record);
-    if (ops.has(op.operation_key)) return invalid();
+    if (ops.has(op.operation_key)) invalid();
     ops.set(op.operation_key, op);
   }
   let previousVariant = 0;
@@ -229,7 +229,7 @@ function history(s: DispatchReconciliations, record: TransferRecord): void {
       || l.effective_credit + l.applied_retained_quantity > l.effective_dispatch
       || l.effective_credit !== (l.effective_dispatch < l.effective_actual ? l.effective_dispatch : l.effective_actual)
       || l.count_applied_revision === 0n && l.effective_actual !== l.actual_quantity
-      || l.applied_retained_quantity > 0n && l.restitution_generation < 2n) return invalid();
+      || l.applied_retained_quantity > 0n && l.restitution_generation < 2n) invalid();
     previousVariant = l.variant_id;
     let dispatch = l.expected_quantity; let applied = 0n; let generation = 0n;
     // With an unchanged count generation, no hidden count operation can change
@@ -245,7 +245,7 @@ function history(s: DispatchReconciliations, record: TransferRecord): void {
         || p.count_generation === pinnedCount && (p.base_actual !== pinnedActual || p.base_credit !== pinnedCredit)
         || p.reconciliation_generation !== generation || p.count_generation > l.count_generation || p.restitution_generation > l.restitution_generation
         || prior && (p.count_generation < prior.count_generation || p.restitution_generation < prior.restitution_generation
-          || prior.decision === null && prior.initiator_location_id !== p.initiator_location_id)) return invalid();
+          || prior.decision === null && prior.initiator_location_id !== p.initiator_location_id)) invalid();
       used.add(op.operation_key); generation++;
       pinnedCount = p.count_generation; pinnedActual = p.base_actual; pinnedCredit = p.base_credit;
       let state: DispatchReconciliationState = i === l.proposals.length - 1 ? 'pending' : 'superseded';
@@ -253,7 +253,7 @@ function history(s: DispatchReconciliations, record: TransferRecord): void {
         const d = p.decision; const dop = ops.get(d.operation_key);
         if (!dop || used.has(d.operation_key) || dop.variant_id !== l.variant_id || dop.action !== (d.accepted ? 'accept' : 'reject')
           || dop.revision !== p.revision || dop.actor_location_id !== d.actor_location_id || d.actor_location_id === p.initiator_location_id
-          || dop.reason !== d.reason || dop.recorded_at !== d.recorded_at) return invalid();
+          || dop.reason !== d.reason || dop.recorded_at !== d.recorded_at) invalid();
         used.add(d.operation_key); generation++;
         state = d.accepted ? 'applied' : 'rejected';
         if (d.accepted) {
@@ -261,22 +261,22 @@ function history(s: DispatchReconciliations, record: TransferRecord): void {
           if (!a || a.operation_key !== d.operation_key || a.recorded_at !== d.recorded_at || a.effective_dispatch !== p.dispatch_quantity
             || a.source_delta !== p.base_dispatch - p.dispatch_quantity || a.destination_delta !== p.dispatch_quantity - p.base_credit
             || dop.source_existing_after! - dop.source_existing_before! !== a.source_delta
-            || dop.destination_existing_after! - dop.destination_existing_before! !== a.destination_delta) return invalid();
+            || dop.destination_existing_after! - dop.destination_existing_before! !== a.destination_delta) invalid();
           dispatch = a.effective_dispatch; applied = p.revision; pinnedCredit = a.effective_dispatch;
-        } else if (p.application !== null) return invalid();
-      } else if (p.application !== null) return invalid();
-      if (p.state !== state) return invalid();
+        } else if (p.application !== null) invalid();
+      } else if (p.application !== null) invalid();
+      if (p.state !== state) invalid();
       prior = p;
     }
     if (l.count_generation === pinnedCount && (l.effective_actual !== pinnedActual || l.effective_credit !== pinnedCredit)
       || l.effective_dispatch !== dispatch || l.applied_revision !== applied || l.reconciliation_generation !== generation
-      || l.count_applied_revision === 0n && applied === 0n && l.effective_credit !== l.available_quantity) return invalid();
+      || l.count_applied_revision === 0n && applied === 0n && l.effective_credit !== l.available_quantity) invalid();
     // Count acceptance targets min(D,A); reconciliation sets D=C=A. That
     // current-state invariant holds without reconstructing either partial ledger.
     // Current credit spans multiple ledgers. Never sum this ledger to infer C,
     // or chain warehouse balances across unrelated inventory activity.
   }
-  if (used.size !== ops.size) return invalid();
+  if (used.size !== ops.size) invalid();
 }
 /** Standalone immutable result; current head/eligibility intentionally irrelevant. */
 export function parseDispatchReconciliationOperation(raw: string, record: DispatchReconciliationContext): DispatchReconciliationOperation {
