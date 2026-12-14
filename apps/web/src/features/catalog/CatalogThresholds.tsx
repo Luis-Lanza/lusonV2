@@ -4,7 +4,7 @@ import { CatalogThresholdsAPIError, createCatalogThresholdsAPI } from './catalog
 import {
   catalogThresholdsDraftOf, catalogThresholdsErrorMessages, catalogThresholdsLoadUnavailable,
   validateCatalogThresholdsDraft,
-  type CatalogThresholds, type CatalogThresholdsDraft, type CatalogThresholdsErrorCode,
+  type CatalogThresholds as CatalogThresholdsPair, type CatalogThresholdsDraft, type CatalogThresholdsErrorCode,
 } from './catalogThresholdsModel';
 // The catalogue's own layout and tokens: the block adds no colour and no new spacing,
 // so it reuses the price screen's sheet instead of a new one.
@@ -13,7 +13,7 @@ import '../../shared/catalog-prices.css';
 interface ThresholdsState {
   readonly phase: 'loading' | 'ready' | 'error';
   /** The pair the server answered: the only pair this block treats as stored. */
-  readonly pair: CatalogThresholds | null;
+  readonly pair: CatalogThresholdsPair | null;
   readonly problem: string;
 }
 
