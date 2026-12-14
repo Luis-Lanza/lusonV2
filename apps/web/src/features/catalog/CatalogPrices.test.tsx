@@ -56,6 +56,8 @@ const wholesalePageBody = (rows: readonly unknown[] = [wholesaleOf(1), wholesale
 const wholesaleResultBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   catalog_entry_id: 1, price: '84000.00', ...overrides,
 });
+// El umbral global de stock bajo es su propia lectura dentro de esta sección.
+const thresholdsBody = (battery = 3, other = 3) => JSON.stringify({ battery_threshold: battery, other_threshold: other });
 
 function harness(options: {
   page?: (url: string) => Response | Promise<Response>;
@@ -73,6 +75,7 @@ function harness(options: {
     if (url.startsWith('/api/catalog/wholesale-prices?')) {
       return options.wholesale?.(url) ?? json(wholesalePageBody());
     }
+    if (url === '/api/inventory/thresholds') return json(thresholdsBody());
     if (url === '/api/catalog/prices') return options.write?.(String(init.body)) ?? json(resultBody());
     // The product tab is the same read with the other kind: the default page follows it.
     if (url.startsWith('/api/catalog/prices?')) {
@@ -83,7 +86,8 @@ function harness(options: {
   return { fetcher, calls, reads: () => calls.filter(call => call.url.startsWith('/api/catalog/prices?')),
     writes: () => calls.filter(call => call.url === '/api/catalog/prices'),
     wholesaleReads: () => calls.filter(call => call.url.startsWith('/api/catalog/wholesale-prices?')),
-    wholesaleWrites: () => calls.filter(call => call.url === '/api/catalog/wholesale-prices') };
+    wholesaleWrites: () => calls.filter(call => call.url === '/api/catalog/wholesale-prices'),
+    thresholdReads: () => calls.filter(call => call.url === '/api/inventory/thresholds') };
 }
 
 const pickRow = (label: string) => screen.getAllByRole('row')
@@ -124,6 +128,17 @@ describe('catalogue matrix', () => {
     expect(screen.getByText('95 baterías · desplegá una batería para cargar o cambiar sus precios')).toBeInTheDocument();
     expect(h.reads()[0].url).toBe('/api/catalog/prices?kind=battery&page=1&page_size=10');
     expect(h.reads()[0].init).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+  });
+
+  it('mounts the global low stock thresholds block inside the section, not as another screen', async () => {
+    const h = harness();
+    await ready(h);
+    const thresholds = within(screen.getByRole('region', { name: 'Umbral de stock bajo' }));
+    await waitFor(() => expect(thresholds.getByLabelText('Umbral de baterías')).toHaveValue('3'));
+    expect(thresholds.getByLabelText('Umbral de otros productos')).toHaveValue('3');
+    // It is a block of this screen: the price matrix is still the screen it was opened on.
+    expect(screen.getByRole('heading', { name: 'Catálogo de precios' })).toBeInTheDocument();
+    expect(h.thresholdReads()).toHaveLength(1);
   });
 
   it('offers search, brand and capacity only: the polarity no longer distinguishes a price', async () => {

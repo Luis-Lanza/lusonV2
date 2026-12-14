@@ -98,6 +98,44 @@ describe('the stock screen reads both kinds', () => {
  });
 });
 
+describe('the low stock filter of one listing', () => {
+ it('sends its own low stock selection and drops it, with the kind, when the operator consults another location', async () => {
+  const reads: string[] = [];
+  t6Setup((url) => {
+   if (!url.startsWith('/api/inventory?')) return undefined;
+   const params = new URL(url, 'http://localhost').searchParams;
+   const location = Number(params.get('location_id'));
+   reads.push(url);
+   return Promise.resolve(new Response(JSON.stringify({ location: { id: location, name: location === 1 ? 'Almacén' : 'Sucursal A' },
+    page: Number(params.get('page')), page_size: 10, total_variants: 0, items: [] })));
+  });
+  const { result } = renderHook(() => useInventory());
+  await waitFor(() => expect(result.current.data).not.toBeNull());
+  // The whole stock is the state of every read that predates the filter: it states no parameter at all.
+  expect(new URL(reads[0], 'http://localhost').searchParams.get('stock')).toBeNull();
+  expect(result.current.query.stock).toBeUndefined();
+  act(() => result.current.change({ stock: 'low' }));
+  await waitFor(() => expect(reads).toHaveLength(2));
+  const own = new URL(reads[1], 'http://localhost').searchParams;
+  expect(own.get('stock')).toBe('low');
+  expect(own.get('kind')).toBe('all');
+  expect(own.get('page')).toBe('1');
+  // Consulting a branch is the read-only consultation it always was: it never inherits
+  // the stock narrowing of the listing the operator owns, exactly as it never inherits the kind.
+  act(() => result.current.change({ location: 2 }));
+  await waitFor(() => expect(reads).toHaveLength(3));
+  const foreign = new URL(reads[2], 'http://localhost').searchParams;
+  expect(foreign.get('location_id')).toBe('2');
+  expect(foreign.get('kind')).toBeNull();
+  expect(foreign.get('stock')).toBeNull();
+  expect(result.current.query.stock).toBe('low');
+  // Back on its own listing, the selection the operator made travels again.
+  act(() => result.current.change({ location: 1 }));
+  await waitFor(() => expect(reads).toHaveLength(4));
+  expect(new URL(reads[3], 'http://localhost').searchParams.get('stock')).toBe('low');
+ });
+});
+
 describe('the settlement rides the branch stream', () => {
   /** The one source of the shell, with the listeners it registered, so a test speaks as the server. */
   class Stream {

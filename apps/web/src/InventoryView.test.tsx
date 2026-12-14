@@ -1,8 +1,12 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InventoryView } from './App';
+import InventoryScreen from './app/inventory';
+import type { ScreenContext } from './app/routes';
 import type { Metadata, Query, Session } from './domains/model';
 import { createTransferRecovery } from './features/transfer/transferRecovery';
+import { emptyStockPage, stockPage } from './test-fixtures';
+import { useInventory } from './useInventory';
 import type { Controller, TransferAuthority } from './useInventory';
 
 // App only mounts InventoryView for an authenticated identity without a pending
@@ -67,5 +71,76 @@ describe('InventoryView hook order across an authentication transition', () => {
     // The count lane settling proves the authenticated children mounted, not just the shell div.
     await waitFor(() => expect(navigation.querySelector('[id$="transfer-count"]')).toHaveTextContent('Acciones requeridas: 0'));
     expect(fetchMock).toHaveBeenCalled();
+  });
+});
+
+// The branch inventory screen drives its own reads here: the harness mounts the real
+// controller of the hook, so a filter change is the request the network answers, and the
+// rest of the context is what the shell already resolved for one identity. The cast mirrors
+// the narrow controller above: a hand-built context would be a second, silently diverging
+// contract for the ~20 members the shell passes.
+const branch = { authenticated: true, csrf_token: csrf, expires_at: '2030-01-01T00:00:00Z',
+  identity: { account_id: 2, username: 'sucursala', display_name: 'Encargada', must_change_password: false,
+    location: { id: 2, name: 'Sucursal A' } } };
+const pageBody = (body: string) => new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+function StockScreen() {
+  const state = useInventory();
+  const identity = state.session?.authenticated ? state.session.identity : null;
+  if (!identity) return <p>Esperando la sesión…</p>;
+  const context = { state, identity, metadata: state.metadata, recoverable: null, warehouse: false, mobile: false,
+    creationAvailable: false, openCreation: () => {} } as unknown as ScreenContext;
+  return <InventoryScreen context={context} />;
+}
+// A listing that answers the page and the size it was asked for: a narrowed listing states
+// its rows and its total together, and the low stock selection is one of those listings.
+function stubStockScreen(alwaysEmpty = false) {
+  class Events { addEventListener() {} removeEventListener() {} close() {} }
+  vi.stubGlobal('EventSource', Events);
+  const mock = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === '/api/auth/session') return Promise.resolve(response(branch));
+    if (url === '/api/inventory/metadata') return Promise.resolve(response(metadata));
+    if (url.startsWith('/api/inventory?')) {
+      const params = new URL(url, 'http://localhost').searchParams;
+      const location = metadata.locations.find(l => String(l.id) === params.get('location_id')) ?? branch.identity.location;
+      const page = Number(params.get('page')); const size = Number(params.get('page_size'));
+      return Promise.resolve(pageBody(alwaysEmpty || params.get('stock') === 'low'
+        ? emptyStockPage(location, page, size) : stockPage(location, page, size)));
+    }
+    throw new Error('Unexpected mocked URL: ' + url);
+  });
+  vi.stubGlobal('fetch', mock);
+  return mock;
+}
+const stockReads = (mock: ReturnType<typeof stubStockScreen>) =>
+  mock.mock.calls.map(([url]) => String(url)).filter(url => url.startsWith('/api/inventory?'));
+const lastStockParams = (mock: ReturnType<typeof stubStockScreen>) =>
+  new URL(stockReads(mock).at(-1)!, 'http://localhost').searchParams;
+
+describe('the low stock filter of the branch inventory screen (S5)', () => {
+  it('sits beside the kind filter, refetches the low listing from its first page and states an empty one truthfully', async () => {
+    const mock = stubStockScreen();
+    render(<StockScreen />);
+    const next = await screen.findByRole('button', { name: 'Página siguiente' });
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    await waitFor(() => expect(lastStockParams(mock).get('page')).toBe('2'));
+    // One labelled control of the existing filter bar, next to the kind selector, with the
+    // wording that makes the choice the physical stock the server compares.
+    const control = screen.getByLabelText('Stock');
+    expect(within(control).getByRole('option', { name: 'Todo el stock' })).toBeInTheDocument();
+    expect(within(control).getByRole('option', { name: 'Stock bajo (físico)' })).toBeInTheDocument();
+    fireEvent.change(control, { target: { value: 'low' } });
+    await waitFor(() => expect(lastStockParams(mock).get('stock')).toBe('low'));
+    // The other filters of the listing are preserved and the page restarts at the first one.
+    expect(Object.fromEntries(lastStockParams(mock)))
+      .toMatchObject({ location_id: '2', page: '1', page_size: '10', kind: 'all', stock: 'low' });
+    // A low listing with no rows is not an empty catalogue: the screen states what it read.
+    expect(await screen.findByText('No hay variantes con stock bajo (físico) para esta consulta.')).toBeInTheDocument();
+  });
+  it('keeps stating an empty listing of the whole stock as it always did', async () => {
+    stubStockScreen(true);
+    render(<StockScreen />);
+    expect(await screen.findByText('No hay variantes para esta consulta.')).toBeInTheDocument();
   });
 });

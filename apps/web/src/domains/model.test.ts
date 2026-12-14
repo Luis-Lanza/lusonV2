@@ -152,6 +152,24 @@ describe('consultation mapping', () => {
     const battery = new URL(queryURL({ ...q, kind: 'battery', brand: 'TOYO', polarity: 'L' }), 'http://localhost');
     expect(Object.fromEntries(battery.searchParams)).toEqual({ location_id: '1', page: '1', page_size: '10', kind: 'battery', brand: 'TOYO', polarity: 'L' });
   });
+  it('travels the low stock selection last and states nothing at all for the whole stock', () => {
+    const q = initialQuery(1, 'all');
+    // The whole stock is the default state, and it is the one a query carries by saying
+    // nothing: the request of a listing that never narrows itself is byte-identical to the
+    // one this endpoint always answered.
+    expect(q.stock).toBeUndefined();
+    expect(queryURL(q)).toBe('/api/inventory?location_id=1&page=1&page_size=10&kind=all');
+    expect(queryURL({ ...q, stock: 'low' }))
+      .toBe('/api/inventory?location_id=1&page=1&page_size=10&kind=all&stock=low');
+    // Every parameter the listing already sent keeps its exact order, and the selection
+    // is appended after them.
+    expect(queryURL({ ...q, stock: 'low', search: 'á_%\\', brand: 'TOYO', polarity: 'R', page: 3, size: 50 }))
+      .toBe('/api/inventory?location_id=1&page=3&page_size=50&kind=all&search=%C3%A1_%25%5C&brand=TOYO&polarity=R&stock=low');
+    // An explicit whole stock and an absent one are the same request: the filter that is
+    // off cannot change a byte of what is asked.
+    expect(queryURL({ ...q, stock: 'all' })).toBe(queryURL(q));
+    expect(queryURL(initialQuery(2))).toBe('/api/inventory?location_id=2&page=1&page_size=10');
+  });
   it('bounds UTF-8 bytes rather than code units and rejects NUL/unpaired surrogates', () => {
     expect(validSearch('á'.repeat(64))).toBe(true);
     expect(validSearch('á'.repeat(65))).toBe(false);

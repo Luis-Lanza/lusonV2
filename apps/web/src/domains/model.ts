@@ -10,6 +10,8 @@ export interface Metadata { locations: Location[]; brands: string[] }
 export type Kind = 'battery' | 'other';
 /** The three states of the kind selection: both kinds, batteries alone, products alone. */
 export type KindFilter = 'all' | 'battery' | 'other';
+/** The two states of the stock selection: every variant of the location, or only its low stock. */
+export type StockFilter = 'all' | 'low';
 /** The battery attributes of a battery variant: brand, model, capacity text and polarity. */
 export interface Battery { brand: string; model: string; capacity_ah: string; polarity: 'L' | 'R' }
 export type FieldKind = 'number' | 'text';
@@ -29,6 +31,10 @@ export interface Inventory {
   // Absent is the battery-only listing the endpoint answers by default, so a
   // caller that predates the second kind keeps its own answer.
   kind?: KindFilter;
+  // Absent and `all` are the same listing: only the low stock selection travels, so a
+  // caller that never narrows its stock keeps the exact request it already sent, and the
+  // query of an untouched listing gains no key it did not carry before.
+  stock?: StockFilter;
   search: string; brand: string; polarity: '' | 'L' | 'R'; page: number; size: number;
 }
 export const initialQuery = (location: number, kind?: KindFilter): Query => ({ location, kind, search: '', brand: '', polarity: '', page: 1, size: 10 });
@@ -229,6 +235,9 @@ export function queryURL(q: Query): string {
   if (q.search) params.set('search', q.search);
   if (batteryFilters && q.brand) params.set('brand', q.brand);
   if (batteryFilters && q.polarity) params.set('polarity', q.polarity);
+  // The whole stock is the listing an absent parameter already answers, so only the low
+  // stock selection travels: a filter that is off keeps this request byte-identical.
+  if (q.stock === 'low') params.set('stock', q.stock);
   return '/api/inventory?' + params.toString();
 }
 export function validSearch(text: string): boolean {

@@ -1,6 +1,6 @@
 import { Icon } from '../shared/ui/icons';
 import { groupItems } from '../domains/model';
-import type { Item } from '../domains/model';
+import type { Item, StockFilter } from '../domains/model';
 import type { Controller } from '../useInventory';
 import type { ScreenProps } from './routes';
 
@@ -44,14 +44,16 @@ export default function InventoryScreen({ context }: ScreenProps) {
   const { state, identity, warehouse, metadata, recoverable, creationAvailable, openCreation } = context;
   const { query, data } = state;
   const mobile = context.mobile;
-  // The stock screen is the one surface where both kinds are visible at once, and
-  // the kind filter belongs to the caller's own listing, exactly as the read treats
-  // it: a branch reads its own product stock too. Consulting another location is
-  // read-only, so it never shows a selection that read ignores.
-  const kindSelection = query.location === identity.location.id;
+  // The stock screen is the one surface where both kinds are visible at once, and both the
+  // kind filter and the stock filter belong to the caller's own listing, exactly as the read
+  // treats them: a branch reads its own product stock and its own low stock too. Consulting
+  // another location is read-only, so it never shows a selection that read ignores.
+  const ownListing = query.location === identity.location.id;
   // Products alone never send the battery attributes, which the endpoint would
   // otherwise apply to them.
-  const productsOnly = kindSelection && query.kind === 'other';
+  const productsOnly = ownListing && query.kind === 'other';
+  // The empty state speaks of the low stock only when the read was the narrowed one.
+  const lowStockListing = ownListing && query.stock === 'low';
   const selected = metadata?.locations.find(l => l.id === query.location);
   return <>
       {recoverable && <section className="creation-recovery" aria-label="Recuperación de solicitud"><p>{recoverable.phase === 'ready' ? 'Tenés una revisión preparada, todavía no enviada.' : 'Tenés un intento pendiente de confirmación.'}</p>
@@ -66,9 +68,10 @@ export default function InventoryScreen({ context }: ScreenProps) {
         <strong>Estado: {selected?.id === identity.location.id ? 'Mi ubicación · Solo consulta' : 'Solo consulta'}</strong><p>La consulta a otras ubicaciones es de solo lectura y no reasigna la cuenta activa.</p>
       </section>
       <section className="filters" aria-label="Filtros de inventario">
-        {kindSelection && <div className="kind-filter" role="group" aria-label="Filtrar por tipo de producto">
+        {ownListing && <div className="kind-filter" role="group" aria-label="Filtrar por tipo de producto">
           {kindOptions.map(([kind, label]) => <button type="button" key={kind} aria-pressed={query.kind === kind} disabled={state.authBusy} onClick={() => state.change({ kind })}>{label}</button>)}
         </div>}
+        {ownListing && <div className="filter-pair"><div><label htmlFor="stock">Stock</label><select id="stock" value={query.stock ?? 'all'} disabled={state.authBusy} onChange={e => state.change({ stock: e.target.value as StockFilter })}><option value="all">Todo el stock</option><option value="low">Stock bajo (físico)</option></select></div></div>}
         <div className="search-field"><Icon name="search" /><label className="sr-only" htmlFor="search">Buscar marca, modelo o nombre</label><input id="search" type="search" placeholder="Buscar marca, modelo o nombre…" value={query.search} disabled={state.authBusy} onChange={e => state.change({ search: e.target.value })} aria-describedby="results-message" /></div>
         <div className="filter-pair"><div><label htmlFor="brand">Marca</label><select id="brand" value={query.brand} disabled={productsOnly || !metadata || state.authBusy} aria-describedby={productsOnly ? 'battery-filter-note' : undefined} onChange={e => state.change({ brand: e.target.value })}><option value="">Todas las marcas</option>{metadata?.brands.map(b => <option key={b} value={b}>{b}</option>)}</select></div>
           <div><label htmlFor="polarity">Polaridad</label><select id="polarity" value={query.polarity} disabled={productsOnly || state.authBusy} aria-describedby={productsOnly ? 'battery-filter-note' : undefined} onChange={e => state.change({ polarity: e.target.value as '' | 'L' | 'R' })}><option value="">Todas</option><option value="L">Izquierda [L]</option><option value="R">Derecha [R]</option></select></div></div>
@@ -76,7 +79,7 @@ export default function InventoryScreen({ context }: ScreenProps) {
       </section>
       <div className="formula"><Icon name="info" /><p><strong>Regla de cálculo:</strong> Disponible = existencias − reservadas. Las unidades reservadas permanecen físicamente en almacén hasta confirmación de salida.</p></div>
       <section className="results" aria-label="Resultados de inventario" aria-busy={state.loading}>
-        <div id="results-message" aria-live="polite">{state.loading && <p role="status" className="message">Cargando inventario…</p>}{state.resultsError && <div className="message" role="alert">{state.resultsError}<button type="button" onClick={state.retryInventory} disabled={state.authBusy}>Reintentar</button></div>}{data?.items.length === 0 && <p role="status" className="message">No hay variantes para esta consulta.</p>}</div>
+        <div id="results-message" aria-live="polite">{state.loading && <p role="status" className="message">Cargando inventario…</p>}{state.resultsError && <div className="message" role="alert">{state.resultsError}<button type="button" onClick={state.retryInventory} disabled={state.authBusy}>Reintentar</button></div>}{data?.items.length === 0 && <p role="status" className="message">{lowStockListing ? 'No hay variantes con stock bajo (físico) para esta consulta.' : 'No hay variantes para esta consulta.'}</p>}</div>
         {data && data.items.length > 0 && <>{!mobile && <div className="table-scroll"><table><caption className="sr-only">Inventario de {data.location.name}</caption><thead><tr>{['Producto', 'Detalle', 'Existencias', 'Reservadas', 'Disponibles'].map(h => <th key={h} scope="col">{h}</th>)}</tr></thead><tbody>{data.items.map(item => <tr key={item.variant_id} data-variant-id={item.variant_id} data-catalog-entry-id={item.catalog_entry_id} data-kind={item.kind}><td><span className="name">{item.name}</span>{item.kind === 'other' && <small className="tag">Otro producto</small>}</td><td className="detail">{item.detail === item.name ? '' : item.detail}</td><td>{item.existing.toString()}</td><td>{item.reserved.toString()}</td><td><Available item={item} /></td></tr>)}</tbody></table></div>}{mobile && <Cards items={data.items} />}</>}
         <Pager state={state} />
       </section>

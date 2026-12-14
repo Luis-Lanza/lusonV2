@@ -45,7 +45,7 @@ export interface MenuEntry {
   /** The one entry the sidebar states as a link, under the application's own bare hash. */
   readonly control?: 'link';
   /** The live count the entry notifies from, when it notifies from one. */
-  readonly badge?: 'transfer' | 'warranty';
+  readonly badge?: 'transfer' | 'warranty' | 'inventory';
 }
 
 export type Recovery = ReturnType<typeof createTransferRecovery>;
@@ -119,7 +119,9 @@ export interface RouteEntry {
 export const ROUTES: readonly RouteEntry[] = [
   {
     hash: '#/inventario', route: { section: 'inventory' }, title: 'Luson Inventario', main: 'inventario',
-    menu: { label: 'Inventario', icon: 'inventory', control: 'link' },
+    // The stock of the entry's own location is counted beside it (S7): the count is the session's
+    // assigned location's, never the one the screen is consulting (S8).
+    menu: { label: 'Inventario', icon: 'inventory', control: 'link', badge: 'inventory' },
     audience: 'everyone', tag: 'none', component: InventoryScreen,
   },
   {

@@ -9,6 +9,7 @@ import { useInventory } from './useInventory';
 import type { Controller } from './useInventory';
 import { useTransfers } from './features/transfer/useTransfers';
 import { useWarrantyPending } from './features/warranty/useWarrantyPending';
+import { useLowStockPending } from './features/inventory/useLowStockPending';
 import { transferViewOwner } from './features/transfer/ui';
 import { createTransferRecovery } from './features/transfer/transferRecovery';
 
@@ -31,6 +32,12 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
   const warrantyCount = ownerTag !== null && warrantyPending.actionCount !== null
     ? warrantyPending.actionCount.toString() : null;
   const warrantyUnavailable = ownerTag !== null && warrantyPending.unavailable;
+  // The inventory entry notifies the stock of the session's own location, read again on the same
+  // inventory invalidation the stock screens follow and never on the location its screen consults
+  // (S7, S8, S10).
+  const lowStock = useLowStockPending({ controller: state, enabled: ownerTag !== null });
+  const lowStockCount = ownerTag !== null && lowStock.count !== null ? lowStock.count.toString() : null;
+  const lowStockUnavailable = ownerTag !== null && lowStock.unavailable;
   const [creationOwner, setCreationOwner] = useState<string | null>(null);
   const creation = creationRequested && creationOwner === ownerTag && ownerTag !== null;
   const [route, setRoute] = useState<NavigationRoute>(readNavigation);
@@ -76,6 +83,7 @@ export function InventoryView({ state, recovery }: { state: Controller; recovery
   return <Shell state={state} recovery={recovery} route={route} changeRoute={changeRoute} narrow={narrow}
     transferOwner={ownerTag} actionCount={actionCount} countUnavailable={countUnavailable}
     warrantyCount={warrantyCount} warrantyUnavailable={warrantyUnavailable} creating={creation}
+    lowStockCount={lowStockCount} lowStockUnavailable={lowStockUnavailable}
     requestCreation={requestCreation} endCreation={endCreation} />;
 }
 export default function App() {

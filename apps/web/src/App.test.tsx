@@ -48,6 +48,7 @@ function setup(current: unknown = anonymous, override?: (url: string, init: Requ
     const custom = override?.(url, init);
     if (custom) return custom;
     if (url === '/api/warranty-cases/counts') return Promise.resolve(transferResponse({ action_count: '0' }));
+    if (url === '/api/inventory/low-stock/counts') return Promise.resolve(lowStockResponse());
     if (url === '/api/transfers/counts') return Promise.resolve(countResponse('0', '0'));
     if (url === '/api/auth/validate') return Promise.resolve(response((current as typeof session).authenticated ? current : { authenticated: false }));
     if (url.endsWith('/session')) return Promise.resolve(response(current));
@@ -110,8 +111,15 @@ async function hookInventory(result: { current: ReturnType<typeof useInventory> 
 const countCalls = (mock: ReturnType<typeof setup>) => mock.mock.calls.filter(([url]) => url === '/api/transfers/counts');
 const transferResponse = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
 const countResponse = (action = '9007199254740993', total = '9007199254740994') => transferResponse({ pending_total: total, action_count: action });
+// The low stock counter is the one read that names no location: the contract counts the session's own
+// and offers no way to ask for another (S8), so the three counters are the whole answer.
+const lowStockResponse = (battery = '0', other = '0', total = '0') =>
+  transferResponse({ battery_count: battery, other_count: other, total_count: total });
 // The navigation carries one status per notification badge: the shell count is the transfer one.
 const shellCount = () => screen.getByRole('navigation').querySelector('[id$="transfer-count"]') as HTMLElement;
+// The transfer badge is read on its own entry: the menu carries more than one live badge now, and the
+// first of them is no longer the transfers one.
+const transferBadge = () => screen.getByRole('button', { name: 'Transferencias' }).querySelector('.transfer-action-badge') as HTMLElement;
 function passiveCounts(mock: ReturnType<typeof setup>) {
   for (const [, init] of countCalls(mock)) {
     expect(init?.method).toBe('GET'); expect(init?.body).toBeUndefined();
@@ -225,7 +233,7 @@ describe('B4 assigned-participant shell badge', () => {
     await screen.findByText('0 transferencias');
     await waitFor(() => expect(screen.getByRole('region', { name: 'Contadores de solicitudes' })).toHaveTextContent('Pendientes de tu ubicación: 9007199254740994'));
     expect(shellCount()).toHaveTextContent('Acciones requeridas: 9007199254740993');
-    expect(document.querySelector('nav .transfer-action-badge')).toHaveTextContent('9007199254740993');
+    expect(transferBadge()).toHaveTextContent('9007199254740993');
     await waitFor(() => expect(countCalls(mock)).toHaveLength(2));
     expect(screen.getByRole('region', { name: 'Contadores de solicitudes' })).toHaveTextContent('2 transferencias requieren tu atención');
     fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' }));
@@ -251,11 +259,11 @@ describe('B4 assigned-participant shell badge', () => {
     render(<App />);
     await screen.findByRole('navigation', { name: mobile ? 'Navegación móvil' : 'Navegación principal' });
     expect(shellCount()).toHaveTextContent('Consultando acciones requeridas…');
-    expect(document.querySelector('nav .transfer-action-badge')).not.toHaveTextContent('0');
+    expect(transferBadge()).not.toHaveTextContent('0');
     expect(screen.getByRole('button', { name: 'Transferencias' })).toBeEnabled();
     await act(async () => held.resolve(countResponse('0', '7')));
     await waitFor(() => expect(shellCount()).toHaveTextContent('Acciones requeridas: 0'));
-    expect(document.querySelector('nav .transfer-action-badge')).toHaveTextContent(/^0$/);
+    expect(transferBadge()).toHaveTextContent(/^0$/);
     expect(screen.getByRole('button', { name: mobile ? /Crear envío/ : /Nueva transferencia/ })).toBeEnabled(); passiveCounts(mock);
   });
   it.each(['403', '404', '503', 'network', 'malformed'])('keeps navigation usable with unavailable counts: %s', async kind => {
@@ -268,7 +276,7 @@ describe('B4 assigned-participant shell badge', () => {
     });
     render(<App />); await inventory();
     await waitFor(() => expect(shellCount()).toHaveTextContent('Contador de acciones no disponible.'));
-    expect(document.querySelector('nav .transfer-action-badge')).toHaveTextContent('—');
+    expect(transferBadge()).toHaveTextContent('—');
     fireEvent.click(screen.getByRole('button', { name: 'Transferencias' }));
     await screen.findByText('No se pudieron consultar las transferencias.');
     expect(shellCount()).toHaveTextContent('Contador de acciones no disponible.');
@@ -290,7 +298,7 @@ describe('B4 assigned-participant shell badge', () => {
     render(<App />); await inventory(); await waitFor(() => expect(shellCount()).toHaveTextContent('requeridas: 6'));
     act(() => AppSource.instances[0].emit('transfers'));
     await waitFor(() => expect(shellCount()).toHaveTextContent('Contador de acciones no disponible.'));
-    expect(document.querySelector('nav .transfer-action-badge')).toHaveTextContent('—');
+    expect(transferBadge()).toHaveTextContent('—');
     act(() => AppSource.instances[0].emit('resync'));
     await waitFor(() => expect(shellCount()).toHaveTextContent('requeridas: 0')); expect(reads).toBe(3); passiveCounts(mock);
   });
@@ -2519,6 +2527,81 @@ describe('T10 warranty section notification', () => {
     await act(async () => held.resolve(transferResponse({ action_count: '0' })));
     await waitFor(() => expect(warrantyStatus(mobile)).toHaveTextContent('Casos de garantía que esperan tu acción: 0'));
     expect(warrantyBadge()).toHaveTextContent(/^0$/);
+  });
+});
+
+describe('T6 low stock notification beside Inventario', () => {
+  const lowStockCalls = (mock: ReturnType<typeof setup>) =>
+    mock.mock.calls.filter(([url]) => url === '/api/inventory/low-stock/counts');
+  // The entry of the inventory is the one link of the sidebar, and its badge is the one the panel
+  // states beside it: the same class, the same zero and the same unknown as its two neighbours.
+  const inventoryEntry = () => screen.getByRole('link', { name: 'Inventario' });
+  const lowStockBadge = () => inventoryEntry().querySelector('.transfer-action-badge') as HTMLElement;
+  const lowStockStatus = (mobile = false) =>
+    document.getElementById(mobile ? 'mobile-inventory-count' : 'desktop-inventory-count');
+  // The listing itself, in the shape the shell states it on each side: the table of the desktop and
+  // the cards of the narrow layout are the same read.
+  async function listed() {
+    await within(await screen.findByRole('region', { name: 'Resultados de inventario' })).findByText('9007199254740993');
+  }
+  it.each([false, true])('renders the count the contract answers and refreshes on the inventory invalidation (mobile=%s)', async mobile => {
+    vi.stubGlobal('matchMedia', () => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    let reads = 0;
+    const mock = setup(session, url => url === '/api/inventory/low-stock/counts'
+      ? Promise.resolve(++reads === 1 ? lowStockResponse() : lowStockResponse('2', '0', '2')) : undefined);
+    render(<App />); await listed();
+    await waitFor(() => expect(lowStockBadge()).toHaveTextContent(/^0$/));
+    // The zero is exact and stated as zero, in the quiet styling the neighbours use for it.
+    expect(lowStockBadge()).toHaveClass('zero');
+    expect(inventoryEntry()).toHaveAttribute('aria-describedby', mobile ? 'mobile-inventory-count' : 'desktop-inventory-count');
+    expect(lowStockStatus(mobile)).toHaveTextContent('Variantes con stock bajo (físico) en tu ubicación: 0');
+    // The panel refreshes with the very invalidation the stock screens already follow (S7, S10).
+    act(() => AppSource.instances.at(-1)!.emit('inventory'));
+    await waitFor(() => expect(lowStockBadge()).toHaveTextContent(/^2$/));
+    expect(lowStockBadge()).not.toHaveClass('zero');
+    expect(lowStockStatus(mobile)).toHaveTextContent('Variantes con stock bajo (físico) en tu ubicación: 2');
+    expect(lowStockCalls(mock)).toHaveLength(2);
+    expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    for (const [, init] of lowStockCalls(mock)) {
+      expect(init?.method).toBe('GET'); expect(init?.body).toBeUndefined();
+      expect(init?.credentials).toBe('same-origin'); expect(init?.cache).toBe('no-store');
+      // A background read never slides the session, exactly like the count of the guarantee section.
+      expect(new Headers(init?.headers).get('X-Luson-Passive')).toBe('1');
+    }
+  });
+  it.each(['503', 'malformed', 'network'])('states the unknown count of its neighbours instead of inventing a number: %s', async kind => {
+    setup(session, url => url === '/api/inventory/low-stock/counts'
+      ? kind === 'network' ? Promise.reject(new Error('offline'))
+        : Promise.resolve(kind === 'malformed' ? transferResponse({ battery_count: '1', other_count: '0', total_count: '01' })
+          : transferResponse({ error: 'service_unavailable' }, 503)) : undefined);
+    render(<App />); await listed();
+    await waitFor(() => expect(lowStockBadge()).toHaveTextContent('—'));
+    expect(lowStockBadge()).toHaveClass('unknown');
+    expect(lowStockBadge()).not.toHaveTextContent(/[0-9]/);
+    expect(lowStockStatus()).toHaveTextContent('Contador de stock bajo no disponible.');
+    // The entry itself stays exactly the one it was: the panel never blocks on a count it lacks.
+    expect(inventoryEntry()).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(inventoryEntry()); await listed();
+    expect(lowStockBadge()).toHaveTextContent('—');
+  });
+  it.each([1, 2])('counts the assigned location %s and never the one the inventory screen consults', async assigned => {
+    const actor = { ...session, identity: { ...identity, account_id: assigned, location: metadata.locations[assigned - 1] } };
+    const mock = setup(actor, url => url === '/api/inventory/low-stock/counts'
+      ? Promise.resolve(lowStockResponse('1', '3', '4')) : undefined);
+    render(<App />); await listed();
+    await waitFor(() => expect(lowStockBadge()).toHaveTextContent(/^4$/));
+    // The one request names no location at all: the contract answers the session's own and offers no
+    // way to ask for another, so nothing here may depend on the tab the screen is consulting (S8).
+    expect(lowStockCalls(mock)).toHaveLength(1);
+    expect(String(lowStockCalls(mock)[0][0])).toBe('/api/inventory/low-stock/counts');
+    expect(lowStockStatus()).toHaveTextContent('Variantes con stock bajo (físico) en tu ubicación: 4');
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(metadata.locations[2].name) }));
+    await inventory();
+    expect(new URL(String(stockCalls(mock).at(-1)![0]), 'http://localhost').searchParams.get('location_id'))
+      .toBe('3');
+    expect(lowStockCalls(mock)).toHaveLength(1);
+    expect(lowStockBadge()).toHaveTextContent(/^4$/);
+    expect(lowStockStatus()).toHaveTextContent('Variantes con stock bajo (físico) en tu ubicación: 4');
   });
 });
 

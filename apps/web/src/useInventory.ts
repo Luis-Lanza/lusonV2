@@ -134,11 +134,26 @@ export function notifyWarrantyInvalidation(): void {
     try { listener(); } catch { /* No subscriber payload or error is logged. */ }
   }
 }
-// The kind selection belongs to the caller's own listing, which now holds both
-// kinds of stock. Consulting another location stays the read-only consultation it
-// already is, so that listing keeps the battery-only read it has today.
+// The low stock counter beside the inventory entry is a read of the caller's own stock that no screen
+// owns: it follows the very invalidation the stock listing follows, so a balance that moved and a
+// threshold that changed (S10) reach it through the one `inventory` frame without a reload. One
+// reader of a frame that fails cannot interrupt the others, and no payload is ever delivered.
+const lowStockListeners = new Set<() => void>();
+export function subscribeLowStockInvalidation(listener: () => void): () => void {
+  lowStockListeners.add(listener);
+  return () => { lowStockListeners.delete(listener); };
+}
+export function notifyLowStockInvalidation(): void {
+  for (const listener of [...lowStockListeners]) {
+    try { listener(); } catch { /* No subscriber payload or error is logged. */ }
+  }
+}
+// The kind selection and the stock selection belong to the caller's own listing, which
+// now holds both kinds of stock and can be narrowed to its low stock. Consulting another
+// location stays the read-only consultation it already is, so that listing keeps the
+// battery-only, unfiltered read it has today.
 function listedQuery(query: Query, assigned: number): Query {
-  return query.location === assigned ? query : { ...query, kind: undefined };
+  return query.location === assigned ? query : { ...query, kind: undefined, stock: undefined };
 }
 export function useInventory() {
   const [decisionRecovery] = useState(createTransferDecisionRecovery);
@@ -322,6 +337,9 @@ export function useInventory() {
   }
   function invalidate(full: boolean) {
     if (!session?.authenticated || authBusy || mutation.current) return;
+    // The counter beside the inventory entry is the same staleness the listing is: it re-reads with
+    // every invalidation this hook admits, and never on a timer of its own (S7, S10).
+    notifyLowStockInvalidation();
     const pending = inFlight.current;
     if (pending && current(pending.auth, pending.generation)) {
       pending.dirty = true; pending.full ||= full;

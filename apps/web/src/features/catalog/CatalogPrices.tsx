@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from '../../shared/TransferDate';
 import Chip from '../../shared/ui/Chip';
 import Message from '../../shared/ui/Message';
+import CatalogThresholds from './CatalogThresholds';
 import { CatalogPricesAPIError, createCatalogPricesAPI } from '../../domains/catalogPricesAPI';
 import {
   branchTag, catalogAmountEntry, catalogKindColumns, catalogKindLabels, catalogKinds, catalogPricesDefaultPageSize,
@@ -446,5 +447,8 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
         ? 'Una fila por batería y un solo precio para sus polaridades. El formulario se despliega debajo de la fila elegida y se cierra con Cancelar.'
         : 'Una fila por producto y un solo par de precios por sucursal. El formulario se despliega debajo de la fila elegida y se cierra con Cancelar.'}</p>
     </section>
+    {/* El umbral es global y del catálogo: es un bloque de esta sección, con su propio
+        número de baterías y de otros productos, y nunca una pantalla ni una ruta nueva. */}
+    <CatalogThresholds csrf={csrf} fetcher={fetcher} />
   </section>;
 }

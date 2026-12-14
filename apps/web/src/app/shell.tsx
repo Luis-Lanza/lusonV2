@@ -84,8 +84,8 @@ export function menuEntries(who: Authority): readonly RouteEntry[] {
   return ROUTES.filter(entry => entry.menu !== undefined && maySee(entry.audience, who));
 }
 
-export type MenuBadgeName = 'transfer' | 'warranty';
-const BADGES: readonly MenuBadgeName[] = ['transfer', 'warranty'];
+export type MenuBadgeName = 'transfer' | 'warranty' | 'inventory';
+const BADGES: readonly MenuBadgeName[] = ['transfer', 'warranty', 'inventory'];
 
 export interface MenuBadge {
   readonly count: string | null;
@@ -110,10 +110,12 @@ function Navigation({ mobile = false, entries, current, disabled, badges, onSele
         {badge && <span className={'transfer-action-badge' + (badge.count === null ? ' unknown' : badge.count === '0' ? ' zero' : '')} aria-hidden="true">{badge.count ?? (badge.unavailable ? '—' : '…')}</span>}
       </>;
       // The inventory is the one entry the sidebar states as a link, under the application's own
-      // bare hash; every other entry is a button that writes its section through the table.
+      // bare hash; every other entry is a button that writes its section through the table. Both
+      // state the same badge, so the live count is described by the same status span either way.
       if (menu.control === 'link') {
         return <a key={entry.hash} href={`#${entry.hash.slice(2)}`} aria-current={active ? 'page' : undefined}
-          aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onSelect(entry); }}>{body}</a>;
+          aria-disabled={disabled} aria-describedby={menu.badge === undefined ? undefined : live(menu.badge)}
+          onClick={event => { event.preventDefault(); if (!disabled) onSelect(entry); }}>{body}</a>;
       }
       return <button key={entry.hash} type="button" disabled={disabled} aria-current={active ? 'page' : undefined}
         aria-describedby={menu.badge === undefined ? undefined : live(menu.badge)}
@@ -134,6 +136,8 @@ export interface ShellProps {
   readonly countUnavailable: boolean;
   readonly warrantyCount: string | null;
   readonly warrantyUnavailable: boolean;
+  readonly lowStockCount: string | null;
+  readonly lowStockUnavailable: boolean;
   readonly creating: boolean;
   readonly requestCreation: (owner: string) => void;
   readonly endCreation: () => void;
@@ -209,6 +213,11 @@ export default function Shell(props: ShellProps) {
     warranty: { count: props.warrantyCount, unavailable: props.warrantyUnavailable,
       status: props.warrantyCount !== null ? `Casos de garantía que esperan tu acción: ${props.warrantyCount}`
         : props.warrantyUnavailable ? 'Contador de casos de garantía no disponible.' : 'Consultando casos de garantía…' },
+    // The stock of the session's own location, in the same three states as the two counters above
+    // (S7): the number it states is always the assigned location's (S8).
+    inventory: { count: props.lowStockCount, unavailable: props.lowStockUnavailable,
+      status: props.lowStockCount !== null ? `Variantes con stock bajo (físico) en tu ubicación: ${props.lowStockCount}`
+        : props.lowStockUnavailable ? 'Contador de stock bajo no disponible.' : 'Consultando stock bajo…' },
   };
   return <div className={'app-shell' + (warehouse ? ' warehouse' : '') + (view.entry.private === true ? ' private-shell' : '')}>
     <aside className="sidebar" hidden={mobile}><div><Brand />{!mobile && <Navigation entries={entries} current={current} disabled={navDisabled} badges={badges} onSelect={select} />}</div><div className="sidebar-footer"><div className="identity"><strong>{identity.username}</strong><small className="assigned-location">{identity.location.name}</small></div><button className="logout" type="button" disabled={state.authBusy} onClick={() => void state.logout()}><Icon name="logout" />Cerrar sesión</button></div></aside>
