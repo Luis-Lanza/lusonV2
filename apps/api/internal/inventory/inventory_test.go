@@ -205,3 +205,208 @@ func (s *snapshotUpdate) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pg
 		_, s.err = s.pool.Exec(ctx, `UPDATE inventory_balances SET existing=9,reserved=2 WHERE location_id=3`)
 	}
 }
+
+// S4, S5 and S6 at the store boundary: the stock selection is one dimension of the same
+// listing. `low` compares `existing` -- never `available` -- against the threshold of the
+// entry's class, inside the statements that count and that page, so the pager and the rows
+// never disagree. A variant exactly at the threshold is low, a variant at zero is low, the
+// two polarities of one battery are two rows, and a retired entry never counts.
+func TestInventoryLowStockSelection(t *testing.T) {
+	p := testpg.Open(t)
+	ctx := context.Background()
+	if err := bootstrap.Initialize(ctx, p, config.LocalTrial); err != nil {
+		t.Fatal("initialize fixture failed")
+	}
+	creds := make([]bootstrap.Credentials, 3)
+	for i := range creds {
+		creds[i] = bootstrap.Credentials{Username: "u" + testpg.Random(t)[:20], Password: testpg.Random(t)}
+	}
+	if err := bootstrap.Provision(ctx, p, creds); err != nil {
+		t.Fatal("private test provisioning failed")
+	}
+	// The pair is the administrator's and it is written the way the catalogue screen
+	// writes it. The two numbers differ on purpose: each class reading the column of its
+	// own class is observable only when they are not the same number.
+	if _, err := p.Exec(ctx, `UPDATE low_stock_thresholds
+ SET battery_threshold=2,other_threshold=5,updated_by_account_id=1 WHERE id=1`); err != nil {
+		t.Fatal("threshold fixture failed")
+	}
+	s := New(p)
+	actor := auth.Identity{AccountID: 1, Location: auth.Location{ID: 1}}
+	set := func(variant, existing, reserved int64) {
+		t.Helper()
+		if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=$1,reserved=$2
+ WHERE location_id=1 AND variant_id=$3`, existing, reserved, variant); err != nil {
+			t.Fatal("balance fixture failed")
+		}
+	}
+	// Both polarities of one battery entry straddle the boundary by one unit: the left
+	// one is exactly at the battery threshold and the right one is one above it.
+	var entry int64
+	if err := p.QueryRow(ctx, `SELECT e.id FROM catalog_entries e
+ JOIN catalog_variants v ON v.catalog_entry_id=e.id
+ WHERE e.kind='battery' AND e.deleted_at IS NULL
+ GROUP BY e.id HAVING count(*)=2 ORDER BY e.id LIMIT 1`).Scan(&entry); err != nil {
+		t.Fatal("the trial catalogue has no battery entry with two polarities")
+	}
+	polarities := make([]int64, 0, 2)
+	rows, err := p.Query(ctx, `SELECT id FROM catalog_variants WHERE catalog_entry_id=$1 ORDER BY id`, entry)
+	if err != nil {
+		t.Fatal("battery variant read failed")
+	}
+	for rows.Next() {
+		var variant int64
+		if err = rows.Scan(&variant); err != nil {
+			rows.Close()
+			t.Fatal("battery variant read failed")
+		}
+		polarities = append(polarities, variant)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil || len(polarities) != 2 {
+		t.Fatal("the shaped battery entry must keep both polarities")
+	}
+	set(polarities[0], 2, 0)
+	set(polarities[1], 3, 0)
+	// Two more batteries: one at zero, and one whose physical stock is above the battery
+	// threshold while its whole quantity is reserved, so its available stock is zero and
+	// it is still not low stock (S4: the compared number is `existing`).
+	candidates := make([]int64, 0, 2)
+	rows, err = p.Query(ctx, `SELECT b.variant_id FROM inventory_balances b
+ JOIN catalog_variants v ON v.id=b.variant_id
+ JOIN catalog_entries e ON e.id=v.catalog_entry_id
+ WHERE b.location_id=1 AND e.kind='battery' AND e.deleted_at IS NULL AND e.id<>$1
+ ORDER BY b.variant_id LIMIT 2`, entry)
+	if err != nil {
+		t.Fatal("battery candidate read failed")
+	}
+	for rows.Next() {
+		var variant int64
+		if err = rows.Scan(&variant); err != nil {
+			rows.Close()
+			t.Fatal("battery candidate read failed")
+		}
+		candidates = append(candidates, variant)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil || len(candidates) != 2 {
+		t.Fatal("the trial catalogue must keep more batteries")
+	}
+	set(candidates[0], 0, 0)
+	set(candidates[1], 5, 5)
+	// Two products, one exactly at the other-product threshold and one above it: the
+	// class of a product reads its own column, which is larger than the battery one.
+	_, atOther := otherProduct(t, ctx, p, "Agua acidulada", "volumen en L", "L", "5")
+	_, aboveOther := otherProduct(t, ctx, p, "Refrigerante listo", "volumen en L", "L", "1")
+	set(int64(atOther), 5, 0)
+	set(int64(aboveOther), 6, 0)
+	// A retired entry never counts, even though every balance of its variant is zero and
+	// therefore at or below the threshold of its class.
+	var retired, retiredVariant int64
+	if err := p.QueryRow(ctx, `INSERT INTO catalog_entries(kind,brand,model,capacity_ah)
+ VALUES('battery','RETIRADA','40Ah',40) RETURNING id`).Scan(&retired); err != nil {
+		t.Fatal("retirable battery fixture failed")
+	}
+	if err := p.QueryRow(ctx, `INSERT INTO catalog_variants(catalog_entry_id,polarity)
+ VALUES($1,'L') RETURNING id`, retired).Scan(&retiredVariant); err != nil {
+		t.Fatal("retirable variant fixture failed")
+	}
+	if _, err := p.Exec(ctx, `UPDATE catalog_entries SET deleted_at=CURRENT_TIMESTAMP WHERE id=$1`, retired); err != nil {
+		t.Fatal("a battery without stock must be retirable")
+	}
+
+	page := func(kind catalog.KindFilter, stock StockFilter, number int) Page {
+		t.Helper()
+		result, err := s.List(ctx, actor, Query{LocationID: 1, Kind: kind, Stock: stock,
+			Page: number, PageSize: 50})
+		if err != nil {
+			t.Fatalf("the %q/%q listing must be answered: %v", kind, stock, err)
+		}
+		return result
+	}
+	low := page(catalog.AllKinds, LowStock, 1)
+	listed := map[int64]bool{}
+	for _, item := range low.Items {
+		listed[int64(item.VariantID)] = true
+	}
+	if low.TotalVariants != len(low.Items) {
+		t.Fatalf("the low listing must fit one page here: %d of %d", len(low.Items), low.TotalVariants)
+	}
+	for name, variant := range map[string]int64{
+		"at the battery threshold":       polarities[0],
+		"at zero":                        candidates[0],
+		"at the other-product threshold": int64(atOther),
+	} {
+		if !listed[variant] {
+			t.Fatalf("a variant %s must be low stock: %d in %v", name, variant, low.Items)
+		}
+	}
+	for name, variant := range map[string]int64{
+		"one above the battery threshold":       polarities[1],
+		"fully reserved above the threshold":    candidates[1],
+		"one above the other-product threshold": int64(aboveOther),
+		"of a retired entry":                    retiredVariant,
+	} {
+		if listed[variant] {
+			t.Fatalf("a variant %s must not be low stock: %d", name, variant)
+		}
+	}
+	// The class of a row decides which threshold it is compared against, on both sides.
+	for _, kind := range []catalog.KindFilter{catalog.BatteryOnly, catalog.OtherOnly} {
+		class := page(kind, LowStock, 1)
+		if class.TotalVariants == 0 {
+			t.Fatalf("the %q low listing must answer the shaped variants", kind)
+		}
+		for _, item := range class.Items {
+			if item.Kind != catalog.BatteryKind && item.Kind != catalog.OtherKind {
+				t.Fatalf("a low row must keep its own kind: %+v", item)
+			}
+		}
+	}
+	if batteries, products := page(catalog.BatteryOnly, LowStock, 1), page(catalog.OtherOnly, LowStock, 1); batteries.TotalVariants+products.TotalVariants != low.TotalVariants {
+		t.Fatalf("the classes must add up to the total: %d+%d of %d",
+			batteries.TotalVariants, products.TotalVariants, low.TotalVariants)
+	}
+	// The pager and the rows share the predicate: every page of the low listing holds
+	// exactly the rows its own count promised.
+	for _, size := range []int{10, 25} {
+		seen := 0
+		for number := 1; (number-1)*size < low.TotalVariants; number++ {
+			result, err := s.List(ctx, actor, Query{LocationID: 1, Kind: catalog.AllKinds,
+				Stock: LowStock, Page: number, PageSize: size})
+			if err != nil || result.TotalVariants != low.TotalVariants {
+				t.Fatalf("the low count must not depend on the page: %d %v", result.TotalVariants, err)
+			}
+			seen += len(result.Items)
+		}
+		if seen != low.TotalVariants {
+			t.Fatalf("the low pages must hold the counted rows: %d of %d", seen, low.TotalVariants)
+		}
+	}
+	// The absent stock selection and `all` are the listing every caller already had.
+	unfiltered := page(catalog.BatteryOnly, "", 1)
+	if explicit := page(catalog.BatteryOnly, AllStock, 1); unfiltered.TotalVariants != 190 ||
+		explicit.TotalVariants != unfiltered.TotalVariants ||
+		explicit.Items[0].VariantID != unfiltered.Items[0].VariantID ||
+		explicit.Items[0].Existing != unfiltered.Items[0].Existing {
+		t.Fatalf("the absent stock selection must stay the unfiltered listing: %d and %d",
+			unfiltered.TotalVariants, explicit.TotalVariants)
+	}
+	// An unknown state never reaches the database.
+	dead, err := pgxpool.NewWithConfig(ctx, p.Config())
+	if err != nil {
+		t.Fatal("closed-pool fixture failed")
+	}
+	dead.Close()
+	closed := New(dead)
+	for _, stock := range []StockFilter{"", AllStock, LowStock} {
+		if _, err := closed.List(ctx, actor, Query{LocationID: 1, Stock: stock, Page: 1, PageSize: 10}); err == nil {
+			t.Fatalf("an admitted stock selection %q must reach the database", stock)
+		}
+	}
+	for _, stock := range []StockFilter{"LOW", "empty", "low ", "0"} {
+		if _, err := closed.List(ctx, actor, Query{LocationID: 1, Stock: stock, Page: 1, PageSize: 10}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("the stock selection %q must be refused before the database", stock)
+		}
+	}
+}

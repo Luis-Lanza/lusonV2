@@ -112,6 +112,18 @@ func inventoryQuery(raw string, metadata bool) (inventory.Query, error) {
 			default:
 				return q, inventory.ErrInvalid
 			}
+		case "stock":
+			// The stock selection has exactly two states, and a value outside them is
+			// the same malformed request an unknown kind is: the absent value is the
+			// unfiltered listing and is never what an unknown word means.
+			switch value {
+			case string(inventory.AllStock):
+				q.Stock = inventory.AllStock
+			case string(inventory.LowStock):
+				q.Stock = inventory.LowStock
+			default:
+				return q, inventory.ErrInvalid
+			}
 		default:
 			return q, inventory.ErrInvalid
 		}

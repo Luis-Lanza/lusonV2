@@ -234,6 +234,12 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("API initialization failed")
 	}
+	// The panel's low stock counter mounts beside the pair it is judged against: it answers the
+	// assigned location of the session and names no location at all, and it owns only its own path.
+	api, err = httpapi.NewWithLowStockCount(api, service, httpCfg, inventory.New(pool))
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
 	handler, err := webui.New(os.Getenv("LUSON_WEB_DIR"), api)
 	if err != nil {
 		return errors.New("invalid public asset directory")
