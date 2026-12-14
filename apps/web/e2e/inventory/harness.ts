@@ -63,6 +63,12 @@ export interface InventoryRead {
   readonly locationId: number;
   /** Ausente es el listado de baterías solas, que es el que publica el contrato por defecto. */
   readonly kind?: 'all' | 'battery' | 'other';
+  /**
+   * La segunda dimensión del listado: `low` es el stock bajo físico de la ubicación consultada.
+   * Ausente es todo el stock, que es el listado que el parámetro ausente ya publica, así que sólo la
+   * selección de stock bajo viaja — exactamente como la pantalla arma su URL.
+   */
+  readonly stock?: 'all' | 'low';
   readonly search?: string;
   readonly brand?: string;
   readonly polarity?: 'L' | 'R';
@@ -100,6 +106,7 @@ export async function inventoryPage(session: Session, read_: InventoryRead): Pro
     page_size: String(read_.size ?? 10),
   });
   if (read_.kind !== undefined) params.set('kind', read_.kind);
+  if (read_.stock === 'low') params.set('stock', read_.stock);
   if (read_.search) params.set('search', read_.search);
   if (read_.brand) params.set('brand', read_.brand);
   if (read_.polarity) params.set('polarity', read_.polarity);
@@ -165,6 +172,53 @@ export async function arrangeCount(branch: Session, variantId: number, counted: 
 }
 
 // ---------------------------------------------------------------------------------
+// Los dos contratos nuevos del umbral: el par global y el contador de la ubicación asignada
+// (`apps/api/docs/inventory-api.md`, «Low stock thresholds» y «Low stock counter»)
+// ---------------------------------------------------------------------------------
+
+/** El par global de umbrales, tal como el servidor lo publica y lo escribe: dos números enteros. */
+export interface LowStockThresholds {
+  readonly battery_threshold: number;
+  readonly other_threshold: number;
+}
+
+/** `GET /api/inventory/thresholds`: el par de la instalación, que lee cualquier sesión. */
+export async function lowStockThresholds(session: Session): Promise<LowStockThresholds> {
+  return read<LowStockThresholds>(session, '/api/inventory/thresholds');
+}
+
+/**
+ * `PUT /api/inventory/thresholds`: el Almacén reemplaza el par, y la respuesta es el par que quedó
+ * guardado. Se usa para arreglar el umbral que una prueba necesita y para devolverlo a donde estaba.
+ */
+export async function saveLowStockThresholds(session: Session,
+  pair: LowStockThresholds): Promise<LowStockThresholds> {
+  const reply = await session.request.put('/api/inventory/thresholds', {
+    headers: { 'X-CSRF-Token': session.csrf }, data: pair,
+  });
+  if (reply.status() !== 200) {
+    throw new Error(`PUT /api/inventory/thresholds respondió ${reply.status()}: ${await reply.text()}`);
+  }
+  return json<LowStockThresholds>(reply, 'PUT /api/inventory/thresholds');
+}
+
+/**
+ * Los tres contadores de stock bajo de la ubicación asignada a la sesión. El contrato los escribe como
+ * texto decimal —son `bigint`—, así que se comparan con el texto que el panel imprime, nunca con un
+ * número convertido.
+ */
+export interface LowStockCounts {
+  readonly battery_count: string;
+  readonly other_count: string;
+  readonly total_count: string;
+}
+
+/** `GET /api/inventory/low-stock/counts`: el contador del panel, que no nombra ninguna ubicación. */
+export async function lowStockCounts(session: Session): Promise<LowStockCounts> {
+  return read<LowStockCounts>(session, '/api/inventory/low-stock/counts');
+}
+
+// ---------------------------------------------------------------------------------
 // La pantalla: la tabla, el paginador y los filtros, por sus propias etiquetas
 // ---------------------------------------------------------------------------------
 
@@ -202,6 +256,22 @@ export function kindFilter(page: Page): Locator {
 
 export function searchBox(page: Page): Locator {
   return page.getByLabel('Buscar marca, modelo o nombre', { exact: true });
+}
+
+/** La selección de stock: todo el stock de la ubicación, o sólo su stock bajo físico (S5). */
+export function stockFilter(page: Page): Locator {
+  return page.getByLabel('Stock', { exact: true });
+}
+
+/** La entrada de Inventario del panel izquierdo: es la que lleva el contador (S7). */
+export function inventoryEntry(page: Page): Locator {
+  return page.getByRole('navigation', { name: 'Navegación principal' })
+    .getByRole('link', { name: 'Inventario' });
+}
+
+/** El número del contador junto a Inventario, tal como el panel lo imprime. */
+export function lowStockBadge(page: Page): Locator {
+  return inventoryEntry(page).locator('.transfer-action-badge');
 }
 
 export function brandFilter(page: Page): Locator {
@@ -285,6 +355,20 @@ export async function screenRows(page: Page): Promise<ScreenRow[]> {
 export async function loadedRows(page: Page, expected: number): Promise<ScreenRow[]> {
   await expect(inventoryRows(page)).toHaveCount(expected);
   return screenRows(page);
+}
+
+/**
+ * El bloque de umbrales del catálogo (S2): su sección es la que publica el par y el único control que
+ * lo escribe. Vive dentro de la matriz de precios, que es la pantalla que abre el hash de la sección.
+ */
+export function thresholdsBlock(page: Page): Locator {
+  return page.getByRole('region', { name: 'Umbral de stock bajo' });
+}
+
+/** El catálogo abierto por el Almacén, con el bloque de umbrales ya montado. */
+export async function openCatalogThresholds(page: Page): Promise<void> {
+  await page.goto('/#/catalogo');
+  await expect(thresholdsBlock(page)).toBeVisible();
 }
 
 /** Las mismas filas, pero del contrato: es con esto que la pantalla se contrasta. La celda de detalle
