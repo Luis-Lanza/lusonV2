@@ -8,6 +8,11 @@ a consulted inventory location does not change the account's assigned authority.
 ## Implemented workflows
 
 - Consult inventory across the three locations, with filters and pagination.
+- Narrow the assigned location's listing to its low stock — the variants of active
+  entries whose physical quantity is at or below the global threshold of their
+  class — and follow the count beside the Inventario entry of the panel. The
+  warehouse administrator sets the one threshold pair, batteries and other
+  products, inside the catalog section.
 - Record warehouse ingress and physical-count adjustments. Each document is of
   one catalog kind, batteries or other products, never both, and the stock screen
   lists both kinds with a kind filter.
@@ -513,7 +518,7 @@ is `LUSON_STARTUP_TIMEOUT_SECONDS`.
 | Refused | `invalid startup timeout configuration`, before TLS is loaded, before any listener exists and before the database is touched. |
 
 **The default is measured, not guessed.** On the fixture host (`postgres:17.9-bookworm`
-on a Docker bridge, cold empty database, all 85 migrations of `apps/api/migrations`
+on a Docker bridge, cold empty database, all 91 migrations of `apps/api/migrations`
 pending) applying the whole embedded schema takes **281 ms** over five
 samples of `db.Apply` in `go test ./internal/db`, and the complete first startup
 through the server's own entry point — first connection included — takes
@@ -593,7 +598,7 @@ upgrade, then deploy the image built from the same commit as that backup.**
 
 `make test-backup` proves the round trip against the repository's own PostgreSQL fixture.
 It installs a real dataset with `cmd/importer` (3 places, 95 catalog entries, 190
-variants, 570 balance rows, 1 provenance row, 1 account, 85 migrations), dumps it,
+variants, 570 balance rows, 1 provenance row, 1 account, 91 migrations), dumps it,
 restores it into a fresh empty database, and requires identical row counts of every
 installation table and of `schema_migrations`, an identical digest of the whole
 installation, `migrate check` passing and a real login as account `1` of `Almacén`

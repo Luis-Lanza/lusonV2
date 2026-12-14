@@ -79,9 +79,15 @@ header INSERT, so emits neither. Pending emits **transfers only** and neither
 changes nor reserves any of the 570 balances.
 
 Meaningful existing/reserved UPDATEs and balance INSERT/DELETE increase the
-inventory scope and emit `inventory:0`. No-op UPDATEs are silent. Inventory
-invalidations reach all three assigned accounts because all-location consultation
-is authorized; transfer invalidations reach only the indicated participants.
+inventory scope and emit `inventory:0`. No-op UPDATEs are silent. The low stock
+threshold pair of migration 091 publishes that same scope and no other: a
+`PUT /api/inventory/thresholds` that changes either number increases the
+`inventory` revision and notifies it inside the same transaction, because a
+threshold moves what an inventory read means without moving a balance, while a
+restatement of the same two numbers is silent exactly like a no-op balance
+update. Inventory invalidations reach all three assigned accounts because
+all-location consultation is authorized; transfer invalidations reach only the
+indicated participants.
 Payload grammar is an exact whitelist, not permissive JSON. Broker events strip
 internal audience metadata before delivery. Authorization belongs to the caller;
 Subscribe is not an HTTP authentication boundary.
