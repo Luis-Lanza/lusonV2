@@ -228,6 +228,12 @@ func run() (result error) {
 	if err != nil {
 		return errors.New("API initialization failed")
 	}
+	// The global low stock threshold pair mounts after it: one number per class, the same at
+	// every location, and it owns only its own path.
+	api, err = httpapi.NewWithLowStockSettings(api, service, httpCfg, inventory.New(pool))
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
 	handler, err := webui.New(os.Getenv("LUSON_WEB_DIR"), api)
 	if err != nil {
 		return errors.New("invalid public asset directory")
