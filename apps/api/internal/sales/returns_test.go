@@ -88,18 +88,23 @@ func (e *env) backdate(t *testing.T, saleID int64, days int) {
 
 // preVerticalSale stores a sale the counter of this vertical can no longer write: one battery
 // line and not one sold unit, which is the shape the ledger held before the series existed
-// (S11). The unit count of a document is a deferred guard (LV012), so it is disabled for the
-// shortest possible window and the document is written whole inside one transaction.
+// (S11). The unit count of a document is a deferred guard (LV012) with a door on the sale and
+// a door on its lines, so both are disabled for the shortest possible window -- the document
+// predates the rule, at either door -- and it is written whole inside one transaction.
 func (e *env) preVerticalSale(t *testing.T, variantID, quantity int64, unit string) int64 {
 	t.Helper()
 	enable := func() {
 		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		_, _ = e.pool.Exec(cleanup, "ALTER TABLE sales ENABLE TRIGGER require_sale_units")
+		_, _ = e.pool.Exec(cleanup, "ALTER TABLE sale_lines ENABLE TRIGGER require_sale_line_units")
 	}
 	t.Cleanup(enable)
 	if _, err := e.pool.Exec(e.ctx, "ALTER TABLE sales DISABLE TRIGGER require_sale_units"); err != nil {
 		t.Fatalf("the pre-vertical fixture could not open: %v", err)
+	}
+	if _, err := e.pool.Exec(e.ctx, "ALTER TABLE sale_lines DISABLE TRIGGER require_sale_line_units"); err != nil {
+		t.Fatalf("the pre-vertical fixture could not step around the line door: %v", err)
 	}
 	amount, err := sales.LineTotal(sales.Money(unit), quantity)
 	if err != nil {

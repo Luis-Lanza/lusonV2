@@ -2488,8 +2488,9 @@ type storedLine struct {
 
 // storedSale persists a sale the way the ledger can hold but the counter can no longer
 // write: the lines handed in and their units, which may be none at all. The database judges
-// the unit count of a document at commit (LV012), so this fixture disables that one guard for
-// the shortest possible window, exactly as the other fixtures of this repository do. A
+// the unit count of a document at commit (LV012), so this fixture disables that guard at both
+// of its doors -- the sale's and its lines' -- for the shortest possible window, exactly as
+// the other fixtures of this repository do: the document predates the rule, at either door. A
 // pre-vertical sale and a corrupt one can only be produced this way: today's contract refuses
 // to store either, and both are needed to prove the reader separates them.
 func (f *saleHTTPFixture) storedSale(t *testing.T, lines ...storedLine) int64 {
@@ -2498,10 +2499,14 @@ func (f *saleHTTPFixture) storedSale(t *testing.T, lines ...storedLine) int64 {
 		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		_, _ = f.p.Exec(cleanup, "ALTER TABLE sales ENABLE TRIGGER require_sale_units")
+		_, _ = f.p.Exec(cleanup, "ALTER TABLE sale_lines ENABLE TRIGGER require_sale_line_units")
 	}
 	t.Cleanup(enable)
 	if _, err := f.p.Exec(f.ctx, "ALTER TABLE sales DISABLE TRIGGER require_sale_units"); err != nil {
 		t.Fatal("stored sale fixture setup failed")
+	}
+	if _, err := f.p.Exec(f.ctx, "ALTER TABLE sale_lines DISABLE TRIGGER require_sale_line_units"); err != nil {
+		t.Fatal("stored sale fixture could not step around the line door")
 	}
 	cents := int64(0)
 	for _, line := range lines {
