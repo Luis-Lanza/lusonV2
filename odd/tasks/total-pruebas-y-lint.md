@@ -48,3 +48,5 @@ fueron el rojo. Corregido en `cc0326b`.
 
 L3 (padre, alcance): el conteo de avisos por familia es el que emite
 `npx biome lint src --max-diagnostics=2000`, 318 en total, y se toma como el objetivo de S3.
+
+L4 (padre, extensión de S2): el mismo vicio apareció una tercera vez en `apps/web/src/App.test.tsx:2747` y una cuarta, sensible a la carga y no al orden, en `apps/web/src/features/wholesale/WholesaleSale.test.tsx:277`, donde el ayudante espera una lectura y la consulta siguiente lee el contenido de otra. Se corrigen los cuatro casos: la prueba espera el hecho que afirma, el producto no cambia.
