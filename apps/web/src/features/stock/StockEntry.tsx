@@ -147,6 +147,12 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
     return () => { mounted.current = false; flight.abort(); };
   }, []);
 
+  // The supplier choices the picker offers, asked again on every generation of the read: the descriptor holds the
+  // reader and that generation, so it is built once per generation and never once per render.
+  const suppliersRequest = useMemo(() => ({
+    generation: suppliersRevision,
+    read: (page: number, pageSize: number, signal?: AbortSignal) => api.suppliers(page, pageSize, signal),
+  }), [api, suppliersRevision]);
   useEffect(() => {
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
@@ -157,8 +163,7 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
         // picker walks every page the server itself counted instead of the first
         // one: a search over one page would only search the fifty suppliers that page
         // already holds, and a supplier that sorts last would stay unreachable.
-        const choices = await readStockSupplierChoices(
-          (page, pageSize, signal) => api.suppliers(page, pageSize, signal), controller.signal);
+        const choices = await readStockSupplierChoices(suppliersRequest.read, controller.signal);
         if (!alive()) return;
         setSuppliersState({ phase: 'ready', choices, problem: '' });
       } catch {
@@ -166,13 +171,18 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
       }
     })();
     return () => controller.abort();
-  }, [api, suppliersRevision]);
+  }, [suppliersRequest]);
 
+  // The supplier's catalogue, described once per supplier, kind, search and generation: nothing is read before
+  // the supplier and its kind are chosen, and only that supplier's catalogue is read after -- there is no
+  // all-products path.
+  const catalogRequest = useMemo(() => ({ supplier, kind, search, generation: revision }),
+    [supplier, kind, search, revision]);
   useEffect(() => {
-    // Nothing is read before the supplier and its kind are chosen, and only that
-    // supplier's catalogue is read after: there is no all-products path.
-    if (supplier === null || kind === null) return;
-    if (!validSearch(search)) {
+    const supplierChoice = catalogRequest.supplier;
+    const kindChoice = catalogRequest.kind;
+    if (supplierChoice === null || kindChoice === null) return;
+    if (!validSearch(catalogRequest.search)) {
       setCatalog({ phase: 'error', items: [], problem: 'La búsqueda admite hasta 128 bytes UTF-8, sin caracteres inválidos.' });
       return;
     }
@@ -181,7 +191,7 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
     setCatalog({ phase: 'loading', items: [], problem: supplierCatalogUnavailable });
     void (async () => {
       try {
-        const items = await api.supplierCatalog(supplier.id, kind, search, controller.signal);
+        const items = await api.supplierCatalog(supplierChoice.id, kindChoice, catalogRequest.search, controller.signal);
         if (!alive()) return;
         // Every row the supplier answered with is a variant this draft may name,
         // whatever the current search hides afterwards.
@@ -192,7 +202,7 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
       }
     })();
     return () => controller.abort();
-  }, [api, supplier, kind, search, revision]);
+  }, [api, catalogRequest]);
 
   const catalogGroups = useMemo(() => groupSupplierCatalog(catalog.items), [catalog.items]);
   // A group key of a catalogue that is gone is dropped, so a search never leaves
@@ -205,13 +215,17 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
     });
   }, [catalogGroups]);
 
+  // The page of the entry history and the open document, each described once per page and generation and once per
+  // dialog and generation: both reads are re-issued by the generation and by nothing else.
+  const historyRequest = useMemo(() => ({ page: historyPage, size: historySize, generation: historyRevision }),
+    [historyPage, historySize, historyRevision]);
   useEffect(() => {
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setHistory(current => ({ phase: 'loading', page: current.page, problem: stockEntryHistoryUnavailable }));
     void (async () => {
       try {
-        const page = await api.history(historyPage, historySize, controller.signal);
+        const page = await api.history(historyRequest.page, historyRequest.size, controller.signal);
         if (!alive()) return;
         setHistory({ phase: 'ready', page, problem: '' });
       } catch {
@@ -219,13 +233,16 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
       }
     })();
     return () => controller.abort();
-  }, [api, historyPage, historySize, historyRevision]);
+  }, [api, historyRequest]);
 
   // One document detail per open dialog: the read is aborted when the dialog closes
-  // or another row is opened, and only a reply for the requested id is stored.
+  // or another row is opened, and only a reply for the requested id is stored. The dialog that is open and the
+  // generation that asked for it again are the read's whole identity.
+  const detailRequest = useMemo(() => ({ detail, generation: detailRevision }), [detail, detailRevision]);
   useEffect(() => {
-    if (!detail) return;
-    const id = detail.row.id;
+    const dialog = detailRequest.detail;
+    if (dialog === null) return;
+    const id = dialog.row.id;
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setDetailLoad({ id, phase: 'loading', document: null, problem: '' });
@@ -241,7 +258,7 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
       }
     })();
     return () => controller.abort();
-  }, [api, detail, detailRevision]);
+  }, [api, detailRequest]);
 
   function forgetAttempt() { operationKey.current = null; }
   // The supplier is the first decision of the document: choosing another one is a

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Location } from '../../domains/model';
 import type { PrivateController } from '../../useInventory';
 import { accountPatch, balanceText, branchFounding, commissionInput, commissionMoment, commissionText, parseAccount, parseAccounts, parseBalances, parseBranch, parseBranches, parseCommissions, validName, type Account, type BranchBalance, type Commission } from './administrationModel';
@@ -138,15 +138,27 @@ export default function AccountAdministration({ controller, owner, initialTab = 
   const lifetime = useRef(new AbortController());
   useEffect(() => { const signal = lifetime.current; return () => { signal.abort(); }; }, []);
   const current = () => !lifetime.current.signal.aborted && controller.privateOwner('admin') === owner;
+  // The shell's private seam is a call-time operation of the session controller, whose identity the shell
+  // rebuilds on every render it makes: it is read through this ref when a request is composed, so the read
+  // below never restarts because the shell painted. The owner it is read for and the generation that asked
+  // for it again are the directory read's whole identity, described once per owner and generation.
+  const shell = useRef(controller);
+  shell.current = controller;
+  const directory = useMemo(() => ({ owner, generation: revision }), [owner, revision]);
   useEffect(() => {
+    const privateOwner = shell.current.privateOwner;
+    const privateRequest = shell.current.privateRequest;
     const read = new AbortController(); setBusy(true); setError(''); setAccounts([]); setBranches([]); setCommissions([]); setBalances([]);
+    // The fence of this read: the same owner the shell reports, for the owner it was started for.
+    const owned = () => !read.signal.aborted && !lifetime.current.signal.aborted
+      && privateOwner('admin') === directory.owner;
     void Promise.all([
-      controller.privateRequest(owner, 'admin', '/api/admin/accounts', read.signal).then(parseAccounts),
-      controller.privateRequest(owner, 'admin', '/api/admin/branches', read.signal).then(parseBranches),
-      controller.privateRequest(owner, 'admin', '/api/closings/branches/commissions', read.signal).then(parseCommissions),
-      controller.privateRequest(owner, 'admin', '/api/admin/branches/balances', read.signal).then(parseBalances),
+      privateRequest(directory.owner, 'admin', '/api/admin/accounts', read.signal).then(parseAccounts),
+      privateRequest(directory.owner, 'admin', '/api/admin/branches', read.signal).then(parseBranches),
+      privateRequest(directory.owner, 'admin', '/api/closings/branches/commissions', read.signal).then(parseCommissions),
+      privateRequest(directory.owner, 'admin', '/api/admin/branches/balances', read.signal).then(parseBalances),
     ]).then(([users, locations, rates, books]) => {
-      if (read.signal.aborted || !current()) return;
+      if (!owned()) return;
       if (users.some(user => !locations.some(location => user.location_id === location.id))) throw new Error('Respuesta inválida del servidor.');
       // Every branch the directory lists has the two ledger numbers the server reads, and a
       // branch without them is not a branch without money: it fails closed like every read (S7).
@@ -154,12 +166,12 @@ export default function AccountAdministration({ controller, owner, initialTab = 
         throw new Error('Respuesta inválida del servidor.');
       }
       setAccounts(users); setBranches(locations); setCommissions(rates); setBalances(books);
-    }).catch(failure => { if (!read.signal.aborted && current()) setError(publicError(failure)); })
-      .finally(() => { if (!read.signal.aborted && current()) setBusy(false); });
+    }).catch(failure => { if (owned()) setError(publicError(failure)); })
+      .finally(() => { if (owned()) setBusy(false); });
     return () => read.abort();
-    // A revision is an explicit refetch, not an automatic mutation retry.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [owner, revision]);
+    // The read belongs to the owner it was started for and to the generation that asked for it: a
+    // revision is an explicit refetch, never an automatic mutation retry.
+  }, [directory]);
   function closePrivate() { setEditor(null); setHandoff(''); setDeleteBranch(null); setEditingRate(null); }
   async function retireBranch() {
     if (pending.current || !current() || !deleteBranch || deleteBranch.id === 1) return;

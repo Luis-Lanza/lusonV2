@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import AccountAdministration from '../features/admin/AccountAdministration';
 import Cash from '../features/closing/Cash';
 import CashCategories from '../features/closing/CashCategories';
@@ -69,10 +69,13 @@ function CatalogScreens({ owner, csrf, brands, screen, onScreen }: {
   // «Motivos de caja» is the fifth screen of this registry. Its own hash is not part of the
   // published navigation, so it lives here as a local tab: any hashed screen (a click, a typed
   // hash or the browser's back) closes it instead of drawing it over another screen.
-  const [cashMotives, setCashMotives] = useState(false);
-  useEffect(() => { setCashMotives(false); }, [screen]);
+  // The local tab belongs to the screen it was opened over, and a hashed screen -- a click, a typed hash or
+  // the browser's back -- replaces that screen: the tab is read as closed then, in the same render that draws
+  // the other screen, instead of by an effect that would reset it after the screen was already painted.
+  const [motivesFor, setMotivesFor] = useState<string | null>(null);
+  const cashMotives = motivesFor === screen;
   const select = (target: 'prices' | 'batteries' | 'other-products' | 'suppliers') => {
-    setCashMotives(false);
+    setMotivesFor(null);
     onScreen(target);
   };
   const pressed = (target: 'prices' | 'batteries' | 'other-products' | 'suppliers') =>
@@ -83,7 +86,7 @@ function CatalogScreens({ owner, csrf, brands, screen, onScreen }: {
       <button type="button" aria-pressed={pressed('batteries')} onClick={() => select('batteries')}>Baterías</button>
       <button type="button" aria-pressed={pressed('other-products')} onClick={() => select('other-products')}>Otros productos</button>
       <button type="button" aria-pressed={pressed('suppliers')} onClick={() => select('suppliers')}>Proveedores</button>
-      <button type="button" aria-pressed={cashMotives} onClick={() => setCashMotives(true)}>Motivos de caja</button>
+      <button type="button" aria-pressed={cashMotives} onClick={() => setMotivesFor(screen)}>Motivos de caja</button>
     </fieldset>
     {cashMotives
       ? <CashCategories key={`catalog-cash-motives-${owner}`} csrf={csrf} />

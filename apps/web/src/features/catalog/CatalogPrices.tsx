@@ -81,6 +81,19 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
     return () => { mounted.current = false; flight.abort(); };
   }, []);
 
+  // The page this matrix reads: the query it asks for, the wholesale collection joined to it by catalogue
+  // entry and the generation that asked for the read again. A write replaces the answer, so the same query
+  // is read under a new generation instead of being served from the one before; the read is described once
+  // per query and generation -- never once per render -- so the effect below re-runs when a read is really
+  // due and never on a repaint.
+  const request = useMemo(() => ({
+    query: { kind, search, brand, capacity, page: pageNumber, page_size: pageSize },
+    // The wholesale amount is a collection of its own, warehouse-only, and only a battery page has one.
+    wholesale: kind === 'battery'
+      ? { search, brand, capacity, page: pageNumber, page_size: pageSize }
+      : null,
+    generation: revision,
+  }), [kind, search, brand, capacity, pageNumber, pageSize, revision]);
   useEffect(() => {
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
@@ -88,12 +101,12 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
     void (async () => {
       try {
         const [page, amounts] = await Promise.all([
-          api.list({ kind, search, brand, capacity, page: pageNumber, page_size: pageSize }, controller.signal),
+          api.list(request.query, controller.signal),
           // The wholesale amount is a collection of its own, warehouse-only, joined to
           // the matrix by catalogue entry: it never travels inside a branch payload.
-          kind === 'battery'
-            ? api.wholesale({ search, brand, capacity, page: pageNumber, page_size: pageSize }, controller.signal)
-            : Promise.resolve(null),
+          request.wholesale === null
+            ? Promise.resolve(null)
+            : api.wholesale(request.wholesale, controller.signal),
         ]);
         if (!alive()) return;
         const wholesale = new Map<number, WholesalePrice | null>(
@@ -108,7 +121,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
       }
     })();
     return () => controller.abort();
-  }, [api, kind, search, brand, capacity, pageNumber, pageSize, revision]);
+  }, [api, request]);
 
   const batteryTab = kind === 'battery';
   const page = state.page;

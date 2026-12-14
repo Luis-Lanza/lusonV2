@@ -51,20 +51,24 @@ export default function UsedStock({ locations, fetcher = globalThis.fetch }: Use
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<StockState>({ phase: 'loading', rows: [], problem: usedStockUnavailable });
 
+  // The derived stock of the warehouse, asked again on every generation of that read: the descriptor holds the
+  // reader and the generation, so it is built once per generation and never once per render.
+  const request = useMemo(() => ({ generation: revision, read: (signal: AbortSignal) => api.usedStock(signal) }),
+    [api, revision]);
   useEffect(() => {
     const controller = new AbortController();
     let alive = true;
     setState(current => ({ phase: 'loading', rows: current.rows, problem: usedStockUnavailable }));
     void (async () => {
       try {
-        const rows = await api.usedStock(controller.signal);
+        const rows = await request.read(controller.signal);
         if (alive) setState({ phase: 'ready', rows, problem: '' });
       } catch (failure) {
         if (alive) setState({ phase: 'error', rows: [], problem: problemOf(failure) });
       }
     })();
     return () => { alive = false; controller.abort(); };
-  }, [api, revision]);
+  }, [request]);
 
   // A loan takes a unit out of a location and a factory return puts one in, so the stock of this screen
   // changes with the case: the participant invalidation of the guarantee re-reads it, without a reload.

@@ -87,9 +87,11 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
   const pending = useRef(false);
   // Whether the branch is working on an answer right now: an operation in flight, or a motive it has
   // already typed. A live hint must not read the document again over either of them, because reading
-  // it again is what clears them; the hint is remembered instead and applied once they are gone.
+  // it again is what clears them; the hint is remembered instead and applied once they are gone. It is
+  // one scalar of this render, so the effect that applies a remembered hint re-runs on that term alone.
+  const answeringNow = busy || motive.trim() !== '' || correctionMotive.trim() !== '';
   const answering = useRef(false);
-  answering.current = busy || motive.trim() !== '' || correctionMotive.trim() !== '';
+  answering.current = answeringNow;
   // The frame that arrived while the branch was answering: it waits here instead of being lost.
   const waiting = useRef(false);
   // The roving tab index of the tabs, the same one the purchases screen uses.
@@ -115,13 +117,16 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
   // way -- the motive cleared or the request finished -- exactly once, so a settlement the warehouse
   // proposed while the branch was typing still lands without a reload (S10).
   useEffect(() => {
-    if (!waiting.current || !mounted.current || lifetime.current.signal.aborted || answering.current) return;
+    if (!waiting.current || !mounted.current || lifetime.current.signal.aborted || answeringNow) return;
     waiting.current = false;
     setRevision(value => value + 1);
-  }, [busy, motive, correctionMotive]);
+  }, [answeringNow]);
 
   // The branch reads its own history: the live settlement when there is one, and the last
-  // closure otherwise, so a reload after the closure still describes the settlement it answered.
+  // closure otherwise, so a reload after the closure still describes the settlement it answered. The
+  // branch and the generation that asked for the read again are its whole identity, so a hint or a retry
+  // is a new read of the branch's own history and a repaint is none.
+  const request = useMemo(() => ({ branch, generation: revision }), [branch, revision]);
   useEffect(() => {
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
@@ -130,7 +135,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
     setCorrectionMotive(''); setRejectingCorrection(false);
     void (async () => {
       try {
-        const page = await api.history(branch, 1, 25, controller.signal);
+        const page = await api.history(request.branch, 1, 25, controller.signal);
         if (!alive()) return;
         const live = page.closings.find(row => closingIsLive(row.status));
         const target = live ?? page.closings[0];
@@ -139,7 +144,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
         if (!alive()) return;
         // The server already refuses another branch's document; this screen never describes one
         // either, and never offers a decision it could not make.
-        if (document.branch_location_id !== branch) {
+        if (document.branch_location_id !== request.branch) {
           setPhase('error'); setProblem(closingErrorMessages.not_found); return;
         }
         setClosing(document);
@@ -152,7 +157,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
       }
     })();
     return () => controller.abort();
-  }, [api, branch, revision]);
+  }, [api, request]);
 
   function apply(document: Closing) {
     setClosing(document);

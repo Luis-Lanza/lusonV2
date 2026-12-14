@@ -150,13 +150,19 @@ export default function WarrantyCases({ csrf, branch, locations, fetcher = globa
   const [exchange, setExchange] = useState(false);
   const [defect, setDefect] = useState(false);
 
+  // The tray of cases this side reads: the two filters and the generation that asked for the tray again. A write
+  // on either side changes it, so the same filters are read under a new generation instead of being served the
+  // rows already held; the descriptor is built once per filters and generation, never once per render.
+  const trayRequest = useMemo(() => ({
+    query: { phase: phaseFilter, origin: originFilter }, generation: trayRevision,
+  }), [phaseFilter, originFilter, trayRevision]);
   useEffect(() => {
     const controller = new AbortController();
     let alive = true;
     setTray(current => ({ phase: 'loading', rows: current.rows, problem: warrantyTrayUnavailable }));
     void (async () => {
       try {
-        const rows = await api.tray({ phase: phaseFilter, origin: originFilter }, controller.signal);
+        const rows = await api.tray(trayRequest.query, controller.signal);
         if (!alive) return;
         setTray({ phase: 'ready', rows, problem: '' });
       } catch (failure) {
@@ -165,13 +171,15 @@ export default function WarrantyCases({ csrf, branch, locations, fetcher = globa
       }
     })();
     return () => { alive = false; controller.abort(); };
-  }, [api, phaseFilter, originFilter, trayRevision]);
+  }, [api, trayRequest]);
 
   // One case read per selected case: the loans and the append-only history live on the case, not on the
-  // tray row, so the detail is the only place they are published.
+  // tray row, so the detail is the only place they are published. The selected case and the generation that
+  // asked for it again are the whole identity of the read.
+  const detailRequest = useMemo(() => ({ selected, generation: detailRevision }), [selected, detailRevision]);
   useEffect(() => {
-    if (selected === null) { setDetail(null); return; }
-    const id = selected;
+    const id = detailRequest.selected;
+    if (id === null) { setDetail(null); return; }
     const controller = new AbortController();
     let alive = true;
     setDetail({ id, phase: 'loading', record: null, problem: '' });
@@ -186,7 +194,7 @@ export default function WarrantyCases({ csrf, branch, locations, fetcher = globa
       }
     })();
     return () => { alive = false; controller.abort(); };
-  }, [api, selected, detailRevision]);
+  }, [api, detailRequest]);
 
   // The other side's write reaches this screen without a reload: the participant invalidation of the
   // case re-reads the tray and the open case, and it never carries a record (S19, 070).

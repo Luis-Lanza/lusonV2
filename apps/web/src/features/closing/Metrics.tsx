@@ -353,6 +353,10 @@ export default function Metrics({ fetcher = globalThis.fetch }: MetricsProps) {
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<MetricsState>(initialMetricsState);
 
+  // The period this screen reads: the token the selector names and the generation that asked for it again.
+  // The descriptor is built once per token and generation -- never once per render -- so the effect below
+  // re-runs on a retry or on another period and never on a repaint.
+  const request = useMemo(() => ({ token: periodToken, generation: revision }), [periodToken, revision]);
   useEffect(() => {
     const controller = new AbortController();
     // The selector stays while a period is read; every figure waits for the same answer.
@@ -360,7 +364,7 @@ export default function Metrics({ fetcher = globalThis.fetch }: MetricsProps) {
       periods: current.periods }));
     void (async () => {
       try {
-        const answer = await api.read(periodToken, controller.signal);
+        const answer = await api.read(request.token, controller.signal);
         // A range is the administrator's window and never a period of this route: the answer is refused
         // whole, exactly like a payload the server could not have written (S8, S5b).
         if (!isBranchAnswer(answer)) throw new MetricsAPIError('invalid_response', null);
@@ -374,7 +378,7 @@ export default function Metrics({ fetcher = globalThis.fetch }: MetricsProps) {
         // The window is the default, not an error: a branch without a closed settlement has none, and
         // it opens on the whole history the way it always did. Only a period a human picked is refused
         // with words, and the fallback never overrides that choice.
-        if (!picked.current && periodToken === metricsDefaultToken
+        if (!picked.current && request.token === metricsDefaultToken
           && (code === 'not_found' || code === 'invalid_request')) {
           setPeriodToken('all');
           return;
@@ -385,7 +389,7 @@ export default function Metrics({ fetcher = globalThis.fetch }: MetricsProps) {
       }
     })();
     return () => controller.abort();
-  }, [api, periodToken, revision]);
+  }, [api, request]);
 
   const answer = state.answer;
   const periods = state.periods;

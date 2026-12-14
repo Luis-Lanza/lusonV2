@@ -104,10 +104,15 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   }, []);
 
   // The warehouse chooser: how many entries each branch prices and when its list was last
-  // touched. It reads the price matrix, because the quote catalogue publishes no summary.
+  // touched. It reads the price matrix, because the quote catalogue publishes no summary. The branches it
+  // asks about and the generation that asked for the read again are the whole identity of this read.
+  const pricingRequest = useMemo(() => ({
+    ids: branchKey === '' ? null : branchKey.split(',').map(Number),
+    generation: pricingRevision,
+  }), [branchKey, pricingRevision]);
   useEffect(() => {
-    if (!warehouse || branchKey === '') return;
-    const ids = branchKey.split(',').map(Number);
+    const ids = pricingRequest.ids;
+    if (!warehouse || ids === null) return;
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setPricing(null);
@@ -121,19 +126,26 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
       }
     })();
     return () => controller.abort();
-  }, [api, warehouse, branchKey, pricingRevision]);
+  }, [api, warehouse, pricingRequest]);
 
   // The catalogue of the quoted branch: nothing at all until a branch is chosen.
+  // The catalogue of the quoted branch, described once per branch and generation: a write replaces the answer,
+  // so the same branch is read under a new generation instead of being served from the one before, and a repaint
+  // builds neither.
+  const catalogRequest = useMemo(() => ({
+    open: quotedID !== null,
+    // A clerk reads its own branch and never names one; the warehouse names the branch it quotes.
+    query: { branch: warehouse ? quotedID : null, search, page: pageNumber, page_size: pageSize },
+    generation: revision,
+  }), [warehouse, quotedID, search, pageNumber, pageSize, revision]);
   useEffect(() => {
-    if (quotedID === null) return;
+    if (!catalogRequest.open) return;
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setState(current => ({ phase: 'loading', page: current.page, problem: quoteCatalogUnavailable }));
     void (async () => {
       try {
-        // A clerk reads its own branch and never names one; the warehouse names the branch it quotes.
-        const page = await api.catalog({ branch: warehouse ? quotedID : null, search, page: pageNumber,
-          page_size: pageSize }, controller.signal);
+        const page = await api.catalog(catalogRequest.query, controller.signal);
         if (!alive()) return;
         setState({ phase: 'ready', page, problem: '' });
       } catch (failure) {
@@ -145,7 +157,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
       }
     })();
     return () => controller.abort();
-  }, [api, warehouse, quotedID, search, pageNumber, pageSize, revision]);
+  }, [api, catalogRequest]);
 
   const items = state.page?.items ?? [];
   const total = state.page?.total ?? 0;

@@ -97,14 +97,21 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
   }, []);
   const alive = () => mounted.current && !lifetime.current.signal.aborted;
 
+  // The page of businesses this sale reads: the query of the listing and the generation that asked for it again.
+  // A write replaces the answer, so the same query is asked under a new generation instead of being served from
+  // the one before; the read is described once per query and generation -- never once per render -- so the effect
+  // below re-runs when a read is really due and never on a repaint.
+  const businessesRequest = useMemo(() => ({
+    query: { search: businessSearch, page: businessPage, page_size: wholesaleBusinessesDefaultPageSize },
+    generation: businessRevision,
+  }), [businessSearch, businessPage, businessRevision]);
   useEffect(() => {
     const controller = new AbortController();
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     setBusinessState(previous => ({ phase: 'loading', page: previous.page, problem: businessUnavailable }));
     void (async () => {
       try {
-        const page = await businessesAPI.list({ search: businessSearch, page: businessPage,
-          page_size: wholesaleBusinessesDefaultPageSize }, controller.signal);
+        const page = await businessesAPI.list(businessesRequest.query, controller.signal);
         if (!current()) return;
         setBusinessState({ phase: 'ready', page, problem: '' });
       } catch (failure) {
@@ -113,8 +120,13 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
       }
     })();
     return () => controller.abort();
-  }, [businessesAPI, businessSearch, businessPage, businessRevision]);
+  }, [businessesAPI, businessesRequest]);
 
+  // The sellable catalogue of the sale, asked again on every generation of it: the descriptor holds the search and
+  // the generation, so it is built once per search and generation and never once per render.
+  const catalogueRequest = useMemo(() => ({
+    generation: catalogueRevision, read: (signal: AbortSignal) => api.catalogue(catalogueSearch, signal),
+  }), [api, catalogueSearch, catalogueRevision]);
   useEffect(() => {
     const controller = new AbortController();
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
@@ -122,7 +134,7 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
       problem: wholesaleCatalogueUnavailable }));
     void (async () => {
       try {
-        const items = await api.catalogue(catalogueSearch, controller.signal);
+        const items = await catalogueRequest.read(controller.signal);
         if (!current()) return;
         setCatalogueState({ phase: 'ready', items, problem: '' });
       } catch (failure) {
@@ -131,7 +143,7 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
       }
     })();
     return () => controller.abort();
-  }, [api, catalogueSearch, catalogueRevision]);
+  }, [catalogueRequest]);
 
   const businessPageData = businessState.page;
   const businesses = businessPageData?.businesses ?? [];

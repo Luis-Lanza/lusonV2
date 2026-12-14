@@ -132,10 +132,13 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
 
   // The capture catalogue is a quantity-free projection of the document's own kind,
   // so it is read only while the operator is actually counting. It never replaces
-  // the inventory read.
+  // the inventory read. The counting session, its search, the kind and the generation that asked for the
+  // read again are the whole identity of it: described once per render that changes one of them.
+  const catalogRequest = useMemo(() => ({ open, kind, search, generation: catalogRevision }),
+    [open, kind, search, catalogRevision]);
   useEffect(() => {
-    if (!open) return;
-    if (!validSearch(search)) {
+    if (!catalogRequest.open) return;
+    if (!validSearch(catalogRequest.search)) {
       setCatalog({ phase: 'error', items: [], problem: 'La búsqueda admite hasta 128 bytes UTF-8, sin caracteres inválidos.' });
       return;
     }
@@ -144,7 +147,7 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
     setCatalog({ phase: 'loading', items: [], problem: stockAdjustmentCatalogUnavailable });
     void (async () => {
       try {
-        const page = await api.catalog(search, kind, controller.signal);
+        const page = await api.catalog(catalogRequest.search, catalogRequest.kind, controller.signal);
         if (!alive()) return;
         setCatalog({ phase: 'ready', items: page.items, problem: '' });
       } catch (failure) {
@@ -154,15 +157,18 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
       }
     })();
     return () => controller.abort();
-  }, [api, open, kind, search, catalogRevision]);
+  }, [api, catalogRequest]);
 
+  // The page of the adjustment history: the page it is on and the generation that asked for it again.
+  const historyRequest = useMemo(() => ({ page: historyPage, size: historySize, generation: historyRevision }),
+    [historyPage, historySize, historyRevision]);
   useEffect(() => {
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setHistory(current => ({ phase: 'loading', page: current.page, problem: stockAdjustmentHistoryUnavailable }));
     void (async () => {
       try {
-        const page = await api.history(historyPage, historySize, controller.signal);
+        const page = await api.history(historyRequest.page, historyRequest.size, controller.signal);
         if (!alive()) return;
         setHistory({ phase: 'ready', page, problem: '' });
       } catch {
@@ -170,13 +176,15 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
       }
     })();
     return () => controller.abort();
-  }, [api, historyPage, historySize, historyRevision]);
+  }, [api, historyRequest]);
 
   // One document read per expanded row: the read is aborted when the row closes or
-  // another opens, and only a reply for the requested id is stored.
+  // another opens, and only a reply for the requested id is stored. The row that is open and the generation
+  // that asked for it again are the read's whole identity.
+  const detailRequest = useMemo(() => ({ expanded, generation: detailRevision }), [expanded, detailRevision]);
   useEffect(() => {
-    if (expanded === null) return;
-    const id = expanded;
+    const id = detailRequest.expanded;
+    if (id === null) return;
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setDetail({ id, phase: 'loading', document: null, problem: '' });
@@ -192,7 +200,7 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
       }
     })();
     return () => controller.abort();
-  }, [api, expanded, detailRevision]);
+  }, [api, detailRequest]);
 
   // A stock change elsewhere invalidates this ledger: the history, the expanded
   // document and the capture catalogue are read again instead of showing stale numbers.

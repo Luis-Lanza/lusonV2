@@ -60,16 +60,24 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
   // never mutates the state of the session that is reading now.
   const alive = () => mounted.current && !lifetime.current.signal.aborted;
 
+  // The page this catalogue reads: the query it asks for and the generation that asked for it again.
+  // A write replaces the answer, so the same query is asked under a new generation instead of being
+  // served from the one before; the read is described once per query and generation -- never once per
+  // render -- so the effect below re-runs when a read is really due and never on a repaint.
+  const request = useMemo(() => ({
+    query: { kind: 'battery' as const, search, brand: '', capacity: '', page: pageNumber, page_size: pageSize },
+    generation: revision,
+  }), [search, pageNumber, pageSize, revision]);
   useEffect(() => {
     const controller = new AbortController();
-    // The fence is read from the refs, so this effect depends on the query alone.
+    // The fence is read from the refs, so this effect depends on the read alone.
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     setState(previous => ({ phase: 'loading', page: previous.page, problem: catalogBatteriesListUnavailable }));
     void (async () => {
       try {
         // The battery catalogue reads the battery page of the price matrix and nothing
         // else, so the kind of its read is never left to the default.
-        const page = await api.list({ kind: 'battery', search, brand: '', capacity: '', page: pageNumber, page_size: pageSize }, controller.signal);
+        const page = await api.list(request.query, controller.signal);
         if (!current()) return;
         setState({ phase: 'ready', page, problem: '' });
       } catch (failure) {
@@ -81,7 +89,7 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
       }
     })();
     return () => controller.abort();
-  }, [api, search, pageNumber, pageSize, revision]);
+  }, [api, request]);
 
   const page = state.page;
   const rows = page?.rows ?? [];

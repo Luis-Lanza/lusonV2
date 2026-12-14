@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { validSearch, type Location } from '../../domains/model';
 import {
@@ -168,10 +168,30 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     return () => { mounted.current = false; flight.abort(); };
   }, []);
 
+  // The sheet the document is read into: the branch and the generation that asked for the read again. The
+  // descriptor is built once per branch and generation -- never once per render -- so the effect below re-runs
+  // on a resumed document or a hint and never on a repaint.
+  const request = useMemo(() => ({ branch, generation: revision }), [branch, revision]);
+  // Filling the sheet from the document the server answered is one operation over this screen's own state
+  // setters, which never change: it is held once so the read above can name it without restarting, and so
+  // every handler that settles a document fills the sheet the same way.
+  const apply = useCallback((document: Closing) => {
+    setClosing(document);
+    setCounted(countDraftFrom(document));
+    setDraft(drawerDraftFrom(document));
+    setEnvelope(purchaseFundDraftFrom(document));
+    setMaterials(materialDraftFrom(document));
+    setCorrection(document.status === 'closed' ? correctionDraftFrom(document) : null);
+    // A row the server now holds is a line of the sheet, so it is no longer a local addition.
+    setAdded(current => current.filter(line =>
+      !document.count_lines.some(row => row.variant_id === line.variant_id)));
+    setPhase('ready');
+  }, []);
+
   // The settlement the branch already holds is resumed instead of opened again, so the admin
   // never has to guess whether the count sheet is the one on screen.
   useEffect(() => {
-    if (branch === 0) {
+    if (request.branch === 0) {
       setPhase('idle'); setClosing(null); setHistoryTotal(0); setResumed(null); setClosedView(null);
       setTab('caja');
       setCounted({}); setDraft(emptyDrawerDraft); setEnvelope(emptyPurchaseFundDraft);
@@ -188,12 +208,12 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     setAdded([]); setCatalogue(emptyCatalogue);
     void (async () => {
       try {
-        const page = await api.history(branch, 1, 25, controller.signal);
+        const page = await api.history(request.branch, 1, 25, controller.signal);
         if (!alive()) return;
         setHistoryTotal(page.total_closings);
         // A branch without a configured commission cannot propose: the rail says so, and the
         // button waits for the administration panel instead of a refusal.
-        const commission = await api.commission(branch, controller.signal).catch(() => 'unknown' as const);
+        const commission = await api.commission(request.branch, controller.signal).catch(() => 'unknown' as const);
         if (!alive()) return;
         setCommissionMissing(commission === null);
         const live = page.closings.find(row => closingIsLive(row.status));
@@ -218,20 +238,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       }
     })();
     return () => controller.abort();
-  }, [api, branch, revision]);
-
-  function apply(document: Closing) {
-    setClosing(document);
-    setCounted(countDraftFrom(document));
-    setDraft(drawerDraftFrom(document));
-    setEnvelope(purchaseFundDraftFrom(document));
-    setMaterials(materialDraftFrom(document));
-    setCorrection(document.status === 'closed' ? correctionDraftFrom(document) : null);
-    // A row the server now holds is a line of the sheet, so it is no longer a local addition.
-    setAdded(current => current.filter(line =>
-      !document.count_lines.some(row => row.variant_id === line.variant_id)));
-    setPhase('ready');
-  }
+  }, [api, apply, request]);
 
   async function openSettlement() {
     if (branch === 0 || busy || pending.current) return;
@@ -498,7 +505,11 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const unsaved = closing !== null
     && (changed.length > 0 || added.length > 0 || materialReading.unsaved
       || !sameDrawer(draft, drawerDraftFrom(closing), envelope, purchaseFundDraftFrom(closing)));
-  working.current = busy || unsaved;
+  // Whether this screen is working on the document right now, as one scalar of this render: the effect that
+  // applies a remembered hint re-runs when this term changes and on nothing else, while the subscription
+  // above reads the same value through the ref at call time.
+  const workingNow = busy || unsaved;
+  working.current = workingNow;
 
   // The settlement of the branch arrives on the branch's own stream (058): the screen reads its
   // history and its document again instead of waiting for a reload, so a settlement another window
@@ -513,10 +524,10 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   // idle -- the draft submitted, dismissed or back to the document -- exactly once, so the settlement
   // that changed meanwhile still lands without a reload and without discarding the draft (S10).
   useEffect(() => {
-    if (!waiting.current || !mounted.current || lifetime.current.signal.aborted || working.current) return;
+    if (!waiting.current || !mounted.current || lifetime.current.signal.aborted || workingNow) return;
     waiting.current = false;
     setRevision(value => value + 1);
-  }, [busy, unsaved]);
+  }, [workingNow]);
   const blockers = closing === null || view === null ? [] : closingBlockers(closing, view, unsaved, commissionMissing);
   const blocked = blockers.length > 0;
   const searchValid = validSearch(search);

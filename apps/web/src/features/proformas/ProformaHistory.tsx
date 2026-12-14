@@ -4,7 +4,7 @@ import { formatMoney, moneyCents } from '../../shared/money';
 import {
   defaultQuotePageSize, maxQuoteSearch, maxVoidMotive, maxVoidNote, prepareVoidQuote, proformaDay,
   quotePageSizes, quoteStatusLabel, validityPassed, voidMotiveLabel,
-  type QuoteHistoryQuery, type QuoteStatusFilter,
+  type QuoteStatusFilter,
 } from './model';
 import {
   ProformasAPIError, createProformasAPI, proformasErrorMessages, quoteDetailUnavailable,
@@ -88,15 +88,21 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
     return () => { mounted.current = false; flight.abort(); };
   }, []);
 
+  // The page of quotes this screen reads: the query of the history and the generation that asked for it again.
+  // A void replaces the answer, so the same query is asked under a new generation instead of being served from
+  // the one before; the read is described once per query and generation -- never once per render -- so the
+  // effect below re-runs when a read is really due and never on a repaint.
+  const request = useMemo(() => ({
+    query: { status, branch: warehouse ? branchFilter : null, search, page: pageNumber, page_size: pageSize },
+    generation: revision,
+  }), [warehouse, branchFilter, status, search, pageNumber, pageSize, revision]);
   useEffect(() => {
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setState(current => ({ phase: 'loading', page: current.page, problem: quoteHistoryUnavailable }));
     void (async () => {
       try {
-        const query: QuoteHistoryQuery = { status, branch: warehouse ? branchFilter : null,
-          search, page: pageNumber, page_size: pageSize };
-        const page = await api.history(query, controller.signal);
+        const page = await api.history(request.query, controller.signal);
         if (!alive()) return;
         setState({ phase: 'ready', page, problem: '' });
       } catch (failure) {
@@ -108,7 +114,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
       }
     })();
     return () => controller.abort();
-  }, [api, warehouse, branchFilter, status, search, pageNumber, pageSize, revision]);
+  }, [api, request]);
 
   const read = async (id: number) => {
     setOpen({ id, phase: 'loading', detail: null, problem: '' });

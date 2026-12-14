@@ -146,12 +146,19 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
   // catalogue, with its own state: an expense cannot be registered without it, while an aporte and a
   // recaudación name no motive of the list (S1, S4). A re-read keeps the options already shown instead of
   // blanking the form, and a motive archived while it was chosen is announced, never dropped in silence (S8, S11).
+  // The attempts of the catalogue read are generations of one question: the descriptor carries the reader
+  // it asks through and the generation that asked for it, so a retry and an invalidation are both new reads
+  // and a repaint is none. It is built once per generation, never once per render.
+  const catalogueRequest = useMemo(() => ({
+    generation: catalogueAttempt,
+    read: (signal: AbortSignal) => api.categories(signal),
+  }), [api, catalogueAttempt]);
   useEffect(() => {
     const controller = new AbortController();
     setCatalogue(current => current.phase === 'error' ? initialCatalogueState : current);
     void (async () => {
       try {
-        const options = await api.categories(controller.signal);
+        const options = await catalogueRequest.read(controller.signal);
         if (controller.signal.aborted) return;
         setCatalogue({ phase: 'ready', options, problem: '' });
         const chosen = chosenMotive.current;
@@ -171,7 +178,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       }
     })();
     return () => controller.abort();
-  }, [api, catalogueAttempt]);
+  }, [catalogueRequest]);
 
   // The catalogue is global, so its frame reaches every session: a motive created or archived by the
   // administration arrives here without a reload (S8).
@@ -181,11 +188,18 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
   // The windows the screen may ask for are the ones the metrics reader already publishes with their
   // instants: the closed settlements. The live one is the store's own default window, which starts at
   // the last cut with the amount that closure left in the drawer, so no instant is invented here (S12).
+  // The windows of the screen are a read of the metrics contract, and the retry of that read is a generation
+  // of the same question: the descriptor is that pair, so the effect below re-runs on a retry and never on a
+  // repaint.
+  const periodsRequest = useMemo(() => ({
+    generation: revision,
+    read: (signal: AbortSignal) => metrics.read('all', signal),
+  }), [metrics, revision]);
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       try {
-        const answer = await metrics.read('all', controller.signal);
+        const answer = await periodsRequest.read(controller.signal);
         if (controller.signal.aborted) return;
         setPeriods(answer.periods);
         setPeriodsProblem('');
@@ -198,20 +212,24 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       }
     })();
     return () => controller.abort();
-  }, [metrics, revision]);
+  }, [periodsRequest]);
 
   const windows = periods.filter(period => period.kind === 'settlement');
   const chosen = windows.find(period => metricsPeriodToken(period) === selection) ?? null;
   const from = chosen === null ? null : chosen.from;
   const to = chosen === null ? null : chosen.to;
 
+  // The book this screen reads: the window it asks for and the generation that asked for it again. The two
+  // bounds are the chosen settlement's own instants, and the generation is the read's identity, so a retry
+  // asks the same window again instead of being served the book already held.
+  const ledgerRequest = useMemo(() => ({ from, to, generation: revision }), [from, to, revision]);
   useEffect(() => {
     const controller = new AbortController();
     // Every figure waits for the same answer: a book of another window is never shown beside this one.
     setState({ phase: 'loading', book: null, problem: '' });
     void (async () => {
       try {
-        const book = await api.ledger(from, to, controller.signal);
+        const book = await api.ledger(ledgerRequest.from, ledgerRequest.to, controller.signal);
         if (!controller.signal.aborted) setState({ phase: 'ready', book, problem: '' });
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -224,7 +242,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       }
     })();
     return () => controller.abort();
-  }, [api, from, to, revision]);
+  }, [api, ledgerRequest]);
 
   useEffect(() => {
     if (correcting !== null) correctionInput.current?.focus();

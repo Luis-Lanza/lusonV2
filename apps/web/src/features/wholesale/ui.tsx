@@ -147,13 +147,21 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
   // mutates the state of the session that is reading now.
   const alive = () => mounted.current && !lifetime.current.signal.aborted;
 
+  // The page of businesses this screen reads: the query of the listing and the generation that asked for it
+  // again. A write replaces the answer, so the same query is asked under a new generation instead of being
+  // served from the one before; the read is described once per query and generation -- never once per render --
+  // so the effect below re-runs on a write and never on a repaint, and the screen never shows a record it
+  // assumed.
+  const request = useMemo(() => ({
+    query: { search, page: pageNumber, page_size: pageSize }, generation: revision,
+  }), [search, pageNumber, pageSize, revision]);
   useEffect(() => {
     const controller = new AbortController();
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     setState(previous => ({ phase: 'loading', page: previous.page, problem: wholesaleBusinessesListUnavailable }));
     void (async () => {
       try {
-        const page = await api.list({ search, page: pageNumber, page_size: pageSize }, controller.signal);
+        const page = await api.list(request.query, controller.signal);
         if (!current()) return;
         setState({ phase: 'ready', page, problem: '' });
       } catch (failure) {
@@ -162,20 +170,22 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
       }
     })();
     return () => controller.abort();
-    // `revision` is not read by the body: it is the invalidation trigger that makes a write
-    // re-read the book it changed, so the screen never shows a record it assumed.
-  }, [api, search, pageNumber, pageSize, revision]);
+  }, [api, request]);
 
   // The history of the business whose row is open: one business at a time, read from its own
-  // filter, and read again after every write so no amount is patched in the browser.
+  // filter, and read again after every write so no amount is patched in the browser. The open business, the page
+  // and the generation that asked for it again are the read's whole identity.
+  const historyRequest = useMemo(() => ({ opened, page: historyPage, generation: historyRevision }),
+    [opened, historyPage, historyRevision]);
   useEffect(() => {
-    if (opened === null) return;
+    const business = historyRequest.opened;
+    if (business === null) return;
     const controller = new AbortController();
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     setHistoryState(previous => ({ phase: 'loading', page: previous.page, problem: wholesaleHistoryUnavailable }));
     void (async () => {
       try {
-        const page = await salesAPI.history({ business_id: opened.id, page: historyPage,
+        const page = await salesAPI.history({ business_id: business.id, page: historyRequest.page,
           page_size: wholesaleSalesDefaultPageSize }, controller.signal);
         if (!current()) return;
         setHistoryState({ phase: 'ready', page, problem: '' });
@@ -185,7 +195,7 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
       }
     })();
     return () => controller.abort();
-  }, [salesAPI, opened, historyPage, historyRevision]);
+  }, [salesAPI, historyRequest]);
 
   const page = state.page;
   const rows = page?.businesses ?? [];

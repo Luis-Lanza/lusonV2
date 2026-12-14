@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '../../domains/model';
 import { subscribeLowStockInvalidation, type TransferController } from '../../useInventory';
 import { createLowStockCountAPI, LowStockCountAPIError, type LowStockCountAPI } from './lowStockCount';
@@ -45,32 +45,38 @@ export function useLowStockPending({ controller, enabled, api: injected }: LowSt
     busy: false, unavailable: false });
   const [revision, setRevision] = useState(0);
   const settleUnauthorized = controller.settleUnauthorized;
+  // The count this badge reads: the scan's own scope (whether it is active, the epoch and the identity it
+  // belongs to) and the generation that asked for it again. The descriptor is built once per scope and
+  // generation -- never once per render -- so the effect below re-runs on an invalidation or another session
+  // and never on a repaint of the shell.
+  const request = useMemo(() => ({ active, epoch, identity, generation: revision }),
+    [active, epoch, identity, revision]);
   useEffect(() => {
-    if (!active) {
-      setState({ epoch, identity, count: null, busy: false, unavailable: false });
+    if (!request.active) {
+      setState({ epoch: request.epoch, identity: request.identity, count: null, busy: false, unavailable: false });
       return;
     }
     const flight = new AbortController();
     let alive = true;
     setState(previous => ({
-      epoch, identity,
+      epoch: request.epoch, identity: request.identity,
       // A new identity never inherits another session's count; the same one keeps it while it re-reads.
-      count: previous.epoch === epoch && previous.identity === identity ? previous.count : null,
+      count: previous.epoch === request.epoch && previous.identity === request.identity ? previous.count : null,
       busy: true, unavailable: false,
     }));
     void (async () => {
       try {
         const counts = await api.read(flight.signal);
         if (!alive) return;
-        setState({ epoch, identity, count: counts.total, busy: false, unavailable: false });
+        setState({ epoch: request.epoch, identity: request.identity, count: counts.total, busy: false, unavailable: false });
       } catch (error) {
         if (!alive) return;
-        setState({ epoch, identity, count: null, busy: false, unavailable: true });
-        if (error instanceof LowStockCountAPIError && error.status === 401) await settleUnauthorized(epoch);
+        setState({ epoch: request.epoch, identity: request.identity, count: null, busy: false, unavailable: true });
+        if (error instanceof LowStockCountAPIError && error.status === 401) await settleUnauthorized(request.epoch);
       }
     })();
     return () => { alive = false; flight.abort(); };
-  }, [api, active, epoch, identity, revision, settleUnauthorized]);
+  }, [api, request, settleUnauthorized]);
   useEffect(() => {
     if (!active) return;
     return subscribeLowStockInvalidation(() => setRevision(value => value + 1));

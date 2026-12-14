@@ -121,7 +121,10 @@ export default function WarehouseWarrantyCases({ csrf, locations, fetcher = glob
   const [status, setStatus] = useState('');
 
   // One read per question of the desk: the phase filter is the contract's own, and a failed question
-  // never hides the others.
+  // never hides the others. The four questions are asked again on every generation of the desk's read, so the
+  // descriptor holds the reader and that generation: built once per generation, never once per render.
+  const traysRequest = useMemo(() => ({ generation: revision, read: (phase: WarehousePhase, signal: AbortSignal) => api.tray({ phase }, signal) }),
+    [api, revision]);
   useEffect(() => {
     const controller = new AbortController();
     let alive = true;
@@ -135,7 +138,7 @@ export default function WarehouseWarrantyCases({ csrf, locations, fetcher = glob
     for (const phase of warehousePhaseOrder) {
       void (async () => {
         try {
-          const rows = await api.tray({ phase }, controller.signal);
+          const rows = await traysRequest.read(phase, controller.signal);
           if (!alive) return;
           setTrays(current => ({ ...current, [phase]: { phase: 'ready', rows, problem: '' } }));
         } catch (failure) {
@@ -148,13 +151,15 @@ export default function WarehouseWarrantyCases({ csrf, locations, fetcher = glob
       })();
     }
     return () => { alive = false; controller.abort(); };
-  }, [api, revision]);
+  }, [traysRequest]);
 
   // One case read per selected case: the loans and the append-only history live on the case and never
-  // on the tray row, so the detail is the only place they are published.
+  // on the tray row, so the detail is the only place they are published. The selected case and the generation
+  // that asked for it again are the whole identity of the read.
+  const detailRequest = useMemo(() => ({ selected, generation: detailRevision }), [selected, detailRevision]);
   useEffect(() => {
-    if (selected === null) { setDetail(null); return; }
-    const id = selected;
+    const id = detailRequest.selected;
+    if (id === null) { setDetail(null); return; }
     const controller = new AbortController();
     let alive = true;
     setDetail({ id, phase: 'loading', record: null, problem: '' });
@@ -169,7 +174,7 @@ export default function WarehouseWarrantyCases({ csrf, locations, fetcher = glob
       }
     })();
     return () => { alive = false; controller.abort(); };
-  }, [api, selected, detailRevision]);
+  }, [api, detailRequest]);
 
   // The branch's write reaches the desk without a reload: the participant invalidation re-reads the
   // four questions of the desk and the open case, and it never carries a record (S19, 070).

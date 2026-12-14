@@ -330,8 +330,13 @@ export default function Ledger({ fetcher = globalThis.fetch }: Props) {
   const refused = selection.window === 'range' && query === null
     ? rangeProblem(selection.desde, selection.hasta) : '';
 
+  // The read the selection names, described once per selection and generation: the query it asks for and the
+  // generation that asked for it again. A repaint builds neither, so the effect below re-runs on a filter, on
+  // a page, on a retry and on nothing else.
+  const request = useMemo(() => ({ query, generation: revision }), [query, revision]);
   useEffect(() => {
-    if (query === null) {
+    const read = request.query;
+    if (read === null) {
       // Nothing is asked: the window is still being typed, so neither a read nor its state is announced --
       // the refusal of that window is the only thing the screen has to say until it has width.
       setState(previous => ({ phase: 'idle', answer: previous.answer, problem: '' }));
@@ -343,7 +348,7 @@ export default function Ledger({ fetcher = globalThis.fetch }: Props) {
     setOpenId(null);
     void (async () => {
       try {
-        const answer = await api.read(ledgerPath(query), controller.signal);
+        const answer = await api.read(ledgerPath(read), controller.signal);
         if (!controller.signal.aborted) setState({ phase: 'ready', answer, problem: '' });
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -354,7 +359,7 @@ export default function Ledger({ fetcher = globalThis.fetch }: Props) {
       }
     })();
     return () => controller.abort();
-  }, [api, query, revision]);
+  }, [api, request]);
 
   /** A filter change reads immediately, and it reads the first page of the new filter (S6, S7). */
   function filter(patch: Partial<Selection>) {

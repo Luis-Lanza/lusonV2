@@ -69,9 +69,16 @@ export default function CashCategories({ csrf, fetcher = globalThis.fetch }: Cas
   // mutates the state of the session that is reading now.
   const alive = () => mounted.current && !lifetime.current.signal.aborted;
 
+  // The listing of motives is one question asked again on every generation of it: the descriptor carries the
+  // reader it asks through and that generation, so a retry and an invalidation of the catalogue are both new
+  // reads and a repaint is none. It is built once per generation, never once per render.
+  const request = useMemo(() => ({
+    generation: revision,
+    list: (signal: AbortSignal) => api.list(signal),
+  }), [api, revision]);
   useEffect(() => {
     const controller = new AbortController();
-    // The fence is read from the refs, so this effect depends on the revision alone.
+    // The fence is read from the refs, so this effect depends on the read alone.
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     // A re-read of a list already on screen keeps it: the operator still has motives to work
     // with, and the last read is a fact of the catalogue, not of this attempt.
@@ -79,7 +86,7 @@ export default function CashCategories({ csrf, fetcher = globalThis.fetch }: Cas
       ? previous : { phase: 'loading', categories: previous.categories, problem: '' });
     void (async () => {
       try {
-        const categories = await api.list(controller.signal);
+        const categories = await request.list(controller.signal);
         if (!current()) return;
         setState({ phase: 'ready', categories, problem: '' });
       } catch (failure) {
@@ -93,7 +100,7 @@ export default function CashCategories({ csrf, fetcher = globalThis.fetch }: Cas
       }
     })();
     return () => controller.abort();
-  }, [api, revision]);
+  }, [request]);
 
   // The catalogue is global, so its frame reaches every session: a motive created or archived
   // anywhere arrives here without a reload (S8, S13).

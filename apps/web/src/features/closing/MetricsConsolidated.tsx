@@ -288,8 +288,14 @@ export default function MetricsConsolidated({ fetcher = globalThis.fetch }: Metr
     mode === 'last_closing' ? { mode: 'last_closing' } : windowOf(desde, hasta), [mode, desde, hasta]);
   const refused = mode === 'range' && selection === null ? windowProblem(desde, hasta) : '';
 
+  // The window this screen reads: the selection the mode names and the generation that asked for it again.
+  // The descriptor is built once per selection and generation -- never once per render -- so the effect below
+  // re-runs on a retry or on another window and never on a repaint; the window's own shape stays what the
+  // builder decided, so nothing of the retry travels in a request.
+  const request = useMemo(() => ({ selection, generation: revision }), [selection, revision]);
   useEffect(() => {
-    if (selection === null) {
+    const chosen = request.selection;
+    if (chosen === null) {
       // Nothing is asked: the window is still being typed, so neither a read nor its state is announced --
       // the refusal of the window is the only thing the screen has to say until it has width.
       setState(idleConsolidatedState);
@@ -299,9 +305,9 @@ export default function MetricsConsolidated({ fetcher = globalThis.fetch }: Metr
     setState({ phase: 'loading', rows: [], problem: '' });
     void (async () => {
       try {
-        const rows = selection.mode === 'last_closing'
+        const rows = chosen.mode === 'last_closing'
           ? await api.lastClosing(controller.signal)
-          : await api.range(selection.from, selection.to, controller.signal);
+          : await api.range(chosen.from, chosen.to, controller.signal);
         if (!controller.signal.aborted) setState({ phase: 'ready', rows, problem: '' });
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -312,7 +318,7 @@ export default function MetricsConsolidated({ fetcher = globalThis.fetch }: Metr
       }
     })();
     return () => controller.abort();
-  }, [api, selection, revision]);
+  }, [api, request]);
 
   const ready = state.phase === 'ready';
   return <section className="consolidated-workspace" aria-labelledby="consolidated-title">

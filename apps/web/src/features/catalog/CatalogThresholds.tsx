@@ -56,13 +56,19 @@ export default function CatalogThresholds({ csrf, fetcher = globalThis.fetch }: 
   // mutates the state of the session that is reading now.
   const alive = () => mounted.current && !lifetime.current.signal.aborted;
 
+  // The request this block issues: the pair of thresholds, asked through this descriptor's own reader and
+  // asked again under a new generation when the operator retries. The descriptor is built once per
+  // generation -- never once per render -- and the generation is the read's identity: it is what makes a
+  // retry a second read of the same question instead of the answer the block already holds.
+  const request = useMemo(() => ({ generation: revision, read: (signal: AbortSignal) => api.read(signal) }),
+    [api, revision]);
   useEffect(() => {
     const controller = new AbortController();
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     setState(previous => ({ phase: 'loading', pair: previous.pair, problem: catalogThresholdsLoadUnavailable }));
     void (async () => {
       try {
-        const pair = await api.read(controller.signal);
+        const pair = await request.read(controller.signal);
         if (!current()) return;
         setState({ phase: 'ready', pair, problem: '' });
         // The boxes hold what the server holds: a read never leaves a draft behind.
@@ -76,7 +82,8 @@ export default function CatalogThresholds({ csrf, fetcher = globalThis.fetch }: 
       }
     })();
     return () => controller.abort();
-  }, [api, revision]);
+    // The read belongs to the api it asks through and to the generation that asked for it.
+  }, [request]);
 
   const validation = validateCatalogThresholdsDraft(draft);
   const stored = state.pair;

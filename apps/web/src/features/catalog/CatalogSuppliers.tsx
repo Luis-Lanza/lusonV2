@@ -152,13 +152,20 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
   // never mutates the state of the session that is reading now.
   const alive = () => mounted.current && !lifetime.current.signal.aborted;
 
+  // The page this listing reads: the query it asks for and the generation that asked for it again. A
+  // write replaces the answer, so the same query is asked under a new generation instead of being served
+  // from the one before; the read is described once per query and generation -- never once per render --
+  // so the effect below re-runs when a read is really due and never on a repaint.
+  const request = useMemo(() => ({
+    query: { page: pageNumber, page_size: pageSize }, generation: revision,
+  }), [pageNumber, pageSize, revision]);
   useEffect(() => {
     const controller = new AbortController();
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     setState(previous => ({ phase: 'loading', page: previous.page, problem: suppliersListUnavailable }));
     void (async () => {
       try {
-        const page = await api.list({ page: pageNumber, page_size: pageSize }, controller.signal);
+        const page = await api.list(request.query, controller.signal);
         if (!current()) return;
         setState({ phase: 'ready', page, problem: '' });
       } catch (failure) {
@@ -167,18 +174,21 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
       }
     })();
     return () => controller.abort();
-  }, [api, pageNumber, pageSize, revision]);
+  }, [api, request]);
 
   // The assigned set is read from the supplier itself: the listing publishes the
-  // count, never the entries.
+  // count, never the entries. The supplier on screen and the generation that asked for it again are the
+  // whole identity of this read, so opening a supplier -- even the one already open -- is a new read.
+  const assignedRequest = useMemo(() => ({ assigning, generation: assignedRevision }), [assigning, assignedRevision]);
   useEffect(() => {
-    if (assigning === null) { setAssigned({ phase: 'loading', entries: [], problem: '' }); return; }
+    const assigned = assignedRequest.assigning;
+    if (assigned === null) { setAssigned({ phase: 'loading', entries: [], problem: '' }); return; }
     const controller = new AbortController();
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     setAssigned({ phase: 'loading', entries: [], problem: supplierOffersUnavailable });
     void (async () => {
       try {
-        const detail = await api.detail(assigning.id, controller.signal);
+        const detail = await api.detail(assigned.id, controller.signal);
         if (!current()) return;
         setAssigned({ phase: 'ready', entries: detail.offers, problem: '' });
       } catch (failure) {
@@ -187,19 +197,24 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
       }
     })();
     return () => controller.abort();
-  }, [api, assigning, assignedRevision]);
+  }, [api, assignedRequest]);
 
   // What can be assigned is the active catalogue, filtered by kind and search, and
-  // it is the server's listing: the screen never offers a retired entry.
+  // it is the server's listing: the screen never offers a retired entry. The supplier it is assigned to,
+  // the filter and the generation that asked for the read again are its whole identity.
+  const catalogRequest = useMemo(() => ({
+    assigning,
+    query: { kind: catalogKind, search: catalogSearch, page_size: catalogPageSize },
+    generation: catalogRevision,
+  }), [assigning, catalogKind, catalogSearch, catalogPageSize, catalogRevision]);
   useEffect(() => {
-    if (assigning === null) return;
+    if (catalogRequest.assigning === null) return;
     const controller = new AbortController();
     const current = () => mounted.current && !lifetime.current.signal.aborted && !controller.signal.aborted;
     setCatalogState({ phase: 'loading', entries: [], problem: supplierCatalogUnavailable });
     void (async () => {
       try {
-        const page = await api.catalog({ kind: catalogKind, search: catalogSearch, page_size: catalogPageSize },
-          controller.signal);
+        const page = await api.catalog(catalogRequest.query, controller.signal);
         if (!current()) return;
         setCatalogState({ phase: 'ready', entries: page.entries, problem: '' });
       } catch (failure) {
@@ -208,7 +223,7 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
       }
     })();
     return () => controller.abort();
-  }, [api, assigning, catalogKind, catalogSearch, catalogPageSize, catalogRevision]);
+  }, [api, catalogRequest]);
 
   const page = state.page;
   const rows = page?.rows ?? [];

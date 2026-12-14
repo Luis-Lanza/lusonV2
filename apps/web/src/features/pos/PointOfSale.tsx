@@ -137,14 +137,21 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
     return () => { mounted.current = false; flight.abort(); };
   }, []);
 
+  // The page this till reads: the query of the sellable catalogue and the generation that asked for it again.
+  // A sale replaces the answer, so the same query is asked under a new generation instead of being served from
+  // the one before; the read is described once per query and generation -- never once per render -- so the
+  // effect below re-runs when a read is really due and never on a repaint.
+  const request = useMemo(() => ({
+    query: { search, brand, capacity, polarity, kind, page: pageNumber, page_size: pageSize },
+    generation: revision,
+  }), [search, brand, capacity, polarity, kind, pageNumber, pageSize, revision]);
   useEffect(() => {
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setState(current => ({ phase: 'loading', page: current.page, problem: sellableUnavailable }));
     void (async () => {
       try {
-        const page = await api.sellable({ search, brand, capacity, polarity, kind, page: pageNumber, page_size: pageSize },
-          controller.signal);
+        const page = await api.sellable(request.query, controller.signal);
         if (!alive()) return;
         setState({ phase: 'ready', page, problem: '' });
       } catch (failure) {
@@ -156,7 +163,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
       }
     })();
     return () => controller.abort();
-  }, [api, search, kind, brand, capacity, polarity, pageNumber, pageSize, revision]);
+  }, [api, request]);
 
   const items = state.page?.items ?? [];
   const total = state.page?.total_variants ?? 0;
