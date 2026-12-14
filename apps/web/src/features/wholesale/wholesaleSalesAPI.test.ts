@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createWholesaleSalesAPI, WholesaleSalesAPIError } from './wholesaleSalesAPI';
+import { createWholesaleSalesAPI, type WholesaleSalesAPIError } from './wholesaleSalesAPI';
 import type { WholesaleHistoryAPIError } from './wholesaleSalesAPI';
 
 const csrf = 'c'.repeat(43);

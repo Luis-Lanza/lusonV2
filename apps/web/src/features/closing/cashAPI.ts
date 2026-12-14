@@ -484,13 +484,13 @@ export function parseCashLedger(raw: string): CashLedger {
   movements.forEach((movement, index) => {
     const at = Date.parse(movement.occurred_at);
     // The list is the window's own movements: an instant outside it is another window's row.
-    if (since !== null && at < Date.parse(since)) return invalidResponse();
-    if (until !== null && at >= Date.parse(until)) return invalidResponse();
+    if (since !== null && at < Date.parse(since)) invalidResponse();
+    if (until !== null && at >= Date.parse(until)) invalidResponse();
     if (index === 0) return;
     const previous = movements[index - 1];
     const before = Date.parse(previous.occurred_at);
     // A book is read in the order it happened: the sequence advances in (occurred_at, id).
-    if (before > at || (before === at && previous.id >= movement.id)) return invalidResponse();
+    if (before > at || (before === at && previous.id >= movement.id)) invalidResponse();
   });
   if (record.truncated) {
     // The bound keeps the newest rows, so a truncated list is exactly the bound long and its figures

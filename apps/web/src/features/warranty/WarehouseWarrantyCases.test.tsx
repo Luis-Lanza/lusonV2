@@ -181,7 +181,7 @@ describe('the factory desk of the warehouse', () => {
 
   it('states a failed tray read and reads it again on demand', async () => {
     let attempts = 0;
-    const h = harness((url, init) => {
+    const h = harness((url) => {
       if (url === '/api/warranty-cases?phase=at_factory' || url === '/api/warranty-cases?phase=resolved'
         || url === '/api/warranty-cases?phase=in_transit') return tray([]);
       if (url === '/api/warranty-cases?phase=at_warehouse') {

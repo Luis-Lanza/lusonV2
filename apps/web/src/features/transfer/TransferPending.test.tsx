@@ -822,7 +822,7 @@ describe('C4b App correction settlement with real inventory controller', () => {
       const clone = screen.getByRole('heading', { name: record.reference }).parentElement!.cloneNode(true) as HTMLElement;
       // Exclude only admitted result chrome; preserve every other header byte.
       clone.querySelectorAll(':scope > .received-result-badge, :scope > .received-result-differences')
-        .forEach(node => node.remove());
+        .forEach(node => { node.remove(); });
       return clone.outerHTML;
     };
     const original = { receipt: receipt.outerHTML, metrics: metrics.outerHTML,
@@ -1655,7 +1655,7 @@ describe('A06a real list/detail decision bindings', () => {
   });
   it.each(['approve', 'reject'] as const)('keeps unknown %s reachable after Back and child remount; explicit retry uses the original ID/action', async action => {
     let posts = 0;
-    const f = fixture(1, (url, init) => {
+    const f = fixture(1, (_url, init) => {
       if (init.method === 'POST') {
         posts++;
         if (posts === 1) return Promise.reject(new Error('PRIVATE timeout unknown'));

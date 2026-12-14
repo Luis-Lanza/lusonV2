@@ -379,7 +379,7 @@ describe('R03 passive invalidation', () => {
   });
 });
 
-describe('R03 passive invalidation', () => {
+describe('R03 passive invalidation across the source lifetime', () => {
   it('anonymous bootstrap never subscribes, login creates one source and mutations keep exact headers', async () => {
     const mock = setup(); render(<App />);
     await screen.findByLabelText('Usuario'); expect(AppSource.instances).toHaveLength(0);

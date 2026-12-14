@@ -53,7 +53,7 @@ describe('the stock screen reads both kinds', () => {
    identity: { account_id: 2, username: 'sucursal', display_name: 'Sucursal A', must_change_password: false,
     location: { id: 2, name: 'Sucursal A' } } };
   const reads: string[] = [];
-  const fetcher = t6Setup((url) => {
+  t6Setup((url) => {
    if (url === '/api/auth/session') return Promise.resolve(new Response(JSON.stringify(branch)));
    if (url === '/api/inventory/metadata') return Promise.resolve(new Response(JSON.stringify({ locations: [{ id: 1, name: 'Almacén' }, { id: 2, name: 'Sucursal A' }], brands: ['TOYO'] })));
    if (url.startsWith('/api/inventory?')) {
@@ -223,14 +223,14 @@ describe('safe retirement private client', () => {
  });
  it('rejects nonempty 204 without retrying DELETE', async () => {
   // A Response-shaped transport is needed: the browser Response constructor forbids a 204 body.
-  const fetcher = t6Setup((url, init) => init.method === 'DELETE' ? Promise.resolve({ status: 204, text: async () => 'unexpected' } as Response) : undefined);
+  const fetcher = t6Setup((_url, init) => init.method === 'DELETE' ? Promise.resolve({ status: 204, text: async () => 'unexpected' } as Response) : undefined);
   const { result } = renderHook(() => useInventory()); await waitFor(() => expect(result.current.data).not.toBeNull());
   await expect(callDelete(result.current, '/api/admin/branches/4')).rejects.toThrow('Respuesta inválida');
   expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toHaveLength(1);
  });
  it('ignores a stale DELETE 401 without restoring cookies and refuses an already aborted action', async () => {
   let resolve!: (response: Response) => void; const held = new Promise<Response>(yes => { resolve = yes; });
-  const fetcher = t6Setup((url, init) => init.method === 'DELETE' ? held : undefined);
+  const fetcher = t6Setup((_url, init) => init.method === 'DELETE' ? held : undefined);
   const { result } = renderHook(() => useInventory()); await waitFor(() => expect(result.current.data).not.toBeNull());
   const abort = new AbortController(); abort.abort(); const before = fetcher.mock.calls.length;
   await expect(callDelete(result.current, '/api/admin/accounts/4', abort.signal)).rejects.toThrow(); expect(fetcher.mock.calls).toHaveLength(before);

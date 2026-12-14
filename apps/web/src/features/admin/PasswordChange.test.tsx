@@ -12,7 +12,7 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 function setup(reply: () => Promise<Response>) {
   let current: unknown = restricted;
   const events = vi.fn(); vi.stubGlobal('EventSource', events);
-  const fetcher = vi.fn((input: RequestInfo | URL, init: RequestInit = {}) => {
+  const fetcher = vi.fn((input: RequestInfo | URL, _init: RequestInit = {}) => {
     const url = String(input);
     if (url === '/api/auth/session') return Promise.resolve(json(current));
     if (url === '/api/auth/password') return reply();

@@ -5,7 +5,7 @@ import TransferCreation from './TransferCreation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useInventory } from '../../useInventory';
 import { useTransfers } from './useTransfers';
-import { createTransferAPI } from './transferAPI';
+import { createTransferAPI, type TransferCreateResult } from './transferAPI';
 import { parseTransferRecord } from '../../domains/transferModel';
 import { decisionOwner } from './transferDecisionRecovery';
 import type { TransferAuthority, TransferController } from '../../useInventory';
@@ -115,6 +115,25 @@ function chooseBattery() {
 }
 type DecisionHook = ReturnType<typeof useTransfers>;
 type InventoryHook = ReturnType<typeof useInventory>;
+
+// Two detail lanes plus the creation screen share the one inventory controller of the test: the
+// shells stay at module level and publish what they mount through the state of their own fixture.
+interface LanesState {
+  controller: InventoryHook | null;
+  readonly lanes: DecisionHook[];
+  readonly catalog: boolean;
+}
+function Lane({ index, owner, lanes }: { index: number; owner: InventoryHook; lanes: DecisionHook[] }) {
+  lanes[index] = useTransfers({ controller: owner, listEnabled: true, detailEnabled: true, countsEnabled: true });
+  return null;
+}
+function Parent({ state, childrenVisible }: { state: LanesState; childrenVisible: boolean }) {
+  const controller = useInventory();
+  state.controller = controller;
+  return createElement('div', null,
+    childrenVisible ? [0, 1].map(index => createElement(Lane, { key: index, index, owner: controller, lanes: state.lanes })) : null,
+    state.catalog && controller.metadata ? createElement(TransferCreation, { controller, metadata: controller.metadata, onBack: () => {} }) : null);
+}
 function decisionFixture(actor = 1, original = wire(2, '1'), override?: Parameters<typeof fixture>[1], catalog = false) {
   const f = fixture(session(actor), (url, init) => {
     const custom = override?.(url, init); if (custom) return custom;
@@ -126,26 +145,15 @@ function decisionFixture(actor = 1, original = wire(2, '1'), override?: Paramete
     }
     return undefined;
   });
-  let controller!: InventoryHook;
-  const lanes: DecisionHook[] = [];
-  function Lane({ index, owner }: { index: number; owner: InventoryHook }) {
-    lanes[index] = useTransfers({ controller: owner, listEnabled: true, detailEnabled: true, countsEnabled: true });
-    return null;
-  }
-  function Parent({ childrenVisible }: { childrenVisible: boolean }) {
-    controller = useInventory();
-    return createElement('div', null,
-      childrenVisible ? [0, 1].map(index => createElement(Lane, { key: index, index, owner: controller })) : null,
-      catalog && controller.metadata ? createElement(TransferCreation, { controller, metadata: controller.metadata, onBack: () => {} }) : null);
-  }
-  const view = render(createElement(Parent, { childrenVisible: true }));
+  const state: LanesState = { controller: null, lanes: [], catalog };
+  const view = render(createElement(Parent, { state, childrenVisible: true }));
   const ready = async () => {
-    await waitFor(() => expect(lanes[0].page?.total_count).toBe(1n));
-    await waitFor(() => expect(lanes[1].counts?.action_count).toBe(2n));
-    await waitFor(() => expect(controller.data).not.toBeNull());
+    await waitFor(() => expect(state.lanes[0].page?.total_count).toBe(1n));
+    await waitFor(() => expect(state.lanes[1].counts?.action_count).toBe(2n));
+    await waitFor(() => expect(state.controller!.data).not.toBeNull());
   };
-  return { ...f, lanes, view, ready, original: parseTransferRecord(JSON.stringify(original)),
-    get controller() { return controller; }, show: (visible: boolean) => view.rerender(createElement(Parent, { childrenVisible: visible })) };
+  return { ...f, lanes: state.lanes, view, ready, original: parseTransferRecord(JSON.stringify(original)),
+    get controller() { return state.controller!; }, show: (visible: boolean) => view.rerender(createElement(Parent, { state, childrenVisible: visible })) };
 }
 const decisionOutcome = (original: ReturnType<typeof wire>, status: 'approved' | 'rejected') => ({ ...original, status,
   decision_location_id: original.approver_location_id, decided_at: '2026-04-03T00:00:00.000000001Z' });
@@ -1020,7 +1028,7 @@ describe('A05b real controller decisions', () => {
       const job = deferred<Response>(); waiting.push({ kind, job, url }); return job.promise;
     }, true);
     await h.ready(); chooseBattery(); expect(await screen.findByRole('button', { name: 'Añadir A_%\\ L' })).toBeEnabled();
-    act(() => h.lanes.forEach(lane => lane.selectDetail('1')));
+    act(() => h.lanes.forEach(lane => { lane.selectDetail('1'); }));
     await waitFor(() => expect(h.lanes[1].detail?.id).toBe('1'));
     delay = true;
     await act(async () => { await h.lanes[0].decide(h.original, 'approve'); });
@@ -1049,7 +1057,7 @@ describe('A05b real controller decisions', () => {
     const original = wire(2, '1');
     const h = decisionFixture(1, original, (url, init) => init.method === 'POST' && url.endsWith('/' + action)
       ? Promise.resolve(reply(decisionOutcome(original, action === 'approve' ? 'approved' : 'rejected'))) : undefined);
-    await h.ready(); act(() => h.lanes.forEach(lane => lane.selectDetail('1')));
+    await h.ready(); act(() => h.lanes.forEach(lane => { lane.selectDetail('1'); }));
     await waitFor(() => expect(h.lanes[1].detail?.id).toBe('1'));
     const lists = listCalls(h.fetch).length; const details = h.fetch.mock.calls.filter(([url]) => url === '/api/transfers/1').length;
     const counts = h.fetch.mock.calls.filter(([url]) => url === '/api/transfers/counts').length;
@@ -1089,7 +1097,7 @@ describe('A05b real controller decisions', () => {
       const h = decisionFixture(original.approver_location_id, original, (url, init) => init.method === 'POST' ? Promise.resolve(reply({ error: 'decision_conflict' }, 409))
         : url === '/api/transfers/1' && terminal ? Promise.resolve(reply(decisionOutcome(original, status))) : undefined);
       await h.ready();
-      act(() => h.lanes.forEach(lane => lane.selectDetail('1')));
+      act(() => h.lanes.forEach(lane => { lane.selectDetail('1'); }));
       await waitFor(() => expect(h.lanes[1].detail?.id).toBe('1'));
       await act(async () => { await expect(h.lanes[0].decide(h.original, action)).rejects.toMatchObject({ code: 'decision_conflict' }); });
       expect(h.lanes[0].decision?.result).toBeNull(); expect(decisionPosts(h.fetch)).toHaveLength(1);
@@ -1502,7 +1510,7 @@ describe('R04 transfer hook', () => {
   it.each([201, 200])('submits once with memory authority and status%s, then invalidates passively', async status => {
     const f = fixture(session(), (url, init) => url === '/api/transfers' && init.method === 'POST' ? Promise.resolve(reply({ ...wire(), items: wire().items.map(item => ({ ...item, quantity: '2' })) }, status)) : undefined);
     const { result } = harness(); await loaded(result); const input = attempt(); const original = JSON.stringify(input);
-    let outcome;
+    let outcome!: TransferCreateResult;
     await act(async () => { outcome = await result.current.transfers.submit(input); });
     expect(outcome).toMatchObject({ replayed: status === 200 }); expect(JSON.stringify(input)).toBe(original);
     const posts = transferCalls(f.fetch).filter(([, i]) => i?.method === 'POST'); expect(posts).toHaveLength(1);

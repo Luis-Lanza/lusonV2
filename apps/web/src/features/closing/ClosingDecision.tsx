@@ -19,7 +19,7 @@ import {
   closingStatusLabels, closingAcceptanceMismatchMessage, closingOfferedTabs, closingTabAfter,
   closingTabLabels, closingTabMarker, closingTabsLabel,
   emptyMaterialDraft,
-  type Closing, type ClosingAcceptance, type ClosingRail, type ClosingStockChange,
+  type Closing, type ClosingAcceptance, type ClosingDecisionPayload, type ClosingRail, type ClosingStockChange,
   type ClosingMaterialUnit, type ClosingTab,
 } from './model';
 import {
@@ -168,7 +168,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
     const current = closing;
     if (!current || busy || pending.current) return;
     if (!closingDecisionReadiness(current).awaiting) return;
-    let payload;
+    let payload: ClosingDecisionPayload;
     try { payload = closingDecisionPayload(answer, motive); }
     catch (failure) {
       setStatus('');
@@ -204,7 +204,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
     const current = closing;
     const waiting = current === null ? null : closingPendingCorrection(current);
     if (current === null || waiting === null || busy || pending.current) return;
-    let payload;
+    let payload: ClosingDecisionPayload;
     try { payload = closingDecisionPayload(answer, correctionMotive); }
     catch (failure) {
       setStatus('');

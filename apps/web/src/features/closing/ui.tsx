@@ -9,7 +9,7 @@ import {
   closingCatalogueOptions, closingCatalogueUnavailable,
   closingCorrectedAmounts, closingCorrectedCounts, closingCorrectedMaterials,
   closingCorrectionDeltaText,
-  closingCorrectionKindLabels, closingCorrectionPreview, closingCorrectionQuantityDeltaText,
+  closingCorrectionPreview, closingCorrectionQuantityDeltaText,
   closingCorrectionReasonMessage, closingCorrectionStatusLabels, closingCorrectionValueMessage,
   closingCountChanges, closingDifferenceName, closingEnvelopeApartHelp, closingEnvelopeNewHelp,
   closingIsBatteryLine, closingIsEditable, closingIsLive, closingLineDifference,
@@ -17,7 +17,7 @@ import {
   closingCountBatches, closingMaterialClearedMessage, closingMaterialDeliveryHelp,
   closingMaterialDifferenceText, closingMaterialEmptySheet, closingMaterialKey,
   closingMaterialLabel, closingMaterialLines, closingMaterialQuantityLabel,
-  closingMaterialQuantityText, closingMaterialReading, closingMaterialSeed,
+  closingMaterialReading, closingMaterialSeed,
   closingMaterialShelfHelp, closingMaterialSignedText, closingMaterialWireText,
   closingMoneyText, closingMomentText, closingObservationMessage,
   closingPendingCorrection, closingPeriod,
@@ -38,7 +38,7 @@ import {
   type Closing, type ClosingCatalogueVariant, type ClosingCountLine, type ClosingMaterialRow,
   type ClosingMaterialUnit, type ClosingRail, type ClosingTab,
   type CorrectionDraft, type CorrectionBody,
-  type DrawerDraft, type MaterialDraft, type PurchaseFundDraft,
+  type CountPayloadLine, type DrawerDraft, type DrawerPayload, type MaterialDraft, type PurchaseFundDraft,
 } from './model';
 import {
   ClosingAPIError, closingErrorMessages, closingHistoryUnavailable, closingRefusalMessage,
@@ -297,14 +297,14 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     }
     // A save sends only what was counted: the rows whose count changed, added rows included.
     const changed = closingCountChanges(rows, counted);
-    let lines;
+    let lines: readonly CountPayloadLine[];
     try { lines = changed.length === 0 ? [] : canonicalCountPayload(changed); }
     catch (failure) {
       setStatus('');
       setProblem(failure instanceof Error && failure.message ? failure.message : closingQuantityMessage);
       return;
     }
-    let drawer;
+    let drawer: DrawerPayload;
     try { drawer = canonicalDrawerPayload(draft, envelope); }
     catch (failure) {
       setStatus('');

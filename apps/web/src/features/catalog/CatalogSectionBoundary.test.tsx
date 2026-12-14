@@ -13,6 +13,15 @@ const shell = (children: ReactNode) => <div>
   <CatalogSectionBoundary>{children}</CatalogSectionBoundary>
 </div>;
 
+// The section of the retry test: it throws while it is broken and counts its own renders, so the
+// boundary has to mount a fresh child instead of re-rendering the one that failed.
+const sectionAttempt = { broken: true, renders: 0 };
+function Section() {
+  sectionAttempt.renders += 1;
+  if (sectionAttempt.broken) throw new Error('el catálogo arrojó');
+  return <p>Matriz de precios cargada</p>;
+}
+
 describe('catalogue section boundary', () => {
   it('contains a throwing section instead of letting it escape the app', () => {
     quietErrors();
@@ -24,22 +33,16 @@ describe('catalogue section boundary', () => {
 
   it('remounts the section on retry so the reader gets a fresh attempt', () => {
     quietErrors();
-    let broken = true;
-    const renders = { count: 0 };
-    function Section() {
-      renders.count += 1;
-      if (broken) throw new Error('el catálogo arrojó');
-      return <p>Matriz de precios cargada</p>;
-    }
+    sectionAttempt.broken = true; sectionAttempt.renders = 0;
     render(shell(<Section />));
     expect(screen.queryByText('Matriz de precios cargada')).not.toBeInTheDocument();
-    const failed = renders.count;
-    broken = false;
+    const failed = sectionAttempt.renders;
+    sectionAttempt.broken = false;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar catálogo' }));
     expect(screen.getByText('Matriz de precios cargada')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     // The section is mounted again, not merely re-rendered: one new child render.
-    expect(renders.count).toBe(failed + 1);
+    expect(sectionAttempt.renders).toBe(failed + 1);
   });
 
   it('keeps the failure contained while the section still throws', () => {

@@ -114,10 +114,6 @@ function fields(value: unknown, keys: readonly string[], required = true): Recor
   if (required && keys.some(key => !Object.hasOwn(record, key))) return invalidResponse();
   return record;
 }
-function text(value: unknown): string {
-  if (typeof value !== 'string' || !value || value.includes('\0') || !value.isWellFormed()) return invalidResponse();
-  return value;
-}
 // Default lossless parsing keeps every digit; numbers are never coerced to a float first.
 function numeric(value: unknown): string {
   if (!(value instanceof LosslessNumber)) return invalidResponse();

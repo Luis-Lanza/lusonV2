@@ -41,6 +41,22 @@ function deferred() {
   const promise = new Promise<Response>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
+
+// The decision screen of the fixture: the shell stays at module level and takes the controller, the
+// owner tag and the record the one test decides for.
+interface DecisionHarnessProps {
+  controller: TransferController;
+  ownerTag: string;
+  env: { record: ReturnType<typeof wire> };
+  privateUnavailable: () => void;
+  noRecord?: boolean;
+}
+function Harness({ controller, ownerTag, env, privateUnavailable, noRecord = false }: DecisionHarnessProps) {
+  const transfers = useTransfers({ controller });
+  const record = parseTransferRecord(JSON.stringify(env.record));
+  return <TransferDecision controller={controller} ownerTag={ownerTag} transfers={transfers}
+    record={noRecord ? null : record} onPrivateUnavailable={privateUnavailable} />;
+}
 function fixture(origin = 1, destination = 2, assigned = destination === 1 ? 1 : origin,
   transport?: (url: string, init: RequestInit) => Promise<Response>) {
   const env: { current: TransferAuthority; record: ReturnType<typeof wire> } = {
@@ -63,13 +79,8 @@ function fixture(origin = 1, destination = 2, assigned = destination === 1 ? 1 :
   vi.stubGlobal('fetch', fetch);
   const ownerTag = transferViewOwner(env.current)!;
   const privateUnavailable = vi.fn();
-  function Harness({ noRecord = false }: { noRecord?: boolean }) {
-    const transfers = useTransfers({ controller });
-    const record = parseTransferRecord(JSON.stringify(env.record));
-    return <TransferDecision controller={controller} ownerTag={ownerTag} transfers={transfers}
-      record={noRecord ? null : record} onPrivateUnavailable={privateUnavailable} />;
-  }
-  const element = (noRecord = false) => <Harness noRecord={noRecord} />;
+  const element = (noRecord = false) => <Harness controller={controller} ownerTag={ownerTag} env={env}
+    privateUnavailable={privateUnavailable} noRecord={noRecord} />;
   return { env, controller, fetch, element, privateUnavailable };
 }
 function open(action: 'approve' | 'reject', send = false) {
@@ -373,7 +384,7 @@ describe('A06a controller-owned uncertain outcome recovery', () => {
   });
   it.each(['approve', 'reject'] as const)('retains unknown %s, explicit GET Pending still unknown, and original same-action POST retry only', async action => {
     let posts = 0;
-    const f = fixture(1, 2, 1, async (url, init) => {
+    const f = fixture(1, 2, 1, async (_url, init) => {
       if (init.method === 'POST' && ++posts === 1) throw new Error('PRIVATE LOST REPLY');
       return reply(wire(1, 2, init.method === 'POST' ? action === 'approve' ? 'approved' : 'rejected' : 'pending'));
     });

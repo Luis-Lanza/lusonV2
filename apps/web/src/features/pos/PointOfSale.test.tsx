@@ -528,10 +528,11 @@ describe('the counter settlement', () => {
   });
 });
 
+function Boom(): never { throw new Error('el punto de venta arrojó'); }
+
 describe('the counter section boundary', () => {
   const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => {});
   afterEach(() => { vi.restoreAllMocks(); });
-  function Boom(): never { throw new Error('el punto de venta arrojó'); }
   const shell = (children: ReactNode) => <div>
     <p>Resto de la aplicación</p>
     <SalesSectionBoundary>{children}</SalesSectionBoundary>

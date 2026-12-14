@@ -26,6 +26,15 @@ function deferred() {
   const promise = new Promise<Response>(yes => { resolve = yes; });
   return { promise, resolve };
 }
+
+// The screen under test mounts the one inventory controller of its own test, so the shell stays at
+// module level and reads the visibility flag the test flips between renders.
+function Parent({ env }: { env: { visible: boolean } }) {
+  const controller = useInventory();
+  const ownerTag = transferViewOwner(controller.getTransferAuthority());
+  return env.visible && ownerTag ? <TransferPending controller={controller} ownerTag={ownerTag}
+    initialDetail={{ ownerTag, id: '1' }} onInventory={() => {}} /> : null;
+}
 function fixture(approved = false, override?: (url: string, init: RequestInit) => Promise<Response> | undefined, actor = 2) {
   const env = { record: original(approved), visible: true };
   const fetch = vi.fn((input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
@@ -46,16 +55,10 @@ function fixture(approved = false, override?: (url: string, init: RequestInit) =
   });
   vi.stubGlobal('fetch', fetch);
   vi.stubGlobal('EventSource', undefined);
-  function Parent() {
-    const controller = useInventory();
-    const ownerTag = transferViewOwner(controller.getTransferAuthority());
-    return env.visible && ownerTag ? <TransferPending controller={controller} ownerTag={ownerTag}
-      initialDetail={{ ownerTag, id: '1' }} onInventory={() => {}} /> : null;
-  }
-  const view = render(<Parent />);
+  const view = render(<Parent env={env} />);
   const remount = () => {
-    env.visible = false; view.rerender(<Parent />);
-    env.visible = true; view.rerender(<Parent />);
+    env.visible = false; view.rerender(<Parent env={env} />);
+    env.visible = true; view.rerender(<Parent env={env} />);
   };
   return { env, fetch, view, remount };
 }

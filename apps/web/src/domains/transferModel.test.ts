@@ -25,17 +25,17 @@ describe('T10 personal activity', () => {
 
 // One published line: the shared catalogue identity of its own kind plus the moved
 // quantity, exactly as the server composes it for a battery and for a product.
-export function batteryWire(variant_id: number, quantity = '9223372036854775807',
+function batteryWire(variant_id: number, quantity = '9223372036854775807',
   battery = { brand: 'Brand', model: 'Model', capacity_ah: '0.000001', polarity: 'L' }) {
   return { variant_id, kind: 'battery', name: `${battery.brand} · ${battery.model}`,
     detail: `${battery.capacity_ah} Ah · ${battery.polarity}`, battery, fields: null, quantity };
 }
-export function productWire(variant_id: number, quantity = '9223372036854775807') {
+function productWire(variant_id: number, quantity = '9223372036854775807') {
   return { variant_id, kind: 'other', name: 'Agua acidulada', detail: 'volumen en L: 5 L', battery: null,
     fields: [{ name: 'volumen en L', kind: 'number', unit: 'L', number: '5' }], quantity };
 }
 // Flat DTO fixture matches httpapi.transferDTO, not the inventory wire format.
-export function wireRecord(overrides: Record<string, unknown> = {}) {
+function wireRecord(overrides: Record<string, unknown> = {}) {
   return {
     id: '9007199254740993', reference: 'TR-9007199254740993', kind: 'request_stock', status: 'pending',
     creator_location_id: 2, creator_location_name: 'Sucursal A',
@@ -46,7 +46,7 @@ export function wireRecord(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
-export function createInput(): TransferCreateInput {
+function createInput(): TransferCreateInput {
   return { kind: 'request_stock', counterparty_location_id: 1, retry_key: 'opaque_key_000001',
     items: [{ variant_id: 201, quantity: '9007199254740993' }, { variant_id: 1, quantity: '2' }] };
 }
@@ -62,12 +62,12 @@ it('derives dynamic routes without changing the original three-location routes',
   for (const flow of ['request:4', 'request:32768', 'direct:1', 'request:02']) expect(() => transferDirection(4, flow as TransferFlow)).toThrow();
 });
 
-export function dispatchWire(overrides: Record<string, unknown> = {}) {
+function dispatchWire(overrides: Record<string, unknown> = {}) {
   return wireRecord({ status: 'in_transit', decision_location_id: 1,
     decided_at: '2026-04-03T00:00:00.000000001Z', dispatch_location_id: 1,
     dispatched_at: '2026-04-03T00:00:00.000000002Z', ...overrides });
 }
-export function receiptWire(overrides: Record<string, unknown> = {}) {
+function receiptWire(overrides: Record<string, unknown> = {}) {
   return { ...dispatchWire(), status: 'received', receipt_location_id: 2,
     received_at: '2026-04-03T00:00:00.000000003Z',
     receipt: { items: [{ variant_id: 2147483647, expected_quantity: '9223372036854775807',
@@ -76,7 +76,7 @@ export function receiptWire(overrides: Record<string, unknown> = {}) {
 }
 
 // C1 emits cancellation metadata, not a fabricated rejection or approval.
-export function cancellationWire(approved = false, overrides: Record<string, unknown> = {}) {
+function cancellationWire(approved = false, overrides: Record<string, unknown> = {}) {
   return wireRecord({ status: 'cancelled', cancellation_location_id: 2,
     cancelled_at: '2026-04-03T00:00:00.000000002Z',
     ...(approved ? { decision_location_id: 1, decided_at: '2026-04-03T00:00:00.000000001Z' } : {}),

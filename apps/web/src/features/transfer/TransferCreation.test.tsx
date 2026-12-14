@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import TransferCreation from './TransferCreation';
 import { identityOf, type Item, type Metadata } from '../../domains/model';
-import { loadSourceInventory, SourceInventoryError, type SourceCatalog } from './sourceInventory';
+import { type loadSourceInventory, SourceInventoryError, type SourceCatalog } from './sourceInventory';
 import type { TransferAuthority } from '../../useInventory';
 import { createTransferRecovery } from './transferRecovery';
 import { addCartItem, createTransferCart, reviewCart } from './transferCart';
@@ -45,6 +45,21 @@ function chooseBattery() {
 }
 const add = () => screen.getByRole('button', { name: 'Añadir Modelo 1 L' });
 const flow = (value: string) => fireEvent.change(screen.getByLabelText('Tipo de transferencia'), { target: { value } });
+
+// The probe of the masking test: it renders the screen's own output inside a component, so the test
+// reads the element the screen returned before passive effects may clear the held cart.
+interface ProbeState {
+  readonly props: Parameters<typeof TransferCreation>[0];
+  checked: boolean;
+}
+function Probe({ probe }: { probe: ProbeState }) {
+  const output = TransferCreation(probe.props);
+  if (probe.checked) {
+    // Render the returned subtree before passive effects may clear the held cart.
+    expect(JSON.stringify(output, (key, value) => key === '_owner' || key === '_store' ? undefined : typeof value === 'bigint' ? String(value) : value)).not.toContain('Modelo 1');
+  }
+  return output;
+}
 
 it('offers every metadata branch as a destination and preserves its physical source', async () => {
   const expanded = { ...metadata, locations: [...metadata.locations, { id: 4, name: 'Sucursal C' }] };
@@ -269,23 +284,14 @@ describe('R04b2b workspace', () => {
   });
   it.each(['epoch', 'account', 'assignment', 'unready', 'anonymous'])('masks all raw private UI in the same render on %s change', async changed => {
     const h = harness(); const loader = vi.fn<typeof loadSourceInventory>(async source => catalog(source));
-    const props = { controller: h.controller, metadata, loader, onBack: vi.fn() };
-    let checked = false;
-    function Probe() {
-      const output = TransferCreation(props);
-      if (checked) {
-        // Render the returned subtree before passive effects may clear the held cart.
-        expect(JSON.stringify(output, (key, value) => key === '_owner' || key === '_store' ? undefined : typeof value === 'bigint' ? String(value) : value)).not.toContain('Modelo 1');
-      }
-      return output;
-    }
-    const view = render(<Probe />); chooseBattery(); await screen.findByRole('button', { name: 'Añadir Modelo 1 L' });
+    const probe: ProbeState = { props: { controller: h.controller, metadata, loader, onBack: vi.fn() }, checked: false };
+    const view = render(<Probe probe={probe} />); chooseBattery(); await screen.findByRole('button', { name: 'Añadir Modelo 1 L' });
     fireEvent.click(add());
     const next = changed === 'epoch' ? authority(2, 2) : changed === 'account' ? authority(2, 1, 99) : changed === 'assignment' ? authority(3) : changed === 'anonymous' ? { epoch: 1, ready: false, session: null } : { ...authority(), ready: false };
-    h.set(next); checked = true;
+    h.set(next); probe.checked = true;
     // Prevent a new successful flight so the probe remains about the render fence.
     loader.mockImplementation(() => new Promise(() => {}));
-    view.rerender(<Probe />);
+    view.rerender(<Probe probe={probe} />);
     expect(screen.queryByText(/Modelo 1/)).not.toBeInTheDocument();
   });
   it('rejects saved row handlers when latest readiness changes before a rerender', async () => {

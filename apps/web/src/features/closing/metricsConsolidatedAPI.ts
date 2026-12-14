@@ -159,7 +159,7 @@ export function parseConsolidatedMetrics(raw: string): readonly ConsolidatedBran
   const rows = value.map(rowValue);
   rows.forEach((row, index) => {
     if (index > 0 && rows[index - 1].branch_location_id >= row.branch_location_id) {
-      return invalidResponse();
+      invalidResponse();
     }
   });
   return Object.freeze(rows);

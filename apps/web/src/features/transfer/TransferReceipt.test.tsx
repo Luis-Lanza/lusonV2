@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../../App';
-import TransferReceipt, { ReceiptPreview, type TransferReceiptProps } from './TransferReceipt';
+import { ReceiptPreview } from './TransferReceipt';
 import { identityOf } from '../../domains/model';
 import { parseTransferRecord, previewTransferReceipt } from '../../domains/transferModel';
 
@@ -243,7 +243,7 @@ describe('U3e unexpected and mixed receipt preview', () => {
     const inputs = within(dialog).getAllByRole('textbox');
     const values = [(BigInt(sent) - 1n).toString(), (BigInt(sent) + 1n).toString()];
     expect(inputs).toHaveLength(2);
-    inputs.forEach((input, index) => fireEvent.change(input, { target: { value: values[index] } }));
+    inputs.forEach((input, index) => { fireEvent.change(input, { target: { value: values[index] } }); });
     fireEvent.click(screen.getByRole('button', { name: 'Revisar recepción' }));
     const table = within(dialog).getByRole('table', { name: 'Revisión de cantidades recibidas' });
     expect(table.querySelectorAll('tbody tr')).toHaveLength(2);

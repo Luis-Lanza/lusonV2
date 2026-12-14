@@ -708,7 +708,7 @@ describe('adjustment realtime refresh', () => {
     await within(drawer).findByText('CAR · NS40ZL');
     const historiesBefore = h.histories().length;
     const catalogsBefore = h.catalogs().length;
-    listeners.forEach(listener => listener());
+    listeners.forEach(listener => { listener(); });
     await waitFor(() => expect(h.histories().length).toBeGreaterThan(historiesBefore));
     await waitFor(() => expect(h.catalogs().length).toBeGreaterThan(catalogsBefore));
   });

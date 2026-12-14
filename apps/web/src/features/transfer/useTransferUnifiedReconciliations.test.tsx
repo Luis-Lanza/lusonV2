@@ -25,10 +25,19 @@ function setup() {
   const onConfirmed = vi.fn();
   const options: TransferUnifiedReconciliationsOptions = { controller, record: f.record, api, onConfirmed };
   const mount = () => renderHook((p: TransferUnifiedReconciliationsOptions) => useTransferUnifiedReconciliations(p), { initialProps: options });
-  return { ...f, authority, controller, api, options, onConfirmed, mount, invalidate: () => listeners.forEach(fn => fn()) };
+  return { ...f, authority, controller, api, options, onConfirmed, mount, invalidate: () => listeners.forEach(fn => { fn(); }) };
 }
 const input = { variant_id: 1, operation_key: 'unified-proposal-0001', expected_revision: '0',
   dispatch_quantity: '4', arrival_quantity: '3', retained_quantity: '1', retained_at_origin: true, reason: ' verified ' };
+
+// The pane of the invalidation test: the hook runs at the top of a module-level component, so the
+// published snapshot is the only thing the test can observe.
+function Pane({ options }: { options: TransferUnifiedReconciliationsOptions }) {
+  const view = useTransferUnifiedReconciliations(options);
+  return <div><span data-testid="snapshot">{view.snapshot?.request_id.toString() ?? 'none'}</span>
+    <span data-testid="reason">{view.prepared?.payload.reason ?? 'none'}</span>
+    <button onClick={() => view.prepare('propose', input)}>Prepare</button></div>;
+}
 it('never POSTs from effects, preserves exact retry across remount and confirms only exact read evidence', async () => {
   const f = setup(); let h = f.mount();
   await waitFor(() => expect(h.result.current.snapshot).not.toBeNull());
@@ -68,13 +77,7 @@ it.each(['generation', 'epoch', 'unready', 'account', 'location'] as const)('syn
 });
 it('invalidation clears already-rendered private DOM without a parent render or getter polling', async () => {
   const f = setup();
-  function Pane() {
-    const view = useTransferUnifiedReconciliations(f.options);
-    return <div><span data-testid="snapshot">{view.snapshot?.request_id.toString() ?? 'none'}</span>
-      <span data-testid="reason">{view.prepared?.payload.reason ?? 'none'}</span>
-      <button onClick={() => view.prepare('propose', input)}>Prepare</button></div>;
-  }
-  const h = render(<Pane />), dom = within(h.container);
+  const h = render(<Pane options={f.options} />), dom = within(h.container);
   await waitFor(() => expect(dom.getByTestId('snapshot')).toHaveTextContent('123'));
   fireEvent.click(dom.getByRole('button', { name: 'Prepare' }));
   expect(dom.getByTestId('reason')).toHaveTextContent('verified');

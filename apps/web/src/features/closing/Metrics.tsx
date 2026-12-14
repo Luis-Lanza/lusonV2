@@ -62,8 +62,6 @@ const initialMetricsState: MetricsState = Object.freeze({
 const units = (value: number): string => closingMaterialQuantityText('unit', BigInt(value) * 1000n);
 const kilos = (value: bigint): string => closingMaterialQuantityText('kg', value);
 
-/** Shown where a figure the contract does not state would otherwise be read as a zero (S8). */
-const metricsNotCounted = 'Sin contar';
 const metricsNoSheet =
   'El acumulado no tiene planilla: cada rendición se llevó la suya.';
 

@@ -405,7 +405,6 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
           </>}
         </div>
         {items.length > 0 && <div className="pos-cards">{items.map(item => {
-          const label = variantLabel(item);
           const reasonID = blockedReason(item.variant_id);
           const identity = item.identity;
           const battery = identity?.battery ?? null;

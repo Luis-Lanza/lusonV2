@@ -166,7 +166,7 @@ describe('the transport of the case contract', () => {
   it('registers the verdict with the reported destination and the motive, and nothing about the loan (S7)', async () => {
     let sent: Record<string, unknown> = {};
     // The reply of a claim resolved after the change: the loan destination stays empty (S5, S7).
-    const api = createWarrantyCasesAPI(stub((url, init) => {
+    const api = createWarrantyCasesAPI(stub((_url, init) => {
       sent = JSON.parse(String(init.body)) as Record<string, unknown>;
       return json(resolvedCase({ loan_destination: null }));
     }));

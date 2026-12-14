@@ -1113,8 +1113,6 @@ export function parseClosingPage(raw: string): ClosingPage {
   return Object.freeze({ page, page_size, total_closings, closings: Object.freeze(closings) });
 }
 
-const namedFacts: readonly ClosingErrorCode[] = ['count_pending', 'fund_exceeds_drawer', 'settlement_live'];
-
 /** Parses one admitted refusal, with the fact it names beside the code. */
 export function parseClosingRefusal(raw: string, status: number): ClosingRefusal {
   const admitted = closingAdmittedErrors.get(status);

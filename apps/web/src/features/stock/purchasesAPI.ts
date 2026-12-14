@@ -455,18 +455,18 @@ function periodsValue(value: unknown): readonly PurchasePeriod[] {
   periods.forEach((period, index) => {
     const identity = [period.kind, period.closing_id ?? '-', period.from ?? '-', period.to ?? '-',
       period.label].join('|');
-    if (seen.has(identity)) return invalidResponse();
+    if (seen.has(identity)) invalidResponse();
     seen.add(identity);
-    if (period.kind === 'pending' && index !== 0) return invalidResponse();
-    if (period.kind === 'all' && index !== periods.length - 1) return invalidResponse();
+    if (period.kind === 'pending' && index !== 0) invalidResponse();
+    if (period.kind === 'all' && index !== periods.length - 1) invalidResponse();
     if (period.kind === 'settlement') {
       // The live settlement is the last settlement of the branch: a closed one after it, or an
       // ascending closing id, is not the history this server read.
-      if (live > 0 || (period.closing_id ?? 0) >= previousClosing) return invalidResponse();
+      if (live > 0 || (period.closing_id ?? 0) >= previousClosing) invalidResponse();
       previousClosing = period.closing_id ?? 0;
     }
     if (period.kind === 'open') {
-      if (live > 0) return invalidResponse();
+      if (live > 0) invalidResponse();
       live += 1;
     }
   });

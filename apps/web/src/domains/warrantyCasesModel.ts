@@ -337,7 +337,7 @@ function record(value: unknown): WarrantyCase {
   // case already holds, and the release that sells the unit bound for the branch's shelf states the `closed`
   // it writes, because it is the act that closes that case (073). The server derives this same phase from the
   // same last event and refuses a document where the two disagree, so the screen keeps that one rule.
-  const phase = events.reduce<WarrantyPhase>((current, entry) => entry.phase, 'received');
+  const phase = events.reduce<WarrantyPhase>((_, entry) => entry.phase, 'received');
   if (phase !== row.phase) return invalid();
   return {
     ...row, verdict, reported_destination: reported, loan_destination: loanDestination,

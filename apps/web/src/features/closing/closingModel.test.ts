@@ -27,7 +27,7 @@ import {
   closingMaterialSignedText, closingMaterialWireText, closingOfferedTabs,
   closingPendingCorrectionMarker, closingTabAfter, closingTabLabels,
   closingTabMarker, closingTabOrder, closingTabsLabel, emptyMaterialDraft, materialDraftFrom,
-  type Closing, type ClosingCatalogueVariant, type ClosingBatteryLine, type ClosingCountLine,
+  type Closing, type ClosingCatalogueVariant, type ClosingCountLine,
   type ClosingCorrection, type ClosingProductLine,
   type ClosingMaterialLine, type ClosingOffer, type ClosingPurchaseFund, type ClosingRound,
   type MaterialCountedInput,

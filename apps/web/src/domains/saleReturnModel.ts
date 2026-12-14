@@ -12,7 +12,7 @@
 import { moneyCents } from '../shared/money';
 import { newTransferRetryKey } from './transferModel';
 import type {
-  SaleDetail, SaleDetailLine, SalesErrorCode, SaleReturnDocument, SaleReturnErrorCode, SaleReturnKind,
+  SaleDetail, SaleDetailLine, SalesErrorCode, SaleReturnErrorCode, SaleReturnKind,
   SaleReturnLineInput, SaleReturnRowState, SaleReturnStatus,
 } from './salesAPI';
 

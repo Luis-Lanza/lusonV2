@@ -702,9 +702,9 @@ describe('the rounds of the settlement (S15)', () => {
 
 describe('the screen when there is nothing to decide (S14)', () => {
   it.each([
-    ['open', 'Abierta', /todavía no propuso/],
-    ['closed', 'Cerrada', /ya está cerrada/],
-  ])('is read-only in %s and names why', async (status, tag, reason) => {
+    ['open', 'Abierta'],
+    ['closed', 'Cerrada'],
+  ])('is read-only in %s and names why', async (status, tag) => {
     const document = status === 'open' ? open() : closed();
     const h = server(document);
     await ready(h);

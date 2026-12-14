@@ -1139,8 +1139,7 @@ function moneyFigure(cents: bigint): string {
   return cents < 0n ? `− ${figure}` : figure;
 }
 
-function moneyBalance(difference: bigint | null,
-  expected: bigint): { value: string; tone: ClosingMaterialTone; difference: boolean } {
+function moneyBalance(difference: bigint | null): { value: string; tone: ClosingMaterialTone; difference: boolean } {
   if (difference === null) return { value: 'Sin contar', tone: 'zero', difference: false };
   if (difference === 0n) return { value: closingDifferenceName(difference), tone: 'zero', difference: false };
   return { value: closingSignedText(difference), tone: difference < 0n ? 'neg' : 'pos', difference: true };
@@ -1153,10 +1152,10 @@ function moneyBalance(difference: bigint | null,
  * account is read in its own unit and named on its own.
  */
 export function closingBalanceStrip(facts: ClosingBalanceFacts): readonly ClosingBalance[] {
-  const cash = moneyBalance(facts.cash_difference_cents, facts.cash_expected_cents);
+  const cash = moneyBalance(facts.cash_difference_cents);
   const fund = facts.fund_expected_cents === null
     ? { value: 'Sin sobre', tone: 'zero' as ClosingMaterialTone, difference: false }
-    : moneyBalance(facts.fund_difference_cents, facts.fund_expected_cents);
+    : moneyBalance(facts.fund_difference_cents);
   return Object.freeze([
     Object.freeze({
       key: 'cash' as const,

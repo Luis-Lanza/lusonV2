@@ -1,4 +1,4 @@
-import { initialQuery, parseInventory, queryURL, validSearch, type Item, type Kind, type KindFilter, type Location } from '../../domains/model';
+import { initialQuery, parseInventory, queryURL, validSearch, type Inventory, type Item, type Kind, type KindFilter, type Location } from '../../domains/model';
 import { createHttp } from '../../shared/http';
 import { validTransferLocation, type TransferLocationID } from '../../domains/transferModel';
 
@@ -68,7 +68,7 @@ export async function loadSourceInventory(source: TransferLocationID, options: S
     if (reply.status !== 200) throw new SourceInventoryError(reply.status === 401 ? 'unauthenticated' : 'unavailable', reply.status);
     const malformed = () => new SourceInventoryError('malformed', reply.status);
     if (!reply.json) throw malformed();
-    let data;
+    let data: Inventory;
     try { data = parseInventory(reply.raw); } catch { throw malformed(); }
     if (data.location.id !== source || data.page !== page || data.page_size !== PAGE_SIZE
       || (total !== undefined && data.total_variants !== total)

@@ -481,20 +481,20 @@ function periodsValue(value: unknown): readonly MetricsPeriod[] {
   periods.forEach((period, index) => {
     const identity = [period.kind, period.closing_id ?? '-', period.from ?? '-', period.to ?? '-',
       period.label].join('|');
-    if (seen.has(identity)) return invalidResponse();
+    if (seen.has(identity)) invalidResponse();
     seen.add(identity);
-    if (period.kind === 'all' && index !== periods.length - 1) return invalidResponse();
+    if (period.kind === 'all' && index !== periods.length - 1) invalidResponse();
     // The window since the last cut is the most recent stretch of the branch and is published once,
     // before every settlement: anywhere else it is not a selector this server wrote (S4).
-    if (period.kind === 'current' && index !== 0) return invalidResponse();
+    if (period.kind === 'current' && index !== 0) invalidResponse();
     if (period.kind === 'settlement') {
       // The live settlement is the newest of the branch: a closed one after it, or an ascending
       // closing id, is not the history this server read.
-      if (live > 0 || (period.closing_id ?? 0) >= previousClosing) return invalidResponse();
+      if (live > 0 || (period.closing_id ?? 0) >= previousClosing) invalidResponse();
       previousClosing = period.closing_id ?? 0;
     }
     if (period.kind === 'open') {
-      if (live > 0) return invalidResponse();
+      if (live > 0) invalidResponse();
       live += 1;
     }
   });
@@ -707,10 +707,10 @@ function topModelsValue(value: unknown): readonly MetricsModel[] {
   const models = value.map(modelValue);
   const seen = new Set<number>();
   models.forEach((model, index) => {
-    if (seen.has(model.catalog_entry_id)) return invalidResponse();
+    if (seen.has(model.catalog_entry_id)) invalidResponse();
     seen.add(model.catalog_entry_id);
     // The ranking is by units and never by money: units only descend.
-    if (index > 0 && model.units > models[index - 1].units) return invalidResponse();
+    if (index > 0 && model.units > models[index - 1].units) invalidResponse();
   });
   return Object.freeze(models);
 }
@@ -785,7 +785,7 @@ function todayValue(value: unknown): MetricsToday {
   movements.forEach((movement, index) => {
     // The list reads from the oldest movement to the newest: an order nobody wrote is another answer.
     if (index > 0 && Date.parse(movement.occurred_at) < Date.parse(movements[index - 1].occurred_at)) {
-      return invalidResponse();
+      invalidResponse();
     }
   });
   return Object.freeze({
