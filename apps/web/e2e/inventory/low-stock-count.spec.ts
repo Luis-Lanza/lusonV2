@@ -11,12 +11,19 @@ import { warehouseRole } from '../warranty/harness';
  * El número no se escribe a mano: se lee el contrato del contador (`GET /api/inventory/low-stock/counts`,
  * que no nombra ninguna ubicación) y se contrasta con el que el panel imprime. El mismo número se
  * contrasta además con el total del listado angostado de la sucursal, que es el predicado con el que el
- * contrato compone el contador.
+ * contrato compone el contador: las dos lecturas son de la MISMA ubicación.
  *
- * Para que la prueba de S8 signifique algo, la corrida arregla una batería que es stock bajo en el
- * Almacén y no lo es en la sucursal A: nace con saldo cero en todo local y la sucursal A la cuenta por
- * encima del umbral de baterías. Así el contador del Almacén y el de la sucursal A difieren, y el
- * operador consulta el del Almacén mientras el panel sigue mostrando el suyo.
+ * S8 se afirma sobre hechos que no pueden cancelarse, nunca sobre un total de otro local —dos agregados
+ * de dos locales pueden compensarse y miden el estado que la suite dejó, no la regla—:
+ *
+ *  1. una variante concreta es fila del listado angostado del Almacén y no del de la sucursal, leída por
+ *     variante;
+ *  2. el número del panel es el del contrato del contador de la sesión —la ubicación asignada— leído
+ *     mientras la pantalla consulta el Almacén, y no cambia al cambiar de pestaña.
+ *
+ * Para que el hecho (1) signifique algo, la corrida arregla una batería que es stock bajo en el Almacén
+ * y no lo es en la sucursal A: nace con saldo cero en todo local y la sucursal A la cuenta por encima
+ * del umbral de baterías.
  */
 
 test('el contador de Inventario cuenta la sucursal asignada y no la ubicación consultada',
@@ -34,19 +41,18 @@ test('el contador de Inventario cuenta la sucursal asignada y no la ubicación c
       locationId: branch.locationId, kind: 'all', stock: 'low',
     });
     expect(Number(counts.total_count)).toBe(ownLow.total_variants);
-    // La batería de la corrida está por encima del umbral en la sucursal y en cero en el Almacén, así
-    // que las dos consultas del mismo predicado, una por local, no coinciden: la variante es una fila
-    // baja del Almacén y no lo es de la sucursal.
+    // La batería de la corrida es stock bajo en el Almacén y no lo es en la sucursal. Se afirma por
+    // variante, en los dos sentidos: es una fila del listado angostado del Almacén con su físico, y no
+    // es una fila del listado angostado de la sucursal.
     const warehouseRow = await inventoryPage(branch, {
       locationId: 1, kind: 'all', stock: 'low', search: battery.model,
     });
     const branchRow = await inventoryPage(branch, {
       locationId: branch.locationId, kind: 'all', stock: 'low', search: battery.model,
     });
-    expect(warehouseRow.items.map(item => item.variant_id)).toEqual([battery.variantId]);
-    expect(branchRow.total_variants).toBe(0);
-    const warehouseLow = await inventoryPage(branch, { locationId: 1, kind: 'all', stock: 'low' });
-    expect(warehouseLow.total_variants).toBeGreaterThan(ownLow.total_variants);
+    expect(warehouseRow.items.map(item => [item.variant_id, item.existing, item.available]))
+      .toEqual([[battery.variantId, 0, 0]]);
+    expect(branchRow.items).toEqual([]);
 
     // El panel abre el inventario de la sesión y el contador publica el total del contrato.
     await openInventory(page);
@@ -62,7 +68,13 @@ test('el contador de Inventario cuenta la sucursal asignada y no la ubicación c
     await expect(stockTabs(page).getByRole('button', { name: /^Almacén/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.app-header')).toContainText('Ubicación asignada: Sucursal A');
     await expect(badge).toHaveText(counts.total_count);
-    expect(counts.total_count).not.toBe(String(warehouseLow.total_variants));
+    // El contrato del contador, leído otra vez mientras la pantalla consulta el Almacén, sigue
+    // contestando la ubicación asignada de la sesión: el panel publica ese número, no el del local que
+    // se está mirando (S8). Ninguna de las dos lecturas nombra una ubicación, así que lo que la prueba
+    // afirma es que el panel no siguió a la pestaña.
+    const countsWhileConsulting = await lowStockCounts(branch);
+    expect(countsWhileConsulting).toEqual(counts);
+    await expect(badge).toHaveText(countsWhileConsulting.total_count);
 
     // Y volver a la propia ubicación tampoco lo mueve: el contador nunca dependió de la pestaña.
     await stockTabs(page).getByRole('button', { name: /^Sucursal A/ }).click();
