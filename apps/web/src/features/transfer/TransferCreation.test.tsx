@@ -75,8 +75,22 @@ it('offers every metadata branch as a destination and preserves its physical sou
   expect(screen.getByRole('heading', { name: 'Disponibilidad en Sucursal C' })).toBeVisible();
 });
 
-describe('W2 direct warehouse workspace', () => {
-  it.each([2, 3])('creates destination %s only from an explicit immutable warehouse review', async destination => {
+// The catalogue read belongs to the owner, the flow and the kind. A caller that hands the screen a
+// different loader asks for nothing by itself: the request count never follows a render.
+it('does not re-read the catalogue when only the loader identity changes', async () => {
+  const h = harness();
+  const first = vi.fn<typeof loadSourceInventory>(async () => catalog());
+  const { rerender } = render(<TransferCreation controller={h.controller} metadata={metadata} loader={first} onBack={vi.fn()} />);
+  chooseBattery();
+  await waitFor(() => expect(first).toHaveBeenCalledTimes(1));
+  const second = vi.fn<typeof loadSourceInventory>(async () => catalog());
+  rerender(<TransferCreation controller={h.controller} metadata={metadata} loader={second} onBack={vi.fn()} />);
+  await act(async () => {});
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(second).not.toHaveBeenCalled();
+});
+
+describe('W2 direct warehouse workspace', () => {  it.each([2, 3])('creates destination %s only from an explicit immutable warehouse review', async destination => {
     const h = harness(authority(1)); const recovery = createTransferRecovery();
     const loader = vi.fn<typeof loadSourceInventory>(async source => catalog(source));
     const confirmation = deferred<Response>();

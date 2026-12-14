@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createUnifiedReconciliationAPI, type UnifiedReconciliationAPI } from './transferUnifiedReconciliationAPI';
 import { captureDecisionRecord, decisionOwner, matchesDecisionRecord, type DecisionOwner } from './transferDecisionRecovery';
 import { sameCountOwner } from './transferCountCorrectionRecovery';
@@ -45,8 +45,10 @@ export function useTransferUnifiedReconciliations({ controller, record, enabled 
   try { if (record) { captured = captureDecisionRecord(record); if (captured.status !== 'received') captured = null; } } catch { /* Invalid scope stays private-empty. */ }
   const owner = decisionOwner(controller.getTransferAuthority());
   store.synchronize(owner);
-  const context: Context = { controller, source: record, record: captured, owner, enabled: enabled && !!captured && !!owner,
-    api: injectedAPI ?? defaultAPI, store };
+  const scopeAPI = injectedAPI ?? defaultAPI;
+  const scopeEnabled = enabled && !!captured && !!owner;
+  const context: Context = { controller, source: record, record: captured, owner, enabled: scopeEnabled,
+    api: scopeAPI, store };
   store.select(owner, context.enabled ? captured : null);
   const latest = useRef(context); latest.current = context;
   const observer = useRef(onConfirmed); observer.current = onConfirmed;
@@ -60,7 +62,9 @@ export function useTransferUnifiedReconciliations({ controller, record, enabled 
       writes.current.delete(f); f.abort.abort(); f.context.store.release(f.ticket);
     }
   }, []);
-  function valid(c: Context): boolean {
+  // Every one of these four is a call-time operation over this hook's own refs and flights, so
+  // their identity is stable: a render neither restarts nor aborts the read it started.
+  const valid = useCallback((c: Context): boolean => {
     if (!mounted.current || !sameContext(c, latest.current)) return false;
     const now = decisionOwner(c.controller.getTransferAuthority()); c.store.synchronize(now);
     if (!sameCountOwner(c.owner, now)) { cancel(c); return false; }
@@ -69,9 +73,11 @@ export function useTransferUnifiedReconciliations({ controller, record, enabled 
       if (!matchesDecisionRecord(c.record!, source) || !matchesDecisionRecord(source, c.record!)) throw new Error('Changed record scope');
     } catch { c.store.select(now, null); cancel(c); return false; }
     return true;
-  }
-  function notify(c: Context, op: UnifiedReconciliationOperation) { if (valid(c)) observer.current?.(Object.freeze({ ...c.owner! }), op); }
-  async function load(c: Context, explicit: boolean) {
+  }, [cancel]);
+  const notify = useCallback((c: Context, op: UnifiedReconciliationOperation) => {
+    if (valid(c)) observer.current?.(Object.freeze({ ...c.owner! }), op);
+  }, [valid]);
+  const load = useCallback(async (c: Context, explicit: boolean) => {
     if (!valid(c)) return;
     if (read.current) {
       const f = read.current; read.current = null; f.abort.abort(); f.context.store.releaseRead(f.ticket);
@@ -99,8 +105,8 @@ export function useTransferUnifiedReconciliations({ controller, record, enabled 
       if (read.current === flight) read.current = null;
       c.store.releaseRead(ticket);
     }
-  }
-  async function write(c: Context, ticket: UnifiedReconciliationWriteTicket) {
+  }, [notify, valid]);
+  const write = useCallback(async (c: Context, ticket: UnifiedReconciliationWriteTicket) => {
     const flight: WriteFlight = { context: c, ticket, abort: new AbortController() }; writes.current.add(flight);
     const current = () => writes.current.has(flight) && !flight.abort.signal.aborted && valid(c) && c.store.isWriteCurrent(ticket);
     try {
@@ -125,23 +131,31 @@ export function useTransferUnifiedReconciliations({ controller, record, enabled 
       if ([401, 403, 404].includes(safe.status!)) cancel(c);
       if (safe.status === 401 && valid(c)) await c.controller.settleUnauthorized(c.owner!.epoch);
     } finally { writes.current.delete(flight); c.store.release(ticket); }
-  }
+  }, [cancel, load, notify, valid]);
   const ownerKey = owner ? JSON.stringify(owner) : '';
   const recordKey = captured ? JSON.stringify(captured, (_k, v: unknown) => typeof v === 'bigint' ? v.toString() : v) : '';
+  // The scope a passive read belongs to: the immutable evidence keys, the enabled flag, the injected
+  // seams and the controller readers a flight is fenced by. `recordKey` and `ownerKey` are read here
+  // so that only they -- never the caller's record object or this render's controller object -- decide
+  // when the scope is rebuilt and the read below restarts.
+  const scope = useMemo<Context>(() => {
+    void recordKey; void ownerKey;
+    void controller.getTransferAuthority; void controller.settleUnauthorized;
+    return { ...latest.current, enabled: scopeEnabled, api: scopeAPI, store };
+  }, [scopeEnabled, scopeAPI, store, recordKey, ownerKey,
+    controller.getTransferAuthority, controller.settleUnauthorized]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; cancel(); }; }, [cancel]);
   useEffect(() => store.subscribe(() => { if (mounted.current) revision(n => n + 1); }), [store]);
   useEffect(() => {
-    if (!context.enabled) return;
-    void load(context, false);
+    if (!scope.enabled) return;
+    void load(scope, false);
     const off = controller.subscribeTransferInvalidation(() => {
-      if (valid(context)) void load(context, false);
-      else if (mounted.current && sameContext(context, latest.current)) revision(n => n + 1);
+      if (valid(scope)) void load(scope, false);
+      else if (mounted.current && sameContext(scope, latest.current)) revision(n => n + 1);
     });
-    return () => { off(); cancel(context); };
+    return () => { off(); cancel(scope); };
     // Scope is immutable evidence plus private owner scalars, not parent object identity.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [controller.getTransferAuthority, controller.subscribeTransferInvalidation, controller.settleUnauthorized,
-    context.api, store, context.enabled, recordKey, ownerKey, cancel]);
+  }, [scope, controller.subscribeTransferInvalidation, load, valid, cancel]);
   function state() { return valid(context) ? store.state(owner, captured!) : store.state(null, captured!); }
   return {
     get snapshot() { return state().snapshot; },

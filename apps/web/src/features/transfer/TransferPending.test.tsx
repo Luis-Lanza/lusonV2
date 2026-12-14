@@ -577,6 +577,14 @@ describe('F6 closed participant detail', () => {
     f.env.current.ready = false; view.rerender(f.element({ ownerTag: f.ownerTag, id: record.id }));
     expect(document.body).not.toHaveTextContent(record.reference);
   });
+  it('settles a terminal selected document without re-reporting stock every render', async () => {
+    const original = wire(1, 2, '9007199254740993', 'approved');
+    const record = { ...original, status: 'cancelled', cancellation_location_id: original.creator_location_id, cancelled_at: correctionStamp };
+    const f = fixture(1, url => url === `/api/transfers/${record.id}` ? Promise.resolve(reply(record)) : undefined);
+    render(f.element({ ownerTag: f.ownerTag, id: record.id }));
+    await screen.findByRole('heading', { name: record.reference });
+    expect(document.querySelector('.transfer-terminal-detail')).not.toBeNull();
+  });
   it('keeps direct rejection invalid at the decoder boundary', () => {
     expect(() => parseTransferRecord(JSON.stringify({ ...wire(1, 3, '99', 'rejected'), kind: 'direct_shipment',
       creator_location_id: 1, creator_location_name: locations[0] }))).toThrow();

@@ -263,11 +263,13 @@ export function useInventory() {
     }
   }
 
-  function cancelReads() {
+  // Retiring every read is a call-time operation over this hook's own refs, so its identity is
+  // stable: a render never restarts an effect that cancels reads.
+  const cancelReads = useCallback(() => {
     readGeneration.current++; inFlight.current = null;
     for (const controller of active.current) controller.abort();
     active.current.clear();
-  }
+  }, []);
   function clearProtected() {
     neutralProbe.current?.cancel(); neutralProbe.current = null;
     cancelReads();
@@ -277,9 +279,10 @@ export function useInventory() {
     csrf.current = ''; authorityState.current.session = null; setSession(null);
     restitutionRecovery.synchronize(null);
   }
-  function current(auth: number, read?: number) {
-    return mounted.current && authGeneration.current === auth && (read === undefined || readGeneration.current === read);
-  }
+  // A read is current only while its authority and its generation are. The guard reads refs alone,
+  // so its identity is stable and listing it in a dependency list cannot restart a read.
+  const current = useCallback((auth: number, read?: number) =>
+    mounted.current && authGeneration.current === auth && (read === undefined || readGeneration.current === read), []);
   function initial(next: Session) {
     csrf.current = next.csrf_token; authorityState.current.session = next; setSession(next);
     if (next.authenticated && next.identity.must_change_password === false) {
@@ -483,10 +486,27 @@ export function useInventory() {
     catalogue: () => notifyCatalogueInvalidation(),
     warranty: () => notifyWarrantyInvalidation() });
 
+  // The three lifecycles of this hook -- session restoration, the absolute expiry deadline and
+  // the login query transition -- are read at the moment they act. Their per-render identity is
+  // not a reason to restart a bootstrap, reschedule a deadline or re-issue a read, so they are
+  // held here and the effects below list only the values that really decide when they run.
+  const sessionLifecycle = useRef({ restore, stopRealtime, expire });
+  sessionLifecycle.current = { restore, stopRealtime, expire };
+  // A read reads the metadata it already has unless the job is a full one; the cached value is
+  // read at call time and is never a reason to run the read effect again.
+  const cachedMetadata = useRef(metadata);
+  cachedMetadata.current = metadata;
+  // The query transition of a read (a location the server retired) retires that read first.
+  const change = useCallback((patch: Partial<Query>, paging = false) => {
+    cancelReads(); setData(null); setResultsError('');
+    setJob(previous => ({ sequence: previous.sequence + 1, reason: 'manual', full: false }));
+    setQuery(previous => ({ ...previous, ...patch, page: paging ? patch.page ?? previous.page : 1 }));
+  }, [cancelReads]);
+
   useEffect(() => {
-    mounted.current = true; void restore();
+    mounted.current = true; void sessionLifecycle.current.restore();
     return () => {
-      mounted.current = false; stopRealtime(); authGeneration.current++; cancelReads(); csrf.current = '';
+      mounted.current = false; sessionLifecycle.current.stopRealtime(); authGeneration.current++; cancelReads(); csrf.current = '';
       for (const controller of privateActive.current) controller.abort();
       privateActive.current.clear();
       restitutionRecovery.synchronize(null);
@@ -496,8 +516,7 @@ export function useInventory() {
       if (gate) { gate.uncertain = true; gate.cancelTimeout(); gate.controller.abort(); }
     };
     // Session restoration is a mount operation, never a login POST.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [cancelReads, restitutionRecovery]);
 
   useEffect(() => {
     if (!session?.authenticated || authBusy) return;
@@ -505,12 +524,12 @@ export function useInventory() {
     let timer: ReturnType<typeof setTimeout>;
     function schedule() {
       const remaining = deadline - Date.now();
-      timer = setTimeout(remaining > 2147483647 ? schedule : expire, Math.max(0, Math.min(remaining, 2147483647)));
+      timer = setTimeout(remaining > 2147483647 ? schedule : () => sessionLifecycle.current.expire(), Math.max(0, Math.min(remaining, 2147483647)));
     }
     schedule();
     return () => clearTimeout(timer);
-    // Absolute expiry never renews through passive probes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Absolute expiry never renews through passive probes, and the expiry handler is read when the
+    // deadline fires: the timer is scheduled once per granted session, not once per render.
   }, [session, authBusy]);
 
   useEffect(() => {
@@ -529,8 +548,9 @@ export function useInventory() {
     }
     void (async () => {
       try {
-        const meta = !metadata || job.full
-          ? parseMetadata(await request('/api/inventory/metadata', { signal: controller.signal }, 200, passive)) : metadata;
+        const cached = cachedMetadata.current;
+        const meta = !cached || job.full
+          ? parseMetadata(await request('/api/inventory/metadata', { signal: controller.signal }, 200, passive)) : cached;
         if (!current(auth, read) || controller.signal.aborted) return;
         setMetadata(meta);
         if (!meta.locations.some(location => location.id === query.location)) {
@@ -549,7 +569,7 @@ export function useInventory() {
         }
       } catch (error) {
         if (!current(auth, read)) return;
-        if (error instanceof HTTPError && error.status === 401) expire();
+        if (error instanceof HTTPError && error.status === 401) sessionLifecycle.current.expire();
         else setResultsError(errorMessage(error));
       } finally {
         active.current.delete(controller);
@@ -561,15 +581,9 @@ export function useInventory() {
     })();
     return () => { controller.abort(); active.current.delete(controller); if (inFlight.current === pending) inFlight.current = null; if (readGeneration.current === read) readGeneration.current++; };
     // Each job captures its query, reason and epoch; callbacks never alter headers
-    // of an in-flight request. Metadata is not a separate effect dependency.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, query, job, authBusy]);
-
-  function change(patch: Partial<Query>, paging = false) {
-    cancelReads(); setData(null); setResultsError('');
-    setJob(previous => ({ sequence: previous.sequence + 1, reason: 'manual', full: false }));
-    setQuery(previous => ({ ...previous, ...patch, page: paging ? patch.page ?? previous.page : 1 }));
-  }
+    // of an in-flight request. The metadata already read and the expiry handler are read
+    // at call time, so neither one can restart or duplicate this request.
+  }, [session, query, job, authBusy, current, change]);
   async function mutationBarrier(): Promise<boolean> {
     const gate = bootstrap.current;
     if (gate) { await gate.settled; if (gate.uncertain) return false; }

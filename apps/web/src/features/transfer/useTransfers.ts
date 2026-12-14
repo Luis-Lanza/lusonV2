@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { TransferController } from '../../useInventory';
+import type { TransferAuthority, TransferController } from '../../useInventory';
+import type { Recovery } from '../../useRealtime';
 import type { Session } from '../../domains/model';
 import { captureDecisionRecord, decisionOwner, matchesDecisionRecord, satisfiesDecision, type DecisionFlight, type TransferDecision } from './transferDecisionRecovery';
 import type { CancellationFlight } from './transferCancellationRecovery';
@@ -30,20 +31,25 @@ function participant(record: TransferRecord, assigned: number) {
 }
 
 type ReadConfig<T> = {
-  controller: TransferController; epoch: number; identity: string; enabled: boolean; key: string;
+  getTransferAuthority: () => TransferAuthority; settleUnauthorized: (expectedEpoch: number) => Promise<Recovery>;
+  epoch: number; identity: string; enabled: boolean; key: string;
   discardOnRefresh?: boolean;
   read: (signal: AbortSignal, passive: boolean) => Promise<T>;
 };
 // Instance-owned list, detail and counts lanes share lifecycle fences, not data.
 function useParticipantRead<T extends TransferPage | TransferRecord | TransferCounts>(config: ReadConfig<T>) {
   const latest = useRef(config); latest.current = config;
+  // The scope this lane re-reads on: its authority readers and the immutable key/reason. The
+  // lane's own `read` implementation is a new closure each render and is read at call time, so
+  // it is deliberately not one of them.
+  const { getTransferAuthority, settleUnauthorized, epoch, identity, enabled, key, discardOnRefresh } = config;
   const [job, setJob] = useState({ sequence: 0, epoch: -1, passive: true });
   const [state, setState] = useState({ epoch: -1, key: '', data: null as T | null, busy: false, error: null as TransferAPIError | null });
   const pending = useRef<{ controller: AbortController; dirty: boolean } | null>(null);
   const queued = useRef<{ epoch: number; passive: boolean; dirty: boolean } | null>(null);
   const cancel = useCallback(() => { pending.current?.controller.abort(); pending.current = null; }, []);
   const refresh = useCallback((passive: boolean) => {
-    const c = latest.current; const authority = c.controller.getTransferAuthority();
+    const c = latest.current; const authority = c.getTransferAuthority();
     if (!authority.ready || authority.epoch !== c.epoch || sessionIdentity(authority.session) !== c.identity || (passive && !c.enabled)) return;
     if (c.discardOnRefresh) setState({ epoch: c.epoch, key: c.key, data: null, busy: true, error: null });
     if (passive && pending.current) { pending.current.dirty = true; return; }
@@ -57,20 +63,20 @@ function useParticipantRead<T extends TransferPage | TransferRecord | TransferCo
   }, [cancel]);
   useEffect(() => {
     cancel();
-    if (!config.enabled) {
+    const c: ReadConfig<T> = { ...latest.current, getTransferAuthority, settleUnauthorized, epoch, identity, enabled, key, discardOnRefresh };
+    if (!c.enabled) {
       queued.current = null;
       setState({ epoch: -1, key: '', data: null, busy: false, error: null });
       setJob(previous => previous.passive ? previous : { ...previous, passive: true });
       return;
     }
-    const c = config;
     const flight = { controller: new AbortController(), dirty: queued.current?.epoch === c.epoch && queued.current.dirty === true };
     queued.current = null; pending.current = flight;
     const valid = () => {
-      const authority = c.controller.getTransferAuthority(); const now = latest.current;
+      const authority = c.getTransferAuthority(); const now = latest.current;
       return pending.current === flight && authority.ready && authority.epoch === c.epoch
         && sessionIdentity(authority.session) === c.identity
-        && now.controller.getTransferAuthority === c.controller.getTransferAuthority && now.identity === c.identity
+        && now.getTransferAuthority === c.getTransferAuthority && now.identity === c.identity
         && now.enabled && now.epoch === c.epoch && now.key === c.key;
     };
     if (!valid()) { cancel(); return; }
@@ -85,7 +91,7 @@ function useParticipantRead<T extends TransferPage | TransferRecord | TransferCo
         if (!valid()) return;
         const safe = sanitized(error);
         setState({ epoch: c.epoch, key: c.key, data: null, busy: false, error: safe });
-        if (safe.status === 401) await c.controller.settleUnauthorized(c.epoch);
+        if (safe.status === 401) await c.settleUnauthorized(c.epoch);
       } finally {
         if (valid()) {
           pending.current = null;
@@ -95,11 +101,11 @@ function useParticipantRead<T extends TransferPage | TransferRecord | TransferCo
       }
     })();
     return cancel;
-    // Each lane captures an immutable key/reason/authority for the request.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config.controller.getTransferAuthority, config.enabled, config.epoch, config.identity, config.key, job, cancel]);
+    // Each lane captures an immutable key/reason/authority for the request: `c` above is that
+    // capture, rebuilt only from the values listed here, never from the caller's object identity.
+  }, [getTransferAuthority, settleUnauthorized, enabled, epoch, identity, key, discardOnRefresh, job, cancel]);
   function visible() {
-    const authority = config.controller.getTransferAuthority();
+    const authority = config.getTransferAuthority();
     return config.enabled && authority.ready && authority.epoch === config.epoch
       && sessionIdentity(authority.session) === config.identity
       && state.epoch === config.epoch && state.key === config.key;
@@ -118,7 +124,8 @@ export function useTransfers({ controller, api: injectedAPI, listEnabled = false
   const currentView = view.identity === identity ? { ...view, epoch } : { epoch, identity, query: initialQuery(), id: null };
   const query = currentView.query; const selectedID = currentView.id;
   const assigned = session?.authenticated ? session.identity.location.id : null;
-  const list = useParticipantRead({ controller, epoch, identity, enabled: ready && listEnabled, key: identity + transferListPath(query),
+  const list = useParticipantRead({ getTransferAuthority: controller.getTransferAuthority,
+    settleUnauthorized: controller.settleUnauthorized, epoch, identity, enabled: ready && listEnabled, key: identity + transferListPath(query),
     read: async (signal, passive) => {
       const page = await api.list(query, { signal, passive });
       if (page.page !== (query.page ?? 1) || page.page_size !== (query.page_size ?? 25) || page.status !== (query.status ?? 'pending')
@@ -129,14 +136,16 @@ export function useTransfers({ controller, api: injectedAPI, listEnabled = false
       validateTransferActions(page, assigned!);
       return page;
     } });
-  const detail = useParticipantRead({ controller, epoch, identity, enabled: ready && detailEnabled && !!selectedID, key: identity + (selectedID ?? ''),
+  const detail = useParticipantRead({ getTransferAuthority: controller.getTransferAuthority,
+    settleUnauthorized: controller.settleUnauthorized, epoch, identity, enabled: ready && detailEnabled && !!selectedID, key: identity + (selectedID ?? ''),
     read: async (signal, passive) => {
       const record = await api.detail(selectedID!, { signal, passive });
       participant(record, assigned!);
       if (record.id !== selectedID) throw new TransferAPIError('invalid_response', 200);
       return record;
     } });
-  const counts = useParticipantRead({ controller, epoch, identity, enabled: ready && countsEnabled,
+  const counts = useParticipantRead({ getTransferAuthority: controller.getTransferAuthority,
+    settleUnauthorized: controller.settleUnauthorized, epoch, identity, enabled: ready && countsEnabled,
     key: identity + '/api/transfers/counts', discardOnRefresh: true, read: signal => api.counts({ signal }) });
   const callbacks = useRef({ list: list.refresh, detail: detail.refresh, counts: counts.refresh });
   callbacks.current = { list: list.refresh, detail: detail.refresh, counts: counts.refresh };
@@ -148,15 +157,23 @@ export function useTransfers({ controller, api: injectedAPI, listEnabled = false
       const now = controller.getTransferAuthority();
       if (now.ready && now.epoch === epoch && sessionIdentity(now.session) === identity) invalidate();
     });
-  }, [controller.subscribeTransferInvalidation, epoch, identity, ready, invalidate]);
+  }, [controller.getTransferAuthority, controller.subscribeTransferInvalidation, epoch, identity, ready, invalidate]);
   const creation = useRef<{ epoch: number; controller: AbortController } | null>(null);
   const [submission, setSubmission] = useState({ epoch: -1, busy: false, error: null as TransferAPIError | null });
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; creation.current?.controller.abort(); creation.current = null; }; }, []);
   useEffect(() => {
-    if (view.epoch !== epoch || view.identity !== identity) setView(currentView);
+    // A new authority retires the view and the creation it admitted. The view is derived here
+    // instead of read, so its per-render identity is never what re-runs this effect, and an epoch
+    // bump under the same identity keeps the query and the selection this authority admitted.
+    setView(previous => previous.epoch === epoch && previous.identity === identity
+      ? previous
+      : previous.identity === identity ? { ...previous, epoch } : { epoch, identity, query: initialQuery(), id: null });
     creation.current?.controller.abort(); creation.current = null;
     setSubmission({ epoch, busy: false, error: null });
+    // Readiness is a trigger of its own: a withheld authority retires the creation in flight even
+    // when the epoch and the identity it was admitted under are unchanged.
+    void ready;
   }, [epoch, identity, ready]);
   function changeQuery(patch: TransferQuery) {
     // Validate exact admitted fields before merging; no search/flow/actor filters.

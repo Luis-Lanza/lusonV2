@@ -156,9 +156,13 @@ export default function TransferReceipt(props: TransferReceiptProps) {
     && (reviewAttempt.phase === 'confirmed' || reviewAttempt.phase === 'conflict') ? reviewAttempt.result : null;
   const reviewConfirmed = !!reviewResult && reviewAttempt?.phase === 'confirmed';
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // Focus follows the reviewed record and its step, never the values being typed: a keystroke
+  // rewrites the review object and must not steal focus from the input it is writing to.
+  const reviewRecord = visibleReview?.record ?? null;
+  const reviewStep = visibleReview?.step ?? null;
   useEffect(() => {
-    if (visibleReview) { if (busy) dialog.current?.focus(); else close.current?.focus(); }
-  }, [visibleReview?.record, visibleReview?.step, busy]);
+    if (reviewRecord && reviewStep) { if (busy) dialog.current?.focus(); else close.current?.focus(); }
+  }, [reviewRecord, reviewStep, busy]);
   if (!permitted) return null;
   const record = props.record;
   const authority = controller.getTransferAuthority();

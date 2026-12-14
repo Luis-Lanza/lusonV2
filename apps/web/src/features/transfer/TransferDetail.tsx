@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { TransferController, SourceInventoryController } from '../../useInventory';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { TransferAuthority, TransferController, SourceInventoryController } from '../../useInventory';
 import { loadSourceInventory, SourceInventoryError, type SourceCatalog } from './sourceInventory';
 import { transferQuantityTotal, type TransferRecord } from '../../domains/transferModel';
 import { transferViewOwner } from './ui';
@@ -33,12 +33,15 @@ export interface TransferDetailProps {
 }
 
 // Local render/handler fence only. Nothing here becomes a decision/retry identity.
-export function detailAuthority(controller: TransferController): string {
-  const a = controller.getTransferAuthority();
+export function detailAuthorityOf(read: () => TransferAuthority): string {
+  const a = read();
   const s = a.session;
   return a.ready && s?.authenticated ? JSON.stringify([a.epoch, a.sessionGeneration ?? 0,
     s.identity.account_id, s.identity.username, s.identity.location.id, s.identity.location.name,
     s.csrf_token, s.expires_at]) : '';
+}
+export function detailAuthority(controller: TransferController): string {
+  return detailAuthorityOf(controller.getTransferAuthority);
 }
 export function transferStatusLabel(record: TransferRecord) {
   return record.status === 'pending' ? 'Pendiente de aprobación' : record.status === 'approved' ? record.kind === 'direct_shipment' ? 'Pendiente de despacho' : 'Aprobada' : record.status === 'in_transit' ? 'En tránsito' : record.status === 'received' ? 'Recibida' : record.status === 'cancelled' ? 'Cancelada' : 'Rechazada';
@@ -112,6 +115,16 @@ function ResolveDifferenceAction({ masked, onSelect }: { masked: boolean; onSele
   </div>;
 }
 
+// The advisory origin stock of one document belongs to exactly one read of it: the fence, the
+// record and the refresh generation that admitted the read. Both the render and the report to the
+// parent derive it from those values, never from the advice object of a previous render.
+type StockRead = { fence: string; id: string; generation: number; stock: StockAdvice };
+function stockAdvice(state: StockRead | null, fence: string, id: string | undefined,
+  stockGeneration: number, pending: boolean): StockAdvice {
+  return state?.fence === fence && state.id === id && state.generation === stockGeneration && pending
+    ? state.stock : { catalog: null, busy: pending, unavailable: false };
+}
+
 export default function TransferDetail(props: TransferDetailProps) {
   const { controller, ownerTag } = props;
   const fence = detailAuthority(controller);
@@ -122,17 +135,29 @@ export default function TransferDetail(props: TransferDetailProps) {
   const source = record?.origin_location_id;
   const id = record?.id;
   const pending = record?.status === 'pending';
+  // The origin stock this screen shows is the advice read for this external refresh generation.
+  const stockGeneration = props.stockRefresh ?? 0;
+  // Advisory availability: a battery document keeps the reading it always did, while a document
+  // holding a product asks for both kinds so every line shows the origin stock of its own identity.
+  const productLines = record !== null && !record.items.every(line => line.kind === 'battery');
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const managementScope = JSON.stringify([fence, ownerTag, id, record?.status, record?.kind,
     record?.origin_location_id, record?.destination_location_id]);
   const [management, setManagement] = useState<{ scope: string; token: number; trigger: HTMLElement } | null>(null);
   const entrySerial = useRef(0);
-  useEffect(() => { setManagement(null); }, [managementScope]);
-  const [state, setState] = useState<{ fence: string; id: string; stock: StockAdvice } | null>(null);
+  useEffect(() => {
+    // The open management entry belongs to the scope it was opened in: a retired scope closes it,
+    // and the render already hides any entry of another scope.
+    setManagement(previous => previous && previous.scope === managementScope ? previous : null);
+  }, [managementScope]);
+  const [state, setState] = useState<StockRead | null>(null);
   const mounted = useRef(false);
   const flight = useRef<{ abort: AbortController; dirty: boolean } | null>(null);
   const refresh = useRef<() => void>(() => {});
-  const current = () => mounted.current && permitted && detailAuthority(controller) === fence;
+  // The pane's own guard over this hook's refs and the fence it is bound to: stable, so no effect
+  // restarts because a render happened.
+  const current = useCallback(() => mounted.current && permitted && detailAuthorityOf(controller.getTransferAuthority) === fence,
+    [controller.getTransferAuthority, permitted, fence]);
   useEffect(() => {
     mounted.current = true;
     if (!permitted || !pending || !source || !id) return () => { mounted.current = false; };
@@ -140,21 +165,18 @@ export default function TransferDetail(props: TransferDetailProps) {
     const valid = () => active && current();
     const read = () => {
       if (!valid()) return;
-      setState({ fence, id, stock: { catalog: null, busy: true, unavailable: false } });
+      setState({ fence, id, generation: stockGeneration, stock: { catalog: null, busy: true, unavailable: false } });
       if (flight.current) { flight.current.dirty = true; return; }
       const job = { abort: new AbortController(), dirty: false };
       flight.current = job;
-      // Advisory availability: a battery document keeps the reading it always did,
-      // while a document holding a product asks for both kinds so every line of it
-      // can show the origin stock of its own identity.
-      const adviceKind = record.items.every(line => line.kind === 'battery') ? undefined : 'all';
+      const adviceKind = productLines ? 'all' : undefined;
       void loadSourceInventory(source, { signal: job.abort.signal, reason: 'passive', kind: adviceKind }).then(catalog => {
         if (valid() && flight.current === job && !job.dirty) {
-          setState({ fence, id, stock: { catalog, busy: false, unavailable: false } });
+          setState({ fence, id, generation: stockGeneration, stock: { catalog, busy: false, unavailable: false } });
         }
       }).catch((error: unknown) => {
         if (!valid() || flight.current !== job || job.dirty) return;
-        setState({ fence, id, stock: { catalog: null, busy: false, unavailable: true } });
+        setState({ fence, id, generation: stockGeneration, stock: { catalog: null, busy: false, unavailable: true } });
         if (error instanceof SourceInventoryError && error.status === 401) void controller.settleUnauthorized(controller.getTransferAuthority().epoch);
       }).finally(() => {
         if (!valid() || flight.current !== job) return;
@@ -173,12 +195,17 @@ export default function TransferDetail(props: TransferDetailProps) {
       flight.current = null;
       refresh.current = () => {};
     };
-  }, [controller.getTransferAuthority, controller.subscribeSourceInventoryInvalidation, permitted, fence, source, id, pending, props.stockRefresh]);
-  const stock: StockAdvice = state?.fence === fence && state.id === id && pending
-    ? state.stock : { catalog: null, busy: pending, unavailable: false };
+    // The advisory read belongs to this document, its origin and this refresh generation; the
+    // refresh seam itself is read at call time.
+  }, [controller.getTransferAuthority, controller.settleUnauthorized, controller.subscribeSourceInventoryInvalidation,
+    current, permitted, fence, source, id, pending, productLines, stockGeneration]);
+  const stock = stockAdvice(state, fence, id, stockGeneration, pending);
   useEffect(() => {
-    if (permitted && record) props.onStock?.(stock, record.id);
-  }, [props.onStock, state, permitted, id, pending]);
+    // Report the advice once per real change: the values below are the whole shape of it, while the
+    // advice object and the record are rebuilt on every render and would re-trigger on each one.
+    if (!permitted || id === undefined) return;
+    props.onStock?.(stockAdvice(state, fence, id, stockGeneration, pending), id);
+  }, [props.onStock, permitted, state, fence, id, pending, stockGeneration]);
   if (!permitted || !record) return null;
   const terminal = record.status !== 'pending';
   const direct = record.kind === 'direct_shipment';

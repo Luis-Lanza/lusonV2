@@ -32,10 +32,13 @@ export default function TransferCancellation(props: TransferCancellationProps) {
   const busy = attempt?.phase === 'inFlight';
   const unresolved = busy || attempt?.phase === 'uncertain';
   const visibleReview = permitted && review?.fence === fence ? review : null;
+  // Whether this confirmation is on screen. The layout effect below isolates the background for
+  // exactly that transition, so it lists this flag instead of the review object it draws from.
+  const reviewOpen = !!visibleReview;
   // Restore background attributes before the shared hook restores detail focus.
   useLayoutEffect(() => {
     const backdrop = dialog.current?.parentElement;
-    if (!visibleReview || !backdrop) return;
+    if (!reviewOpen || !backdrop) return;
     const previous = new Map<Element, { inert: string | null; hidden: string | null }>();
     const isolateSiblings = () => {
       for (let branch: Element | null = backdrop; branch && branch !== document.body; branch = branch.parentElement) {
@@ -56,7 +59,7 @@ export default function TransferCancellation(props: TransferCancellationProps) {
         if (value.hidden === null) element.removeAttribute('aria-hidden'); else element.setAttribute('aria-hidden', value.hidden);
       }
     };
-  }, [!!visibleReview]);
+  }, [reviewOpen]);
   const focus = useTransferModalFocus({ active: !!visibleReview, id: props.record?.id, fence, current, binding: props.modalFocus });
   const queueFocus = () => { if (visibleReview) focus.queue({ id: visibleReview.record.id, fence: visibleReview.fence, trigger: visibleReview.trigger }); };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Kind, Metadata } from '../../domains/model';
 import { batteryRows, groupItems, rowLabel, validSearch } from '../../domains/model';
 import { filterSourceInventory, loadSourceInventory, SourceInventoryError } from './sourceInventory';
@@ -31,12 +31,14 @@ type Held = { owner: string; flow: TransferFlow; cart: TransferCart };
 export default function TransferCreation({ controller, metadata, onBack, loader = loadSourceInventory, recovery: injectedRecovery, onDetail }: TransferCreationProps) {
   const [isolatedRecovery] = useState(createTransferRecovery);
   const recovery = injectedRecovery ?? isolatedRecovery;
-  const cachedFlow = () => {
+  // The two conserved selections of a draft are read from the recovery store at call time, so
+  // their identity is stable and no effect restarts because a render happened.
+  const cachedFlow = useCallback(() => {
     const snapshot = recovery.getCurrent(controller.getTransferAuthority);
     if (snapshot) return transferFlow(snapshot.direction.creator_location_id, snapshot.attempt.kind, snapshot.attempt.counterparty_location_id);
     const session = controller.getTransferAuthority().session;
     return session?.authenticated && session.identity.location.id === 1 ? 'directA' : 'requestWarehouse';
-  };
+  }, [controller.getTransferAuthority, recovery]);
   // Fence every raw private read before effects: readiness is not a saved permission.
   const authority = controller.getTransferAuthority();
   const key = owner(authority);
@@ -45,7 +47,8 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const flowRef = useRef(flow);
   // The catalogue kind of this document: chosen before any catalogue is read, and
   // the one kind the picker offers. A conserved archive names its own kind.
-  const cachedKind = (): Kind | null => recovery.getCurrent(controller.getTransferAuthority)?.items[0]?.kind ?? null;
+  const cachedKind = useCallback((): Kind | null =>
+    recovery.getCurrent(controller.getTransferAuthority)?.items[0]?.kind ?? null, [controller.getTransferAuthority, recovery]);
   const [kind, setKind] = useState<Kind | null>(cachedKind);
   const kindRef = useRef(kind);
   kindRef.current = kind;
@@ -84,15 +87,15 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const draftOwner = useRef(key);
   const read = useRef<(reason: 'manual' | 'passive') => void>(() => {});
 
-  function current() {
+  const current = useCallback(() => {
     const latest = controller.getTransferAuthority();
     return latest.ready && owner(latest) === key && activeKey.current === key && mounted.current ? latest : null;
-  }
-  function abortRead() {
+  }, [controller.getTransferAuthority, key]);
+  const abortRead = useCallback(() => {
     sequence.current++;
     flight.current?.abort.abort();
     flight.current = null;
-  }
+  }, []);
   read.current = reason => {
     const captured = current();
     if (!captured || !captured.session?.authenticated) return;
@@ -133,7 +136,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; abortRead(); };
-  }, []);
+  }, [abortRead]);
   useEffect(() => {
     abortRead(); activeKey.current = allowed ? key : null;
     setFence(allowed ? key : null);
@@ -155,7 +158,9 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
       else read.current('passive');
     });
     return () => { detach(); abortRead(); activeKey.current = null; };
-  }, [allowed, key, controller.getTransferAuthority, controller.subscribeSourceInventoryInvalidation, loader]);
+    // The catalogue read belongs to this owner and this kind; the loader and the guards above are
+    // read at call time through `read.current`, so neither can restart it.
+  }, [allowed, key, current, abortRead, cachedFlow, cachedKind, controller.subscribeSourceInventoryInvalidation]);
   useEffect(() => { if (pending) cancel.current?.focus(); else trigger.current?.focus(); }, [pending]);
 
   // Do not even inspect held.cart, error strings or row inputs outside this fence.

@@ -4,7 +4,7 @@ import { useTransfers } from './useTransfers';
 import { validTransferLocation, transferQuantityTotal, type TransferActionReason, type TransferRecord } from '../../domains/transferModel';
 import TransferActionSummary from './TransferActionSummary';
 import { transferActionLabels, transferActionWaiting } from './transferActionView';
-import TransferDetail, { detailAuthority, type DetailController, type StockAdvice } from './TransferDetail';
+import TransferDetail, { detailAuthority, detailAuthorityOf, type DetailController, type StockAdvice } from './TransferDetail';
 import TransferDecision from './TransferDecision';
 import { Icon } from '../../shared/ui/icons';
 import TransferDispatch from './TransferDispatch';
@@ -67,26 +67,29 @@ export default function TransferPending(props: TransferPendingProps) {
   useLayoutEffect(() => { focusMounted.current = true; return () => { focusMounted.current = false; }; }, []);
   const [masked, setMasked] = useState<{ fence: string; id: string } | null>(null);
   const [stock, setStock] = useState<{ fence: string; id: string; advice: StockAdvice } | null>(null);
-  const receiveStock = useCallback((advice: StockAdvice, id: string) => {
-    if (transferViewOwner(props.controller.getTransferAuthority()) === props.ownerTag) {
-      setStock({ fence: detailAuthority(props.controller), id, advice });
-    }
-  }, [props.controller.getTransferAuthority, props.ownerTag]);
-  const [stockRefresh, setStockRefresh] = useState(0);
   const fence = detailAuthority(props.controller);
-  const current = () => !!fence && detailAuthority(props.controller) === fence
-    && transferViewOwner(props.controller.getTransferAuthority()) === props.ownerTag;
+  const readAuthority = props.controller.getTransferAuthority;
+  // The fence and the authority reader are the whole scope of this handoff: the advice a detail
+  // pane reports belongs to the fence it was read under, so the callback never changes per render.
+  const receiveStock = useCallback((advice: StockAdvice, id: string) => {
+    if (transferViewOwner(readAuthority()) === props.ownerTag) {
+      setStock({ fence, id, advice });
+    }
+  }, [readAuthority, fence, props.ownerTag]);
+  const [stockRefresh, setStockRefresh] = useState(0);
+  const current = useCallback(() => !!fence && detailAuthorityOf(readAuthority) === fence
+    && transferViewOwner(readAuthority()) === props.ownerTag, [fence, readAuthority, props.ownerTag]);
   useEffect(() => {
     if (consumed.current || !current()) return;
     // Inspect even the routed ID only after checking the minimal owner metadata.
     if (props.initialDetail?.ownerTag !== props.ownerTag) return;
     consumed.current = true;
     transfers.selectDetail(props.initialDetail.id);
-  }, [permitted, props.ownerTag, props.initialDetail, transfers.selectDetail]);
+  }, [current, props.ownerTag, props.initialDetail, transfers.selectDetail]);
   useEffect(() => {
     if (props.routedDetail === undefined || !current()) return;
     if (transfers.selectedID !== props.routedDetail) transfers.selectDetail(props.routedDetail);
-  }, [permitted, props.ownerTag, props.routedDetail, transfers.selectDetail]);
+  }, [props.routedDetail, transfers.selectedID, transfers.selectDetail, current]);
   // Fence private DTOs and IDs before reading getters, while keeping hooks unconditional.
   const selected = permitted ? transfers.selectedID : null;
   const decision = permitted ? transfers.decision : null;

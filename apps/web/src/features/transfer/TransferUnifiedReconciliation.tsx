@@ -51,9 +51,17 @@ export default function TransferUnifiedReconciliation({ controller, record, reco
     hook.cancel(); setOpening(null);
   }
   // The selected menu item is removed before this effect. Preserve its stable
-  // Gestiones opener instead of capturing body (or a detached menu item).
-  useEffect(() => { if (entryFocusKey !== undefined) open(entryTrigger ?? document.activeElement as HTMLElement); }, [entryFocusKey, entryTrigger]);
-  useEffect(() => { setOpening(null); }, [record, fence]);
+  // Gestiones opener instead of capturing body (or a detached menu item). The opener itself is
+  // read at call time: its per-render identity must not open the dialog again.
+  const openLatest = useRef(open);
+  openLatest.current = open;
+  useEffect(() => { if (entryFocusKey !== undefined) openLatest.current(entryTrigger ?? document.activeElement as HTMLElement); }, [entryFocusKey, entryTrigger]);
+  useEffect(() => {
+    // The dialog is state of the record and the fence it was opened over, and closing is
+    // unconditional: a new record object of the same id closes it too.
+    void record; void fence;
+    setOpening(null);
+  }, [record, fence]);
   useLayoutEffect(() => {
     if (!active || !modal.current) return;
     const backdrop = modal.current.parentElement!;
