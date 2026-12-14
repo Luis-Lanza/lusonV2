@@ -17,7 +17,7 @@ export default function Pager({ ariaLabel, rowsLabel, id, unit, ready, pageNumbe
   setPageNumber: Dispatch<SetStateAction<number>>;
   setPageSize: Dispatch<SetStateAction<number>>;
 }) {
-  return <footer className="pager" aria-label={ariaLabel}>
+  return <nav className="pager" aria-label={ariaLabel}>
     <span className="range" aria-live="polite">{ready
       ? `Mostrando ${firstRow}–${lastRow} de ${total} ${total === 1 ? unit.one : unit.many}`
       : 'Sin resultados cargados.'}</span>
@@ -33,5 +33,5 @@ export default function Pager({ ariaLabel, rowsLabel, id, unit, ready, pageNumbe
       <button type="button" disabled={busy || !ready || pageNumber * pageSize >= total}
         onClick={() => setPageNumber(value => value + 1)}>Siguiente página</button>
     </div>
-  </footer>;
+  </nav>;
 }

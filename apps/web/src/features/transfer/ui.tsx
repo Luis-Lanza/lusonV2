@@ -239,7 +239,7 @@ export default function TransferPending(props: TransferPendingProps) {
             <span className="pending-flow" title={kindLabel(row)}>{row.kind === 'direct_shipment' ? 'Envío directo' : row.kind === 'send_to_warehouse' ? 'Envío a Almacén' : kindLabel(row)}</span></div>
             <span className="pending-unit-total">{unitsLabel(transferQuantityTotal(row))}</span></header>
           <Status record={row} />
-          <div aria-label="Tu acción"><RowActions record={row} reasons={page.required_actions?.[row.id]} /></div>
+          <section aria-label="Tu acción"><RowActions record={row} reasons={page.required_actions?.[row.id]} /></section>
           <div className="pending-card-route"><p><span>Ruta:</span> {row.origin_location_name} → {row.destination_location_name}</p>
             <div className="pending-card-participants"><p>Ubicación creadora: <strong>{row.creator_location_name}</strong></p>
               <p>{approverLabel(row)}: <strong>{row.approver_location_name}</strong></p></div>
@@ -253,7 +253,7 @@ export default function TransferPending(props: TransferPendingProps) {
           <button type="button" onClick={() => open(row)} aria-label={`Ver detalle móvil ${row.reference}`}>Ver detalle</button>
         </article>)}</div>}
       </>}
-      <footer className="pager" aria-label="Paginación de transferencias"><form className="page-controls" onSubmit={event => {
+      <nav className="pager" aria-label="Paginación de transferencias"><form className="page-controls" onSubmit={event => {
         event.preventDefault();
         if (!current()) return;
         const value = new FormData(event.currentTarget).get('pending-page');
@@ -271,7 +271,7 @@ export default function TransferPending(props: TransferPendingProps) {
         <span aria-current="page">Página {queryPage}</span>
         <button type="button" disabled={!page || queryPage >= 1000000 || BigInt(queryPage) * BigInt(size) >= page.total_count}
           onClick={() => { if (current() && page && queryPage < 1000000 && BigInt(queryPage) * BigInt(size) < page.total_count) transfers.changeQuery({ page: queryPage + 1 }); }}>Siguiente {plural}</button>
-      </div></footer>
+      </div></nav>
       </section>
     </>}
   </section>;

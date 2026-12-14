@@ -87,9 +87,9 @@ export default function TransferUnifiedReconciliation({ controller, record, reco
   return <section className="unified-reconciliation" aria-label="Conciliación unificada">
     {showEntry && <button type="button" disabled={hook.masked} onClick={e => open(e.currentTarget)}>Resolver diferencia</button>}
     {hook.error && !active && <p role="alert">No se pudo consultar la conciliación. No se sustituyen cantidades vigentes por evidencia histórica.</p>}
-    {active && <div className="unified-backdrop" onClick={e => { if (e.target === e.currentTarget) close(); }}>
+    {active && <div className="unified-backdrop" role="none" onClick={e => { if (e.target === e.currentTarget) close(); }}
+      onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
       <div className="unified-modal" ref={modal} role="dialog" aria-modal="true" aria-labelledby={title} onKeyDown={e => {
-        if (e.key === 'Escape') { e.preventDefault(); close(); }
         if (e.key === 'Tab') {
           const controls = Array.from(modal.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)') ?? []);
           const first = controls[0], last = controls.at(-1);
@@ -99,7 +99,7 @@ export default function TransferUnifiedReconciliation({ controller, record, reco
       }}>
         <header><div><small>{record.reference}</small><h2 id={title}>Resolver diferencia</h2></div><button type="button" onClick={close} aria-label="Cerrar y volver al detalle">×</button></header>
         <div className="unified-body">
-          {!snapshot ? <><p role="status">Conciliación no disponible. No se muestra historia como estado vigente.</p><button onClick={() => void hook.refresh()}>Consultar conciliación</button></> : <>
+          {!snapshot ? <><p role="status">Conciliación no disponible. No se muestra historia como estado vigente.</p><button type="button" onClick={() => void hook.refresh()}>Consultar conciliación</button></> : <>
             <label>Variante<select value={variant} disabled={!!prepared || hook.busy} onChange={e => {
               setVariant(Number(e.target.value)); hook.cancel(); setDispatch(''); setArrival(''); setRetained('0'); setReason(''); setAttested(false);
             }}>{record.items.map(item => <option key={item.variant_id} value={item.variant_id}>{item.name} · {item.detail} · Variante {item.variant_id}</option>)}</select></label>
@@ -113,8 +113,8 @@ export default function TransferUnifiedReconciliation({ controller, record, reco
                 <dt>Sin localizar en origen</dt><dd>{effects.originUnknown.toString()}</dd><dt>Sin localizar en tránsito</dt><dd>{effects.transitUnknown.toString()}</dd><dt>Exceso sin acreditar</dt><dd>{effects.excess.toString()}</dd></dl>}
               <p>{prepared.payload.reason}</p><p className="unified-notice">Sin localizar no equivale a pérdida autorizada. No se cierra ni se compensa automáticamente.</p>
               <p>{prepared.action === 'accept' ? 'La aceptación aplica todos los efectos juntos o ninguno, sujetos a validaciones vigentes.' : 'Proponer o rechazar no mueve stock.'}</p>
-              <button onClick={() => hook.cancel()}>Volver a editar</button>
-              <button className="primary" disabled={hook.busy} onClick={() => { if (current()) void hook.confirm(); }}>Confirmar {labels[prepared.action]}</button>
+              <button type="button" onClick={() => hook.cancel()}>Volver a editar</button>
+              <button type="button" className="primary" disabled={hook.busy} onClick={() => { if (current()) void hook.confirm(); }}>Confirmar {labels[prepared.action]}</button>
             </section> : <>
               {counterparty ? <><h3>Propuesta de la contraparte</h3><p>Salieron: {pending.dispatch_quantity.toString()} · Llegaron: {pending.arrival_quantity.toString()} · Retenidas: {pending.retained_quantity.toString()}</p><p>{pending.reason}</p></> : <div className="unified-fields">
                 <label>Salieron realmente<input inputMode="numeric" value={dispatch} onChange={e => setDispatch(e.target.value)} /></label>
@@ -124,7 +124,7 @@ export default function TransferUnifiedReconciliation({ controller, record, reco
               {origin && <label className="unified-check"><input type="checkbox" checked={attested} onChange={e => setAttested(e.target.checked)} />Verifiqué físicamente la cantidad retenida en origen.</label>}
               <label>Motivo y evidencia<textarea value={reason} onChange={e => setReason(e.target.value)} /></label>
               <p>Cualquiera de las dos ubicaciones puede proponer. La contraparte debe aceptar; solo origen confirma retención física positiva.</p>
-              {counterparty ? <><button disabled={hook.busy || unresolved} onClick={() => review('accept')}>Revisar aceptación</button><button disabled={hook.busy || unresolved} onClick={() => review('reject')}>Revisar rechazo</button></> : <button disabled={hook.busy || unresolved} onClick={() => review('propose')}>Revisar propuesta</button>}
+              {counterparty ? <><button type="button" disabled={hook.busy || unresolved} onClick={() => review('accept')}>Revisar aceptación</button><button type="button" disabled={hook.busy || unresolved} onClick={() => review('reject')}>Revisar rechazo</button></> : <button type="button" disabled={hook.busy || unresolved} onClick={() => review('propose')}>Revisar propuesta</button>}
             </>}
           </>}
           {hook.attempts.map(attempt => <section className="unified-notice" key={attempt.payload.operation_key} aria-label="Estado de operación">
@@ -133,13 +133,13 @@ export default function TransferUnifiedReconciliation({ controller, record, reco
             {'dispatch_quantity' in attempt.payload && <p>Salieron: {attempt.payload.dispatch_quantity.toString()} · Llegaron: {attempt.payload.arrival_quantity.toString()} · Retenidas: {attempt.payload.retained_quantity.toString()}</p>}
             <p>{attempt.payload.reason}</p>
             {['uncertain', 'conflict'].includes(attempt.phase) && <><p>No envíes otra operación con una clave nueva. Consultá el resultado exacto antes de decidir.</p>
-              <button disabled={hook.busy} onClick={() => void hook.recover()}>Consultar operación</button>
-              {attempt.phase === 'uncertain' && <button disabled={hook.busy} onClick={() => void hook.retry(attempt.payload.variant_id)}>Reintentar exactamente la misma operación</button>}
+              <button type="button" disabled={hook.busy} onClick={() => void hook.recover()}>Consultar operación</button>
+              {attempt.phase === 'uncertain' && <button type="button" disabled={hook.busy} onClick={() => void hook.retry(attempt.payload.variant_id)}>Reintentar exactamente la misma operación</button>}
             </>}
           </section>)}
           {message && <p role="alert">{message}</p>}
           {hook.error && <p role="alert">No se confirmó el resultado. Consultá la operación; no se aplican cambios locales.</p>}
-        </div><footer><button onClick={close}>Volver al detalle</button></footer>
+        </div><footer><button type="button" onClick={close}>Volver al detalle</button></footer>
       </div>
     </div>}
   </section>;

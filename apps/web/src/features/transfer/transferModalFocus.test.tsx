@@ -23,12 +23,12 @@ function Harness({ state }: { state: FocusHarnessState }) {
   const focus = useTransferModalFocus({ active, id: state.id, fence: state.fence,
     current: () => state.allowed, binding: { scope: state.scope, restore: state.restore } });
   return <>
-    <button ref={trigger} onClick={() => { focus.begin(); setActive(true); }}>Abrir</button>
-    {active && <button onClick={() => {
+    <button type="button" ref={trigger} onClick={() => { focus.begin(); setActive(true); }}>Abrir</button>
+    {active && <button type="button" onClick={() => {
       const request = { id: state.id, fence: state.fence, trigger: trigger.current! };
       state.saved = () => { focus.queue(state.requestMode === 'snapshot' ? request : { ...request, id: state.id, fence: state.fence }); setActive(false); };
     }}>Retener cierre</button>}
-    <button onClick={() => setActive(false)}>Ocultar automáticamente</button>
+    <button type="button" onClick={() => setActive(false)}>Ocultar automáticamente</button>
   </>;
 }
 

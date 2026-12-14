@@ -329,7 +329,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
       {balances.length > 0 && <>
         {/* S13: the branch confirms the three accounts before accepting, and every balance leads to
             the tab it belongs to. No money figure and no kilogram is ever added to another. */}
-        <div className="closing-balances" role="group" aria-label={closingBalancesLabel}>
+        <fieldset className="closing-balances" aria-label={closingBalancesLabel}>
           {balances.map(balance => <button key={balance.key} type="button"
             className={`closing-balance ${balance.tone}`} aria-pressed={activeTab === balance.tab}
             onClick={() => setTab(balance.tab)}>
@@ -337,7 +337,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
             <strong className={balance.tone}>{balance.value}</strong>
             <em>{balance.detail}</em>
           </button>)}
-        </div>
+        </fieldset>
 
         {/* The tabs are navigation over the one document (S10). The corrections tab joins them only
             when this screen has a correction to read, and it states on the tab itself the correction
@@ -603,7 +603,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
               {/* The expenses the total above is made of, each one with the motive it was recorded with
                   and the note beside it: the branch reads the reason the drawer moved, not only the
                   number it is being charged for (S8, S13). */}
-              {closing.expenses.length > 0 && <div className="closing-expenses" role="group"
+              {closing.expenses.length > 0 && <fieldset className="closing-expenses"
                 aria-label="Gastos del período">
                 <h3>Gastos del período</h3>
                 <ul>
@@ -624,7 +624,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
                       {closingSignedText(closingExpenseEffect(expense))}</strong>
                   </li>)}
                 </ul>
-              </div>}
+              </fieldset>}
             </div>
             {/* The same block the warehouse reads (ClosingWorkspace), with the offer's own rail: the
                 electronic collection is reported on its own and enters no cash identity of the

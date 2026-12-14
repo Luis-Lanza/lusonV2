@@ -449,7 +449,7 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
       </p>}
       {state.phase === 'ready' && sales.length === 0 && <p className="pos-message">Sin ventas para esta consulta.</p>}
       {issued !== '' && <p className="pos-status" role="status">{issued}</p>}
-      <footer className="pager" aria-label="Paginación del historial de ventas">
+      <nav className="pager" aria-label="Paginación del historial de ventas">
         <span className="range" aria-live="polite">{state.page
           ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> ventas</>
           : 'Sin resultados cargados.'}</span>
@@ -466,7 +466,7 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
           <button type="button" aria-label="Página siguiente" disabled={state.page === null || pageNumber * pageSize >= total}
             onClick={() => setPageNumber(value => value + 1)}><span>Siguiente</span>›</button>
         </div>
-      </footer>
+      </nav>
       <p className="pos-hint">El historial es de la sucursal de la sesión: otra sucursal nunca ve estas ventas. El precio cobrado, la serie de cada batería y su plazo quedan congelados en el documento, así que cambiar un precio hoy no altera una venta de ayer.</p>
     </section>
 

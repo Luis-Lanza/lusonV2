@@ -315,7 +315,7 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
             onChange={event => { setBusinessPage(1); setBusinessSearch(event.target.value); }} />
         </label>
       </div>
-      {businesses.length > 0 && <div className="wholesale-picks" role="group" aria-label="Elegir el negocio de esta venta">
+      {businesses.length > 0 && <fieldset className="wholesale-picks" aria-label="Elegir el negocio de esta venta">
         {businesses.map(business => {
           const owing = moneyCents(business.balance) > 0n;
           return <button type="button" key={business.id} className="wholesale-pick"
@@ -329,14 +329,14 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
             </span>
           </button>;
         })}
-      </div>}
+      </fieldset>}
       {businessState.phase === 'loading' && <p className="pos-message" role="status">Consultando el registro de negocios…</p>}
       {businessState.phase === 'error' && <p className="pos-message" role="alert">{businessState.problem}
         <button type="button" disabled={busy} onClick={() => setBusinessRevision(value => value + 1)}>Reintentar negocios</button></p>}
       {businessState.phase === 'ready' && businesses.length === 0
         && <p className="pos-message">Sin negocios para esta consulta.</p>}
       {businessPageData && businessPageData.total_businesses > businessPageData.page_size
-        && <footer className="pager" aria-label="Paginación de negocios">
+        && <nav className="pager" aria-label="Paginación de negocios">
           <span className="range" aria-live="polite">Mostrando {firstBusiness}–{lastBusiness} de {businessTotal}</span>
           <div className="page-controls">
             <button type="button" disabled={busy || businessPage <= 1}
@@ -345,7 +345,7 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
             <button type="button" disabled={busy || businessPage * businessPageData.page_size >= businessTotal}
               onClick={() => setBusinessPage(value => value + 1)}>Siguiente página</button>
           </div>
-        </footer>}
+        </nav>}
       {selected !== null && <p className="wholesale-note" role="status">
         Vendés a <strong>{selected.name}</strong> · {wholesaleBusinessAddressLine(selected)} · arrastra{' '}
         <strong>{formatMoney(moneyCents(selected.balance))}</strong> de sus ventas anteriores, sin vencimiento.
@@ -495,11 +495,11 @@ export default function WholesaleSale({ csrf, fetcher = globalThis.fetch }: Whol
             {!settlement.valid && <p className="pos-banner" role="alert">{settlement.message}</p>}
             {issueProblem !== '' && <p className="pos-banner" role="alert">{issueProblem}</p>}
           </div>
-          <div className="wholesale-keys" aria-label="Atajos del mostrador">
+          <section className="wholesale-keys" aria-label="Atajos del mostrador">
             <span><kbd>F2</kbd> negocio</span><span><kbd>F3</kbd> batería</span>
             <span><kbd>↵</kbd> agregar</span><span><kbd>F4</kbd> cobrado</span>
             <span><kbd>Ctrl</kbd>+<kbd>↵</kbd> confirmar</span>
-          </div>
+          </section>
           <p className="pos-hint">Esta venta no entra en la caja ni en las métricas de ninguna sucursal: es
             plata y stock del Almacén. El papel sale en Carta y dice que no es comprobante fiscal y que no
             lleva garantía.</p>

@@ -18,12 +18,13 @@ const pager = (overrides: Partial<Parameters<typeof HistoryPager>[0]> = {}) => (
 
 it('writes the history pager exactly as the screens write it', () => {
   const { container } = render(<HistoryPager {...pager()} />);
-  const footer = container.firstElementChild;
-  expect(footer?.tagName).toBe('FOOTER');
-  expect(footer?.className).toBe('pager');
-  expect(footer).toHaveAttribute('aria-label', 'Paginación del historial de ajustes');
-  expect([...footer!.children].map(child => child.tagName)).toEqual(['DIV']);
-  const controls = footer!.firstElementChild!;
+  const nav = container.firstElementChild;
+  expect(nav?.tagName).toBe('NAV');
+  expect(nav?.className).toBe('pager');
+  expect(nav).toHaveAttribute('aria-label', 'Paginación del historial de ajustes');
+  expect(screen.getByRole('navigation', { name: 'Paginación del historial de ajustes' })).toBe(nav);
+  expect([...nav!.children].map(child => child.tagName)).toEqual(['DIV']);
+  const controls = nav!.firstElementChild!;
   expect(controls.className).toBe('page-controls');
   expect([...controls.children].map(child => child.tagName)).toEqual(['LABEL', 'SELECT', 'BUTTON', 'SPAN', 'BUTTON']);
   expect(screen.getByLabelText('Ajustes por página')).toHaveAttribute('id', 'adjustment-history-size');

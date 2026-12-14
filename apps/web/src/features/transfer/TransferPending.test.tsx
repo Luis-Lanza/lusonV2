@@ -549,7 +549,7 @@ describe('F6 closed participant detail', () => {
     await screen.findByRole('heading', { name: record.reference });
     expect(document.querySelector('.transfer-terminal-detail')).not.toBeNull();
     expect(document.querySelector('.transfer-approved-detail, .transfer-detail-summary')).toBeNull();
-    expect(screen.getByRole('navigation')).toHaveClass('approved-origin-navigation');
+    expect(screen.getByRole('navigation', { name: 'Navegación de transferencia' })).toHaveClass('approved-origin-navigation');
     expect(screen.queryByRole('region', { name: 'Contadores de solicitudes' })).toBeNull();
     const products = screen.getByRole('region', { name: kind === 'direct_shipment' ? 'Productos previstos' : kind === 'send_to_warehouse' ? 'Productos propuestos' : 'Productos solicitados' });
     expect(products).toHaveTextContent('18446744073709551614');
@@ -591,7 +591,7 @@ describe('F4 pending participant chrome', () => {
     const start = vi.spyOn(f.controller.decisionRecovery!, 'start');
     render(f.element({ ownerTag: f.ownerTag, id: f.env.record.id }));
     await screen.findByRole('heading', { name: f.env.record.reference });
-    expect(screen.getByRole('navigation')).toHaveClass('pending-approver-navigation');
+    expect(screen.getByRole('navigation', { name: 'Navegación de transferencia' })).toHaveClass('pending-approver-navigation');
     expect(screen.queryByRole('region', { name: 'Contadores de solicitudes' })).toBeNull();
     const proposal = destination === 1;
     const products = screen.getByRole('region', { name: proposal ? 'Productos propuestos' : 'Productos solicitados' });
@@ -1786,7 +1786,7 @@ describe('F2 list presentation', () => {
     await screen.findByText(count === '0' ? '0 solicitudes pendientes' : '1 solicitud pendiente');
     const results = screen.getByRole('region', { name: 'Listado de transferencias' });
     expect(within(results).getByLabelText('Ir a página')).toBeInTheDocument();
-    expect(results.querySelector('footer')).toHaveAttribute('aria-label', 'Paginación de transferencias');
+    expect(within(results).getByRole('navigation', { name: 'Paginación de transferencias' })).toBeInTheDocument();
     if (count === '1') expect(within(results).getByRole('table')).toBeInTheDocument();
     else expect(within(results).getByRole('status')).toHaveTextContent('No hay solicitudes pendientes');
   });

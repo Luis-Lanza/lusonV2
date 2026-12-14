@@ -565,11 +565,11 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch }: StockEn
       <span className="stock-tag">{supplier === null ? 'Sin elegir' : offerCount(supplier)}</span>
       {kind !== null && offeredKinds.length === 1 && <span className="stock-chip" role="note"
         aria-label="Tipo del documento">{stockEntryKindLabels[kind]}</span>}
-      {offeredKinds.length > 1 && <div className="stock-context-kind" role="group" aria-label="Tipo de producto del ingreso">
+      {offeredKinds.length > 1 && <fieldset className="stock-context-kind" aria-label="Tipo de producto del ingreso">
         {offeredKinds.map(option => <button type="button" key={option} className="stock-context-kind-choice"
           aria-pressed={kind === option} disabled={busy}
           onClick={event => chooseKind(option, event.currentTarget)}>{stockEntryKindLabels[option]}</button>)}
-      </div>}
+      </fieldset>}
       {supplier !== null && supplier.offers === 0 && <span className="stock-tag">Sin productos</span>}
       {suppliersState.phase === 'loading' && <p className="stock-hint" role="status">Consultando proveedores…</p>}
       {suppliersState.phase === 'error' && <p className="stock-message" role="alert">{suppliersState.problem}

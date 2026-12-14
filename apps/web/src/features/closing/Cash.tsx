@@ -441,7 +441,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       </p>
     </header>
 
-    <div className="cash-period" role="group" aria-label="Período del libro">
+    <fieldset className="cash-period" aria-label="Período del libro">
       <div className="cash-period-field">
         <label htmlFor="cash-period">Período</label>
         <select id="cash-period" value={chosen === null ? 'live' : selection}
@@ -476,7 +476,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
                 {', con lo que ese cierre dejó en el cajón.'}</>
               : 'Desde el comienzo de la sucursal: todavía no hay un cierre que haya dejado un saldo.'}
       </p>
-    </div>
+    </fieldset>
 
     {state.phase === 'loading' && <p role="status" className="cash-note">Consultando el libro de la caja…</p>}
 
@@ -488,7 +488,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     {book !== null && <>
       <section className="cash-band-section" aria-labelledby="cash-band-title">
         <h2 id="cash-band-title" className="cash-section-title">Qué debería haber en el cajón</h2>
-        <div role="group" aria-label="Números del cajón">
+        <fieldset aria-label="Números del cajón">
           <dl className="cash-band">
             <BandCell title="Quedó al cerrar" value={moneyText(book.opening_cents)}
               note={book.since === null
@@ -506,7 +506,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
               tone="lead" note={chosen === null ? 'lo que la rendición va a pedir'
                 : 'lo que esa rendición pidió'} />
           </dl>
-        </div>
+        </fieldset>
       </section>
 
       <div className="cash-columns">
@@ -640,7 +640,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
                   </div>
                 </form>
                 : <form className="cash-form" onSubmit={event => void submitMovement(event)}>
-                  <div className="cash-kinds" role="group" aria-label="Tipo de movimiento">
+                  <fieldset className="cash-kinds" aria-label="Tipo de movimiento">
                     {cashWrittenKinds.map(option => <button key={option} type="button"
                       aria-pressed={kind === option} disabled={busy}
                       onClick={() => {
@@ -648,7 +648,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
                         if (option !== 'gasto') removeEvidence();
                         setKind(option);
                       }}>{cashKindLabels[option]}</button>)}
-                  </div>
+                  </fieldset>
                   <label htmlFor="cash-amount">Monto en bolivianos</label>
                   <input ref={amountInput} id="cash-amount" inputMode="decimal" value={amount}
                     disabled={busy} onChange={event => setAmount(event.target.value)} />

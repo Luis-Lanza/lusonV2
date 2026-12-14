@@ -9,7 +9,7 @@ export default function HistoryPager({ ariaLabel, rowsLabel, id, pageNumber, pag
   pageNumber: number; pageSize: number; pageSizes: readonly number[]; nextDisabled: boolean;
   onPageSize: (size: number) => void; onPrevious: () => void; onNext: () => void;
 }) {
-  return <footer className="pager" aria-label={ariaLabel}><div className="page-controls">
+  return <nav className="pager" aria-label={ariaLabel}><div className="page-controls">
     <label htmlFor={id}>{rowsLabel}</label>
     <select id={id} value={pageSize} onChange={event => {
       onPageSize(Number(event.target.value));
@@ -17,5 +17,5 @@ export default function HistoryPager({ ariaLabel, rowsLabel, id, pageNumber, pag
     <button type="button" disabled={pageNumber <= 1} onClick={onPrevious}>Anterior página</button>
     <span aria-current="page">Página {pageNumber}</span>
     <button type="button" disabled={nextDisabled} onClick={onNext}>Siguiente página</button>
-  </div></footer>;
+  </div></nav>;
 }

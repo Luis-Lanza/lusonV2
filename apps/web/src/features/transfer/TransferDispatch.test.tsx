@@ -78,7 +78,7 @@ describe('F5 approved participant detail and dispatch', () => {
     const start = vi.spyOn(f.controller.dispatchRecovery!, 'start');
     const view = render(f.element());
     await screen.findByRole('heading', { name: f.env.record.reference });
-    expect(screen.getByRole('navigation')).toHaveClass('approved-origin-navigation');
+    expect(screen.getByRole('navigation', { name: 'Navegación de transferencia' })).toHaveClass('approved-origin-navigation');
     expect(screen.queryByRole('region', { name: 'Contadores de solicitudes' })).toBeNull();
     const productLabel = kind === 'direct_shipment' ? 'Productos a despachar' : kind === 'send_to_warehouse' ? 'Productos propuestos' : 'Productos solicitados';
     const products = screen.getByRole('region', { name: productLabel });

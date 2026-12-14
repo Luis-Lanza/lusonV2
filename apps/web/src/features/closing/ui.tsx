@@ -616,7 +616,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       {/* S13: the three balances above the tabs. Each one names its difference — or says there is
           none — in its own unit, and each one selects the tab it belongs to, so the warehouse
           verifies without changing tabs. A kilogram is never added to a peso or to a unit. */}
-      <div className="closing-balances" role="group" aria-label={closingBalancesLabel}>
+      <fieldset className="closing-balances" aria-label={closingBalancesLabel}>
         {balances.map(balance => <button key={balance.key} type="button"
           className={`closing-balance ${balance.tone}`} aria-pressed={activeTab === balance.tab}
           onClick={() => setTab(balance.tab)}>
@@ -624,7 +624,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           <strong className={balance.tone}>{balance.value}</strong>
           <em>{balance.detail}</em>
         </button>)}
-      </div>
+      </fieldset>
 
       {/* One settlement, one closure, one acceptance: the tabs are navigation (S10). The marker
           of a tab is the difference of its accounts in words, never a bare dot (S13), and the
@@ -800,7 +800,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
               {/* The expenses the total above is made of, each one with the motive it was recorded with
                   and the note beside it: the warehouse reads what it is subtracting, exactly as the
                   branch reads what it is being charged for (S8, S13). */}
-              {closing.expenses.length > 0 && <div className="closing-expenses" role="group"
+              {closing.expenses.length > 0 && <fieldset className="closing-expenses"
                 aria-label="Gastos del período">
                 <h3>Gastos del período</h3>
                 <ul>
@@ -821,7 +821,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                       {closingSignedText(closingExpenseEffect(expense))}</strong>
                   </li>)}
                 </ul>
-              </div>}
+              </fieldset>}
               <div className="closing-field">
                 <label htmlFor="closing-counted">Caja contada (Bs)</label>
                 {editable
@@ -1295,7 +1295,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         </section>
       </div>}
 
-      <div className="closing-bar" role="region" aria-label="Acciones de la rendición">
+      <section className="closing-bar" aria-label="Acciones de la rendición">
         <div className="closing-bar-state">
           <span className={`closing-tag ${countReading.differing === 0 ? 'ok' : 'warn'}`}>
             {countTag}
@@ -1315,7 +1315,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           <button type="button" className="primary" disabled={busy || blocked} aria-describedby={reasonID}
             onClick={() => void propose()}>Proponer a la sucursal</button>
         </div>
-      </div>
+      </section>
     </>}
   </section>;
 }

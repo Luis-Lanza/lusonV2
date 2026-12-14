@@ -91,7 +91,7 @@ describe('F7 compact creator cancellation', () => {
     }
     if (!approved) await waitFor(() => expect(screen.getByRole('button', { name: 'Actualizar stock de origen' })).toBeEnabled());
     const before = f.fetch.mock.calls.length;
-    const nav = screen.getByRole('navigation');
+    const nav = screen.getByRole('navigation', { name: 'Navegación de transferencia' });
     const trigger = screen.getByRole('button', { name }); fireEvent.click(trigger);
     const modal = screen.getByRole('dialog', { name: 'Confirmar cancelación' });
     expect(modal).toHaveClass('transfer-cancellation-confirmation', 'transfer-pending-confirmation');

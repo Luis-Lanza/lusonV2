@@ -289,7 +289,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           </div>
           <span className="proformas-tag">{`${branchList.length} ${branchList.length === 1 ? 'sucursal activa' : 'sucursales activas'}`}</span>
         </div>
-        <div className="proformas-bands" role="group" aria-label="Elegir la sucursal para la que se cotiza">
+        <fieldset className="proformas-bands" aria-label="Elegir la sucursal para la que se cotiza">
           {branchList.map(branch => {
             const summary = pricing?.find(candidate => candidate.branch_id === branch.id) ?? null;
             const empty = summary !== null && summary.priced === 0;
@@ -304,7 +304,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
               </span>
             </button>;
           })}
-        </div>
+        </fieldset>
         {branchList.length === 0 && <p className="proformas-message">No hay sucursales activas para cotizar.</p>}
         {pricingProblem !== '' && <p className="proformas-message" role="alert">{pricingProblem}
           <button type="button" disabled={busy} onClick={() => setPricingRevision(value => value + 1)}>Reintentar lista de precios</button>
@@ -335,12 +335,12 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           {warehouse && quoted !== null && <button type="button" className="proformas-quiet" disabled={busy}
             onClick={changeBranch}>Cambiar la sucursal</button>}
         </div>
-        <div className="proformas-tabs" role="group" aria-label="Filtrar por tipo de producto">
+        <fieldset className="proformas-tabs" aria-label="Filtrar por tipo de producto">
           {kindTabs.map(option => <button type="button" key={option.value} aria-pressed={tab === option.value}
             disabled={busy} onClick={() => setTab(option.value)}>
             {`${option.label} · ${kindCount(option.value)}`}
           </button>)}
-        </div>
+        </fieldset>
         <label className="proformas-search" htmlFor="proformas-search">Buscar en el catálogo
           <input id="proformas-search" type="search" value={search} disabled={busy}
             placeholder="Marca, modelo, capacidad o producto"

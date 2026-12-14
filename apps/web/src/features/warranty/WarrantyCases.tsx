@@ -244,11 +244,11 @@ export default function WarrantyCases({ csrf, branch, locations, fetcher = globa
     </header>
 
     <div className="warranty-filters">
-      <div className="warranty-phase-tabs" role="group" aria-label="Filtrar casos por etapa del viaje">
+      <fieldset className="warranty-phase-tabs" aria-label="Filtrar casos por etapa del viaje">
         <button type="button" aria-pressed={phaseFilter === 'all'} onClick={() => setPhaseFilter('all')}>Todas las etapas</button>
         {warrantyPhases.map(value => <button type="button" key={value} aria-pressed={phaseFilter === value}
           onClick={() => setPhaseFilter(value)}>{warrantyPhaseShortLabels[value]}</button>)}
-      </div>
+      </fieldset>
       <div className="warranty-origin-field">
         <label htmlFor="warranty-origin">Origen</label>
         <select id="warranty-origin" value={originFilter}
@@ -656,14 +656,14 @@ function LoanFateActions({ record, loan, api, csrf, onChanged }: {
         {warrantyLoanFateFacts.map(fact => <button type="button" key={fact.fate}
           onClick={() => { setState({ busy: false, problem: '' }); setConfirming(fact.fate); }}>{fact.label}</button>)}
       </div>
-      : <div className="warranty-fate-ask" role="group" aria-label={`Confirmar el desenlace del préstamo ${loan.ordinal}`}>
+      : <fieldset className="warranty-fate-ask" aria-label={`Confirmar el desenlace del préstamo ${loan.ordinal}`}>
         <p className="warranty-fate-confirm">{`${labelled}: el desenlace es definitivo y no se puede editar.`}</p>
         <div className="warranty-action-row">
           <button type="button" className="primary" disabled={state.busy}
             onClick={() => void submit(confirming)}>Sí, registrar el desenlace</button>
           <button type="button" disabled={state.busy} onClick={() => setConfirming('')}>Cancelar</button>
         </div>
-      </div>}
+      </fieldset>}
     {state.problem !== '' && <p className="warranty-problem" role="alert">{state.problem}</p>}
   </div>;
 }

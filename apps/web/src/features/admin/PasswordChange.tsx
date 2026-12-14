@@ -54,7 +54,7 @@ export default function PasswordChange({ controller, owner, forced = false, onBa
       <button type="button" aria-pressed={visible} disabled={busy} onClick={() => { if (controller.privateOwner('password') !== owner) { clear(); return; } setVisible(value => !value); }}>{visible ? 'Ocultar contraseñas' : 'Mostrar contraseñas'}</button>
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Cambiando contraseña…</p>}
-      <div className="password-actions">{onBack && <button type="button" onClick={() => { clear(); onBack(); }}>Volver</button>}<button className="primary" disabled={busy}>Guardar contraseña</button></div>
+      <div className="password-actions">{onBack && <button type="button" onClick={() => { clear(); onBack(); }}>Volver</button>}<button type="submit" className="primary" disabled={busy}>Guardar contraseña</button></div>
     </form>
     <p>Si perdiste el acceso, pedile al administrador una contraseña temporal. La cuenta de almacén se recupera únicamente desde el servidor; no hay recuperación pública ni por correo.</p>
   </section>;

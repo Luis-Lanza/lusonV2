@@ -196,12 +196,12 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
           <span className="proformas-tag">{state.phase === 'ready' ? `${rows.length} en esta página` : 'Historial'}</span>
         </div>
         <div className="proformas-filters">
-          <div className="proformas-tabs" role="group" aria-label="Filtrar por estado">
+          <fieldset className="proformas-tabs" aria-label="Filtrar por estado">
             {statusTabs.map(tab => <button type="button" key={tab.value || 'all'} aria-pressed={status === tab.value}
               disabled={busy} onClick={() => { setPageNumber(1); setStatus(tab.value); }}>
               {tab.label}
             </button>)}
-          </div>
+          </fieldset>
           <label htmlFor="proformas-history-search">Buscar proforma
             <input id="proformas-history-search" type="search" value={search} disabled={busy}
               placeholder="Número o cliente" maxLength={maxQuoteSearch}
@@ -349,7 +349,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
             </div>
             {detail.status === 'issued' && csrf === '' &&
               <p className="proformas-hint">Sin la sesión activa no se puede anular: volvé a iniciar sesión.</p>}
-            {voiding && detail.status === 'issued' && <div className="proformas-void-block" role="group" aria-labelledby="proformas-void-title">
+            {voiding && detail.status === 'issued' && <fieldset className="proformas-void-block" aria-labelledby="proformas-void-title">
               <h3 id="proformas-void-title">Anular esta proforma</h3>
               <p>Queda anulada y sigue en el historial con su motivo. No se borra nada.</p>
               <label htmlFor="proformas-void-motive">Motivo
@@ -371,7 +371,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
                   onClick={() => void confirmVoid()}>Confirmar anulación</button>
                 <button type="button" disabled={busy} onClick={cancelVoid}>Cancelar</button>
               </div>
-            </div>}
+            </fieldset>}
             {problem !== '' && <p className="proformas-status" role="alert">{problem}</p>}
             {busy && <p className="proformas-status" role="status">Anulando la proforma…</p>}
           </>}

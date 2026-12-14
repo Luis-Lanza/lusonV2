@@ -36,7 +36,7 @@ function Pane({ options }: { options: TransferUnifiedReconciliationsOptions }) {
   const view = useTransferUnifiedReconciliations(options);
   return <div><span data-testid="snapshot">{view.snapshot?.request_id.toString() ?? 'none'}</span>
     <span data-testid="reason">{view.prepared?.payload.reason ?? 'none'}</span>
-    <button onClick={() => view.prepare('propose', input)}>Prepare</button></div>;
+    <button type="button" onClick={() => view.prepare('propose', input)}>Prepare</button></div>;
 }
 it('never POSTs from effects, preserves exact retry across remount and confirms only exact read evidence', async () => {
   const f = setup(); let h = f.mount();

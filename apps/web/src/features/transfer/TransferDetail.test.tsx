@@ -38,7 +38,7 @@ describe('U1 pending approver presentation', () => {
     let failing = true;
     const f = fixture(1, 2, 1, async () => failing ? Promise.reject(new Error('unavailable')) : catalog(1, 1, 2, '0'));
     render(<TransferDetail controller={f.controller} ownerTag={transferViewOwner(f.env.current)!}
-      record={f.record} actions={() => <button>Review sentinel</button>} />);
+      record={f.record} actions={() => <button type="button">Review sentinel</button>} />);
     await screen.findByRole('alert');
     expect(screen.getByRole('table')).toHaveTextContent('Disponibilidad no disponible');
     expect(screen.getByRole('table')).not.toHaveTextContent('0 uds.');
@@ -56,7 +56,7 @@ describe('U1 pending approver presentation', () => {
   it('groups products and actions with compact route and closed discoverable history', async () => {
     const f = fixture();
     render(<TransferDetail controller={f.controller} ownerTag={transferViewOwner(f.env.current)!}
-      record={f.record} actions={() => <button>Review sentinel</button>} />);
+      record={f.record} actions={() => <button type="button">Review sentinel</button>} />);
     await loaded();
     const products = screen.getByRole('region', { name: 'Productos solicitados' });
     expect(products).toHaveTextContent('18446744073709551614');
@@ -126,7 +126,7 @@ describe('U2 approved stock request at physical origin', () => {
     const f = fixture(origin, destination, origin);
     const record = parseTransferRecord(JSON.stringify(wire(origin, destination, 'approved')));
     render(<TransferDetail controller={f.controller} ownerTag={transferViewOwner(f.env.current)!}
-      record={record} actions={() => <><button>Dispatch sentinel</button><button>Cancel sentinel</button></>} />);
+      record={record} actions={() => <><button type="button">Dispatch sentinel</button><button type="button">Cancel sentinel</button></>} />);
     const products = screen.getByRole('region', { name: 'Productos solicitados' });
     expect(products).toHaveTextContent('2 variantes · 18446744073709551614 baterías');
     expect(products).toHaveTextContent(`Las 18446744073709551614 baterías están reservadas en ${names[origin - 1]}. Pendiente de despacho.`);
@@ -191,7 +191,7 @@ describe('F1 participant transit detail', () => {
       ...(kind === 'direct_shipment' ? { creator_location_id: origin, creator_location_name: names[origin - 1], decided_at: original.created_at } : {}),
       dispatch_location_id: origin, dispatched_at: '2028-01-03T00:00:00Z' }));
     render(<TransferDetail controller={f.controller} ownerTag={transferViewOwner(f.env.current)!}
-      record={record} actions={() => <><button>Receive sentinel</button><p role="alert">Recovery sentinel</p></>} />);
+      record={record} actions={() => <><button type="button">Receive sentinel</button><p role="alert">Recovery sentinel</p></>} />);
     const products = screen.getByRole('region', { name: 'Productos enviados' });
     expect(products).toHaveTextContent('2 variantes · 18446744073709551614 baterías');
     expect(products).toHaveTextContent(`Pendiente de recepción en ${names[destination - 1]}. El stock todavía no fue acreditado.`);
@@ -565,7 +565,7 @@ describe('A06a immutable physical review', () => {
   });
   it('keeps all items visible under advisory shortage and never gates approval by a live catalog quantity', async () => {
     const f = fixture(1, 2, 2, async () => catalog(1, 1, 2, '0'));
-    render(<TransferDetail controller={f.controller} ownerTag={transferViewOwner(f.env.current)!} record={f.record} actions={() => <button>Review sentinel</button>} />);
+    render(<TransferDetail controller={f.controller} ownerTag={transferViewOwner(f.env.current)!} record={f.record} actions={() => <button type="button">Review sentinel</button>} />);
     await loaded();
     expect(screen.getByRole('table')).toHaveTextContent('0 uds.');
     expect(screen.getByRole('region', { name: 'Productos solicitados' })).toHaveTextContent('18446744073709551614');

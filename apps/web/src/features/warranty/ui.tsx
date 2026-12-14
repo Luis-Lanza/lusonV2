@@ -37,10 +37,10 @@ const tabs: { readonly screen: WarehouseWarrantyTab; readonly label: string }[] 
 export default function WarehouseWarrantySection({ screen, onScreen, csrf, locations,
   fetcher = globalThis.fetch, now }: WarehouseWarrantySectionProps) {
   return <div className="warranty-screens">
-    <div className="warranty-phase-tabs" role="group" aria-label="Pantallas de garantías del Almacén">
+    <fieldset className="warranty-phase-tabs" aria-label="Pantallas de garantías del Almacén">
       {tabs.map(tab => <button type="button" key={tab.screen} aria-pressed={screen === tab.screen}
         onClick={() => onScreen(tab.screen)}>{tab.label}</button>)}
-    </div>
+    </fieldset>
     {screen === 'used-stock'
       ? <UsedStock locations={locations} fetcher={fetcher} />
       : <WarehouseWarrantyCases csrf={csrf} locations={locations} fetcher={fetcher} now={now} />}

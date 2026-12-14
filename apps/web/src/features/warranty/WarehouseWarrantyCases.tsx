@@ -210,7 +210,7 @@ export default function WarehouseWarrantyCases({ csrf, locations, fetcher = glob
 
     {status !== '' && <p className="warranty-status" role="status">{status}</p>}
 
-    <div className="warranty-desk-figures" role="group" aria-label="Figuras de la mesa por etapa">
+    <fieldset className="warranty-desk-figures" aria-label="Figuras de la mesa por etapa">
       {warehouseBuckets.map(entry => {
         const state = trays[entry.phase];
         const pressed = entry.phase === bucket;
@@ -224,7 +224,7 @@ export default function WarehouseWarrantyCases({ csrf, locations, fetcher = glob
           <span className="warranty-desk-figure-note">{figureNote(entry.phase, state, today)}</span>
         </button>;
       })}
-    </div>
+    </fieldset>
 
     <div className={'warranty-layout' + (selected !== null ? ' warranty-detail-open' : '')}>
       <section className="warranty-list" aria-label={`Casos de la mesa: ${activeBucket.label}`}

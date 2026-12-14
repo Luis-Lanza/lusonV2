@@ -61,16 +61,16 @@ export default function InventoryScreen({ context }: ScreenProps) {
         <p>Recargar o cerrar la pestaña pierde esta recuperación en memoria.</p></section>}
       <section className="inventory-heading">
         <div className="title-row"><div><h1>Inventario</h1><p>Consulta de existencias y disponibilidad en almacén y red de sucursales.</p></div><button className="primary transfer-cta" type="button" disabled={!creationAvailable} onClick={openCreation}><Icon name={warehouse ? 'transfer' : 'plus'} /><span className="desktop-cta">Nueva transferencia</span><span className="mobile-cta">Crear envío</span></button></div>
-        <div className="location-tabs" hidden={mobile} role="group" aria-label="Vista de stock"><span>Vista de stock:</span>{metadata?.locations.map(l => <button type="button" key={l.id} aria-pressed={query.location === l.id} disabled={state.authBusy} onClick={() => state.change({ location: l.id })}>{l.name}<small>{l.id === identity.location.id ? 'Mi ubicación · Consulta' : 'Solo consulta'}</small></button>)}</div>
+        <fieldset className="location-tabs" hidden={mobile} aria-label="Vista de stock"><span>Vista de stock:</span>{metadata?.locations.map(l => <button type="button" key={l.id} aria-pressed={query.location === l.id} disabled={state.authBusy} onClick={() => state.change({ location: l.id })}>{l.name}<small>{l.id === identity.location.id ? 'Mi ubicación · Consulta' : 'Solo consulta'}</small></button>)}</fieldset>
       </section>
       <section className="mobile-location" hidden={!mobile}>
         <label htmlFor="consult-location">Consultar ubicación</label><select id="consult-location" value={query.location} disabled={!metadata || state.authBusy} onChange={e => state.change({ location: Number(e.target.value) })}>{metadata?.locations.map(l => <option key={l.id} value={l.id}>{l.name} ({l.id === identity.location.id ? 'Mi ubicación · Consulta' : 'Solo consulta'})</option>)}</select>
         <strong>Estado: {selected?.id === identity.location.id ? 'Mi ubicación · Solo consulta' : 'Solo consulta'}</strong><p>La consulta a otras ubicaciones es de solo lectura y no reasigna la cuenta activa.</p>
       </section>
       <section className="filters" aria-label="Filtros de inventario">
-        {ownListing && <div className="kind-filter" role="group" aria-label="Filtrar por tipo de producto">
+        {ownListing && <fieldset className="kind-filter" aria-label="Filtrar por tipo de producto">
           {kindOptions.map(([kind, label]) => <button type="button" key={kind} aria-pressed={query.kind === kind} disabled={state.authBusy} onClick={() => state.change({ kind })}>{label}</button>)}
-        </div>}
+        </fieldset>}
         {ownListing && <div className="filter-pair"><div><label htmlFor="stock">Stock</label><select id="stock" value={query.stock ?? 'all'} disabled={state.authBusy} onChange={e => state.change({ stock: e.target.value as StockFilter })}><option value="all">Todo el stock</option><option value="low">Stock bajo (físico)</option></select></div></div>}
         <div className="search-field"><Icon name="search" /><label className="sr-only" htmlFor="search">Buscar marca, modelo o nombre</label><input id="search" type="search" placeholder="Buscar marca, modelo o nombre…" value={query.search} disabled={state.authBusy} onChange={e => state.change({ search: e.target.value })} aria-describedby="results-message" /></div>
         <div className="filter-pair"><div><label htmlFor="brand">Marca</label><select id="brand" value={query.brand} disabled={productsOnly || !metadata || state.authBusy} aria-describedby={productsOnly ? 'battery-filter-note' : undefined} onChange={e => state.change({ brand: e.target.value })}><option value="">Todas las marcas</option>{metadata?.brands.map(b => <option key={b} value={b}>{b}</option>)}</select></div>

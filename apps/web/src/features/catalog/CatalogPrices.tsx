@@ -425,7 +425,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
         <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button></Message>}
       {state.phase === 'ready' && rows.length === 0
         && <Message tone="plain">{batteryTab ? 'Sin baterías para esta consulta.' : 'Sin productos para esta consulta.'}</Message>}
-      <footer className="pager" aria-label="Paginación del catálogo de precios">
+      <nav className="pager" aria-label="Paginación del catálogo de precios">
         <span className="range" aria-live="polite">{page
           ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> {batteryTab ? 'baterías' : 'productos'}</>
           : 'Sin resultados cargados.'}</span>
@@ -441,7 +441,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
           <button type="button" disabled={busy || page === null || pageNumber * pageSize >= total}
             onClick={() => setPageNumber(value => value + 1)}>Siguiente página</button>
         </div>
-      </footer>
+      </nav>
       <Message tone="notice">{notice}</Message>
       <p className="catalog-hint">{batteryTab
         ? 'Una fila por batería y un solo precio para sus polaridades. El formulario se despliega debajo de la fila elegida y se cierra con Cancelar.'

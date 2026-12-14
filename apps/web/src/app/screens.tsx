@@ -78,13 +78,13 @@ function CatalogScreens({ owner, csrf, brands, screen, onScreen }: {
   const pressed = (target: 'prices' | 'batteries' | 'other-products' | 'suppliers') =>
     !cashMotives && screen === target;
   return <>
-    <div className="admin-tabs" role="group" aria-label="Secciones del catálogo">
+    <fieldset className="admin-tabs" aria-label="Secciones del catálogo">
       <button type="button" aria-pressed={pressed('prices')} onClick={() => select('prices')}>Precios</button>
       <button type="button" aria-pressed={pressed('batteries')} onClick={() => select('batteries')}>Baterías</button>
       <button type="button" aria-pressed={pressed('other-products')} onClick={() => select('other-products')}>Otros productos</button>
       <button type="button" aria-pressed={pressed('suppliers')} onClick={() => select('suppliers')}>Proveedores</button>
       <button type="button" aria-pressed={cashMotives} onClick={() => setCashMotives(true)}>Motivos de caja</button>
-    </div>
+    </fieldset>
     {cashMotives
       ? <CashCategories key={`catalog-cash-motives-${owner}`} csrf={csrf} />
       : screen === 'batteries'

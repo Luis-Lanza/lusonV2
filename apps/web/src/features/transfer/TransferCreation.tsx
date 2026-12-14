@@ -339,10 +339,10 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
       <p>Recargar o cerrar la pestaña pierde esta memoria.</p></div>}
     {/* The screen asks the kind first: no catalogue and no cart exist until one is
         chosen, and one document never mixes the two kinds. */}
-    <div className="creation-kind-step" role="group" aria-label="Tipo de producto de la transferencia">
+    <fieldset className="creation-kind-step" aria-label="Tipo de producto de la transferencia">
       {transferCatalogueKinds.map(option => <button type="button" key={option} aria-pressed={kind === option}
         disabled={kindLocked} onClick={() => applyKind(option)}>{transferCatalogueKindLabels[option]}</button>)}
-    </div>
+    </fieldset>
     {kind === null && <p className="creation-kind-hint" role="status">Elegí el tipo de producto para ver el catálogo de origen.</p>}
     {kind !== null && <p className="creation-kind-line">Esta transferencia es de <strong>{transferCatalogueKindLabels[kind]}</strong>. Un documento nunca mezcla los dos tipos.</p>}
     {kind !== null && ((snapshot || (cart?.lines.length ?? 0) > 0) && <p className="creation-kind-hint">Para cambiar el tipo, quitá las líneas o descartá la revisión conservada.</p>)}
@@ -438,7 +438,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
           }}>Quitar</button>
         </article>)}
         {quantityError && <p className="message" role="alert">{quantityError}</p>}
-        <p className="creation-total">Total a transferir <strong aria-label="Total a transferir">{status?.total.toString() ?? '0'} {productKind ? 'productos' : 'baterías'}</strong></p>
+        <p className="creation-total">Total a transferir <strong role="note" aria-label="Total a transferir">{status?.total.toString() ?? '0'} {productKind ? 'productos' : 'baterías'}</strong></p>
         <p className="creation-draft-notice">Este borrador no reserva ni mueve existencias.</p><button type="button" className="primary" disabled={!snapshot && !status?.ready} onClick={event => openReview(event.currentTarget)}>{direct ? 'Revisar envío' : 'Revisar solicitud'}</button>
         <p>El envío es manual desde la revisión. Recargar o cerrar la pestaña pierde la recuperación en memoria.</p>
       </aside>

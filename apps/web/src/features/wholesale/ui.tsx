@@ -620,7 +620,7 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                   </fieldset>}
 
                   {historyState.page && salesTotal > historyState.page.page_size
-                    && <footer className="pager" aria-label="Paginación del historial">
+                    && <nav className="pager" aria-label="Paginación del historial">
                       <span className="range" aria-live="polite">
                         {`Mostrando ${firstSale}–${lastSale} de ${salesTotal} ventas`}</span>
                       <div className="page-controls">
@@ -630,7 +630,7 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                         <button type="button" disabled={busy || historyPage * historyState.page.page_size >= salesTotal}
                           onClick={() => setHistoryPage(value => value + 1)}>Historial siguiente</button>
                       </div>
-                    </footer>}
+                    </nav>}
                   <p className="catalog-hint">Una venta se cancela con un motivo, devuelve la cantidad al stock del
                     Almacén y deja su deuda pendiente en cero; sigue en esta lista con su motivo. Si ya tiene un cobro
                     registrado no se cancela: esa plata se cobró y la venta queda. Un cobro baja el saldo del negocio

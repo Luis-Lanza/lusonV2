@@ -24,19 +24,20 @@ const pager = (overrides: Partial<Parameters<typeof Pager>[0]> = {}) => ({
 it('writes the catalogue pager exactly as the screens write it', () => {
   const props = pager();
   const { container } = render(<Pager {...props} />);
-  const footer = container.firstElementChild;
-  expect(footer?.tagName).toBe('FOOTER');
-  expect(footer?.className).toBe('pager');
-  expect(footer).toHaveAttribute('aria-label', 'Paginación del catálogo de otros productos');
-  expect([...footer!.children].map(child => child.tagName)).toEqual(['SPAN', 'DIV']);
-  const range = footer!.querySelector('.range');
+  const nav = container.firstElementChild;
+  expect(nav?.tagName).toBe('NAV');
+  expect(nav?.className).toBe('pager');
+  expect(nav).toHaveAttribute('aria-label', 'Paginación del catálogo de otros productos');
+  expect(screen.getByRole('navigation', { name: 'Paginación del catálogo de otros productos' })).toBe(nav);
+  expect([...nav!.children].map(child => child.tagName)).toEqual(['SPAN', 'DIV']);
+  const range = nav!.querySelector('.range');
   expect(range).toHaveAttribute('aria-live', 'polite');
   expect(range?.textContent).toBe('Mostrando 26–50 de 300 productos');
   expect(screen.getByLabelText('Productos por página')).toBe(screen.getByRole('combobox'));
   expect(screen.getByRole('combobox')).toHaveAttribute('id', 'catalog-other-products-page-size');
   expect(screen.getByRole('combobox')).toHaveValue('25');
   expect([...screen.getByRole('combobox').children].map(option => option.textContent)).toEqual(['10', '25', '50']);
-  const current = footer!.querySelector('.current-page');
+  const current = nav!.querySelector('.current-page');
   expect(current).toHaveAttribute('aria-current', 'page');
   expect(current?.textContent).toBe('2');
   expect(screen.getByText('Página anterior')).toHaveAttribute('type', 'button');

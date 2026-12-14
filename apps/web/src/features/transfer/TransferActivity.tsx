@@ -11,11 +11,17 @@ const labels: Record<string, Record<string, string>> = {
 
 // Rendered inside the detail's existing mount-bound participant/history fence.
 // Names are snapshots and React text, never markup or live directory lookups.
+// A published event has no id of its own: the identity of the row is the fact it
+// records, never its position, so a re-read that grows the list keeps every row's
+// React identity and never reuses the row of another event.
+function entryKey(event: TransferActivityEntry): string {
+  return [event.category, event.action, event.recorded_at, event.location_id, event.actor.account_id, event.variant_id ?? ''].join('|');
+}
 export default function TransferActivity({ activity }: { activity?: readonly TransferActivityEntry[] }) {
   return <section aria-label="Autoría personal">
     <h3>Autoría personal</h3>
     {activity?.length ? <>
-      <ol>{activity.map((event, index) => <li key={index}>
+      <ol>{activity.map(event => <li key={entryKey(event)}>
         <h4>{labels[event.category][event.action]}</h4>
         <p><strong>{event.actor.display_name || event.actor.username}</strong> · Ubicación: {event.location_name}
           {event.variant_id !== undefined && <> · Variante {event.variant_id}</>}</p>

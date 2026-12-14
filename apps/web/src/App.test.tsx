@@ -115,8 +115,12 @@ const countResponse = (action = '9007199254740993', total = '9007199254740994') 
 // and offers no way to ask for another (S8), so the three counters are the whole answer.
 const lowStockResponse = (battery = '0', other = '0', total = '0') =>
   transferResponse({ battery_count: battery, other_count: other, total_count: total });
+// The shell is the product's own navigation and the only one that carries the notification badges.
+// The pager of a list is a navigation too, so every assertion that means the shell names it here
+// instead of taking the one navigation on the page.
+const shellNavigation = () => screen.getByRole('navigation', { name: /^Navegación (principal|móvil)$/ });
 // The navigation carries one status per notification badge: the shell count is the transfer one.
-const shellCount = () => screen.getByRole('navigation').querySelector('[id$="transfer-count"]') as HTMLElement;
+const shellCount = () => shellNavigation().querySelector('[id$="transfer-count"]') as HTMLElement;
 // The transfer badge is read on its own entry: the menu carries more than one live badge now, and the
 // first of them is no longer the transfers one.
 const transferBadge = () => screen.getByRole('button', { name: 'Transferencias' }).querySelector('.transfer-action-badge') as HTMLElement;
@@ -1345,7 +1349,7 @@ describe('R05-U1 creation section', () => {
     expect(screen.getByRole('main')).toHaveAttribute('id', 'transferencias');
     expect(document.querySelector('.app-header')).toHaveTextContent('Luson Transferencias');
     expect(document.querySelector('.creation-breadcrumb')).toHaveTextContent(/^Transferencias \/ /);
-    expect(document.querySelectorAll('nav [aria-current="page"]')).toHaveLength(1);
+    expect(shellNavigation().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
   }
   it.each(['inventory', 'pending-A', 'pending-B'])('opens the same Transfers-owned form from %s and discards back to Transfers', async entry => {
     const h = r04cApp(201, undefined, entry === 'pending-B' ? 3 : 2);
@@ -1396,7 +1400,7 @@ describe('R05-U1 creation section', () => {
     await screen.findByText('1 transferencia');
     expect(screen.getByRole('button', { name: 'Crear envío' })).toBeEnabled();
     expect(screen.getByRole('main')).toHaveAttribute('id', 'transferencias');
-    expect(document.querySelectorAll('nav [aria-current="page"]')).toHaveLength(1);
+    expect(shellNavigation().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(catalogReads()).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle TR-9007199254740993' }));
     await screen.findByRole('heading', { name: 'TR-9007199254740993' });
@@ -1483,7 +1487,7 @@ describe('R04c guarded success navigation', () => {
     expect(document.querySelector('.app-shell')?.classList.contains('warehouse')).toBe(assigned === 1);
     expect(document.querySelector('.pending-cards') !== null).toBe(assigned === 1);
     expect(screen.getByRole('main')).toHaveAttribute('id', 'transferencias');
-    expect(document.querySelectorAll('nav [aria-current="page"]')).toHaveLength(1);
+    expect(shellNavigation().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     if (assigned === 1) expect(screen.getByRole('button', { name: 'Crear envío' })).toBeEnabled();
     expect(screen.queryByRole('navigation', { name: 'Navegación móvil' }) !== null).toBe(assigned === 1);
     expect(screen.getByRole('table', { name: 'Transferencias participantes' })).toBeInTheDocument();

@@ -436,7 +436,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
         </p>}
         {state.phase === 'ready' && items.length === 0 &&
           <p className="pos-message">{kind === 'other' ? 'Sin productos para esta consulta.' : 'Sin baterías para esta consulta.'}</p>}
-        <footer className="pager" aria-label="Paginación del catálogo vendible">
+        <nav className="pager" aria-label="Paginación del catálogo vendible">
           <span className="range" aria-live="polite">{state.page
             ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> variantes</>
             : 'Sin resultados cargados.'}</span>
@@ -452,7 +452,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
             <button type="button" disabled={busy || state.page === null || pageNumber * pageSize >= total}
               onClick={() => setPageNumber(value => value + 1)}>Siguiente página</button>
           </div>
-        </footer>
+        </nav>
       </section>
 
       <aside className="pos-cart" aria-labelledby="pos-cart-title">
