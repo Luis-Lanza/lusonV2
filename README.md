@@ -118,6 +118,23 @@ do they deploy the generated assets. Keep verification separate from that
 running environment. Dependency installation, runtime startup and database
 changes require separate instructions; none is part of this quick path.
 
+#### Focused development loop
+
+Waiting for the full suite on every save is the wrong loop. Two targets run a
+focused part of it, and neither one changes what the gate above runs:
+
+```sh
+make test-pg-pkg PKG=./internal/inventory
+make test-web-file FILE=src/useInventory.test.ts
+```
+
+The first runs one Go package inside one fixture cycle, so no PostgreSQL has to
+be started by hand; it deliberately drops `-count=1` (the Go test cache answers
+a rerun that changed nothing) and runs one package at a time. The second runs
+one Vitest file, or several space-separated ones. An empty `PKG=` or `FILE=`
+prints a usage line and exits non-zero instead of quietly running everything.
+The full suites are the pre-commit gate, not the save loop.
+
 ### Opt-in Go to TypeScript seam check
 
 One frontend test bridges the real Go HTTP output into the strict TypeScript

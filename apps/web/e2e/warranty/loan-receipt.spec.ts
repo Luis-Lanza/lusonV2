@@ -15,8 +15,8 @@ import {
  * (`apps/api/internal/warrantycase/receipt.go:18`, `:159`): the case number, the warranty number of
  * the sale, the serial of the claimed unit, the model, the quantity, the source and the date of the
  * handover, and the conditions of the exchange, all as the database kept them (S8). The document
- * contract the server also promises is asserted on top: one A4 page, `%PDF-` bytes, a stable file
- * name, `application/pdf`, and the same bytes on a second download.
+ * contract the server also promises is asserted on top: one Carta (Letter, 612×792 pt) page,
+ * `%PDF-` bytes, a stable file name, `application/pdf`, and the same bytes on a second download.
  *
  * The sale and the used pool are arranged by the API (S35): selling and buying are not this flow's
  * subject. The handover itself is the screen's own act, so the paper is born from the same act that
@@ -62,7 +62,9 @@ test('la entrega de la usada emite un comprobante de una página con los datos g
     expect(download.bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(download.bytes.toString('latin1').trimEnd().endsWith('%%EOF')).toBe(true);
     expect(pdfPageCount(download.bytes)).toBe(1);
-    expect(download.bytes.toString('latin1')).toContain('/MediaBox [0 0 595.28 841.89]');
+    // Carta (Letter), 612×792 pt: the generator's page box (`apps/api/internal/paper/paper.go`),
+    // inherited by the one page from the document's Pages object.
+    expect(download.bytes.toString('latin1')).toContain('/MediaBox [0 0 612.00 792.00]');
 
     // El préstamo persistido es el que el papel tiene que imprimir, con su fecha y su origen.
     const stored = await caseWithLoans(branch, claim.id);

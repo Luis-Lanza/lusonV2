@@ -18,7 +18,7 @@ GO_TEST := go -C apps/api test -count=1 -timeout 25m
 # The one package that must not share the fixture with the parallel suite.
 ADMISSION := luson/api/internal/testpg
 
-.PHONY: test-pg test-pg-seam test-backup test-pg-up test-pg-down test-pg-status image-check
+.PHONY: test-pg test-pg-pkg test-web-file test-pg-seam test-backup test-pg-up test-pg-down test-pg-status image-check
 
 # One command: fixture up, whole Go suite, fixture down even on failure. The
 # test cache is disabled: the fixture is external state, not a build input.
@@ -40,6 +40,25 @@ ADMISSION := luson/api/internal/testpg
 # first failing command, so a failure in either invocation fails the target.
 test-pg:
 	$(TEST_PG) run -- sh -euc 'pkgs=$$(go -C apps/api list ./... | grep -vx $(ADMISSION)) && test -n "$$pkgs" && $(GO_TEST) ./internal/testpg && $(GO_TEST) $$pkgs'
+
+# Focused development loop: one Go package, not the whole suite, but still inside
+# its own fixture cycle, so a working loop needs no hand-started PostgreSQL. It
+# deliberately leaves `-count=1` off, so a rerun that changed nothing is answered
+# from the Go test cache instead of from the database, and asks for `-p 1`, so
+# one package at a time does not saturate the machine. `make test-pg` stays the
+# pre-commit gate: the whole suite with the cache disabled.
+test-pg-pkg:
+	@test -n "$(PKG)" || { echo "usage: make test-pg-pkg PKG=./internal/inventory" >&2; exit 2; }
+	$(TEST_PG) run -- go -C apps/api test -p 1 $(PKG)
+
+# The frontend half of the same loop: one Vitest file (or a space-separated
+# list), for the seconds between save and answer. `make test-web-file FILE=`
+# with nothing in it refuses instead of falling through to the full suite, and
+# this target is not the gate either: the whole Vitest suite, the R05 suites,
+# typecheck and build stay the pre-commit and CI checks.
+test-web-file:
+	@test -n "$(FILE)" || { echo "usage: make test-web-file FILE=src/useInventory.test.ts" >&2; exit 2; }
+	npm --prefix apps/web test -- --run $(FILE)
 
 test-pg-up:
 	$(TEST_PG) up

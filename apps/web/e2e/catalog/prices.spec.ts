@@ -50,7 +50,7 @@ test('el Almacén carga el precio de una batería y la matriz lo publica en la s
     await detail.getByLabel('Precio mínimo de venta').fill('137000');
     await detail.getByLabel('Precio sugerido de venta').fill('149500');
     await detail.getByRole('checkbox', { name: `Aplicar a ${branchAName}` }).check();
-    const apply = detail.getByRole('button', { name: 'Aplicar a 1 sucursal' });
+    const apply = detail.getByRole('button', { name: 'Aplicar a 1 destino' });
     await expect(apply).toBeEnabled();
     await apply.click();
 
@@ -105,7 +105,7 @@ test('el Almacén carga el precio de un producto en la otra pestaña de la matri
   await detail.getByLabel('Precio mínimo de venta').fill('2400');
   await detail.getByLabel('Precio sugerido de venta').fill('3100');
   await detail.getByRole('checkbox', { name: `Aplicar a ${branchAName}` }).check();
-  await detail.getByRole('button', { name: 'Aplicar a 1 sucursal' }).click();
+  await detail.getByRole('button', { name: 'Aplicar a 1 destino' }).click();
 
   const notice = page.getByRole('status').filter({ hasText: 'Precios aplicados' });
   await expect(notice).toHaveText(
