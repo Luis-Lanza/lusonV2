@@ -431,7 +431,7 @@ describe('D2 dispatch participant UI', () => {
     f.controller.decisionRecovery!.finish(token, parseTransferRecord(JSON.stringify(wire())));
     f.env.record = wire(1, 2, 'in_transit'); render(f.element());
     await screen.findByRole('heading', { name: f.env.record.reference });
-    expect(document.querySelector('.transfer-transit-heading')).toHaveTextContent('En tránsito');
+    await waitFor(() => expect(document.querySelector('.transfer-transit-heading')).toHaveTextContent('En tránsito'));
     fireEvent.click(screen.getByRole('button', { name: 'Ver historial' }));
     expect(screen.getByRole('region', { name: 'Historial de la solicitud' })).toHaveTextContent('Solicitud despachada');
     expect(screen.queryByRole('button', { name: 'Despachar solicitud' })).not.toBeInTheDocument();

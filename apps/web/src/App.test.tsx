@@ -2744,7 +2744,10 @@ describe('warehouse dispatch audit section', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Auditoría de despachos' });
     expect(screen.getByRole('button', { name: 'Auditoría de despachos' })).toHaveAttribute('aria-current', 'page');
-    expect(auditCalls(mock)).toHaveLength(1);
+    // The heading is unconditional and commits before the audit's passive effect issues its
+    // read, so wait for the request this assertion is about instead of reading the call list
+    // on that commit.
+    await waitFor(() => expect(auditCalls(mock)).toHaveLength(1));
     expect(mock.mock.calls.some(([, init]) => init?.method !== undefined && init.method !== 'GET')).toBe(false);
     passiveCounts(mock);
   });
@@ -2802,7 +2805,10 @@ describe('warehouse business registry section', () => {
     await screen.findByRole('heading', { level: 1, name: 'Negocios y saldos' });
     expect(screen.getByRole('button', { name: 'Negocios' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'Inventario' })).not.toHaveAttribute('aria-current');
-    expect(registryCalls(mock)).toHaveLength(1);
+    // The unconditional heading commits before the section's passive effect issues the
+    // registry read, so wait for the request this assertion is about: reading the mock's
+    // call list on that commit can observe zero calls.
+    await waitFor(() => expect(registryCalls(mock)).toHaveLength(1));
   });
 });
 

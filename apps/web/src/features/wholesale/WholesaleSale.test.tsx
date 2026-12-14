@@ -64,6 +64,9 @@ async function ready(h: ReturnType<typeof harness>) {
   render(<WholesaleSale csrf={csrf} fetcher={h.fetcher} />);
   await screen.findByRole('heading', { name: 'Nueva venta mayorista' });
   await screen.findByText('CAR NS40ZL');
+  // The catalogue and the business registry are two independent reads: issueOnce() queries the
+  // business row next, so wait for the read that produces it instead of for the catalogue alone.
+  await screen.findByRole('button', { name: /Ferretería San Jorge/ });
 }
 
 const businessButton = (name: string) => screen.getByRole('button', { name: new RegExp(name) });
