@@ -90,8 +90,9 @@ func lowStockFailure(w http.ResponseWriter, err error) {
 
 // lowStockAdministrator is the write surface gate: the same authority /api/admin already
 // applies -- account 1 of the warehouse, not under a forced password change -- and it runs
-// before the method, the query, the body and any idle renewal, so a refused caller never
-// reaches a statement, the mutation guard or the decoder (S2).
+// before the query, the body and any idle renewal, so a refused caller never reaches a
+// statement, the mutation guard or the decoder (S2). The pending password change is refused
+// earlier still, ahead of the method check, so this gate never judges one.
 func (a *API) lowStockAdministrator(w http.ResponseWriter, r *http.Request) bool {
 	token, unique := readCookie(r, sessionCookie)
 	if !unique {
@@ -111,8 +112,9 @@ func (a *API) lowStockAdministrator(w http.ResponseWriter, r *http.Request) bool
 
 // lowStockThresholds serves the pair. The GET answers it to any authenticated session and is
 // the only method that accepts the passive read header; the PUT replaces it for the
-// warehouse administrator only. Both refuse a query string, because none is part of this
-// contract.
+// warehouse administrator only. Both refuse a session whose password change is still pending,
+// with the composition's own refusal and before the method is judged, and both refuse a query
+// string, because none is part of this contract.
 func (a *API) lowStockThresholds(store *inventory.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// There is no resource below the pair: the price, the amount and the location a
@@ -120,6 +122,17 @@ func (a *API) lowStockThresholds(store *inventory.Store) http.HandlerFunc {
 		if r.URL.Path != lowStockThresholdPath {
 			failure(w, 404, "not_found")
 			return
+		}
+		// A session that still owes its password change is refused here, with exactly the
+		// status and body the composition refuses it with for every other inventory read, and
+		// before the method check, so neither method tells that session anything about the
+		// pair. This contract answers ahead of that preflight -- it is mounted on top of it --
+		// so it states the same refusal itself.
+		if token, unique := readCookie(r, sessionCookie); unique && token != "" {
+			if session, _, err := a.service.Peek(r.Context(), token); err == nil && session.Identity.MustChangePassword {
+				failure(w, 403, "password_change_required")
+				return
+			}
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodPut {
 			w.Header().Set("Allow", "GET, PUT")

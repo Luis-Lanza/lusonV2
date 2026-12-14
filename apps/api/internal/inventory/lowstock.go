@@ -118,8 +118,12 @@ func (s *Store) SetThresholds(ctx context.Context, actor auth.Identity, pair Thr
 	return stored, nil
 }
 
-// readThresholds is the one read of the pair, shared by the read of its own and by any reader
-// of this package that needs the numbers inside a transaction of its own.
+// readThresholds reads the pair as a value, for the readers that need the two numbers in hand:
+// the read of its own and the write that answers the pair the database stored. It is not the
+// only reader of the row. The inventory listing judges every row against the pair inside its
+// own statement, in SQL, so one statement decides that answer, and a reader that needs the pair
+// only to judge rows belongs there: a second read of the row could disagree with the statement
+// it was meant to inform.
 func readThresholds(ctx context.Context, tx pgx.Tx) (Thresholds, error) {
 	var stored Thresholds
 	err := tx.QueryRow(ctx, `SELECT battery_threshold,other_threshold FROM low_stock_thresholds WHERE id=1`).

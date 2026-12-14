@@ -164,6 +164,25 @@ func TestLowStockSettingsHTTP(t *testing.T) {
 	}
 	expectError("GET anonymous", f.serve(t, "", http.MethodGet, lowStockSettingsTarget, ""), 401, "unauthenticated")
 
+	// A session that still owes its password change is refused exactly where and how the
+	// neighbouring inventory reads refuse it -- same status, same body, and before the method
+	// check, so neither method tells that session anything about this resource. The answer is
+	// judged against /api/inventory and /api/inventory/metadata on the very same session.
+	for _, verb := range []string{http.MethodGet, http.MethodPut} {
+		refused := f.serve(t, f.forced, verb, lowStockSettingsTarget, `{"battery_threshold":1,"other_threshold":1}`)
+		for name, target := range map[string]string{
+			"inventory": "/api/inventory?location_id=1",
+			"metadata":  "/api/inventory/metadata",
+		} {
+			neighbour := f.serve(t, f.forced, verb, target, "")
+			if neighbour.Code != 403 || neighbour.Body.String() != "{\"error\":\"password_change_required\"}\n" ||
+				refused.Code != neighbour.Code || refused.Body.String() != neighbour.Body.String() {
+				t.Fatalf("%s of the pair must refuse the pending password change like %s: %d %q against %d %q",
+					verb, name, refused.Code, refused.Body.String(), neighbour.Code, neighbour.Body.String())
+			}
+		}
+	}
+
 	// The write: the administrator replaces the pair, and the screens learn it without a
 	// reload (S10).
 	inventory, transfers := f.revision(t, "inventory"), f.revision(t, "transfers:2")
@@ -189,7 +208,10 @@ func TestLowStockSettingsHTTP(t *testing.T) {
 	}{
 		{"no session", "", `{"battery_threshold":9,"other_threshold":9}`, 401, "unauthenticated"},
 		{"branch operator", f.branch, `{"battery_threshold":9,"other_threshold":9}`, 403, "forbidden"},
-		{"forced password change", f.forced, `{"battery_threshold":9,"other_threshold":9}`, 403, "forbidden"},
+		// The pending password change is refused before the administrator gate, in the
+		// position the composition gives it, so this session never reaches the gate's own
+		// forbidden: the same 403, with the composition's body.
+		{"forced password change", f.forced, `{"battery_threshold":9,"other_threshold":9}`, 403, "password_change_required"},
 		{"negative battery", f.admin, `{"battery_threshold":-1,"other_threshold":9}`, 400, "invalid_request"},
 		{"negative other", f.admin, `{"battery_threshold":9,"other_threshold":-1}`, 400, "invalid_request"},
 		{"fraction", f.admin, `{"battery_threshold":3.5,"other_threshold":9}`, 400, "invalid_request"},
