@@ -56,7 +56,7 @@ test('la entrega al cliente pide el desenlace del préstamo y cierra el caso com
 
     // Sin desenlace la respuesta se rechaza y no escribe nada: el caso sigue resuelto y el préstamo abierto.
     const refused = await deliver(branch, claim.id, { note: 'Entregar sin decir qué pasó con la usada' }, 400);
-    expect(refused.body.error).toBe('invalid_request');
+    expect(refused.body.error).toBe('loan_fate_required');
     const untouched = await caseRecord(branch, claim.id);
     expect(untouched.phase).toBe('resolved');
     expect(untouched.loans.map(loan => loan.fate)).toEqual(['open']);

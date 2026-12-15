@@ -9,7 +9,7 @@ import {
   warrantyNoticeAvailable, warrantyNoticeDays, warrantyPhaseShortLabel, warrantyPhaseShortLabels,
   warrantyRowPhaseLabel, warrantyReceiptAvailable,
   warrantyReceiptFileName,
-  warrantyReceiptPath, warrantyReleased, warrantyTrayPath, warrantyLoanRegistered, warrantyPendingPath,
+  warrantyReceiptPath, warrantyReleased, warrantyTrayPath, warrantyLoanOpen, warrantyPendingPath,
 } from './warrantyCasesModel';
 
 // The tray row is the header of a case and nothing else; the case adds its resolution, its sale, its
@@ -303,10 +303,17 @@ describe('what the screen derives from the persisted facts', () => {
     const waiting = parseWarrantyCase(resolvedJSONWithoutNotice());
     expect(warrantyNoticeAvailable(waiting)).toBe(true);
     expect(warrantyDeliveryAvailable(waiting)).toBe(true);
-    expect(warrantyLoanRegistered(waiting)).toBe(true);
+    expect(warrantyLoanOpen(waiting)).toBe(true);
     expect(warrantyCloseAvailable(waiting)).toBe(false);
+    // A claim that never lent travels and is delivered: its delivery states no fate.
     const withoutLoan = parseWarrantyCase(resolvedJSON({ loans: [] }));
-    expect(warrantyLoanRegistered(withoutLoan)).toBe(false);
+    expect(warrantyLoanOpen(withoutLoan)).toBe(false);
+    expect(warrantyDeliveryAvailable(withoutLoan)).toBe(true);
+    // A loan already decided is not an open loan: the delivery states no fate either.
+    const decided = parseWarrantyCase(resolvedJSON({ loans: [loan({ fate: 'returned',
+      fate_decided_at: '2026-03-07T12:00:00Z' })] }));
+    expect(warrantyLoanOpen(decided)).toBe(false);
+    expect(warrantyDeliveryAvailable(decided)).toBe(true);
     const noticed = parseWarrantyCase(resolvedJSON({ events: [
       event({ ordinal: 1, phase: 'received' }), event({ ordinal: 2, phase: 'in_transit' }),
       event({ ordinal: 3, phase: 'at_warehouse' }), event({ ordinal: 4, phase: 'at_factory', factory_case_number: 'F-2214' }),
@@ -315,12 +322,14 @@ describe('what the screen derives from the persisted facts', () => {
     expect(warrantyNoticeAvailable(noticed)).toBe(false);
     expect(warrantyNoticeAvailable(parseWarrantyCase(defectJSON()))).toBe(false);
   });
-  it('lets the case leave the branch only from reception and with its loan (S4)', () => {
-    expect(warrantyDispatchAvailable(parseWarrantyCase(caseJSON()))).toBe(true);
+  it('lets a claim leave the branch from reception with or without a loan (S4)', () => {
+    expect(warrantyDispatchAvailable(parseWarrantyCase(caseJSON({ loans: [] })))).toBe(true);
+    expect(warrantyDispatchAvailable(parseWarrantyCase(caseJSON({ loans: [loan()] })))).toBe(true);
     expect(warrantyDispatchAvailable(parseWarrantyCase(resolvedJSON()))).toBe(false);
   });
   it('prints a receipt only for a claim that handed a used battery over (S8)', () => {
     expect(warrantyReceiptAvailable(parseWarrantyCase(resolvedJSON()))).toBe(true);
+    expect(warrantyReceiptAvailable(parseWarrantyCase(resolvedJSON({ loans: [] })))).toBe(false);
     expect(warrantyReceiptAvailable(parseWarrantyCase(caseJSON()))).toBe(false);
     expect(warrantyReceiptAvailable(parseWarrantyCase(defectJSON()))).toBe(false);
     expect(warrantyReceiptPath(1)).toBe('/api/warranty-cases/1/receipt.pdf');
@@ -374,10 +383,15 @@ describe('the paths and the bodies of the writes', () => {
     expect(() => warrantyLoanFatePath(2, 0)).toThrow();
     expect(() => warrantyLoanFatePath(2, 101)).toThrow();
   });
-  it('states the delivery fate, the notice and the two branch tramos', () => {
+  it('states the delivery fate only when there is an open loan, the notice and the two branch tramos', () => {
     expect(canonicalDeliveryBody('returned', 'Entregada la reparada')).toEqual({
       loan_fate: 'returned', note: 'Entregada la reparada',
     });
+    // A delivery with no open loan states its words and no fate key at all (S3, S4).
+    const noFate = canonicalDeliveryBody(null, 'Entregada la reparada');
+    expect(noFate).toEqual({ note: 'Entregada la reparada' });
+    expect(Object.hasOwn(noFate, 'loan_fate')).toBe(false);
+    expect(() => canonicalDeliveryBody('' as never, 'x')).toThrow();
     expect(() => canonicalDeliveryBody('open' as never, 'x')).toThrow();
     expect(canonicalNoticeBody(' Avisado por teléfono ')).toEqual({ note: 'Avisado por teléfono' });
     expect(canonicalAdvanceBody('in_transit', 'Sale al Almacén')).toEqual({

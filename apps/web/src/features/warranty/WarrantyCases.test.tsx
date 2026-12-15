@@ -342,56 +342,83 @@ describe('the branch guarantee tray', () => {
     expect(screen.queryByLabelText('Modelo de la usada')).toBeNull();
   });
 
-  it('delivers the exchange only when the used battery is registered, and settles the loan (S4)', async () => {
-    let withLoan = false;
+  it('delivers a resolved claim with no loan and sends no loan_fate (S4)', async () => {
     let delivered = false;
-    const closed = { phase: 'closed', loans: [loan({ fate: 'kept_by_customer', fate_decided_at: '2026-03-20T13:00:00Z' })],
-      events: [...phasesToResolved(), event({ ordinal: 6, phase: 'closed', recorded_at: '2026-03-20T13:00:00Z' })] };
+    const closed = { ...resolvedCase({ loans: false }), phase: 'closed', closed_by: 'delivery',
+      events: [...resolvedCase({ loans: false }).events,
+        event({ ordinal: 7, phase: 'closed', recorded_at: '2026-03-20T13:00:00Z' })] };
     const h = harness((url, init) => {
-      // The tray is the header of the case and never its history: the row of a closed case carries the act
-      // that closed it, so the pill of the bandeja names the delivery without reading the case (S34).
       if (url === '/api/warranty-cases') {
         return tray([row({ id: 2, case_number: 'C-2-000002', phase: delivered ? 'closed' : 'resolved',
           closed_by: delivered ? 'delivery' : null })]);
       }
-      if (url === '/api/warranty-cases/2') {
-        if (delivered) return json({ ...resolvedCase(), ...closed });
-        return json(withLoan ? resolvedCase() : resolvedCase({ loans: false }));
-      }
+      if (url === '/api/warranty-cases/2') return json(delivered ? closed : resolvedCase({ loans: false }));
       if (url === '/api/sales/12') return json(saleBody);
       if (url === '/api/warranty-cases/2/delivery' && init.method === 'POST') {
         delivered = true;
-        return json({ ...resolvedCase(), ...closed });
+        return json(closed);
       }
       return undefined;
     });
     renderScreen(h);
     fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000002' }));
     const button = await screen.findByRole('button', { name: 'Entregar canje' });
-    // Without a registered used battery the delivery is disabled, with the reason beside it.
-    expect(button).toBeDisabled();
-    expect(screen.getByText(/Falta registrar la usada que se entregó al cliente/)).toBeInTheDocument();
-    withLoan = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Ver el caso C-2-000002' }));
-    const enabled = await screen.findByRole('button', { name: 'Entregar canje' });
-    // The used battery is registered, but the counter still has to state its fate (S31).
-    expect(enabled).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Qué pasó con la usada'), { target: { value: 'kept_by_customer' } });
-    fireEvent.change(screen.getByLabelText('Palabras del mostrador'), { target: { value: 'Se la quedó el cliente' } });
-    expect(enabled).toBeEnabled();
-    fireEvent.click(enabled);
-    await screen.findByText(/Canje entregado en C-2-000002/);
+    // Without a loan the delivery is offered with no fate select and nothing is missing.
+    expect(screen.queryByLabelText('Qué pasó con la usada')).toBeNull();
+    expect(screen.queryByText(/Falta registrar la usada/)).toBeNull();
+    expect(screen.queryByText(/Falta decir qué pasó con la usada prestada/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /comprobante de préstamo/ })).toBeNull();
+    expect(button).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Palabras del mostrador'), { target: { value: 'Entregada la reparada' } });
+    fireEvent.click(button);
+    await screen.findByText(/Canje entregado en C-2-000002: el caso queda cerrado\./);
     const post = h.posts().at(-1)!;
     expect(post.url).toBe('/api/warranty-cases/2/delivery');
-    expect(JSON.parse(String(post.init.body))).toEqual({ loan_fate: 'kept_by_customer', note: 'Se la quedó el cliente' });
+    const sent = JSON.parse(String(post.init.body)) as Record<string, unknown>;
+    expect(sent).toEqual({ note: 'Entregada la reparada' });
+    expect(Object.hasOwn(sent, 'loan_fate')).toBe(false);
     // The closed case is named by the act that closed it, in the pane and in its own tray row.
     const trayRow = screen.getByRole('button', { name: 'Ver el caso C-2-000002' }).closest('tr')!;
     await waitFor(() => expect(within(trayRow).getByText('Entregada al cliente')).toBeInTheDocument());
-    // The delivery is still the act that closed this case, and the pill of the detail keeps saying so.
     const pane = screen.getByRole('complementary', { name: 'Detalle del caso' });
     const top = pane.querySelector('.warranty-detail-top') as HTMLElement;
     expect(within(top).getByText('Entregada al cliente')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Entregar canje' })).not.toBeInTheDocument();
+  });
+
+  it('delivers a resolved claim whose loans are all decided with no loan_fate (S4)', async () => {
+    let delivered = false;
+    const decided = { ...resolvedCase({ loans: false }),
+      loans: [loan({ fate: 'returned', fate_decided_at: '2026-03-18T12:00:00Z' })] };
+    const closed = { ...decided, phase: 'closed', closed_by: 'delivery',
+      events: [...decided.events, event({ ordinal: 7, phase: 'closed', recorded_at: '2026-03-20T13:00:00Z' })] };
+    const h = harness((url, init) => {
+      if (url === '/api/warranty-cases') {
+        return tray([row({ id: 2, case_number: 'C-2-000002', phase: delivered ? 'closed' : 'resolved',
+          closed_by: delivered ? 'delivery' : null })]);
+      }
+      if (url === '/api/warranty-cases/2') return json(delivered ? closed : decided);
+      if (url === '/api/sales/12') return json(saleBody);
+      if (url === '/api/warranty-cases/2/delivery' && init.method === 'POST') {
+        delivered = true;
+        return json(closed);
+      }
+      return undefined;
+    });
+    renderScreen(h);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000002' }));
+    const button = await screen.findByRole('button', { name: 'Entregar canje' });
+    // The loan is already decided: there is no fate left to ask at the counter.
+    expect(screen.queryByLabelText('Qué pasó con la usada')).toBeNull();
+    expect(button).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Palabras del mostrador'), { target: { value: 'Entregada la reparada' } });
+    fireEvent.click(button);
+    await screen.findByText(/Canje entregado en C-2-000002: el caso queda cerrado\./);
+    const post = h.posts().at(-1)!;
+    expect(post.url).toBe('/api/warranty-cases/2/delivery');
+    const sent = JSON.parse(String(post.init.body)) as Record<string, unknown>;
+    expect(sent).toEqual({ note: 'Entregada la reparada' });
+    expect(Object.hasOwn(sent, 'loan_fate')).toBe(false);
   });
 });
 
@@ -717,10 +744,10 @@ describe('the fate of a lent battery is registered by the fact that happened (S3
 });
 
 describe('the branch actions follow their dependency (S34)', () => {
-  it('lists the loan before the departure it unblocks (S34)', async () => {
+  it('lists the loan before the departure even when the loan is optional (S34, S4)', async () => {
     const h = harness(url => {
       if (url === '/api/warranty-cases') return tray([row()]);
-      if (url === '/api/warranty-cases/1') return json(receivedCase({ loans: [loan()] }));
+      if (url === '/api/warranty-cases/1') return json(receivedCase({ loans: [] }));
       if (url === '/api/sales/12') return json(saleBody);
       return undefined;
     });
@@ -728,33 +755,40 @@ describe('the branch actions follow their dependency (S34)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000001' }));
     await screen.findByRole('heading', { name: 'Marta Giménez' });
     const titles = screen.getAllByRole('heading', { level: 4 }).map(node => node.textContent);
-    // What is missing comes first; the departure it unblocks comes after.
-    expect(titles).toContain('Prestar otra usada');
-    expect(titles.indexOf('Prestar otra usada')).toBeLessThan(titles.indexOf('Sale de la sucursal'));
+    // The branch's loan is still offered before the departure, but the departure does not depend on it.
+    expect(titles).toContain('Prestar la usada del cliente');
+    expect(titles).toContain('Sale de la sucursal');
+    expect(titles.indexOf('Prestar la usada del cliente')).toBeLessThan(titles.indexOf('Sale de la sucursal'));
+    expect(screen.getByRole('button', { name: 'Enviar al Almacén' })).toBeEnabled();
     expect(h.posts()).toHaveLength(0);
   });
 
-  it('names a departure refused for the missing loan in the contract words (S4)', async () => {
+  it('sends a claim with no loan to the warehouse and names the departure (S4)', async () => {
+    let dispatched = false;
+    const moved = receivedCase({ phase: 'in_transit',
+      events: [event({ ordinal: 1, phase: 'received' }), event({ ordinal: 2, phase: 'in_transit' })] });
     const h = harness((url, init) => {
-      if (url === '/api/warranty-cases') return tray([row()]);
-      if (url === '/api/warranty-cases/1') return json(receivedCase({ loans: [loan()] }));
+      if (url === '/api/warranty-cases') return tray([row({ phase: dispatched ? 'in_transit' : 'received' })]);
+      if (url === '/api/warranty-cases/1') return json(dispatched ? moved : receivedCase({ loans: [] }));
       if (url === '/api/sales/12') return json(saleBody);
-      if (url === '/api/warranty-cases/1/advance' && init.method === 'POST') return failure('loan_required', 409);
+      if (url === '/api/warranty-cases/1/advance' && init.method === 'POST') {
+        dispatched = true;
+        return json(moved);
+      }
       return undefined;
     });
     renderScreen(h);
     fireEvent.click(await screen.findByRole('button', { name: 'Ver el caso C-2-000001' }));
     await screen.findByRole('heading', { name: 'Marta Giménez' });
+    // No loan is needed to leave: no missing-loan warning is drawn and the button is enabled.
+    expect(screen.queryByText(/La usada del cliente todavía no está registrada/)).toBeNull();
+    expect(screen.queryByText(/Sin préstamo no puede salir de la sucursal/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enviar al Almacén' })).toBeEnabled();
     fireEvent.change(screen.getByLabelText('Motivo del envío'), { target: { value: 'Sale al Almacén' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enviar al Almacén' }));
-    // The refusal is the contract's own code, with the sentence the closed map publishes for it, never
-    // a transport error: the operator reads that the client has no used battery in hand yet.
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(
-      'Un reclamo no sale de la sucursal sin que el cliente tenga una usada en la mano: registrá el préstamo. No se registró nada.');
-    expect(alert).not.toHaveTextContent('La respuesta del servidor no es válida');
-    // The refused tramo wrote nothing, and the departure still says what it was asked to send.
+    expect(await screen.findByText('C-2-000001 sale de la sucursal hacia el Almacén.')).toBeInTheDocument();
     expect(h.posts()).toHaveLength(1);
+    expect(h.posts()[0].url).toBe('/api/warranty-cases/1/advance');
     expect(JSON.parse(String(h.posts()[0].init.body)))
       .toEqual({ phase: 'in_transit', factory_case_number: '', note: 'Sale al Almacén' });
   });

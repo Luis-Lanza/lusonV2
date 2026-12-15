@@ -503,12 +503,12 @@ export function warrantyDeliveryAvailable(value: WarrantyCase): boolean {
   return value.origin === 'warranty_claim' && value.phase === 'resolved';
 }
 
-/** S4: a claim registers its loan before the case can leave the branch, so a loanless claim waits. */
-export function warrantyLoanRegistered(value: WarrantyCase): boolean {
-  return value.origin === 'stock_defect' || value.loans.length > 0;
+/** Whether the case still has at least one loan with fate `open`: only then the delivery states a fate (S3, S4). */
+export function warrantyLoanOpen(value: WarrantyCase): boolean {
+  return value.loans.some(entry => entry.fate === 'open');
 }
 
-/** A case leaves the branch for the warehouse only from `received`, and only with its loan (S4). */
+/** A case leaves the branch for the warehouse only from `received`, with or without a loan (S4). */
 export function warrantyDispatchAvailable(value: WarrantyCase): boolean {
   return value.phase === 'received';
 }
@@ -618,7 +618,8 @@ export interface WarrantyAdvanceInput {
   readonly note: string;
 }
 export interface WarrantyDeliveryInput {
-  readonly loan_fate: WarrantyDeliveryFate;
+  /** Stated only when the case has an open loan; a case with none states no key at all (S3). */
+  readonly loan_fate?: WarrantyDeliveryFate;
   readonly note: string;
 }
 
@@ -713,8 +714,10 @@ export function canonicalAdvanceBody(phase: 'in_transit' | 'closed', noteText: s
   return Object.freeze({ phase, factory_case_number: '', note: note(noteText) });
 }
 
-/** The delivery settles every open loan with the fate the counter states (S4). */
-export function canonicalDeliveryBody(fate: WarrantyDeliveryFate, noteText: string): WarrantyDeliveryInput {
+/** The delivery settles every open loan with the fate the counter states, and states no fate when none is open (S3, S4). */
+export function canonicalDeliveryBody(fate: WarrantyDeliveryFate | null,
+  noteText: string): WarrantyDeliveryInput {
+  if (fate === null) return Object.freeze({ note: note(noteText) });
   if (!warrantyDeliveryFates.includes(fate)) {
     throw new Error('Elegí qué pasó con la usada: volvió al local o se la quedó el cliente.');
   }

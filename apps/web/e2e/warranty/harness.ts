@@ -353,8 +353,8 @@ export async function resolutionAttempt(session: Session, caseId: number, body: 
 }
 
 /**
- * The delivery, answered raw: without the fate of the lent battery the case does not close, and this is
- * how a spec reads that refusal instead of guessing it from a disabled button.
+ * The delivery, answered raw: a case with an open loan without its fate is refused, and a case with no
+ * open loan states no fate; this is how a spec reads that answer instead of guessing it from the button.
  */
 export async function deliver(session: Session, caseId: number, body: Record<string, unknown>,
   expected: number): Promise<{ readonly status: number; readonly body: { readonly error?: string } }> {

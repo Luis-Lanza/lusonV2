@@ -153,6 +153,17 @@ describe('the transport of the case contract', () => {
     expect((await deliver.deliver(1, { loan_fate: 'returned', note: 'Entregada' }, csrf)).phase).toBe('closed');
     await expect(createWarrantyCasesAPI(stub(json(resolvedCase()))).deliver(1, { loan_fate: 'returned', note: 'Entregada' }, csrf))
       .rejects.toMatchObject({ code: 'invalid_response' });
+    // A case with no open loan closes with a body that carries the note and no loan_fate key (S3).
+    let deliveredBody: Record<string, unknown> = {};
+    const closedNoLoan = resolvedCase({ phase: 'closed', closed_by: 'delivery', loans: [],
+      events: [...resolvedCase().events, event({ ordinal: 7, phase: 'closed' })] });
+    const noLoan = createWarrantyCasesAPI(stub((_url, init) => {
+      deliveredBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return json(closedNoLoan);
+    }));
+    expect((await noLoan.deliver(1, { note: 'Entregada' }, csrf)).phase).toBe('closed');
+    expect(deliveredBody).toEqual({ note: 'Entregada' });
+    expect(Object.hasOwn(deliveredBody, 'loan_fate')).toBe(false);
 
     const transit = claimCase({ phase: 'in_transit', events: [event({ ordinal: 1, phase: 'received' }),
       event({ ordinal: 2, phase: 'in_transit', recorded_at: '2026-03-02T12:00:00Z', note: 'Sale al Almacén' })] });
@@ -220,13 +231,17 @@ describe('the transport of the case contract', () => {
     expect(warrantyCaseErrorMessages.claim_already_open).toBe(
       'Ese número de serie ya tiene un reclamo abierto: un serial lleva un reclamo a la vez. No se registró nada.');
   });
-  it('admits a claim that would leave the branch without a loan as its own code and message (S4)', async () => {
+  it('refuses the retired loan_required code as unknown and keeps the fate refusal (S4, S3)', async () => {
+    // The server no longer refuses a departure for a missing loan: the closed map does not carry the code.
     const api = createWarrantyCasesAPI(stub(failure('loan_required', 409)));
     await expect(api.advance(1, { phase: 'in_transit', factory_case_number: '', note: 'Sale al Almacén' }, csrf))
-      .rejects.toMatchObject({ code: 'loan_required', status: 409 });
-    // The message names the missing loan: the client leaves with a used battery in hand.
-    expect(warrantyCaseErrorMessages.loan_required).toBe(
-      'Un reclamo no sale de la sucursal sin que el cliente tenga una usada en la mano: registrá el préstamo. No se registró nada.');
+      .rejects.toMatchObject({ code: 'invalid_response', status: 409 });
+    expect(Object.hasOwn(warrantyCaseErrorMessages, 'loan_required')).toBe(false);
+    // The delivery of a case with an open loan still demands its fate, with its own message.
+    const fate = createWarrantyCasesAPI(stub(failure('loan_fate_required', 400)));
+    await expect(fate.deliver(1, { note: 'Entregar sin decir qué pasó con la usada' }, csrf))
+      .rejects.toMatchObject({ code: 'loan_fate_required', status: 400 });
+    expect(warrantyCaseErrorMessages.loan_fate_required).toBe('Indicá qué pasó con la usada prestada.');
   });
   it('reports a lost connection and an aborted read as their own codes', async () => {
     const offline = createWarrantyCasesAPI(vi.fn(() => Promise.reject(new Error('offline'))) as unknown as typeof globalThis.fetch);
