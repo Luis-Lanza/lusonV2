@@ -1,0 +1,963 @@
+/* Rediseño visual de Inventario (S3, S6, S7). Todo se alcanza a través de `.inventory-view`,
+   el contenedor propio de la pantalla, y usa sólo los tokens de `:root` más neutros derivados.
+   Cada selector lleva `main.inventory-main` delante para ganarle por especificidad —nunca por
+   orden— a las reglas compartidas de `style.css`, que quedan intactas para las otras pantallas. */
+
+main.inventory-main .inventory-view {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  max-width: 100%;
+  /* El armazón de escritorio deja 40px a la izquierda y 24px a la derecha: el corrimiento
+     devuelve los dos bordes de la vista a la misma distancia. */
+  margin-left: -16px;
+}
+
+main.inventory-main .inventory-view > * { min-width: 0; }
+
+/* ------------------------------------------------------------------ */
+/* Recuperación de solicitud (subordinada al contenido de la pantalla) */
+/* ------------------------------------------------------------------ */
+main.inventory-main .inventory-view .creation-recovery {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--tint);
+}
+
+main.inventory-main .inventory-view .creation-recovery p {
+  color: #242124;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+main.inventory-main .inventory-view .creation-recovery button {
+  min-height: 36px;
+  margin: 8px 8px 8px 0;
+  border-radius: 6px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Encabezado y pestañas de ubicación                                  */
+/* ------------------------------------------------------------------ */
+main.inventory-main .inventory-view .inventory-heading {
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .inventory-view .title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+main.inventory-main .inventory-view .title-row > div { min-width: 0; }
+
+main.inventory-main .inventory-view h1 {
+  color: #242124;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.2;
+}
+
+main.inventory-main .inventory-view .title-row p {
+  max-width: 70ch;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+main.inventory-main .inventory-view .transfer-cta {
+  flex-shrink: 0;
+  height: auto;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .inventory-view .transfer-cta:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--hover);
+}
+
+main.inventory-main .inventory-view .transfer-cta:not(:disabled):active { transform: translateY(1px); }
+
+main.inventory-main .inventory-view .location-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+}
+
+main.inventory-main .inventory-view .location-tabs > span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+main.inventory-main .inventory-view .location-tabs button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: #242124;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .inventory-view .location-tabs button small {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+main.inventory-main .inventory-view .location-tabs button[aria-pressed="true"] {
+  background: var(--wine);
+  border-color: var(--wine);
+  color: white;
+}
+
+main.inventory-main .inventory-view .location-tabs button[aria-pressed="true"] small {
+  background: transparent;
+  color: white;
+}
+
+main.inventory-main .inventory-view .location-tabs button:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+main.inventory-main .inventory-view .location-tabs button[aria-pressed="true"]:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--hover);
+  color: white;
+}
+
+main.inventory-main .inventory-view .location-tabs button:not(:disabled):active { transform: translateY(1px); }
+
+/* ------------------------------------------------------------------ */
+/* Ubicación consultada en móvil                                       */
+/* ------------------------------------------------------------------ */
+main.inventory-main .inventory-view .mobile-location {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .inventory-view .mobile-location label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+main.inventory-main .inventory-view .mobile-location select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+main.inventory-main .inventory-view .mobile-location strong {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: #242124;
+  font-size: 13px;
+}
+
+main.inventory-main .inventory-view .mobile-location p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------ */
+/* Franja coherente de filtros                                        */
+/* ------------------------------------------------------------------ */
+main.inventory-main .inventory-view .filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 16px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .inventory-view .filter-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+main.inventory-main .inventory-view .kind-field { flex: 0 1 auto; }
+main.inventory-main .inventory-view .stock-field { flex: 0 1 190px; }
+
+main.inventory-main .inventory-view .filter-label,
+main.inventory-main .inventory-view .filter-field > label,
+main.inventory-main .inventory-view .filter-pair label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+main.inventory-main .inventory-view .filter-field select { width: 100%; }
+
+main.inventory-main .inventory-view select {
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: white;
+  font-size: 13px;
+}
+
+main.inventory-main .inventory-view select:hover:not(:disabled) { border-color: var(--muted); }
+
+main.inventory-main .inventory-view .kind-filter {
+  display: inline-flex;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+}
+
+main.inventory-main .inventory-view .kind-filter button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: background-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .inventory-view .kind-filter button + button { border-left: 1px solid var(--border); }
+
+main.inventory-main .inventory-view .kind-filter button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--wine);
+  font-weight: 600;
+}
+
+main.inventory-main .inventory-view .kind-filter button:not(:disabled):hover {
+  background: var(--tint);
+  color: var(--wine);
+}
+
+main.inventory-main .inventory-view .kind-filter button:not(:disabled):active { transform: translateY(1px); }
+
+main.inventory-main .inventory-view .search-field {
+  position: static;
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  max-width: none;
+  min-width: 0;
+}
+
+main.inventory-main .inventory-view .search-field .search-control { position: relative; min-width: 0; }
+
+main.inventory-main .inventory-view .search-field svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+main.inventory-main .inventory-view .search-field input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 12px 8px 38px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+main.inventory-main .inventory-view .search-field input:hover:not(:disabled) { border-color: var(--muted); }
+
+main.inventory-main .inventory-view .brand-polarity-field {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+
+main.inventory-main .inventory-view .brand-polarity-field > div {
+  display: flex;
+  flex: 1 1 130px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+main.inventory-main .inventory-view .filters .message {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ------------------------------------------------------------------ */
+/* Regla de cálculo: subordinada a los datos                           */
+/* ------------------------------------------------------------------ */
+main.inventory-main .inventory-view .formula {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+main.inventory-main .inventory-view .formula svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+main.inventory-main .inventory-view .formula svg,
+main.inventory-main .inventory-view .formula strong { color: var(--wine); }
+
+main.inventory-main .inventory-view .formula p { margin: 0; }
+
+/* ------------------------------------------------------------------ */
+/* Resultados: bloque dominante                                        */
+/* ------------------------------------------------------------------ */
+main.inventory-main .inventory-view .results {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .inventory-view .results .message {
+  margin: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--wine);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .inventory-view .message button {
+  min-height: 36px;
+  margin-left: 12px;
+  border-radius: 6px;
+}
+
+main.inventory-main .inventory-view .table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+main.inventory-main .inventory-view table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+main.inventory-main .inventory-view th {
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+main.inventory-main .inventory-view td {
+  height: 52px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+main.inventory-main .inventory-view tbody tr:last-child td { border-bottom: 0; }
+main.inventory-main .inventory-view tbody tr:hover td { background: var(--page); }
+
+main.inventory-main .inventory-view .results th:nth-child(n+3),
+main.inventory-main .inventory-view .results td:nth-child(n+3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+main.inventory-main .inventory-view .results th:nth-child(4),
+main.inventory-main .inventory-view .results td:nth-child(4) { text-align: right; }
+
+main.inventory-main .inventory-view .product-cell { min-width: 150px; white-space: normal; }
+
+main.inventory-main .inventory-view .name {
+  color: #242124;
+  font-weight: 600;
+}
+
+main.inventory-main .inventory-view td.detail {
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: normal;
+}
+
+main.inventory-main .inventory-view .tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--tint);
+  color: var(--wine);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+main.inventory-main .inventory-view .badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* Jerarquía propia de los tres números: disponibles manda, existencias acompaña en firme,
+   reservadas queda en segundo plano. */
+main.inventory-main .inventory-view .stock-figure { font-variant-numeric: tabular-nums; }
+
+main.inventory-main .inventory-view .stock-existing .stock-number {
+  color: #242124;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+main.inventory-main .inventory-view .stock-reserved .stock-number {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+main.inventory-main .inventory-view .stock-available .available {
+  color: var(--wine);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+main.inventory-main .inventory-view .stock-available .available.zero { color: var(--muted); }
+
+main.inventory-main .inventory-view .available .badge { margin-left: 8px; }
+
+/* ------------------------------------------------------------------ */
+/* Paginador                                                           */
+/* ------------------------------------------------------------------ */
+main.inventory-main .inventory-view .pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin: 0;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+main.inventory-main .inventory-view .pager .range { color: var(--muted); }
+
+main.inventory-main .inventory-view .pager .range strong {
+  color: #242124;
+  font-variant-numeric: tabular-nums;
+}
+
+main.inventory-main .inventory-view .page-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+main.inventory-main .inventory-view .page-controls label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+main.inventory-main .inventory-view .page-controls select {
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+main.inventory-main .inventory-view .page-controls button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .inventory-view .page-controls button:not(:disabled):hover {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+main.inventory-main .inventory-view .page-controls button:not(:disabled):active { transform: translateY(1px); }
+main.inventory-main .inventory-view .page-controls button:disabled { opacity: .55; }
+
+main.inventory-main .inventory-view .current-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--wine);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tarjetas de móvil                                                   */
+/* ------------------------------------------------------------------ */
+main.inventory-main .inventory-view .cards {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+}
+
+main.inventory-main .inventory-view .product-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .inventory-view .product-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+main.inventory-main .inventory-view .product-card h2 {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: #242124;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .inventory-view .product-card h2 i {
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+main.inventory-main .inventory-view .variants {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+main.inventory-main .inventory-view .variant {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+main.inventory-main .inventory-view .variant-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+main.inventory-main .inventory-view .detail-label {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+main.inventory-main .inventory-view .detail-label .detail {
+  display: block;
+  color: #242124;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .inventory-view .detail-label .tag { margin: 4px 0 0; }
+
+main.inventory-main .inventory-view .quantity {
+  margin-left: auto;
+  text-align: right;
+}
+
+main.inventory-main .inventory-view .quantity > small {
+  display: block;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+main.inventory-main .inventory-view .quantity .available {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--wine);
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+main.inventory-main .inventory-view .quantity .available.zero { color: var(--muted); }
+main.inventory-main .inventory-view .quantity .badge { display: block; margin-top: 2px; font-size: 10.5px; }
+
+main.inventory-main .inventory-view .variant-bottom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+main.inventory-main .inventory-view .variant-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .inventory-view .variant-metric b {
+  color: #242124;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+main.inventory-main .inventory-view .reserved-metric b {
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tableta: la tabla entra en el ancho sin recortarse                  */
+/* ------------------------------------------------------------------ */
+@media (max-width: 900px) {
+  main.inventory-main .inventory-view th { padding: 0 10px; }
+  main.inventory-main .inventory-view td { padding: 10px; }
+
+  main.inventory-main .inventory-view .product-cell,
+  main.inventory-main .inventory-view td.detail {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Móvil: objetivos de 44px, una sola columna y capturas completas      */
+/* ------------------------------------------------------------------ */
+@media (max-width: 767px) {
+  main.inventory-main .inventory-view {
+    gap: 16px;
+    margin-left: 0;
+  }
+
+  main.inventory-main .inventory-view > .creation-recovery { order: 0; }
+  main.inventory-main .inventory-view > .inventory-heading { order: 1; }
+  main.inventory-main .inventory-view > .mobile-location { order: 2; }
+  main.inventory-main .inventory-view > .filters { order: 3; }
+  main.inventory-main .inventory-view > .results { order: 4; }
+  main.inventory-main .inventory-view > .formula { order: 5; }
+
+  main.inventory-main .inventory-view .inventory-heading {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  main.inventory-main .inventory-view .title-row {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  main.inventory-main .inventory-view .title-row > div { flex: 1 1 180px; }
+
+  main.inventory-main .inventory-view h1 {
+    display: block;
+    min-height: 0;
+    margin-bottom: 0;
+    font-size: 22px;
+  }
+
+  main.inventory-main .inventory-view .title-row p {
+    margin-top: 4px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  main.inventory-main .inventory-view .inventory-heading .title-row .transfer-cta {
+    position: static;
+    height: auto;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    gap: 6px;
+  }
+
+  main.inventory-main .inventory-view .desktop-cta { display: none; }
+  main.inventory-main .inventory-view .mobile-cta { display: inline; }
+
+  main.inventory-main .inventory-view button,
+  main.inventory-main .inventory-view select,
+  main.inventory-main .inventory-view input { min-height: 44px; }
+
+  main.inventory-main .inventory-view .location-tabs { gap: 8px; }
+  main.inventory-main .inventory-view .location-tabs button { min-height: 44px; }
+
+  main.inventory-main .inventory-view .filters {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 1px 2px #2421240d;
+  }
+
+  main.inventory-main .inventory-view .kind-field,
+  main.inventory-main .inventory-view .stock-field,
+  main.inventory-main .inventory-view .search-field,
+  main.inventory-main .inventory-view .brand-polarity-field {
+    flex: 0 0 auto;
+  }
+
+  main.inventory-main .inventory-view .kind-filter {
+    display: flex;
+    width: 100%;
+  }
+
+  main.inventory-main .inventory-view .kind-filter button {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  main.inventory-main .inventory-view .brand-polarity-field {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  main.inventory-main .inventory-view .brand-polarity-field > div {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  main.inventory-main .inventory-view .search-field { max-width: none; }
+  main.inventory-main .inventory-view .search-field input { font-size: 13px; }
+  main.inventory-main .inventory-view .filter-field select { width: 100%; }
+
+  main.inventory-main .inventory-view .formula {
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--tint);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  main.inventory-main .inventory-view .results {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 1px 2px #2421240d;
+  }
+
+  main.inventory-main .inventory-view .cards {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  main.inventory-main .inventory-view table { font-size: 12px; }
+
+  main.inventory-main .inventory-view th,
+  main.inventory-main .inventory-view td {
+    padding: 8px 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  main.inventory-main .inventory-view .pager {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: 0;
+    padding: 12px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--page);
+    box-shadow: none;
+  }
+
+  main.inventory-main .inventory-view .pager .range { flex-basis: auto; }
+
+  main.inventory-main .inventory-view .page-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  main.inventory-main .inventory-view .page-controls select { min-height: 44px; }
+
+  main.inventory-main .inventory-view .page-controls button {
+    width: auto;
+    height: auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+
+  main.inventory-main .inventory-view .page-controls button span { display: none; }
+
+  main.inventory-main .inventory-view .current-page {
+    width: auto;
+    height: auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main.inventory-main .inventory-view button { transition: none; }
+  main.inventory-main .inventory-view button:not(:disabled):active { transform: none; }
+}
