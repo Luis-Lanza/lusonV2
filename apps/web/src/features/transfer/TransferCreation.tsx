@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Kind, Metadata } from '../../domains/model';
+import './transfer-creation-modal.css';
 import { batteryRows, groupItems, rowLabel, validSearch } from '../../domains/model';
 import { filterSourceInventory, loadSourceInventory, SourceInventoryError } from './sourceInventory';
 import { addCartItem, cartStatus, createTransferCart, refreshCart, removeCartItem, setCartQuantity, reviewCart, restoreTransferCart } from './transferCart';
@@ -11,6 +12,7 @@ import type { TransferCart } from './transferCart';
 import { transferCatalogueKindLabels, transferCatalogueKinds, transferDirection, transferFlow, validTransferLocation } from '../../domains/transferModel';
 import type { TransferFlow } from '../../domains/transferModel';
 import type { SourceInventoryController, TransferAuthority, TransferController } from '../../useInventory';
+import { isTransferFocusTarget } from './transferModalFocus';
 
 export interface TransferCreationProps {
   controller: TransferController & SourceInventoryController;
@@ -71,6 +73,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const reviewTrigger = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
   const mounted = useRef(false);
   const sequence = useRef(0);
@@ -162,6 +165,14 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
     // read at call time through `read.current`, so neither can restart it.
   }, [allowed, key, current, abortRead, cachedFlow, cachedKind, controller.subscribeSourceInventoryInvalidation]);
   useEffect(() => { if (pending) cancel.current?.focus(); else trigger.current?.focus(); }, [pending]);
+  // The modal exists from the first committed render that carries it (an owner fence may paint a
+  // notice first): its own close affordance is the first stop of the trap, taken exactly once.
+  const modalFocusTaken = useRef(false);
+  useEffect(() => {
+    if (modalFocusTaken.current || !close.current) return;
+    modalFocusTaken.current = true;
+    close.current.focus();
+  });
 
   // Do not even inspect held.cart, error strings or row inputs outside this fence.
   if (!allowed) return <section className="transfer-creation"><p role="status">La creación requiere una sesión activa asignada.</p></section>;
@@ -239,7 +250,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   }
   function applyFlow(next: TransferFlow | 'back') {
     if (!current()) return;
-    if (next === 'back') { onBack(); return; }
+    if (next === 'back') { closeCreation(); return; }
     abortRead(); fresh.current = false;
     heldRef.current = null; setHeld(null); flowRef.current = next; setFlow(next);
     setPending(null); setQuantities({}); setQuantityError(''); setError(''); setStale(false);
@@ -247,6 +258,18 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
     read.current('manual'); picker.current?.focus();
   }
   function closeDialog() { if (!current() || inFlight) return; setPending(null); trigger.current?.focus(); }
+  // Every close of the modal — Esc, the X, «Volver», the confirmed back with a conserved attempt —
+  // goes to the list the shell mounts in this screen's place. The trigger the modal opened from is
+  // that list's own CTA, and it is remounted by the same commit, so the restore is handed to the
+  // frame right after the swap instead of to a node this unmount destroys.
+  function closeCreation() {
+    if (!current() || inFlight || sendLock.current?.owner === key) return;
+    onBack();
+    window.setTimeout(() => {
+      const trigger = document.querySelector<HTMLElement>('.transfer-cta');
+      if (isTransferFocusTarget(trigger)) trigger.focus();
+    }, 0);
+  }
   function requestCaution(action: TransferFlow | 'back' | 'edit' | 'discard') {
     if (!current() || sendLock.current?.owner === key) return;
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -255,7 +278,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   function acknowledge() {
     const latest = current(); const archived = recovery.getCurrent(controller.getTransferAuthority);
     if (!latest || !pending || inFlight) return;
-    if (pending === 'back' && archived) { setPending(null); onBack(); return; }
+    if (pending === 'back' && archived) { setPending(null); closeCreation(); return; }
     if (archived) {
       const selected = heldRef.current;
       // Preparation must succeed before user-authorized discard, even for source changes.
@@ -290,7 +313,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   }
   function closeReview() {
     if (!current() || sendLock.current?.owner === key || recovery.getCurrent(controller.getTransferAuthority)?.phase === 'inFlight') return;
-    if (outcome?.owner === key) { onBack(); return; }
+    if (outcome?.owner === key) { closeCreation(); return; }
     setReview(null);
   }
   async function send(submit: (input: TransferCreateInput) => Promise<TransferCreateResult>) {
@@ -328,15 +351,41 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
       if (sendLock.current === job) { sendLock.current = null; if (current()) setSending(false); }
     }
   }
+  // The trap of the modal itself (S4): the background is inert for the focus flow while it is open,
+  // and Escape is its own close. When an inner dialog is open — the discard caution or the review —
+  // that dialog owns both keys and the modal stays out of their way.
+  function modalKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      if (pending || visibleReview || inFlight || sendLock.current?.owner === key) return;
+      event.preventDefault(); changeFlow('back'); return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusables = event.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])');
+    if (focusables.length === 0) { event.preventDefault(); return; }
+    const first = focusables[0]; const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
   function changeFilter(next: typeof filter) {
     if (!current()) return;
     if (!validSearch(next.search) || !validSearch(next.brand)) return;
     setFilter(next); setPage(1);
   }
-  return <section className="transfer-creation" aria-labelledby="creation-title">
+  // One labelled dialog over the transfers entry's own frame (S2): the shell keeps the hash and the
+  // entry, and this screen's whole content is the modal. While an inner dialog — the discard caution
+  // or the review, rendered beside it below — is open, this one steps out of the accessibility tree
+  // so the operator's tree has exactly one dialog at a time.
+  const innerDialogOpen = pending !== null || visibleReview !== null;
+  return <div className="creation-modal-layer">
+    <section role="dialog" aria-modal="true" aria-labelledby="creation-title"
+      aria-hidden={innerDialogOpen ? true : undefined}
+      className="transfer-creation creation-modal" onKeyDown={modalKeyDown}>
+    <header className="creation-modal-header"><h1 id="creation-title">{title}</h1>
+      <button ref={close} type="button" className="creation-modal-close" aria-label="Cerrar creación" disabled={inFlight} onClick={() => changeFlow('back')}>×</button></header>
+    <div className="creation-modal-body">
     <p className="creation-breadcrumb">Transferencias / {title}</p>
     <button id="creation-back" type="button" disabled={inFlight} className="creation-back" onClick={() => changeFlow('back')}>← Volver a transferencias</button>
-    <h1 id="creation-title">{title}</h1>
     <p className="creation-intro">{direct ? 'Envío directo desde Almacén, sin aprobación del destino.' : 'Prepará una solicitud con el stock de su origen físico.'} La consulta no cambia tu ubicación asignada.</p>
     {snapshot && !visibleReview && <div className="creation-recovery" role="status"><p>{snapshot.phase === 'ready' ? 'Tenés una revisión preparada, todavía no enviada.' : 'Tenés un intento pendiente de confirmación.'}</p>
       <button type="button" disabled={inFlight} onClick={event => openReview(event.currentTarget)}>{snapshot.phase === 'ready' ? 'Retomar revisión' : 'Retomar misma solicitud'}</button>
@@ -449,12 +498,14 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
       </aside>
     </div>
     </fieldset>}
+    </div>
+    </section>
     {visibleReview && <TransferReview controller={controller} metadata={metadata} ownerTag={key!} snapshot={visibleReview.snapshot}
       busy={inFlight} error={sendError?.owner === key ? sendError.text : ''} result={visibleOutcome} returnFocus={reviewTrigger.current}
       onClose={closeReview} onEdit={() => {
         const archived = recovery.getCurrent(controller.getTransferAuthority);
         if (archived?.phase === 'unknown') requestCaution('edit'); else closeReview();
-      }} onBack={() => { if (current() && !inFlight) onBack(); }} onSend={submit => { void send(submit); }}
+      }} onBack={() => { if (current() && !inFlight) closeCreation(); }} onSend={submit => { void send(submit); }}
       onDetail={onDetail ? id => {
         const latest = current(); const session = latest?.session;
         if (latest && session?.authenticated && !inFlight && outcome?.owner === key && outcome.result.record.id === id)
@@ -473,5 +524,5 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
       {quantityError && <p role="alert">{quantityError}</p>}
       <button ref={cancel} type="button" onClick={closeDialog}>Conservar selección</button><button type="button" onClick={acknowledge}>{snapshot ? pending === 'back' ? 'Volver conservando el intento' : 'Entiendo el riesgo, habilitar edición' : 'Descartar selección'}</button>
     </section></div>}
-  </section>;
+  </div>;
 }

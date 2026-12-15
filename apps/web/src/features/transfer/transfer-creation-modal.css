@@ -1,0 +1,316 @@
+/* Modal de creación de envío (S6). El flujo de creación dejó de ser la sección en pantalla completa
+   de la bandeja: ahora vive dentro de un diálogo etiquetado sobre el propio marco de
+   `#/transferencias`. Todo se alcanza a través del contenedor propio del modal —`.creation-modal-layer`
+   para el telón y `.creation-modal` para el diálogo—, y cada regla lleva `main.inventory-main`
+   delante para ganarle por especificidad —nunca por orden— a las reglas compartidas de `style.css`,
+   que quedan intactas. Sólo se usan los tokens de `:root` ya aprobados (`--wine`, `--hover`,
+   `--tint`, `--page`, `--border`, `--muted`); el pie con la acción primaria sigue siendo el pie del
+   carrito, donde el flujo y sus pruebas lo fijan. */
+
+/* ------------------------------------------------------------------ */
+/* Telón y panel: un diálogo grande que contiene el flujo completo      */
+/* ------------------------------------------------------------------ */
+main.inventory-main .creation-modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #24212466;
+}
+
+main.inventory-main .creation-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(960px, 100%);
+  max-height: 100%;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 12px 32px #24212433;
+}
+
+/* Encabezado de una línea (S6): título del paso y cierre, sin segunda fila. */
+main.inventory-main .creation-modal-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+}
+
+main.inventory-main .creation-modal-header h1 {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: #242124;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+main.inventory-main .creation-modal-close {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .creation-modal-close:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+main.inventory-main .creation-modal-close:not(:disabled):active { transform: translateY(1px); }
+
+/* Cuerpo denso con desplazamiento interno: el documento no crece, el modal sí se recorre. */
+main.inventory-main .creation-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+main.inventory-main .creation-modal-body > p { overflow-wrap: anywhere; }
+
+/* ------------------------------------------------------------------ */
+/* Densidad del molde: la misma jerarquía tipográfica del listado       */
+/* ------------------------------------------------------------------ */
+main.inventory-main .creation-modal .creation-back {
+  box-sizing: border-box;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding-right: 8px;
+}
+
+main.inventory-main .creation-modal .creation-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 16px;
+  margin-bottom: 0;
+}
+
+main.inventory-main .creation-modal .creation-recovery p { margin: 0; }
+main.inventory-main .creation-modal .creation-recovery p:last-child { flex-basis: 100%; }
+
+main.inventory-main .creation-modal .creation-recovery button {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 36px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 80px;
+}
+
+/* El paso del tipo: una banda segmentada, como las pestañas del molde. */
+main.inventory-main .creation-modal .creation-kind-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+main.inventory-main .creation-modal .creation-kind-step button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .creation-modal .creation-kind-step button[aria-pressed="true"] {
+  border-color: var(--wine);
+  background: var(--wine);
+  color: white;
+}
+
+main.inventory-main .creation-modal .creation-kind-step button[aria-pressed="false"]:not(:disabled):hover {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+main.inventory-main .creation-modal .creation-kind-line { color: var(--muted); font-size: 12.5px; }
+main.inventory-main .creation-modal .creation-kind-line strong { color: #242124; }
+
+main.inventory-main .creation-modal .creation-workspace { gap: 12px; }
+
+main.inventory-main .creation-modal .creation-route-controls { padding: 12px 16px; gap: 12px; }
+
+/* Catálogo y carrito: los bloques del molde (bordes iguales, sombra corta, una sola columna). */
+main.inventory-main .creation-modal .creation-grid { gap: 12px; }
+
+main.inventory-main .creation-modal .creation-catalog,
+main.inventory-main .creation-modal .creation-cart {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .creation-modal .creation-catalog > header { padding: 12px 16px; }
+main.inventory-main .creation-modal .creation-catalog > header h2,
+main.inventory-main .creation-modal .creation-cart > header h2 { font-size: 13.5px; font-weight: 600; line-height: 1.3; }
+main.inventory-main .creation-modal .creation-catalog > header > p { font-size: 11px; }
+main.inventory-main .creation-modal .creation-filters { gap: 10px 12px; margin-top: 10px; }
+
+/* Franja de filtros con las etiquetas visibles de la banda aprobada. */
+main.inventory-main .creation-modal .creation-filters label {
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+main.inventory-main .creation-modal .creation-filters input,
+main.inventory-main .creation-modal .creation-filters select {
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: white;
+  font-size: 13px;
+}
+
+main.inventory-main .creation-modal .creation-filters input:hover:not(:disabled),
+main.inventory-main .creation-modal .creation-filters select:hover:not(:disabled) { border-color: var(--muted); }
+
+/* La tabla del catálogo, con la jerarquía de la tabla aprobada. */
+main.inventory-main .creation-modal .creation-table th {
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+main.inventory-main .creation-modal .creation-table td {
+  height: 52px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+main.inventory-main .creation-modal .creation-table tbody tr:last-child td { border-bottom: 0; }
+
+main.inventory-main .creation-modal .creation-table tbody tr:not(.creation-model-heading):hover td {
+  background: var(--page);
+}
+
+main.inventory-main .creation-modal .creation-pager { border-top: 1px solid var(--border); }
+
+main.inventory-main .creation-modal .creation-cart { padding: 12px 16px; gap: 10px; }
+
+/* El pie con la acción primaria: la misma banda que el bloque dominante del listado. */
+main.inventory-main .creation-modal .creation-cart > .primary {
+  min-height: 40px;
+  border-radius: 6px;
+  transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .creation-modal .creation-cart > .primary:not(:disabled):active { transform: translateY(1px); }
+
+/* ------------------------------------------------------------------ */
+/* La cautela de descarte, que ahora es hermana del diálogo del flujo   */
+/* ------------------------------------------------------------------ */
+main.inventory-main .creation-modal-layer .creation-dialog {
+  background: white;
+  width: 480px;
+  max-width: 100%;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+main.inventory-main .creation-modal-layer .creation-dialog p { margin: 16px 0; overflow-wrap: anywhere; }
+
+main.inventory-main .creation-modal-layer .creation-dialog button {
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  margin-right: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 80px;
+}
+
+main.inventory-main .creation-modal-layer .creation-dialog button:focus-visible { outline-offset: -2px; }
+
+/* ------------------------------------------------------------------ */
+/* Móvil: hoja de altura completa con desplazamiento interno y 44px      */
+/* ------------------------------------------------------------------ */
+@media (max-width: 600px) {
+  main.inventory-main .creation-modal-layer { padding: 0; }
+
+  main.inventory-main .creation-modal {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  main.inventory-main .creation-modal-header { padding: 10px 12px; }
+
+  main.inventory-main .creation-modal-close { width: 44px; height: 44px; }
+
+  main.inventory-main .creation-modal-body { gap: 10px; padding: 12px; }
+
+  main.inventory-main .creation-modal button,
+  main.inventory-main .creation-modal input,
+  main.inventory-main .creation-modal select { min-height: 44px; }
+
+  main.inventory-main .creation-modal .creation-back { min-height: 44px; }
+
+  main.inventory-main .creation-modal .creation-kind-step button { min-height: 44px; }
+
+  main.inventory-main .creation-modal .creation-recovery button { min-height: 44px; }
+
+  main.inventory-main .creation-modal .creation-cart > .primary { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main.inventory-main .creation-modal button { transition: none; }
+  main.inventory-main .creation-modal button:not(:disabled):active { transform: none; }
+}

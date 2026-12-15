@@ -590,7 +590,11 @@ describe('R04b2c2 manual lifecycle', () => {
     const dialog = await selectAndReview(); const send = screen.getByRole('button', { name: 'Enviar solicitud' });
     act(() => { fireEvent.click(send); fireEvent.click(send); });
     expect(fetcher).toHaveBeenCalledTimes(1); expect(recovery.getCurrent(h.controller.getTransferAuthority)?.phase).toBe('inFlight');
-    for (const name of ['Cerrar revisión', 'Volver a editar', '← Volver a transferencias', 'Quitar Modelo 1', 'Aumentar Modelo 1']) expect(screen.getByRole('button', { name })).toBeDisabled();
+    for (const name of ['Cerrar revisión', 'Volver a editar', '← Volver a transferencias', 'Quitar Modelo 1', 'Aumentar Modelo 1']) {
+      // The creation modal steps out of the accessibility tree while the review dialog is open, so
+      // its own exits are read through the stepped-out tree instead of the visible one.
+      expect(screen.getByRole('button', { name, hidden: true })).toBeDisabled();
+    }
     expect(screen.getByLabelText('Tipo de transferencia')).toBeDisabled(); expect(screen.getByLabelText('Cantidad seleccionada Modelo 1')).toBeDisabled();
     fireEvent.keyDown(dialog, { key: 'Escape' }); expect(dialog).toBeVisible(); expect(back).not.toHaveBeenCalled();
     await act(async () => job.resolve(reply(recordDTO())));
@@ -630,7 +634,9 @@ describe('R04b2c2 manual lifecycle', () => {
     render(<TransferCreation controller={h.controller} metadata={metadata} recovery={recovery} loader={async source => catalog(source)} onBack={vi.fn()} />); chooseBattery();
     await screen.findByRole('button', { name: 'Añadir Modelo 1 L' }); fireEvent.click(add()); fireEvent.click(screen.getByRole('button', { name: 'Revisar solicitud' }));
     expect(screen.getByRole('alert')).toHaveTextContent('revisión segura'); expect(screen.queryByText(/private RNG/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); expect(fetcher).not.toHaveBeenCalled(); expect(recovery.getCurrent(h.controller.getTransferAuthority)).toBeNull(); rng.mockRestore(); fetcher.mockRestore();
+    // The creation flow now always lives in its own dialog (product change): the review dialog is
+    // the one this assertion refuses, not the modal that carries the flow.
+    expect(screen.queryByRole('dialog', { name: /Revisar/ })).not.toBeInTheDocument(); expect(fetcher).not.toHaveBeenCalled(); expect(recovery.getCurrent(h.controller.getTransferAuthority)).toBeNull(); rng.mockRestore(); fetcher.mockRestore();
   });
   it('retains the key across close, reopen and advisory refresh; material edits mint only on next review', async () => {
     const h = harness(); const recovery = createTransferRecovery(); const loader = vi.fn<typeof loadSourceInventory>(async source => catalog(source));
@@ -748,7 +754,9 @@ describe('R04b2c2 manual lifecycle', () => {
     const view = render(<TransferCreation {...props} />); chooseBattery(); await selectAndReview();
     const attemptA = recovery.getCurrent(h.controller.getTransferAuthority)!.attempt;
     h.set(authority(3, 2)); view.rerender(<TransferCreation {...props} />); chooseBattery();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // The creation flow now always lives in its own dialog (product change): what must not survive
+    // the owner switch is the other owner's inner dialog, not the modal that carries the flow.
+    expect(screen.queryByRole('dialog', { name: /Revisar|confirmada|Descartar|Antes de cambiar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retomar revisión' })).not.toBeInTheDocument();
     await screen.findByRole('button', { name: 'Añadir Modelo 1 L' });
     flow('sendWarehouse'); await waitFor(() => expect(loader.mock.calls.at(-1)![0]).toBe(3));
@@ -779,6 +787,54 @@ describe('R04b2c2 manual lifecycle', () => {
     await waitFor(() => expect(loader).toHaveBeenCalledTimes(2));
     expect(recovery.getCurrent(h.controller.getTransferAuthority)).toBeNull();
     expect(screen.getByLabelText('Tipo de transferencia')).toHaveValue('requestOther');
+  });
+});
+
+// The creation flow stopped being a full section of the transfers screen: it lives inside one
+// labelled dialog from the moment it mounts, over the transfers entry's own frame.
+describe('creation modal container', () => {
+  it('renders the whole flow inside one labelled dialog with its own close', async () => {
+    const h = harness(); const loader = vi.fn<typeof loadSourceInventory>(async () => catalog());
+    render(<TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={vi.fn()} />);
+    const modal = screen.getByRole('dialog', { name: 'Solicitar baterías' });
+    expect(modal).toHaveAttribute('aria-modal', 'true');
+    expect(within(modal).getByRole('group', { name: 'Tipo de producto de la transferencia' })).toBeVisible();
+    expect(within(modal).getByRole('button', { name: 'Cerrar creación' })).toBeVisible();
+  });
+  it('closes with Escape and hands focus back to the list trigger that opened it', async () => {
+    const h = harness(); const back = vi.fn(); const loader = vi.fn<typeof loadSourceInventory>(async () => catalog());
+    render(<><button type="button" className="transfer-cta">Crear envío</button>
+      <TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={back} /></>);
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Solicitar baterías' }), { key: 'Escape' });
+    expect(back).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Crear envío' })).toHaveFocus());
+  });
+  it('closes with the visible X button the same way', async () => {
+    const h = harness(); const back = vi.fn(); const loader = vi.fn<typeof loadSourceInventory>(async () => catalog());
+    render(<><button type="button" className="transfer-cta">Crear envío</button>
+      <TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={back} /></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar creación' }));
+    expect(back).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Crear envío' })).toHaveFocus());
+  });
+  it('traps Tab cycling inside the dialog while it is open', async () => {
+    const h = harness(); const loader = vi.fn<typeof loadSourceInventory>(async () => catalog());
+    render(<TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={vi.fn()} />);
+    const modal = screen.getByRole('dialog', { name: 'Solicitar baterías' });
+    const focusables = within(modal).getAllByRole('button').filter(button => !button.matches(':disabled'));
+    fireEvent.keyDown(modal, { key: 'Tab', shiftKey: true });
+    expect(focusables[focusables.length - 1]).toHaveFocus();
+    fireEvent.keyDown(modal, { key: 'Tab' });
+    expect(focusables[0]).toHaveFocus();
+  });
+  it('hands the accessibility tree to an inner dialog while it is open', async () => {
+    const h = harness(); const loader = vi.fn<typeof loadSourceInventory>(async () => catalog());
+    render(<TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={vi.fn()} />);
+    chooseBattery(); await screen.findByRole('button', { name: 'Añadir Modelo 1 L' }); fireEvent.click(add());
+    flow('requestOther');
+    const caution = screen.getByRole('dialog', { name: '¿Descartar la selección?' });
+    expect(caution).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: 'Solicitar baterías' })).toBeNull();
   });
 });
 
