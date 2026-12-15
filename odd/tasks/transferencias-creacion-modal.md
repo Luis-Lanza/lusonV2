@@ -74,6 +74,14 @@ densa del molde aprobado. El volumen del documento no desborda: el scroll vive d
 columnas. Ningún handler, función de carrito ni firma cambia; si un test fija la estructura de
 filas, se actualiza esa aserción con cirugía mínima.
 
+
+S13. Corrección del régimen intermedio (L8): a anchos de 900-1200px las filas del carrito no se
+superponen ni solapan: cada línea del carrito y del catálogo es una fila legible de una o dos
+líneas sin colisión de texto. El diagnóstico se hace con estilos computados en un navegador real a
+~1044x900 (conflicto con `.transfer-creation .creation-cart article`, `.creation-remove`,
+`.creation-stepper` de style.css), la corrección es scoped al modal (sin editar style.css), y la
+auditoría e2e suma una anchura intermedia para que el régimen tenga evidencia visual.
+
 ## Tasks
 
 - T1 · S7 · spec e2e de auditoría del modal de creación (RED primero) · hecho (RED: diálogo
@@ -91,7 +99,13 @@ filas, se actualiza esa aserción con cirugía mínima.
 - T5 · S11 · el listado queda montado detrás del modal, fuera «Volver a transferencias», el clic
   en el fondo cierra por los guards de cierre · hecho
 - T6 · S12 · densidad del modal: filas de una línea, modal ancho, sticky headers/total, buscador
-  de carrito, catálogo denso · hecho (modal ~1200px, filas ~36px, thead y pie del carrito sticky
+  de carrito, catálogo denso · hecho
+- T7 · S13 · corrección del régimen 900-1200px: filas sin superposición a ~1044px, anchura
+  intermedia en la auditoría e2e · hecho (causa real: flex-shrink en Firefox/Zen aplastaba las
+  líneas del carrito a su min-height; `flex-shrink:0` en los hijos del carrito + `display:contents`
+  del workspace y `flex:1 1 0%` de la grilla para que el scroll viva en las columnas en ambos
+  motores; reproducción RED en Zen real con 97 líneas; auditoría ahora a 1440/1044/768/390 con
+  aserciones rowsCollided y cartScrolls; vitest 5882/5882 y audit exit 0 del orquestador) (modal ~1200px, filas ~36px, thead y pie del carrito sticky
   con «N líneas · M unidades», filtro de carrito presentacional; vitest 5882/5882 con corrida
   completa del orquestador, lint, typecheck y build verdes, audit e2e 5/5 con capturas con
   carrito poblado) (`CreationScreen` renderiza
@@ -122,3 +136,11 @@ filas, se actualiza esa aserción con cirugía mínima.
 - L7. T6 verificado por el orquestador: captura 1440 revisada (modal ancho, filas densas, pie
   sticky con total y acción), vitest completo propio 5882/5882 (el fallo transitorio del writer no
   se reprodujo) y audit e2e exit 0. Commit en la rama de la serie.
+
+- L8. Corrección del humano con captura a ~1044px, verbatim: «? porque se ve asi? todo compacto».
+  El régimen de 900-1200px (columnas con scroll interno) rompe las filas del carrito: texto
+  superpuesto y solapado entre filas — conflicto entre las reglas legacy de `.transfer-creation` en
+  style.css (291-301: article display:grid/padding/position, remove absolute, stepper min-width)
+  y las reglas de fila compacta del modal, franja de viewport que ninguna captura del audit
+  revisó. Reabre (S13, T7): reproducir a 1044x900, diagnosticar la cascada con estilos
+  computados, corregir scoped, y sumar una anchura intermedia (~1044) a la auditoría e2e.
