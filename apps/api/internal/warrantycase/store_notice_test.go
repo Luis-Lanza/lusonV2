@@ -254,8 +254,8 @@ func TestNoticeReleaseAndDeliverySplitTheActors(t *testing.T) {
 	// claim of a battery of its own, because one serial carries one open claim (S7) and the case above
 	// has not closed yet.
 	literal := f.openClaim(t, "CUB-N/2")
-	// The second claim owes its own loan as well, because the gate is the case's and never the branch's
-	// (S4): its client also leaves with a used battery.
+	// The second claim lends a used battery of its own: the loan is optional, and this one is what
+	// the delivery below settles.
 	f.lend(t, literal)
 	for _, phase := range []warrantycase.Phase{warrantycase.PhaseInTransit,
 		warrantycase.PhaseAtWarehouse} {

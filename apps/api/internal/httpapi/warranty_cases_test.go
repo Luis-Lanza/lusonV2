@@ -857,14 +857,14 @@ func TestWarrantyCaseJourneyOverPostgreSQL(t *testing.T) {
 	}
 }
 
-// TestWarrantyCaseLoanRequiredOverPostgreSQL proves the loan gate of S4 through the whole vertical: a
-// claim whose client was never given a used battery does not leave the branch, the refusal is the
-// contract's own and it writes neither a phase nor a tramo -- and a finding on the shelf, which never
-// had a client waiting on it, owes no loan.
-func TestWarrantyCaseLoanRequiredOverPostgreSQL(t *testing.T) {
+// TestWarrantyCaseClaimTravelsWithoutALoanOverPostgreSQL proves S2 through the whole vertical: the
+// used battery is optional, so a claim with no loan at all advances `received -> in_transit` and the
+// answer publishes an empty loan list, the refusal `409 loan_required` is gone from the contract, and
+// a finding on the shelf -- which never had a client waiting on it -- keeps travelling the same way.
+func TestWarrantyCaseClaimTravelsWithoutALoanOverPostgreSQL(t *testing.T) {
 	f := warrantyFixture(t)
 	// The counter sells one battery with a twelve month term and the branch opens the case of that
-	// serial without lending anything yet (S1).
+	// serial without lending anything (S1).
 	if w := f.serve(t, f.request(2, "POST", "/api/sales",
 		saleBody(f.variant, 1, "96000.00", 12))); w.Code != 201 {
 		t.Fatalf("the sale of the fixture must be admitted: %d %s", w.Code, w.Body.String())
@@ -876,27 +876,30 @@ func TestWarrantyCaseLoanRequiredOverPostgreSQL(t *testing.T) {
 		len(claim.Loans) != 0 {
 		t.Fatalf("a claim is born received, with no loan and no tramo: %+v", claim)
 	}
-	// The shipment of a claim without a single lent battery is a conflict with its own code, and it
-	// writes nothing at all: the case keeps its phase and gains no tramo (S4).
-	f.refused(t, f.request(2, "POST", fmt.Sprintf("/api/warranty-cases/%d/advance", claim.ID),
-		`{"phase":"in_transit","factory_case_number":"","note":"Sale al Almacén"}`),
-		409, "loan_required")
-	kept := f.caseWire(t, f.serve(t, f.request(2, "GET",
-		fmt.Sprintf("/api/warranty-cases/%d", claim.ID), "")), 200)
-	if kept.Phase != "received" || len(kept.Events) != 0 || len(kept.Loans) != 0 {
-		t.Fatalf("the refused tramo wrote nothing: %+v", kept)
+	// The shipment of a claim with no lent battery is admitted and the answer states the case it
+	// moved with an empty loan list (S2).
+	shipment := f.serve(t, f.request(2, "POST",
+		fmt.Sprintf("/api/warranty-cases/%d/advance", claim.ID),
+		`{"phase":"in_transit","factory_case_number":"","note":"Sale al Almacén"}`))
+	shipped := f.caseWire(t, shipment, 200)
+	if shipped.Phase != "in_transit" || len(shipped.Loans) != 0 || len(shipped.Events) != 1 ||
+		shipped.Events[0].Kind != "phase" || shipped.Events[0].Phase != "in_transit" {
+		t.Fatalf("a claim leaves the branch without a loan: %+v", shipped)
 	}
-	// A finding on the shelf owes no loan, because the branch never had a client waiting on it: the
-	// same tramo is admitted once the case came through the second door (S4, S16).
+	if !strings.Contains(shipment.Body.String(), `"loans":[]`) {
+		t.Fatalf("the answer publishes the empty loan list of the case: %s", shipment.Body.String())
+	}
+	// A finding on the shelf keeps travelling the same way, because the branch never had a client
+	// waiting on it (S16).
 	finding := f.caseWire(t, f.serve(t, f.request(2, "POST", "/api/warranty-cases/stock-defects",
 		fmt.Sprintf(`{"variant_id":%d,"quantity":1,"declared_failure":"No retiene carga",`+
 			`"reason":"Probada en mostrador"}`, f.variant))), 201)
-	shipped := f.caseWire(t, f.serve(t, f.request(2, "POST",
+	travelled := f.caseWire(t, f.serve(t, f.request(2, "POST",
 		fmt.Sprintf("/api/warranty-cases/%d/advance", finding.ID),
 		`{"phase":"in_transit","factory_case_number":"","note":"Sale al Almacén"}`)), 200)
-	if shipped.Phase != "in_transit" || len(shipped.Events) != 1 ||
-		shipped.Events[0].Kind != "phase" || shipped.Events[0].Phase != "in_transit" {
-		t.Fatalf("a finding leaves the branch without a loan: %+v", shipped)
+	if travelled.Phase != "in_transit" || len(travelled.Events) != 1 ||
+		travelled.Events[0].Kind != "phase" || travelled.Events[0].Phase != "in_transit" {
+		t.Fatalf("a finding leaves the branch without a loan: %+v", travelled)
 	}
 }
 
@@ -969,8 +972,8 @@ func TestWarrantyCaseStockBoundCaseOverPostgreSQL(t *testing.T) {
 	serial := f.lastSerial(t)
 	claim := f.caseWire(t, f.serve(t, f.request(2, "POST", "/api/warranty-cases/claims",
 		fmt.Sprintf(`{"serial_number":%q,"declared_failure":"No arranca el motor"}`, serial))), 201)
-	// The client never walks out without a battery: the branch lends a used one before shipping, which
-	// is the act the shipment of S4 depends on.
+	// The branch lends a used battery to this client, which is the loan the release below finds
+	// undecided and the unit the used pool follows (S3, S32).
 	lent := f.lendUsed(t, claim.ID)
 	advance := func(actor int, path, body string) *http.Request {
 		return f.request(actor, "POST", fmt.Sprintf("/api/warranty-cases/%d/%s", claim.ID, path), body)
@@ -1084,9 +1087,8 @@ func TestWarrantyCasePendingOverPostgreSQL(t *testing.T) {
 	}
 	claim := f.caseWire(t, f.serve(t, f.request(2, "POST", "/api/warranty-cases/claims",
 		fmt.Sprintf(`{"serial_number":%q,"declared_failure":"No arranca el motor"}`, f.lastSerial(t)))), 201)
-	// The client never walks out without a battery: the branch lends a used one before shipping, with
-	// the same handover the journey of the claim registers, because the shipment of S4 is refused with
-	// no loan at all (S4).
+	// The branch lends a used one before shipping, with the same handover the journey of the claim
+	// registers, so the case holds an undecided loan the pending count and the release read (S3, S32).
 	f.lendUsed(t, claim.ID)
 
 	// The branch opened it and has to ship it; the warehouse cannot act on it yet and another branch
@@ -1214,22 +1216,26 @@ func TestWarrantyCaseRecordRefusesAnActItsHistoryDoesNotState(t *testing.T) {
 	}
 }
 
-// TestWarrantyFailureOfTheLoanGateAndTheSecondOpenClaim pins the two refusals this slice states: the
-// client never leaves the branch without a battery (S4) and one serial carries one open claim (S7),
-// each with its own status and its own stable code, and neither borrowing the code of a neighbour.
-func TestWarrantyFailureOfTheLoanGateAndTheSecondOpenClaim(t *testing.T) {
+// TestWarrantyFailureOfTheLoanFateAndTheSecondOpenClaim pins the refusals this slice states: one
+// serial carries one open claim (S7) and the fate a loan owes is stated by the counter (S3), each with
+// its own status and its own stable code, none borrowing the code of a neighbour -- and none of them
+// answers the retired `409 loan_required` of the branch's exit.
+func TestWarrantyFailureOfTheLoanFateAndTheSecondOpenClaim(t *testing.T) {
 	for _, refused := range []struct {
 		err    error
 		status int
 		code   string
 	}{
-		{warrantycase.ErrLoanRequired, http.StatusConflict, "loan_required"},
 		{warrantycase.ErrClaimAlreadyOpen, http.StatusConflict, "claim_already_open"},
 		// The three refusals of the claim door keep their own codes: one serial refusing a second open
 		// claim is not the serial nobody sold, and neither is the other way round.
 		{warrantycase.ErrSerialNotSold, http.StatusConflict, "serial_not_sold"},
 		{warrantycase.ErrNoWarranty, http.StatusConflict, "no_warranty"},
 		{warrantycase.ErrWarrantyExpired, http.StatusConflict, "warranty_expired"},
+		// The loan that is born open keeps its refusal, and the delivery that states no fate while a
+		// loan is open answers the same status and code: both state that a fate is due.
+		{warrantycase.ErrLoanFateOpen, http.StatusBadRequest, "loan_fate_required"},
+		{warrantycase.ErrLoanFateRequired, http.StatusBadRequest, "loan_fate_required"},
 	} {
 		w := httptest.NewRecorder()
 		warrantyFailure(w, refused.err)
@@ -1238,6 +1244,24 @@ func TestWarrantyFailureOfTheLoanGateAndTheSecondOpenClaim(t *testing.T) {
 			w.Code != refused.status || body["error"] != refused.code {
 			t.Fatalf("%v must answer %d %s: %d %s", refused.err, refused.status, refused.code,
 				w.Code, w.Body.String())
+		}
+	}
+	// The refusal of a claim leaving the branch without a loan is retired: no error of this vertical
+	// answers `loan_required` any more (S2).
+	for _, err := range []error{
+		warrantycase.ErrInvalid, warrantycase.ErrForbidden, warrantycase.ErrNotFound,
+		warrantycase.ErrClaimOnly, warrantycase.ErrNoLoan, warrantycase.ErrLoanFateRequired,
+		warrantycase.ErrLoanFateOpen, warrantycase.ErrLoanFateFinal, warrantycase.ErrCaseHasOpenLoan,
+		warrantycase.ErrTransition, warrantycase.ErrUnitBelongsToStock,
+	} {
+		w := httptest.NewRecorder()
+		warrantyFailure(w, err)
+		var body map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatalf("the refusal of %v is not decodable: %s", err, w.Body.String())
+		}
+		if body["error"] == "loan_required" {
+			t.Fatalf("%v still answers the retired refusal of the branch's exit: %s", err, w.Body.String())
 		}
 	}
 }
@@ -1259,7 +1283,8 @@ func TestReleaseOfAUnitThatNeverCameBackOverPostgreSQL(t *testing.T) {
 		claim := f.caseWire(t, f.serve(t, f.request(2, "POST", "/api/warranty-cases/claims",
 			fmt.Sprintf(`{"serial_number":%q,"declared_failure":"No arranca el motor"}`,
 				f.lastSerial(t)))), 201)
-		// The client leaves with a used battery before the case can leave the branch (S4).
+		// The branch lends this client a used battery, so the case carries a loan the delivery of S3
+		// would state the fate of.
 		f.lendUsed(t, claim.ID)
 		for _, tramo := range []struct {
 			actor int
@@ -1445,5 +1470,92 @@ func TestWarrantyClaimResolutionStatesNoLoanDestinationOverPostgreSQL(t *testing
 		kept.ReportedDestination == nil ||
 		*kept.ReportedDestination != "stock" || kept.LoanDestination != nil {
 		t.Fatalf("not_covered states the damaged reported unit: %+v", kept)
+	}
+}
+
+// TestWarrantyCaseDeliveryStatesTheLoanFateOnlyWhenALoanIsOpenOverPostgreSQL proves S3 through the
+// route the branch presses: `loan_fate` is stated exactly when the case carries at least one open
+// loan. With an open loan, a delivery that states none -- absent or empty text -- is
+// `400 loan_fate_required`; with no open loan -- never lent, or every loan already decided -- a body
+// that states one is `400 invalid_request`, token-exactly; and a delivery that states none closes the
+// case. None of the refusals writes a case, a loan, a tramo or a balance.
+func TestWarrantyCaseDeliveryStatesTheLoanFateOnlyWhenALoanIsOpenOverPostgreSQL(t *testing.T) {
+	f := warrantyFixture(t)
+	// openClaim sells one battery of the fixture, opens its claim and walks it to the factory and back
+	// with the verdict the client's battery deserves, and it lends nothing: the used battery is
+	// optional and the delivery is where S3 is judged.
+	openClaim := func() warrantyCaseWire {
+		t.Helper()
+		if w := f.serve(t, f.request(2, "POST", "/api/sales",
+			saleBody(f.variant, 1, "96000.00", 12))); w.Code != 201 {
+			t.Fatalf("the sale of the fixture must be admitted: %d %s", w.Code, w.Body.String())
+		}
+		claim := f.caseWire(t, f.serve(t, f.request(2, "POST", "/api/warranty-cases/claims",
+			fmt.Sprintf(`{"serial_number":%q,"declared_failure":"No arranca el motor"}`,
+				f.lastSerial(t)))), 201)
+		for _, tramo := range []struct {
+			actor int
+			body  string
+		}{
+			{2, `{"phase":"in_transit","factory_case_number":"","note":"Sale al Almacén"}`},
+			{1, `{"phase":"at_warehouse","factory_case_number":"","note":"Recibida"}`},
+			{1, `{"phase":"at_factory","factory_case_number":"LEG-77","note":"A fábrica"}`},
+		} {
+			if w := f.serve(t, f.request(tramo.actor, "POST",
+				fmt.Sprintf("/api/warranty-cases/%d/advance", claim.ID), tramo.body)); w.Code != 200 {
+				t.Fatalf("the case walks its journey: %d %s", w.Code, w.Body.String())
+			}
+		}
+		if w := f.serve(t, f.request(1, "POST",
+			fmt.Sprintf("/api/warranty-cases/%d/resolution", claim.ID),
+			`{"verdict":"repaired","reported_destination":"customer",`+
+				`"note":"Reparada por fábrica"}`)); w.Code != 200 {
+			t.Fatalf("the factory answers the case: %d %s", w.Code, w.Body.String())
+		}
+		return claim
+	}
+	delivery := func(claim warrantyCaseWire, body string) *http.Request {
+		return f.request(2, "POST", fmt.Sprintf("/api/warranty-cases/%d/delivery", claim.ID), body)
+	}
+
+	// A claim that never lent a battery: a body that states a loan fate is refused token-exactly and
+	// writes nothing, and the delivery that states none closes the case.
+	loanless := openClaim()
+	f.refused(t, delivery(loanless, `{"loan_fate":"returned","note":"Entregada"}`),
+		400, "invalid_request")
+	closed := f.caseWire(t, f.serve(t, delivery(loanless,
+		`{"note":"Entregada la reparada"}`)), 200)
+	if closed.Phase != "closed" || len(closed.Loans) != 0 || closed.ClosedBy == nil ||
+		*closed.ClosedBy != "delivery" {
+		t.Fatalf("a case with no loan closes with the delivery: %+v", closed)
+	}
+
+	// A case whose loan was decided before the delivery: the fate is stated no more, the decided one
+	// is never rewritten, and the delivery that states none closes the case.
+	decided := openClaim()
+	lent := f.lendUsed(t, decided.ID)
+	f.decideLoanOf(t, decided.ID, lent.Ordinal, "kept_by_customer")
+	f.refused(t, delivery(decided, `{"loan_fate":"returned","note":"Entregada"}`),
+		400, "invalid_request")
+	closed = f.caseWire(t, f.serve(t, delivery(decided,
+		`{"note":"Entregada la reparada"}`)), 200)
+	if closed.Phase != "closed" || len(closed.Loans) != 1 ||
+		closed.Loans[0].Fate != "kept_by_customer" || closed.Loans[0].FateDecidedAt == nil {
+		t.Fatalf("a decided loan needs no fate on the delivery: %+v", closed)
+	}
+
+	// A case with an open loan: the delivery states its fate or it is refused, both an absent key and
+	// an empty text, and a value outside the two the counter may state is invalid, as before.
+	open := openClaim()
+	f.lendUsed(t, open.ID)
+	f.refused(t, delivery(open, `{"note":"Entregada"}`), 400, "loan_fate_required")
+	f.refused(t, delivery(open, `{"loan_fate":"","note":"Entregada"}`), 400, "loan_fate_required")
+	f.refused(t, delivery(open, `{"loan_fate":"lost","note":"Entregada"}`), 400, "invalid_request")
+	f.refused(t, delivery(open, `{"loan_fate":"open","note":"Entregada"}`), 400, "invalid_request")
+	settled := f.caseWire(t, f.serve(t, delivery(open,
+		`{"loan_fate":"returned","note":"Entregada la reparada"}`)), 200)
+	if settled.Phase != "closed" || len(settled.Loans) != 1 ||
+		settled.Loans[0].Fate != "returned" || settled.Loans[0].FateDecidedAt == nil {
+		t.Fatalf("the delivery with an open loan settles it as before: %+v", settled)
 	}
 }

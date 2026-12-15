@@ -397,8 +397,8 @@ func TestLoansAreModelsAndQuantitiesFromAnywhere(t *testing.T) {
 // the catalogue's `NP7-12` that a factory return puts in the warehouse.
 const lendModel = "YUASA NP7-12"
 
-// lend gives the client of a case one used battery, so a test that moves a claim does not depend on
-// the loan gate of S4: the case leaves the branch with the battery its client already has.
+// lend gives the client of a case one used battery, so a test whose case lent states that fact
+// once: the loan is optional and, once given, stays in the history of the case.
 //
 // The battery is bought through the canonical path of the pool -- the purchases vertical, funded by the
 // branch -- because a loan never coins the model it hands over (S30) and the origin has to hold the
@@ -409,7 +409,7 @@ const lendModel = "YUASA NP7-12"
 //
 // A case that already holds a loan keeps it: a test that lent on its own case states exactly one loan,
 // and a second one would make the loan list -- and the release that refuses to close while one is
-// undecided (S32) -- read a fact nobody stated. A finding on the shelf owes no loan at all (S4), so
+// undecided (S32) -- read a fact nobody stated. A finding on the shelf owes no loan at all, so
 // lending on one is refused here instead of being written into a case that never had a client.
 func (f *fixture) lend(t *testing.T, claim warrantycase.Case) warrantycase.Loan {
 	t.Helper()
@@ -478,7 +478,7 @@ func TestAdvanceFollowsTheFrozenOrder(t *testing.T) {
 	}
 
 	// The client is given a used battery before the case leaves the branch (S4), so this test states
-	// the journey and never the open door of a claim sent away without one.
+	// the journey of a case that lent, beside the open door of a claim that travels without a loan.
 	f.lend(t, claim)
 	moved, err := f.store.Advance(f.ctx, f.actor(2), claim.ID, warrantycase.AdvanceInput{
 		Phase: warrantycase.PhaseInTransit, Note: " Enviada al Almacén "})
@@ -554,45 +554,46 @@ func TestAdvanceFollowsTheFrozenOrder(t *testing.T) {
 	}
 }
 
-// TestAClaimDoesNotLeaveTheBranchWithoutALoan pins S4 on both doors: a claim refuses the
-// `received -> in_transit` tramo while no used battery has been lent on it, the refusal writes neither
-// a tramo nor a loan, one loan is enough to let the case go and stays in its history, and a finding on
-// the shelf -- which never had a client waiting -- owes no loan at all.
-func TestAClaimDoesNotLeaveTheBranchWithoutALoan(t *testing.T) {
+// TestAClaimLeavesTheBranchWithoutALoan pins S2 on both doors: the used battery is optional, so a
+// claim travels `received -> in_transit` with no loan at all and the returned case publishes no
+// loans, a claim that did lend keeps its loan in the history beside the tramo, and a finding on the
+// shelf -- which never had a client waiting -- owes no loan either.
+func TestAClaimLeavesTheBranchWithoutALoan(t *testing.T) {
 	f := newFixture(t)
 	claim := f.openClaim(t, "SIN-PRESTAMO/1")
 
-	if _, err := f.store.Advance(f.ctx, f.actor(2), claim.ID, warrantycase.AdvanceInput{
-		Phase: warrantycase.PhaseInTransit, Note: "Enviada al Almacén"}); !errors.Is(err, warrantycase.ErrLoanRequired) {
-		t.Fatalf("a claim without a loan cannot leave the branch, got %v", err)
-	}
-	refused := f.read(t, claim.ID)
-	if refused.Phase != warrantycase.PhaseReceived || len(refused.Events) != 0 || len(refused.Loans) != 0 {
-		t.Fatalf("the refusal writes no tramo and no loan: %+v", refused)
-	}
-	// The gate is the case's and not the actor's: no session sends a claim away before its client has
-	// a battery in hand.
-	if _, err := f.store.Advance(f.ctx, f.actor(1), claim.ID, warrantycase.AdvanceInput{
-		Phase: warrantycase.PhaseInTransit}); !errors.Is(err, warrantycase.ErrLoanRequired) {
-		t.Fatalf("the warehouse cannot send an unlent claim either, got %v", err)
-	}
-
-	loan := f.lend(t, claim)
 	moved, err := f.store.Advance(f.ctx, f.actor(2), claim.ID, warrantycase.AdvanceInput{
 		Phase: warrantycase.PhaseInTransit, Note: "Enviada al Almacén"})
 	if err != nil {
-		t.Fatalf("the claim must go once the client has a battery: %v", err)
+		t.Fatalf("a claim travels without a loan: %v", err)
+	}
+	if moved.Phase != warrantycase.PhaseInTransit || len(moved.Loans) != 0 {
+		t.Fatalf("the claim is in transit with no loan: %+v", moved)
+	}
+	read := f.read(t, claim.ID)
+	if read.Phase != warrantycase.PhaseInTransit || len(read.Events) != 1 || len(read.Loans) != 0 {
+		t.Fatalf("the case travels with one tramo and no loan: %+v", read)
+	}
+
+	// The claim that did lend behaves exactly as before: the loan stays in its history beside the
+	// tramo the branch recorded.
+	lent := f.openClaim(t, "CON-PRESTAMO/1")
+	loan := f.lend(t, lent)
+	moved, err = f.store.Advance(f.ctx, f.actor(2), lent.ID, warrantycase.AdvanceInput{
+		Phase: warrantycase.PhaseInTransit, Note: "Enviada al Almacén"})
+	if err != nil {
+		t.Fatalf("the loan-bearing claim must go as before: %v", err)
 	}
 	if moved.Phase != warrantycase.PhaseInTransit {
 		t.Fatalf("the case is in transit, got %s", moved.Phase)
 	}
-	read := f.read(t, claim.ID)
+	read = f.read(t, lent.ID)
 	if len(read.Events) != 1 || len(read.Loans) != 1 ||
 		read.Loans[0].Ordinal != loan.Ordinal || read.Loans[0].Model != loan.Model {
 		t.Fatalf("the loan stays in the case history beside the one tramo: %+v", read)
 	}
 
-	// A finding on the shelf has no client and therefore owes no loan.
+	// A finding on the shelf has no client and therefore owes no loan either.
 	defect := f.openStockDefect(t, "No retiene carga")
 	if _, err := f.store.Advance(f.ctx, f.actor(2), defect.ID, warrantycase.AdvanceInput{
 		Phase: warrantycase.PhaseInTransit, Note: "Enviada al Almacén"}); err != nil {
@@ -685,8 +686,8 @@ func TestOneSerialCarriesOneOpenClaim(t *testing.T) {
 // phase it resolves from.
 func (f *fixture) atWarehouse(t *testing.T, claim warrantycase.Case) {
 	t.Helper()
-	// The client is given a used battery before the case leaves the branch (S4). A finding on the
-	// shelf owes none, and lend states that itself.
+	// A claim that lent carries that loan wherever it moves. A finding on the shelf owes none, and
+	// lend states that itself.
 	f.lend(t, claim)
 	for _, step := range []struct {
 		actor auth.Identity
@@ -996,5 +997,123 @@ func TestClosedByNamesTheActThatEndedTheCase(t *testing.T) {
 			(row.ClosedBy != nil && *row.ClosedBy != *read.ClosedBy) {
 			t.Fatalf("the tray and the case name the same close: %+v %+v", row.ClosedBy, read.ClosedBy)
 		}
+	}
+}
+
+// TestDeliveryStatesTheLoanFateOnlyWhenALoanIsOpen pins S3 on the store: a delivery states what
+// became of the lent battery exactly when the case has at least one open loan. With no open loan --
+// never lent, or every loan already decided -- the delivery states no fate and closes the case, and a
+// body that states one is refused as invalid and writes nothing. With an open loan, a delivery that
+// states no fate is refused with its own sentinel and writes nothing, and a stated fate settles every
+// open loan as before.
+func TestDeliveryStatesTheLoanFateOnlyWhenALoanIsOpen(t *testing.T) {
+	f := newFixture(t)
+	// toFactory walks a claim to the factory without lending anything: the loan is optional and the
+	// delivery is where the fate of the loans is judged.
+	toFactory := func(t *testing.T, claim warrantycase.Case) {
+		t.Helper()
+		for _, step := range []struct {
+			actor auth.Identity
+			input warrantycase.AdvanceInput
+		}{
+			{f.actor(2), warrantycase.AdvanceInput{Phase: warrantycase.PhaseInTransit}},
+			{f.actor(1), warrantycase.AdvanceInput{Phase: warrantycase.PhaseAtWarehouse}},
+			{f.actor(1), warrantycase.AdvanceInput{Phase: warrantycase.PhaseAtFactory,
+				FactoryCaseNumber: "LEGAJO-" + claim.CaseNumber}},
+		} {
+			if _, err := f.store.Advance(f.ctx, step.actor, claim.ID, step.input); err != nil {
+				t.Fatalf("the case must reach %s without a loan: %v", step.input.Phase, err)
+			}
+		}
+	}
+	resolveForTheClient := func(t *testing.T, claim warrantycase.Case) {
+		t.Helper()
+		if _, err := f.store.Resolve(f.ctx, f.actor(1), claim.ID, warrantycase.ResolutionInput{
+			Verdict:             warrantycase.VerdictRepaired,
+			ReportedDestination: warrantycase.DestinationCustomer,
+			Note:                "Reparada por fábrica"}); err != nil {
+			t.Fatalf("the factory returns the repaired unit of the client: %v", err)
+		}
+	}
+
+	// A case that never lent a battery closes with the delivery and states no fate; stating one there
+	// is invalid and writes nothing at all.
+	loanless := f.openClaim(t, "ENTREGA-SIN-PRESTAMO/1")
+	toFactory(t, loanless)
+	resolveForTheClient(t, loanless)
+	stock := f.balances(t)
+	events := len(f.read(t, loanless.ID).Events)
+	if _, err := f.store.DeliverExchange(f.ctx, f.actor(2), loanless.ID, warrantycase.DeliveryInput{
+		LoanFate: warrantycase.LoanReturned}); !errors.Is(err, warrantycase.ErrInvalid) {
+		t.Fatalf("a delivery with no open loan states no fate, got %v", err)
+	}
+	if read := f.read(t, loanless.ID); read.Phase != warrantycase.PhaseResolved ||
+		len(read.Events) != events || len(read.Loans) != 0 {
+		t.Fatalf("the refused delivery writes nothing: %+v", read)
+	}
+	if got := f.balances(t); got != stock {
+		t.Fatalf("a refused delivery writes no balance: %s became %s", stock, got)
+	}
+	closed, err := f.store.DeliverExchange(f.ctx, f.actor(2), loanless.ID, warrantycase.DeliveryInput{
+		Note: "Entregada la reparada"})
+	if err != nil || closed.Phase != warrantycase.PhaseClosed || len(closed.Loans) != 0 {
+		t.Fatalf("a case with no loan closes with the delivery: %+v %v", closed, err)
+	}
+
+	// A loan already decided before the delivery needs no fate either, and the delivery never
+	// rewrites it.
+	decided := f.openClaim(t, "ENTREGA-PRESTAMO-DECIDIDO/1")
+	loan := f.lend(t, decided)
+	toFactory(t, decided)
+	resolveForTheClient(t, decided)
+	if _, err := f.store.DecideLoan(f.ctx, f.actor(2), decided.ID, loan.Ordinal,
+		warrantycase.LoanKeptByCustomer); err != nil {
+		t.Fatalf("the branch decides the fate of the loan: %v", err)
+	}
+	events = len(f.read(t, decided.ID).Events)
+	if _, err := f.store.DeliverExchange(f.ctx, f.actor(2), decided.ID, warrantycase.DeliveryInput{
+		LoanFate: warrantycase.LoanReturned}); !errors.Is(err, warrantycase.ErrInvalid) {
+		t.Fatalf("a delivery with every loan decided states no fate, got %v", err)
+	}
+	if read := f.read(t, decided.ID); read.Phase != warrantycase.PhaseResolved ||
+		len(read.Events) != events || len(read.Loans) != 1 ||
+		read.Loans[0].Fate != warrantycase.LoanKeptByCustomer ||
+		read.Loans[0].FateDecidedAt == nil {
+		t.Fatalf("the refused delivery writes nothing and rewrites no fate: %+v", read)
+	}
+	closed, err = f.store.DeliverExchange(f.ctx, f.actor(2), decided.ID, warrantycase.DeliveryInput{
+		Note: "Entregada la reparada"})
+	if err != nil || closed.Phase != warrantycase.PhaseClosed {
+		t.Fatalf("a decided loan needs no fate on the delivery: %+v %v", closed, err)
+	}
+	if len(closed.Loans) != 1 || closed.Loans[0].Fate != warrantycase.LoanKeptByCustomer {
+		t.Fatalf("the delivery never rewrites a decided fate: %+v", closed.Loans)
+	}
+
+	// A case with an open loan states the fate, and a delivery that states none is refused with its
+	// own sentinel and writes nothing at all.
+	open := f.openClaim(t, "ENTREGA-PRESTAMO-ABIERTO/1")
+	loan = f.lend(t, open)
+	toFactory(t, open)
+	resolveForTheClient(t, open)
+	events = len(f.read(t, open.ID).Events)
+	if _, err := f.store.DeliverExchange(f.ctx, f.actor(2), open.ID,
+		warrantycase.DeliveryInput{Note: "Entregada"}); !errors.Is(err, warrantycase.ErrLoanFateRequired) {
+		t.Fatalf("an open loan requires its fate on the delivery, got %v", err)
+	}
+	read := f.read(t, open.ID)
+	if read.Phase != warrantycase.PhaseResolved || len(read.Events) != events ||
+		len(read.Loans) != 1 || read.Loans[0].Fate != warrantycase.LoanOpen ||
+		read.Loans[0].FateDecidedAt != nil {
+		t.Fatalf("the refused delivery writes nothing: %+v", read)
+	}
+	delivered, err := f.store.DeliverExchange(f.ctx, f.actor(2), open.ID, warrantycase.DeliveryInput{
+		LoanFate: warrantycase.LoanReturned, Note: "Entregada la reparada"})
+	if err != nil || delivered.Phase != warrantycase.PhaseClosed {
+		t.Fatalf("the delivery with an open loan states its fate as before: %+v %v", delivered, err)
+	}
+	if len(delivered.Loans) != 1 || delivered.Loans[0].Fate != warrantycase.LoanReturned ||
+		delivered.Loans[0].FateDecidedAt == nil {
+		t.Fatalf("the delivery settles every open loan of the case: %+v", delivered.Loans)
 	}
 }

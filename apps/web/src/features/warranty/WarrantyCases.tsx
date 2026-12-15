@@ -15,7 +15,7 @@ import {
   warrantyDeliveryFates, warrantyDestinationLabels, warrantyDispatchAvailable, warrantyEventLabel,
   warrantyCloseAvailable, warrantyDaysSince, warrantyDeliveryAvailable,
   warrantyHistoricLoanDestination, warrantyLendAvailable,
-  warrantyLoanFateLabels, warrantyLoanRegistered, warrantyNoticeAvailable,
+  warrantyLoanFateLabels, warrantyLoanOpen, warrantyNoticeAvailable,
   warrantyNotice, warrantyNoticeDays, warrantyOriginLabels, warrantyPhaseShortLabel,
   warrantyPhaseShortLabels, warrantyPhaseTone, warrantyPhases, warrantyReleased, warrantyReceiptAvailable,
   warrantyReceiptFileName, warrantyReceiptPath, warrantyRowPhaseLabel, warrantyUnitBoundForStock,
@@ -364,6 +364,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
   const historicLoan = warrantyHistoricLoanDestination(record);
   const openLoans = record.loans.filter(loan => loan.fate === 'open');
   const openLoan = openLoans.at(-1) ?? null;
+  const hasOpenLoan = warrantyLoanOpen(record);
   const tone = warrantyPhaseTone(record.phase);
 
   async function submitNotice(event: FormEvent) {
@@ -381,16 +382,19 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
   }
   async function submitDelivery(event: FormEvent) {
     event.preventDefault();
-    // The fate of the lent battery moves the used pool's stock, so an unanswered one posts nothing: the
-    // screen never decides for the counter, and a decided fate is final (S31).
-    if (delivery.busy || delivery.fate === '') return;
-    const fate = delivery.fate;
+    // The fate of the lent battery moves the used pool's stock, so when a loan is open an unanswered one
+    // posts nothing: the screen never decides for the counter, and a decided fate is final (S31).
+    // A case with no open loan states no fate at all (S3, S4).
+    if (delivery.busy || (hasOpenLoan && delivery.fate === '')) return;
+    const fate = hasOpenLoan && delivery.fate !== '' ? delivery.fate : null;
     setDelivery(current => ({ ...current, busy: true, problem: '' }));
     try {
       const body = canonicalDeliveryBody(fate, delivery.note);
       const updated = await api.deliver(record.id, body, csrf);
       setDelivery({ fate: '', note: '', busy: false, problem: '' });
-      onChanged(updated, `Canje entregado en ${updated.case_number}: el caso queda cerrado y la usada, ${warrantyLoanFateLabels[fate].toLowerCase()}.`);
+      onChanged(updated, fate === null
+        ? `Canje entregado en ${updated.case_number}: el caso queda cerrado.`
+        : `Canje entregado en ${updated.case_number}: el caso queda cerrado y la usada, ${warrantyLoanFateLabels[fate].toLowerCase()}.`);
     } catch (failure) {
       setDelivery(current => ({ ...current, busy: false, problem: failureMessage(failure, 'No se pudo entregar el canje.') }));
     }
@@ -501,7 +505,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
     <h3 className="warranty-section-title">{`Préstamos de usadas (${record.loans.length})`}</h3>
     {record.loans.length === 0
       ? <p className="warranty-note">{record.origin === 'warranty_claim'
-        ? 'El caso no entregó ninguna usada todavía. Sin préstamo no puede salir de la sucursal.'
+        ? 'El caso no entregó ninguna usada: prestar la usada es opcional.'
         : 'El hallazgo en góndola no presta ninguna batería: no tiene cliente.'}</p>
       : <div className="warranty-table-wrap">
         <table className="warranty-loans">
@@ -539,7 +543,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
 
     <h3 className="warranty-section-title">Acciones de la sucursal</h3>
     <div className="warranty-actions">
-      {/* The order follows the dependency: the loan is what the departure waits for, so it comes first (S34). */}
+      {/* The branch's loan is still offered before the departure, but the departure no longer waits for it (S4, S34). */}
       {warrantyLendAvailable(record) && (lending
         ? <LendForm record={record} api={api} csrf={csrf} locations={locations}
           onCancel={() => setLending(false)}
@@ -561,10 +565,7 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
         <label htmlFor={`dispatch-note-${record.id}`}>Motivo del envío</label>
         <input id={`dispatch-note-${record.id}`} value={dispatch.note} maxLength={500} required
           onChange={event => setDispatch(current => ({ ...current, note: event.target.value }))} />
-        <button type="submit" disabled={dispatch.busy || !warrantyLoanRegistered(record)}>Enviar al Almacén</button>
-        {!warrantyLoanRegistered(record) && <p className="warranty-reason">
-          La usada del cliente todavía no está registrada: el caso no puede salir de la sucursal sin préstamo.
-        </p>}
+        <button type="submit" disabled={dispatch.busy}>Enviar al Almacén</button>
         {dispatch.problem !== '' && <p className="warranty-problem" role="alert">{dispatch.problem}</p>}
       </form>}
 
@@ -583,29 +584,30 @@ function CaseDetail({ record, sale, saleProblem, api, csrf, locations, today, on
           uncovered unit with that same destination — the used pool's (LW025) — keeps its delivery. */}
       {warrantyDeliveryAvailable(record) && !warrantyUnitBoundForStock(record) && <form className="warranty-action" onSubmit={submitDelivery}>
         <h4>Entregar el canje</h4>
-        <p className="warranty-note">Se entrega la batería que volvió de fábrica y el caso queda cerrado, con la usada resuelta en el mismo acto.</p>
-        <label htmlFor={`delivery-fate-${record.id}`}>Qué pasó con la usada</label>
-        <select id={`delivery-fate-${record.id}`} value={delivery.fate}
-          onChange={event => {
-            const next = event.target.value;
-            if (warrantyDeliveryFates.includes(next as WarrantyDeliveryFate) || next === '') {
-              setDelivery(current => ({ ...current, fate: next as WarrantyDeliveryFate | '' }));
-            }
-          }}>
-          <option value="">Elegí qué pasó con la usada</option>
-          <option value="returned">Volvió al local</option>
-          <option value="kept_by_customer">Se la quedó el cliente</option>
-        </select>
+        <p className="warranty-note">{hasOpenLoan
+          ? 'Se entrega la batería que volvió de fábrica y el caso queda cerrado, con la usada resuelta en el mismo acto.'
+          : 'Se entrega la batería que volvió de fábrica y el caso queda cerrado.'}</p>
+        {hasOpenLoan && <>
+          <label htmlFor={`delivery-fate-${record.id}`}>Qué pasó con la usada</label>
+          <select id={`delivery-fate-${record.id}`} value={delivery.fate}
+            onChange={event => {
+              const next = event.target.value;
+              if (warrantyDeliveryFates.includes(next as WarrantyDeliveryFate) || next === '') {
+                setDelivery(current => ({ ...current, fate: next as WarrantyDeliveryFate | '' }));
+              }
+            }}>
+            <option value="">Elegí qué pasó con la usada</option>
+            <option value="returned">Volvió al local</option>
+            <option value="kept_by_customer">Se la quedó el cliente</option>
+          </select>
+        </>}
         <label htmlFor={`delivery-note-${record.id}`}>Palabras del mostrador</label>
         <textarea id={`delivery-note-${record.id}`} value={delivery.note} maxLength={500} required rows={2}
           onChange={event => setDelivery(current => ({ ...current, note: event.target.value }))} />
         <button type="submit" className="primary"
-          disabled={delivery.busy || delivery.fate === '' || !warrantyLoanRegistered(record)}>Entregar canje</button>
-        {delivery.fate === '' && <p className="warranty-reason">
+          disabled={delivery.busy || (hasOpenLoan && delivery.fate === '')}>Entregar canje</button>
+        {hasOpenLoan && delivery.fate === '' && <p className="warranty-reason">
           Falta decir qué pasó con la usada prestada: ninguna pantalla elige ese desenlace por el mostrador.
-        </p>}
-        {!warrantyLoanRegistered(record) && <p className="warranty-reason">
-          Falta registrar la usada que se entregó al cliente: sin préstamo el canje no se cierra.
         </p>}
         {delivery.problem !== '' && <p className="warranty-problem" role="alert">{delivery.problem}</p>}
       </form>}

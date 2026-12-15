@@ -451,9 +451,10 @@ func (s *Store) DecideLoan(ctx context.Context, actor auth.Identity, caseID int6
 // received, in transit, at the warehouse, at the factory, resolved and closed. `resolved`
 // is reached through the resolution and never through a bare transition, the factory
 // shipment carries its file number and no other tramo does, and a refused transition
-// writes nothing. A claim does not leave the branch before at least one used battery has been lent
-// on it (S4), and the terminal close belongs to the branch that owes the client the answer and never
-// to the warehouse that only moves the battery (S19).
+// writes nothing. The used battery lent to the client is optional, so no tramo requires a
+// loan; the loan the branch did hand over stays in the case's history. The terminal close
+// belongs to the branch that owes the client the answer and never to the warehouse that only
+// moves the battery (S19).
 func (s *Store) Advance(ctx context.Context, actor auth.Identity, caseID int64,
 	input AdvanceInput) (Case, error) {
 	if ctx == nil || s == nil || s.pool == nil {
@@ -513,19 +514,6 @@ func (s *Store) Advance(ctx context.Context, actor auth.Identity, caseID int64,
 	if next == PhaseClosed && actor.Location.ID == warehouseLocationID {
 		return Case{}, ErrForbidden
 	}
-	// The client never leaves the branch without a battery (S4): a claim does not enter the journey
-	// until at least one used battery has been lent on it, and the loan that let the case go stays in
-	// its history. A finding on the shelf owes no loan, because the branch never had a client waiting
-	// on it.
-	if next == PhaseInTransit && header.Origin == OriginWarrantyClaim {
-		loans, err := countLoans(ctx, tx, caseID)
-		if err != nil {
-			return Case{}, err
-		}
-		if loans == 0 {
-			return Case{}, ErrLoanRequired
-		}
-	}
 	if _, err := insertEvent(ctx, tx, caseID, KindPhase, input.Phase, factoryCaseNumber,
 		int64(actor.AccountID), note); err != nil {
 		return Case{}, err
@@ -558,12 +546,12 @@ func nextPhase(from Phase) (Phase, bool) {
 	return "", false
 }
 
-// countLoans counts the used batteries lent on one case, which is the gate of the branch's own exit
-// for a claim (S4).
-func countLoans(ctx context.Context, q querier, caseID int64) (int, error) {
+// countOpenLoans counts the loans of one case that are still undecided, which is what the delivery
+// states a fate for (S3).
+func countOpenLoans(ctx context.Context, q querier, caseID int64) (int, error) {
 	var loans int
-	if err := q.QueryRow(ctx, `SELECT count(*) FROM warranty_case_loans WHERE case_id=$1`,
-		caseID).Scan(&loans); err != nil {
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM warranty_case_loans
+ WHERE case_id=$1 AND fate='open'`, caseID).Scan(&loans); err != nil {
 		return 0, fail(ctx)
 	}
 	return loans, nil
@@ -825,10 +813,12 @@ func (s *Store) AuthorizeRelease(ctx context.Context, actor auth.Identity, caseI
 }
 
 // DeliverExchange delivers the battery the factory returned to the client and closes the case (S13,
-// S19). The branch delivers, and the counter states what became of the lent battery in the same act:
-// the client gave the used one back or kept it. The delivery settles every open loan of the case and
-// writes no stock -- the unit leaves the branch with the client, and custody was settled by the
-// release or by the delivery itself.
+// S19). The branch delivers, and the counter states what became of the lent battery in the same act
+// exactly when the case has at least one loan still open: the client gave the used one back or kept
+// it, and the delivery settles every open loan with that fate. A case with no open loan -- never lent,
+// or every loan already decided -- delivers without stating a fate, and a body that states one there
+// is refused, never ignored in silence (S3). The delivery writes no stock -- the unit leaves the
+// branch with the client, and custody was settled by the release or by the delivery itself.
 //
 // A case whose unit is bound for the branch's sellable stock is never delivered (S31): the delivery
 // asserts that the unit left the branch with the client, and that battery never leaves with anyone. The
@@ -843,9 +833,10 @@ func (s *Store) DeliverExchange(ctx context.Context, actor auth.Identity, caseID
 	if !branchClerk(actor) {
 		return Case{}, ErrForbidden
 	}
-	// A delivery decides the loan: the used battery comes back or stays with the client. Any other fate
-	// is stated by the counter before the delivery and never by it.
-	if input.LoanFate != LoanReturned && input.LoanFate != LoanKeptByCustomer {
+	// A stated fate is what the counter decided about the lent battery: the used battery comes back or
+	// stays with the client. Every other value is refused here; whether a fate is due at all is the
+	// question the loans of the case answer (S3).
+	if input.LoanFate != "" && input.LoanFate != LoanReturned && input.LoanFate != LoanKeptByCustomer {
 		return Case{}, ErrInvalid
 	}
 	note, ok := canonicalNote(input.Note)
@@ -873,6 +864,20 @@ func (s *Store) DeliverExchange(ctx context.Context, actor auth.Identity, caseID
 	next, admitted := nextPhase(header.Phase)
 	if !admitted || next != PhaseClosed {
 		return Case{}, &PhaseRefusal{From: header.Phase, To: PhaseClosed}
+	}
+	// The fate is stated exactly when the case has a loan still open (S3): the delivery settles every
+	// one of them, so a missing fate leaves the used pool without its reading and a stated fate with
+	// nothing open is a fact of no loan at all. A loan already decided before the delivery is not open
+	// and asks for no fate; the counter's own decision is never rewritten.
+	open, err := countOpenLoans(ctx, tx, caseID)
+	if err != nil {
+		return Case{}, err
+	}
+	if open > 0 && input.LoanFate == "" {
+		return Case{}, ErrLoanFateRequired
+	}
+	if open == 0 && input.LoanFate != "" {
+		return Case{}, ErrInvalid
 	}
 	// Every loan still open is settled by the delivery itself, and the database stamps the instant: a
 	// used battery is either back in the branch or gone with the client (S7, S17).

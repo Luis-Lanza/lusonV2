@@ -109,10 +109,6 @@ var (
 	// paper documents a loan, so a case without one has nothing to print (S8).
 	ErrNoLoan = errors.New("the case has no loan to print")
 
-	// ErrLoanRequired is the refusal of a claim that would leave the branch before its client has been
-	// given a used battery (S4): the loan is what keeps nobody without one, so the case does not enter
-	// the journey without it. A finding on the shelf owes no loan, because it has no client waiting.
-	ErrLoanRequired = errors.New("a warranty claim does not leave the branch without a loan")
 	// ErrTransition is the refusal of a phase outside the frozen order (S9).
 	ErrTransition = errors.New("the phase transition is not allowed")
 	// ErrResolutionRequired says a case reaches `resolved` through its resolution and
@@ -137,6 +133,10 @@ var (
 	ErrLoanFateFinal = errors.New("a decided loan fate is final")
 	// ErrLoanFateOpen says only a decided fate is recorded: the loan is born open.
 	ErrLoanFateOpen = errors.New("a loan is born open and its fate is decided afterwards")
+	// ErrLoanFateRequired says the delivery of a case with an open loan states what became of the lent
+	// battery (S3): the used pool reads that fate, so the counter states it and the delivery settles
+	// every open loan with it.
+	ErrLoanFateRequired = errors.New("the delivery of a case with an open loan states the fate of the loan")
 	// ErrNoStock is the refusal of a finding the branch does not have on its shelf (LW016): a
 	// write-off never invents a balance and never leaves negative stock.
 	ErrNoStock = errors.New("the branch does not have that many batteries in stock")
@@ -476,7 +476,8 @@ type ListFilter struct {
 }
 
 // DeliveryInput is the delivery of the exchange to the client: what became of the lent battery and
-// the words of the counter. The delivery closes the case and writes no stock (S13, S19).
+// the words of the counter. The fate is stated exactly when the case has a loan still open, and the
+// delivery closes the case and writes no stock (S3, S13, S19).
 type DeliveryInput struct {
 	LoanFate LoanFate
 	Note     string

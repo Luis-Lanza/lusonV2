@@ -24,7 +24,7 @@ export type WarrantyCaseErrorCode =
   | 'serial_not_sold' | 'no_warranty' | 'warranty_expired' | 'claim_already_open'
   | 'no_stock' | 'reserved_stock'
   | 'loan_source_stock' | 'loan_model_unknown'
-  | 'claim_only' | 'transition_not_allowed' | 'loan_required'
+  | 'claim_only' | 'transition_not_allowed'
   | 'resolution_required' | 'resolution_final'
   | 'resolution_matrix' | 'resolution_pending' | 'warehouse_verdict' | 'notice_required'
   | 'already_released' | 'nothing_to_release' | 'unit_belongs_to_stock'
@@ -42,7 +42,7 @@ export const warrantyCaseAdmittedErrors: ReadonlyMap<number, readonly WarrantyCa
   [409, ['serial_not_sold', 'no_warranty', 'warranty_expired', 'claim_already_open',
     'no_stock', 'reserved_stock',
     'loan_source_stock', 'loan_model_unknown', 'claim_only',
-    'transition_not_allowed', 'loan_required', 'resolution_required', 'resolution_final', 'resolution_matrix',
+    'transition_not_allowed', 'resolution_required', 'resolution_final', 'resolution_matrix',
     'resolution_pending', 'warehouse_verdict', 'notice_required', 'already_released',
     'nothing_to_release', 'unit_belongs_to_stock', 'loan_fate_final', 'loan_fate_open', 'no_loan']],
   [503, ['service_unavailable']],
@@ -69,9 +69,6 @@ export const warrantyCaseErrorMessages: Record<WarrantyCaseErrorCode, string> = 
   reserved_stock: 'Esa baja dejaría el saldo por debajo de lo reservado: no se puede dar de baja.',
   claim_only: 'El hallazgo en góndola no tiene cliente al que avisar ni unidad en custodia.',
   transition_not_allowed: 'El caso no puede pasar a esa etapa desde la que tiene. No se registró nada.',
-  // A claim does not leave the branch before the client was given a battery (S4): the tramo is refused,
-  // not the loan, so the message names the loan it is missing.
-  loan_required: 'Un reclamo no sale de la sucursal sin que el cliente tenga una usada en la mano: registrá el préstamo. No se registró nada.',
   resolution_required: 'La etapa resuelta se alcanza con el veredicto, no con un tramo suelto.',
   resolution_final: 'El veredicto de este caso ya está dictado y es definitivo.',
   resolution_matrix: 'El veredicto no admite ese destino para las unidades del caso.',
