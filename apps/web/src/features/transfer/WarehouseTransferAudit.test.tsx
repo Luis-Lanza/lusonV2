@@ -384,4 +384,11 @@ describe('the redesign of the audit stage (T7, S2-S6, S8, S9)', () => {
     expect(sheet).toMatch(/\.audit-workspace\[data-transfer-stage="audit"\] \.audit-acta\s*\{[^}]*transition:/);
     expect(sheet).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.audit-workspace\[data-transfer-stage="audit"\][\s\S]*transition:\s*none/);
   });
+
+  it('gives each narrow record an auto-height card with a gap, so badge and caption stay inside', () => {
+    const sheet = rules();
+    const narrow = sheet.slice(sheet.indexOf('@media (max-width: 1080px)'));
+    expect(narrow).toMatch(/\.audit-grid tbody th,\s*[^}]*\.audit-grid tbody td\s*\{[^}]*height:\s*auto/);
+    expect(narrow).toMatch(/\.audit-grid tbody tr\s*\{[^}]*margin:\s*0 0 1[0-9]px/);
+  });
 });

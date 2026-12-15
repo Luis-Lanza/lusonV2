@@ -340,6 +340,7 @@
 
 .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody th,
 .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td {
+  height: auto;
   padding: 8px;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
@@ -672,8 +673,9 @@
   .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
     gap: 10px 16px;
-    margin: 0 0 10px;
+    margin: 0 0 12px;
     padding: 14px;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -690,8 +692,11 @@
   .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody th,
   .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td {
     display: block;
+    align-self: start;
     width: auto;
+    height: auto;
     min-width: 0;
+    max-width: 100%;
     padding: 0;
     border: 0;
     overflow-wrap: anywhere;
@@ -780,7 +785,10 @@
   .audit-workspace[data-transfer-stage="audit"] .audit-grid th:last-child,
   .audit-workspace[data-transfer-stage="audit"] .audit-grid td:last-child { padding-right: 0; }
 
-  .audit-workspace[data-transfer-stage="audit"] .audit-acta-action { justify-items: start; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-acta-action {
+    align-content: start;
+    justify-items: start;
+  }
   .audit-workspace[data-transfer-stage="audit"] .audit-acta-reason {
     text-align: left;
     max-width: 100%;
