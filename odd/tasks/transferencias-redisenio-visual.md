@@ -46,9 +46,26 @@ con datos, anchuras 1440x900 / 768x1024 / 390x844, aserciones `scrollWidth <= in
 control recortado fuera del viewport, marcador `.transfers-view` presente, y capturas por anchura en
 `LUSON_E2E_OUTPUT_DIR`. RED primero (falla por el marcador ausente), GREEN después.
 
+S9. Pasada de densidad (corrección del humano, L3): el sujeto de la pantalla es el listado, no el
+anuncio. El encabezado pasa a una fila compacta: título más pequeño, el contador de documentos junto
+al título, CTA compacto; la banda de atención pasa a una sola fila (texto, chips y CTA en línea,
+tipografía menor, paddings menores) manteniendo los chips, el desplegable «Sobre los totales» y todo
+texto que cubra un test existente: `TransferPending.test.tsx` fija el DOM del encabezado (R05-U2) y
+cualquier cambio de estructura o copy debe leer ese test primero y conservar sus aserciones. La
+regla de Taste aplicada: el contenido crítico arriba, sin sección que compita con la tabla ni
+espacio vertical desperdiciado, un solo sistema tipográfico, sin jerarquía nueva (sin acentos
+nuevos, mismos tokens).
+
 S8. Verificación completa al cierre: `npx vitest run` (apps/web), `lint`, `typecheck`, `build`,
 `./scripts/test-e2e.sh --grep visual-audit` verde, capturas revisadas, commits por unidad de trabajo
 en la misma rama de la serie.
+
+## Log
+
+- L3. Corrección del humano tras ver el A/B con datos, verbatim: «esta demasiado grande esta
+  advertencia de transferencias que requieren mi atencion, ademas el titulo arriba en trasnferencias
+  igual ocupa muchisimo espacio!». Reabre el diseño de la banda de atención y del encabezado (S9, T5);
+  el resto del rediseño queda aprobado.
 
 ## Tasks
 
@@ -62,6 +79,9 @@ en la misma rama de la serie.
 - T4 · S8 · verificación completa + commits · en curso (vitest 5872/5872, lint, typecheck y build
   verdes; spot check de re-corrida verde exit 0 con teardown limpio; commits b721a69 (test) y
   3d78fef (feat), push a origin/feat/inventario-redisenio-visual)
+
+- T5 · S9 · pasada de densidad: encabezado compacto de una línea y banda de atención de una fila,
+  conservando todos los textos que cubren tests y el contrato de accesibilidad · pendiente
 
 ## Log
 
