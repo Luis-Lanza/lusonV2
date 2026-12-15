@@ -144,3 +144,9 @@
   .transfer-transit-products tbody td:first-child { grid-column: 1 / -1; }
   .transfer-transit-products td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font-size: 12px; color: #6B6267; }
 }
+
+/* T2: el molde del detalle ocupa la misma anchura que el listado. */
+.transfer-detail.transfer-transit-detail[data-transfer-stage="detail"] {
+  max-width: 100%;
+  color: #242124;
+}

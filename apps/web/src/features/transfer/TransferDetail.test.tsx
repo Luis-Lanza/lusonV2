@@ -684,3 +684,32 @@ describe('T3 extracts another kind', () => {
     expect(other).toHaveTextContent('volumen en L: 5 L'); expect(other).not.toHaveTextContent('Izquierda');
   });
 });
+
+describe('T2 redesigned detail stage', () => {
+  it.each(['pending', 'approved', 'in_transit', 'received', 'rejected'] as const)(
+    'marks the %s detail root and keeps the state and route at the top of the stage header', async status => {
+      const f = fixture(1, 2, 1);
+      const base = wire(1, 2, status === 'pending' ? 'pending' : status);
+      const record = parseTransferRecord(JSON.stringify({
+        ...base,
+        ...(status === 'in_transit' || status === 'received'
+          ? { dispatch_location_id: 1, dispatched_at: '2028-01-03T00:00:00Z' } : {}),
+        ...(status === 'received'
+          ? { receipt_location_id: 2, received_at: '2028-01-04T00:00:00Z',
+            receipt: { items: base.items.map(item => ({ variant_id: item.variant_id,
+              expected_quantity: item.quantity, actual_quantity: item.quantity,
+              available_quantity: item.quantity })), exceptions: [] } } : {}),
+      }));
+      render(f.element(record));
+      if (status === 'pending') await loaded();
+      const root = document.querySelector<HTMLElement>('[data-transfer-stage="detail"]');
+      expect(root).not.toBeNull();
+      expect(root).toHaveClass('transfer-detail');
+      const head = root!.querySelector<HTMLElement>('.transfer-stage-head');
+      expect(head).not.toBeNull();
+      expect(within(head!).getByRole('heading', { level: 1, name: record.reference })).toBeVisible();
+      const route = screen.getByLabelText('Ruta física');
+      expect(head!.contains(route)).toBe(true);
+      expect(route).toHaveTextContent(`${names[0]} → ${names[1]}`);
+    });
+});

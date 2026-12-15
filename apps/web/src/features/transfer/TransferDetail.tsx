@@ -46,6 +46,13 @@ export function detailAuthority(controller: TransferController): string {
 export function transferStatusLabel(record: TransferRecord) {
   return record.status === 'pending' ? 'Pendiente de aprobación' : record.status === 'approved' ? record.kind === 'direct_shipment' ? 'Pendiente de despacho' : 'Aprobada' : record.status === 'in_transit' ? 'En tránsito' : record.status === 'received' ? 'Recibida' : record.status === 'cancelled' ? 'Cancelada' : 'Rechazada';
 }
+function StageRoute({ record }: { record: TransferRecord }) {
+  return <span className="transfer-stage-route" role="note" aria-label="Ruta física">
+    <span className="transfer-stage-route-node">{record.origin_location_name}</span>
+    <span className="transfer-stage-route-arrow">{' → '}</span>
+    <span className="transfer-stage-route-node transfer-stage-route-destination">{record.destination_location_name}</span>
+  </span>;
+}
 function Stock({ stock, variant, compact = false }: { stock: StockAdvice; variant: number; compact?: boolean }) {
   const row = stock.catalog?.rows.find(item => item.variant_id === variant);
   if (stock.busy) return <span>Consultando stock…</span>;
@@ -232,27 +239,36 @@ export default function TransferDetail(props: TransferDetailProps) {
     : record.kind === 'send_to_warehouse' ? 'Historial de la propuesta' : 'Historial de la solicitud';
   const historyKey = JSON.stringify([fence, record.id, ...(closedParticipant ? [record.status] : [])]);
   const historyOpen = historyFor === historyKey;
-  if (pendingParticipant) return <div className="transfer-detail transfer-pending-detail">
-    <header className="transfer-pending-heading">
-      <div><h1>{record.reference}</h1><span className="pending-status status-pending">{transferStatusLabel(record)}</span></div>
-      <button type="button" aria-expanded={historyOpen} aria-controls="pending-transfer-history"
-        onClick={() => setHistoryFor(historyOpen ? null : historyKey)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>Ver historial</button>
-      <p>{proposal ? 'Propuesta de envío a Almacén' : 'Solicitud de stock'} · <span role="note" aria-label="Ruta física">{record.origin_location_name} → {record.destination_location_name}</span></p>
+  if (pendingParticipant) return <div className="transfer-detail transfer-pending-detail" data-transfer-stage="detail">
+    <header className="transfer-pending-heading transfer-stage-head">
+      <div className="transfer-stage-top">
+        <div className="transfer-stage-title">
+          <span className="pending-status status-pending">{transferStatusLabel(record)}</span>
+          <h1>{record.reference}</h1>
+        </div>
+        <button type="button" className="transfer-stage-history" aria-expanded={historyOpen} aria-controls="pending-transfer-history"
+          onClick={() => setHistoryFor(historyOpen ? null : historyKey)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>Ver historial</button>
+      </div>
+      <div className="transfer-stage-route-row">
+        <span className="transfer-stage-kind">{proposal ? 'Propuesta de envío a Almacén' : 'Solicitud de stock'}</span>
+        <span className="transfer-stage-route-sep" aria-hidden="true">·</span>
+        <StageRoute record={record} />
+      </div>
     </header>
-    <section className="transfer-pending-products" aria-label={pendingProducts}>
-      <header><div><h2>{pendingProducts}</h2><span> · {record.items.length} variantes · <span role="note" aria-label={proposal ? 'Baterías propuestas' : 'Baterías solicitadas'}>{transferQuantityTotal(record).toString()}</span> baterías</span></div>
-        <button type="button" disabled={stock.busy} onClick={() => { if (current()) refresh.current(); }}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M20 5v6h-6 M20 11a8 8 0 1 0-2 7" /></svg>Actualizar stock de origen</button>
+    <section className="transfer-pending-products transfer-stage-panel" aria-label={pendingProducts}>
+      <header className="transfer-stage-panel-head"><div className="transfer-stage-panel-title"><h2>{pendingProducts}</h2><span className="transfer-stage-panel-meta"> · {record.items.length} variantes · <span role="note" aria-label={proposal ? 'Baterías propuestas' : 'Baterías solicitadas'}>{transferQuantityTotal(record).toString()}</span> baterías</span></div>
+        <button type="button" className="transfer-stage-refresh" disabled={stock.busy} onClick={() => { if (current()) refresh.current(); }}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M20 5v6h-6 M20 11a8 8 0 1 0-2 7" /></svg>Actualizar stock de origen</button>
       </header>
       <TransferItems record={record} stock={stock} compact />
-      <div className="transfer-pending-advice">
+      <div className="transfer-pending-advice transfer-stage-note">
         <p><Icon name="info" />Disponibilidad orientativa; se valida al aprobar.</p>
         {stock.unavailable && <p role="alert">No se pudo consultar el stock de origen. La {proposal ? 'propuesta' : 'solicitud'} completa sigue disponible para revisión.</p>}
       </div>
-      <footer><p>{!pendingApprover && <>Pendiente de aprobación de {record.approver_location_name}.<br /></>}
+      <footer className="transfer-stage-panel-foot"><p>{!pendingApprover && <>Pendiente de aprobación de {record.approver_location_name}.<br /></>}
         {proposal ? 'Esta propuesta todavía no reserva ni mueve stock. ' : ''}Al aprobar se reservan las cantidades, sin mover stock.</p>{props.actions?.(stock)}</footer>
     </section>
     <TransferDispatchAct record={record} />
-    {historyOpen && <section id="pending-transfer-history" className="transfer-history pending" aria-label={transitHistoryLabel}>
+    {historyOpen && <section id="pending-transfer-history" className="transfer-history pending transfer-stage-history" aria-label={transitHistoryLabel}>
       <h2>{transitHistoryLabel}</h2>
       <TransferActivity activity={record.activity} />
       <ol><li><h3>{proposal ? 'Propuesta creada' : 'Solicitud creada'}</h3><p>Ubicación: {record.creator_location_name}</p><TransferDate value={record.created_at} /></li></ol>
@@ -264,21 +280,30 @@ export default function TransferDetail(props: TransferDetailProps) {
       </section>
     </section>}
   </div>;
-  if (approvedParticipant || closedParticipant) return <div className={`transfer-detail ${closedParticipant ? 'transfer-terminal-detail' : 'transfer-approved-detail'}`}>
-    <header className="transfer-approved-heading">
-      <div><h1>{record.reference}</h1><span className={`pending-status status-${record.status}`}>{transferStatusLabel(record)}</span></div>
-      <button type="button" aria-expanded={historyOpen} aria-controls="approved-transfer-history"
-        onClick={() => setHistoryFor(historyOpen ? null : historyKey)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>Ver historial</button>
-      <p>{direct ? 'Envío directo de Almacén' : proposal ? 'Propuesta de envío a Almacén' : 'Solicitud de stock'} · <span role="note" aria-label="Ruta física">{record.origin_location_name} → {record.destination_location_name}</span></p>
+  if (approvedParticipant || closedParticipant) return <div className={`transfer-detail ${closedParticipant ? 'transfer-terminal-detail' : 'transfer-approved-detail'}`} data-transfer-stage="detail">
+    <header className="transfer-approved-heading transfer-stage-head">
+      <div className="transfer-stage-top">
+        <div className="transfer-stage-title">
+          <span className={`pending-status status-${record.status}`}>{transferStatusLabel(record)}</span>
+          <h1>{record.reference}</h1>
+        </div>
+        <button type="button" className="transfer-stage-history" aria-expanded={historyOpen} aria-controls="approved-transfer-history"
+          onClick={() => setHistoryFor(historyOpen ? null : historyKey)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>Ver historial</button>
+      </div>
+      <div className="transfer-stage-route-row">
+        <span className="transfer-stage-kind">{direct ? 'Envío directo de Almacén' : proposal ? 'Propuesta de envío a Almacén' : 'Solicitud de stock'}</span>
+        <span className="transfer-stage-route-sep" aria-hidden="true">·</span>
+        <StageRoute record={record} />
+      </div>
     </header>
-    <section className="transfer-approved-products" aria-label={approvedProducts}>
-      <header><h2>{approvedProducts}</h2><span> · {record.items.length} variantes · <span role="note" aria-label={direct ? closedParticipant ? 'Baterías previstas' : 'Baterías a despachar' : proposal ? 'Baterías propuestas' : 'Baterías solicitadas'}>{transferQuantityTotal(record).toString()}</span> baterías</span></header>
+    <section className="transfer-approved-products transfer-stage-panel" aria-label={approvedProducts}>
+      <header className="transfer-stage-panel-head"><div className="transfer-stage-panel-title"><h2>{approvedProducts}</h2><span className="transfer-stage-panel-meta"> · {record.items.length} variantes · <span role="note" aria-label={direct ? closedParticipant ? 'Baterías previstas' : 'Baterías a despachar' : proposal ? 'Baterías propuestas' : 'Baterías solicitadas'}>{transferQuantityTotal(record).toString()}</span> baterías</span></div></header>
       <TransferItems record={record} compact approved={!closedParticipant} />
-      <footer><p>{closedParticipant ? <>{direct ? 'El envío completo fue cancelado' : `La ${subject.toLowerCase()} completa fue ${transferStatusLabel(record).toLowerCase()}`}. {closedImpact}</> : <>Las {transferQuantityTotal(record).toString()} baterías están reservadas en {record.origin_location_name}. Pendiente de despacho{session.identity.location.id !== record.origin_location_id && <> desde {record.origin_location_name}</>}.</>}</p>
+      <footer className="transfer-stage-panel-foot"><p>{closedParticipant ? <>{direct ? 'El envío completo fue cancelado' : `La ${subject.toLowerCase()} completa fue ${transferStatusLabel(record).toLowerCase()}`}. {closedImpact}</> : <>Las {transferQuantityTotal(record).toString()} baterías están reservadas en {record.origin_location_name}. Pendiente de despacho{session.identity.location.id !== record.origin_location_id && <> desde {record.origin_location_name}</>}.</>}</p>
         {props.actions?.(stock)}</footer>
     </section>
     <TransferDispatchAct record={record} />
-    {historyOpen && <section id="approved-transfer-history" className={`transfer-history ${record.status}`} aria-label={transitHistoryLabel}>
+    {historyOpen && <section id="approved-transfer-history" className={`transfer-history ${record.status} transfer-stage-history`} aria-label={transitHistoryLabel}>
       <h2>{transitHistoryLabel}</h2>
       <TransferActivity activity={record.activity} />
       <ol>
@@ -290,21 +315,30 @@ export default function TransferDetail(props: TransferDetailProps) {
       {!closedParticipant && <p>{direct ? 'El envío completo fue autorizado y reservado al crear' : proposal ? 'La aprobación reserva la propuesta completa' : 'La aprobación reserva la solicitud completa'}; no mueve existencias físicas ni acredita stock al destino.</p>}
     </section>}
   </div>;
-  if (transitParticipant) return <div className="transfer-detail transfer-transit-detail">
-    <header className="transfer-transit-heading">
-      <div><h1>{record.reference}</h1><span className="pending-status status-in_transit">En tránsito</span></div>
-      <button type="button" aria-expanded={historyOpen} aria-controls="transit-transfer-history"
-        onClick={() => setHistoryFor(historyOpen ? null : historyKey)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>Ver historial</button>
-      <p>{direct ? 'Envío directo de Almacén' : record.kind === 'send_to_warehouse' ? 'Propuesta de envío a Almacén' : 'Solicitud de stock'} · <span role="note" aria-label="Ruta física">{record.origin_location_name} → {record.destination_location_name}</span></p>
+  if (transitParticipant) return <div className="transfer-detail transfer-transit-detail" data-transfer-stage="detail">
+    <header className="transfer-transit-heading transfer-stage-head">
+      <div className="transfer-stage-top">
+        <div className="transfer-stage-title">
+          <span className="pending-status status-in_transit">En tránsito</span>
+          <h1>{record.reference}</h1>
+        </div>
+        <button type="button" className="transfer-stage-history" aria-expanded={historyOpen} aria-controls="transit-transfer-history"
+          onClick={() => setHistoryFor(historyOpen ? null : historyKey)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="12" cy="12" r="9" /><path d="M12 6v6l4 2" /></svg>Ver historial</button>
+      </div>
+      <div className="transfer-stage-route-row">
+        <span className="transfer-stage-kind">{direct ? 'Envío directo de Almacén' : record.kind === 'send_to_warehouse' ? 'Propuesta de envío a Almacén' : 'Solicitud de stock'}</span>
+        <span className="transfer-stage-route-sep" aria-hidden="true">·</span>
+        <StageRoute record={record} />
+      </div>
     </header>
-    <section className="transfer-transit-products" aria-label="Productos enviados">
-      <header><h2>Productos enviados</h2><span> · {record.items.length} variantes · <span role="note" aria-label="Baterías enviadas">{transferQuantityTotal(record).toString()}</span> baterías</span></header>
+    <section className="transfer-transit-products transfer-stage-panel" aria-label="Productos enviados">
+      <header className="transfer-stage-panel-head"><div className="transfer-stage-panel-title"><h2>Productos enviados</h2><span className="transfer-stage-panel-meta"> · {record.items.length} variantes · <span role="note" aria-label="Baterías enviadas">{transferQuantityTotal(record).toString()}</span> baterías</span></div></header>
       <TransferItems record={record} compact sent />
-      <footer><p>Pendiente de recepción en {record.destination_location_name}. El stock todavía no fue acreditado.</p>
+      <footer className="transfer-stage-panel-foot"><p>Pendiente de recepción en {record.destination_location_name}. El stock todavía no fue acreditado.</p>
         {props.actions?.(stock)}</footer>
     </section>
     <TransferDispatchAct record={record} />
-    {historyOpen && <section id="transit-transfer-history" className="transfer-history in_transit" aria-label={transitHistoryLabel}>
+    {historyOpen && <section id="transit-transfer-history" className="transfer-history in_transit transfer-stage-history" aria-label={transitHistoryLabel}>
       <h2>{transitHistoryLabel}</h2>
       <TransferActivity activity={record.activity} />
       <ol>
@@ -327,24 +361,35 @@ export default function TransferDetail(props: TransferDetailProps) {
   const receivedHistoryLabel = receivedParticipant
     ? direct ? 'Historial del envío' : record.kind === 'send_to_warehouse' ? 'Historial de la propuesta' : 'Historial de la solicitud'
     : 'Historial de la solicitud';
-  return <div className={`transfer-detail${receivedParticipant ? ' transfer-received-detail' : ''}`}>
-    <header className={receivedParticipant ? 'transfer-received-heading' : 'transfer-detail-heading'}><h1>{record.reference}</h1>
-      <span className={`pending-status status-${record.status}`}>{transferStatusLabel(record)}</span>
-      {receivedParticipant && <button type="button" aria-expanded={historyOpen} aria-controls="received-transfer-history"
-        onClick={() => setHistoryFor(historyOpen ? null : historyKey)}><span aria-hidden="true">◷ </span>Ver historial</button>}
-      <p>{receivedParticipant ? <>{direct ? 'Envío directo de Almacén' : record.kind === 'send_to_warehouse' ? 'Propuesta de envío a Almacén' : 'Solicitud de stock'} · <span role="note" aria-label="Ruta física">{record.origin_location_name} → {record.destination_location_name}</span></> : direct ? 'Envío directo de Almacén' : record.kind === 'send_to_warehouse' ? 'Propuesta de envío a Almacén' : record.origin_location_id === 1 ? 'Solicitud a Almacén' : 'Solicitud entre sucursales'}</p>
+  return <div className={`transfer-detail${receivedParticipant ? ' transfer-received-detail' : ''}`} data-transfer-stage="detail">
+    <header className={receivedParticipant ? 'transfer-received-heading transfer-stage-head' : 'transfer-detail-heading transfer-stage-head'}>
+      <div className="transfer-stage-top">
+        <div className="transfer-stage-title">
+          <span className={`pending-status status-${record.status}`}>{transferStatusLabel(record)}</span>
+          <h1>{record.reference}</h1>
+        </div>
+        {receivedParticipant && <button type="button" className="transfer-stage-history" aria-expanded={historyOpen} aria-controls="received-transfer-history"
+          onClick={() => setHistoryFor(historyOpen ? null : historyKey)}><span aria-hidden="true">◷ </span>Ver historial</button>}
+      </div>
+      <div className="transfer-stage-route-row">
+        {receivedParticipant ? <>
+          <span className="transfer-stage-kind">{direct ? 'Envío directo de Almacén' : record.kind === 'send_to_warehouse' ? 'Propuesta de envío a Almacén' : 'Solicitud de stock'}</span>
+          <span className="transfer-stage-route-sep" aria-hidden="true">·</span>
+          <StageRoute record={record} />
+        </> : <span className="transfer-stage-kind">{direct ? 'Envío directo de Almacén' : record.kind === 'send_to_warehouse' ? 'Propuesta de envío a Almacén' : record.origin_location_id === 1 ? 'Solicitud a Almacén' : 'Solicitud entre sucursales'}</span>}
+      </div>
     </header>
-    {!receivedParticipant && <section className="transfer-detail-route creation-route" aria-label="Ruta física">
+    {!receivedParticipant && <section className="transfer-detail-route creation-route transfer-stage-route-cards" aria-label="Ruta física">
         <div><span>Origen</span><strong>{record.origin_location_name}</strong>
           <small>{direct ? 'Creador y origen físico' : record.kind === 'send_to_warehouse' ? 'Emisor · solicita enviar su stock' : 'Suministra el stock solicitado'}</small></div>
         <b aria-hidden="true">→</b><div><span>Destino</span><strong>{record.destination_location_name}</strong>
           <small>{direct ? 'Receptor · no requiere aprobación' : record.kind === 'send_to_warehouse' ? 'Receptor · requiere aprobación' : 'Ubicación solicitante'}</small></div>
     </section>}
-    {receivedParticipant && effective && <section className="transfer-received-products"
+    {receivedParticipant && effective && <section className="transfer-received-products transfer-stage-panel"
       aria-busy={effective.status === 'loading' || effective.status === 'updating'}
       aria-label={effective.status === 'available' ? 'Conteo efectivo confirmado' : 'Conteo efectivo de recepción'}>
       {effective.status === 'loading' ? <div className="received-loading">
-        <header><h2>Cargando conteo efectivo…</h2></header>
+        <header className="transfer-stage-panel-head"><div className="transfer-stage-panel-title"><h2>Cargando conteo efectivo…</h2></div></header>
         <div className="received-skeleton" aria-hidden="true"><span /><span /><span /><span /></div>
         <p role="status">Consultando el conteo efectivo de esta recepción.</p>
       </div> : effective.status === 'unavailable' ? <div className="received-unavailable" data-reason={effective.reason}>
@@ -352,8 +397,8 @@ export default function TransferDetail(props: TransferDetailProps) {
         <p>No se muestran cantidades originales como conteo efectivo. Consultá el estado y los controles de recuperación en Resolver diferencia.</p>
         {unified && !unified.masked && <button type="button" disabled={unified.busy} onClick={() => { if (current()) void unified.refresh(); }}>Consultar conciliación</button>}
       </div> : <>
-        <header><h2>{effective.status === 'updating' ? 'Actualizando conteo efectivo…' : 'Conteo efectivo confirmado'}</h2>
-          <span> · {effective.rows.length} variantes · {effective.totals.actual.toString()} {effective.totals.actual === 1n ? 'batería contabilizada' : 'baterías contabilizadas'}</span></header>
+        <header className="transfer-stage-panel-head"><div className="transfer-stage-panel-title"><h2>{effective.status === 'updating' ? 'Actualizando conteo efectivo…' : 'Conteo efectivo confirmado'}</h2>
+          <span className="transfer-stage-panel-meta"> · {effective.rows.length} variantes · {effective.totals.actual.toString()} {effective.totals.actual === 1n ? 'batería contabilizada' : 'baterías contabilizadas'}</span></div></header>
         {effective.status === 'updating' && <p role="status">Actualizando: evidencia retenida, pendiente de consulta; no confirma el estado más reciente.</p>}
         <div className="received-table"><table><caption className="sr-only">Conteo efectivo</caption>
           <thead><tr>{['Batería', 'Enviadas', 'Recibidas efectivas', 'Crédito efectivo', 'Diferencia'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
@@ -437,7 +482,7 @@ export default function TransferDetail(props: TransferDetailProps) {
       {record.status === 'cancelled' && <p>Cancelada en {record.creator_location_name}: <TransferDate value={record.cancelled_at} /></p>}
       {props.actions?.(stock)}
     </aside>}
-      {(!receivedParticipant || historyOpen) && <section id={receivedParticipant ? 'received-transfer-history' : undefined} className={`transfer-history ${record.status}`} aria-label={receivedHistoryLabel}>
+      {(!receivedParticipant || historyOpen) && <section id={receivedParticipant ? 'received-transfer-history' : undefined} className={`transfer-history ${record.status} transfer-stage-history`} aria-label={receivedHistoryLabel}>
         <h2>{receivedHistoryLabel}</h2>
         {session?.authenticated && (session.identity.location.id === record.origin_location_id
           || session.identity.location.id === record.destination_location_id) && <TransferActivity activity={record.activity} />}

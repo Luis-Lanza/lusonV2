@@ -38,3 +38,10 @@ it('T10 never invents a personal author for legacy history', () => {
   expect(screen.getByText('Sin autor personal registrado; la responsabilidad histórica corresponde a la ubicación.')).toBeTruthy();
   expect(screen.queryByRole('list')).toBeNull();
 });
+it('marks the activity root as the activity stage of the redesign', () => {
+  const { container } = render(<TransferActivity />);
+  const stage = container.querySelector<HTMLElement>('[data-transfer-stage="activity"]');
+  expect(stage).not.toBeNull();
+  expect(stage).toHaveAttribute('aria-label', 'Autoría personal');
+  expect(stage).toHaveClass('transfer-activity');
+});

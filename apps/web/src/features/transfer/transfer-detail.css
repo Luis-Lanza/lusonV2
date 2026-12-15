@@ -438,3 +438,891 @@
   .transfer-acta-facts > div { padding: 12px; }
   .transfer-acta-facts dd { font-size: 14px; }
 }
+/* T2: rediseno visual del detalle por estado (S2, S3, S4, S5, S6, S8, S9). */
+.transfer-detail[data-transfer-stage="detail"] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: #242124;
+  line-height: 1.45;
+}
+.transfer-detail[data-transfer-stage="detail"] > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head {
+  position: static;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+  color: #242124;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-title h1 {
+  margin: 0;
+  min-width: 0;
+  color: #242124;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.015em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-title .pending-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--wine);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-title .pending-status.status-in_transit {
+  background: white;
+  color: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-title .pending-status.status-rejected,
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-title .pending-status.status-cancelled {
+  background: var(--page);
+  color: var(--muted);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-history {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: normal;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-history:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--wine);
+  color: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-history:not(:disabled):active {
+  transform: translateY(1px);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-history svg {
+  width: 14px;
+  height: 14px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-route-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-kind,
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-route-sep {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-route {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  color: #242124;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-route-node {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-route-arrow {
+  padding: 0 4px;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: pre;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-route-destination {
+  font-weight: 700;
+}
+
+/* Paneles de etapa */
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+  overflow: hidden;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 0;
+  background: white;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-title h2 {
+  display: inline;
+  margin: 0;
+  color: #242124;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-meta {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-title [role="note"],
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-meta [role="note"] {
+  color: #242124;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: var(--wine);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: normal;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-refresh:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--wine);
+  color: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-refresh:not(:disabled):active {
+  transform: translateY(1px);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-refresh svg {
+  width: 14px;
+  height: 14px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items {
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: white;
+  overflow-x: auto;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items th {
+  height: 36px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: normal;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items td {
+  height: auto;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: #242124;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items td strong {
+  font-weight: 600;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items td small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items tfoot td {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-note {
+  display: grid;
+  gap: 6px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-note > p {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-note [role="alert"] {
+  color: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--page);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot > p {
+  flex: 1 1 240px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot button.primary {
+  background: var(--wine);
+  border-color: var(--wine);
+  color: white;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot button.primary:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--hover);
+  color: white;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot button:not(.primary):not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--wine);
+  color: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+/* Bloque de recorrido fisico de la vista general */
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-route > div {
+  flex: 1 1 200px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-route > div:last-of-type {
+  background: var(--tint);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-route span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-route strong {
+  color: #242124;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-route small {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-route > b {
+  align-self: center;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+/* Vista general y resumen de estado no participante */
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid > div {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-outcome {
+  min-width: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-summary {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-summary h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-summary dl {
+  margin: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-summary dt {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-summary dt:first-child {
+  margin-top: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-summary dd {
+  margin: 4px 0 0;
+  color: #242124;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-summary p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-outcome-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-outcome-metrics > dl {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-outcome-metrics dt {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-outcome-metrics dd {
+  margin: 4px 0 0;
+  color: #242124;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-outcome-metrics.approved dl:last-child {
+  border-color: var(--border);
+  background: var(--tint);
+  color: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-advisory {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-advisory p {
+  margin: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-advisory [role="alert"] {
+  color: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-advisory button {
+  justify-self: start;
+  min-height: 36px;
+  margin-top: 0;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Historial de la etapa y linea de actividad */
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > h2 {
+  margin: 0;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--border);
+  color: #242124;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol {
+  list-style: none;
+  margin: 4px 0 0 6px;
+  padding: 0;
+  border-left: 2px solid var(--border);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li {
+  position: relative;
+  padding: 0 0 18px 18px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li:last-child {
+  padding-bottom: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 3px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--border);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li:last-child::before {
+  background: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history.rejected > ol > li:last-child::before,
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history.cancelled > ol > li:last-child::before {
+  background: var(--muted);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol h3 {
+  margin: 0 0 4px;
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol time {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] h3 {
+  margin: 0;
+  color: #242124;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list > li {
+  position: static;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list > li::before {
+  content: none;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] h4 {
+  margin: 0;
+  color: #242124;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-meta strong {
+  color: #242124;
+  font-weight: 600;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] time {
+  display: block;
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+/* Tabla de conteo efectivo y banda resultado de recepcion */
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table {
+  min-width: 0;
+  max-width: 100%;
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table :is(th, td) {
+  height: auto;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  color: #242124;
+  font-size: 13px;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table thead th {
+  padding: 8px 12px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  text-align: left;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table tfoot :is(th, td) {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-scope svg {
+  flex: 0 0 16px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products > .received-result-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px 16px;
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--page);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-result-summary {
+  min-width: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-result-summary p {
+  margin: 6px 0 0;
+  color: var(--wine);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-difference,
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-matched {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-difference {
+  color: var(--wine);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-matched {
+  color: #242124;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-unavailable,
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-loading {
+  padding: 12px 16px;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-unavailable h2,
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-loading h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-unavailable p,
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-loading > p[role="status"] {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-unavailable button {
+  min-height: 36px;
+  margin-top: 10px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-management {
+  margin-top: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-management > button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.transfer-detail[data-transfer-stage="detail"] .received-original-footer {
+  margin-top: 0;
+  border: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .received-original {
+  border-top: 1px solid var(--border);
+}
+.transfer-detail[data-transfer-stage="detail"] .received-original > summary {
+  min-height: 44px;
+  padding: 10px 0;
+  color: var(--wine);
+  font-size: 13px;
+  font-weight: 600;
+}
+.transfer-detail[data-transfer-stage="detail"] .received-original > summary:hover {
+  color: var(--hover);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-cards {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-head {
+    padding: 12px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-title h1 {
+    font-size: 18px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-route {
+    font-size: 14px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-history,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-refresh,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot button,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-advisory button,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-management > button,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-unavailable button {
+    min-height: 44px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-head {
+    align-items: flex-start;
+    padding: 12px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot {
+    align-items: flex-start;
+    padding: 12px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot > p {
+    flex-basis: 100%;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-note {
+    padding: 10px 12px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history {
+    padding: 12px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-received-products > .received-result-band {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-detail-route {
+    padding: 12px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-outcome-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-history,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-refresh,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot button,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-advisory button,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-management > button,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-unavailable button {
+    transition: none;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-head .transfer-stage-history:not(:disabled):active,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-refresh:not(:disabled):active,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel-foot button:not(:disabled):active {
+    transform: none;
+  }
+}

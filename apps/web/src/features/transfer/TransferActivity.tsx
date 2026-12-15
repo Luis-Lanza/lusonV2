@@ -18,16 +18,16 @@ function entryKey(event: TransferActivityEntry): string {
   return [event.category, event.action, event.recorded_at, event.location_id, event.actor.account_id, event.variant_id ?? ''].join('|');
 }
 export default function TransferActivity({ activity }: { activity?: readonly TransferActivityEntry[] }) {
-  return <section aria-label="Autoría personal">
+  return <section className="transfer-activity" aria-label="Autoría personal" data-transfer-stage="activity">
     <h3>Autoría personal</h3>
     {activity?.length ? <>
-      <ol>{activity.map(event => <li key={entryKey(event)}>
+      <ol className="transfer-activity-list">{activity.map(event => <li key={entryKey(event)}>
         <h4>{labels[event.category][event.action]}</h4>
-        <p><strong>{event.actor.display_name || event.actor.username}</strong> · Ubicación: {event.location_name}
+        <p className="transfer-activity-meta"><strong>{event.actor.display_name || event.actor.username}</strong> · Ubicación: {event.location_name}
           {event.variant_id !== undefined && <> · Variante {event.variant_id}</>}</p>
         <TransferDate value={event.recorded_at} />
       </li>)}</ol>
-      <p>Las operaciones sin autor personal registrado conservan únicamente la responsabilidad de la ubicación.</p>
-    </> : <p>Sin autor personal registrado; la responsabilidad histórica corresponde a la ubicación.</p>}
+      <p className="transfer-activity-note">Las operaciones sin autor personal registrado conservan únicamente la responsabilidad de la ubicación.</p>
+    </> : <p className="transfer-activity-note transfer-activity-empty">Sin autor personal registrado; la responsabilidad histórica corresponde a la ubicación.</p>}
   </section>;
 }

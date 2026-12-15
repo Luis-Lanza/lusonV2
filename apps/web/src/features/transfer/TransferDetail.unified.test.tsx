@@ -27,6 +27,7 @@ function scene(location = 1) {
 it('uses coordinated Current in the existing table and a single direct difference action', () => {
   const f = scene();
   const view = render(f.element());
+  expect(document.querySelector('[data-transfer-stage="detail"]')).toHaveClass('transfer-received-detail');
   const table = screen.getByRole('table', { name: 'Conteo efectivo' });
   const row = within(table).getAllByRole('row')[1];
   expect(within(row).getAllByRole('cell').map(cell => cell.textContent)).toEqual(expect.arrayContaining(['4', '3', '3']));

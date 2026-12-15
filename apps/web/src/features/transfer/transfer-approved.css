@@ -149,3 +149,10 @@
   .transfer-approved-products tbody td:last-child { grid-column: 1 / -1; }
   .transfer-approved-products td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; font-size: 12px; color: #6B6267; }
 }
+
+/* T2: el molde del detalle ocupa la misma anchura que el listado. */
+.transfer-detail.transfer-approved-detail[data-transfer-stage="detail"],
+.transfer-detail.transfer-terminal-detail[data-transfer-stage="detail"] {
+  max-width: 100%;
+  color: #242124;
+}
