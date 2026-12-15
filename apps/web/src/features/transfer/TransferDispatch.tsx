@@ -106,17 +106,17 @@ export default function TransferDispatch(props: TransferDispatchProps) {
     focus.begin();
     setReview({ fence, record: captureDecisionRecord(record), trigger });
   };
-  const actions = canDispatch && !(result && result.id === record.id) ? <div className="transfer-decision-actions">
+  const actions = canDispatch && !(result && result.id === record.id) ? <div className="transfer-decision-actions transfer-dispatch-actions">
     <button type="button" className="primary" aria-label={record.kind === 'request_stock' ? 'Despachar solicitud' : 'Despachar envío'} disabled={!!unresolved} onClick={event => open(event.currentTarget)}>{record.kind === 'request_stock' ? 'Despachar' : 'Despachar envío'}</button>
     <p>El despacho completo requiere confirmación desde el origen físico.</p>
   </div> : null;
-  return <div className="transfer-dispatch">
+  return <div className="transfer-dispatch" data-transfer-stage="dispatch">
     {attempt && <section className="transfer-decision-recovery" aria-label="Recuperación de despacho">
       <h3>{unresolved ? 'Despacho pendiente de confirmación' : attempt.phase === 'conflict' ? 'Resultado confirmado' : 'Despacho confirmado'}</h3>
       <p>{attempt.original.reference} · Despacho de la solicitud completa</p>
       {busy ? <p role="status">Consultando o enviando el despacho…</p> : unresolved ? <>
         <p role="status">El resultado sigue sin confirmar. La solicitud puede haberse despachado, aunque una consulta muestre Aprobada. No envíes otra solicitud.</p>
-        <button type="button" onClick={() => void run(transfers.recoverDispatch)}>Consultar resultado original del despacho</button>
+        <button type="button" className="primary" onClick={() => void run(transfers.recoverDispatch)}>Consultar resultado original del despacho</button>
         <button type="button" onClick={() => void run(transfers.retryDispatch)}>Reintentar mismo despacho</button>
       </> : (result?.status === 'in_transit' || result?.status === 'received') && <>
         <p role="status">Estado confirmado: {result.status === 'received' ? 'Recibida' : 'En tránsito'}.</p>
@@ -143,7 +143,7 @@ export default function TransferDispatch(props: TransferDispatchProps) {
         }
       }}>
       <header><div><h2 id="dispatch-title">{reviewConfirmed ? 'Despacho confirmado' : reviewResult ? 'Solicitud Cancelada' : 'Confirmar despacho'}</h2>
-        <p>{visibleReview.record.reference} · {visibleReview.record.origin_location_name} → {visibleReview.record.destination_location_name}</p></div>
+        <p className="transfer-dispatch-route"><span className="transfer-dispatch-ref">{visibleReview.record.reference}</span>{' · '}<span className="transfer-dispatch-origin">{visibleReview.record.origin_location_name}</span>{' → '}<span className="transfer-dispatch-destination">{visibleReview.record.destination_location_name}</span></p></div>
         <button ref={close} type="button" aria-label="Cerrar confirmación de despacho" disabled={busy} onClick={dismiss}>×</button>
       </header>
       <div className="transfer-decision-body">

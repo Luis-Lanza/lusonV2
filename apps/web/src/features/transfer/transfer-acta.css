@@ -1,0 +1,333 @@
+/* Rediseño visual del acta de despacho (T4 · S3, S4, S5, S6, S8).
+   El acta es un documento: jerarquía por tipografía y espacio, sin decoración. Cada regla queda
+   anclada a la raíz propia de la etapa (`[data-transfer-stage="acta"]` dentro de `.transfer-acta`)
+   y lleva `main.inventory-main` delante para ganar por especificidad —nunca por orden— a las
+   reglas de `transfer-detail.css`, que quedan intactas. Sólo se usan los tokens de `:root` ya
+   aprobados (`--wine`, `--hover`, `--tint`, `--page`, `--border`, `--muted`) y los neutros del
+   molde aprobado (`#242124`, blanco). */
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 20px;
+  padding: 24px 28px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+  color: #242124;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"].transfer-acta-waiting {
+  gap: 0;
+  margin-top: 16px;
+  padding: 18px 20px;
+  background: var(--page);
+  box-shadow: none;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  min-width: 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"].transfer-acta-waiting .transfer-acta-head {
+  align-items: center;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-head > div { min-width: 0; }
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-head > div:first-child {
+  flex: 1 1 240px;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"].transfer-acta-waiting h2 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-reason {
+  max-width: 62ch;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-download,
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  height: auto;
+  padding: 0 16px;
+  border: 1px solid var(--wine);
+  border-radius: 6px;
+  background: var(--wine);
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-download:not(:disabled):hover,
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions button:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--hover);
+  transform: translateY(-1px);
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-download:not(:disabled):active,
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions button:disabled {
+  border-color: var(--border);
+  background: var(--page);
+  color: var(--muted);
+  opacity: .8;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts > div {
+  min-width: 0;
+  padding: 14px 16px;
+  background: white;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts dd {
+  margin: 5px 0 0;
+  color: #242124;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts dd.transfer-acta-stamp {
+  color: var(--wine);
+  font-variant-numeric: tabular-nums;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-quiet {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-quiet p {
+  margin: 0;
+  max-width: 80ch;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-quiet b {
+  color: #242124;
+  font-weight: 600;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-frozen {
+  margin: 0;
+  padding: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-frozen b {
+  color: #242124;
+  font-weight: 600;
+}
+
+/* Tableta: las cuatro casillas se leen en dos filas sin apretarse. */
+@media (max-width: 900px) {
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] {
+    padding: 20px;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Móvil: hoja en una columna, acción alcanzable y objetivos de 44px. */
+@media (max-width: 600px) {
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] {
+    gap: 14px;
+    margin-top: 16px;
+    padding: 16px;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"].transfer-acta-waiting {
+    padding: 14px;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-head {
+    gap: 12px;
+    padding-bottom: 14px;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"].transfer-acta-waiting .transfer-acta-head {
+    padding-bottom: 0;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] h2 {
+    font-size: 18px;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"].transfer-acta-waiting h2 {
+    font-size: 15px;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-tag {
+    align-self: flex-start;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-download,
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions button {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+}
+
+@media (max-width: 520px) {
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts > div {
+    padding: 12px 14px;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-facts dd {
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-download,
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions button {
+    transition: none;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-download:not(:disabled):hover,
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-download:not(:disabled):active,
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions button:not(:disabled):hover,
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions button:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/* Impresión: el papel queda solo con su jerarquía y sin controles de pantalla. */
+@media print {
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+
+  main.inventory-main .transfer-acta[data-transfer-stage="acta"] .transfer-acta-actions {
+    display: none;
+  }
+}

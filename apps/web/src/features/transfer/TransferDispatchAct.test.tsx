@@ -67,6 +67,24 @@ function fact(label: string): HTMLElement {
   return cell as HTMLElement;
 }
 
+
+describe('stage-audit acta redesign', () => {
+  it.each(['in_transit', 'received'] as const)('marks the printable acta as the %s stage document', status => {
+    render(<TransferDispatchAct record={record(status, { activity })} />);
+    const section = panel();
+    expect(section).toHaveAttribute('data-transfer-stage', 'acta');
+    expect(section).toHaveClass('transfer-acta');
+    expect(section.querySelector(':scope > header.transfer-acta-head')).not.toBeNull();
+    expect(section.querySelector(':scope > dl.transfer-acta-facts')).not.toBeNull();
+  });
+
+  it.each(['pending', 'approved'] as const)('marks the waiting acta block as the acta stage on a %s transfer', status => {
+    render(<TransferDispatchAct record={record(status)} />);
+    expect(panel()).toHaveAttribute('data-transfer-stage', 'acta');
+    expect(panel()).toHaveClass('transfer-acta-waiting');
+  });
+});
+
 describe('T5 the acta block before the dispatch', () => {
   it.each(['rejected', 'cancelled'] as const)('renders nothing at all on a %s transfer', status => {
     const { container } = render(<TransferDispatchAct record={record(status)} />);

@@ -1,73 +1,519 @@
-/* Approved stock-request review only; other dispatch kinds retain their dialog. */
-.transfer-decision-modal.transfer-dispatch-confirmation {
-  width: min(640px, 100%);
+/* Rediseño visual de despacho y de su confirmación (T4 · S3, S4, S5, S6, S8).
+   Todo se alcanza a través de la raíz propia de la etapa `[data-transfer-stage="dispatch"]`, con
+   `main.inventory-main` delante para ganar por especificidad —nunca por orden— a las reglas
+   compartidas de `style.css`, `transfer-detail.css` y `transfer-approved.css`, que quedan intactas.
+   Sólo se usan los tokens de `:root` ya aprobados (`--wine`, `--hover`, `--tint`, `--page`,
+   `--border`, `--muted`) y los neutros del molde aprobado (`#242124`, blanco). */
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
 }
-.transfer-decision-modal.transfer-dispatch-confirmation > header {
-  border-bottom: 0;
-  padding: 24px 24px 0;
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > * { min-width: 0; }
+
+/* ------------------------------------------------------------------ */
+/* La acción de despacho dentro de la etapa                            */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-actions {
+  min-width: 0;
+  max-width: 100%;
 }
-.transfer-decision-modal.transfer-dispatch-confirmation > header h2 {
-  font-size: 20px;
-  line-height: 24px;
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-actions button {
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-actions button:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-actions button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Recuperación del despacho: la cautela vive en una tarjeta quieta    */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+  color: #242124;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > h3 {
+  margin: 0;
+  color: #242124;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > p:first-of-type {
+  color: #242124;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > p[role="status"] {
+  color: #242124;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > p[role="alert"] {
+  color: var(--wine);
   font-weight: 600;
 }
-.transfer-dispatch-confirmation > header > button {
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > button {
+  justify-self: start;
+  min-height: 36px;
+  height: auto;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > button:not(.primary):not(:disabled):hover {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+  transform: translateY(-1px);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > button.primary:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--hover);
+  transform: translateY(-1px);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Confirmación: el sujeto es qué sale y hacia dónde                   */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-backdrop {
+  padding: 24px;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-backdrop > .transfer-decision-modal.transfer-dispatch-confirmation {
+  width: min(620px, 100%);
+  max-height: calc(100dvh - 48px);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 16px 48px #24212433;
+  color: #242124;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 20px 16px;
+  border-bottom: 1px solid var(--border);
+  background: white;
+  border-radius: 8px 8px 0 0;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header > div {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-route {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-ref {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-origin {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-destination {
+  color: #242124;
+  font-weight: 700;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header > button {
+  flex: 0 0 auto;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
   padding: 0;
-  min-width: 44px;
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
 }
-.transfer-dispatch-confirmation .transfer-decision-body {
-  padding: 20px 24px;
-  gap: 16px;
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header > button:not(:disabled):hover {
+  border-color: var(--border);
+  background: var(--tint);
+  color: var(--wine);
+  transform: translateY(-1px);
 }
-.transfer-dispatch-confirmation .transfer-detail-items table {
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header > button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > .transfer-decision-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 20px;
+  background: white;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  overflow: hidden;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items table {
+  width: 100%;
   min-width: 0;
   table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13px;
 }
-.transfer-dispatch-confirmation .transfer-detail-items :is(th, td) {
-  padding: 10px 12px;
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items :is(th, td) {
   height: auto;
+  padding: 9px 12px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.transfer-dispatch-confirmation .transfer-detail-items th {
-  text-transform: uppercase;
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items th {
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
   font-size: 11px;
-  padding: 8px 12px;
-  background: #F8F6F4;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-.transfer-dispatch-confirmation th:first-child { width: 43%; }
-.transfer-dispatch-confirmation th:nth-child(2) { width: 32%; }
-.transfer-dispatch-confirmation .transfer-detail-items :is(th, td):last-child { text-align: right; }
-.transfer-dispatch-confirmation .transfer-detail-items tbody td { height: 44px; }
-.transfer-dispatch-confirmation .transfer-detail-items tfoot {
-  font-weight: 400;
-  color: #6B6267;
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation th:first-child { width: 42%; }
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation th:nth-child(2) { width: 27%; }
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items :is(th, td):last-child {
+  text-align: right;
 }
-.transfer-dispatch-confirmation .transfer-impact {
-  padding: 12px;
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items td {
+  border-bottom: 1px solid var(--border);
+  color: #242124;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items tbody td:first-child {
+  font-weight: 500;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items tbody tr:hover td {
+  background: var(--page);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items tfoot td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--wine);
+  border-radius: 6px;
+  background: var(--page);
+  color: #242124;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact h3 {
+  margin: 0 0 6px;
+  color: #242124;
   font-size: 13px;
-  background: #F8F6F4;
-  border-color: #DED7DA;
-  border-left: 3px solid #7A1F3D;
+  font-weight: 600;
+  line-height: 1.3;
 }
-.transfer-dispatch-confirmation .transfer-impact > p { display: flex; align-items: center; gap: 8px; }
-.transfer-dispatch-confirmation .transfer-impact svg { width: 14px; height: 14px; flex-shrink: 0; color: #7A1F3D; }
-.transfer-dispatch-confirmation .transfer-impact ul { margin-top: 8px; padding-left: 14px; list-style: disc; }
-.transfer-dispatch-confirmation .transfer-impact li + li { margin-top: 4px; }
-.transfer-dispatch-confirmation .transfer-impact li:last-child { color: #6B6267; }
-.transfer-decision-modal.transfer-dispatch-confirmation > footer {
-  background: #F8F6F4;
-  padding: 16px 24px;
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact > p {
+  margin: 0;
 }
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact > p + p {
+  margin-top: 6px;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact svg {
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  color: var(--wine);
+  vertical-align: -2px;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact strong {
+  color: #242124;
+  font-weight: 600;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  list-style: disc;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact li + li {
+  margin-top: 4px;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-impact li:last-child {
+  color: var(--muted);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > .transfer-decision-body > p {
+  margin: 0;
+  color: #242124;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > .transfer-decision-body > p[role="alert"] {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--wine);
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--wine);
+  font-weight: 600;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > .transfer-decision-body > p[role="status"] {
+  color: var(--muted);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  background: var(--page);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button {
+  min-height: 38px;
+  height: auto;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button:first-child {
+  margin-right: auto;
+  border-color: var(--border);
+  background: white;
+  color: #242124;
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button:first-child:not(:disabled):hover {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+  transform: translateY(-1px);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button.primary:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--hover);
+  transform: translateY(-1px);
+}
+
+main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Móvil: hoja que cabe en el ancho, objetivos de 44px                 */
+/* ------------------------------------------------------------------ */
 @media (max-width: 600px) {
-  .transfer-decision-modal.transfer-dispatch-confirmation > header { padding: 16px 16px 0; }
-  .transfer-dispatch-confirmation > header > div { flex-basis: 140px; }
-  .transfer-dispatch-confirmation .transfer-decision-body { padding: 16px; }
-  .transfer-dispatch-confirmation .transfer-detail-items :is(th, td) { padding: 8px 6px; }
-  .transfer-dispatch-confirmation .transfer-detail-items th { font-size: 10px; letter-spacing: 0; }
-  .transfer-dispatch-confirmation th:first-child { width: 39%; }
-  .transfer-dispatch-confirmation th:nth-child(2) { width: 27%; }
-  .transfer-decision-modal.transfer-dispatch-confirmation > footer { padding: 16px; }
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] { gap: 12px; }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery {
+    padding: 12px 14px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > button {
+    justify-self: stretch;
+    min-height: 44px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-backdrop {
+    padding: 12px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-backdrop > .transfer-decision-modal.transfer-dispatch-confirmation {
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header {
+    padding: 14px 16px 12px;
+    gap: 8px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header h2 {
+    font-size: 18px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header > button {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > .transfer-decision-body {
+    padding: 14px 16px;
+    gap: 12px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items :is(th, td) {
+    padding: 8px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items th {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 10.5px;
+    letter-spacing: 0;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation th:first-child { width: 42%; }
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation th:nth-child(2) { width: 26%; }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation .transfer-detail-items tfoot td {
+    padding: 9px 8px;
+    font-size: 11.5px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button:first-child {
+    margin-right: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-actions button,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > button,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header > button,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button {
+    transition: none;
+  }
+
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-actions button:not(:disabled):hover,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-actions button:not(:disabled):active,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > button:not(:disabled):hover,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] > .transfer-decision-recovery > button:not(:disabled):active,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header > button:not(:disabled):hover,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > header > button:not(:disabled):active,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button:not(:disabled):hover,
+  main.inventory-main .transfer-dispatch[data-transfer-stage="dispatch"] .transfer-dispatch-confirmation > footer > button:not(:disabled):active {
+    transform: none;
+  }
 }

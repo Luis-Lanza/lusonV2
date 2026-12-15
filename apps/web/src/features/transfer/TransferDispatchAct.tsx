@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { transferQuantityTotal, type TransferRecord } from '../../domains/transferModel';
 import { transferDispatchActFileName, transferDispatchActPath } from './transferAPI';
+import './transfer-acta.css';
 
 /**
  * The acta de despacho on screen (S6): the same facts, lines and totals the paper carries, so
@@ -66,7 +67,7 @@ export default function TransferDispatchAct({ record }: { record: TransferRecord
   // The acta exists from the dispatch onward (S1); before it there is only the reason and a
   // disabled control, so nobody looks for the paper in the print menu.
   if (record.status !== 'in_transit' && record.status !== 'received') {
-    return <section className="transfer-acta transfer-acta-waiting" aria-labelledby={titleID}>
+    return <section className="transfer-acta transfer-acta-waiting" data-transfer-stage="acta" aria-labelledby={titleID}>
       <header className="transfer-acta-head">
         <div>
           <h2 id={titleID}>Acta de despacho</h2>
@@ -81,7 +82,7 @@ export default function TransferDispatchAct({ record }: { record: TransferRecord
   const stamp = boliviaStamp(record.dispatched_at) ?? 'Fecha no disponible';
   const who = dispatcher(record);
   const total = transferQuantityTotal(record);
-  return <section className="transfer-acta" aria-labelledby={titleID}>
+  return <section className="transfer-acta" data-transfer-stage="acta" aria-labelledby={titleID}>
     <header className="transfer-acta-head">
       <div>
         <h2 id={titleID}>Acta de despacho</h2>

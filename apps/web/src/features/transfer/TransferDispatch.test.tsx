@@ -464,3 +464,22 @@ describe('D2 dispatch participant UI', () => {
     expect(screen.queryByRole('heading', { name: f.env.record.reference })).toBeNull();
   });
 });
+
+describe('stage-audit dispatch redesign', () => {
+  it('marks the dispatch stage and presents the confirmation route above the item summary', async () => {
+    const f = fixture(); render(f.element());
+    const trigger = await screen.findByRole('button', { name: 'Despachar solicitud' });
+    const stage = document.querySelector('[data-transfer-stage="dispatch"]');
+    expect(stage).toHaveClass('transfer-dispatch');
+    expect(stage).toContainElement(trigger);
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog');
+    expect(stage).toContainElement(dialog);
+    const route = dialog.querySelector('.transfer-dispatch-route');
+    expect(route).not.toBeNull();
+    expect(route).toHaveTextContent(`${names[0]} → ${names[1]}`);
+    expect(dialog.querySelector('header .transfer-dispatch-origin')).toHaveTextContent(names[0]);
+    expect(dialog.querySelector('header .transfer-dispatch-destination')).toHaveTextContent(names[1]);
+    expect(within(dialog).getByRole('button', { name: 'Confirmar despacho' })).toHaveClass('primary');
+  });
+});
