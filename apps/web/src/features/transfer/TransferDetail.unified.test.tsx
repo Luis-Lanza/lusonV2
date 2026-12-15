@@ -28,7 +28,12 @@ it('uses coordinated Current in the existing table and a single direct differenc
   const f = scene();
   const view = render(f.element());
   expect(document.querySelector('[data-transfer-stage="detail"]')).toHaveClass('transfer-received-detail');
+  expect(document.querySelector('.transfer-received-detail .transfer-detail-grid')).toHaveClass('transfer-detail-grid-single');
   const table = screen.getByRole('table', { name: 'Conteo efectivo' });
+  for (const header of within(table).getAllByRole('columnheader')) {
+    expect(header).toHaveAttribute('title');
+    expect(header.getAttribute('title')).toBe(header.textContent);
+  }
   const row = within(table).getAllByRole('row')[1];
   expect(within(row).getAllByRole('cell').map(cell => cell.textContent)).toEqual(expect.arrayContaining(['4', '3', '3']));
   // S4: unified reconciliation is the only management flow, so no menu remains.

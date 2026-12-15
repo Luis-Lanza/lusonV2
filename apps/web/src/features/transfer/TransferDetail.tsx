@@ -80,7 +80,7 @@ export function TransferItems({ record, stock, confirmation = false, reject = fa
       {advice && <th scope="col">{compact ? 'Disponibles en origen' : `Disponible en ${record.origin_location_name} (orientativo)`}</th>}</tr></thead>
     <tbody>{record.items.map(item => <tr key={item.variant_id} data-variant-id={item.variant_id} data-kind={item.kind}>
       <td>{compact && confirmation ? <>{item.name} · <span>{item.detail}</span></>
-        : <><strong>{item.name}</strong><small>{item.detail}</small></>}</td>
+        : <><strong title={item.name}>{item.name}</strong><small title={item.detail}>{item.detail}</small></>}</td>
       {/* Each line keeps its own shape: a product line carries no polarity. */}
       <td data-label={pendingDetail ? 'Polaridad' : undefined}>{item.battery === null ? '' : item.battery.polarity === 'L' ? 'Izquierda [L]' : 'Derecha [R]'}</td>
       <td data-label={sent ? 'Enviadas' : pendingDetail ? quantityLabel : undefined}>{item.quantity.toString()}</td>
@@ -401,7 +401,7 @@ export default function TransferDetail(props: TransferDetailProps) {
           <span className="transfer-stage-panel-meta"> · {effective.rows.length} variantes · {effective.totals.actual.toString()} {effective.totals.actual === 1n ? 'batería contabilizada' : 'baterías contabilizadas'}</span></div></header>
         {effective.status === 'updating' && <p role="status">Actualizando: evidencia retenida, pendiente de consulta; no confirma el estado más reciente.</p>}
         <div className="received-table"><table><caption className="sr-only">Conteo efectivo</caption>
-          <thead><tr>{['Batería', 'Enviadas', 'Recibidas efectivas', 'Crédito efectivo', 'Diferencia'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <thead><tr>{['Batería', 'Enviadas', 'Recibidas efectivas', 'Crédito efectivo', 'Diferencia'].map(label => <th scope="col" key={label} title={label}>{label}</th>)}</tr></thead>
           <tbody>{effective.rows.map(row =>
             <tr key={row.variant_id} data-variant-id={row.variant_id}
               className={row.shortage || row.excess || row.unexpected ? 'received-discrepant' : ''}>
@@ -441,7 +441,7 @@ export default function TransferDetail(props: TransferDetailProps) {
       reconciliations={unified} modalFocus={props.modalFocus} showEntry={false}
       entryFocusKey={selected?.token} entryTrigger={selected?.trigger} />}
     {unified && historyOpen && !unified.masked && <TransferUnifiedReconciliationHistory snapshot={unified.snapshot} />}
-    <div className="transfer-detail-grid"><div>
+    <div className={`transfer-detail-grid${receivedParticipant ? ' transfer-detail-grid-single' : ''}`}><div>
       {record.status === 'received' ? !receivedParticipant && <ReceiptTable receipt={record.receipt} record={record} detailPresentation />
         : <TransferItems record={record} stock={terminal ? undefined : stock} />}
       {!terminal && <div className="transfer-advisory"><p>Stock de origen orientativo, no es una garantía de disponibilidad. El servidor revalida toda la solicitud al aprobar.</p>

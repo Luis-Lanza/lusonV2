@@ -1326,3 +1326,199 @@
     transform: none;
   }
 }
+
+/* T2 visual review follow-up: full-width history in received detail. */
+.transfer-detail.transfer-received-detail[data-transfer-stage="detail"] > .transfer-detail-grid.transfer-detail-grid-single,
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid.transfer-detail-grid-single {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid.transfer-detail-grid-single > div {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid.transfer-detail-grid-single > .transfer-detail-outcome {
+  width: 100%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid.transfer-detail-grid-single > .transfer-detail-outcome:empty {
+  display: none;
+}
+
+/* T2 visual review follow-up: long codes wrap whole in the product table. */
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items th:first-child {
+  width: 36%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items td:first-child {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items td:first-child strong,
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-panel .transfer-detail-items td:first-child small {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+
+/* T2 visual review follow-up: use full width for history timeline entries. */
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  column-gap: 20px;
+  row-gap: 4px;
+  align-items: baseline;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > h3 {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > p {
+  grid-column: 2;
+  margin: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > p:first-of-type {
+  grid-row: 1;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > time {
+  grid-column: 3;
+  grid-row: 1;
+  margin: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* T2 visual review follow-up: activity entries use a readable metadata row. */
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  column-gap: 16px;
+  row-gap: 4px;
+  align-items: baseline;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list > li > h4 {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-meta {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] time {
+  grid-column: 3;
+  grid-row: 1;
+  margin: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > h3 {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > time {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > p,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > p:first-of-type {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list > li > h4 {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] time {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 600px) {
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > h3,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > p,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > p:first-of-type,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history > ol > li > time,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-list > li > h4,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] .transfer-activity-meta,
+  .transfer-detail[data-transfer-stage="detail"] .transfer-stage-history [data-transfer-stage="activity"] time {
+    grid-column: 1;
+    grid-row: auto;
+    text-align: left;
+    white-space: normal;
+  }
+}
+
+/* T2 routed review follow-up: received count table columns and wrapping at tablet. */
+.transfer-detail.transfer-received-detail[data-transfer-stage="detail"] > .transfer-detail-grid.transfer-detail-grid-single,
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid.transfer-detail-grid-single {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-detail-grid.transfer-detail-grid-single > div:first-child:empty {
+  display: none;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table thead th:nth-child(1) {
+  width: 25%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table thead th:nth-child(2) {
+  width: 16%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table thead th:nth-child(3) {
+  width: 21%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table thead th:nth-child(4) {
+  width: 17%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table thead th:nth-child(5) {
+  width: 21%;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table thead th {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+  white-space: normal;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table tbody td:first-child {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-difference,
+.transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-matched {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+@media (max-width: 1023px) {
+  .transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table :is(th, td) {
+    padding: 8px;
+  }
+  .transfer-detail[data-transfer-stage="detail"] .transfer-received-products .received-table thead th {
+    font-size: 10px;
+    letter-spacing: .02em;
+  }
+}

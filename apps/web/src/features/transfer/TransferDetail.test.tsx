@@ -664,6 +664,8 @@ describe('T3 extracts another kind', () => {
     const products = screen.getByRole('region', { name: 'Productos solicitados' });
     const row = within(products).getByRole('row', { name: /Agua acidulada/ });
     expect(row).toHaveAttribute('data-kind', 'other');
+    expect(row.querySelector('strong')).toHaveAttribute('title', 'Agua acidulada');
+    expect(row.querySelector('small')).toHaveAttribute('title', 'volumen en L: 5 L');
     expect(row).toHaveTextContent('volumen en L: 5 L');
     expect(row).not.toHaveTextContent('Ah');
     expect(row).not.toHaveTextContent('Izquierda'); expect(row).not.toHaveTextContent('Derecha');
