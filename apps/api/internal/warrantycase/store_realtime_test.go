@@ -158,8 +158,8 @@ func TestPendingCountsOnlyTheActsOfTheSide(t *testing.T) {
 	claim := f.openClaim(t, "PENDIENTE/1")
 	f.wantPending(t, "the branch must ship it", 1, 0, 0)
 
-	// The client walks out with a used battery before the case can leave the branch (S4), and the loan
-	// itself neither moves the phase nor the side that is counted (S19).
+	// The client walks out with a used battery, and the loan itself neither moves the phase nor the
+	// side that is counted (S19).
 	f.lend(t, claim)
 	f.wantPending(t, "the branch must still ship it", 1, 0, 0)
 

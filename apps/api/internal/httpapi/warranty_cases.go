@@ -210,9 +210,6 @@ func warrantyFailure(w http.ResponseWriter, err error) {
 	// The journey, its gates and its resolution (S9, S10, S11).
 	case errors.Is(err, warrantycase.ErrTransition):
 		failure(w, 409, "transition_not_allowed")
-	// The client never leaves the branch without a battery (S4).
-	case errors.Is(err, warrantycase.ErrLoanRequired):
-		failure(w, 409, "loan_required")
 	case errors.Is(err, warrantycase.ErrResolutionRequired):
 		failure(w, 409, "resolution_required")
 	case errors.Is(err, warrantycase.ErrResolutionFinal):
@@ -229,7 +226,11 @@ func warrantyFailure(w http.ResponseWriter, err error) {
 		failure(w, 409, "resolution_matrix")
 	case errors.Is(err, warrantycase.ErrLoanFateFinal):
 		failure(w, 409, "loan_fate_final")
+	// The fate a loan owes: the loan is born open and never records `open`, and the delivery of a case
+	// with an open loan states what became of the lent battery (S3).
 	case errors.Is(err, warrantycase.ErrLoanFateOpen):
+		failure(w, 400, "loan_fate_required")
+	case errors.Is(err, warrantycase.ErrLoanFateRequired):
 		failure(w, 400, "loan_fate_required")
 	// The notice, the release and the delivery (S13, S14, S19).
 	case errors.Is(err, warrantycase.ErrResolutionPending):
@@ -907,9 +908,19 @@ func warrantyDecoder(r *http.Request) (*json.Decoder, error) {
 }
 
 // warrantyObject walks one flat object whose keys are all required, refusing a duplicate, an unknown
-// key and a trailing statement, and hands each field to its own reader. Every key of a warranty body is
-// required: a body that states a key this contract retired is refused token-exactly, never ignored.
+// key and a trailing statement, and hands each field to its own reader. A key this contract retired is
+// refused token-exactly, never ignored; warrantyObjectWith admits the optional keys a body declares
+// conditionally.
 func warrantyObject(r *http.Request, fields map[string]func(*json.Decoder) error) error {
+	return warrantyObjectWith(r, fields, nil)
+}
+
+// warrantyObjectWith walks one flat object like warrantyObject, except the keys it names as optional:
+// an absent optional key is admitted and leaves its field at its zero value, while a key outside the
+// body stays refused token-exactly. The delivery states its loan fate optionally because the fate is
+// declared exactly when the case has an open loan (S3).
+func warrantyObjectWith(r *http.Request, fields map[string]func(*json.Decoder) error,
+	optional map[string]bool) error {
 	decoder, err := warrantyDecoder(r)
 	if err != nil {
 		return err
@@ -943,7 +954,7 @@ func warrantyObject(r *http.Request, fields map[string]func(*json.Decoder) error
 		return warrantycase.ErrInvalid
 	}
 	for key := range fields {
-		if !seen[key] {
+		if !seen[key] && !optional[key] {
 			return warrantycase.ErrInvalid
 		}
 	}
@@ -1146,14 +1157,16 @@ func decodeWarrantyNote(r *http.Request) (string, error) {
 }
 
 // decodeWarrantyDelivery reads the delivery of the exchange: what became of the lent battery and the
-// words of the counter.
+// words of the counter. The fate is optional here because the case's own loans decide whether it is
+// due (S3): an absent key and an empty text both state no fate, which the store admits when the case
+// has no open loan and refuses as `loan_fate_required` when it has one.
 func decodeWarrantyDelivery(r *http.Request) (warrantycase.DeliveryInput, error) {
 	input := warrantycase.DeliveryInput{}
-	err := warrantyObject(r, map[string]func(*json.Decoder) error{
+	err := warrantyObjectWith(r, map[string]func(*json.Decoder) error{
 		"loan_fate": func(d *json.Decoder) error {
 			value, err := warrantyText(d, warrantyCaseMaxSearch)
 			input.LoanFate = warrantycase.LoanFate(value)
-			if err == nil && !input.LoanFate.Valid() {
+			if err == nil && value != "" && !input.LoanFate.Valid() {
 				return warrantycase.ErrInvalid
 			}
 			return err
@@ -1163,7 +1176,7 @@ func decodeWarrantyDelivery(r *http.Request) (warrantycase.DeliveryInput, error)
 			input.Note = value
 			return err
 		},
-	})
+	}, map[string]bool{"loan_fate": true})
 	return input, err
 }
 

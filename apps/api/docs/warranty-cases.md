@@ -2,9 +2,9 @@
 
 One document per battery that leaves service: the client brought it back under the warranty of a sale
 (`warranty_claim`) or the branch found it failed on its own shelf (`stock_defect`). The case follows
-the battery to the warehouse, to the factory and back, lends the client a used battery in the
-meantime and hands him the one-page receipt of that loan, registers the verdict the factory reaches,
-notifies the client and delivers the exchange.
+the battery to the warehouse, to the factory and back, may lend the client a used battery in the
+meantime — and then hands him the one-page receipt of that loan —, registers the verdict the factory
+reaches, notifies the client and delivers the exchange.
 
 The branch **owns** the case and the relationship with the client; the warehouse moves the battery.
 Nothing of this contract charges money, writes a cash row, or creates a transfer: the finding on the
@@ -27,7 +27,7 @@ warehouse authorises it.
 | `/api/warranty-cases/{id}/resolution` | POST | 200 with the case, its verdict and its destinations |
 | `/api/warranty-cases/{id}/notice` | POST | 200 with the case and the notice in its history |
 | `/api/warranty-cases/{id}/release` | POST | 200 with the case and the release in its history; the release of a unit bound for stock also closes the case |
-| `/api/warranty-cases/{id}/delivery` | POST | 200 with the closed case and the settled loan; `409 unit_belongs_to_stock` when the unit is the branch's stock |
+| `/api/warranty-cases/{id}/delivery` | POST | 200 with the closed case and the loan it settled, if it had one open; `409 unit_belongs_to_stock` when the unit is the branch's stock |
 | `/api/warranty-cases/{id}/receipt.pdf` | GET | 200 with the loan receipt of the case, as a PDF download |
 
 No other method and no other path is served (`405 method_not_allowed` with `Allow: GET` on the three
@@ -226,8 +226,9 @@ POST /api/warranty-cases/1/loans
   origin and the model before it reads the stock. The loan still writes no transfer and no balance —
   the battery it takes out is the loan itself, and the stock is what those loans sum.
 * A loan is born `open`; a case holds as many loans as it needs, and the used battery that came back
-  is replaced by another loan of the same case, whether or not it still serves. Only the branch that
-  owns the case lends: the warehouse is `403 forbidden`.
+  is replaced by another loan of the same case, whether or not it still serves. Lending is optional:
+  no act of the case requires it, and the loan the branch registers stays in the case's history
+  (S4). Only the branch that owns the case lends: the warehouse is `403 forbidden`.
 
 ```
 POST /api/warranty-cases/1/loans/1/fate
@@ -319,11 +320,9 @@ POST /api/warranty-cases/1/advance
   {"error":"transition_not_allowed","from":"received","to":"at_factory"}`, and it writes nothing.
 * `resolved` is reached through the resolution and never through a bare tramo:
   `409 resolution_required`.
-* A claim does not leave the branch before its client has a battery in hand (S4): `in_transit` on a
-  `warranty_claim` with no loan is `409 loan_required`, and the refused tramo writes neither a phase
-  nor an event. The loan that let the case go stays in its history. A finding on the shelf owes no
-  loan — the branch never had a client waiting on the shelf it found failed — so the same tramo is
-  admitted for it without one.
+* The used battery is optional (S4): `in_transit` on a `warranty_claim` with no loan is admitted,
+  and the loan the branch did hand over stays in the case's history. A finding on the shelf never has
+  a client waiting on the shelf it found failed, so it travels the same way.
 * The shipment to the factory carries its file number: `at_factory` without one is
   `400 factory_file_required`, and a file number on any other tramo is `400 factory_file_not_allowed`.
 * `note` is the reason of the tramo, at most five hundred characters.
@@ -336,7 +335,8 @@ POST /api/warranty-cases/1/advance
 
 The same route resolves both doors, and each door states the units it has: a claim states the reported
 battery, a finding states the units of its own shelf. Neither door states the lent battery: what became
-of it is read from the case's `loans`, and the branch decides it at the delivery (S3, S4).
+of it is read from the case's `loans`, and the branch decides it at the delivery when the case still
+has a loan open (S3, S4).
 
 A claim:
 
@@ -438,11 +438,26 @@ POST /api/warranty-cases/1/delivery
 {"loan_fate":"returned","note":"Entregada la reparada"}
 ```
 
+A delivery of a case with no loan in `open` states no fate:
+
+```
+POST /api/warranty-cases/1/delivery
+{"note":"Entregada la reparada"}
+```
+
 The delivery hands the battery to the client and closes the case, in one act:
 
-* `loan_fate` is `returned` or `kept_by_customer`: on the same counter the client gave the used battery
-  back or kept it. Every loan still open is settled with that fate and the database stamps the
-  instant.
+* `loan_fate` is stated exactly when the case has at least one loan in `open` (S3): `returned` or
+  `kept_by_customer`, because on the same counter the client gave the used battery back or kept it.
+  Every loan still open is settled with that fate and the database stamps the instant.
+* A case with an open loan and no `loan_fate` — an absent key or an empty text — is
+  `400 loan_fate_required`, and it writes nothing.
+* A case with no loan in `open` — never lent, or every loan already decided — states no `loan_fate`:
+  an absent key and an empty text both state none, and any other value is `400 invalid_request`,
+  token-exactly and never ignored in silence, and it writes nothing. A fate the branch already decided
+  is never rewritten.
+* A `loan_fate` stated with a value outside `returned` and `kept_by_customer` is `400 invalid_request`,
+  as before.
 * The case must be `resolved`: any other phase is `409
   {"error":"transition_not_allowed","from":"in_transit","to":"closed"}`.
 * The delivery writes no stock and no cash: the unit leaves the branch with the client.
@@ -466,6 +481,7 @@ because it has no client and its units came back at its resolution.
 | 400 | `factory_file_required` | The shipment to the factory states no file number |
 | 400 | `factory_file_not_on_shipment` | A file number on a tramo that is not the factory shipment |
 | 400 | `reason_required` | The refusal at the warehouse or the release states no motive |
+| 400 | `loan_fate_required` | The delivery of a case with an open loan states no fate: the counter decides what became of the lent battery |
 | 403 | `forbidden` | The session does not act from the side the act belongs to, or the case belongs to another branch |
 | 404 | `not_found` | No such case, no such route, or an ambiguous path |
 | 409 | `serial_not_sold` | The claimed serial was never sold |
@@ -476,7 +492,6 @@ because it has no client and its units came back at its resolution.
 | 409 | `reserved_stock` | The write-off would take stock the branch already promised |
 | 409 | `claim_only` | A finding on the shelf states no notice, no release and no loan receipt: it has no client to call, no unit in custody and no used battery handed over |
 | 409 | `transition_not_allowed` | The phase is not the next edge of the journey; the body names `from` and `to` |
-| 409 | `loan_required` | A claim leaves the branch before its client was given a used battery (S4) |
 | 409 | `resolution_required` | A case reaches `resolved` through its resolution |
 | 409 | `resolution_final` | The resolution of a case is already stated |
 | 409 | `resolution_matrix` | The destinations do not match the verdict |
