@@ -457,6 +457,87 @@ main.inventory-main .transfers-view.pending-list .page-controls .current-page {
   }
 }
 
+/* Tableta (768): la tabla de siete columnas no cabe sin recortarse; cada fila se lee como
+   ficha con todas sus columnas dentro del ancho, sin tocar el diseño de escritorio (1440). */
+@media (min-width: 768px) and (max-width: 900px) {
+  main.inventory-main .transfers-view.pending-list .pending-results table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    font-size: 12.5px;
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-results thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-results tbody { display: block; }
+
+  main.inventory-main .transfers-view.pending-list .pending-results tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, auto);
+    grid-template-areas:
+      "ref ref state"
+      "origin destination units"
+      "action action open";
+    gap: 8px 12px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-results tbody tr:last-child { border-bottom: 0; }
+
+  main.inventory-main .transfers-view.pending-list .pending-results tbody tr:hover { background: var(--page); }
+  main.inventory-main .transfers-view.pending-list .pending-results tbody tr:hover td { background: transparent; }
+
+  main.inventory-main .transfers-view.pending-list .pending-results tbody td {
+    display: block;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-ref { grid-area: ref; }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-origin { grid-area: origin; }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-destination { grid-area: destination; }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-state { grid-area: state; align-self: start; }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-units {
+    grid-area: units;
+    align-self: start;
+    text-align: right;
+  }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-action { grid-area: action; }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-open {
+    grid-area: open;
+    align-self: end;
+    justify-self: end;
+    text-align: right;
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-results :is(.transfer-cell-origin, .transfer-cell-destination, .transfer-cell-units, .transfer-cell-action)::before {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-origin::before { content: 'Origen'; }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-destination::before { content: 'Destino'; }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-units::before { content: 'Unidades'; }
+  main.inventory-main .transfers-view.pending-list .pending-results .transfer-cell-action::before { content: 'Tu acción'; }
+}
+
 /* ------------------------------------------------------------------ */
 /* Móvil: objetivos de 44px, una sola columna y capturas completas      */
 /* ------------------------------------------------------------------ */
@@ -561,16 +642,21 @@ main.inventory-main .transfers-view.pending-list .page-controls .current-page {
   main.inventory-main .transfers-view.pending-list .page-controls select { min-height: 44px; }
 
   main.inventory-main .transfers-view.pending-list .page-controls button {
+    flex: 0 0 auto;
     min-width: 44px;
     min-height: 44px;
     padding: 8px 10px;
     font-size: 14px;
+    white-space: nowrap;
   }
 
   main.inventory-main .transfers-view.pending-list .page-controls .current-page {
+    flex: 0 0 auto;
+    width: max-content;
     min-width: 44px;
     min-height: 44px;
     padding: 8px 10px;
+    white-space: nowrap;
   }
 
   /* El tablero de tarjetas del Almacén: el listado se abre y cada documento es su tarjeta. */
