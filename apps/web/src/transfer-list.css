@@ -457,9 +457,10 @@ main.inventory-main .transfers-view.pending-list .page-controls .current-page {
   }
 }
 
-/* Tableta (768): la tabla de siete columnas no cabe sin recortarse; cada fila se lee como
-   ficha con todas sus columnas dentro del ancho, sin tocar el diseño de escritorio (1440). */
-@media (min-width: 768px) and (max-width: 900px) {
+/* Tableta y móvil (<=900): la tabla de siete columnas no cabe sin colapsar ni partir palabras;
+   cada fila se lee como ficha con todas sus columnas dentro del ancho, sin tocar el diseño de
+   escritorio (1440). A 390 el Almacén conserva su tablero de tarjetas y la Sucursal su tabla ficha. */
+@media (max-width: 900px) {
   main.inventory-main .transfers-view.pending-list .pending-results table {
     display: block;
     width: 100%;
@@ -615,7 +616,7 @@ main.inventory-main .transfers-view.pending-list .page-controls .current-page {
     min-height: 44px;
   }
 
-  /* La sucursal conserva su tabla en cada ancho, con celdas más justas. */
+  /* La sucursal conserva su tabla en cada ancho, con filas legibles y celdas más justas. */
   main.inventory-main .transfers-view.pending-list .pending-results table { font-size: 12px; }
 
   main.inventory-main .transfers-view.pending-list .pending-results th,
