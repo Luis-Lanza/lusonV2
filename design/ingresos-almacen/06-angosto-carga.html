@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Vista de carga de ingreso al almacén a 390 px: paneles apilados, contador fijo y resumen de confirmación.">
+<title>Nuevo ingreso · 390 px · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --reject-ink:#991515;--reject-bg:#FFF0F0;--reject-border:#FFDAD6;--reject-edge:#CCAAAA;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul{margin:0}
+h1{font-size:20px;font-weight:600;letter-spacing:-.02em;line-height:1.3}
+h2{font-size:16px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.55}
+ul{list-style:none;padding:0}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;font-weight:500;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+.phone{max-width:390px;margin:0 auto;min-height:100vh;background:var(--page);padding-bottom:168px;position:relative;overflow-x:hidden}
+.sticky-top{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border)}
+.m-head{display:flex;align-items:center;gap:8px;padding:10px 16px;min-height:56px}
+.m-back{min-width:44px;min-height:44px;padding:6px;border-color:var(--border);color:var(--wine);font-size:16px;line-height:1;flex:0 0 auto}
+.m-title{flex:1 1 auto;min-width:0}
+.m-title h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-title small{display:block;margin-top:2px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-tag{flex:0 0 auto}
+.tag{display:inline-block;padding:3px 7px;background:var(--page);border:1px solid var(--border);border-radius:3px;font-size:11px;color:var(--muted);white-space:nowrap}
+.chip{display:inline-flex;align-items:center;min-height:28px;background:var(--tint);color:var(--wine);border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;white-space:nowrap}
+.counter-strip{background:var(--tint);border-top:1px solid var(--border);padding:8px 16px;display:grid;gap:6px}
+.counter-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--wine)}
+.counter-row b{font-variant-numeric:tabular-nums;font-weight:700}
+.counter-row .pill{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.progress{height:6px;border:1px solid var(--border);border-radius:999px;background:var(--page);overflow:hidden}
+.progress span{display:block;height:100%;width:36%;background:var(--wine);border-radius:999px}
+main{padding:12px 16px 0;display:grid;gap:12px;min-width:0}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;box-shadow:0 1px 2px #2421240D;min-width:0;display:grid;gap:10px}
+.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.panel-head .sub{color:var(--muted);font-size:11px;margin-top:2px}
+.context .kind-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.kind-switch{display:flex;gap:6px}
+.kind-switch button{min-height:44px;padding:8px 10px;font-size:12px;color:var(--muted)}
+.kind-switch button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+.catalog-scroll{height:142px;overflow-y:auto;border-top:1px solid var(--border);scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)}
+.catalog-scroll:focus-visible,.doc-scroll:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+.group-head{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 2px;border:0;border-radius:0;background:var(--surface);color:var(--ink);font-size:13px;font-weight:600;text-align:left}
+.group-head:hover{background:var(--tint)}
+.group-head .count{font-size:11px;font-weight:400;color:var(--muted)}
+.group-head .mark{margin-left:auto;color:var(--muted);font-size:11px}
+.variant-row{display:grid;grid-template-columns:minmax(0,1fr) 38px 76px;gap:8px;align-items:center;min-height:52px;padding:6px 0;border-top:1px solid var(--border)}
+.variant-row[hidden]{display:none}
+.variant-row strong{display:block;font-size:12.5px;font-weight:600;line-height:1.3}
+.variant-row small{display:block;color:var(--muted);font-size:10px;margin-top:2px;line-height:1.35}
+.variant-row .stock{font-size:11px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.variant-row .stock b{display:block;color:var(--ink);font-size:12px}
+.add-btn{min-height:44px;padding:8px 8px;font-size:12px;font-weight:600;color:var(--wine);border-color:var(--border)}
+.add-btn:hover{border-color:var(--wine);background:var(--tint)}
+.doc-scroll{height:218px;overflow-y:auto;border-top:1px solid var(--border);scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)}
+.line-card{display:grid;grid-template-columns:minmax(0,1fr) 70px 18px 44px;gap:6px;align-items:center;min-height:58px;padding:6px 0;border-bottom:1px solid var(--border)}
+.line-card:last-child{border-bottom:0}
+.line-card strong{display:block;font-size:12.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.line-card small{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+.qty-input{width:70px;min-height:44px;padding:6px;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+.unit{font-size:11px;color:var(--muted);text-align:center}
+.remove-btn{min-width:44px;min-height:44px;padding:6px;border-color:var(--border);color:var(--muted);font-size:16px;line-height:1}
+.remove-btn:hover{color:var(--reject-ink);border-color:var(--reject-edge);background:var(--reject-bg)}
+.doc-note{font-size:11px;color:var(--muted);line-height:1.45}
+.action-bar{position:fixed;left:0;right:0;bottom:64px;z-index:19;max-width:390px;margin:0 auto;background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -2px 10px #2421240D;padding:10px 16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
+.bar-summary{display:grid;gap:1px}
+.bar-summary span{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar-summary b{font-size:16px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.action-bar .primary{width:100%;min-height:44px;padding:10px 12px}
+.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:20;max-width:390px;margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:64px;background:var(--surface);border-top:1px solid var(--border)}
+.bottom-nav button{border:0;border-radius:0;min-height:56px;padding:6px 4px;font-size:11px;background:transparent}
+.bottom-nav button:hover{background:var(--tint)}
+.bottom-nav .active{color:var(--wine);font-weight:600;border-bottom:2px solid var(--wine)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<div class="phone">
+  <div class="sticky-top">
+    <header class="m-head">
+      <button type="button" class="m-back" aria-label="Volver a ingresos" data-demo>←</button>
+      <div class="m-title">
+        <h1>Nuevo ingreso</h1>
+        <small>Almacén Central · Ingresos</small>
+      </div>
+      <span class="tag m-tag">Sin aplicar</span>
+    </header>
+    <div class="counter-strip" role="status" aria-live="polite">
+      <div class="counter-row">
+        <span><b>68</b> líneas · <b>1.240</b> unidades</span>
+        <span class="pill">Sin duplicados</span>
+      </div>
+      <div class="progress" role="progressbar" aria-valuenow="68" aria-valuemin="0" aria-valuemax="190" aria-label="68 de 190 líneas cargadas"><span></span></div>
+    </div>
+  </div>
+
+  <main id="main">
+    <section class="panel context" aria-labelledby="context-title">
+      <h2 id="context-title" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Contexto del documento</h2>
+      <label>Proveedor
+        <select>
+          <option selected>BATEVOL · 214 productos</option>
+          <option>Importadora Andina de Baterías S.R.L. · 86 productos</option>
+          <option>Comercial Sur · 42 productos</option>
+        </select>
+      </label>
+      <div class="kind-row">
+        <div class="kind-switch" role="group" aria-label="Tipo de producto">
+          <button type="button" aria-pressed="true">Baterías</button>
+          <button type="button" aria-pressed="false">Otros productos</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="catalog-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="catalog-title">Catálogo</h2>
+          <p class="sub">BATEVOL · 6 marcas · 214 productos</p>
+        </div>
+        <span class="tag">6 marcas</span>
+      </div>
+      <label>Buscar marca, modelo o capacidad
+        <input type="search" placeholder="NS40ZL, TOYO, 45 Ah">
+      </label>
+      <div class="catalog-scroll" tabindex="0" aria-label="Productos del catálogo de BATEVOL">
+        <button type="button" class="group-head" aria-expanded="true" aria-controls="m-toyo" data-group="m-toyo">
+          <span>TOYO</span><span class="count">6 variantes</span><span class="mark" aria-hidden="true">▾</span>
+        </button>
+        <div id="m-toyo">
+          <div class="variant-row">
+            <div><strong>TOYO NS40ZL</strong><small>35 Ah · Polaridad L</small></div>
+            <span class="stock"><b>12</b>stock</span>
+            <button type="button" class="add-btn" aria-label="Agregar TOYO NS40ZL polaridad L" data-demo>Agregar</button>
+          </div>
+          <div class="variant-row">
+            <div><strong>TOYO NS40ZL</strong><small>35 Ah · Polaridad R</small></div>
+            <span class="stock"><b>7</b>stock</span>
+            <button type="button" class="add-btn" aria-label="Agregar TOYO NS40ZL polaridad R" data-demo>Agregar</button>
+          </div>
+        </div>
+        <button type="button" class="group-head" aria-expanded="false" aria-controls="m-willard" data-group="m-willard">
+          <span>WILLARD</span><span class="count">4 variantes</span><span class="mark" aria-hidden="true">▸</span>
+        </button>
+        <div id="m-willard" hidden>
+          <div class="variant-row">
+            <div><strong>WILLARD 55D23L</strong><small>60 Ah · Polaridad L</small></div>
+            <span class="stock"><b>6</b>stock</span>
+            <button type="button" class="add-btn" aria-label="Agregar WILLARD 55D23L polaridad L" data-demo>Agregar</button>
+          </div>
+        </div>
+        <button type="button" class="group-head" aria-expanded="false" aria-controls="m-moura" data-group="m-moura">
+          <span>MOURA</span><span class="count">3 variantes</span><span class="mark" aria-hidden="true">▸</span>
+        </button>
+        <div id="m-moura" hidden>
+          <div class="variant-row">
+            <div><strong>MOURA 95D31L</strong><small>95 Ah · Polaridad L</small></div>
+            <span class="stock"><b>8</b>stock</span>
+            <button type="button" class="add-btn" aria-label="Agregar MOURA 95D31L polaridad L" data-demo>Agregar</button>
+          </div>
+        </div>
+        <button type="button" class="group-head" aria-expanded="false" aria-controls="m-bosch" data-group="m-bosch">
+          <span>BOSCH</span><span class="count">2 variantes</span><span class="mark" aria-hidden="true">▸</span>
+        </button>
+        <div id="m-bosch" hidden>
+          <div class="variant-row">
+            <div><strong>BOSCH S4</strong><small>60 Ah · Polaridad L</small></div>
+            <span class="stock"><b>5</b>stock</span>
+            <button type="button" class="add-btn" aria-label="Agregar BOSCH S4 polaridad L" data-demo>Agregar</button>
+          </div>
+        </div>
+      </div>
+      <p class="doc-note">La lista tiene scroll propio: el contador de arriba y la confirmación de abajo quedan siempre a la vista.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="document-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="document-title">Documento</h2>
+          <p class="sub">BATEVOL · Baterías · 68 líneas</p>
+        </div>
+        <span class="tag">68 líneas</span>
+      </div>
+      <div class="doc-scroll" tabindex="0" aria-label="Líneas del documento de ingreso">
+        <div class="line-card">
+          <div><strong>TOYO NS40ZL</strong><small>35 Ah · L</small></div>
+          <input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="24" aria-label="Cantidad de TOYO NS40ZL polaridad L">
+          <span class="unit">u.</span>
+          <button type="button" class="remove-btn" aria-label="Quitar TOYO NS40ZL polaridad L" data-demo>×</button>
+        </div>
+        <div class="line-card">
+          <div><strong>TOYO NS40ZL</strong><small>35 Ah · R</small></div>
+          <input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="16" aria-label="Cantidad de TOYO NS40ZL polaridad R">
+          <span class="unit">u.</span>
+          <button type="button" class="remove-btn" aria-label="Quitar TOYO NS40ZL polaridad R" data-demo>×</button>
+        </div>
+        <div class="line-card">
+          <div><strong>TOYO NS60L</strong><small>45 Ah · L</small></div>
+          <input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="18" aria-label="Cantidad de TOYO NS60L polaridad L">
+          <span class="unit">u.</span>
+          <button type="button" class="remove-btn" aria-label="Quitar TOYO NS60L polaridad L" data-demo>×</button>
+        </div>
+        <div class="line-card">
+          <div><strong>WILLARD 55D23L</strong><small>60 Ah · L</small></div>
+          <input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="20" aria-label="Cantidad de WILLARD 55D23L polaridad L">
+          <span class="unit">u.</span>
+          <button type="button" class="remove-btn" aria-label="Quitar WILLARD 55D23L polaridad L" data-demo>×</button>
+        </div>
+        <div class="line-card">
+          <div><strong>MOURA 95D31L</strong><small>95 Ah · L</small></div>
+          <input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="10" aria-label="Cantidad de MOURA 95D31L polaridad L">
+          <span class="unit">u.</span>
+          <button type="button" class="remove-btn" aria-label="Quitar MOURA 95D31L polaridad L" data-demo>×</button>
+        </div>
+      </div>
+      <p class="doc-note">68 líneas en una región con scroll propio; el resumen y Confirmar ingreso no se mueven al recorrer el documento.</p>
+    </section>
+  </main>
+
+  <div class="action-bar" role="region" aria-label="Resumen del documento">
+    <div class="bar-summary">
+      <span>68 líneas</span>
+      <b>1.240 unidades</b>
+    </div>
+    <button type="button" class="primary" data-demo>Confirmar ingreso</button>
+  </div>
+
+  <nav class="bottom-nav" aria-label="Navegación inferior">
+    <button type="button" data-demo>Inventario</button>
+    <button type="button" data-demo>Transferencias</button>
+    <button type="button" class="active" aria-current="page">Ingresos</button>
+  </nav>
+</div>
+<script>
+document.querySelectorAll('[data-group]').forEach(function(head){
+  head.addEventListener('click',function(){
+    var target=document.getElementById(head.getAttribute('aria-controls'));
+    var open=head.getAttribute('aria-expanded')==='true';
+    head.setAttribute('aria-expanded',String(!open));
+    head.querySelector('.mark').textContent=open?'▸':'▾';
+    if(target){target.hidden=open;}
+  });
+});
+document.querySelectorAll('.kind-switch button').forEach(function(btn){
+  btn.addEventListener('click',function(){
+    document.querySelectorAll('.kind-switch button').forEach(function(other){other.setAttribute('aria-pressed',String(other===btn));});
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+{
+  "title": "Ingresos al almacén: índice y carga de documentos grandes",
+  "brief": "Rediseño visual y de flujo de las pantallas de Ingresos al Almacén de Luson: índice filtrable en #/ingresos y vista dedicada de carga para documentos de 50-100 baterías con catálogo y documento, alta rápida por teclado, confirmación en modal, detalle y reversión. App interna de operaciones para personal de almacén en español; sin patrones de sitio de marketing.",
+  "feature": "odd/tasks/ingresos-almacen-redisenio-visual.md",
+  "artboards": [
+    {
+      "file": "01-indice-ingresos.html",
+      "title": "Índice de ingresos filtrable",
+      "tradeoff": "Índice primero para consulta: filtros por proveedor, rango de fechas, estado (vigente/revertido) y búsqueda por nota sobre un historial denso paginado en 10/25/50, con una sola acción primaria que abre la carga. El costo: cargar un documento de 50-100 líneas siempre cuesta un cambio de pantalla y el índice no muestra el avance de un borrador.",
+      "width": 1440,
+      "height": 1200
+    },
+    {
+      "file": "02-carga-documento.html",
+      "title": "Carga · mesa de dos paneles (dirección A)",
+      "tradeoff": "Catálogo y documento conviven en dos paneles de altura fija con scroll propio: 50-100 líneas no empujan la confirmación fuera de la vista, ambos paneles muestran progreso y estado de duplicados y la comparación es simultánea. El costo: dos regiones que compiten por la atención, más scroll interno y, en pantallas angostas, los paneles se apilan y pierden la mirada lado a lado.",
+      "width": 1440,
+      "height": 1020
+    },
+    {
+      "file": "03-carga-teclado.html",
+      "title": "Carga · command-first (dirección B)",
+      "tradeoff": "Un solo campo de comando con sugerencias, cantidad y Enter para agregar y volver al foco, más un panel de pegar lote para descargar un remito entero; el documento queda debajo con su resumen fijo. El costo: exige aprender el teclado y desplaza la exploración visual del catálogo a un segundo plano.",
+      "width": 1440,
+      "height": 1160
+    },
+    {
+      "file": "04-confirmar-ingreso.html",
+      "title": "Confirmación en modal con error de líneas",
+      "tradeoff": "Confirmar en modal sobre la vista de carga: revisa proveedor, nota, N líneas, totales y estado de duplicados antes de enviar sin perder el documento de fondo; el estado de error marca duplicados y líneas no ofrecidas con la confirmación bloqueada y el motivo visible. El costo: el modal no permite corregir en el lugar y obliga a volver al documento.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "05-detalle-y-reversion.html",
+      "title": "Detalle y contra-asiento: dos estados del mismo modal",
+      "tradeoff": "Detalle y reversión comparten el mismo patrón de modal y pie de acciones: el detalle reutiliza la lectura de líneas y el contra-asiento reutiliza el motivo obligatorio, la explicación del documento negativo y la advertencia de irreversibilidad. El costo: ningún modal edita el original y el motivo obligatorio agrega un paso a la anulación.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "06-angosto-carga.html",
+      "title": "Carga a 390 px",
+      "tradeoff": "A 390 px los paneles se apilan: contexto, catálogo con scroll corto y documento con scroll propio, mientras el contador de líneas/unidades queda fijo arriba y el resumen con Confirmar ingreso queda fijo abajo sobre la navegación. El costo: se pierde la comparación simultánea entre catálogo y documento y recorrer 50-100 líneas exige más desplazamiento.",
+      "width": 390,
+      "height": 1130
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "arrangement": "column",
+  "positions": {
+    "system": {
+      "x": 0,
+      "y": 0
+    },
+    "01-indice-ingresos.html": {
+      "x": 0,
+      "y": 1346
+    },
+    "02-carga-documento.html": {
+      "x": 0,
+      "y": 2690
+    },
+    "03-carga-teclado.html": {
+      "x": 0,
+      "y": 3854
+    },
+    "04-confirmar-ingreso.html": {
+      "x": 0,
+      "y": 5158
+    },
+    "05-detalle-y-reversion.html": {
+      "x": 0,
+      "y": 6302
+    },
+    "06-angosto-carga.html": {
+      "x": 0,
+      "y": 7446
+    }
+  }
+}

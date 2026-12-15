@@ -1,0 +1,497 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Vista dedicada de carga de un ingreso al almacén: catálogo del proveedor y documento en dos paneles acotados.">
+<title>Nuevo ingreso · mesa de dos paneles · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --reject-ink:#991515;--reject-bg:#FFF0F0;--reject-border:#FFDAD6;--reject-edge:#CCAAAA;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.6}
+ul{list-style:none;padding:0}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;font-weight:500;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+kbd{font-family:inherit;font-size:11px;padding:2px 6px;border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;background:var(--surface);color:var(--muted);white-space:nowrap}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:20}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+.nav-links{display:grid;gap:4px;margin-top:12px}
+.nav-links button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:500;background:transparent;border-radius:0}
+.nav-links .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity strong{font-size:13px}
+.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;justify-content:space-between;align-items:center;z-index:15}
+.top strong{font-size:18px;font-weight:600}
+.top .loc{font-size:12px;color:var(--muted)}
+.top .loc b{color:var(--ink);font-weight:600}
+main{margin-left:240px;padding:80px 24px 24px 40px;max-width:1600px;min-width:0}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading p{color:var(--muted);margin-top:6px;max-width:74ch;font-size:13px}
+.heading p strong{color:var(--ink);font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;box-shadow:0 1px 2px #2421240D;min-width:0}
+.context{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding:12px 16px;margin-bottom:16px}
+.context .supplier{flex:0 1 240px}
+.kind-switch{display:flex;gap:6px;align-items:center}
+.kind-switch button{min-height:44px;font-size:12px;padding:8px 12px;color:var(--muted)}
+.kind-switch button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+.context .note{flex:1 1 280px;min-width:220px}
+.chip{display:inline-flex;align-items:center;min-height:32px;background:var(--tint);color:var(--wine);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;font-size:11px;color:var(--muted);white-space:nowrap}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:16px;align-items:start}
+.workspace .panel{height:680px;display:flex;flex-direction:column;gap:12px;overflow:hidden;padding:20px}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;flex:0 0 auto}
+.panel-head h2{font-size:18px}
+.panel-head .sub{color:var(--muted);font-size:12px;margin-top:4px}
+.search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;flex:0 0 auto}
+.search-row .key{display:flex;align-items:center;min-height:44px;color:var(--muted);font-size:11px}
+.catalog-scroll,.doc-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;border-top:1px solid var(--border);scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)}
+.catalog-scroll:focus-visible,.doc-scroll:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{height:40px;text-align:left;font-size:11px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);background:var(--page);padding:8px 10px;border-bottom:1px solid var(--border);font-weight:600;position:sticky;top:0;z-index:2}
+td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.catalog-table td small{display:block;color:var(--muted);font-size:11px;margin-top:2px;line-height:1.45}
+.catalog-table tr.group-row td{padding:0;background:var(--surface);border-bottom:1px solid var(--border)}
+.group-head{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 10px;border:0;border-radius:0;background:var(--page);color:var(--ink);font-size:13px;font-weight:600;text-align:left}
+.group-head:hover{background:var(--tint)}
+.group-head .count{font-size:11px;font-weight:400;color:var(--muted)}
+.group-head .mark{margin-left:auto;color:var(--muted);font-size:11px}
+.catalog-table tr[hidden]{display:none}
+.stock-cell{font-variant-numeric:tabular-nums;white-space:nowrap}
+.stock-cell.low{color:var(--warn-ink);font-weight:600}
+.price-cell{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.price-cell small{display:block;font-size:11px;color:var(--muted);margin-top:2px;text-align:right}
+.add-btn{min-height:44px;min-width:64px;padding:8px 10px;font-weight:600;color:var(--wine);border-color:var(--border)}
+.add-btn:hover{border-color:var(--wine);background:var(--tint)}
+.catalog-foot,.doc-foot{flex:0 0 auto;padding-top:10px;border-top:1px solid var(--border);color:var(--muted);font-size:11px;line-height:1.6}
+.kbd-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:4px}
+.kbd-legend kbd{font-size:10px}
+.doc-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;flex:0 0 auto}
+.doc-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.lines-table td{padding:6px 8px}
+.lines-table td:first-child{line-height:1.4}
+.lines-table td small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.qty-input{width:84px;min-height:44px;padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums;margin-left:auto}
+.unit-cell{color:var(--muted);font-size:12px;white-space:nowrap;text-align:center}
+.remove-btn{min-width:44px;min-height:44px;padding:6px;border-color:var(--border);color:var(--muted);font-size:16px;line-height:1}
+.remove-btn:hover{color:var(--reject-ink);border-color:var(--reject-edge);background:var(--reject-bg)}
+.doc-foot{display:grid;gap:8px}
+.totals{display:flex;gap:24px;margin:0}
+.totals dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.totals dd{margin-top:2px;font-size:20px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.progress-wrap{display:grid;gap:4px}
+.progress-label{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
+.progress-label b{color:var(--ink);font-variant-numeric:tabular-nums}
+.progress{height:6px;border:1px solid var(--border);border-radius:999px;background:var(--page);overflow:hidden}
+.progress span{display:block;height:100%;width:36%;background:var(--wine);border-radius:999px}
+.validation{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;border:1px solid var(--border);background:var(--page);color:var(--muted);white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.confirm{width:100%}
+.hint{font-size:11px;line-height:1.5;color:var(--muted)}
+@media(max-width:1150px){
+  .workspace{grid-template-columns:1fr}
+  .workspace .panel{height:560px}
+}
+@media(max-width:767px){
+  aside.nav,.top{display:none}
+  main{margin-left:0;padding:16px 16px 32px}
+  .panel{padding:16px;border-radius:8px}
+  .workspace .panel{height:auto;max-height:520px}
+  .workspace{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav class="nav-links" aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" class="active" aria-current="page">＋ Ingresos</button>
+      <button type="button" data-demo>⇄ Transferencias</button>
+      <button type="button" data-demo>▤ Catálogo</button>
+      <button type="button" data-demo>Bs Precios por sucursal</button>
+      <button type="button" data-demo>▥ Libro de todo</button>
+      <button type="button" data-demo>▣ Garantías</button>
+      <button type="button" data-demo>✎ Proformas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacen</strong><small>Almacén Central · Administrador</small></div>
+</aside>
+<header class="top"><strong>Nuevo ingreso</strong><span class="loc"><b>Almacén Central</b> / Ingresos / Nuevo</span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="eyebrow">Almacén Central · Ingresos · Nuevo</p>
+      <h1>Nuevo ingreso de stock</h1>
+      <p>Cargá el documento del proveedor. <strong>El stock se aplica recién al confirmar</strong> y el documento queda fijo.</p>
+    </div>
+    <button type="button" data-demo>← Volver a ingresos</button>
+  </div>
+
+  <section class="panel context" aria-label="Contexto del documento">
+    <label class="supplier">Proveedor
+      <select>
+        <option selected>BATEVOL · 214 productos</option>
+        <option>Importadora Andina de Baterías S.R.L. · 86 productos</option>
+        <option>Comercial Sur · 42 productos</option>
+        <option>TOYO Baterías · 38 productos</option>
+      </select>
+    </label>
+    <div>
+      <span class="sr-label" id="kind-label" style="display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px">Tipo de producto</span>
+      <div class="kind-switch" role="group" aria-labelledby="kind-label">
+        <button type="button" aria-pressed="true">Baterías</button>
+        <button type="button" aria-pressed="false">Otros productos</button>
+      </div>
+    </div>
+    <span class="chip" role="note" aria-label="Estado del documento">Sin aplicar</span>
+    <label class="note">Nota (opcional)
+      <input value="Remito 0002-00045871" maxlength="500">
+    </label>
+  </section>
+
+  <div class="workspace">
+    <section class="panel catalog-panel" aria-labelledby="catalog-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="catalog-title">Catálogo</h2>
+          <p class="sub">BATEVOL · Baterías · 6 marcas</p>
+        </div>
+        <span class="tag">214 productos</span>
+      </div>
+      <div class="search-row">
+        <label>Buscar marca, modelo o capacidad
+          <input type="search" value="" placeholder="NS40ZL, TOYO, 45 Ah" aria-describedby="catalog-search-hint">
+        </label>
+        <span class="key" id="catalog-search-hint"><kbd>/</kbd> enfoca</span>
+      </div>
+
+      <div class="catalog-scroll" tabindex="0" aria-label="Productos del catálogo de BATEVOL">
+        <table class="catalog-table">
+          <caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Variantes de batería que ofrece BATEVOL, agrupadas por marca, con stock y último precio</caption>
+          <thead>
+            <tr>
+              <th scope="col">Producto</th>
+              <th scope="col" class="num">Stock</th>
+              <th scope="col" class="num">Último precio</th>
+              <th scope="col"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Agregar</span></th>
+            </tr>
+          </thead>
+          <tbody id="grp-toyo">
+            <tr class="group-row">
+              <td colspan="4">
+                <button type="button" class="group-head" aria-expanded="true" aria-controls="grp-toyo" data-group="grp-toyo">
+                  <span>TOYO</span><span class="count">6 variantes</span><span class="mark" aria-hidden="true">▾</span>
+                </button>
+              </td>
+            </tr>
+            <tr data-group-body="grp-toyo">
+              <td><strong>TOYO NS40ZL</strong><small>35 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">12</td>
+              <td class="price-cell">Bs 118.000,00<small>10/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar TOYO NS40ZL polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-toyo">
+              <td><strong>TOYO NS40ZL</strong><small>35 Ah · Polaridad R</small></td>
+              <td class="num stock-cell">7</td>
+              <td class="price-cell">Bs 118.000,00<small>10/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar TOYO NS40ZL polaridad R" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-toyo">
+              <td><strong>TOYO NS60L</strong><small>45 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">18</td>
+              <td class="price-cell">Bs 142.000,00<small>10/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar TOYO NS60L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-toyo">
+              <td><strong>TOYO NS60L</strong><small>45 Ah · Polaridad R</small></td>
+              <td class="num stock-cell low">3</td>
+              <td class="price-cell">Bs 142.000,00<small>10/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar TOYO NS60L polaridad R" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-toyo">
+              <td><strong>TOYO BT45L</strong><small>45 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">9</td>
+              <td class="price-cell">Bs 136.000,00<small>10/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar TOYO BT45L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-toyo">
+              <td><strong>TOYO 95D31L</strong><small>95 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">4</td>
+              <td class="price-cell">Bs 268.000,00<small>10/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar TOYO 95D31L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+
+          </tbody>
+          <tbody id="grp-willard">
+            <tr class="group-row">
+              <td colspan="4">
+                <button type="button" class="group-head" aria-expanded="true" aria-controls="grp-willard" data-group="grp-willard">
+                  <span>WILLARD</span><span class="count">4 variantes</span><span class="mark" aria-hidden="true">▾</span>
+                </button>
+              </td>
+            </tr>
+            <tr data-group-body="grp-willard">
+              <td><strong>WILLARD 55D23L</strong><small>60 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">6</td>
+              <td class="price-cell">Bs 184.000,00<small>09/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar WILLARD 55D23L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-willard">
+              <td><strong>WILLARD 75D26L</strong><small>75 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">11</td>
+              <td class="price-cell">Bs 226.000,00<small>09/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar WILLARD 75D26L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-willard">
+              <td><strong>WILLARD 75D26R</strong><small>75 Ah · Polaridad R</small></td>
+              <td class="num stock-cell">5</td>
+              <td class="price-cell">Bs 226.000,00<small>09/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar WILLARD 75D26R polaridad R" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-willard">
+              <td><strong>WILLARD 95D31R</strong><small>95 Ah · Polaridad R</small></td>
+              <td class="num stock-cell low">2</td>
+              <td class="price-cell">Bs 272.000,00<small>09/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar WILLARD 95D31R polaridad R" data-demo>Agregar</button></td>
+            </tr>
+
+          </tbody>
+          <tbody id="grp-moura">
+            <tr class="group-row">
+              <td colspan="4">
+                <button type="button" class="group-head" aria-expanded="false" aria-controls="grp-moura" data-group="grp-moura">
+                  <span>MOURA</span><span class="count">3 variantes</span><span class="mark" aria-hidden="true">▸</span>
+                </button>
+              </td>
+            </tr>
+            <tr data-group-body="grp-moura" hidden>
+              <td><strong>MOURA 95D31L</strong><small>95 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">8</td>
+              <td class="price-cell">Bs 264.000,00<small>08/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar MOURA 95D31L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-moura" hidden>
+              <td><strong>MOURA 75D26L</strong><small>75 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">14</td>
+              <td class="price-cell">Bs 219.000,00<small>08/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar MOURA 75D26L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-moura" hidden>
+              <td><strong>MOURA 55D23L</strong><small>60 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">10</td>
+              <td class="price-cell">Bs 176.000,00<small>08/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar MOURA 55D23L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+
+          </tbody>
+          <tbody id="grp-bosch">
+            <tr class="group-row">
+              <td colspan="4">
+                <button type="button" class="group-head" aria-expanded="false" aria-controls="grp-bosch" data-group="grp-bosch">
+                  <span>BOSCH</span><span class="count">2 variantes</span><span class="mark" aria-hidden="true">▸</span>
+                </button>
+              </td>
+            </tr>
+            <tr data-group-body="grp-bosch" hidden>
+              <td><strong>BOSCH S4</strong><small>60 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">5</td>
+              <td class="price-cell">Bs 212.000,00<small>05/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar BOSCH S4 polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-bosch" hidden>
+              <td><strong>BOSCH S5</strong><small>75 Ah · Polaridad R</small></td>
+              <td class="num stock-cell">3</td>
+              <td class="price-cell">Bs 246.000,00<small>05/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar BOSCH S5 polaridad R" data-demo>Agregar</button></td>
+            </tr>
+
+          </tbody>
+          <tbody id="grp-car">
+            <tr class="group-row">
+              <td colspan="4">
+                <button type="button" class="group-head" aria-expanded="false" aria-controls="grp-car" data-group="grp-car">
+                  <span>CAR</span><span class="count">2 variantes</span><span class="mark" aria-hidden="true">▸</span>
+                </button>
+              </td>
+            </tr>
+            <tr data-group-body="grp-car" hidden>
+              <td><strong>CAR NS40ZL</strong><small>35 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">15</td>
+              <td class="price-cell">Bs 112.000,00<small>04/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar CAR NS40ZL polaridad L" data-demo>Agregar</button></td>
+            </tr>
+            <tr data-group-body="grp-car" hidden>
+              <td><strong>CAR NS60L</strong><small>45 Ah · Polaridad L</small></td>
+              <td class="num stock-cell">9</td>
+              <td class="price-cell">Bs 138.000,00<small>04/12/2026</small></td>
+              <td><button type="button" class="add-btn" aria-label="Agregar CAR NS60L polaridad L" data-demo>Agregar</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="catalog-foot">
+        <p><strong>214 productos</strong> · 6 marcas · un producto que no aparezca acá no se puede ingresar: se asigna en Catálogo → Proveedores.</p>
+        <p class="kbd-legend"><kbd>/</kbd> buscar · <kbd>↑</kbd> <kbd>↓</kbd> recorrer · <kbd>Enter</kbd> agrega la variante en foco · <kbd>Tab</kbd> cambia de panel</p>
+      </div>
+    </section>
+
+    <section class="panel doc-panel" aria-labelledby="document-title">
+      <div class="doc-head">
+        <div>
+          <h2 id="document-title">Documento</h2>
+          <div class="doc-chips">
+            <span class="chip">BATEVOL</span>
+            <span class="chip">Baterías</span>
+            <span class="tag">Sin aplicar</span>
+          </div>
+        </div>
+        <span class="tag">68 líneas · scroll propio</span>
+      </div>
+
+      <div class="doc-scroll" tabindex="0" aria-label="Líneas del documento de ingreso">
+        <table class="lines-table">
+          <caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Líneas del documento: variante, cantidad en unidades y quitar</caption>
+          <thead>
+            <tr>
+              <th scope="col">Producto</th>
+              <th scope="col" class="num">Cantidad</th>
+              <th scope="col" style="text-align:center">Unidad</th>
+              <th scope="col"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Quitar</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>TOYO NS40ZL</strong><small>35 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="24" aria-label="Cantidad de TOYO NS40ZL polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar TOYO NS40ZL polaridad L" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>TOYO NS40ZL</strong><small>35 Ah · R</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="16" aria-label="Cantidad de TOYO NS40ZL polaridad R"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar TOYO NS40ZL polaridad R" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>TOYO NS60L</strong><small>45 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="18" aria-label="Cantidad de TOYO NS60L polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar TOYO NS60L polaridad L" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>TOYO BT45L</strong><small>45 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="20" aria-label="Cantidad de TOYO BT45L polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar TOYO BT45L polaridad L" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>TOYO 95D31L</strong><small>95 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="12" aria-label="Cantidad de TOYO 95D31L polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar TOYO 95D31L polaridad L" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>WILLARD 55D23L</strong><small>60 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="20" aria-label="Cantidad de WILLARD 55D23L polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar WILLARD 55D23L polaridad L" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>WILLARD 75D26L</strong><small>75 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="14" aria-label="Cantidad de WILLARD 75D26L polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar WILLARD 75D26L polaridad L" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>MOURA 95D31L</strong><small>95 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="10" aria-label="Cantidad de MOURA 95D31L polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar MOURA 95D31L polaridad L" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>BOSCH S4</strong><small>60 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="8" aria-label="Cantidad de BOSCH S4 polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar BOSCH S4 polaridad L" data-demo>×</button></td>
+            </tr>
+            <tr>
+              <td><strong>CAR NS40ZL</strong><small>35 Ah · L</small></td>
+              <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="26" aria-label="Cantidad de CAR NS40ZL polaridad L"></td>
+              <td class="unit-cell">u.</td>
+              <td><button type="button" class="remove-btn" aria-label="Quitar CAR NS40ZL polaridad L" data-demo>×</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="doc-foot">
+        <dl class="totals">
+          <div><dt>Líneas</dt><dd>68</dd></div>
+          <div><dt>Unidades</dt><dd>1.240</dd></div>
+        </dl>
+        <div class="progress-wrap">
+          <div class="progress-label"><span>Progreso del documento</span><b>68 / 190 líneas</b></div>
+          <div class="progress" role="progressbar" aria-valuenow="68" aria-valuemin="0" aria-valuemax="190" aria-label="Líneas cargadas de 190 máximas"><span></span></div>
+        </div>
+        <p class="validation"><span class="pill ok">Sin duplicados</span><span>68 líneas válidas · 1.240 unidades</span></p>
+        <button type="button" class="primary confirm" data-demo>Confirmar ingreso</button>
+        <p class="hint">Se aplica todo junto; al confirmar el documento queda fijo y se corrige con un contra-asiento. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> confirma.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+document.querySelectorAll('[data-group]').forEach(function(head){
+  head.addEventListener('click',function(){
+    var target=head.getAttribute('data-group');
+    var open=head.getAttribute('aria-expanded')==='true';
+    head.setAttribute('aria-expanded',String(!open));
+    head.querySelector('.mark').textContent=open?'▸':'▾';
+    document.querySelectorAll('[data-group-body="'+target+'"]').forEach(function(row){
+      row.hidden=open;
+    });
+  });
+});
+document.querySelectorAll('.kind-switch button').forEach(function(btn){
+  btn.addEventListener('click',function(){
+    document.querySelectorAll('.kind-switch button').forEach(function(other){other.setAttribute('aria-pressed',String(other===btn));});
+  });
+});
+</script>
+</body>
+</html>
