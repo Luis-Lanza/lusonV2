@@ -129,6 +129,7 @@
   min-height: 0;
   min-width: 0;
   display: grid;
+  align-content: start;
   gap: 12px;
   padding: 16px;
   overflow-y: auto;
@@ -244,7 +245,10 @@
 
 .unified-reconciliation .unified-unavailable {
   display: grid;
+  align-content: start;
   gap: 12px;
+  width: 100%;
+  min-width: 0;
   justify-items: start;
 }
 
@@ -764,11 +768,16 @@
   }
 
   .unified-reconciliation .unified-actions button,
-  .unified-reconciliation .unified-unavailable button,
   .unified-reconciliation .unified-modal-foot button,
   .unified-reconciliation > .unified-entry {
     min-height: 44px;
     flex: 1 1 auto;
+  }
+
+  .unified-reconciliation .unified-unavailable button {
+    width: 100%;
+    min-height: 44px;
+    flex: 0 0 auto;
   }
 
   .unified-reconciliation .unified-modal-foot button { width: 100%; }
