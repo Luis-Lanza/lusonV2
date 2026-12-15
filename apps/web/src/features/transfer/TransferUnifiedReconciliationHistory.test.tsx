@@ -22,4 +22,14 @@ describe('unified reconciliation audit', () => {
     const { container } = render(<TransferUnifiedReconciliationHistory snapshot={null} />);
     expect(container).toBeEmptyDOMElement();
   });
+  it('marks the reconciliation history stage and its state rows', () => {
+    const f = unifiedAgreement('applied');
+    const snapshot = parseUnifiedReconciliations(wire(f.raw), f.record);
+    render(<TransferUnifiedReconciliationHistory snapshot={snapshot} />);
+    const history = screen.getByRole('region', { name: 'Historial de conciliación unificada' });
+    expect(history).toHaveAttribute('data-transfer-stage', 'reconciliation-history');
+    expect(history).toHaveClass('unified-history');
+    expect(history.querySelector('.unified-history-line')).not.toBeNull();
+    expect(history.querySelector('[data-state="applied"]')).not.toBeNull();
+  });
 });

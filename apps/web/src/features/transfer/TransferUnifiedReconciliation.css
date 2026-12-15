@@ -1,1 +1,821 @@
-.unified-backdrop{position:fixed;inset:0;z-index:60;background:#24212473;display:flex;align-items:center;justify-content:center;padding:24px}.unified-modal{width:720px;max-width:100%;max-height:90dvh;display:flex;flex-direction:column;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 20px 50px #24212433;overflow:hidden}.unified-modal>header,.unified-modal>footer{padding:16px 24px;display:flex;justify-content:space-between;gap:16px;border-bottom:1px solid var(--border)}.unified-modal>footer{border-top:1px solid var(--border);border-bottom:0}.unified-body{padding:24px;overflow:auto;overscroll-behavior:contain;min-height:0;display:grid;gap:16px}.unified-body label{display:grid;gap:8px}.unified-body input,.unified-body select,.unified-body textarea{width:100%;min-height:44px;font:inherit;border:1px solid var(--muted);border-radius:4px;padding:10px}.unified-body textarea{min-height:100px}.unified-body button{min-height:44px;margin:4px;white-space:normal}.unified-fields{display:grid;grid-template-columns:1fr 1fr;gap:16px}.unified-notice{padding:12px;background:var(--tint);border:1px solid var(--border);border-radius:4px;overflow-wrap:anywhere}.unified-body .unified-check{display:flex;align-items:center}.unified-check input{width:20px;accent-color:var(--wine)}.unified-effects{display:grid;grid-template-columns:1fr auto;gap:12px}.unified-effects dd{margin:0;font-variant-numeric:tabular-nums}@media(max-width:767px){.unified-backdrop{padding:0}.unified-modal{width:100%;height:100dvh;max-height:100dvh;border-radius:0}.unified-modal>header,.unified-modal>footer,.unified-body{padding:16px}.unified-fields{grid-template-columns:1fr}}
+/* Reconciliación unificada y su historial (T6, S2-S6, S8). El sujeto es la diferencia:
+   lo que salió, llegó y quedó retenido se lee de un vistazo con cifras tabulares; los
+   metadatos (referencia, revisión, claves, fechas) quedan como contexto secundario.
+   Cada regla se ancla al contenedor de su etapa para no filtrarse a otras pantallas y
+   solo usa los tokens de `:root`, el neutro de tinta del molde y blanco. */
+
+.unified-reconciliation {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.unified-reconciliation > .unified-entry {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--wine);
+  border-radius: 6px;
+  background: var(--wine);
+  color: white;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
+}
+
+.unified-reconciliation > .unified-entry:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--hover);
+}
+
+.unified-reconciliation > .unified-entry:not(:disabled):active { transform: translateY(1px); }
+
+/* ------------------------------------------------------------------ */
+/* Telón y panel: diálogo centrado, con recorte interno y scroll propio */
+/* ------------------------------------------------------------------ */
+.unified-reconciliation .unified-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #24212466;
+}
+
+.unified-reconciliation .unified-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-width: 100%;
+  max-height: calc(100dvh - 48px);
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 12px 32px #24212433;
+  color: #242124;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Encabezado de una línea: referencia y título a la izquierda, cierre a la derecha. */
+.unified-reconciliation .unified-modal-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.unified-reconciliation .unified-modal-heading {
+  min-width: 0;
+}
+
+.unified-reconciliation .unified-modal-heading small {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-transform: uppercase;
+}
+
+.unified-reconciliation .unified-modal-heading h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-close {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.unified-reconciliation .unified-close:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+.unified-reconciliation .unified-close:not(:disabled):active { transform: translateY(1px); }
+
+/* Cuerpo con desplazamiento interno: el documento no crece, el diálogo sí se recorre. */
+.unified-reconciliation .unified-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.unified-reconciliation .unified-body > * { min-width: 0; }
+
+.unified-reconciliation .unified-body p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-body h3 {
+  margin: 0;
+  color: #242124;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* Campos: etiqueta visible arriba y control de 44px, nunca más ancho que su columna. */
+.unified-reconciliation .unified-body label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.unified-reconciliation .unified-body input,
+.unified-reconciliation .unified-body select,
+.unified-reconciliation .unified-body textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.4;
+  transition: border-color .14s ease;
+}
+
+.unified-reconciliation .unified-body input:hover:not(:disabled),
+.unified-reconciliation .unified-body select:hover:not(:disabled),
+.unified-reconciliation .unified-body textarea:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.unified-reconciliation .unified-body textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.unified-reconciliation .unified-reason-field { display: grid; }
+
+/* Las tres cantidades son el sujeto: columnas iguales, cifras tabulares y foco propio. */
+.unified-reconciliation .unified-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.unified-reconciliation .unified-fields label { font-size: 12px; }
+
+.unified-reconciliation .unified-fields input {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Avisos y contexto secundario: fondo de página, borde fino, tinta legible. */
+.unified-reconciliation .unified-notice {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-original {
+  font-variant-numeric: tabular-nums;
+}
+
+.unified-reconciliation .unified-guidance {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.unified-reconciliation .unified-reason {
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  color: #242124;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-unavailable {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+/* Propuesta de la contraparte: lo declarado por el otro lado, sin caja anidada. */
+.unified-reconciliation .unified-counterparty {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.unified-reconciliation .unified-counterparty-quantities {
+  color: #242124;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: #242124;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.unified-reconciliation .unified-body .unified-check input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+  accent-color: var(--wine);
+}
+
+/* Revisión de efectos: la diferencia manda. Primero Salieron/Llegaron/Retenidas como
+   cifras grandes; después los deltas y lo que queda sin localizar o en exceso. */
+.unified-reconciliation .unified-review {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.unified-reconciliation .unified-review-action {
+  color: #242124;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-review-meta {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unified-reconciliation .unified-effects {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.unified-reconciliation .unified-effect {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+}
+
+.unified-reconciliation .unified-effect dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-effect dd {
+  margin: 0;
+  color: #242124;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-effect-primary dd {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+.unified-reconciliation .unified-effect-delta,
+.unified-reconciliation .unified-effect-gap {
+  background: white;
+}
+
+.unified-reconciliation .unified-effect-delta dd { font-size: 15px; font-weight: 700; }
+
+/* Intentos y alertas: contexto de recuperación, sin competir con la acción principal. */
+.unified-reconciliation .unified-attempt {
+  display: grid;
+  gap: 6px;
+}
+
+.unified-reconciliation .unified-attempt[data-phase="uncertain"],
+.unified-reconciliation .unified-attempt[data-phase="conflict"] {
+  border-color: var(--wine);
+  background: var(--tint);
+}
+
+.unified-reconciliation .unified-attempt-meta {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-attempt-quantities {
+  color: #242124;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.unified-reconciliation .unified-alert {
+  padding: 10px 12px;
+  border: 1px solid var(--wine);
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--wine);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Acciones: una primaria visible por estado; el resto, secundarias discretas. */
+.unified-reconciliation .unified-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.unified-reconciliation .unified-actions button,
+.unified-reconciliation .unified-unavailable button {
+  max-width: 100%;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.unified-reconciliation .unified-actions button.primary,
+.unified-reconciliation .unified-unavailable button.primary {
+  border-color: var(--wine);
+  background: var(--wine);
+  color: white;
+}
+
+.unified-reconciliation .unified-actions button:not(:disabled):hover,
+.unified-reconciliation .unified-unavailable button:not(:disabled):hover {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+.unified-reconciliation .unified-actions button.primary:not(:disabled):hover,
+.unified-reconciliation .unified-unavailable button.primary:not(:disabled):hover {
+  border-color: var(--hover);
+  background: var(--hover);
+  color: white;
+}
+
+.unified-reconciliation .unified-actions button:not(:disabled):active,
+.unified-reconciliation .unified-unavailable button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.unified-reconciliation .unified-modal-foot {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: white;
+}
+
+.unified-reconciliation .unified-modal-foot button {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.unified-reconciliation .unified-modal-foot button:not(:disabled):hover {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+.unified-reconciliation .unified-modal-foot button:not(:disabled):active { transform: translateY(1px); }
+
+/* ------------------------------------------------------------------ */
+/* Historial: solo lectura, evidencia original contra acuerdo vigente   */
+/* ------------------------------------------------------------------ */
+.unified-history {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: 16px;
+  color: #242124;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.unified-history-head {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.unified-history-head h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-line {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+.unified-history-line > * { min-width: 0; }
+
+.unified-history-line h3 {
+  margin: 0;
+  color: #242124;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-line p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-original {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unified-history-agreement strong {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.unified-history-agreement.is-agreed strong {
+  border-color: var(--border);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+.unified-history-effective {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+  color: #242124;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-proposals {
+  display: grid;
+  gap: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.unified-history-proposal {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 0 0;
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.unified-history-proposal:first-child {
+  padding-top: 10px;
+  margin-top: 0;
+  border-top: 0;
+}
+
+.unified-history-proposal > * { min-width: 0; }
+
+.unified-history-proposal h4 {
+  display: inline-flex;
+  align-self: flex-start;
+  margin: 0 0 2px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-proposal[data-state="applied"] h4 {
+  border-color: var(--border);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+.unified-history-metaline {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unified-history-proposal .unified-history-meta {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unified-history-proposal > time {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unified-history-quantities {
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-reason {
+  color: #242124;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-attestation,
+.unified-history-decision {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.unified-history-application {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--page);
+  color: #242124;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ */
+/* Micro-interacciones silenciosas con puntero fino y foco de teclado   */
+/* ------------------------------------------------------------------ */
+@media (hover: hover) and (pointer: fine) {
+  .unified-reconciliation .unified-actions button:not(:disabled):hover,
+  .unified-reconciliation .unified-modal-foot button:not(:disabled):hover,
+  .unified-reconciliation .unified-close:not(:disabled):hover,
+  .unified-reconciliation > .unified-entry:not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+}
+
+.unified-reconciliation button:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tableta: la grilla de efectos cede ancho sin recortar controles      */
+/* ------------------------------------------------------------------ */
+@media (max-width: 900px) {
+  .unified-reconciliation .unified-effects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Móvil: hoja completa, una sola columna, blancos de 44px y cero scroll */
+/* ------------------------------------------------------------------ */
+@media (max-width: 767px) {
+  .unified-reconciliation .unified-backdrop { padding: 0; }
+
+  .unified-reconciliation .unified-modal {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .unified-reconciliation .unified-modal-head,
+  .unified-reconciliation .unified-body,
+  .unified-reconciliation .unified-modal-foot {
+    padding: 12px 16px;
+  }
+
+  .unified-reconciliation .unified-close {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .unified-reconciliation .unified-body { gap: 10px; }
+
+  .unified-reconciliation .unified-body input,
+  .unified-reconciliation .unified-body select,
+  .unified-reconciliation .unified-body textarea {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .unified-reconciliation .unified-body .unified-check {
+    min-height: 44px;
+  }
+
+  .unified-reconciliation .unified-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .unified-reconciliation .unified-actions {
+    justify-content: stretch;
+  }
+
+  .unified-reconciliation .unified-actions button,
+  .unified-reconciliation .unified-unavailable button,
+  .unified-reconciliation .unified-modal-foot button,
+  .unified-reconciliation > .unified-entry {
+    min-height: 44px;
+    flex: 1 1 auto;
+  }
+
+  .unified-reconciliation .unified-modal-foot button { width: 100%; }
+
+  .unified-reconciliation .unified-effects {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .unified-reconciliation .unified-effect {
+    padding: 8px;
+  }
+
+  .unified-reconciliation .unified-effect dt { font-size: 10px; }
+  .unified-reconciliation .unified-effect-primary dd { font-size: 18px; }
+
+  .unified-reconciliation .unified-effect-delta,
+  .unified-reconciliation .unified-effect-gap {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .unified-reconciliation .unified-effect-delta dd,
+  .unified-reconciliation .unified-effect-gap dd {
+    font-size: 14px;
+    text-align: right;
+  }
+
+  .unified-history {
+    margin-top: 12px;
+  }
+
+  .unified-history-line { padding: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .unified-reconciliation button,
+  .unified-reconciliation input,
+  .unified-reconciliation select,
+  .unified-reconciliation textarea {
+    transition: none;
+  }
+
+  .unified-reconciliation button:not(:disabled):hover,
+  .unified-reconciliation button:not(:disabled):active {
+    transform: none;
+  }
+}

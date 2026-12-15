@@ -88,4 +88,14 @@ describe('unified modal', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(f.api.propose).not.toHaveBeenCalled();
   });
+  it('marks the reconciliation stage root and scopes the dialog subject', async () => {
+    const f = setup(); const view = render(f.element());
+    expect(view.container.querySelector('.unified-reconciliation')).toHaveAttribute('data-transfer-stage', 'reconciliation');
+    await open();
+    const dialog = screen.getByRole('dialog', { name: 'Resolver diferencia' });
+    expect(dialog.closest('[data-transfer-stage="reconciliation"]')).not.toBeNull();
+    expect(dialog.querySelector('.unified-modal-heading')).not.toBeNull();
+    expect(dialog.querySelector('.unified-fields')).not.toBeNull();
+    expect(dialog.querySelector('.unified-original')).not.toBeNull();
+  });
 });

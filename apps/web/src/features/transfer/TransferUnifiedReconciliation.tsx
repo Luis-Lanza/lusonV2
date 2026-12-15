@@ -92,10 +92,10 @@ export default function TransferUnifiedReconciliation({ controller, record, reco
     else setMessage('');
   }
   if (!current()) return null;
-  return <section className="unified-reconciliation" aria-label="Conciliación unificada">
-    {showEntry && <button type="button" disabled={hook.masked} onClick={e => open(e.currentTarget)}>Resolver diferencia</button>}
+  return <section className="unified-reconciliation" aria-label="Conciliación unificada" data-transfer-stage="reconciliation">
+    {showEntry && <button type="button" className="unified-entry" disabled={hook.masked} onClick={e => open(e.currentTarget)}>Resolver diferencia</button>}
     {hook.error && !active && <p role="alert">No se pudo consultar la conciliación. No se sustituyen cantidades vigentes por evidencia histórica.</p>}
-    {active && <div className="unified-backdrop" role="none" onClick={e => { if (e.target === e.currentTarget) close(); }}
+    {active && <div className="unified-backdrop" data-transfer-stage="reconciliation" role="none" onClick={e => { if (e.target === e.currentTarget) close(); }}
       onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); close(); } }}>
       <div className="unified-modal" ref={modal} role="dialog" aria-modal="true" aria-labelledby={title} onKeyDown={e => {
         if (e.key === 'Tab') {
@@ -105,49 +105,77 @@ export default function TransferUnifiedReconciliation({ controller, record, reco
           else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
         }
       }}>
-        <header><div><small>{record.reference}</small><h2 id={title}>Resolver diferencia</h2></div><button type="button" onClick={close} aria-label="Cerrar y volver al detalle">×</button></header>
+        <header className="unified-modal-head">
+          <div className="unified-modal-heading"><small>{record.reference}</small><h2 id={title}>Resolver diferencia</h2></div>
+          <button type="button" className="unified-close" onClick={close} aria-label="Cerrar y volver al detalle">×</button>
+        </header>
         <div className="unified-body">
-          {!snapshot ? <><p role="status">Conciliación no disponible. No se muestra historia como estado vigente.</p><button type="button" onClick={() => void hook.refresh()}>Consultar conciliación</button></> : <>
-            <label>Variante<select value={variant} disabled={!!prepared || hook.busy} onChange={e => {
+          {!snapshot ? <div className="unified-unavailable">
+            <p role="status">Conciliación no disponible. No se muestra historia como estado vigente.</p>
+            <button type="button" className="primary" onClick={() => void hook.refresh()}>Consultar conciliación</button>
+          </div> : <>
+            <label className="unified-field">Variante<select value={variant} disabled={!!prepared || hook.busy} onChange={e => {
               setVariant(Number(e.target.value)); hook.cancel(); setDispatch(''); setArrival(''); setRetained('0'); setReason(''); setAttested(false);
             }}>{record.items.map(item => <option key={item.variant_id} value={item.variant_id}>{item.name} · {item.detail} · Variante {item.variant_id}</option>)}</select></label>
-            {original && <p className="unified-notice">Declaradas originalmente: {original.expected_quantity.toString()} · Recibidas originalmente: {original.actual_quantity.toString()} · Crédito original: {original.available_quantity.toString()}. Estos registros se conservan.</p>}
-            {prepared ? <section aria-label="Revisión de conciliación"><h3>Revisar efectos</h3>
-              <p>{labels[prepared.action]} · Variante {prepared.payload.variant_id}</p>
-              <p>Revisión de flujo esperada: {prepared.payload.expected_revision.toString()}</p>
-              {effects && <dl className="unified-effects"><dt>Salieron</dt><dd>{effects.dispatch.toString()}</dd><dt>Llegaron</dt><dd>{effects.arrival.toString()}</dd><dt>Retenidas</dt><dd>{effects.retained.toString()}</dd>
-                <dt>Cambio de existencias en origen</dt><dd>{prepared.action === 'reject' ? '0' : prepared.action === 'accept' ? effects.sourceDelta.toString() : `Hipotético: ${effects.sourceDelta}`}</dd>
-                <dt>Cambio de crédito destino</dt><dd>{prepared.action === 'reject' ? '0' : prepared.action === 'accept' ? effects.destinationDelta.toString() : `Hipotético: ${effects.destinationDelta}`}</dd>
-                <dt>Sin localizar en origen</dt><dd>{effects.originUnknown.toString()}</dd><dt>Sin localizar en tránsito</dt><dd>{effects.transitUnknown.toString()}</dd><dt>Exceso sin acreditar</dt><dd>{effects.excess.toString()}</dd></dl>}
-              <p>{prepared.payload.reason}</p><p className="unified-notice">Sin localizar no equivale a pérdida autorizada. No se cierra ni se compensa automáticamente.</p>
-              <p>{prepared.action === 'accept' ? 'La aceptación aplica todos los efectos juntos o ninguno, sujetos a validaciones vigentes.' : 'Proponer o rechazar no mueve stock.'}</p>
-              <button type="button" onClick={() => hook.cancel()}>Volver a editar</button>
-              <button type="button" className="primary" disabled={hook.busy} onClick={() => { if (current()) void hook.confirm(); }}>Confirmar {labels[prepared.action]}</button>
+            {original && <p className="unified-notice unified-original">Declaradas originalmente: {original.expected_quantity.toString()} · Recibidas originalmente: {original.actual_quantity.toString()} · Crédito original: {original.available_quantity.toString()}. Estos registros se conservan.</p>}
+            {prepared ? <section className="unified-review" aria-label="Revisión de conciliación">
+              <h3>Revisar efectos</h3>
+              <p className="unified-review-action">{labels[prepared.action]} · Variante {prepared.payload.variant_id}</p>
+              <p className="unified-review-meta">Revisión de flujo esperada: {prepared.payload.expected_revision.toString()}</p>
+              {effects && <dl className="unified-effects">
+                <div className="unified-effect unified-effect-primary"><dt>Salieron</dt><dd>{effects.dispatch.toString()}</dd></div>
+                <div className="unified-effect unified-effect-primary"><dt>Llegaron</dt><dd>{effects.arrival.toString()}</dd></div>
+                <div className="unified-effect unified-effect-primary"><dt>Retenidas</dt><dd>{effects.retained.toString()}</dd></div>
+                <div className="unified-effect unified-effect-delta"><dt>Cambio de existencias en origen</dt><dd>{prepared.action === 'reject' ? '0' : prepared.action === 'accept' ? effects.sourceDelta.toString() : `Hipotético: ${effects.sourceDelta}`}</dd></div>
+                <div className="unified-effect unified-effect-delta"><dt>Cambio de crédito destino</dt><dd>{prepared.action === 'reject' ? '0' : prepared.action === 'accept' ? effects.destinationDelta.toString() : `Hipotético: ${effects.destinationDelta}`}</dd></div>
+                <div className="unified-effect unified-effect-gap"><dt>Sin localizar en origen</dt><dd>{effects.originUnknown.toString()}</dd></div>
+                <div className="unified-effect unified-effect-gap"><dt>Sin localizar en tránsito</dt><dd>{effects.transitUnknown.toString()}</dd></div>
+                <div className="unified-effect unified-effect-gap"><dt>Exceso sin acreditar</dt><dd>{effects.excess.toString()}</dd></div>
+              </dl>}
+              <p className="unified-reason">{prepared.payload.reason}</p>
+              <p className="unified-notice">Sin localizar no equivale a pérdida autorizada. No se cierra ni se compensa automáticamente.</p>
+              <p className="unified-guidance">{prepared.action === 'accept' ? 'La aceptación aplica todos los efectos juntos o ninguno, sujetos a validaciones vigentes.' : 'Proponer o rechazar no mueve stock.'}</p>
+              <div className="unified-actions">
+                <button type="button" onClick={() => hook.cancel()}>Volver a editar</button>
+                <button type="button" className="primary" disabled={hook.busy} onClick={() => { if (current()) void hook.confirm(); }}>Confirmar {labels[prepared.action]}</button>
+              </div>
             </section> : <>
-              {counterparty ? <><h3>Propuesta de la contraparte</h3><p>Salieron: {pending.dispatch_quantity.toString()} · Llegaron: {pending.arrival_quantity.toString()} · Retenidas: {pending.retained_quantity.toString()}</p><p>{pending.reason}</p></> : <div className="unified-fields">
+              {counterparty ? <div className="unified-counterparty">
+                <h3>Propuesta de la contraparte</h3>
+                <p className="unified-counterparty-quantities">Salieron: {pending.dispatch_quantity.toString()} · Llegaron: {pending.arrival_quantity.toString()} · Retenidas: {pending.retained_quantity.toString()}</p>
+                <p className="unified-reason">{pending.reason}</p>
+              </div> : <div className="unified-fields">
                 <label>Salieron realmente<input inputMode="numeric" value={dispatch} onChange={e => setDispatch(e.target.value)} /></label>
                 <label>Llegaron realmente<input inputMode="numeric" value={arrival} onChange={e => setArrival(e.target.value)} /></label>
                 <label>Quedaron físicamente en origen<input inputMode="numeric" value={retained} onChange={e => setRetained(e.target.value)} /></label>
               </div>}
               {origin && <label className="unified-check"><input type="checkbox" checked={attested} onChange={e => setAttested(e.target.checked)} />Verifiqué físicamente la cantidad retenida en origen.</label>}
-              <label>Motivo y evidencia<textarea value={reason} onChange={e => setReason(e.target.value)} /></label>
-              <p>Cualquiera de las dos ubicaciones puede proponer. La contraparte debe aceptar; solo origen confirma retención física positiva.</p>
-              {counterparty ? <><button type="button" disabled={hook.busy || unresolved} onClick={() => review('accept')}>Revisar aceptación</button><button type="button" disabled={hook.busy || unresolved} onClick={() => review('reject')}>Revisar rechazo</button></> : <button type="button" disabled={hook.busy || unresolved} onClick={() => review('propose')}>Revisar propuesta</button>}
+              <label className="unified-field unified-reason-field">Motivo y evidencia<textarea value={reason} onChange={e => setReason(e.target.value)} /></label>
+              <p className="unified-guidance">Cualquiera de las dos ubicaciones puede proponer. La contraparte debe aceptar; solo origen confirma retención física positiva.</p>
+              <div className="unified-actions">
+                {counterparty ? <>
+                  <button type="button" className="primary" disabled={hook.busy || unresolved} onClick={() => review('accept')}>Revisar aceptación</button>
+                  <button type="button" disabled={hook.busy || unresolved} onClick={() => review('reject')}>Revisar rechazo</button>
+                </> : <button type="button" className="primary" disabled={hook.busy || unresolved} onClick={() => review('propose')}>Revisar propuesta</button>}
+              </div>
             </>}
           </>}
-          {hook.attempts.map(attempt => <section className="unified-notice" key={attempt.payload.operation_key} aria-label="Estado de operación">
+          {hook.attempts.map(attempt => <section className="unified-notice unified-attempt" key={attempt.payload.operation_key} aria-label="Estado de operación" data-phase={attempt.phase}>
             <h3>{({ uncertain: 'Resultado incierto', conflict: 'Conflicto de operación', inFlight: 'Operación en curso', failed: 'Operación rechazada', confirmed: 'Operación confirmada' })[attempt.phase]}</h3>
-            <p>Variante {attempt.payload.variant_id} · {labels[attempt.action]} · Clave: {attempt.payload.operation_key} · Revisión esperada: {attempt.payload.expected_revision.toString()}</p>
-            {'dispatch_quantity' in attempt.payload && <p>Salieron: {attempt.payload.dispatch_quantity.toString()} · Llegaron: {attempt.payload.arrival_quantity.toString()} · Retenidas: {attempt.payload.retained_quantity.toString()}</p>}
-            <p>{attempt.payload.reason}</p>
-            {['uncertain', 'conflict'].includes(attempt.phase) && <><p>No envíes otra operación con una clave nueva. Consultá el resultado exacto antes de decidir.</p>
-              <button type="button" disabled={hook.busy} onClick={() => void hook.recover()}>Consultar operación</button>
-              {attempt.phase === 'uncertain' && <button type="button" disabled={hook.busy} onClick={() => void hook.retry(attempt.payload.variant_id)}>Reintentar exactamente la misma operación</button>}
+            <p className="unified-attempt-meta">Variante {attempt.payload.variant_id} · {labels[attempt.action]} · Clave: {attempt.payload.operation_key} · Revisión esperada: {attempt.payload.expected_revision.toString()}</p>
+            {'dispatch_quantity' in attempt.payload && <p className="unified-attempt-quantities">Salieron: {attempt.payload.dispatch_quantity.toString()} · Llegaron: {attempt.payload.arrival_quantity.toString()} · Retenidas: {attempt.payload.retained_quantity.toString()}</p>}
+            <p className="unified-reason">{attempt.payload.reason}</p>
+            {['uncertain', 'conflict'].includes(attempt.phase) && <><p className="unified-guidance">No envíes otra operación con una clave nueva. Consultá el resultado exacto antes de decidir.</p>
+              <div className="unified-actions">
+                <button type="button" disabled={hook.busy} onClick={() => void hook.recover()}>Consultar operación</button>
+                {attempt.phase === 'uncertain' && <button type="button" disabled={hook.busy} onClick={() => void hook.retry(attempt.payload.variant_id)}>Reintentar exactamente la misma operación</button>}
+              </div>
             </>}
           </section>)}
-          {message && <p role="alert">{message}</p>}
-          {hook.error && <p role="alert">No se confirmó el resultado. Consultá la operación; no se aplican cambios locales.</p>}
-        </div><footer><button type="button" onClick={close}>Volver al detalle</button></footer>
+          {message && <p role="alert" className="unified-alert">{message}</p>}
+          {hook.error && <p role="alert" className="unified-alert">No se confirmó el resultado. Consultá la operación; no se aplican cambios locales.</p>}
+        </div>
+        <footer className="unified-modal-foot"><button type="button" onClick={close}>Volver al detalle</button></footer>
       </div>
     </div>}
   </section>;
