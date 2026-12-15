@@ -54,12 +54,18 @@ unidad de trabajo en la rama de la serie.
 
 ## Tasks
 
-- T1 · S7 · spec e2e de auditoría del modal de creación (RED primero) · pendiente
-- T2 · S2, S3, S4, S5 · contenedor de diálogo: `TransferCreation` se renderiza como modal sobre el
-  listado (foco, Esc, X, cierre, recovery intacto) · pendiente
+- T1 · S7 · spec e2e de auditoría del modal de creación (RED primero) · hecho (RED: diálogo
+  ausente en creation-modal-audit.spec.ts:78; GREEN 5/5, spot check exit 0)
+- T2 · S2, S3, S4, S5 · contenedor de diálogo: `TransferCreation` se renderiza como modal (foco
+  atrapado, Esc, X, «Volver», recovery intacto) · hecho; matiz: el shell monta la composición en
+  lugar de la pantalla de transfers (routes.ts), así que el diálogo se superpone al frame de la
+  entrada con el shell atenuado detrás — el listado no queda montado detrás del modal
 - T3 · S6 · diseño visual del modal y sus pasos (tipo, catálogo, carrito, revisión) con el molde ·
-  pendiente
-- T4 · S8 · verificación completa + commits · pendiente
+  hecho (`transfer-creation-modal.css` nuevo, reglas prefijadas `main.inventory-main`, tokens
+  existentes, hoja completa en móvil; vitest 5877/5877, lint, typecheck y build verdes; los 18
+  specs e2e de transferencias pasan con el modal)
+- T4 · S8 · verificación completa + commits · hecho (commits 5f1889c feat + docs, push a
+  origin/feat/inventario-redisenio-visual)
 
 ## Log
 
