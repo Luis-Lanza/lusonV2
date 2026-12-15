@@ -60,9 +60,13 @@ en la misma rama de la serie.
 - T3 · S1, S3, S4 · CSS nuevo de listado bajo `.transfers-view` con el molde visual de Inventario ·
   hecho (`apps/web/src/transfer-list.css`)
 - T4 · S8 · verificación completa + commits · en curso (vitest 5872/5872, lint, typecheck y build
-  verdes; spot check de re-corrida y commits pendientes)
+  verdes; spot check de re-corrida verde exit 0 con teardown limpio; commits b721a69 (test) y
+  3d78fef (feat), push a origin/feat/inventario-redisenio-visual)
 
 ## Log
 
 - L1. Pedido del humano, verbatim: «ahora commit push y vamos con #/transferencias igual a hacer el
   redisenio» (tras aprobar el rediseño de Inventario viendo el A/B en vivo).
+- L2. El humano pidió bajar la instancia de demostración al terminar («no te olvides de bajar esta
+  instancia del proyecto para que no quede consumiendo ram»): contenedor y servers eliminados y
+  verificados con `ss -ltn`.
