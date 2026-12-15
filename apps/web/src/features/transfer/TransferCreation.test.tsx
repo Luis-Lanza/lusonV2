@@ -949,3 +949,39 @@ describe('T3 kind-first creation', () => {
     expect(screen.queryByRole('button', { name: 'Añadir Modelo 1 L' })).not.toBeInTheDocument();
   });
 });
+
+// S12 · pasada de densidad: el buscador y el pie del carrito son presentación pura. Filtran el
+// render de las líneas ya cargadas (el estado de TransferCart no se toca) y publican el total
+// «N líneas · M unidades» calculado del carrito en memoria.
+describe('S12 cart density presentation', () => {
+  it('filters the rendered cart lines by text and reports the filtered count without touching the cart', async () => {
+    const h = harness(); const loader = vi.fn<typeof loadSourceInventory>(async source => catalog(source, 3, 17n));
+    render(<TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={vi.fn()} />); chooseBattery();
+    await screen.findByRole('button', { name: 'Añadir Modelo 1 L' });
+    fireEvent.click(add());
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir Modelo 3 L' }));
+    const cart = screen.getByRole('complementary', { name: 'Carrito de transferencia' });
+    const filter = within(cart).getByLabelText('Filtrar líneas del carrito');
+    fireEvent.change(filter, { target: { value: 'modelo 3' } });
+    expect(within(cart).queryByLabelText('Cantidad seleccionada Modelo 1')).not.toBeInTheDocument();
+    expect(within(cart).getByLabelText('Cantidad seleccionada Modelo 3')).toBeVisible();
+    expect(within(cart).getByText('1 de 2 líneas')).toBeVisible();
+    fireEvent.change(filter, { target: { value: '' } });
+    expect(within(cart).getByLabelText('Cantidad seleccionada Modelo 1')).toBeVisible();
+    expect(within(cart).getByLabelText('Cantidad seleccionada Modelo 3')).toBeVisible();
+    expect(within(cart).getByText('2 variantes')).toBeVisible();
+    expect(screen.getByLabelText('Total a transferir')).toHaveTextContent('2 baterías');
+  });
+  it('reports the live line and unit total in the always-visible cart footer', async () => {
+    const h = harness(); const loader = vi.fn<typeof loadSourceInventory>(async source => catalog(source, 3, 17n));
+    render(<TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={vi.fn()} />); chooseBattery();
+    await screen.findByRole('button', { name: 'Añadir Modelo 1 L' });
+    fireEvent.change(screen.getByLabelText('Cantidad Modelo 1 L'), { target: { value: '4' } });
+    fireEvent.click(add());
+    expect(screen.getByText('1 línea · 4 unidades')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir Modelo 3 L' }));
+    expect(screen.getByText('2 líneas · 5 unidades')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar Modelo 1' }));
+    expect(screen.getByText('1 línea · 1 unidad')).toBeVisible();
+  });
+});

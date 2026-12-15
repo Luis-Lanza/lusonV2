@@ -62,6 +62,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const [error, setError] = useState('');
   const [quantityError, setQuantityError] = useState('');
   const [quantities, setQuantities] = useState<Record<number, string>>({});
+  const [cartFilter, setCartFilter] = useState('');
   const [filter, setFilter] = useState({ search: '', brand: '', polarity: '' as '' | 'L' | 'R' });
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState<TransferFlow | 'back' | 'edit' | 'discard' | null>(null);
@@ -188,6 +189,13 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const location = (id: number) => metadata.locations.find(l => l.id === id)?.name ?? 'Ubicación no disponible';
   const sourceName = location(direction.origin_location_id);
   const status = cart ? cartStatus(cart, authority) : null;
+  // La pasada de densidad del carrito (S12): el buscador y el pie con el total son estado de
+  // presentación propio. Filtran las líneas que se renderizan, nunca las líneas guardadas.
+  const cartLines = cart?.lines ?? [];
+  const cartQuery = cartFilter.trim().toLowerCase();
+  const visibleCartLines = cartQuery === '' ? cartLines
+    : cartLines.filter(line => `${line.item.name} ${line.item.detail}`.toLowerCase().includes(cartQuery));
+  const cartUnits = status?.total ?? 0n;
   const rows = cart && kind !== null ? filterSourceInventory(cart.catalog, { ...filter, kind }) : [];
   const lastPage = Math.max(1, Math.ceil(rows.length / 25));
   const displayedPage = Math.min(page, lastPage);
@@ -442,7 +450,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
             && typeof target.scrollIntoView === 'function') {
             target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           }
-        }}><table><caption className="sr-only">{productKind ? `Productos disponibles en ${sourceName}` : `Catálogo de ${sourceName}`}</caption><thead><tr>{(productKind ? ['Producto', 'Detalle', 'Disponible', 'Cantidad', 'Acción'] : ['Batería', 'Polaridad', 'Disponible', 'Cantidad', 'Acción']).map(text => <th key={text} scope="col">{text}</th>)}</tr></thead>
+        }}><table className={productKind ? 'creation-table-other' : 'creation-table-battery'}><caption className="sr-only">{productKind ? `Productos disponibles en ${sourceName}` : `Catálogo de ${sourceName}`}</caption><thead><tr>{(productKind ? ['Producto', 'Detalle', 'Disponible', 'Cantidad', 'Acción'] : ['Batería', 'Polaridad', 'Disponible', 'Cantidad', 'Acción']).map(text => <th key={text} scope="col">{text}</th>)}</tr></thead>
           {productKind
             ? <tbody>{pageRows.map(row => {
               const selected = cart?.lines.find(line => line.item.variant_id === row.variant_id);
@@ -477,12 +485,20 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
           <button type="button" aria-label="Página anterior" disabled={displayedPage <= 1} onClick={() => { if (current()) setPage(displayedPage - 1); }}>Anterior</button><span>{displayedPage} / {lastPage}</span>
           <button type="button" aria-label="Página siguiente" disabled={displayedPage >= lastPage} onClick={() => { if (current()) setPage(displayedPage + 1); }}>Siguiente</button></footer>
       </section>
-      <aside className="creation-cart" aria-label="Carrito de transferencia"><header><h2>{productKind ? direct ? 'Productos en el envío' : 'Productos en la solicitud' : direct ? 'Baterías en el envío' : 'Baterías en la solicitud'}</h2><p>{cart?.lines.length ?? 0} {cart?.lines.length === 1 ? 'variante' : 'variantes'}</p></header>
+      <aside className="creation-cart" aria-label="Carrito de transferencia"><header><h2>{productKind ? direct ? 'Productos en el envío' : 'Productos en la solicitud' : direct ? 'Baterías en el envío' : 'Baterías en la solicitud'}</h2><p>{cartQuery === ''
+        ? `${cartLines.length} ${cartLines.length === 1 ? 'variante' : 'variantes'}`
+        : `${visibleCartLines.length} de ${cartLines.length} líneas`}</p></header>
+        {(cart?.lines.length ?? 0) > 0 && <input type="search" className="creation-cart-filter" aria-label="Filtrar líneas del carrito" placeholder="Filtrar líneas…" value={cartFilter} onChange={e => setCartFilter(e.target.value)} />}
         {!cart?.lines.length && <p>{productKind ? 'Agregá productos del catálogo de origen.' : 'Agregá baterías del catálogo de origen.'}</p>}
-        {cart?.lines.map(line => <article key={line.item.variant_id} className="creation-cart-line">
-          <h3>{line.item.name}</h3><p>{line.item.detail}</p>
-          <p>Disponible: {line.available === null ? 'Variante ausente' : line.available.toString()}</p>
-          {status?.invalid.includes(line.item.variant_id) && <p className="message" role="alert">Selección inválida: revisá la cantidad o quitá la variante. No se ajustó automáticamente.</p>}
+        {cart !== null && cartQuery !== '' && visibleCartLines.length === 0 && <p className="creation-cart-empty" role="status">Ninguna línea del carrito coincide con la búsqueda.</p>}
+        {visibleCartLines.map(line => <article key={line.item.variant_id} className="creation-cart-line">
+          <div className="creation-cart-line-main">
+            <h3>{line.item.name}</h3>
+            {line.item.battery !== null && <span className="polarity">{line.item.battery.polarity}</span>}
+            <small>{line.item.detail}</small>
+          </div>
+          <small className="creation-cart-stock">Disponible: {line.available === null ? 'Variante ausente' : line.available.toString()}</small>
+          {status?.invalid.includes(line.item.variant_id) && <p className="message creation-cart-invalid" role="alert">Selección inválida: revisá la cantidad o quitá la variante. No se ajustó automáticamente.</p>}
           <div className="creation-stepper"><button type="button" aria-label={`Reducir ${rowLabel(line.item)}`} onClick={() => {
             if (!guardedCart()) return;
             if (line.quantity === 1n) { if (editCart((draft, latest) => removeCartItem(draft, latest, line.item.variant_id))) focusAdd(line.item.variant_id); }
@@ -499,10 +515,13 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
             if (editCart((draft, latest) => removeCartItem(draft, latest, line.item.variant_id))) focusAdd(line.item.variant_id);
           }}>Quitar</button>
         </article>)}
-        {quantityError && <p className="message" role="alert">{quantityError}</p>}
-        <p className="creation-total">Total a transferir <strong role="note" aria-label="Total a transferir">{status?.total.toString() ?? '0'} {productKind ? 'productos' : 'baterías'}</strong></p>
-        <p className="creation-draft-notice">Este borrador no reserva ni mueve existencias.</p><button type="button" className="primary" disabled={!snapshot && !status?.ready} onClick={event => openReview(event.currentTarget)}>{direct ? 'Revisar envío' : 'Revisar solicitud'}</button>
-        <p>El envío es manual desde la revisión. Recargar o cerrar la pestaña pierde la recuperación en memoria.</p>
+        <footer className="creation-cart-footer">
+          {quantityError && <p className="message" role="alert">{quantityError}</p>}
+          <p className="creation-cart-count">{cartLines.length} {cartLines.length === 1 ? 'línea' : 'líneas'} · {cartUnits.toString()} {cartUnits === 1n ? 'unidad' : 'unidades'}</p>
+          <p className="creation-total">Total a transferir <strong role="note" aria-label="Total a transferir">{status?.total.toString() ?? '0'} {productKind ? 'productos' : 'baterías'}</strong></p>
+          <p className="creation-draft-notice">Este borrador no reserva ni mueve existencias.</p><button type="button" className="primary" disabled={!snapshot && !status?.ready} onClick={event => openReview(event.currentTarget)}>{direct ? 'Revisar envío' : 'Revisar solicitud'}</button>
+          <p>El envío es manual desde la revisión. Recargar o cerrar la pestaña pierde la recuperación en memoria.</p>
+        </footer>
       </aside>
     </div>
     </fieldset>}

@@ -1,7 +1,10 @@
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expect, openTransferList, test, warehouseSessionState } from './harness';
+import {
+  addBatteryToCart, arrangeRunBattery, chooseBatteryKind, creationCart, expect, openTransferList, test, warehouseRole,
+  warehouseSessionState,
+} from './harness';
 
 /**
  * S7 · auditoría del modal de creación de envío (`#/transferencias` → Crear envío) en escritorio,
@@ -19,7 +22,13 @@ import { expect, openTransferList, test, warehouseSessionState } from './harness
  *  - ningún control del diálogo se sale del borde izquierdo o derecho del viewport;
  *  - el cuerpo del diálogo se desplaza dentro de sí mismo (el modal no estira el documento);
  *  - el listado de transferencias sigue montado detrás del diálogo —en el DOM, sin `display:none` ni
- *    `visibility:hidden`—: el fondo del modal no se borra (S11).
+ *    `visibility:hidden`—: el fondo del modal no se borra (S11);
+ *  - ninguna columna del área de creación (catálogo o carrito) desborda de costado dentro de sí
+ *    misma: el scroll que la pasada de densidad (S12) deja en las columnas es sólo vertical.
+ *
+ * El arreglo de la captura llena el carrito con la batería de la corrida (dos líneas), para que la
+ * revisión visual vea la densidad real: filas de una línea, el buscador del carrito y el pie pegado
+ * con el total.
  *
  * Cada anchura deja su captura en la carpeta que la corrida conserva (`LUSON_E2E_OUTPUT_DIR` cuando el
  * arnés la declara, o el directorio de salida de Playwright en su defecto), bajo `creation-modal-visual/`,
@@ -62,11 +71,20 @@ interface Audit {
   readonly bodyScrollable: boolean;
   readonly kindStepVisible: boolean;
   readonly listMountedBehind: boolean;
+  readonly columnsOverflowX: readonly string[];
 }
 
 test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni recortes en 1440, 768 y 390 px',
-  async ({ page }) => {
+  async ({ page, api }) => {
     const audits: Audit[] = [];
+
+    // La batería de la corrida llena el carrito antes de la captura: la pasada de densidad (S12) se
+    // revisa con líneas visibles, el pie pegado y el buscador del carrito presentes. Las unidades
+    // sobran a propósito: tres anchuras consumen nueve de las treinta reservadas.
+    const warehouse = await api.as(warehouseRole);
+    const battery = await arrangeRunBattery(warehouse, 30);
+    const [left, right] = [battery.variants[0], battery.variants[1]];
+    if (left === undefined || right === undefined) throw new Error('la batería de la corrida no publicó sus dos polaridades');
 
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
@@ -81,6 +99,12 @@ test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni reco
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole('group', { name: 'Tipo de producto de la transferencia' }))
         .toBeVisible();
+
+      // Arreglo para la captura: el carrito con dos líneas para que la densidad se vea.
+      await chooseBatteryKind(page);
+      await addBatteryToCart(page, battery, left, 2);
+      await addBatteryToCart(page, battery, right, 1);
+      await expect(creationCart(page).getByText('2 líneas · 3 unidades')).toBeVisible();
 
       // La captura se toma antes de las aserciones para que también la corrida roja deje evidencia.
       const screenshot = join(outputBase, 'creation-modal-visual', `${viewport.width}.png`);
@@ -130,6 +154,12 @@ test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni reco
         const kindRect = kindStep?.getBoundingClientRect();
         const list = document.querySelector<HTMLElement>('main .transfer-pending');
         const listStyle = list === null ? null : getComputedStyle(list);
+        // La pasada de densidad (S12) promete que el scroll vive dentro de cada columna y es
+        // vertical: ninguna de las dos columnas del área de trabajo desborda de costado.
+        const columnsOverflowX = Array.from(document.querySelectorAll<HTMLElement>(
+          '.creation-catalog, .creation-cart'))
+          .filter(element => element.scrollWidth > element.clientWidth)
+          .map(element => `${element.className} scrollWidth=${element.scrollWidth} clientWidth=${element.clientWidth}`);
         return {
           dialogCount: dialogs.length,
           scrollWidth: document.documentElement.scrollWidth,
@@ -141,6 +171,7 @@ test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni reco
             && kindRect.width > 0 && kindRect.height > 0,
           listMountedBehind: list !== null && listStyle !== null
             && listStyle.display !== 'none' && listStyle.visibility !== 'hidden',
+          columnsOverflowX,
         };
       });
 
@@ -159,6 +190,9 @@ test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni reco
       expect(audit.kindStepVisible, `a ${at} el paso del tipo no es visible dentro del diálogo`).toBe(true);
       expect(audit.listMountedBehind,
         `a ${at} el listado de transferencias no queda montado detrás del diálogo`).toBe(true);
+      expect(audit.columnsOverflowX,
+        `a ${at} una columna del área de creación desborda de costado dentro de sí misma: `
+          + JSON.stringify(audit.columnsOverflowX)).toEqual([]);
       console.log(`creation-modal-audit: ${at} scrollWidth=${audit.scrollWidth} `
         + `innerWidth=${audit.innerWidth} captura=${audit.screenshot}`);
     }

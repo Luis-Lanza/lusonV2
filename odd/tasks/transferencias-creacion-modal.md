@@ -62,6 +62,18 @@ existentes (la cautela de descarte del carrito se respeta; nunca se pierde un bo
 fuera). La auditoría e2e (S7) suma la aserción de que el listado sigue presente en el DOM detrás
 del diálogo.
 
+
+S12. Pasada de densidad del modal (L6): el problema declarado por el humano no es la velocidad de
+añadir a mano, sino el espacio y el scroll: con 26-50 variantes las dos columnas (catálogo y
+carrito) son interminables. Cambios: filas de una sola línea (~32-36px) en catálogo y carrito
+(nombre + polaridad en línea, disponible como cifra, qty estrecho, acción compacta); modal más
+ancho (~1200px o 90% del viewport, manteniendo márgenes); encabezados de columna sticky y pie del
+carrito sticky con el total («N líneas · M unidades»); buscador dentro del carrito que filtra las
+líneas ya cargadas (estado de presentación, sin tocar el carrito ni la API); catálogo como tabla
+densa del molde aprobado. El volumen del documento no desborda: el scroll vive dentro de las
+columnas. Ningún handler, función de carrito ni firma cambia; si un test fija la estructura de
+filas, se actualiza esa aserción con cirugía mínima.
+
 ## Tasks
 
 - T1 · S7 · spec e2e de auditoría del modal de creación (RED primero) · hecho (RED: diálogo
@@ -77,7 +89,12 @@ del diálogo.
 - T4 · S8 · verificación completa + commits · hecho (commits 5f1889c feat + docs, push a
   origin/feat/inventario-redisenio-visual)
 - T5 · S11 · el listado queda montado detrás del modal, fuera «Volver a transferencias», el clic
-  en el fondo cierra por los guards de cierre · hecho (`CreationScreen` renderiza
+  en el fondo cierra por los guards de cierre · hecho
+- T6 · S12 · densidad del modal: filas de una línea, modal ancho, sticky headers/total, buscador
+  de carrito, catálogo denso · hecho (modal ~1200px, filas ~36px, thead y pie del carrito sticky
+  con «N líneas · M unidades», filtro de carrito presentacional; vitest 5882/5882 con corrida
+  completa del orquestador, lint, typecheck y build verdes, audit e2e 5/5 con capturas con
+  carrito poblado) (`CreationScreen` renderiza
   TransfersScreen + TransferCreation; audit e2e afirma listado montado detrás; clic de fondo pasa
   por changeFlow('back') = cautela de descarte respetada; vitest 5880/5880, lint, typecheck y
   build verdes, ambas auditorías verdes, spot check exit 0; 15 edits quirúrgicos de tests
@@ -97,3 +114,11 @@ del diálogo.
 - L6. T5 verificado por el orquestador: captura 1440 revisada (listado atenuado detrás, modal sin
   enlace de vuelta), diff de screens.tsx y de tests quirúrgicos revisado, spot check de re-corrida
   verde (exit 0). Commits en la rama de la serie.
+
+- L6. Pregunta del humano, verbatim: «el problema no es aniadir a mano que demora, el problema es
+  como se ve en la UI, ocupa mucho espacio, mucho scroll? hay alguna manera de optimizarlo?».
+  Reabre el diseño del modal (S12, T6).
+
+- L7. T6 verificado por el orquestador: captura 1440 revisada (modal ancho, filas densas, pie
+  sticky con total y acción), vitest completo propio 5882/5882 (el fallo transitorio del writer no
+  se reprodujo) y audit e2e exit 0. Commit en la rama de la serie.

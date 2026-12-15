@@ -25,7 +25,7 @@ main.inventory-main .creation-modal {
   display: flex;
   flex-direction: column;
   gap: 0;
-  width: min(960px, 100%);
+  width: min(1200px, 100%);
   max-height: 100%;
   min-width: 0;
   margin: 0;
@@ -203,14 +203,19 @@ main.inventory-main .creation-modal .creation-filters select {
 main.inventory-main .creation-modal .creation-filters input:hover:not(:disabled),
 main.inventory-main .creation-modal .creation-filters select:hover:not(:disabled) { border-color: var(--muted); }
 
-/* La tabla del catálogo, con la jerarquía de la tabla aprobada. */
+/* La tabla del catálogo, con la jerarquía de la tabla aprobada y las filas de una línea (S12).
+   El encabezado de columnas se queda pegado dentro de la columna que se desplaza: no puede
+   salir de la tabla y nunca tapa la banda de filtros. */
 main.inventory-main .creation-modal .creation-table th {
-  height: 44px;
-  padding: 0 12px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 30px;
+  padding: 0 10px;
   border-bottom: 1px solid var(--border);
   background: var(--page);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: .04em;
   text-align: left;
@@ -219,9 +224,71 @@ main.inventory-main .creation-modal .creation-table th {
 }
 
 main.inventory-main .creation-modal .creation-table td {
-  height: 52px;
-  padding: 10px 12px;
+  height: 36px;
+  padding: 4px 10px;
   border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+/* Tabla de columnas fijas: cada fila cabe en la anchura de la columna, el nombre se recorta con
+   elipsis y el encabezado pegado no pierde el borde. Sólo arriba de la hoja móvil, donde el molde
+   existente convierte la tabla en tarjetas apiladas. */
+@media (min-width: 601px) {
+  main.inventory-main .creation-modal .creation-table { overflow: visible; }
+
+  /* Con border-box los porcentajes de columna incluyen su propio padding: la tabla suma
+     exactamente el 100% de la columna y no desborda la banda por la izquierda. */
+  main.inventory-main .creation-modal .creation-table th,
+  main.inventory-main .creation-modal .creation-table td { box-sizing: border-box; }
+
+  main.inventory-main .creation-modal .creation-table table {
+    /* min-width: 0 anula el `min-width: max-content` compartido: la fila densa recorta con
+       elipsis en lugar de estirar la tabla más allá de su columna. */
+    min-width: 0;
+    table-layout: fixed;
+    width: 100%;
+  }
+
+  main.inventory-main .creation-modal .creation-table-battery th:nth-child(1) { width: 37%; }
+  main.inventory-main .creation-modal .creation-table-battery th:nth-child(2) { width: 10%; }
+  main.inventory-main .creation-modal .creation-table-battery th:nth-child(3) { width: 14%; }
+  main.inventory-main .creation-modal .creation-table-battery th:nth-child(4) { width: 13%; }
+  main.inventory-main .creation-modal .creation-table-battery th:nth-child(5) { width: 26%; }
+
+  main.inventory-main .creation-modal .creation-table-other th:nth-child(1) { width: 27%; }
+  main.inventory-main .creation-modal .creation-table-other th:nth-child(2) { width: 29%; }
+  main.inventory-main .creation-modal .creation-table-other th:nth-child(3) { width: 13%; }
+  main.inventory-main .creation-modal .creation-table-other th:nth-child(4) { width: 13%; }
+  main.inventory-main .creation-modal .creation-table-other th:nth-child(5) { width: 18%; }
+
+  main.inventory-main .creation-modal .creation-table tbody td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  main.inventory-main .creation-modal .creation-table td:first-child { min-width: 0; white-space: nowrap; }
+
+  main.inventory-main .creation-modal .creation-table td small { display: inline; margin-left: 4px; }
+
+  main.inventory-main .creation-modal .creation-table td input {
+    width: 48px;
+    min-width: 48px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0 4px;
+  }
+
+  main.inventory-main .creation-modal .creation-table td button {
+    min-width: 0;
+    min-height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  main.inventory-main .creation-modal .creation-selected { display: inline; margin: 0 0 0 8px; font-size: 11px; }
 }
 
 main.inventory-main .creation-modal .creation-table tbody tr:last-child td { border-bottom: 0; }
@@ -232,16 +299,206 @@ main.inventory-main .creation-modal .creation-table tbody tr:not(.creation-model
 
 main.inventory-main .creation-modal .creation-pager { border-top: 1px solid var(--border); }
 
-main.inventory-main .creation-modal .creation-cart { padding: 12px 16px; gap: 10px; }
+/* El carrito denso (S12): cabecera, buscador, líneas de una fila y el pie pegado abajo con el
+   total. El aside es la columna con scroll propio; el pie se queda visible dentro de ella. */
+main.inventory-main .creation-modal .creation-cart {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+}
 
-/* El pie con la acción primaria: la misma banda que el bloque dominante del listado. */
-main.inventory-main .creation-modal .creation-cart > .primary {
+main.inventory-main .creation-modal .creation-cart > header { padding: 10px 16px 8px; }
+
+main.inventory-main .creation-modal .creation-cart-filter {
+  flex: 0 0 auto;
+  min-height: 30px;
+  margin: 0 16px 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: white;
+  font-size: 12.5px;
+}
+
+main.inventory-main .creation-modal .creation-cart > p {
+  margin: 0;
+  padding: 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Cada línea: nombre, chip de polaridad y detalle en una fila, disponible como cifra,
+   cantidad estrecha y acción compacta. Una línea inválida baja su alerta a un renglón propio. */
+main.inventory-main .creation-modal .creation-cart-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 36px;
+  margin: 0;
+  padding: 5px 16px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
+main.inventory-main .creation-modal .creation-cart-line-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+main.inventory-main .creation-modal .creation-cart-line-main h3 {
+  min-width: 0;
+  overflow: hidden;
+  padding-right: 0;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+main.inventory-main .creation-modal .creation-cart-line-main small {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+main.inventory-main .creation-modal .creation-cart-line .polarity { flex: 0 0 auto; }
+
+main.inventory-main .creation-modal .creation-cart-stock {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+main.inventory-main .creation-modal .creation-cart-invalid {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+main.inventory-main .creation-modal .creation-cart .creation-remove {
+  position: static;
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+main.inventory-main .creation-modal .creation-cart .creation-remove:not(:disabled):hover { color: var(--wine); }
+
+/* Controles compactos de la fila: cantidades de 3-4ch y pasos de 28px. La hoja móvil vuelve a
+   sus objetivos de 44px con las reglas compartidas, así que esto vive arriba de 600px. */
+@media (min-width: 601px) {
+  main.inventory-main .creation-modal .creation-cart .creation-stepper {
+    flex: 0 0 auto;
+    min-width: 0;
+    margin: 0;
+  }
+
+  main.inventory-main .creation-modal .creation-cart .creation-stepper button {
+    flex: 0 0 28px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    font-size: 14px;
+  }
+
+  main.inventory-main .creation-modal .creation-cart .creation-stepper input {
+    flex: 0 0 48px;
+    width: 48px;
+    min-width: 48px;
+    min-height: 28px;
+    padding: 0 2px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  main.inventory-main .creation-modal .creation-cart .creation-remove {
+    min-height: 28px;
+  }
+}
+
+/* El pie con el total y la acción primaria: pegado al fondo de la columna del carrito, siempre
+   visible; el conteo «N líneas · M unidades» se lee del carrito en memoria. */
+main.inventory-main .creation-modal .creation-cart-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: auto;
+  padding: 10px 16px 12px;
+  background: white;
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -6px 12px #2421240a;
+}
+
+main.inventory-main .creation-modal .creation-cart-footer p { margin: 0; }
+
+main.inventory-main .creation-modal .creation-cart-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+main.inventory-main .creation-modal .creation-cart-footer .creation-total { border-top: 0; padding-top: 0; }
+
+main.inventory-main .creation-modal .creation-cart-footer .primary {
+  width: 100%;
   min-height: 40px;
   border-radius: 6px;
   transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
 }
 
-main.inventory-main .creation-modal .creation-cart > .primary:not(:disabled):active { transform: translateY(1px); }
+main.inventory-main .creation-modal .creation-cart-footer .primary:not(:disabled):active { transform: translateY(1px); }
+
+/* Régimen ancho (S12): el cuerpo deja de ser el único scroll; el espacio que queda debajo de la
+   banda de ruta y del paso del tipo se reparte entre las dos columnas, cada una con su propio
+   desplazamiento interno. Debajo de 900px las columnas se apilan y el cuerpo vuelve a desplazarse
+   entero, como la hoja móvil. */
+@media (min-width: 900px) {
+  main.inventory-main .creation-modal .creation-workspace {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 300px;
+  }
+
+  main.inventory-main .creation-modal .creation-workspace > * { flex: 0 0 auto; }
+
+  main.inventory-main .creation-modal .creation-grid {
+    flex: 1 1 auto;
+    align-items: stretch;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 360px);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  main.inventory-main .creation-modal .creation-catalog,
+  main.inventory-main .creation-modal .creation-cart {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* La cautela de descarte, que ahora es hermana del diálogo del flujo   */
@@ -286,6 +543,11 @@ main.inventory-main .creation-modal-layer .creation-dialog button:focus-visible 
 
   main.inventory-main .creation-modal-header { padding: 10px 12px; }
 
+  /* Las tarjetas del molde móvil miden lo que su contenido: la altura densa de escritorio
+     aplastaría la celda del encabezado del grupo y haría superponerse las tarjetas. */
+  main.inventory-main .creation-modal .creation-table th,
+  main.inventory-main .creation-modal .creation-table td { height: auto; }
+
   main.inventory-main .creation-modal-close { width: 44px; height: 44px; }
 
   main.inventory-main .creation-modal-body { gap: 10px; padding: 12px; }
@@ -298,7 +560,11 @@ main.inventory-main .creation-modal-layer .creation-dialog button:focus-visible 
 
   main.inventory-main .creation-modal .creation-recovery button { min-height: 44px; }
 
-  main.inventory-main .creation-modal .creation-cart > .primary { min-height: 44px; }
+  main.inventory-main .creation-modal .creation-cart-filter { min-height: 44px; }
+
+  main.inventory-main .creation-modal .creation-cart-footer .primary { min-height: 44px; }
+
+  main.inventory-main .creation-modal .creation-cart-footer { box-shadow: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
