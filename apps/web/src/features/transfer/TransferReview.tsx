@@ -7,6 +7,7 @@ import type { TransferAuthority, TransferController } from '../../useInventory';
 import { useTransfers } from './useTransfers';
 import TransferDate from '../../shared/TransferDate';
 import { validTransferLocation } from '../../domains/transferModel';
+import './transfer-review.css';
 
 export interface TransferReviewProps {
   controller: TransferController;
@@ -62,7 +63,7 @@ export default function TransferReview(props: TransferReviewProps) {
   // A document carries one kind; a battery keeps its polarity cell, a product
   // shows the identity the server publishes and never an invented attribute.
   const battery = snapshot.items.every(line => line.battery !== null);
-  return <div className={`review-backdrop${result ? '' : ' review-presubmit-backdrop'}`}><section ref={dialog} tabIndex={-1} className={`transfer-review${result ? '' : ' review-presubmit'}`} role="dialog" aria-modal="true" aria-labelledby="review-title" aria-busy={blocked} onKeyDown={event => {
+  return <div className={`review-backdrop${result ? '' : ' review-presubmit-backdrop'}`} data-transfer-stage="review" data-review-state={result ? 'result' : 'presubmit'}><section ref={dialog} tabIndex={-1} className={`transfer-review${result ? '' : ' review-presubmit'}`} role="dialog" aria-modal="true" aria-labelledby="review-title" aria-busy={blocked} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); if (!blocked) props.onClose(); }
     if (event.key === 'Tab') {
       const buttons = dialog.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
@@ -72,7 +73,7 @@ export default function TransferReview(props: TransferReviewProps) {
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
   }}>
-    <header><div><h2 id="review-title">{result ? `Solicitud ${outcomeLabel} confirmada` : direct ? 'Revisar envío' : 'Revisar solicitud'}</h2>
+    <header><div className="review-heading-copy"><h2 id="review-title">{result ? `Solicitud ${outcomeLabel} confirmada` : direct ? 'Revisar envío' : 'Revisar solicitud'}</h2>
       <p>{result ? (result.replayed ? 'El servidor devolvió la solicitud original.' : 'El servidor creó la solicitud.') : 'Comprobá las cantidades y la ruta antes del envío manual.'}</p></div>
       <button ref={close} type="button" aria-label="Cerrar revisión" disabled={blocked} onClick={props.onClose}>×</button></header>
     <div className="review-body">

@@ -1,0 +1,619 @@
+/* Revisión de creación (T5, S2-S6, S8): el sujeto es lo que se envía. Cada regla se ancla al
+   telón propio y al contenedor `.transfer-review`, y repite el camino del selector para ganarle
+   por especificidad —nunca por orden— a las reglas compartidas de `style.css`, que quedan
+   intactas. Sólo tokens de `:root` aprobados, el neutro de tinta del molde y blanco. */
+
+.review-backdrop[data-transfer-stage="review"] {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #24212466;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-width: 100%;
+  max-height: calc(100dvh - 48px);
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 12px 32px #24212433;
+  color: #242124;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review.review-presubmit {
+  width: min(760px, 100%);
+}
+
+/* Encabezado de una línea: título del paso y cierre, como el modal de creación. */
+.review-backdrop[data-transfer-stage="review"] .transfer-review > header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-heading-copy {
+  min-width: 0;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > header h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > header > div > p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > header > button {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > header > button:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > header > button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > header > button:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+/* Cuerpo denso con desplazamiento interno. */
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-body > * {
+  min-width: 0;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-body > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Ruta física: datos secundarios, compactos y legibles de un vistazo. */
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-route {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-route > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-route > div:last-child {
+  border-color: var(--border);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-route span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-route > div:last-child span {
+  color: var(--wine);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-route strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-route > b {
+  align-self: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* Resultado confirmado: metadatos secundarios, ordenados y quietos. */
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-result {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-result h3 {
+  margin: 0 0 2px;
+  color: #242124;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-result p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Lo que se envía: bloque dominante, cifras tabulares. */
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table th {
+  height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table th:nth-child(2) {
+  width: 16%;
+  text-align: center;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table th:nth-child(3) {
+  width: 28%;
+  text-align: right;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table td {
+  height: auto;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table td:nth-child(2) {
+  text-align: center;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table td:last-child {
+  text-align: right;
+  color: #242124;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table td strong {
+  display: block;
+  color: #242124;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table .polarity {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--page);
+  color: #242124;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody tr:hover td {
+  background: var(--page);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tfoot {
+  background: var(--page);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tfoot td {
+  border-bottom: 0;
+  padding: 10px 14px;
+  color: var(--wine);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-notice {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--tint);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-notice p {
+  margin: 0;
+  color: #242124;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-notice p + p {
+  color: var(--muted);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-immutable {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-memory {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-body > p[role="alert"],
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-body > p.message {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--wine);
+  font-size: 12.5px;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review .review-body > p[role="status"] {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* Pie con la acción primaria a la vista, como el pie del carrito del molde. */
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: white;
+  box-shadow: 0 -6px 12px #2421240a;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 80px;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button:not(.primary):not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button.primary {
+  border-color: var(--wine);
+  background: var(--wine);
+  color: white;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button.primary:not(:disabled):hover {
+  border-color: var(--hover);
+  background: var(--hover);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button:disabled {
+  opacity: .55;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button.primary:disabled {
+  color: white;
+  opacity: .72;
+}
+
+.review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+/* Móvil: hoja de altura completa, tarjetas en vez de tabla y objetivos de 44px. */
+@media (max-width: 600px) {
+  .review-backdrop[data-transfer-stage="review"] {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review,
+  .review-backdrop[data-transfer-stage="review"] .transfer-review.review-presubmit {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: white;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review > header {
+    padding: 10px 12px;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review > header > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-body {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-route {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-route > div {
+    padding: 6px 8px;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-route strong {
+    font-size: 13px;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-result,
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-notice {
+    padding: 12px;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table table,
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody,
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tfoot {
+    display: block;
+    width: 100%;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody {
+    display: grid;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 10px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: white;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody tr:hover td {
+    background: transparent;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody td {
+    display: block;
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody td:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody td:nth-child(2) {
+    text-align: left;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tbody td:last-child {
+    grid-column: 1 / -1;
+    color: var(--wine);
+    font-size: 16px;
+    font-weight: 700;
+    text-align: left;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tfoot {
+    margin-top: 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--page);
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tfoot tr,
+  .review-backdrop[data-transfer-stage="review"] .transfer-review .review-table tfoot td {
+    display: block;
+    width: 100%;
+    padding: 10px 12px;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review > footer {
+    flex-direction: column-reverse;
+    gap: 8px;
+    padding: 12px;
+    box-shadow: none;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-backdrop[data-transfer-stage="review"] .transfer-review > header > button,
+  .review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button {
+    transition: none;
+  }
+
+  .review-backdrop[data-transfer-stage="review"] .transfer-review > header > button:not(:disabled):active,
+  .review-backdrop[data-transfer-stage="review"] .transfer-review > footer > button:not(:disabled):active {
+    transform: none;
+  }
+}

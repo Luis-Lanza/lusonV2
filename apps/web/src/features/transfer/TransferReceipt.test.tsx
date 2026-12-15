@@ -84,6 +84,13 @@ async function capture() {
 const actualInput = () => screen.getByLabelText(/Cantidad recibida.*Expected/);
 afterEach(() => vi.unstubAllGlobals());
 
+describe('T5 receipt stage redesign', () => {
+  it('marks the receipt stage root for the visual stage contract', async () => {
+    fixture(); const view = render(<App />); await detail(); await capture();
+    expect(view.container.querySelector('.transfer-receipt')).toHaveAttribute('data-transfer-stage', 'receipt');
+  });
+});
+
 const receiptRoutes = [
   { kind: 'request_stock', origin: 1, destination: 2, creator: 2, approver: 1 },
   { kind: 'request_stock', origin: 3, destination: 2, creator: 2, approver: 3 },

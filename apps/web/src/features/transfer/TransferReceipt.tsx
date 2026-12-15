@@ -68,7 +68,7 @@ export function ReceiptPreview({ receipt, record, identities }: {
           <td data-label={labels[1]}>{line.expected_quantity.toString()}</td>
           <td data-label={labels[2]}>{line.actual_quantity.toString()}</td>
           <td data-label={labels[3]}>{line.available_quantity.toString()}</td>
-          <td data-label={labels[4]}><span className={`receipt-preview-difference ${exception ? 'different' : 'matched'}`}>
+          <td data-label={labels[4]}><span className={`receipt-preview-difference ${exception ? 'different' : 'matched'}`} data-state={exception ? 'different' : 'matched'}>
             <svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
               <path d={exception ? 'M12 3 2 21h20L12 3 M12 9v5 M12 17v.01' : 'm5 12 4 4L19 6'} />
             </svg>{exception ? difference(exception.kind, exception.quantity) : 'Sin diferencias'}</span></td>
@@ -78,7 +78,7 @@ export function ReceiptPreview({ receipt, record, identities }: {
         <td data-label={labels[1]}>{totals.sent.toString()}</td>
         <td data-label={labels[2]}>{totals.physical.toString()}</td>
         <td data-label={labels[3]}>{totals.credit.toString()}</td>
-        <td data-label={labels[4]}>{summary.length ? summary.map(line => <span key={line.kind}>
+        <td data-label={labels[4]} className={summary.length ? 'receipt-preview-total-different' : 'receipt-preview-total-matched'}>{summary.length ? summary.map(line => <span key={line.kind} className="receipt-preview-total-difference">
           {difference(line.kind, line.quantity)}</span>) : 'Sin diferencias'}</td>
       </tr></tfoot>
     </table></div>
@@ -214,7 +214,7 @@ export default function TransferReceipt(props: TransferReceiptProps) {
     <button type="button" className="primary" disabled={!!unresolved} onClick={event => open(event.currentTarget)}>{record.kind === 'request_stock' ? 'Recibir solicitud' : 'Registrar recepción'}</button>
     <p>Registrá las cantidades que llegaron al destino. La recepción se confirma una sola vez.</p>
   </div> : null;
-  return <div className="transfer-receipt">
+  return <div className="transfer-receipt" data-transfer-stage="receipt">
     {attempt && <section className="transfer-decision-recovery" aria-label="Recuperación de recepción">
       <h3>{unresolved ? 'Recepción pendiente de confirmación' : 'Recepción confirmada'}</h3>
       <p>{attempt.original.reference} · Cantidades originales enviadas para recepción</p>
@@ -234,6 +234,7 @@ export default function TransferReceipt(props: TransferReceiptProps) {
     {props.renderDetail ? props.renderDetail(actions) : actions}
     {visibleReview && <div className={`transfer-decision-backdrop${receiptPresentation ? ' transfer-receipt-backdrop' : ''}`}><section ref={dialog} tabIndex={-1}
       className={`transfer-decision-modal${receiptPresentation ? ' transfer-receipt-modal' : ''}${previewPresentation ? ' receipt-expected-review' : ''}`}
+      data-step={visibleReview.step} data-state={reviewResult ? 'result' : visibleReview.step}
       role="dialog" aria-modal="true" aria-labelledby="receipt-title" aria-busy={busy} onKeyDown={event => {
         if (!current() || event.nativeEvent.isComposing || event.defaultPrevented) return;
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); dismiss(); }
@@ -245,7 +246,7 @@ export default function TransferReceipt(props: TransferReceiptProps) {
           else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first.focus(); }
         }
       }}>
-      <header><div><h2 id="receipt-title">{reviewConfirmed ? 'Recepción confirmada' : reviewResult ? 'Recepción con conflicto'
+      <header><div className="transfer-receipt-heading-copy"><h2 id="receipt-title">{reviewConfirmed ? 'Recepción confirmada' : reviewResult ? 'Recepción con conflicto'
         : receiptPresentation ? visibleReview.step === 'capture' ? 'Registrar cantidades recibidas' : 'Revisar recepción' : 'Confirmar recepción'}</h2>
         {receiptPresentation ? <div className="transfer-receipt-context">
           <p>{visibleReview.record.reference} · {visibleReview.record.origin_location_name} → {visibleReview.record.destination_location_name}</p>
@@ -255,8 +256,8 @@ export default function TransferReceipt(props: TransferReceiptProps) {
         <button ref={close} type="button" aria-label="Cerrar confirmación de recepción" disabled={busy} onClick={dismiss}>×</button></header>
       <div className="transfer-decision-body">
         {reviewResult ? <>
-          {reviewConfirmed ? <p role="status">Recepción registrada correctamente.</p>
-            : <p role="alert">La recepción persistida tiene cantidades diferentes de las enviadas en este intento. No se reemplazaron las cantidades originales ni se reintentará la recepción.</p>}
+          {reviewConfirmed ? <p role="status" className="receipt-result-status">Recepción registrada correctamente.</p>
+            : <p role="alert" className="receipt-result-status">La recepción persistida tiene cantidades diferentes de las enviadas en este intento. No se reemplazaron las cantidades originales ni se reintentará la recepción.</p>}
           <ReceiptTable receipt={reviewResult.receipt} record={reviewResult} />
         </> : visibleReview.step === 'capture' && receiptPresentation ? <div className="receipt-capture">
           <p className="receipt-capture-intro">Contá lo que llegó e ingresá cada cantidad. Usá 0 si una variante no llegó.</p>
@@ -268,7 +269,9 @@ export default function TransferReceipt(props: TransferReceiptProps) {
               // polarity cell, a product shows its name and detail and nothing else.
               const label = line.name;
               const polarity = line.battery === null ? '' : line.battery.polarity === 'L' ? 'Izquierda [L]' : 'Derecha [R]';
-              return <tr key={line.variant_id} data-kind={line.kind}>
+              const entered = visibleReview.values[line.variant_id];
+              const countState = entered === '' ? 'empty' : entered === line.sent.toString() ? 'matched' : 'different';
+              return <tr key={line.variant_id} data-kind={line.kind} data-count-state={countState}>
                 <td><strong>{label}</strong><small>{line.detail}</small></td>
                 <td data-label="Polaridad">{polarity}</td>
                 <td data-label="Enviadas">{line.sent.toString()}</td>

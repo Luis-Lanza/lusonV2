@@ -115,6 +115,14 @@ describe('R05-U1 confirmed return guard', () => {
   });
 });
 
+describe('T5 review stage redesign', () => {
+  it('marks the review root for the visual stage contract', () => {
+    const h = setup(); render(<TransferReview {...h.props} />);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.closest('.review-backdrop')).toHaveAttribute('data-transfer-stage', 'review');
+  });
+});
+
 describe('R04b2c2 review dialog', () => {
   it.each(['requestWarehouse', 'requestOther', 'sendWarehouse'] as const)('shows exact physical route, approval and unbounded quantities for %s', flow => {
     const h = setup(flow); render(<TransferReview {...h.props} />);

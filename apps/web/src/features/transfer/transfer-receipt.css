@@ -1,205 +1,1053 @@
-/* Receipt foundation only: capture/review content keeps its existing behavior. */
-.transfer-receipt .transfer-receipt-backdrop { padding: 24px; }
-.transfer-receipt .transfer-receipt-modal {
-  width: min(720px, 100%);
+/* Recepción (T5, S2-S6, S8): el sujeto es el conteo, con lo coincidente y lo diferente de un
+   vistazo, totales tabulares y una sola acción primaria. Cada regla se ancla al contenedor
+   propio `.transfer-receipt` y repite su camino para ganarle por especificidad —nunca por
+   orden— a las reglas compartidas de `style.css`. Sólo tokens de `:root`, tinta del molde,
+   blanco y los colores de estado que ya usaba esta etapa. */
+
+.transfer-receipt[data-transfer-stage="receipt"] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #24212466;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(860px, 100%);
+  max-width: 100%;
   max-height: calc(100dvh - 48px);
-  color: #272327;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 12px 32px #24212433;
+  color: #242124;
   font-size: 14px;
   line-height: 1.5;
 }
-.transfer-receipt .transfer-receipt-modal > header {
-  flex-wrap: nowrap;
-  flex-shrink: 0;
-  padding: 20px;
-  gap: 12px;
-}
-.transfer-receipt .transfer-receipt-modal > header > div { min-width: 0; }
-.transfer-receipt .transfer-receipt-modal > header h2 {
-  margin: 0;
-  font-size: 20px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-}
-.transfer-receipt-modal .transfer-receipt-context {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin-top: 6px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.transfer-receipt-modal > header .transfer-receipt-context p { margin: 0; }
-.transfer-receipt-step {
-  border: 1px solid #d9bcc6;
-  border-radius: 20px;
-  background: #f5edef;
-  color: var(--wine);
-  padding: 2px 8px;
-  font-size: 12px;
-}
-.transfer-receipt .transfer-receipt-modal > header > button {
-  width: 44px;
-  padding: 0;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
-  line-height: 1;
-}
-.transfer-receipt .transfer-receipt-modal > .transfer-decision-body {
-  padding: 20px;
-  gap: 16px;
-  overscroll-behavior: contain;
-  grid-template-columns: minmax(0, 1fr);
-}
-.transfer-receipt .transfer-receipt-modal > footer {
-  flex-shrink: 0;
-  align-items: center;
-  padding: 16px;
-  background: #fdfbfc;
-}
-.transfer-receipt-modal > footer > button:first-child { margin-right: auto; }
-.transfer-receipt-modal :is(button, input, select, textarea):focus-visible {
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal:focus {
   outline: 2px solid var(--wine);
   outline-offset: 2px;
 }
-@media (max-width: 600px) {
-  .transfer-receipt .transfer-receipt-backdrop { padding: 12px; }
-  .transfer-receipt .transfer-receipt-modal { max-height: calc(100dvh - 24px); }
-  .transfer-receipt .transfer-receipt-modal > header { padding: 16px; gap: 8px; }
-  .transfer-receipt .transfer-receipt-modal > header > div { flex: 1 1 0; }
-  .transfer-receipt .transfer-receipt-modal > header h2 { font-size: 18px; }
-  .transfer-receipt .transfer-receipt-modal > .transfer-decision-body { padding: 16px; }
-  .transfer-receipt .transfer-receipt-modal > footer { padding: 12px 16px; gap: 8px; }
-  .transfer-receipt-modal > footer > button { flex: 1 1 160px; }
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
 }
 
-/* Draft preview only; immutable historical receipt tables are unchanged. */
-.receipt-preview { display: grid; gap: 16px; min-width: 0; }
-.receipt-preview-intro { color: var(--muted); }
-.receipt-preview-intro small, .receipt-preview-effect small { font-size: 12px; color: var(--muted); }
-.transfer-receipt .receipt-expected-review > footer > button:first-child { border-color: transparent; background: transparent; color: var(--muted); }
-.receipt-preview-table { border: 1px solid var(--border); border-radius: 4px; }
-.receipt-preview-table table { table-layout: fixed; min-width: 0; width: 100%; }
-.receipt-preview .receipt-preview-table :is(th, td) {
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-receipt-heading-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-receipt-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-receipt-context p {
+  margin: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-receipt-step {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--wine);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header > button {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header > button:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header > button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header > button:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > .transfer-decision-body {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > .transfer-decision-body > * {
+  min-width: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: white;
+  box-shadow: 0 -6px 12px #2421240a;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  scroll-margin-block: 80px;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button:first-child {
+  margin-right: auto;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal.receipt-expected-review > footer > button:first-child {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button:not(.primary):not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button.primary {
+  border-color: var(--wine);
+  background: var(--wine);
+  color: white;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button.primary:not(:disabled):hover {
+  border-color: var(--hover);
+  background: var(--hover);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button:disabled {
+  opacity: .55;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button.primary:disabled {
+  color: white;
+  opacity: .72;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+/* Recuperación de la recepción original: panel quieto, fuera del diálogo. */
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery h3 {
+  margin: 0;
+  color: #242124;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery p[role="status"] {
+  color: #242124;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery p[role="alert"] {
+  color: var(--wine);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery button {
+  justify-self: start;
+  min-width: 44px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery button:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery button:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+/* Conteo: tabla clara con la cantidad recibida como control principal. */
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture .receipt-capture-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table th {
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table th:nth-child(2) {
+  width: 24%;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table th:nth-child(3) {
+  width: 16%;
+  text-align: center;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table th:last-child {
+  width: 26%;
+  text-align: center;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table td {
   height: auto;
-  padding: 8px 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table :is(th, td):nth-child(3) {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table :is(th, td):last-child {
+  text-align: center;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table tbody tr:hover td {
+  background: var(--page);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table strong {
+  display: block;
+  color: #242124;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table input {
+  width: 120px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table input:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table input:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table input:disabled {
+  background: var(--page);
+  color: var(--muted);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table tr[data-count-state="matched"] input {
+  border-color: #a7efd4;
+  background: #effcf6;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table tr[data-count-state="different"] input {
+  border-color: #efd18b;
+  background: #fffbef;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-advisory {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-advisory p {
+  margin: 0;
+  color: #242124;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-advisory p + p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-capture [role="alert"] {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--wine);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Vista previa: el conteo coincide o difiere, de un vistazo. */
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-intro small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table th {
+  height: 38px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table th:first-child {
+  width: 36%;
+  text-align: left;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table th:nth-child(2) {
+  width: 12%;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table th:nth-child(3) {
+  width: 14%;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table th:nth-child(4) {
+  width: 16%;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table th:last-child {
+  width: 22%;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table td {
+  height: auto;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
-.receipt-preview-table :is(th, td):first-child { text-align: left; }
-.receipt-preview-table th:first-child { width: 37%; }
-.receipt-preview-table th:nth-child(2) { width: 12%; }
-.receipt-preview-table th:nth-child(3) { width: 14%; }
-.receipt-preview-table th:nth-child(4) { width: 16%; }
-.receipt-preview-table th:last-child { width: 21%; }
-.receipt-preview .receipt-preview-table th { padding-inline: 8px; }
-.receipt-preview-table .receipt-preview-discrepant { background: #fffdf7; }
-.receipt-preview-table :is(thead, tfoot) { background: #fdfbfc; }
-.receipt-preview-table tfoot td { border-bottom: 0; }
-.receipt-preview-table :is(td:nth-child(4), tfoot) { font-weight: 500; }
-.receipt-preview-table strong { font-weight: 500; }
-.receipt-preview-table small { font-size: inherit; color: var(--muted); }
-.receipt-preview-table .receipt-preview-provenance { display: block; margin-top: 4px; font-size: 11px; }
-.receipt-preview-table tfoot td:nth-child(4) { color: var(--wine); font-weight: 600; }
-.receipt-preview-table tfoot span { display: block; }
-.receipt-preview-difference { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid; border-radius: 4px; padding: 2px 6px; font-size: 12px; }
-.receipt-preview-difference svg { flex-shrink: 0; }
-.receipt-preview-difference.matched { color: #08745a; background: #effcf6; border-color: #a7efd4; }
-.receipt-preview-difference.different { color: #935600; background: #fffbef; border-color: #efd18b; }
-.receipt-preview-effect { padding: 14px; border: 1px solid var(--border); border-radius: 4px; background: #f9f6f7; }
-.receipt-preview-effect :is(p, div) + :is(p, div) { margin-top: 8px; }
-.receipt-preview-warning { color: #935600; }
-.receipt-preview-immutable { border-top: 1px solid var(--border); padding-top: 8px; color: var(--muted); font-size: 12px; }
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table td:first-child {
+  text-align: left;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table strong {
+  color: #242124;
+  font-weight: 600;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table .receipt-preview-provenance {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tbody tr:hover td {
+  background: var(--page);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table .receipt-preview-discrepant,
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table .receipt-preview-discrepant:hover td {
+  background: #fffdf7;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tfoot {
+  background: var(--page);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tfoot td {
+  border-bottom: 0;
+  padding: 10px;
+  color: #242124;
+  font-weight: 600;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tfoot td:nth-child(4) {
+  color: var(--wine);
+  font-weight: 700;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table .receipt-preview-total-matched {
+  color: #08745a;
+  font-weight: 700;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table .receipt-preview-total-different {
+  color: #935600;
+  font-weight: 700;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-total-difference {
+  display: block;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-difference {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-difference svg {
+  flex-shrink: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-difference.matched {
+  border-color: #a7efd4;
+  background: #effcf6;
+  color: #08745a;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-difference.different {
+  border-color: #efd18b;
+  background: #fffbef;
+  color: #935600;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-effect {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--tint);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-effect p {
+  margin: 0;
+  color: #242124;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-effect p strong {
+  color: #242124;
+  font-weight: 700;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-effect small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-effect .receipt-preview-warning {
+  color: #935600;
+  font-size: 12.5px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-effect .receipt-preview-immutable {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-exception {
+  display: grid;
+  gap: 4px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-result-status {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-result-status[role="status"] {
+  background: var(--tint);
+  color: var(--wine);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .receipt-result-status[role="alert"] {
+  background: var(--tint);
+  color: var(--wine);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items,
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items table,
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items caption,
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items caption {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items th,
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items th {
+  height: 36px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items td,
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items td {
+  height: auto;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items tbody tr:last-child td,
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items tbody tr:hover td,
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items tbody tr:hover td {
+  background: var(--page);
+}
+
+.transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items td:first-child,
+.transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items td:first-child {
+  font-weight: 600;
+}
+
+/* Móvil: hoja completa, tarjetas en vez de tablas y objetivos táctiles de 44px. */
 @media (max-width: 600px) {
-  .receipt-preview-table :is(table, tbody, tfoot) { display: block; width: 100%; }
-  .receipt-preview-table thead { display: none; }
-  .receipt-preview-table tr {
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: white;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > .transfer-decision-body {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer {
+    padding: 12px;
+    gap: 8px;
+    box-shadow: none;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button {
+    flex: 1 1 160px;
+    min-height: 44px;
+    padding: 10px 12px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table table,
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 10px;
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table td:first-child,
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table td:nth-child(3),
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table td:last-child {
+    text-align: left;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table input {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-advisory {
+    padding: 12px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table table,
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tbody,
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tfoot {
+    display: block;
+    width: 100%;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tr {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px 8px;
     padding: 12px;
     border-bottom: 1px solid var(--border);
   }
-  .receipt-preview-table tfoot tr { border-bottom: 0; }
-  .receipt-preview .receipt-preview-table td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
-  .receipt-preview-table :is(td:first-child, td:last-child) { grid-column: 1 / -1; }
-  .receipt-preview-table td[data-label]::before {
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table tfoot tr {
+    border-bottom: 0;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table td:first-child,
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-table td[data-label]::before {
     content: attr(data-label);
     display: block;
+    margin-bottom: 4px;
     color: var(--muted);
     font-size: 11px;
-    margin-bottom: 4px;
+    font-weight: 600;
+    line-height: 1.3;
   }
-}
 
-/* Capture only; review and immutable historical receipt tables are unchanged. */
-.receipt-capture { display: grid; gap: 16px; min-width: 0; }
-.receipt-capture .receipt-capture-intro { color: var(--muted); }
-.receipt-capture-table { border: 1px solid var(--border); border-radius: 4px; }
-.receipt-capture-table table { table-layout: fixed; min-width: 0; }
-.receipt-capture .receipt-capture-table :is(th, td) {
-  padding: 10px 12px;
-  height: auto;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-.receipt-capture-table th { background: #fdfbfc; }
-.receipt-capture-table th:first-child { width: 28%; }
-.receipt-capture-table th:nth-child(2) { width: 26%; }
-.receipt-capture-table th:nth-child(3) { width: 16%; }
-.receipt-capture-table :is(th, td):nth-child(3) { text-align: center; }
-.receipt-capture-table :is(th, td):last-child { text-align: center; }
-.receipt-capture-table tbody tr:last-child td { border-bottom: 0; }
-.receipt-capture-table strong { display: block; font-weight: 500; }
-.receipt-capture-table small { display: block; color: var(--muted); }
-.receipt-capture-table input {
-  width: 112px;
-  max-width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  text-align: center;
-}
-.receipt-capture-table button { margin-top: 8px; max-width: 100%; height: auto; min-height: 44px; white-space: normal; }
-.receipt-catalog-panel, .receipt-capture-advisory {
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: #f9f6f7;
-  min-width: 0;
-}
-.receipt-catalog-panel h3 { margin: 0; font-size: 14px; font-weight: 500; }
-.receipt-catalog-panel > p { margin-top: 4px; color: var(--muted); }
-.receipt-catalog-controls { display: flex; gap: 8px; margin-top: 12px; }
-.receipt-catalog-controls select { flex: 1 1 0; min-width: 0; width: 100%; }
-.receipt-catalog-controls :is(select, button) { min-height: 44px; height: auto; }
-.receipt-catalog-controls button { flex: 0 0 auto; white-space: normal; }
-.receipt-capture-advisory p + p { margin-top: 6px; color: var(--muted); font-size: 12px; }
-.receipt-capture [role="alert"] { color: #9b2424; }
-@media (max-width: 600px) {
-  .receipt-capture-table table, .receipt-capture-table tbody { display: block; width: 100%; }
-  .receipt-capture-table thead { display: none; }
-  .receipt-capture-table tr {
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-preview-effect {
+    padding: 12px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items table,
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items tbody,
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items tfoot,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items table,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items tbody,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items tfoot {
+    display: block;
+    width: 100%;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items thead,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items caption,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items caption {
+    display: block;
+    padding: 10px 12px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items tr,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px 12px;
+    gap: 8px 10px;
     padding: 12px;
     border-bottom: 1px solid var(--border);
   }
-  .receipt-capture-table tr:last-child { border-bottom: 0; }
-  .receipt-capture .receipt-capture-table td { display: block; padding: 0; border: 0; min-width: 0; }
-  .receipt-capture-table td:first-child, .receipt-capture-table td:nth-child(2) { grid-column: 1 / -1; }
-  .receipt-capture-table :is(td:nth-child(3), td:last-child) { text-align: left; }
-  .receipt-capture-table td[data-label]::before {
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items tr:last-child,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items tr:last-child {
+    border-bottom: 0;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items td,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items td:first-child,
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items td:last-child,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items td:first-child,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal .transfer-detail-items td[data-label]::before,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery .transfer-detail-items td[data-label]::before {
     content: attr(data-label);
     display: block;
+    margin-bottom: 4px;
     color: var(--muted);
     font-size: 11px;
-    margin-bottom: 4px;
+    font-weight: 600;
+    line-height: 1.3;
   }
-  .receipt-capture-table input { width: 100%; }
-  .receipt-catalog-controls { flex-direction: column; }
-  .receipt-catalog-controls button { width: 100%; }
+
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery {
+    padding: 12px;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery button {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header > button,
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery button,
+  .transfer-receipt[data-transfer-stage="receipt"] .receipt-capture-table input {
+    transition: none;
+  }
+
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > header > button:not(:disabled):active,
+  .transfer-receipt[data-transfer-stage="receipt"] .transfer-receipt-modal > footer > button:not(:disabled):active,
+  .transfer-receipt[data-transfer-stage="receipt"] > .transfer-decision-recovery button:not(:disabled):active {
+    transform: none;
+  }
 }
