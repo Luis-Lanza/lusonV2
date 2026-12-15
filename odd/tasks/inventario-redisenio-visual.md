@@ -81,15 +81,16 @@ móvil (en móvil la pantalla usa el layout de tarjetas existente).
 - T1 · S7-S8 · e2e visual-audit spec (RED primero): `apps/web/e2e/inventory/visual-audit.spec.ts`
   inicia sesión con el harness, abre `#/inventario` en las tres anchuras, afirma
   `scrollWidth <= innerWidth`, que no hay controles fuera del viewport y guarda capturas por anchura ·
-  pendiente
+  hecho (RED observado: marker ausente a 1440; GREEN 5/5; commit 93df476)
 - T2 · S4-S5 · estructura UI de `apps/web/src/app/inventory.tsx`: subcomponentes visuales con la misma
   lógica, contenedor `.inventory-view`, franja de métricas/encabezado y jerarquía de números en tabla y
-  tarjetas, sin cambiar handlers ni firmas · pendiente
+  tarjetas, sin cambiar handlers ni firmas · hecho (commit a8e2dd9)
 - T3 · S3, S6, S7 · `apps/web/src/inventory.css`: escala tipográfica, espaciado, alineación, filtros,
-  tabla y tarjetas bajo `.inventory-view`, respetando los tokens `:root` · pendiente
+  tabla y tarjetas bajo `.inventory-view`, respetando los tokens `:root` · hecho (commit a8e2dd9)
 - T4 · S8 · verificación completa: `npm --prefix apps/web test`, `lint`, `typecheck`, `build`,
   `./scripts/test-e2e.sh --grep visual-audit` con capturas revisadas a 1440/768/390, y commit por
-  unidad de trabajo · pendiente
+  unidad de trabajo · hecho (vitest 5872/5872, lint 0 errores, typecheck/build ok, audit GREEN 5/5,
+  capturas 1440/768/390 revisadas, spot check de re-corrida verde 5/5; commits 93df476, a8e2dd9)
 
 ## Log
 
