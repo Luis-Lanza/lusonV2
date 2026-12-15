@@ -9,6 +9,7 @@ import { TransferAPIError } from './transferAPI';
 import TransferDate from '../../shared/TransferDate';
 import { Icon } from '../../shared/ui/icons';
 import { useTransferModalFocus, type TransferModalFocusBinding } from './transferModalFocus';
+import './transfer-decision.css';
 
 export interface TransferDecisionProps {
   controller: TransferController;
@@ -116,12 +117,12 @@ export default function TransferDecision(props: TransferDecisionProps) {
     focus.begin();
     setReview({ fence, record: captureDecisionRecord(record), action, trigger });
   };
-  const actions = canReview && !(result && result.id === record.id) ? <div className="transfer-decision-actions">
+  const actions = canReview && !(result && result.id === record.id) ? <div className="transfer-decision-actions transfer-decision-choices">
     <button type="button" className="primary" disabled={!!unresolved} onClick={event => open('approve', event.currentTarget)}>Aprobar {record.kind === 'send_to_warehouse' ? 'envío' : 'solicitud'}</button>
     <button type="button" className="transfer-reject" disabled={!!unresolved} onClick={event => open('reject', event.currentTarget)}>Rechazar {record.kind === 'send_to_warehouse' ? 'envío' : 'solicitud'}</button>
     <p>Cada acción abrirá un paso de confirmación.</p>
   </div> : null;
-  return <div className="transfer-decision">
+  return <div className="transfer-decision" data-transfer-stage="decision">
     {attempt && <section className="transfer-decision-recovery" aria-label="Recuperación de decisión">
       <h3>{unresolved ? 'Decisión pendiente de confirmación' : 'Resultado confirmado'}</h3>
       <p>{attempt.original.reference} · {attempt.action === 'approve' ? 'Aprobación' : 'Rechazo'} de la solicitud completa</p>
@@ -152,8 +153,10 @@ export default function TransferDecision(props: TransferDecisionProps) {
           else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first.focus(); }
         }
       }}>
-      <header><div><h2 id="decision-title">{reviewConfirmed ? `${reviewSubject} ${transferStatusLabel(reviewResult)} confirmada` : reviewResult ? `Resultado de la ${reviewSubject.toLowerCase()}: ${transferStatusLabel(reviewResult)}` : visibleReview.action === 'approve' ? 'Confirmar aprobación' : 'Confirmar rechazo'}</h2>
-        <p>{visibleReview.record.reference} · {visibleReview.record.origin_location_name} → {visibleReview.record.destination_location_name}</p></div>
+      <header className="transfer-decision-header"><div className="transfer-decision-subject">
+        <span className="transfer-decision-state">{transferStatusLabel(reviewResult ?? visibleReview.record)}</span>
+        <h2 id="decision-title">{reviewConfirmed ? `${reviewSubject} ${transferStatusLabel(reviewResult)} confirmada` : reviewResult ? `Resultado de la ${reviewSubject.toLowerCase()}: ${transferStatusLabel(reviewResult)}` : visibleReview.action === 'approve' ? 'Confirmar aprobación' : 'Confirmar rechazo'}</h2>
+        <p className="transfer-decision-route"><span className="transfer-decision-reference">{visibleReview.record.reference}</span> · <span className="transfer-decision-endpoints">{visibleReview.record.origin_location_name} → {visibleReview.record.destination_location_name}</span></p></div>
         <button ref={close} type="button" aria-label="Cerrar confirmación" disabled={busy} onClick={dismiss}>×</button>
       </header>
       <div className="transfer-decision-body">

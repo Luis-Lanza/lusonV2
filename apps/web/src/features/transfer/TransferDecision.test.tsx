@@ -118,6 +118,19 @@ it.each(['approve', 'reject'] as const)('shows the U1 %s confirmation as a read-
   expect(screen.getByRole('button', { name: action === 'approve' ? 'Aprobar solicitud' : 'Rechazar solicitud' })).toHaveFocus();
 });
 
+it('marks the decision stage and presents the decision subject above metadata', () => {
+  const f = fixture();
+  render(f.element());
+  const stage = document.querySelector('[data-transfer-stage="decision"]');
+  expect(stage).toHaveClass('transfer-decision');
+  const dialog = open('approve');
+  const subject = dialog.querySelector('.transfer-decision-header .transfer-decision-subject') as HTMLElement | null;
+  expect(subject).not.toBeNull();
+  expect(within(subject!).getByRole('heading', { name: 'Confirmar aprobación' })).toBeVisible();
+  expect(subject!.querySelector('.transfer-decision-state')).toHaveTextContent('Pendiente de aprobación');
+  expect(subject!.querySelector('.transfer-decision-route')).toHaveTextContent('TR-9007199254740993 · Almacén → Sucursal A');
+});
+
 it.each(['approve', 'reject'] as const)('reuses compact %s confirmation for destination warehouse without preparing a decision', action => {
   const f = fixture(2, 1, 1);
   const start = vi.spyOn(f.controller.decisionRecovery!, 'start');

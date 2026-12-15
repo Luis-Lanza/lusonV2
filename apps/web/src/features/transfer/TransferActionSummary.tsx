@@ -16,7 +16,7 @@ export default function TransferActionSummary({ counts, busy, unavailable, locat
   const activate = (event: MouseEvent<HTMLButtonElement>, action: () => void) => {
     if (!event.currentTarget.closest('[inert]')) action();
   };
-  return <section className={`transfer-action-summary${compact ? ' transfer-action-summary-compact' : ''}`}
+  return <section className={`transfer-action-summary${compact ? ' transfer-action-summary-compact' : ''}`} data-transfer-stage="actions"
     aria-label={compact ? 'Acciones pendientes de tu ubicación' : 'Contadores de solicitudes'} aria-busy={busy}>
     <div className="transfer-action-summary-top">
       <div className="transfer-action-summary-copy">

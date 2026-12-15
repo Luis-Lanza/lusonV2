@@ -114,6 +114,18 @@ describe('F7 compact creator cancellation', () => {
 });
 
 describe('C2 creator cancellation confirmation through existing UI', () => {
+  it('marks the cancellation stage and presents the cancellation subject above metadata', async () => {
+    const f = fixture();
+    const modal = await open();
+    const stage = modal.closest('[data-transfer-stage="cancellation"]');
+    expect(stage).toHaveClass('transfer-cancellation');
+    const subject = modal.querySelector('.transfer-decision-header .transfer-decision-subject') as HTMLElement | null;
+    expect(subject).not.toBeNull();
+    expect(within(subject!).getByRole('heading', { name: 'Confirmar cancelación' })).toBeVisible();
+    expect(subject!.querySelector('.transfer-decision-state')).toHaveTextContent('Pendiente de aprobación');
+    expect(subject!.querySelector('.transfer-decision-route')).toHaveTextContent('TR-001 · Almacén → Sucursal A');
+    expect(f.fetch.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+  });
   it.each([false, true])('reviews immutable request before one explicit POST and blocks busy keyboard dismissal (approved=%s)', async approved => {
     const held = deferred();
     const f = fixture(approved, (url, init) => url.endsWith('/cancel') && init.method === 'POST' ? held.promise : undefined);

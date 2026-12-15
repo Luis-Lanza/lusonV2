@@ -99,11 +99,11 @@ export default function TransferCancellation(props: TransferCancellationProps) {
     focus.begin();
     setReview({ fence, record: captureDecisionRecord(record), trigger });
   };
-  const actions = canCancel ? <div className="transfer-decision-actions">
+  const actions = canCancel ? <div className="transfer-decision-actions transfer-cancellation-choices">
     <button type="button" disabled={!!unresolved} onClick={event => open(event.currentTarget)}>Cancelar {record?.kind === 'direct_shipment' ? 'envío' : record?.kind === 'send_to_warehouse' ? 'propuesta' : 'solicitud'}</button>
     <p>Solo la ubicación creadora puede cancelar antes del despacho.</p>
   </div> : null;
-  return <div className="transfer-cancellation">
+  return <div className="transfer-cancellation" data-transfer-stage="cancellation">
     {attempt && <section className="transfer-decision-recovery" aria-label="Recuperación de cancelación">
       <h3>{unresolved ? 'Cancelación pendiente de confirmación' : 'Resultado confirmado'}</h3>
       <p>{attempt.original.reference} · Cancelación de {cancellationSubject(attempt.original)}</p>
@@ -133,8 +133,10 @@ export default function TransferCancellation(props: TransferCancellationProps) {
           else if (!event.shiftKey && (document.activeElement === last || document.activeElement === dialog.current)) { event.preventDefault(); first.focus(); }
         }
       }}>
-      <header><div><h2 id="cancellation-title">Confirmar cancelación</h2>
-        <p>{visibleReview.record.reference} · {visibleReview.record.origin_location_name} → {visibleReview.record.destination_location_name}</p></div>
+      <header className="transfer-decision-header"><div className="transfer-decision-subject">
+        <span className="transfer-decision-state">{transferStatusLabel(visibleReview.record)}</span>
+        <h2 id="cancellation-title">Confirmar cancelación</h2>
+        <p className="transfer-decision-route"><span className="transfer-decision-reference">{visibleReview.record.reference}</span> · <span className="transfer-decision-endpoints">{visibleReview.record.origin_location_name} → {visibleReview.record.destination_location_name}</span></p></div>
         <button ref={close} type="button" aria-label="Cerrar confirmación de cancelación" disabled={busy} onClick={dismiss}>×</button></header>
       <div className="transfer-decision-body">
         <TransferItems record={visibleReview.record} compact confirmation cancellation />

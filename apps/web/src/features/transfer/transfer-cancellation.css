@@ -1,14 +1,292 @@
-/* Shared compact confirmation geometry; cancellation owns its destructive action. */
-.transfer-cancellation-confirmation > footer .primary {
-  background: #991515;
+/* Confirmación de cancelación (T3, S2-S6, S8, S9). Todo se alcanza a través de
+   `.transfer-cancellation`; el diálogo y la recuperación usan el camino de hijo directo para
+   no tocar decisión, despacho ni recepción, que quedan anidados alrededor. Sólo tokens de
+   `:root` y los neutros ya aprobados; la acción destructiva conserva su rojo. */
+
+main.inventory-main .transfer-cancellation { min-width: 0; max-width: 100%; }
+
+/* ------------------------------------------------------------------ */
+/* Banda de recuperación                                               */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfer-cancellation > .transfer-decision-recovery {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--page);
+  color: #242124;
+  overflow-wrap: anywhere;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-recovery h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.3; }
+main.inventory-main .transfer-cancellation > .transfer-decision-recovery p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+main.inventory-main .transfer-cancellation > .transfer-decision-recovery p[role="status"] { color: #242124; }
+main.inventory-main .transfer-cancellation > .transfer-decision-recovery p[role="alert"] { color: #991515; font-weight: 600; }
+main.inventory-main .transfer-cancellation > .transfer-decision-recovery button {
+  justify-self: start;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: white;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-recovery button:not(:disabled):hover {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-recovery button:not(:disabled):active { transform: translateY(1px); }
+
+/* ------------------------------------------------------------------ */
+/* Disparador en el detalle: secundaria destructiva clara              */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfer-cancellation .transfer-decision-actions.transfer-cancellation-choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+main.inventory-main .transfer-cancellation .transfer-cancellation-choices > button {
+  width: auto;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  max-width: 100%;
+  padding: 10px 16px;
+  border-color: #ccaaaa;
+  border-radius: 6px;
+  background: white;
+  color: #991515;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+main.inventory-main .transfer-cancellation .transfer-cancellation-choices > button:not(:disabled):hover {
   border-color: #991515;
+  background: var(--tint);
+  color: #991515;
 }
-.transfer-cancellation-confirmation .transfer-impact {
-  border-left-color: #991515;
+main.inventory-main .transfer-cancellation .transfer-cancellation-choices > button:not(:disabled):active { transform: translateY(1px); }
+
+/* ------------------------------------------------------------------ */
+/* Diálogo: el sujeto es la cancelación                                */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal {
+  width: min(640px, 100%);
+  min-width: 0;
+  max-height: 92dvh;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 12px 32px #24212433;
 }
-.transfer-cancellation-confirmation .transfer-impact > p {
-  display: block;
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--border);
 }
-.transfer-cancellation-confirmation .transfer-impact > p + p {
-  margin-top: 8px;
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-header > .transfer-decision-subject {
+  flex: 1 1 220px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+main.inventory-main .transfer-cancellation .transfer-decision-subject > .transfer-decision-state {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+main.inventory-main .transfer-cancellation .transfer-decision-subject > h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+main.inventory-main .transfer-cancellation .transfer-decision-subject > .transfer-decision-route {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+main.inventory-main .transfer-cancellation .transfer-decision-route > .transfer-decision-reference {
+  color: var(--muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+main.inventory-main .transfer-cancellation .transfer-decision-route > .transfer-decision-endpoints { color: #242124; font-weight: 600; }
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-header > button {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-header > button:not(:disabled):hover {
+  border-color: var(--border);
+  background: var(--tint);
+  color: var(--wine);
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-header > button:not(:disabled):active { transform: translateY(1px); }
+
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body > p[role="status"] { color: #242124; }
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body > p[role="alert"] { color: #991515; font-weight: 600; }
+
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body > .transfer-impact {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid #991515;
+  border-radius: 6px;
+  background: var(--page);
+  color: #242124;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body > .transfer-impact > h3 {
+  margin: 0;
+  color: #242124;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body > .transfer-impact > p { display: block; margin: 0; }
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body > .transfer-impact > p + p { margin-top: 0; }
+
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--page);
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > footer > button {
+  flex: 0 1 auto;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  max-width: 100%;
+  padding: 10px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > footer > button:not(:disabled):hover {
+  border-color: var(--border);
+  background: var(--tint);
+  color: var(--wine);
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > footer > .primary {
+  border-color: #991515;
+  background: #991515;
+  color: white;
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > footer > .primary:not(:disabled):hover {
+  border-color: #991515;
+  background: #991515;
+  color: white;
+  filter: brightness(.92);
+}
+main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > footer > button:not(:disabled):active { transform: translateY(1px); }
+
+/* ------------------------------------------------------------------ */
+/* Móvil: 44px y una sola columna                                      */
+/* ------------------------------------------------------------------ */
+@media (max-width: 600px) {
+  main.inventory-main .transfer-cancellation > .transfer-decision-recovery { padding: 12px; }
+  main.inventory-main .transfer-cancellation > .transfer-decision-recovery button { width: 100%; justify-self: stretch; }
+  main.inventory-main .transfer-cancellation .transfer-decision-actions.transfer-cancellation-choices {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  main.inventory-main .transfer-cancellation .transfer-cancellation-choices > button { width: 100%; }
+  main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal { width: 100%; max-height: 94dvh; }
+  main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-header { padding: 12px 14px 10px; }
+  main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-header > button {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > .transfer-decision-body { padding: 12px 14px; gap: 12px; }
+  main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > footer { padding: 12px 14px; }
+  main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal > footer > button { flex: 1 1 140px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main.inventory-main .transfer-cancellation > .transfer-decision-recovery button,
+  main.inventory-main .transfer-cancellation .transfer-cancellation-choices > button,
+  main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal button { transition: none; }
+  main.inventory-main .transfer-cancellation > .transfer-decision-recovery button:not(:disabled):active,
+  main.inventory-main .transfer-cancellation .transfer-cancellation-choices > button:not(:disabled):active,
+  main.inventory-main .transfer-cancellation > .transfer-decision-backdrop > .transfer-decision-modal button:not(:disabled):active { transform: none; }
 }
