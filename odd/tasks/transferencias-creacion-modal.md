@@ -52,6 +52,16 @@ S8. Verificación completa al cierre: `npx vitest run` (apps/web), `lint`, `type
 `./scripts/test-e2e.sh --grep 'visual-audit|creation-modal'` verde, capturas revisadas, commits por
 unidad de trabajo en la rama de la serie.
 
+
+S11. Corrección del humano tras ver el modal vivo (L5): el fondo del modal no se borra — el listado
+de transferencias queda montado detrás del diálogo (el shell deja de reemplazar la pantalla al
+componer; `app/shell.tsx`/`app/screens.tsx` montan el listado con el modal superpuesto). El enlace
+«Volver a transferencias» dentro del modal desaparece (lo cubren X, Esc y el cierre por fondo).
+Clic en el fondo cierra el modal **por el mismo camino que X/Esc**: pasa por los guards de cierre
+existentes (la cautela de descarte del carrito se respeta; nunca se pierde un borrador por un clic
+fuera). La auditoría e2e (S7) suma la aserción de que el listado sigue presente en el DOM detrás
+del diálogo.
+
 ## Tasks
 
 - T1 · S7 · spec e2e de auditoría del modal de creación (RED primero) · hecho (RED: diálogo
@@ -66,9 +76,24 @@ unidad de trabajo en la rama de la serie.
   specs e2e de transferencias pasan con el modal)
 - T4 · S8 · verificación completa + commits · hecho (commits 5f1889c feat + docs, push a
   origin/feat/inventario-redisenio-visual)
+- T5 · S11 · el listado queda montado detrás del modal, fuera «Volver a transferencias», el clic
+  en el fondo cierra por los guards de cierre · hecho (`CreationScreen` renderiza
+  TransfersScreen + TransferCreation; audit e2e afirma listado montado detrás; clic de fondo pasa
+  por changeFlow('back') = cautela de descarte respetada; vitest 5880/5880, lint, typecheck y
+  build verdes, ambas auditorías verdes, spot check exit 0; 15 edits quirúrgicos de tests
+  itemizados en el handoff)
 
 ## Log
 
 - L1. Pedido del humano, verbatim: «perfecto pa, ahora sigamos rediseniando transferencias, cuando
   le damos a crear envio [captura] dale esto, quiero que mejor esto sea un modal y lo rediseniemos
   para que tenga mas sentido que opinas?». Opinión dada y aceptada: modal grande con todo el flujo.
+
+- L5. Correcciones del humano tras probar el modal, verbatim: «porque se borra el fondo y el modal
+  esta horrible, no debe haber ese boton de volve a transferencias y clickeando en el fondo
+  deberia cerrarse». Reabre el contenedor (S11, T5): el fondo vacío venía del shell, que hoy
+  reemplaza la pantalla de transfers al componer.
+
+- L6. T5 verificado por el orquestador: captura 1440 revisada (listado atenuado detrás, modal sin
+  enlace de vuelta), diff de screens.tsx y de tests quirúrgicos revisado, spot check de re-corrida
+  verde (exit 0). Commits en la rama de la serie.
