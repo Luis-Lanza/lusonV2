@@ -81,7 +81,10 @@ razón; es un cambio ordenado por el humano, no un ajuste para que un test pase.
   `transfer-list.css`, DOM de R05-U2 intacto; encabezado ~90→~52px, banda ~220→~75px a 1440;
   commit 19d25b6)
 - T6 · S10 · corrección fina de la banda y el encabezado: CTA «Ver acciones pendientes» pegado al
-  borde derecho, sin desplegable «Sobre los totales», sin «Volver al inventario» · pendiente
+  borde derecho, sin desplegable «Sobre los totales», sin «Volver al inventario» · hecho (CSS +
+  remoción real del botón del listado; 8 pins de App.test.tsx re-enrutados al nav del shell y 1
+  ausencia, 1 pin de TransferPending.test.tsx a ausencia; vitest 5872/5872, lint, typecheck y build
+  verdes, auditoría 6/6 y spot check exit 0; commit 98bb54f)
 
 ## Log
 
