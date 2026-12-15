@@ -17,7 +17,9 @@ import { expect, openTransferList, test, warehouseSessionState } from './harness
  *    dentro de él;
  *  - el documento no se mueve de costado (`document.documentElement.scrollWidth <= window.innerWidth`);
  *  - ningún control del diálogo se sale del borde izquierdo o derecho del viewport;
- *  - el cuerpo del diálogo se desplaza dentro de sí mismo (el modal no estira el documento).
+ *  - el cuerpo del diálogo se desplaza dentro de sí mismo (el modal no estira el documento);
+ *  - el listado de transferencias sigue montado detrás del diálogo —en el DOM, sin `display:none` ni
+ *    `visibility:hidden`—: el fondo del modal no se borra (S11).
  *
  * Cada anchura deja su captura en la carpeta que la corrida conserva (`LUSON_E2E_OUTPUT_DIR` cuando el
  * arnés la declara, o el directorio de salida de Playwright en su defecto), bajo `creation-modal-visual/`,
@@ -59,6 +61,7 @@ interface Audit {
   readonly clipped: readonly ClippedElement[];
   readonly bodyScrollable: boolean;
   readonly kindStepVisible: boolean;
+  readonly listMountedBehind: boolean;
 }
 
 test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni recortes en 1440, 768 y 390 px',
@@ -125,6 +128,8 @@ test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni reco
         const kindStep = dialog?.querySelector<HTMLElement>('.creation-kind-step') ?? null;
         const kindStyle = kindStep === null ? null : getComputedStyle(kindStep);
         const kindRect = kindStep?.getBoundingClientRect();
+        const list = document.querySelector<HTMLElement>('main .transfer-pending');
+        const listStyle = list === null ? null : getComputedStyle(list);
         return {
           dialogCount: dialogs.length,
           scrollWidth: document.documentElement.scrollWidth,
@@ -134,6 +139,8 @@ test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni reco
           kindStepVisible: kindStyle !== null && kindStyle.display !== 'none'
             && kindStyle.visibility !== 'hidden' && !!kindRect
             && kindRect.width > 0 && kindRect.height > 0,
+          listMountedBehind: list !== null && listStyle !== null
+            && listStyle.display !== 'none' && listStyle.visibility !== 'hidden',
         };
       });
 
@@ -150,6 +157,8 @@ test('el flujo de creación vive en un diálogo etiquetado sin desbordes ni reco
       expect(audit.bodyScrollable,
         `a ${at} el cuerpo del diálogo no se desplaza dentro de sí mismo`).toBe(true);
       expect(audit.kindStepVisible, `a ${at} el paso del tipo no es visible dentro del diálogo`).toBe(true);
+      expect(audit.listMountedBehind,
+        `a ${at} el listado de transferencias no queda montado detrás del diálogo`).toBe(true);
       console.log(`creation-modal-audit: ${at} scrollWidth=${audit.scrollWidth} `
         + `innerWidth=${audit.innerWidth} captura=${audit.screenshot}`);
     }

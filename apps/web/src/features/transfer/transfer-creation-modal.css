@@ -101,13 +101,6 @@ main.inventory-main .creation-modal-body > p { overflow-wrap: anywhere; }
 /* ------------------------------------------------------------------ */
 /* Densidad del molde: la misma jerarquía tipográfica del listado       */
 /* ------------------------------------------------------------------ */
-main.inventory-main .creation-modal .creation-back {
-  box-sizing: border-box;
-  flex-shrink: 0;
-  min-height: 32px;
-  padding-right: 8px;
-}
-
 main.inventory-main .creation-modal .creation-recovery {
   display: flex;
   flex-wrap: wrap;
@@ -300,8 +293,6 @@ main.inventory-main .creation-modal-layer .creation-dialog button:focus-visible 
   main.inventory-main .creation-modal button,
   main.inventory-main .creation-modal input,
   main.inventory-main .creation-modal select { min-height: 44px; }
-
-  main.inventory-main .creation-modal .creation-back { min-height: 44px; }
 
   main.inventory-main .creation-modal .creation-kind-step button { min-height: 44px; }
 

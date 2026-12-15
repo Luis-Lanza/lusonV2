@@ -235,7 +235,9 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
     if (recovery.getCurrent(controller.getTransferAuthority)) { requestCaution(next); return; }
     const previous = heldRef.current;
     if (previous?.owner === key && previous.cart.lines.length) {
-      trigger.current = next === 'back' ? document.getElementById('creation-back') : picker.current;
+      // The «Volver a transferencias» link is gone (X, Esc and the backdrop cover the exit), so the
+      // focus the caution restores on cancellation is the modal's own X.
+      trigger.current = next === 'back' ? close.current : picker.current;
       setPending(next); return;
     }
     applyFlow(next);
@@ -258,10 +260,10 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
     read.current('manual'); picker.current?.focus();
   }
   function closeDialog() { if (!current() || inFlight) return; setPending(null); trigger.current?.focus(); }
-  // Every close of the modal — Esc, the X, «Volver», the confirmed back with a conserved attempt —
-  // goes to the list the shell mounts in this screen's place. The trigger the modal opened from is
-  // that list's own CTA, and it is remounted by the same commit, so the restore is handed to the
-  // frame right after the swap instead of to a node this unmount destroys.
+  // Every close of the modal — Esc, the X, the backdrop click, the confirmed back with a conserved
+  // attempt — goes to the transfers list that stays mounted behind it. The trigger the modal opened
+  // from is that list's own CTA; the frame remounts the list screen on the close swap, so the
+  // restore is handed to the frame right after the swap instead of to a node this unmount destroys.
   function closeCreation() {
     if (!current() || inFlight || sendLock.current?.owner === key) return;
     onBack();
@@ -377,7 +379,14 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   // or the review, rendered beside it below — is open, this one steps out of the accessibility tree
   // so the operator's tree has exactly one dialog at a time.
   const innerDialogOpen = pending !== null || visibleReview !== null;
-  return <div className="creation-modal-layer">
+  // A click on the dimmed area around the dialog closes the modal through the same guarded path as
+  // the X and Escape (S11): the caution of a cart with content or a conserved attempt opens before
+  // anything is lost. Clicks that bubble up from inside the dialog —or while an inner dialog, the
+  // caution or the review, is open— are not the backdrop and close nothing.
+  return <div className="creation-modal-layer" onClick={event => {
+    if (event.target !== event.currentTarget || innerDialogOpen) return;
+    changeFlow('back');
+  }}>
     <section role="dialog" aria-modal="true" aria-labelledby="creation-title"
       aria-hidden={innerDialogOpen ? true : undefined}
       className="transfer-creation creation-modal" onKeyDown={modalKeyDown}>
@@ -385,7 +394,6 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
       <button ref={close} type="button" className="creation-modal-close" aria-label="Cerrar creación" disabled={inFlight} onClick={() => changeFlow('back')}>×</button></header>
     <div className="creation-modal-body">
     <p className="creation-breadcrumb">Transferencias / {title}</p>
-    <button id="creation-back" type="button" disabled={inFlight} className="creation-back" onClick={() => changeFlow('back')}>← Volver a transferencias</button>
     <p className="creation-intro">{direct ? 'Envío directo desde Almacén, sin aprobación del destino.' : 'Prepará una solicitud con el stock de su origen físico.'} La consulta no cambia tu ubicación asignada.</p>
     {snapshot && !visibleReview && <div className="creation-recovery" role="status"><p>{snapshot.phase === 'ready' ? 'Tenés una revisión preparada, todavía no enviada.' : 'Tenés un intento pendiente de confirmación.'}</p>
       <button type="button" disabled={inFlight} onClick={event => openReview(event.currentTarget)}>{snapshot.phase === 'ready' ? 'Retomar revisión' : 'Retomar misma solicitud'}</button>

@@ -1155,8 +1155,9 @@ describe('R04b2b App workspace entry', () => {
       expect(new Headers(call.init.headers).has('X-Luson-Passive')).toBe(false);
     }
     expect(screen.getByRole('button', { name: 'Transferencias' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /Volver a transferencias/ }));
-    await screen.findByRole('heading', { name: 'Transferencias' });
+    // The «Volver a transferencias» link is gone (S11): the modal's own X is the close affordance.
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar creación' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('link', { name: 'Inventario' })); await inventory();
     expect(screen.getByLabelText('Buscar marca, modelo o nombre')).toHaveValue('TOYO');
     expect(screen.getByLabelText('Marca')).toHaveValue('TOYO'); expect(screen.getByLabelText('Polaridad')).toHaveValue('L');
@@ -1247,7 +1248,7 @@ describe('R04b2c2 root lifetime', () => {
     expect(await screen.findByText('TR-1001')).toBeVisible(); expect(h.posts).toHaveLength(2);
     expect(JSON.parse(String(h.posts[1].body))).toEqual(first);
     expect(new Headers(h.posts[1].headers).get('X-CSRF-Token')).toBe('f'.repeat(43));
-    expect(h.mock.mock.calls.filter(([url]) => String(url).startsWith('/api/transfers') && url !== '/api/transfers/counts')).toHaveLength(2);
+    expect(h.mock.mock.calls.filter(([url]) => String(url) === '/api/transfers')).toHaveLength(2);
     passiveCounts(h.mock);
     expect(AppSource.instances.filter(instance => instance.readyState !== 2)).toHaveLength(1);
   });
@@ -1256,7 +1257,8 @@ describe('R04b2c2 root lifetime', () => {
     fireEvent.click(screen.getByRole('button', { name: /Almacén.*Solo consulta/ })); await inventory();
     fireEvent.change(screen.getByLabelText('Buscar marca, modelo o nombre'), { target: { value: 'kept-query' } }); await inventory();
     await r04b2c2OpenAndLose(); fireEvent.click(screen.getByRole('button', { name: 'Cerrar revisión' }));
-    fireEvent.click(screen.getByRole('button', { name: '← Volver a transferencias' }));
+    // S11: the «Volver a transferencias» link is gone; the X opens the same guarded caution.
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar creación' }));
     fireEvent.click(screen.getByRole('button', { name: 'Volver conservando el intento' }));
     await screen.findByRole('heading', { name: 'Transferencias' });
     fireEvent.click(screen.getByRole('link', { name: 'Inventario' })); await inventory();
@@ -1294,7 +1296,8 @@ describe('R04c Pending navigation', () => {
     const attempt = JSON.parse(String(h.posts[0].body));
     fireEvent.click(screen.getByRole('button', { name: 'Cerrar revisión' }));
     expect(screen.getByRole('button', { name: 'Transferencias' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: '← Volver a transferencias' }));
+    // S11: the X replaces the removed «Volver a transferencias» link on the same guarded path.
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar creación' }));
     fireEvent.click(screen.getByRole('button', { name: 'Volver conservando el intento' }));
     await screen.findByText('0 transferencias'); expect(h.posts).toHaveLength(1);
     fireEvent.click(screen.getByRole('link', { name: 'Inventario' })); await inventory();
@@ -1363,12 +1366,15 @@ describe('R05-U1 creation section', () => {
     fireEvent.click(screen.getByRole('button', { name: /Nueva transferencia/ })); chooseBattery();
     const add = await screen.findByRole('button', { name: 'Añadir Real response L' });
     transfersContext();
-    expect(screen.queryByRole('heading', { name: 'Transferencias' })).not.toBeInTheDocument();
+    // S11: the list stays mounted behind the dialog, so the frame keeps the list's own heading.
+    expect(screen.getByRole('heading', { name: 'Transferencias' })).toBeInTheDocument();
     expect(screen.getAllByLabelText('Tipo de transferencia')).toHaveLength(1);
     fireEvent.click(add);
-    fireEvent.click(screen.getByRole('button', { name: '← Volver a transferencias' }));
+    // S11: the «Volver a transferencias» link is gone; the X opens the same discard caution.
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar creación' }));
     expect(screen.getByRole('dialog')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Descartar selección' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await screen.findByRole('heading', { name: 'Transferencias' });
     expect(screen.getByRole('main')).toHaveAttribute('id', 'transferencias');
     expect(h.posts).toHaveLength(0);
@@ -1381,7 +1387,8 @@ describe('R05-U1 creation section', () => {
     }
     fireEvent.click(screen.getByRole('button', { name: /Nueva transferencia/ })); chooseBattery();
     await screen.findByRole('button', { name: 'Añadir Real response L' });
-    fireEvent.click(screen.getByRole('button', { name: '← Volver a transferencias' }));
+    // S11: the «Volver a transferencias» link is gone; the X is the close affordance.
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar creación' }));
     await screen.findByRole('heading', { name: 'Transferencias' });
   });
   it.each([false, true])('preserves warehouse list/detail/inventory at mobile=%s without creation reads or POST', async mobile => {
@@ -1501,14 +1508,19 @@ describe('R04c guarded success navigation', () => {
     fireEvent.change(screen.getByLabelText('Polaridad', { exact: true }), { target: { value: 'L' } }); await inventory();
     fireEvent.change(screen.getByLabelText('Filas por página'), { target: { value: '10' } }); await inventory();
     await r04cSend(); await screen.findByRole('heading', { name: 'Solicitud Pending confirmada' });
-    expect(h.mock.mock.calls.filter(([url, init]) => String(url).startsWith('/api/transfers') && url !== '/api/transfers/counts' && init?.method !== 'POST')).toHaveLength(0);
-    await waitFor(() => expect(countCalls(h.mock)).toHaveLength(2)); passiveCounts(h.mock);
+    expect(h.mock.mock.calls.filter(([url, init]) => String(url).startsWith('/api/transfers/') && url !== '/api/transfers/counts' && init?.method !== 'POST')).toHaveLength(0);
+    // S11: the list mounted behind the dialog reads its own counts lane, so the counts read is one
+    // on App mount, one on the list's mount, and two refreshes after the POST's invalidation (the
+    // badge's and the list's own).
+    await waitFor(() => expect(countCalls(h.mock)).toHaveLength(4)); passiveCounts(h.mock);
     fireEvent.click(screen.getByRole('button', { name: 'Ver detalle' }));
     await screen.findByRole('heading', { name: 'TR-9007199254740993' });
     const reads = h.mock.mock.calls.filter(([url]) => /^\/api\/transfers\/[1-9][0-9]*$/.test(String(url)));
-    await waitFor(() => expect(countCalls(h.mock)).toHaveLength(3));
+    // S11: the mounted list keeps its own counts lane here too, so the detail's counts read lands
+    // one later than before (mount, list mount, two post-send refreshes, detail's refresh).
+    await waitFor(() => expect(countCalls(h.mock)).toHaveLength(5));
     const counts = countCalls(h.mock);
-    expect(counts).toHaveLength(3); passiveCounts(h.mock);
+    expect(counts).toHaveLength(5); passiveCounts(h.mock);
     expect(counts[0][1]).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
     expect([...new Headers(counts[0][1]?.headers)]).toEqual([]);
     expect(counts[0][1]?.body).toBeUndefined();
@@ -1526,7 +1538,9 @@ describe('R04c guarded success navigation', () => {
     await screen.findByText('Enviando solicitud… No cambies la selección mientras se resuelve.');
     expect(screen.getByRole('button', { name: 'Transferencias' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Transferencias' })); fireEvent.click(screen.getByRole('link', { name: 'Inventario' }));
-    expect(screen.queryByRole('heading', { name: 'Transferencias' })).not.toBeInTheDocument();
+    // S11: composing keeps the list mounted behind the dialog, so what this line pins is that the
+    // creation modal —the screen the POST locks— is still the one mounted.
+    expect(document.querySelector('.creation-modal')).not.toBeNull();
     pending.resolve(new Response(JSON.stringify(r04cRecord()), { status: 201, headers: { 'Content-Type': 'application/json' } }));
     await screen.findByRole('button', { name: 'Ver detalle' }); expect(h.posts).toHaveLength(1);
   });

@@ -590,7 +590,7 @@ describe('R04b2c2 manual lifecycle', () => {
     const dialog = await selectAndReview(); const send = screen.getByRole('button', { name: 'Enviar solicitud' });
     act(() => { fireEvent.click(send); fireEvent.click(send); });
     expect(fetcher).toHaveBeenCalledTimes(1); expect(recovery.getCurrent(h.controller.getTransferAuthority)?.phase).toBe('inFlight');
-    for (const name of ['Cerrar revisión', 'Volver a editar', '← Volver a transferencias', 'Quitar Modelo 1', 'Aumentar Modelo 1']) {
+    for (const name of ['Cerrar revisión', 'Volver a editar', 'Cerrar creación', 'Quitar Modelo 1', 'Aumentar Modelo 1']) {
       // The creation modal steps out of the accessibility tree while the review dialog is open, so
       // its own exits are read through the stepped-out tree instead of the visible one.
       expect(screen.getByRole('button', { name, hidden: true })).toBeDisabled();
@@ -690,7 +690,7 @@ describe('R04b2c2 manual lifecycle', () => {
   it('warns on unknown back and keeps the canonical attempt instead of silently discarding', async () => {
     const h = harness(); const recovery = archived(h); const back = vi.fn();
     render(<TransferCreation controller={h.controller} metadata={metadata} recovery={recovery} loader={async source => catalog(source)} onBack={back} />); chooseBattery();
-    await screen.findByRole('button', { name: 'Retomar misma solicitud' }); fireEvent.click(screen.getByRole('button', { name: '← Volver a transferencias' }));
+    await screen.findByRole('button', { name: 'Retomar misma solicitud' }); fireEvent.click(screen.getByRole('button', { name: 'Cerrar creación' }));
     expect(back).not.toHaveBeenCalled(); expect(screen.getByRole('dialog')).toHaveTextContent('no al recargar o cerrar');
     fireEvent.click(screen.getByRole('button', { name: 'Volver conservando el intento' })); expect(back).toHaveBeenCalledOnce();
     expect(recovery.getCurrent(h.controller.getTransferAuthority)?.attempt.retry_key).toBe('private_attempt_key_1234');
@@ -835,6 +835,38 @@ describe('creation modal container', () => {
     const caution = screen.getByRole('dialog', { name: '¿Descartar la selección?' });
     expect(caution).toBeVisible();
     expect(screen.queryByRole('dialog', { name: 'Solicitar baterías' })).toBeNull();
+  });
+  // S11: the backdrop itself is a close affordance, and it closes through the same guarded path as
+  // the X and Escape — a cart with content raises the discard caution instead of losing the draft.
+  it('closes from a click on the modal backdrop through the same guarded path as the X', async () => {
+    const h = harness(); const back = vi.fn(); const loader = vi.fn<typeof loadSourceInventory>(async () => catalog());
+    render(<><button type="button" className="transfer-cta">Crear envío</button>
+      <TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={back} /></>);
+    fireEvent.click(document.querySelector('.creation-modal-layer')!);
+    expect(back).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Crear envío' })).toHaveFocus());
+  });
+  it('never loses a draft to a backdrop click: the discard caution opens and cancellation keeps the cart', async () => {
+    const h = harness(); const back = vi.fn(); const loader = vi.fn<typeof loadSourceInventory>(async () => catalog());
+    render(<><button type="button" className="transfer-cta">Crear envío</button>
+      <TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={back} /></>);
+    chooseBattery(); await screen.findByRole('button', { name: 'Añadir Modelo 1 L' }); fireEvent.click(add());
+    fireEvent.click(document.querySelector('.creation-modal-layer')!);
+    expect(back).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: '¿Descartar la selección?' })).toBeVisible();
+    // While the inner caution is open, clicks on the dimmed layer close nothing.
+    fireEvent.click(document.querySelector('.creation-modal-layer')!);
+    expect(screen.getByRole('button', { name: 'Conservar selección' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Conservar selección' }));
+    expect(screen.getByLabelText('Cantidad seleccionada Modelo 1')).toBeVisible();
+    expect(back).not.toHaveBeenCalled();
+  });
+  it('ignores clicks that bubble up from inside the dialog', async () => {
+    const h = harness(); const back = vi.fn(); const loader = vi.fn<typeof loadSourceInventory>(async () => catalog());
+    render(<TransferCreation controller={h.controller} metadata={metadata} loader={loader} onBack={back} />);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Solicitar baterías' })).getByText('Solicitar baterías'));
+    expect(back).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Solicitar baterías' })).toBeVisible();
   });
 });
 
