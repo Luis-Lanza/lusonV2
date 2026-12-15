@@ -308,6 +308,13 @@ main.inventory-main .creation-modal .creation-cart {
   padding: 0;
 }
 
+/* Las piezas del carrito no ceden altura: la columna es el contenedor con scroll propio, y un
+   hijo flex encogible aplanaría sus propias filas cuando el contenido la desborda — Firefox
+   aplasta cada línea del carrito hasta su min-height de fila y superpone el renglón del nombre
+   con el del paso (S13). Chromium no encoge, pero la corrección es del motor de presentación:
+   en un contenedor que se recorre, ningún hijo cede su altura. */
+main.inventory-main .creation-modal .creation-cart > * { flex-shrink: 0; }
+
 main.inventory-main .creation-modal .creation-cart > header { padding: 10px 16px 8px; }
 
 main.inventory-main .creation-modal .creation-cart-filter {
@@ -474,18 +481,25 @@ main.inventory-main .creation-modal .creation-cart-footer .primary:not(:disabled
    desplazamiento interno. Debajo de 900px las columnas se apilan y el cuerpo vuelve a desplazarse
    entero, como la hoja móvil. */
 @media (min-width: 900px) {
-  main.inventory-main .creation-modal .creation-workspace {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 12px;
-    min-height: 300px;
-  }
+  /* El fieldset del área de trabajo deja de tener caja propia (S13): sus hijos pasan a ser ítems
+     directos del cuerpo del diálogo, cuya altura es la definida del modal. Chromium reparte el
+     contenido de un fieldset flexible sin conocer la altura que el cuerpo le presta — la grilla
+     crecía con su contenido y el scroll terminaba en el cuerpo en lugar de las columnas —, y el
+     contenido que no se conoce es el que dejó que un carrito lleno aplastara sus filas en Firefox.
+     Con display: contents la cadena de alturas es definida en los dos motores: la banda de ruta y
+     el paso del tipo miden lo suyo y el resto es de la grilla. */
+  main.inventory-main .creation-modal .creation-workspace { display: contents; }
 
   main.inventory-main .creation-modal .creation-workspace > * { flex: 0 0 auto; }
 
-  main.inventory-main .creation-modal .creation-grid {
-    flex: 1 1 auto;
+  /* La regla del catch-all anterior ganaría por especificidad ((0,3,1) contra (0,2,1)) y dejaría la
+     grilla sin crecer: su propio selector repite el camino del workspace para ganarle de verdad. */
+  main.inventory-main .creation-modal .creation-workspace > .creation-grid {
+    /* La base cero hace la altura de las columnas independiente del contenido: el espacio libre
+       bajo la banda de ruta y el paso del tipo se reparte entero entre las dos columnas, y un
+       carrito lleno nunca estira la grilla por debajo del cuerpo — el scroll vive dentro de cada
+       columna (S12), no en el cuerpo del modal. */
+    flex: 1 1 0%;
     align-items: stretch;
     min-height: 0;
     grid-template-columns: minmax(0, 1fr) minmax(320px, 360px);
