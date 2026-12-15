@@ -592,7 +592,7 @@
   }
 
   .review-backdrop[data-transfer-stage="review"] .transfer-review > footer {
-    flex-direction: column-reverse;
+    flex-direction: column;
     gap: 8px;
     padding: 12px;
     box-shadow: none;
