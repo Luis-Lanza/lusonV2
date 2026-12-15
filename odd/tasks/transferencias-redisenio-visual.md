@@ -81,7 +81,9 @@ en la misma rama de la serie.
   3d78fef (feat), push a origin/feat/inventario-redisenio-visual)
 
 - T5 · S9 · pasada de densidad: encabezado compacto de una línea y banda de atención de una fila,
-  conservando todos los textos que cubren tests y el contrato de accesibilidad · pendiente
+  conservando todos los textos que cubren tests y el contrato de accesibilidad · hecho (solo CSS en
+  `transfer-list.css`, DOM de R05-U2 intacto; vitest 5872/5872, lint, typecheck y build verdes,
+  auditoría 6/6 y spot check exit 0; encabezado ~90→~52px, banda ~220→~75px a 1440; commit 19d25b6)
 
 ## Log
 
