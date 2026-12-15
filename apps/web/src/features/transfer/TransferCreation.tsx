@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Kind, Metadata } from '../../domains/model';
+import './transfer-creation-modal.css';
 import { batteryRows, groupItems, rowLabel, validSearch } from '../../domains/model';
 import { filterSourceInventory, loadSourceInventory, SourceInventoryError } from './sourceInventory';
 import { addCartItem, cartStatus, createTransferCart, refreshCart, removeCartItem, setCartQuantity, reviewCart, restoreTransferCart } from './transferCart';
@@ -11,6 +12,7 @@ import type { TransferCart } from './transferCart';
 import { transferCatalogueKindLabels, transferCatalogueKinds, transferDirection, transferFlow, validTransferLocation } from '../../domains/transferModel';
 import type { TransferFlow } from '../../domains/transferModel';
 import type { SourceInventoryController, TransferAuthority, TransferController } from '../../useInventory';
+import { isTransferFocusTarget } from './transferModalFocus';
 
 export interface TransferCreationProps {
   controller: TransferController & SourceInventoryController;
@@ -60,6 +62,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const [error, setError] = useState('');
   const [quantityError, setQuantityError] = useState('');
   const [quantities, setQuantities] = useState<Record<number, string>>({});
+  const [cartFilter, setCartFilter] = useState('');
   const [filter, setFilter] = useState({ search: '', brand: '', polarity: '' as '' | 'L' | 'R' });
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState<TransferFlow | 'back' | 'edit' | 'discard' | null>(null);
@@ -71,6 +74,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const reviewTrigger = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLSelectElement>(null);
   const mounted = useRef(false);
   const sequence = useRef(0);
@@ -162,6 +166,14 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
     // read at call time through `read.current`, so neither can restart it.
   }, [allowed, key, current, abortRead, cachedFlow, cachedKind, controller.subscribeSourceInventoryInvalidation]);
   useEffect(() => { if (pending) cancel.current?.focus(); else trigger.current?.focus(); }, [pending]);
+  // The modal exists from the first committed render that carries it (an owner fence may paint a
+  // notice first): its own close affordance is the first stop of the trap, taken exactly once.
+  const modalFocusTaken = useRef(false);
+  useEffect(() => {
+    if (modalFocusTaken.current || !close.current) return;
+    modalFocusTaken.current = true;
+    close.current.focus();
+  });
 
   // Do not even inspect held.cart, error strings or row inputs outside this fence.
   if (!allowed) return <section className="transfer-creation"><p role="status">La creación requiere una sesión activa asignada.</p></section>;
@@ -177,6 +189,13 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const location = (id: number) => metadata.locations.find(l => l.id === id)?.name ?? 'Ubicación no disponible';
   const sourceName = location(direction.origin_location_id);
   const status = cart ? cartStatus(cart, authority) : null;
+  // La pasada de densidad del carrito (S12): el buscador y el pie con el total son estado de
+  // presentación propio. Filtran las líneas que se renderizan, nunca las líneas guardadas.
+  const cartLines = cart?.lines ?? [];
+  const cartQuery = cartFilter.trim().toLowerCase();
+  const visibleCartLines = cartQuery === '' ? cartLines
+    : cartLines.filter(line => `${line.item.name} ${line.item.detail}`.toLowerCase().includes(cartQuery));
+  const cartUnits = status?.total ?? 0n;
   const rows = cart && kind !== null ? filterSourceInventory(cart.catalog, { ...filter, kind }) : [];
   const lastPage = Math.max(1, Math.ceil(rows.length / 25));
   const displayedPage = Math.min(page, lastPage);
@@ -224,7 +243,9 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
     if (recovery.getCurrent(controller.getTransferAuthority)) { requestCaution(next); return; }
     const previous = heldRef.current;
     if (previous?.owner === key && previous.cart.lines.length) {
-      trigger.current = next === 'back' ? document.getElementById('creation-back') : picker.current;
+      // The «Volver a transferencias» link is gone (X, Esc and the backdrop cover the exit), so the
+      // focus the caution restores on cancellation is the modal's own X.
+      trigger.current = next === 'back' ? close.current : picker.current;
       setPending(next); return;
     }
     applyFlow(next);
@@ -239,7 +260,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   }
   function applyFlow(next: TransferFlow | 'back') {
     if (!current()) return;
-    if (next === 'back') { onBack(); return; }
+    if (next === 'back') { closeCreation(); return; }
     abortRead(); fresh.current = false;
     heldRef.current = null; setHeld(null); flowRef.current = next; setFlow(next);
     setPending(null); setQuantities({}); setQuantityError(''); setError(''); setStale(false);
@@ -247,6 +268,18 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
     read.current('manual'); picker.current?.focus();
   }
   function closeDialog() { if (!current() || inFlight) return; setPending(null); trigger.current?.focus(); }
+  // Every close of the modal — Esc, the X, the backdrop click, the confirmed back with a conserved
+  // attempt — goes to the transfers list that stays mounted behind it. The trigger the modal opened
+  // from is that list's own CTA; the frame remounts the list screen on the close swap, so the
+  // restore is handed to the frame right after the swap instead of to a node this unmount destroys.
+  function closeCreation() {
+    if (!current() || inFlight || sendLock.current?.owner === key) return;
+    onBack();
+    window.setTimeout(() => {
+      const trigger = document.querySelector<HTMLElement>('.transfer-cta');
+      if (isTransferFocusTarget(trigger)) trigger.focus();
+    }, 0);
+  }
   function requestCaution(action: TransferFlow | 'back' | 'edit' | 'discard') {
     if (!current() || sendLock.current?.owner === key) return;
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -255,7 +288,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   function acknowledge() {
     const latest = current(); const archived = recovery.getCurrent(controller.getTransferAuthority);
     if (!latest || !pending || inFlight) return;
-    if (pending === 'back' && archived) { setPending(null); onBack(); return; }
+    if (pending === 'back' && archived) { setPending(null); closeCreation(); return; }
     if (archived) {
       const selected = heldRef.current;
       // Preparation must succeed before user-authorized discard, even for source changes.
@@ -290,7 +323,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   }
   function closeReview() {
     if (!current() || sendLock.current?.owner === key || recovery.getCurrent(controller.getTransferAuthority)?.phase === 'inFlight') return;
-    if (outcome?.owner === key) { onBack(); return; }
+    if (outcome?.owner === key) { closeCreation(); return; }
     setReview(null);
   }
   async function send(submit: (input: TransferCreateInput) => Promise<TransferCreateResult>) {
@@ -328,15 +361,47 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
       if (sendLock.current === job) { sendLock.current = null; if (current()) setSending(false); }
     }
   }
+  // The trap of the modal itself (S4): the background is inert for the focus flow while it is open,
+  // and Escape is its own close. When an inner dialog is open — the discard caution or the review —
+  // that dialog owns both keys and the modal stays out of their way.
+  function modalKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape') {
+      if (pending || visibleReview || inFlight || sendLock.current?.owner === key) return;
+      event.preventDefault(); changeFlow('back'); return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusables = event.currentTarget.querySelectorAll<HTMLElement>(
+      'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])');
+    if (focusables.length === 0) { event.preventDefault(); return; }
+    const first = focusables[0]; const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
   function changeFilter(next: typeof filter) {
     if (!current()) return;
     if (!validSearch(next.search) || !validSearch(next.brand)) return;
     setFilter(next); setPage(1);
   }
-  return <section className="transfer-creation" aria-labelledby="creation-title">
+  // One labelled dialog over the transfers entry's own frame (S2): the shell keeps the hash and the
+  // entry, and this screen's whole content is the modal. While an inner dialog — the discard caution
+  // or the review, rendered beside it below — is open, this one steps out of the accessibility tree
+  // so the operator's tree has exactly one dialog at a time.
+  const innerDialogOpen = pending !== null || visibleReview !== null;
+  // A click on the dimmed area around the dialog closes the modal through the same guarded path as
+  // the X and Escape (S11): the caution of a cart with content or a conserved attempt opens before
+  // anything is lost. Clicks that bubble up from inside the dialog —or while an inner dialog, the
+  // caution or the review, is open— are not the backdrop and close nothing.
+  return <div className="creation-modal-layer" onClick={event => {
+    if (event.target !== event.currentTarget || innerDialogOpen) return;
+    changeFlow('back');
+  }}>
+    <section role="dialog" aria-modal="true" aria-labelledby="creation-title"
+      aria-hidden={innerDialogOpen ? true : undefined}
+      className="transfer-creation creation-modal" onKeyDown={modalKeyDown}>
+    <header className="creation-modal-header"><h1 id="creation-title">{title}</h1>
+      <button ref={close} type="button" className="creation-modal-close" aria-label="Cerrar creación" disabled={inFlight} onClick={() => changeFlow('back')}>×</button></header>
+    <div className="creation-modal-body">
     <p className="creation-breadcrumb">Transferencias / {title}</p>
-    <button id="creation-back" type="button" disabled={inFlight} className="creation-back" onClick={() => changeFlow('back')}>← Volver a transferencias</button>
-    <h1 id="creation-title">{title}</h1>
     <p className="creation-intro">{direct ? 'Envío directo desde Almacén, sin aprobación del destino.' : 'Prepará una solicitud con el stock de su origen físico.'} La consulta no cambia tu ubicación asignada.</p>
     {snapshot && !visibleReview && <div className="creation-recovery" role="status"><p>{snapshot.phase === 'ready' ? 'Tenés una revisión preparada, todavía no enviada.' : 'Tenés un intento pendiente de confirmación.'}</p>
       <button type="button" disabled={inFlight} onClick={event => openReview(event.currentTarget)}>{snapshot.phase === 'ready' ? 'Retomar revisión' : 'Retomar misma solicitud'}</button>
@@ -385,7 +450,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
             && typeof target.scrollIntoView === 'function') {
             target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
           }
-        }}><table><caption className="sr-only">{productKind ? `Productos disponibles en ${sourceName}` : `Catálogo de ${sourceName}`}</caption><thead><tr>{(productKind ? ['Producto', 'Detalle', 'Disponible', 'Cantidad', 'Acción'] : ['Batería', 'Polaridad', 'Disponible', 'Cantidad', 'Acción']).map(text => <th key={text} scope="col">{text}</th>)}</tr></thead>
+        }}><table className={productKind ? 'creation-table-other' : 'creation-table-battery'}><caption className="sr-only">{productKind ? `Productos disponibles en ${sourceName}` : `Catálogo de ${sourceName}`}</caption><thead><tr>{(productKind ? ['Producto', 'Detalle', 'Disponible', 'Cantidad', 'Acción'] : ['Batería', 'Polaridad', 'Disponible', 'Cantidad', 'Acción']).map(text => <th key={text} scope="col">{text}</th>)}</tr></thead>
           {productKind
             ? <tbody>{pageRows.map(row => {
               const selected = cart?.lines.find(line => line.item.variant_id === row.variant_id);
@@ -420,12 +485,20 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
           <button type="button" aria-label="Página anterior" disabled={displayedPage <= 1} onClick={() => { if (current()) setPage(displayedPage - 1); }}>Anterior</button><span>{displayedPage} / {lastPage}</span>
           <button type="button" aria-label="Página siguiente" disabled={displayedPage >= lastPage} onClick={() => { if (current()) setPage(displayedPage + 1); }}>Siguiente</button></footer>
       </section>
-      <aside className="creation-cart" aria-label="Carrito de transferencia"><header><h2>{productKind ? direct ? 'Productos en el envío' : 'Productos en la solicitud' : direct ? 'Baterías en el envío' : 'Baterías en la solicitud'}</h2><p>{cart?.lines.length ?? 0} {cart?.lines.length === 1 ? 'variante' : 'variantes'}</p></header>
+      <aside className="creation-cart" aria-label="Carrito de transferencia"><header><h2>{productKind ? direct ? 'Productos en el envío' : 'Productos en la solicitud' : direct ? 'Baterías en el envío' : 'Baterías en la solicitud'}</h2><p>{cartQuery === ''
+        ? `${cartLines.length} ${cartLines.length === 1 ? 'variante' : 'variantes'}`
+        : `${visibleCartLines.length} de ${cartLines.length} líneas`}</p></header>
+        {(cart?.lines.length ?? 0) > 0 && <input type="search" className="creation-cart-filter" aria-label="Filtrar líneas del carrito" placeholder="Filtrar líneas…" value={cartFilter} onChange={e => setCartFilter(e.target.value)} />}
         {!cart?.lines.length && <p>{productKind ? 'Agregá productos del catálogo de origen.' : 'Agregá baterías del catálogo de origen.'}</p>}
-        {cart?.lines.map(line => <article key={line.item.variant_id} className="creation-cart-line">
-          <h3>{line.item.name}</h3><p>{line.item.detail}</p>
-          <p>Disponible: {line.available === null ? 'Variante ausente' : line.available.toString()}</p>
-          {status?.invalid.includes(line.item.variant_id) && <p className="message" role="alert">Selección inválida: revisá la cantidad o quitá la variante. No se ajustó automáticamente.</p>}
+        {cart !== null && cartQuery !== '' && visibleCartLines.length === 0 && <p className="creation-cart-empty" role="status">Ninguna línea del carrito coincide con la búsqueda.</p>}
+        {visibleCartLines.map(line => <article key={line.item.variant_id} className="creation-cart-line">
+          <div className="creation-cart-line-main">
+            <h3>{line.item.name}</h3>
+            {line.item.battery !== null && <span className="polarity">{line.item.battery.polarity}</span>}
+            <small>{line.item.detail}</small>
+          </div>
+          <small className="creation-cart-stock">Disponible: {line.available === null ? 'Variante ausente' : line.available.toString()}</small>
+          {status?.invalid.includes(line.item.variant_id) && <p className="message creation-cart-invalid" role="alert">Selección inválida: revisá la cantidad o quitá la variante. No se ajustó automáticamente.</p>}
           <div className="creation-stepper"><button type="button" aria-label={`Reducir ${rowLabel(line.item)}`} onClick={() => {
             if (!guardedCart()) return;
             if (line.quantity === 1n) { if (editCart((draft, latest) => removeCartItem(draft, latest, line.item.variant_id))) focusAdd(line.item.variant_id); }
@@ -442,19 +515,24 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
             if (editCart((draft, latest) => removeCartItem(draft, latest, line.item.variant_id))) focusAdd(line.item.variant_id);
           }}>Quitar</button>
         </article>)}
-        {quantityError && <p className="message" role="alert">{quantityError}</p>}
-        <p className="creation-total">Total a transferir <strong role="note" aria-label="Total a transferir">{status?.total.toString() ?? '0'} {productKind ? 'productos' : 'baterías'}</strong></p>
-        <p className="creation-draft-notice">Este borrador no reserva ni mueve existencias.</p><button type="button" className="primary" disabled={!snapshot && !status?.ready} onClick={event => openReview(event.currentTarget)}>{direct ? 'Revisar envío' : 'Revisar solicitud'}</button>
-        <p>El envío es manual desde la revisión. Recargar o cerrar la pestaña pierde la recuperación en memoria.</p>
+        <footer className="creation-cart-footer">
+          {quantityError && <p className="message" role="alert">{quantityError}</p>}
+          <p className="creation-cart-count">{cartLines.length} {cartLines.length === 1 ? 'línea' : 'líneas'} · {cartUnits.toString()} {cartUnits === 1n ? 'unidad' : 'unidades'}</p>
+          <p className="creation-total">Total a transferir <strong role="note" aria-label="Total a transferir">{status?.total.toString() ?? '0'} {productKind ? 'productos' : 'baterías'}</strong></p>
+          <p className="creation-draft-notice">Este borrador no reserva ni mueve existencias.</p><button type="button" className="primary" disabled={!snapshot && !status?.ready} onClick={event => openReview(event.currentTarget)}>{direct ? 'Revisar envío' : 'Revisar solicitud'}</button>
+          <p>El envío es manual desde la revisión. Recargar o cerrar la pestaña pierde la recuperación en memoria.</p>
+        </footer>
       </aside>
     </div>
     </fieldset>}
+    </div>
+    </section>
     {visibleReview && <TransferReview controller={controller} metadata={metadata} ownerTag={key!} snapshot={visibleReview.snapshot}
       busy={inFlight} error={sendError?.owner === key ? sendError.text : ''} result={visibleOutcome} returnFocus={reviewTrigger.current}
       onClose={closeReview} onEdit={() => {
         const archived = recovery.getCurrent(controller.getTransferAuthority);
         if (archived?.phase === 'unknown') requestCaution('edit'); else closeReview();
-      }} onBack={() => { if (current() && !inFlight) onBack(); }} onSend={submit => { void send(submit); }}
+      }} onBack={() => { if (current() && !inFlight) closeCreation(); }} onSend={submit => { void send(submit); }}
       onDetail={onDetail ? id => {
         const latest = current(); const session = latest?.session;
         if (latest && session?.authenticated && !inFlight && outcome?.owner === key && outcome.result.record.id === id)
@@ -473,5 +551,5 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
       {quantityError && <p role="alert">{quantityError}</p>}
       <button ref={cancel} type="button" onClick={closeDialog}>Conservar selección</button><button type="button" onClick={acknowledge}>{snapshot ? pending === 'back' ? 'Volver conservando el intento' : 'Entiendo el riesgo, habilitar edición' : 'Descartar selección'}</button>
     </section></div>}
-  </section>;
+  </div>;
 }

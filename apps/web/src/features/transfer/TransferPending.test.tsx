@@ -756,8 +756,9 @@ describe('F4a selected chrome', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Volver a transferencias' }));
     await loaded();
     expect(screen.getByRole('region', { name: 'Contadores de solicitudes' })).toHaveTextContent('9007199254740995');
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' }));
-    expect(f.back).toHaveBeenCalledOnce();
+    // S10: the list header no longer carries «Volver al inventario» (navigation belongs to the
+    // lateral shell); the detail navigation keeps it and is covered by the inventory dismissal test.
+    expect(screen.queryByRole('button', { name: 'Volver al inventario' })).toBeNull();
   });
 });
 

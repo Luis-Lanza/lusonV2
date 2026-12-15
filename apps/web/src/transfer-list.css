@@ -1,0 +1,622 @@
+/* Rediseño visual de Transferencias (S1, S3, S4, S6, S9: pasada de densidad). Todo se alcanza a través de `.transfers-view`,
+   el contenedor propio de la pantalla, y —porque el detalle (`TransferDetail`) y la creación
+   (`TransferCreation`) comparten el mismo contenedor— cada regla del listado lleva además
+   `.pending-list`, el estado que la bandeja sola lleva, para que el detalle y la creación no
+   reciban ni una propiedad nueva. Usa sólo los tokens de `:root` más neutros derivados.
+   Cada selector lleva `main.inventory-main` delante para ganarle por especificidad —nunca por
+   orden— a las reglas compartidas de `style.css` y de `features/transfer/*.css`, que quedan
+   intactas para las otras pantallas y flujos. */
+
+main.inventory-main .transfers-view { min-width: 0; max-width: 100%; }
+
+/* ------------------------------------------------------------------ */
+/* Bandeja: el molde de Inventario (bordes iguales, una sola columna)  */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfers-view.pending-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  max-width: 100%;
+  /* El armazón de escritorio deja 40px a la izquierda y 24px a la derecha: el corrimiento
+     devuelve los dos bordes de la vista a la misma distancia. */
+  margin-left: -16px;
+}
+
+main.inventory-main .transfers-view.pending-list > * { min-width: 0; }
+
+/* ------------------------------------------------------------------ */
+/* Encabezado compacto de una fila (S9): título y subtítulo en línea,   */
+/* conteo junto al título y CTA compacto al final de la fila            */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfers-view.pending-list > .pending-heading {
+  justify-content: flex-start;
+  gap: 6px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-heading h1 {
+  margin: 0;
+  color: #242124;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-heading > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-heading p {
+  max-width: none;
+  margin-top: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* R05-U2 fija el DOM del conteo dentro de `.pending-heading-actions`; `display: contents`
+   lo deja junto al título sin mover un nodo ni cambiar los hijos de actions. */
+main.inventory-main .transfers-view.pending-list .pending-heading .pending-heading-actions { display: contents; }
+
+main.inventory-main .transfers-view.pending-list .pending-heading .pending-heading-actions > .pending-count { order: 1; }
+
+main.inventory-main .transfers-view.pending-list .pending-heading .pending-heading-actions > button {
+  order: 2;
+  margin-left: auto;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-heading .transfer-cta {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color .15s ease, border-color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-heading .transfer-cta:not(:disabled):hover {
+  background: var(--hover);
+  border-color: var(--hover);
+}
+
+main.inventory-main .transfers-view.pending-list .pending-heading .transfer-cta:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+main.inventory-main .transfers-view.pending-list .pending-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ */
+/* Banda de atención compacta (S9, S10): icono, texto, chips y CTA en   */
+/* una fila; el CTA cierra la fila pegado al borde derecho, sin elemento */
+/* colgando a su derecha. Los textos y el DOM que cubren tests quedan   */
+/* intactos: el orden visual se resuelve con `order`, no con estructura. */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfers-view.pending-list > .transfer-action-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+
+/* `display: contents` aplana la cabecera interna: copy, chips y CTA comparten la fila. */
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-top { display: contents; }
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-icon {
+  align-self: center;
+  flex: 0 0 22px;
+  height: 22px;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-icon svg { width: 14px; height: 14px; }
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-copy > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-copy p { font-size: 10.5px; }
+
+main.inventory-main .transfers-view.pending-list .transfer-action-categories {
+  order: 1;
+  gap: 4px;
+  margin: 0;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-action-categories li {
+  gap: 5px;
+  padding: 1px 5px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* La nota va junto a los chips, siempre a la izquierda del CTA (S10). */
+main.inventory-main .transfers-view.pending-list .transfer-action-summary .transfer-action-overlap {
+  order: 2;
+  margin: 0;
+  font-size: 11px;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-controls {
+  order: 3;
+  margin-left: auto;
+  gap: 8px;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-controls button {
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-action-summary-controls svg { width: 14px; height: 14px; }
+
+/* S10: el desplegable «Sobre los totales» desaparece de la vista por decisión del
+   humano; su DOM queda fijado por tests de la banda, así que la retirada es sólo
+   visual y gana por especificidad, sin tocar `transfer-actions.css`. */
+main.inventory-main .transfers-view.pending-list .transfer-action-help { display: none; }
+
+/* ------------------------------------------------------------------ */
+/* Franja coherente de filtros, con etiquetas visibles                 */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfers-view.pending-list > .transfer-status-toolbar {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-status-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-status-field label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-status-field select {
+  width: 100%;
+  min-width: 200px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: white;
+  font-size: 13px;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-status-field select:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-own-action-filter {
+  align-self: flex-end;
+  min-height: 38px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Resultados: bloque dominante                                        */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfers-view.pending-list > .pending-results {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-results > p {
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-results > .message {
+  margin: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--wine);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-results > :is(p, .message):last-child {
+  border-bottom: 0;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-results .message button {
+  min-height: 44px;
+  border-radius: 6px;
+  margin-left: 12px;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-results table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-results th {
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-results td {
+  height: 52px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+main.inventory-main .transfers-view.pending-list .pending-results tbody tr:last-child td { border-bottom: 0; }
+main.inventory-main .transfers-view.pending-list .pending-results tbody tr:hover td { background: var(--page); }
+
+/* Jerarquía de la fila (S6): el estado y el destino se leen de un vistazo; la referencia y su
+   tipo quedan a la vista; el origen y el aprobador acompañan como contexto secundario. */
+main.inventory-main .transfers-view.pending-list .transfer-cell-ref strong {
+  color: #242124;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-cell-ref small { color: var(--muted); }
+
+main.inventory-main .transfers-view.pending-list .transfer-cell-origin {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-cell-destination {
+  color: #242124;
+  font-weight: 600;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-cell-units {
+  color: #242124;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-cell-open button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: white;
+  color: var(--wine);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-cell-open button:not(:disabled):hover {
+  background: var(--tint);
+  border-color: var(--border);
+  color: var(--wine);
+}
+
+main.inventory-main .transfers-view.pending-list .transfer-cell-open button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+/* ------------------------------------------------------------------ */
+/* Paginador                                                           */
+/* ------------------------------------------------------------------ */
+main.inventory-main .transfers-view.pending-list .pending-results > .pager {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 0;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+main.inventory-main .transfers-view.pending-list .page-controls {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+main.inventory-main .transfers-view.pending-list .page-controls label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+main.inventory-main .transfers-view.pending-list .page-controls select {
+  min-height: 36px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+main.inventory-main .transfers-view.pending-list .page-controls button {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+
+main.inventory-main .transfers-view.pending-list .page-controls button:not(:disabled):hover {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+main.inventory-main .transfers-view.pending-list .page-controls button:not(:disabled):active { transform: translateY(1px); }
+main.inventory-main .transfers-view.pending-list .page-controls button:disabled { opacity: .55; }
+
+main.inventory-main .transfers-view.pending-list .page-controls .current-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--wine);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tableta: la tabla entra en el ancho sin recortarse                  */
+/* ------------------------------------------------------------------ */
+@media (max-width: 900px) {
+  main.inventory-main .transfers-view.pending-list .pending-results th { padding: 0 10px; }
+  main.inventory-main .transfers-view.pending-list .pending-results td { padding: 10px; }
+
+  main.inventory-main .transfers-view.pending-list .transfer-cell-ref,
+  main.inventory-main .transfers-view.pending-list .transfer-cell-origin,
+  main.inventory-main .transfers-view.pending-list .transfer-cell-destination,
+  main.inventory-main .transfers-view.pending-list .transfer-cell-state,
+  main.inventory-main .transfers-view.pending-list .transfer-cell-action {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Móvil: objetivos de 44px, una sola columna y capturas completas      */
+/* ------------------------------------------------------------------ */
+@media (max-width: 767px) {
+  main.inventory-main .transfers-view.pending-list {
+    gap: 16px;
+    margin-left: 0;
+  }
+
+  main.inventory-main .transfers-view.pending-list button,
+  main.inventory-main .transfers-view.pending-list select,
+  main.inventory-main .transfers-view.pending-list input { min-height: 44px; }
+
+  main.inventory-main .transfers-view.pending-list > .pending-heading {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-heading h1 { font-size: 18px; }
+
+  main.inventory-main .transfers-view.pending-list .pending-heading p {
+    margin-top: 0;
+    font-size: 12px;
+  }
+
+  /* En móvil actions vuelve a ser la caja apilada de style.css (R05-U2): botón arriba, conteo debajo. */
+  main.inventory-main .transfers-view.pending-list .pending-heading .pending-heading-actions {
+    display: flex;
+    align-items: flex-end;
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-heading .pending-heading-actions > .pending-count,
+  main.inventory-main .transfers-view.pending-list .pending-heading .pending-heading-actions > button {
+    order: 0;
+    margin-left: 0;
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-heading .transfer-cta {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  /* Banda de atención: puede envolver a dos filas pero queda ajustada. */
+  main.inventory-main .transfers-view.pending-list > .transfer-action-summary { padding: 8px 10px; }
+
+  main.inventory-main .transfers-view.pending-list .transfer-action-summary-controls {
+    margin-left: 0;
+  }
+
+  main.inventory-main .transfers-view.pending-list .transfer-action-summary .transfer-action-overlap {
+    order: 2;
+    margin-left: 0;
+  }
+
+  main.inventory-main .transfers-view.pending-list .transfer-action-summary-controls button {
+    min-height: 44px;
+    font-size: 12px;
+  }
+
+  main.inventory-main .transfers-view.pending-list .transfer-status-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding: 14px;
+  }
+
+  main.inventory-main .transfers-view.pending-list .transfer-status-field select { min-height: 44px; }
+
+  main.inventory-main .transfers-view.pending-list .transfer-own-action-filter {
+    align-self: stretch;
+    min-height: 44px;
+  }
+
+  /* La sucursal conserva su tabla en cada ancho, con celdas más justas. */
+  main.inventory-main .transfers-view.pending-list .pending-results table { font-size: 12px; }
+
+  main.inventory-main .transfers-view.pending-list .pending-results th,
+  main.inventory-main .transfers-view.pending-list .pending-results td {
+    height: auto;
+    padding: 8px 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  main.inventory-main .transfers-view.pending-list .pending-results > .pager {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  main.inventory-main .transfers-view.pending-list .page-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  main.inventory-main .transfers-view.pending-list .page-controls select { min-height: 44px; }
+
+  main.inventory-main .transfers-view.pending-list .page-controls button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+
+  main.inventory-main .transfers-view.pending-list .page-controls .current-page {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+
+  /* El tablero de tarjetas del Almacén: el listado se abre y cada documento es su tarjeta. */
+  .app-shell.warehouse main.inventory-main .transfers-view.pending-list > .pending-results {
+    display: grid;
+    gap: 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .app-shell.warehouse main.inventory-main .transfers-view.pending-list .pending-results > :is(p, .message) {
+    margin: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .app-shell.warehouse main.inventory-main .transfers-view.pending-list .pending-results > .pager {
+    margin-top: 0;
+  }
+
+  .app-shell.warehouse main.inventory-main .transfers-view.pending-list .pending-cards {
+    display: grid;
+    gap: 12px;
+  }
+
+  .app-shell.warehouse main.inventory-main .transfers-view.pending-list .pending-cards article {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 1px 2px #2421240d;
+  }
+
+  .app-shell.warehouse main.inventory-main .transfers-view.pending-list .pending-cards button {
+    width: auto;
+    height: auto;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  main.inventory-main .transfers-view.pending-list button { transition: none; }
+  main.inventory-main .transfers-view.pending-list button:not(:disabled):active { transform: none; }
+}

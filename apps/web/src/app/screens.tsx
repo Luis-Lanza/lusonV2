@@ -44,9 +44,14 @@ export function TransfersScreen({ context }: ScreenProps) {
     creationAvailable={context.creationAvailable} onCreate={context.openCreation} />;
 }
 
+// S11: composing no longer blanks the background — the transfers list stays mounted and the
+// creation dialog overlays it: the composing frame is the list plus the modal, not the modal alone.
 export function CreationScreen({ context }: ScreenProps) {
-  return <TransferCreation controller={context.state} metadata={context.metadata!} recovery={context.recovery}
-    onBack={context.returnToTransfers} onDetail={context.openCreatedDetail} />;
+  return <>
+    <TransfersScreen context={context} />
+    <TransferCreation controller={context.state} metadata={context.metadata!} recovery={context.recovery}
+      onBack={context.returnToTransfers} onDetail={context.openCreatedDetail} />
+  </>;
 }
 
 export function StockScreen({ context }: ScreenProps) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TransferAuthority } from '../../useInventory';
+import '../../transfer-list.css';
 import { useTransfers } from './useTransfers';
 import { validTransferLocation, transferQuantityTotal, type TransferActionReason, type TransferRecord } from '../../domains/transferModel';
 import TransferActionSummary from './TransferActionSummary';
@@ -171,14 +172,15 @@ export default function TransferPending(props: TransferPendingProps) {
   const counters = <TransferActionSummary counts={counts} busy={countsBusy} unavailable={!!countsError}
     location={authority.session?.authenticated ? authority.session.identity.location.name : ''} compact={!!selected}
     onShow={showActions} onRetry={() => { if (current()) transfers.retryCounts(); }} />;
-  return <section ref={detailPane} className={'transfer-pending' + (warehouse ? ' pending-warehouse' : '') + (selected ? ' pending-selected' : ' pending-list')}
+  // El contenedor propio del rediseño (S4): `.transfers-view` agrupa la pantalla y es el único camino
+  // de `transfer-list.css`; el estado de listado se conserva para acotar las reglas nuevas a la bandeja.
+  return <section ref={detailPane} className={'transfers-view transfer-pending' + (warehouse ? ' pending-warehouse' : '') + (selected ? ' pending-selected' : ' pending-list')}
     aria-labelledby={selected ? undefined : 'pending-title'} aria-label={selected ? 'Detalle de transferencia' : undefined}>
     {selected ? <nav className={`pending-detail-navigation${pendingParticipant ? ' pending-approver-navigation' : approvedParticipant || closedParticipant ? ' approved-origin-navigation' : transitParticipant ? ' transit-destination-navigation' : receivedParticipant ? ' received-participant-navigation' : ''}`} aria-label="Navegación de transferencia">
       <button ref={detailBack} type="button" className="creation-back" onClick={back}>{compactDetail && <Icon name="arrow" />}Volver a {plural}</button>
       {compactDetail && <span aria-hidden="true">·</span>}
       <button type="button" className="creation-back" onClick={inventory}>Volver al inventario</button>
     </nav> : <>
-    <button type="button" className="creation-back" onClick={inventory}>Volver al inventario</button>
     <header className="pending-heading"><div><h1 id="pending-title" aria-label={status === 'all' ? 'Transferencias' : `Transferencias ${plural}`}>Transferencias{status !== 'all' && <span className="sr-only"> {plural}</span>}</h1>
       <p>Consultá las transferencias de tu ubicación asignada.</p></div>
       <div className="pending-heading-actions">
@@ -211,11 +213,13 @@ export default function TransferPending(props: TransferPendingProps) {
                 onStock={receiveStock} stockRefresh={stockRefresh} actions={() => <>{actions}{dispatchActions}{receiptActions}{cancellationActions}</>} />} />} />} />} />
     </> : <>
       <div className="transfer-status-toolbar">
-        <label htmlFor="transfer-status">Estado de transferencia</label>
-        <select id="transfer-status" value={status} onChange={event => {
-          const next = event.target.value;
-          if (current() && (next === 'all' || next === 'pending' || next === 'approved' || next === 'rejected' || next === 'in_transit' || next === 'received' || next === 'cancelled')) transfers.changeQuery({ status: next });
-        }}>{statusOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+        <div className="transfer-status-field">
+          <label htmlFor="transfer-status">Estado de transferencia</label>
+          <select id="transfer-status" value={status} onChange={event => {
+            const next = event.target.value;
+            if (current() && (next === 'all' || next === 'pending' || next === 'approved' || next === 'rejected' || next === 'in_transit' || next === 'received' || next === 'cancelled')) transfers.changeQuery({ status: next });
+          }}>{statusOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+        </div>
         <label className="transfer-own-action-filter"><input type="checkbox" checked={transfers.query.requires_action ?? false}
           onChange={event => { if (current() && !event.currentTarget.closest('[inert]')) transfers.changeQuery({ requires_action: event.target.checked }); }} />Solo requieren mi acción</label>
       </div>
@@ -231,11 +235,18 @@ export default function TransferPending(props: TransferPendingProps) {
       {page && page.records.length > 0 && <>
         <div className="table-scroll pending-table"><table><caption className="sr-only">{status === 'all' ? 'Transferencias participantes' : `Solicitudes ${plural} participantes`}</caption>
           <thead><tr>{['Transferencia', 'Origen', 'Destino', 'Estado', 'Unidades', 'Tu acción', 'Detalle'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-          <tbody>{page.records.map(row => <tr key={row.id}><td><strong>{row.reference}</strong><small>{kindLabel(row)}</small></td>
-            <td>{row.origin_location_name}</td><td>{row.destination_location_name}</td><td><Status record={row} /></td>
-            <td>{transferQuantityTotal(row).toString()}</td><td><RowActions record={row} reasons={page.required_actions?.[row.id]} />
+          {/* La jerarquía de la fila (S6): cada celda lleva su clase para que `transfer-list.css` dé al
+              estado y al destino/origen el peso de un vistazo y los metadatos el de contexto. */}
+          <tbody>{page.records.map(row => <tr key={row.id}>
+            <td className="transfer-cell-ref"><strong>{row.reference}</strong><small>{kindLabel(row)}</small></td>
+            <td className="transfer-cell-origin">{row.origin_location_name}</td>
+            <td className="transfer-cell-destination">{row.destination_location_name}</td>
+            <td className="transfer-cell-state"><Status record={row} /></td>
+            <td className="transfer-cell-units">{transferQuantityTotal(row).toString()}</td>
+            <td className="transfer-cell-action"><RowActions record={row} reasons={page.required_actions?.[row.id]} />
               <small className="transfer-row-approver">{approverLabel(row)}: {row.approver_location_name}</small></td>
-            <td><button type="button" onClick={() => open(row)} aria-label={`Ver detalle ${row.reference}`}>Ver detalle</button></td></tr>)}</tbody>
+            <td className="transfer-cell-open"><button type="button" onClick={() => open(row)} aria-label={`Ver detalle ${row.reference}`}>Ver detalle</button></td>
+          </tr>)}</tbody>
         </table></div>
         {warehouse && <div className="pending-cards">{page.records.map(row => <article key={row.id}>
           <header><div className="pending-card-identity"><h2>{row.reference}</h2>
@@ -271,7 +282,7 @@ export default function TransferPending(props: TransferPendingProps) {
           if (current() && (next === 10 || next === 25 || next === 50)) transfers.changeQuery({ page_size: next });
         }}>{[10, 25, 50].map(value => <option key={value}>{value}</option>)}</select>
         <button type="button" disabled={!page || queryPage <= 1} onClick={() => { if (current() && queryPage > 1) transfers.changeQuery({ page: queryPage - 1 }); }}>Anterior {plural}</button>
-        <span aria-current="page">Página {queryPage}</span>
+        <span className="current-page" aria-current="page">Página {queryPage}</span>
         <button type="button" disabled={!page || queryPage >= 1000000 || BigInt(queryPage) * BigInt(size) >= page.total_count}
           onClick={() => { if (current() && page && queryPage < 1000000 && BigInt(queryPage) * BigInt(size) < page.total_count) transfers.changeQuery({ page: queryPage + 1 }); }}>Siguiente {plural}</button>
       </div></nav>
