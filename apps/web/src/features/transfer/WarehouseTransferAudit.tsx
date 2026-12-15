@@ -108,7 +108,7 @@ export default function WarehouseTransferAudit({ fetcher }: Props) {
   const last = answer === null ? 0 : first + answer.records.length - 1;
   const summary = warehouseFilterSummary(selection, id => locationName(controller, id));
 
-  return <section className="audit-workspace" aria-labelledby="audit-title">
+  return <section className="audit-workspace" data-transfer-stage="audit" aria-labelledby="audit-title">
     <div className="audit-topline">
       <div className="audit-heading">
         <small className="audit-breadcrumb">Almacén · transferencias de todas las sucursales</small>
@@ -215,7 +215,7 @@ export default function WarehouseTransferAudit({ fetcher }: Props) {
       </div>}
     </div>
 
-    {ready && total > 0 && <>
+    {ready && total > 0 && <div className="audit-results">
       <div className="audit-list-head">
         <h2 id="audit-list-title">{warehouseListTitle(selection)}</h2>
         {/* The count is the whole filtered set and never the length of the page (S8). */}
@@ -264,7 +264,7 @@ export default function WarehouseTransferAudit({ fetcher }: Props) {
           </select>
         </span>
       </div>
-    </>}
+    </div>}
 
     {/* S1: the words say what the screen does not do, where the acta is disabled and why. */}
     <p className="audit-note"><strong>Qué no hace esta pantalla:</strong> no aprueba, no despacha, no recibe

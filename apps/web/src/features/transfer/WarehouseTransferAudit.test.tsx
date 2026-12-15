@@ -362,3 +362,26 @@ describe('the width the filter strip needs', () => {
     expect(phone).toMatch(/\.audit-field input\s*\{[^}]*width:\s*100%/);
   });
 });
+
+describe('the redesign of the audit stage (T7, S2-S6, S8, S9)', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/warehouse-transfer-audit.css`, 'utf8');
+  const rules = () => styles().replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('anchors the workspace as the audit stage and groups the results as dispatch records', async () => {
+    setup(url => echo(url, [row()]));
+    const heading = await screen.findByRole('heading', { name: 'Auditoría de despachos' });
+    const stage = heading.closest('[data-transfer-stage="audit"]');
+    expect(stage).not.toBeNull();
+    expect(stage).toHaveClass('audit-workspace');
+    const table = within(stage as HTMLElement).getByRole('table');
+    expect(table.closest('.audit-results')).not.toBeNull();
+    // Every rule of the redesign is scoped to the stage marker, so it wins by specificity and leaks nowhere.
+    expect(rules()).toMatch(/\.audit-workspace\[data-transfer-stage="audit"\]/);
+  });
+
+  it('keeps quiet hover/press motion and a reduced-motion rest inside the stage', () => {
+    const sheet = rules();
+    expect(sheet).toMatch(/\.audit-workspace\[data-transfer-stage="audit"\] \.audit-acta\s*\{[^}]*transition:/);
+    expect(sheet).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*\.audit-workspace\[data-transfer-stage="audit"\][\s\S]*transition:\s*none/);
+  });
+});

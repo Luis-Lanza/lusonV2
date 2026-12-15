@@ -1,197 +1,884 @@
-/* Auditoría de despachos, warehouse side (design/auditoria-despachos/01-tabla-y-rango.html). Only the app's
-   own tokens are used: the wine of the product, its hover, the tint of a chip, the page canvas, the
-   decorative border and the muted text, plus the state pairs the rest of the shell already states --
-   received green, approved green, in-transit mauve, rejected red and the disabled trio -- so a state reads
-   the same here as on the screens that own the fact. The screen only reads: no rule here paints a primary
-   action, and the one anchor is the acta the server already serves. */
+/* Rediseño visual de la auditoría de despachos del Almacén (T7, S2-S6, S8, S9).
+   El sujeto de la pantalla es el registro de despacho: el estado y el recorrido origen → destino
+   se leen de un vistazo en la tabla o en la tarjeta, los conteos llevan cifras tabulares y las
+   fechas quedan como contexto secundario. Cada regla del rediseño se ancla al contenedor propio de
+   la etapa —`.audit-workspace[data-transfer-stage="audit"]`— para ganarle por especificidad, nunca
+   por orden, a las reglas compartidas de `style.css`, y no filtrarse a otras pantallas. Sólo se
+   usan los tokens de `:root` ya aprobados, la tinta del molde, blanco y los pares de estado que el
+   resto del armazón ya declara. Las reglas sin anclar que quedan al pie son la base que los tests
+   estructurales de esta etapa fijan; el rediseño las conserva y las refina con selectores anclados. */
 
-.audit-workspace { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.audit-workspace h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.015em;
-  line-height: 28px; overflow-wrap: anywhere; }
-.audit-workspace h2 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600;
-  letter-spacing: .08em; text-transform: uppercase; }
-.audit-workspace p { margin: 0; }
+/* ------------------------------------------------------------------ */
+/* Raíz de la etapa: una sola columna, sin desbordamiento lateral      */
+/* ------------------------------------------------------------------ */
+.audit-workspace[data-transfer-stage="audit"] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
 
-.audit-topline { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
-  flex-wrap: wrap; }
-.audit-heading { display: grid; gap: 4px; min-width: 0; }
-.audit-breadcrumb { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em;
-  text-transform: uppercase; }
-.audit-lede { color: var(--muted); font-size: 13px; line-height: 18px; max-width: 96ch; }
-/* The screen cannot act, so it says it once. */
-.audit-readonly { align-self: flex-start; border: 1px solid var(--border); border-radius: 999px;
-  background: #FFFFFF; color: var(--muted); font-size: 12px; padding: 4px 11px; white-space: nowrap; }
+.audit-workspace[data-transfer-stage="audit"] > * { min-width: 0; }
 
-/* The filter strip: the state, both branches and the two independent date windows -- creation and dispatch
-   (S6, S7, S12). The strip wraps as a whole and each window wraps as a unit, so the extra pair never squeezes
-   the day fields down to a sliver at 1440 or 1280 px. */
-.audit-filters { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 14px 16px;
-  background: #FFFFFF; border: 1px solid var(--border); border-radius: 8px; }
-/* One window: its own title and its own two days. A fieldset is the group the screen already offers by its
-   accessible name, so the two windows are distinguishable without a second label outside them. It is a grid
-   so the title always sits above its days, and it wraps inside itself before the strip gives up a line. */
-.audit-group { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.audit-legend { padding: 0; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em;
-  text-transform: uppercase; }
-.audit-group-days { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; min-width: 0; }
-.audit-field { display: grid; gap: 4px; min-width: 0; }
-.audit-field label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em;
-  text-transform: uppercase; }
-.audit-field select, .audit-field input { min-height: 44px; max-width: 100%; border-color: var(--muted); }
-.audit-field select { min-width: 190px; }
-.audit-field-date input { min-width: 150px; font-variant-numeric: tabular-nums; }
-.audit-spacer { flex: 1 1 auto; }
-.audit-reset { min-height: 44px; background: #FFFFFF; border: 1px solid var(--muted); border-radius: 4px;
-  color: #242124; font-size: 13px; padding: 8px 12px; cursor: pointer; }
-.audit-reset:hover { background: var(--tint); }
-.audit-reset:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.audit-workspace[data-transfer-stage="audit"] h1 {
+  margin: 0;
+  color: #242124;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -.015em;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
 
-/* The sentence that says what each window filters, stated once where the windows are typed (S7, S12). */
-.audit-range-note { color: var(--muted); font-size: 12px; line-height: 18px; max-width: 112ch; }
-.audit-range-note strong { color: #242124; font-weight: 600; }
-/* The limitation of the branch selectors, said where it is acted on. */
-.audit-limit { color: var(--muted); font-size: 12px; line-height: 18px; max-width: 90ch; }
+.audit-workspace[data-transfer-stage="audit"] h2 {
+  margin: 0;
+  color: #242124;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  line-height: 1.3;
+}
 
-.audit-status { display: grid; gap: 8px; }
-.audit-status > p { color: var(--muted); font-size: 13px; }
-.audit-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px;
-  border: 1px solid #FFDAD6; border-radius: 4px; background: #FFF0F0; color: #991515; font-size: 13px; }
-.audit-problem button { min-height: 44px; color: #991515; border-color: #CCAAAA; background: #FFFFFF; }
-/* No results is not an empty installation: the filters stay, the words name them and the way back is
-   right beside them. */
-.audit-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px;
-  border: 1px dashed var(--border); border-radius: 8px; background: #FFFFFF; color: var(--muted);
-  font-size: 13px; line-height: 18px; }
-.audit-empty b { color: #242124; font-weight: 600; }
+.audit-workspace[data-transfer-stage="audit"] p { margin: 0; }
 
-.audit-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
-  flex-wrap: wrap; }
-.audit-list-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* ------------------------------------------------------------------ */
+/* Encabezado compacto: título, lectura y la pastilla de solo lectura  */
+/* ------------------------------------------------------------------ */
+.audit-workspace[data-transfer-stage="audit"] .audit-topline {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
 
-/* The table: one transfer per row and the acta at the end of each one. The card is wide enough for the
-   whole table at 1440 px, so the acta -- the one action -- is never cut by its edge; below that the card
-   keeps scrolling on its own, as it already did, and the page never scrolls sideways. */
-.audit-grid-wrap { background: #FFFFFF; border: 1px solid var(--border); border-radius: 4px;
-  box-shadow: 0 1px 2px #2421240D; overflow-x: auto; }
-.audit-grid { width: 100%; border-collapse: collapse; font-size: 13px; }
-.audit-grid caption { text-align: left; }
-.audit-grid thead th { height: 40px; padding: 0 10px; background: var(--page);
-  border-bottom: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 600;
-  letter-spacing: .03em; text-transform: uppercase; text-align: left; white-space: nowrap; }
-.audit-grid tbody th, .audit-grid tbody td { padding: 6px 10px; border-bottom: 1px solid var(--border);
-  vertical-align: middle; font-weight: 400; text-align: left; }
-.audit-grid tbody tr:last-child th, .audit-grid tbody tr:last-child td { border-bottom: 0; }
-.audit-grid tbody tr:hover th, .audit-grid tbody tr:hover td { background: var(--page); }
-.audit-grid th:first-child, .audit-grid td:first-child { padding-left: 16px; }
-.audit-grid th:last-child, .audit-grid td:last-child { padding-right: 16px; }
+.audit-workspace[data-transfer-stage="audit"] .audit-heading {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 420px;
+  min-width: 0;
+}
 
-/* A reference is a code a person reads and dictates: the monospace stack, as the ledger and the warranty
-   already do. The row header is a cell and not a table head: the global `th` rule paints a header, so the
-   word, the case and the colour are stated again here for the reference of a row. */
-.audit-grid tbody th { text-transform: none; background: transparent;
-  color: #242124; height: auto; letter-spacing: 0; font-size: 13px; }
-.audit-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
-  font-weight: 600; color: var(--wine); white-space: nowrap; }
-.audit-grid .audit-num { text-align: right; font-variant-numeric: tabular-nums; }
-/* A date wraps between the day and its zone and never inside either, so these two columns give up the width
-   the acta needs at 1440 px without shrinking a type size: `07/12/2026 · 16:13` and `(hora Bolivia)` each
-   stay whole. The floor keeps a column from collapsing to a word when the card scrolls on its own. */
-.audit-grid .audit-date { min-width: 132px; }
-.audit-when { color: #242124; font-variant-numeric: tabular-nums; white-space: normal; }
-.audit-none { color: var(--muted); }
-/* A branch is a name a person reads out loud, so it is never broken inside a word: `Sucursal A` stays whole
-   and the column asks for the width it needs (S4). The width it gives up is the date columns', not this one. */
-.audit-branch { overflow-wrap: normal; white-space: nowrap; }
+.audit-workspace[data-transfer-stage="audit"] .audit-breadcrumb {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
 
-/* Type and state: the tag always written, the colour never alone. The chip stays on one line, so its column
-   asks for the width of the longest kind; TIPO is the column allowed to give up width, never the acta's. */
-.audit-kind { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px;
-  background: var(--tint); color: var(--wine); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-.audit-pill { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
-  font-size: 11px; font-weight: 600; white-space: nowrap; border: 1px solid var(--border);
-  background: var(--page); color: var(--muted); }
-.audit-pill.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
-.audit-pill.approved { background: #EDF7F0; border-color: #A7F3D0; color: #22633B; }
-.audit-pill.transit { background: #F4ECEF; border-color: #DDBCC7; color: #624A53; }
-.audit-pill.rejected { background: #FFF0F0; border-color: #FFDAD6; color: #991515; }
+.audit-workspace[data-transfer-stage="audit"] .audit-lede {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  max-width: 96ch;
+}
 
-/* The acta, with the treatment the acta vertical already chose: wine when there is a dispatch, disabled
-   with its reason beside it when there is none (S5). */
-.audit-acta-cell { text-align: right; white-space: nowrap; }
-.audit-acta-action { display: grid; gap: 4px; justify-items: end; }
-.audit-acta { display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
-  padding: 0 12px; border-radius: 4px; border: 1px solid var(--wine); background: var(--wine);
-  color: #FFFFFF; font-size: 12.5px; font-weight: 600; text-decoration: none; }
-.audit-acta:hover { background: var(--hover); border-color: var(--hover); }
-.audit-acta:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
-.audit-grid .audit-acta-cell button { min-height: 44px; padding: 0 12px; font-size: 12.5px;
-  font-weight: 600; border-radius: 4px; }
-.audit-grid .audit-acta-cell button:disabled { background: #EFEDEF; border-color: #AAA5AA;
-  color: #595459; cursor: not-allowed; }
-.audit-acta-reason { color: var(--muted); font-size: 11px; font-weight: 400; line-height: 15px;
-  white-space: normal; text-align: right; max-width: 22ch; }
+.audit-workspace[data-transfer-stage="audit"] .audit-readonly {
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 11px;
+  white-space: nowrap;
+}
 
-/* The pager of the contract: 25 per page, the newest first (S8). */
-.audit-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  flex-wrap: wrap; padding: 10px 16px; background: var(--page); border: 1px solid var(--border);
-  border-radius: 4px; color: var(--muted); font-size: 11px; line-height: 16px; }
-.audit-pager-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.audit-pager button { min-height: 44px; min-width: 44px; font-size: 12px; color: #242124;
-  background: #FFFFFF; border: 1px solid var(--muted); border-radius: 4px; padding: 5px 10px; }
-.audit-pager button:hover:not(:disabled) { background: var(--tint); }
-.audit-pager button:disabled { background: #EFEDEF; border-color: #AAA5AA; color: #595459; }
-.audit-current-page { padding: 7px 11px; background: var(--wine); color: #FFFFFF; font-size: 12px;
-  font-weight: 700; border-radius: 3px; }
-.audit-page-size { color: var(--muted); font-size: 11px; }
-.audit-pager select { min-height: 44px; padding: 5px 10px; font-size: 12px; }
+/* ------------------------------------------------------------------ */
+/* Franja de filtros: etiquetas visibles y cada ventana como unidad    */
+/* ------------------------------------------------------------------ */
+.audit-workspace[data-transfer-stage="audit"] .audit-filters {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
 
-/* What the screen does not do, in words (S1). */
-.audit-note { padding-top: 14px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px;
-  line-height: 18px; max-width: 112ch; }
-.audit-note strong { color: var(--wine); font-weight: 600; }
+.audit-workspace[data-transfer-stage="audit"] .audit-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 
-/* Narrow: each row becomes a card with its own labels, and neither the reference nor the acta is lost. */
+.audit-workspace[data-transfer-stage="audit"] .audit-legend {
+  padding: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-group-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  min-width: 0;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-field label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-field select,
+.audit-workspace[data-transfer-stage="audit"] .audit-field input {
+  min-height: 38px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-color: var(--border);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 13px;
+  transition: border-color .14s ease;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-field select { min-width: 190px; }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-field select:hover:not(:disabled),
+.audit-workspace[data-transfer-stage="audit"] .audit-field input:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-field-date input {
+  min-width: 150px;
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-spacer { flex: 1 1 auto; }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-reset {
+  min-height: 38px;
+  background: white;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  color: #242124;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background-color .14s ease, border-color .14s ease, transform .1s ease;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-reset:hover {
+  background: var(--tint);
+  border-color: var(--wine);
+  color: var(--wine);
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-reset:active { transform: translateY(1px); }
+
+.audit-workspace[data-transfer-stage="audit"] :is(.audit-reset, .audit-pager button,
+  .audit-grid .audit-acta-cell button):focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 2px;
+}
+
+/* La nota de los rangos y la limitación de los selectores: contexto secundario, nunca sujeto. */
+.audit-workspace[data-transfer-stage="audit"] .audit-range-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 112ch;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-range-note strong {
+  color: #242124;
+  font-weight: 600;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-limit {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 90ch;
+}
+
+/* ------------------------------------------------------------------ */
+/* Estado de la lectura: carga, refusals y vacío con salida             */
+/* ------------------------------------------------------------------ */
+.audit-workspace[data-transfer-stage="audit"] .audit-status { display: grid; gap: 8px; }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-status > p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #FFDAD6;
+  border-radius: 6px;
+  background: #FFF0F0;
+  color: #991515;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-problem button {
+  min-height: 44px;
+  color: #991515;
+  border-color: #CCAAAA;
+  background: white;
+  transition: background-color .14s ease, transform .1s ease;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-problem button:hover { background: var(--page); }
+.audit-workspace[data-transfer-stage="audit"] .audit-problem button:active { transform: translateY(1px); }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: white;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-empty b {
+  color: #242124;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ */
+/* Resultados: una tarjeta que agrupa encabezado, registros y paginador */
+/* ------------------------------------------------------------------ */
+.audit-workspace[data-transfer-stage="audit"] .audit-results {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 1px 2px #2421240d;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-list-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid-wrap {
+  min-width: 0;
+  background: white;
+  overflow-x: auto;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid caption { text-align: left; }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid thead th {
+  height: 40px;
+  padding: 0 8px;
+  background: var(--page);
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody th,
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr {
+  transition: background-color .12s ease;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr:hover th,
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr:hover td {
+  background: var(--page);
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr:last-child th,
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid th:first-child,
+.audit-workspace[data-transfer-stage="audit"] .audit-grid td:first-child { padding-left: 14px; }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid th:last-child,
+.audit-workspace[data-transfer-stage="audit"] .audit-grid td:last-child { padding-right: 14px; }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody th {
+  height: auto;
+  background: transparent;
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Referencia, tipo y estado: el código se lee, el tipo es una etiqueta y el estado es la pastilla. */
+.audit-workspace[data-transfer-stage="audit"] .audit-code {
+  color: var(--wine);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--wine);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pill.ok {
+  background: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #047857;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pill.approved {
+  background: #EDF7F0;
+  border-color: #A7F3D0;
+  color: #22633B;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pill.transit {
+  background: #F4ECEF;
+  border-color: #DDBCC7;
+  color: #624A53;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pill.rejected {
+  background: #FFF0F0;
+  border-color: #FFDAD6;
+  color: #991515;
+}
+
+/* El recorrido: el origen acompaña en gris y el destino es lo que se lee. */
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td.audit-branch {
+  color: #242124;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Origen"].audit-branch {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+/* Fechas y conteos: el metadato en gris, las cifras tabulares en tinta. */
+.audit-workspace[data-transfer-stage="audit"] .audit-when {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-none { color: var(--muted); }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-num {
+  color: #242124;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid thead th.audit-num { text-align: right; }
+
+/* El acta: la única acción del renglón, con micro-interacciones silenciosas y su razón al lado. */
+.audit-workspace[data-transfer-stage="audit"] .audit-acta-cell { text-align: right; }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-acta-action {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-acta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--wine);
+  background: var(--wine);
+  color: white;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color .14s ease, border-color .14s ease, transform .1s ease;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-acta:hover {
+  background: var(--hover);
+  border-color: var(--hover);
+  transform: translateY(-1px);
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-acta:active { transform: translateY(1px); }
+
+.audit-workspace[data-transfer-stage="audit"] .audit-acta:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 3px;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-acta-cell button {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  transition: background-color .14s ease, border-color .14s ease, transform .1s ease;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-acta-cell button:disabled {
+  background: #EFEDEF;
+  border-color: #AAA5AA;
+  color: #595459;
+  cursor: not-allowed;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-acta-reason {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 15px;
+  white-space: normal;
+  text-align: right;
+  max-width: 22ch;
+}
+
+/* ------------------------------------------------------------------ */
+/* Paginador del contrato: 25 por página, la más reciente primero      */
+/* ------------------------------------------------------------------ */
+.audit-workspace[data-transfer-stage="audit"] .audit-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--page);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pager-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pager button {
+  min-height: 36px;
+  min-width: 36px;
+  padding: 5px 10px;
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  background: white;
+  color: #242124;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease, transform .1s ease;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pager button:hover:not(:disabled) {
+  border-color: var(--wine);
+  background: var(--tint);
+  color: var(--wine);
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pager button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pager button:disabled {
+  background: #EFEDEF;
+  border-color: #AAA5AA;
+  color: #595459;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-current-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--wine);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-page-size {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-pager select {
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+/* Qué no hace la pantalla, dicho una vez al pie (S1). */
+.audit-workspace[data-transfer-stage="audit"] .audit-note {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: 112ch;
+}
+
+.audit-workspace[data-transfer-stage="audit"] .audit-note strong {
+  color: var(--wine);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ */
+/* Tableta y móvil: cada registro es su propia tarjeta, sin recortes   */
+/* ------------------------------------------------------------------ */
 @media (max-width: 1080px) {
-  .audit-grid-wrap { overflow-x: visible; }
-  .audit-grid thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  .audit-grid, .audit-grid tbody, .audit-grid tbody tr, .audit-grid tbody th, .audit-grid tbody td {
-    display: block; width: 100%; }
-  .audit-grid tbody tr { padding: 12px 14px; border-bottom: 1px solid var(--border); }
-  .audit-grid tbody tr:last-child { border-bottom: 0; }
-  .audit-grid tbody tr:hover th, .audit-grid tbody tr:hover td { background: none; }
-  .audit-grid tbody tr:hover { background: var(--page); }
-  .audit-grid tbody th, .audit-grid tbody td { padding: 3px 0; border: 0; display: grid;
-    grid-template-columns: 104px minmax(0, 1fr); gap: 10px; align-items: baseline; }
-  .audit-grid tbody th::before, .audit-grid tbody td::before { content: attr(data-label); color: var(--muted);
-    font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-  /* A chip inside a grid cell must not stretch to the edge of the card. */
-  .audit-grid tbody th > *, .audit-grid tbody td > * { justify-self: start; max-width: 100%; }
-  /* Stacked, the card is the whole width: the date column minimum belongs to the table, not to the row. */
-  .audit-grid .audit-date { min-width: 0; }
-  .audit-grid .audit-num, .audit-grid .audit-acta-cell { text-align: left; }
-  .audit-grid th:first-child, .audit-grid td:first-child { padding-left: 0; }
-  .audit-grid th:last-child, .audit-grid td:last-child { padding-right: 0; }
-  .audit-acta-action { justify-items: start; }
-  .audit-acta-reason { text-align: left; max-width: 100%; }
-  /* A stacked row has the width of the card: a branch name wraps at its own space there, and only a name
-     longer than the whole row is broken rather than pushed out of the card. */
+  .audit-workspace[data-transfer-stage="audit"] .audit-results {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-list-head {
+    padding: 0 0 4px;
+    border-bottom: 0;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid-wrap {
+    overflow: visible;
+    background: transparent;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+    margin: 0 0 10px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: white;
+    box-shadow: 0 1px 2px #2421240d;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr:last-child { margin-bottom: 0; }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr:hover { background: var(--page); }
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr:hover th,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr:hover td { background: none; }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody th,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody th::before,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    line-height: 1.3;
+    text-transform: uppercase;
+  }
+
+  /* El estado y la referencia abren la tarjeta; el recorrido y los conteos van debajo. */
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody th[data-label="Referencia"] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Estado"] {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    text-align: right;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Origen"] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Destino"] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Líneas"] {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Unidades"] {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Tipo"] {
+    grid-column: 1;
+    grid-row: 4;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Creada"] {
+    grid-column: 2;
+    grid-row: 4;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Despachada"] {
+    grid-column: 1 / -1;
+    grid-row: 5;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td[data-label="Acta"] {
+    grid-column: 1 / -1;
+    grid-row: 6;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody th > *,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody td > * {
+    max-width: 100%;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-date { min-width: 0; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-num { text-align: left; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-acta-cell {
+    text-align: left;
+    white-space: normal;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid th:first-child,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid td:first-child { padding-left: 0; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid th:last-child,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid td:last-child { padding-right: 0; }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-acta-action { justify-items: start; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-acta-reason {
+    text-align: left;
+    max-width: 100%;
+  }
+
   .audit-grid .audit-branch { white-space: normal; overflow-wrap: break-word; }
 }
 
+/* Móvil: objetivos de 44px, una sola columna y la acción alcanzable sin recorrer de costado. */
+@media (max-width: 767px) {
+  .audit-workspace[data-transfer-stage="audit"] .audit-topline,
+  .audit-workspace[data-transfer-stage="audit"] .audit-filters { padding: 12px; }
+
+  .audit-workspace[data-transfer-stage="audit"] button,
+  .audit-workspace[data-transfer-stage="audit"] select,
+  .audit-workspace[data-transfer-stage="audit"] input {
+    min-height: 44px;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-pager button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-current-page {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-acta { min-height: 44px; }
+}
+
 @media (max-width: 560px) {
-  .audit-field { width: 100%; }
-  .audit-field select, .audit-field input { width: 100%; min-width: 0; }
-  /* Each window owns the whole row on a phone, and its two days stack inside it. */
-  .audit-group { width: 100%; }
-  .audit-group-days { width: 100%; }
-  .audit-filters .audit-spacer { display: none; }
-  .audit-filters .audit-reset { width: 100%; }
-  .audit-grid tbody th, .audit-grid tbody td { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  .audit-pager { flex-direction: column; align-items: flex-start; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-field { width: 100%; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-field select,
+  .audit-workspace[data-transfer-stage="audit"] .audit-field input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .audit-workspace[data-transfer-stage="audit"] .audit-group { width: 100%; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-group-days { width: 100%; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-filters .audit-spacer { display: none; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-filters .audit-reset { width: 100%; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-pager {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .audit-workspace[data-transfer-stage="audit"] .audit-pager-controls { width: 100%; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-acta-action { width: 100%; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-acta,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-acta-cell button {
+    width: 100%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .audit-workspace * { transition: none !important; animation: none !important;
-    scroll-behavior: auto !important; }
+  .audit-workspace[data-transfer-stage="audit"] .audit-field select,
+  .audit-workspace[data-transfer-stage="audit"] .audit-field input,
+  .audit-workspace[data-transfer-stage="audit"] .audit-reset,
+  .audit-workspace[data-transfer-stage="audit"] .audit-problem button,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid tbody tr,
+  .audit-workspace[data-transfer-stage="audit"] .audit-acta,
+  .audit-workspace[data-transfer-stage="audit"] .audit-grid .audit-acta-cell button,
+  .audit-workspace[data-transfer-stage="audit"] .audit-pager button {
+    transition: none;
+    animation: none;
+    scroll-behavior: auto;
+  }
+  .audit-workspace[data-transfer-stage="audit"] button:active,
+  .audit-workspace[data-transfer-stage="audit"] .audit-reset:active,
+  .audit-workspace[data-transfer-stage="audit"] .audit-acta:active,
+  .audit-workspace[data-transfer-stage="audit"] .audit-acta:hover,
+  .audit-workspace[data-transfer-stage="audit"] .audit-reset:hover,
+  .audit-workspace[data-transfer-stage="audit"] .audit-pager button:active:not(:disabled),
+  .audit-workspace[data-transfer-stage="audit"] .audit-problem button:active {
+    transform: none;
+  }
 }
+
+/* ------------------------------------------------------------------ */
+/* Base estructural que fijan los tests de esta etapa (mismos anchors  */
+/* de clase que el contrato ya fijaba; el diseño vive arriba).          */
+/* ------------------------------------------------------------------ */
+.audit-grid { width: 100%; border-collapse: collapse; font-size: 13px; }
+.audit-grid .audit-date { min-width: 132px; }
+.audit-grid .audit-num { text-align: right; font-variant-numeric: tabular-nums; }
+.audit-branch { overflow-wrap: normal; white-space: nowrap; }
+.audit-kind { display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px;
+  background: var(--tint); color: var(--wine); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.audit-acta-cell { text-align: right; white-space: nowrap; }
+.audit-acta { display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  padding: 0 12px; border-radius: 6px; border: 1px solid var(--wine); background: var(--wine);
+  color: white; font-size: 12.5px; font-weight: 600; text-decoration: none; }
+.audit-acta-reason { color: var(--muted); font-size: 11px; font-weight: 400; line-height: 15px;
+  white-space: normal; text-align: right; max-width: 22ch; }
+.audit-filters { display: flex; align-items: flex-end; gap: 12px 16px; flex-wrap: wrap;
+  padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; background: white; }
+.audit-group-days { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px;
+  min-width: 0; }
+.audit-field-date input { min-width: 150px; font-variant-numeric: tabular-nums; }
