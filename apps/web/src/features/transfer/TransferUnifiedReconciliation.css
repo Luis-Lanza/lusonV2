@@ -721,15 +721,12 @@
 /* Móvil: hoja completa, una sola columna, blancos de 44px y cero scroll */
 /* ------------------------------------------------------------------ */
 @media (max-width: 767px) {
-  .unified-reconciliation .unified-backdrop { padding: 0; }
+  .unified-reconciliation .unified-backdrop { padding: 12px; }
 
   .unified-reconciliation .unified-modal {
     width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
+    height: auto;
+    max-height: calc(100dvh - 24px);
   }
 
   .unified-reconciliation .unified-modal-head,
@@ -775,7 +772,8 @@
   }
 
   .unified-reconciliation .unified-unavailable button {
-    width: 100%;
+    width: auto;
+    max-width: 100%;
     min-height: 44px;
     flex: 0 0 auto;
   }
