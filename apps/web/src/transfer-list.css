@@ -103,10 +103,10 @@ main.inventory-main .transfers-view.pending-list .pending-count {
 }
 
 /* ------------------------------------------------------------------ */
-/* Banda de atención compacta (S9): icono, texto, chips y CTA en una    */
-/* fila; el desplegable «Sobre los totales» cierra en su propia línea.  */
-/* Los textos y el DOM que cubren tests quedan intactos: el orden visual
-   se resuelve con `order`, no con estructura.                          */
+/* Banda de atención compacta (S9, S10): icono, texto, chips y CTA en   */
+/* una fila; el CTA cierra la fila pegado al borde derecho, sin elemento */
+/* colgando a su derecha. Los textos y el DOM que cubren tests quedan   */
+/* intactos: el orden visual se resuelve con `order`, no con estructura. */
 /* ------------------------------------------------------------------ */
 main.inventory-main .transfers-view.pending-list > .transfer-action-summary {
   display: flex;
@@ -168,9 +168,10 @@ main.inventory-main .transfers-view.pending-list .transfer-action-categories li 
   white-space: nowrap;
 }
 
+/* La nota va junto a los chips, siempre a la izquierda del CTA (S10). */
 main.inventory-main .transfers-view.pending-list .transfer-action-summary .transfer-action-overlap {
-  order: 5;
-  margin: 0 0 0 auto;
+  order: 2;
+  margin: 0;
   font-size: 11px;
 }
 
@@ -190,13 +191,10 @@ main.inventory-main .transfers-view.pending-list .transfer-action-summary-contro
 
 main.inventory-main .transfers-view.pending-list .transfer-action-summary-controls svg { width: 14px; height: 14px; }
 
-main.inventory-main .transfers-view.pending-list .transfer-action-help {
-  order: 4;
-  flex: 0 1 auto;
-  margin: 0;
-}
-
-main.inventory-main .transfers-view.pending-list .transfer-action-help summary { padding: 3px 0; }
+/* S10: el desplegable «Sobre los totales» desaparece de la vista por decisión del
+   humano; su DOM queda fijado por tests de la banda, así que la retirada es sólo
+   visual y gana por especificidad, sin tocar `transfer-actions.css`. */
+main.inventory-main .transfers-view.pending-list .transfer-action-help { display: none; }
 
 /* ------------------------------------------------------------------ */
 /* Franja coherente de filtros, con etiquetas visibles                 */

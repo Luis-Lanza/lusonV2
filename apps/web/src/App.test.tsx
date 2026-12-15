@@ -240,7 +240,7 @@ describe('B4 assigned-participant shell badge', () => {
     expect(transferBadge()).toHaveTextContent('9007199254740993');
     await waitFor(() => expect(countCalls(mock)).toHaveLength(2));
     expect(screen.getByRole('region', { name: 'Contadores de solicitudes' })).toHaveTextContent('2 transferencias requieren tu atención');
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Inventario' }));
     await within(screen.getByRole('region', { name: 'Resultados de inventario' })).findByText('9007199254740993');
     expect(shellCount()).toHaveTextContent('9007199254740993');
     expect(screen.queryByLabelText(/Requieren acción/)).not.toBeInTheDocument();
@@ -284,7 +284,7 @@ describe('B4 assigned-participant shell badge', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Transferencias' }));
     await screen.findByText('No se pudieron consultar las transferencias.');
     expect(shellCount()).toHaveTextContent('Contador de acciones no disponible.');
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' })); await inventory();
+    fireEvent.click(screen.getByRole('link', { name: 'Inventario' })); await inventory();
     expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false); passiveCounts(mock);
   });
   it('does not replace good shell counts with an unavailable list snapshot', async () => {
@@ -293,7 +293,8 @@ describe('B4 assigned-participant shell badge', () => {
     render(<App />); await inventory(); await waitFor(() => expect(shellCount()).toHaveTextContent('9007199254740993'));
     fireEvent.click(screen.getByRole('button', { name: 'Transferencias' })); await screen.findByText('No se pudieron consultar las transferencias.');
     expect(shellCount()).toHaveTextContent('9007199254740993'); expect(countCalls(mock)).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Volver al inventario' })).toBeEnabled(); passiveCounts(mock);
+    expect(screen.queryByRole('button', { name: 'Volver al inventario' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Inventario' })).toBeEnabled(); passiveCounts(mock);
   });
   it('removes the prior value on a failed refresh and recovers through resync', async () => {
     let reads = 0;
@@ -1156,7 +1157,7 @@ describe('R04b2b App workspace entry', () => {
     expect(screen.getByRole('button', { name: 'Transferencias' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Volver a transferencias/ }));
     await screen.findByRole('heading', { name: 'Transferencias' });
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' })); await inventory();
+    fireEvent.click(screen.getByRole('link', { name: 'Inventario' })); await inventory();
     expect(screen.getByLabelText('Buscar marca, modelo o nombre')).toHaveValue('TOYO');
     expect(screen.getByLabelText('Marca')).toHaveValue('TOYO'); expect(screen.getByLabelText('Polaridad')).toHaveValue('L');
     expect(stockCalls(mock).filter(([url]) => String(url) === String(query))).toHaveLength(1);
@@ -1258,7 +1259,7 @@ describe('R04b2c2 root lifetime', () => {
     fireEvent.click(screen.getByRole('button', { name: '← Volver a transferencias' }));
     fireEvent.click(screen.getByRole('button', { name: 'Volver conservando el intento' }));
     await screen.findByRole('heading', { name: 'Transferencias' });
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' })); await inventory();
+    fireEvent.click(screen.getByRole('link', { name: 'Inventario' })); await inventory();
     expect(screen.getByLabelText('Buscar marca, modelo o nombre')).toHaveValue('kept-query');
     expect(screen.getByRole('button', { name: /Almacén.*Solo consulta/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('region', { name: 'Recuperación de solicitud' })).toHaveTextContent('Recargar o cerrar');
@@ -1283,7 +1284,7 @@ describe('R04c Pending navigation', () => {
     expect(screen.queryByText('0 transferencias')).not.toBeInTheDocument();
     pending.resolve(new Response(JSON.stringify({ page: 1, page_size: 25, status: 'all', total_count: '0', records: [] }), { headers: { 'Content-Type': 'application/json' } }));
     expect(await screen.findByText('0 transferencias')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' })); await inventory();
+    fireEvent.click(screen.getByRole('link', { name: 'Inventario' })); await inventory();
   });
   it('keeps the unknown root attempt through Pending and inventory, then retries the exact key and quantities manually', async () => {
     const h = r04b2c2App(); const previous = globalThis.fetch;
@@ -1296,7 +1297,7 @@ describe('R04c Pending navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: '← Volver a transferencias' }));
     fireEvent.click(screen.getByRole('button', { name: 'Volver conservando el intento' }));
     await screen.findByText('0 transferencias'); expect(h.posts).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' })); await inventory();
+    fireEvent.click(screen.getByRole('link', { name: 'Inventario' })); await inventory();
     expect(screen.getByRole('region', { name: 'Recuperación de solicitud' })).toHaveTextContent('pendiente de confirmación');
     fireEvent.click(screen.getByRole('button', { name: 'Retomar misma solicitud' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Retomar misma solicitud' }));
@@ -1432,7 +1433,7 @@ describe('R05-U1 creation section', () => {
     expect(screen.queryByLabelText('Tipo de transferencia')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Volver a transferencias' }));
     await screen.findByRole('heading', { name: 'Transferencias' });
-    fireEvent.click(screen.getByRole('button', { name: 'Volver al inventario' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Inventario' }));
     await screen.findByText('9007199254740993');
     expect(screen.getByRole('main')).toHaveAttribute('id', 'inventario');
     expect(h.posts).toHaveLength(0);

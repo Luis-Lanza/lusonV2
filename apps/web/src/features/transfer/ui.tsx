@@ -181,7 +181,6 @@ export default function TransferPending(props: TransferPendingProps) {
       {compactDetail && <span aria-hidden="true">·</span>}
       <button type="button" className="creation-back" onClick={inventory}>Volver al inventario</button>
     </nav> : <>
-    <button type="button" className="creation-back" onClick={inventory}>Volver al inventario</button>
     <header className="pending-heading"><div><h1 id="pending-title" aria-label={status === 'all' ? 'Transferencias' : `Transferencias ${plural}`}>Transferencias{status !== 'all' && <span className="sr-only"> {plural}</span>}</h1>
       <p>Consultá las transferencias de tu ubicación asignada.</p></div>
       <div className="pending-heading-actions">
