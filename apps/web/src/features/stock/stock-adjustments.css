@@ -15,7 +15,11 @@
 .adjustment-tag.reversed { background: #FFF0F0; border-color: #FFDAD6; color: #991515; font-weight: 600; }
 .adjustment-tag.counter { background: var(--tint); border-color: var(--border); color: var(--wine); font-weight: 600; }
 
-/* The history is the main screen: a document row opens its own lines in place. */
+/* The history is the main screen: a dense full-width ledger with its own search
+   and kind filter over the loaded page, and an honest count beside them. */
+.stock-adjustment .adjustment-history-scroll { overflow: auto; max-height: min(60vh, 560px);
+  border-top: 1px solid var(--border); scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
+.adjustment-history-scroll .stock-table th { position: sticky; top: 0; z-index: 1; }
 .adjustment-table td:nth-child(n+4) { font-variant-numeric: tabular-nums; }
 .adjustment-row { cursor: pointer; }
 .adjustment-row:hover { background: var(--page); }
@@ -24,13 +28,11 @@
   border: 0; color: var(--wine); }
 .adjustment-disclosure:hover { background: transparent; text-decoration: underline; }
 .adjustment-disclosure strong { overflow-wrap: anywhere; }
-.adjustment-detail-row td { height: auto; padding: 0; background: var(--page); }
-.adjustment-lines { display: grid; gap: 16px; padding: 8px 24px 24px; }
-.adjustment-lines .stock-table { background: #fff; border: 1px solid var(--border); }
-.adjustment-summary { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; padding: 12px;
-  background: #fff; border: 1px solid var(--border); border-radius: 4px; }
-.adjustment-summary dt { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
-.adjustment-summary dd { margin: 2px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.adjustment-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.adjustment-filter-search { flex: 1 1 240px; }
+.adjustment-filter-kind { flex: 0 1 220px; }
+.adjustment-filter-kind select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--muted);
+  border-radius: 4px; background: #fff; color: #242124; font-size: 13px; }
 .adjustment-line-table td:nth-child(n+4) { font-variant-numeric: tabular-nums; }
 /* A gain and a loss are never the same color: these are the received and reject
    inks the transfer surfaces already use for their own signed differences. */
@@ -39,46 +41,151 @@
 .adjustment-delta.negative { color: #991515; }
 .adjustment-reverse { min-width: 44px; min-height: 44px; border-color: var(--muted); color: var(--wine);
   white-space: normal; overflow-wrap: anywhere; }
-.adjustment-lines .stock-message button { min-width: 44px; min-height: 44px; border-color: var(--muted); }
 
-/* The blind capture is a side panel over the history, never a second screen. */
+/* The document detail is a right-side drawer over the history: summary, internal
+   search, a live count and the grouped lines in a scrollable table with sticky
+   headers. */
 .adjustment-drawer-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end;
   background: rgb(36 33 36 / 45%); }
+.adjustment-modal-backdrop { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center;
+  justify-content: center; padding: 24px; background: rgb(36 33 36 / 45%); }
 .adjustment-drawer { display: flex; flex-direction: column; gap: 16px; width: min(520px, 100vw); height: 100%;
-  padding: 24px; background: #fff; border-left: 1px solid var(--border); box-shadow: 0 20px 50px #24212433;
+  padding: 24px; background: #fff; border-left: 1px solid var(--border); box-shadow: -4px 0 24px #24212433;
   overflow-y: auto; }
 .adjustment-drawer:focus { outline: 2px solid var(--wine); outline-offset: 2px; }
 .adjustment-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .adjustment-drawer-head h2 { font-size: 22px; overflow-wrap: anywhere; }
 .adjustment-drawer-head p { margin-top: 4px; }
 .adjustment-drawer-head button { min-width: 44px; min-height: 44px; font-size: 22px; }
+.adjustment-close { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+  min-width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 4px;
+  background: #fff; color: var(--muted); font-size: 22px; line-height: 1; flex: 0 0 auto; }
+.adjustment-close:hover:not(:disabled) { background: var(--tint); color: var(--wine); }
+
+/* The blind capture is a side panel over the history, never a second screen. */
+.adjustment-drawer-head p.stock-hint { margin-top: 4px; }
+.adjustment-drawer.adjustment-capture-drawer { width: min(660px, 100vw); padding: 0; gap: 0; overflow: hidden; }
+.adjustment-capture-drawer > .adjustment-drawer-head { padding: 16px 20px; border-bottom: 1px solid var(--border);
+  flex: 0 0 auto; }
+.adjustment-capture-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 20px;
+  display: flex; flex-direction: column; gap: 12px; }
+.adjustment-capture-foot { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--border);
+  background: #fff; }
+.adjustment-capture-foot .adjustment-drawer-actions { flex: 1 1 auto; }
+.adjustment-capture-foot .stock-totals dd { font-size: 18px; }
+.adjustment-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.adjustment-kinds [role="tab"] { min-height: 44px; padding: 8px 12px; border: 1px solid var(--muted);
+  background: #fff; color: #242124; }
+.adjustment-kinds [role="tab"][aria-selected="true"] { background: var(--tint); border-color: var(--wine);
+  color: var(--wine); font-weight: 600; box-shadow: inset 0 0 0 1px var(--wine); }
 /* The blind note is the only place the capture explains why nothing is shown. */
-.adjustment-blind { padding: 16px; background: var(--tint); border: 1px solid var(--border);
+.adjustment-blind { padding: 12px 14px; background: var(--tint); border: 1px solid var(--border);
   border-left: 2px solid var(--wine); border-radius: 4px; }
 .adjustment-blind strong { color: var(--wine); }
-.adjustment-blind p { margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.adjustment-blind p { margin: 0; color: #242124; font-size: 13px; line-height: 1.6; }
+.adjustment-count-step { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.adjustment-catalog-scroll { max-height: 288px; overflow: auto; border: 1px solid var(--border);
+  border-radius: 4px; scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
+.adjustment-catalog-scroll .stock-table th { position: sticky; top: 0; z-index: 1; }
 .adjustment-capture td:nth-child(4) { text-align: right; }
+.adjustment-catalog-pager { padding: 0; background: transparent; display: flex; flex-wrap: wrap;
+  justify-content: space-between; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.adjustment-catalog-pager .page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.adjustment-catalog-pager button { min-height: 36px; padding: 5px 10px; font-size: 12px; }
+.adjustment-tray { display: grid; gap: 10px; padding: 12px; background: var(--page);
+  border: 1px solid var(--border); border-radius: 4px; }
+.adjustment-tray-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+  gap: 12px; }
+.adjustment-tray-head h3 { font-size: 14px; font-weight: 600; }
+.adjustment-tray-head .stock-hint { margin-top: 2px; }
+.adjustment-tray-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 240px;
+  overflow: auto; scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
+.adjustment-tray-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px auto; gap: 8px;
+  align-items: center; padding: 6px 8px; background: #fff; border: 1px solid var(--border); border-radius: 4px; }
+.adjustment-tray-identity { display: grid; gap: 2px; min-width: 0; }
+.adjustment-tray-identity strong { overflow-wrap: anywhere; }
+.adjustment-tray-identity small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.adjustment-tray-row .stock-quantity { width: 100%; }
+.adjustment-tray-row .stock-remove { min-height: 44px; padding: 8px 10px; border-color: var(--muted);
+  white-space: normal; overflow-wrap: anywhere; }
+.adjustment-review { display: grid; gap: 12px; }
+.adjustment-review h3 { font-size: 14px; font-weight: 600; }
+.adjustment-review-scroll { border: 1px solid var(--border); border-radius: 4px; max-height: 240px; overflow: auto;
+  scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
+.adjustment-review-scroll .stock-table th { position: sticky; top: 0; z-index: 1; }
 .adjustment-reason { display: grid; gap: 8px; color: var(--muted); font-size: 12px; }
-.adjustment-reason select { width: 100%; min-height: 44px; padding: 10px 12px; border-color: var(--muted);
+.adjustment-reason select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--muted);
   color: #242124; font-size: 13px; }
 .adjustment-reason option { color: #242124; }
 .adjustment-drawer-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; }
 .adjustment-drawer-actions button { min-height: 44px; padding: 10px 16px; white-space: normal; overflow-wrap: anywhere; }
 
+/* The document drawer body keeps its footer fixed while the lines scroll. */
+.adjustment-drawer.adjustment-document-drawer { width: min(760px, 100vw); padding: 0; gap: 0; overflow: hidden; }
+.adjustment-document-drawer > .adjustment-drawer-head { padding: 16px 20px; border-bottom: 1px solid var(--border);
+  flex: 0 0 auto; }
+.adjustment-document-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.adjustment-document-meta .stock-tag { flex-shrink: 0; }
+.adjustment-document-body { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 16px 20px; display: flex;
+  flex-direction: column; gap: 12px; }
+.adjustment-document-body > .stock-message { margin: 0; }
+.adjustment-document-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.adjustment-document-search { flex: 1 1 240px; }
+.adjustment-line-count { align-self: center; }
+.adjustment-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 14px;
+  margin: 0; padding: 12px 14px; background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
+.adjustment-summary dt { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; }
+.adjustment-summary dd { margin: 3px 0 0; font-size: 13px; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; }
+.adjustment-summary-wide { grid-column: span 2; min-width: 0; }
+.adjustment-summary-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.adjustment-reference { margin: 0; }
+.adjustment-lines { display: flex; flex-direction: column; gap: 12px; }
+.adjustment-lines-scroll { flex: 1 1 auto; min-height: 160px; overflow: auto; border: 1px solid var(--border);
+  border-radius: 4px; scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
+.adjustment-lines-scroll .stock-table { border: 0; }
+.adjustment-lines-scroll .stock-table th { position: sticky; top: 0; z-index: 1; }
+.adjustment-document-foot { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--border);
+  background: #fff; }
+.adjustment-document-foot .stock-hint { flex: 1 1 240px; margin: 0; }
+.adjustment-document-body .stock-message button { min-width: 44px; min-height: 44px; border-color: var(--muted); }
+
 /* The counter-entry keeps the shared decision dialog and only lays out its body. */
 .adjustment-reversal-modal { width: min(560px, 100%); }
-.adjustment-reversal-body { display: grid; gap: 16px; padding: 24px; overflow-y: auto; }
+.adjustment-reversal-body { display: grid; gap: 16px; padding: 20px 24px; overflow-y: auto; }
 .adjustment-reversal-body .stock-status { min-height: 0; }
+.adjustment-reversal-modal > footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px;
+  padding: 16px 24px; border-top: 1px solid var(--border); }
+.adjustment-kind-modal .adjustment-reversal-body { padding: 20px 24px; }
 
 .stock-adjustment :is(button, input, select):focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+@media (min-width: 601px) {
+  .adjustment-table th, .adjustment-table td { padding: 8px 10px; }
+  .adjustment-line-table th, .adjustment-line-table td { padding: 8px 10px; }
+}
 
 @media (max-width: 767px) {
   .adjustment-heading .primary { width: 100%; }
-  .adjustment-lines { padding: 8px 16px 16px; }
   .adjustment-drawer { width: 100%; padding: 16px; }
-  .adjustment-reversal-body { padding: 16px; }
+  .adjustment-drawer.adjustment-document-drawer, .adjustment-drawer.adjustment-capture-drawer { padding: 0; }
+  .adjustment-document-drawer > .adjustment-drawer-head, .adjustment-capture-drawer > .adjustment-drawer-head {
+    padding: 14px 16px; }
+  .adjustment-document-body, .adjustment-capture-body { padding: 14px 16px; }
+  .adjustment-document-foot, .adjustment-capture-foot { padding: 12px 16px; }
+  .adjustment-modal-backdrop { padding: 12px; }
+  .adjustment-reversal-body, .adjustment-kind-modal .adjustment-reversal-body { padding: 16px; }
+  .adjustment-reversal-modal > footer { padding: 16px; }
   .adjustment-drawer-actions button { flex: 1 1 140px; }
+  .adjustment-summary, .adjustment-summary-compact { grid-template-columns: minmax(0, 1fr); }
+  .adjustment-summary-wide { grid-column: auto; }
 }
 @media (max-width: 600px) {
+  .stock-adjustment .adjustment-history-scroll { max-height: none; overflow: visible; }
   .adjustment-capture td:nth-child(4) { text-align: left; }
+  .adjustment-tray-row { grid-template-columns: minmax(0, 1fr) 92px; }
+  .adjustment-tray-row .stock-remove { grid-column: 1 / -1; }
+  .adjustment-catalog-scroll, .adjustment-review-scroll { max-height: 260px; }
 }

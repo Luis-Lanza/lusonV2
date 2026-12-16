@@ -1,6 +1,6 @@
 import { actOfTheLocation, appliedDocument, expect, motive, openAdjustmentHistory, test } from './harness';
 import {
-  applyDocument, arrangeWarehouseVariant, confirmReversal, counterMotive, documentRow, openReversal,
+  applyDocument, arrangeWarehouseVariant, closeDocumentDrawer, confirmReversal, counterMotive, documentRow, openReversal,
   readDocument, readLedger, warehouseExisting,
 } from './actsHarness';
 import { warehouseRole } from '../warranty/harness';
@@ -127,14 +127,14 @@ test('el historial del Almacén lista los documentos aplicados y abre sus línea
     await expect(row.locator('td[data-label="Diferencia"]')).toHaveText('+1');
     await expect(row.locator('td[data-label="Estado"]')).toHaveText('Aplicado');
 
-    // Leer el documento es abrirlo: la fila se cierra y se vuelve a abrir con su botón, y el panel
-    // publica el esperado, lo contado y la diferencia de cada línea.
+    // Leer el documento es abrirlo en su drawer: se cierra y se vuelve a abrir con el botón de su fila,
+    // y el panel publica el esperado, lo contado y la diferencia de cada línea.
     const panel = appliedDocument(page, document.id);
     const disclosure = row.getByRole('button', { name: `#${document.id}`, exact: true });
     await expect(panel).toBeVisible();
-    await disclosure.click();
+    await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    await closeDocumentDrawer(page, document.id);
     await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
-    await expect(panel).toHaveCount(0);
     await disclosure.click();
     await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
     await expect(panel).toBeVisible();
@@ -208,6 +208,7 @@ test('el Almacén revierte un documento aplicado y el contra-asiento queda visib
     await expect(counterPanel).toContainText(`Contra-asiento del documento #${document.id}.`);
 
     // …y el original, leído de nuevo, dice que fue revertido y con qué motivo.
+    await closeDocumentDrawer(page, counterId);
     await originalRow.getByRole('button', { name: `#${document.id}`, exact: true }).click();
     const originalPanel = appliedDocument(page, document.id);
     await expect(originalPanel).toBeVisible();
