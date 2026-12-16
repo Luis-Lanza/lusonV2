@@ -124,6 +124,8 @@ type EntrySummary struct {
 	CreatedAt  time.Time
 	Lines      int
 	TotalUnits int64
+	// ReversesEntryID is the document this one counters, or nil for an ingress.
+	ReversesEntryID *int64
 	// ReversedBy is the counter-entry that reverses this document, or nil.
 	ReversedBy *int64
 }

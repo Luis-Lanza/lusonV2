@@ -225,7 +225,7 @@ func TestListEntriesNewestFirst(t *testing.T) {
 	}
 	second := page.Entries[1]
 	if second.Note != "Remito 0002-00045871" || second.Lines != 2 || second.TotalUnits != 18 ||
-		second.ReversedBy != nil || second.CreatedAt.IsZero() {
+		second.ReversedBy != nil || second.ReversesEntryID != nil || second.CreatedAt.IsZero() {
 		t.Fatal("summary does not match the persisted document")
 	}
 	// Every row carries the supplier of its own document, without an N+1 lookup.
@@ -236,6 +236,44 @@ func TestListEntriesNewestFirst(t *testing.T) {
 	}
 	if page.Entries[0].Note != "" || page.Entries[0].Lines != 1 || page.Entries[0].TotalUnits != 1 {
 		t.Fatal("an empty note and a single line must be summarized exactly")
+	}
+}
+
+func TestListEntriesReversesEntryID(t *testing.T) {
+	ctx, p, s := fixture(t)
+	original, _, err := s.CreateEntry(ctx, warehouse(), input("history-target-key-01",
+		stockentries.Line{VariantID: 1, Quantity: 2}))
+	if err != nil {
+		t.Fatal("original document was not created")
+	}
+	plain, _, err := s.CreateEntry(ctx, warehouse(), input("history-target-key-02",
+		stockentries.Line{VariantID: 2, Quantity: 1}))
+	if err != nil {
+		t.Fatal("plain ingress was not created")
+	}
+	if err := reverse(t, ctx, p, original.ID, "history-target-counter-01", "error de carga",
+		stockentries.Line{VariantID: 1, Quantity: -2}); err != nil {
+		t.Fatalf("counter-entry was not created: %v", sqlState(err))
+	}
+	var counterID int64
+	if p.QueryRow(ctx, "SELECT id FROM stock_entries WHERE reverses_entry_id=$1", original.ID).Scan(&counterID) != nil {
+		t.Fatal("counter-entry read failed")
+	}
+	page := listWarehouse(t, ctx, s, 1, 25)
+	byID := map[int64]stockentries.EntrySummary{}
+	for _, row := range page.Entries {
+		byID[row.ID] = row
+	}
+	if row, ok := byID[plain.ID]; !ok || row.ReversesEntryID != nil || row.ReversedBy != nil {
+		t.Fatal("a plain ingress must have null reversal cross-references")
+	}
+	if row, ok := byID[original.ID]; !ok || row.ReversesEntryID != nil ||
+		row.ReversedBy == nil || *row.ReversedBy != counterID || row.TotalUnits != 2 {
+		t.Fatal("a reversed original must keep its total and null reversal target")
+	}
+	if row, ok := byID[counterID]; !ok || row.ReversesEntryID == nil || *row.ReversesEntryID != original.ID ||
+		row.ReversedBy != nil || row.TotalUnits != -2 {
+		t.Fatal("a counter-entry must expose the document it reverses")
 	}
 }
 
@@ -296,9 +334,15 @@ func TestListEntriesReversedBy(t *testing.T) {
 	if counter.ID != counterID || counter.Lines != 2 || counter.TotalUnits != -5 || counter.ReversedBy != nil {
 		t.Fatal("the counter-entry must be listed with its own negative total")
 	}
+	if counter.ReversesEntryID == nil || *counter.ReversesEntryID != entry.ID {
+		t.Fatal("the counter-entry must expose the document it reverses")
+	}
 	original := page.Entries[1]
 	if original.ID != entry.ID || original.TotalUnits != 5 || original.ReversedBy == nil || *original.ReversedBy != counterID {
 		t.Fatal("a reversed document must expose its counter-entry and keep its total")
+	}
+	if original.ReversesEntryID != nil {
+		t.Fatal("a reversed document must keep a null reversal target")
 	}
 	// A counter-entry inherits the supplier of its original, so both rows agree.
 	if counter.Supplier == nil || counter.Supplier.ID != testSupplierID ||

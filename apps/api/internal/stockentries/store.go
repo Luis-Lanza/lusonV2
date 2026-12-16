@@ -378,6 +378,7 @@ func (s *Store) ListEntries(ctx context.Context, actor auth.Identity, query List
   count(l.variant_id)::bigint,
   coalesce(sum(l.quantity),0)::text,
   (SELECT counter.id FROM stock_entries counter WHERE counter.reverses_entry_id=e.id),
+  e.reverses_entry_id,
   e.supplier_id, s.name
  FROM stock_entries e
  LEFT JOIN stock_entry_lines l ON l.entry_id=e.id
@@ -396,7 +397,7 @@ func (s *Store) ListEntries(ctx context.Context, actor auth.Identity, query List
 		var supplierID *int64
 		var supplierName *string
 		if rows.Scan(&summary.ID, &summary.Note, &summary.CreatedAt, &lines, &units, &summary.ReversedBy,
-			&supplierID, &supplierName) != nil {
+			&summary.ReversesEntryID, &supplierID, &supplierName) != nil {
 			return EntryPage{}, fail(ctx)
 		}
 		// The supplier name is read by the same statement, so a page is never an

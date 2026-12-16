@@ -613,7 +613,7 @@ func TestStockEntryHTTPSupplierRejections(t *testing.T) {
 }
 
 // stockEntryHistoryWire admits only the frozen history shape: four page keys and
-// seven summary keys per row, with no per-line detail anywhere.
+// eight summary keys per row, with no per-line detail anywhere.
 func stockEntryHistoryWire(t *testing.T, w *httptest.ResponseRecorder) stockEntryHistoryWireDTO {
 	t.Helper()
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" {
@@ -634,16 +634,19 @@ func stockEntryHistoryWire(t *testing.T, w *httptest.ResponseRecorder) stockEntr
 	}
 	canonical := regexp.MustCompile(`^[1-9][0-9]*$`)
 	for _, row := range rows {
-		if len(row) != 7 {
+		if len(row) != 8 {
 			t.Fatal("history row whitelist changed")
 		}
-		for _, key := range []string{"id", "note", "supplier", "created_at", "lines", "total_units", "reversed_by"} {
+		for _, key := range []string{"id", "note", "supplier", "created_at", "lines", "total_units", "reversed_by", "reverses_entry_id"} {
 			if _, ok := row[key]; !ok {
 				t.Fatalf("history row whitelist incomplete: %s", key)
 			}
 		}
 		if reversed := string(row["reversed_by"]); reversed != "null" && !canonical.MatchString(reversed) {
 			t.Fatal("reversed_by must be null or a canonical id")
+		}
+		if reverses := string(row["reverses_entry_id"]); reverses != "null" && !canonical.MatchString(reverses) {
+			t.Fatal("reverses_entry_id must be null or a canonical id")
 		}
 		// The supplier of a row is null or exactly an id and a non-blank name.
 		if supplier := string(row["supplier"]); supplier != "null" {
@@ -676,13 +679,14 @@ type stockEntryHistoryWireDTO struct {
 }
 
 type stockEntryHistoryRowWireDTO struct {
-	ID         int64                  `json:"id"`
-	Note       string                 `json:"note"`
-	Supplier   *stockEntrySupplierDTO `json:"supplier"`
-	CreatedAt  string                 `json:"created_at"`
-	Lines      int                    `json:"lines"`
-	TotalUnits int64                  `json:"total_units"`
-	ReversedBy *int64                 `json:"reversed_by"`
+	ID              int64                  `json:"id"`
+	Note            string                 `json:"note"`
+	Supplier        *stockEntrySupplierDTO `json:"supplier"`
+	CreatedAt       string                 `json:"created_at"`
+	Lines           int                    `json:"lines"`
+	TotalUnits      int64                  `json:"total_units"`
+	ReversedBy      *int64                 `json:"reversed_by"`
+	ReversesEntryID *int64                 `json:"reverses_entry_id"`
 }
 
 // reverse persists a counter-entry exactly like the correction screen will, so
@@ -741,7 +745,8 @@ func TestStockEntryHTTPHistory(t *testing.T) {
 		t.Fatal("history must be ordered newest first")
 	}
 	second := page.Entries[1]
-	if second.Note != "Remito 0002-00045871" || second.Lines != 2 || second.TotalUnits != 18 || second.ReversedBy != nil {
+	if second.Note != "Remito 0002-00045871" || second.Lines != 2 || second.TotalUnits != 18 ||
+		second.ReversedBy != nil || second.ReversesEntryID != nil {
 		t.Fatal("summary does not match the frozen contract")
 	}
 	if stamp, err := time.Parse(time.RFC3339, second.CreatedAt); err != nil || stamp.UTC().Format(time.RFC3339) != second.CreatedAt {
@@ -768,8 +773,10 @@ func TestStockEntryHTTPHistory(t *testing.T) {
 	if after.TotalEntries != 4 || len(after.Entries) != 4 {
 		t.Fatal("the original document and its counter-entry must both be listed")
 	}
-	if after.Entries[0].ID != counter || after.Entries[0].TotalUnits != -3 || after.Entries[0].Lines != 1 || after.Entries[0].ReversedBy != nil {
-		t.Fatal("the counter-entry must be listed first with its own negative total")
+	if after.Entries[0].ID != counter || after.Entries[0].TotalUnits != -3 || after.Entries[0].Lines != 1 ||
+		after.Entries[0].ReversedBy != nil || after.Entries[0].ReversesEntryID == nil ||
+		*after.Entries[0].ReversesEntryID != ids[0] {
+		t.Fatal("the counter-entry must be listed first with its own negative total and reversal target")
 	}
 	var original *stockEntryHistoryRowWireDTO
 	for i, row := range after.Entries {
@@ -777,8 +784,9 @@ func TestStockEntryHTTPHistory(t *testing.T) {
 			original = &after.Entries[i]
 		}
 	}
-	if original == nil || original.TotalUnits != 3 || original.ReversedBy == nil || *original.ReversedBy != counter {
-		t.Fatal("a reversed document must expose its counter-entry and keep its total")
+	if original == nil || original.TotalUnits != 3 || original.ReversedBy == nil || *original.ReversedBy != counter ||
+		original.ReversesEntryID != nil {
+		t.Fatal("a reversed document must expose its counter-entry and keep its total with a null reversal target")
 	}
 	// A counter-entry inherits the supplier of its original, so both rows agree.
 	if after.Entries[0].Supplier == nil || original.Supplier == nil || *after.Entries[0].Supplier != *original.Supplier {

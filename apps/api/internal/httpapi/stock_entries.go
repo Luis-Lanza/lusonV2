@@ -597,13 +597,14 @@ func stockEntryDetailRecord(entry stockentries.EntryDetail) (stockEntryDetailDTO
 }
 
 type stockEntrySummaryDTO struct {
-	ID         int64                  `json:"id"`
-	Note       string                 `json:"note"`
-	Supplier   *stockEntrySupplierDTO `json:"supplier"`
-	CreatedAt  string                 `json:"created_at"`
-	Lines      int                    `json:"lines"`
-	TotalUnits int64                  `json:"total_units"`
-	ReversedBy *int64                 `json:"reversed_by"`
+	ID              int64                  `json:"id"`
+	Note            string                 `json:"note"`
+	Supplier        *stockEntrySupplierDTO `json:"supplier"`
+	CreatedAt       string                 `json:"created_at"`
+	Lines           int                    `json:"lines"`
+	TotalUnits      int64                  `json:"total_units"`
+	ReversesEntryID *int64                 `json:"reverses_entry_id"`
+	ReversedBy      *int64                 `json:"reversed_by"`
 }
 
 type stockEntryPageDTO struct {
@@ -635,7 +636,14 @@ func stockEntryPage(page stockentries.EntryPage) (stockEntryPageDTO, error) {
 			return stockEntryPageDTO{}, stockentries.ErrUnavailable
 		}
 		previous = entry.ID
-		var reversedBy *int64
+		var reverses, reversedBy *int64
+		if entry.ReversesEntryID != nil {
+			if *entry.ReversesEntryID < 1 || *entry.ReversesEntryID >= entry.ID {
+				return stockEntryPageDTO{}, stockentries.ErrUnavailable
+			}
+			target := *entry.ReversesEntryID
+			reverses = &target
+		}
 		if entry.ReversedBy != nil {
 			if *entry.ReversedBy <= entry.ID {
 				return stockEntryPageDTO{}, stockentries.ErrUnavailable
@@ -651,7 +659,7 @@ func stockEntryPage(page stockentries.EntryPage) (stockEntryPageDTO, error) {
 		}
 		entries = append(entries, stockEntrySummaryDTO{ID: entry.ID, Note: entry.Note, Supplier: supplier,
 			CreatedAt: entry.CreatedAt.UTC().Format(time.RFC3339), Lines: entry.Lines,
-			TotalUnits: entry.TotalUnits, ReversedBy: reversedBy})
+			TotalUnits: entry.TotalUnits, ReversesEntryID: reverses, ReversedBy: reversedBy})
 	}
 	return stockEntryPageDTO{Page: page.Page, PageSize: page.PageSize, TotalEntries: page.TotalEntries, Entries: entries}, nil
 }
