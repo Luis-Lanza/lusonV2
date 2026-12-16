@@ -1,5 +1,5 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { catalogPricesMaxPage, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
+import { catalogPricesMaxPage } from '../../domains/catalogPricesModel';
 
 // The suppliers of the warehouse: who brings the products the catalogue holds.
 // A supplier never offers stock variants: it offers catalogue ENTRIES, so a
@@ -62,6 +62,9 @@ export type SuppliersErrorCode = 'invalid_request' | 'unauthenticated' | 'forbid
   | 'conflict' | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';
 
 export const suppliersMaxID = 2_147_483_647;
+/** The supplier listings' page sizes and default, kept at the current server cap of 50. */
+export const suppliersDefaultPageSize = 10;
+export const suppliersPageSizes: readonly number[] = [10, 25, 50];
 /** A supplier name is 3-64 bytes of trimmed UTF-8, unique among the active suppliers. */
 export const suppliersMinNameBytes = 3;
 export const suppliersMaxNameBytes = 64;
@@ -286,7 +289,7 @@ export function parseSupplierListPage(raw: string): SupplierListPage {
   const record = response(decode(raw), ['suppliers', 'page', 'page_size', 'total_suppliers']);
   const page = integer(record.page, 1, catalogPricesMaxPage);
   const page_size = integer(record.page_size, 10, 50);
-  if (!catalogPricesPageSizes.includes(page_size)) return invalidResponse();
+  if (!suppliersPageSizes.includes(page_size)) return invalidResponse();
   const total_suppliers = integer(record.total_suppliers, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.suppliers) || record.suppliers.length > page_size) return invalidResponse();
   if (record.suppliers.length > 0 && (page - 1) * page_size + record.suppliers.length > total_suppliers) {
@@ -329,7 +332,7 @@ export function parseSupplierDetail(raw: string): SupplierDetail {
 export function parseSupplierCatalogPage(raw: string): SupplierCatalogPage {
   const record = response(decode(raw), ['entries', 'page_size', 'total_entries']);
   const page_size = integer(record.page_size, 10, 50);
-  if (!catalogPricesPageSizes.includes(page_size)) return invalidResponse();
+  if (!suppliersPageSizes.includes(page_size)) return invalidResponse();
   const total_entries = integer(record.total_entries, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.entries) || record.entries.length > page_size) return invalidResponse();
   if (record.entries.length > total_entries) return invalidResponse();
@@ -345,7 +348,7 @@ export function parseSupplierCatalogPage(raw: string): SupplierCatalogPage {
 
 export function validSupplierListQuery(query: SupplierListQuery): boolean {
   return Number.isInteger(query.page) && query.page >= 1 && query.page <= catalogPricesMaxPage
-    && Number.isInteger(query.page_size) && catalogPricesPageSizes.includes(query.page_size);
+    && Number.isInteger(query.page_size) && suppliersPageSizes.includes(query.page_size);
 }
 
 /**
@@ -376,7 +379,7 @@ export function validSupplierCatalogQuery(query: SupplierCatalogQuery): boolean 
   // The search bound is the server's own: valid UTF-8, no NUL and at most 128 runes.
   if (typeof query.search !== 'string' || !query.search.isWellFormed() || query.search.includes('\0')) return false;
   if (characters(query.search) > suppliersMaxSearchRunes) return false;
-  return Number.isInteger(query.page_size) && catalogPricesPageSizes.includes(query.page_size);
+  return Number.isInteger(query.page_size) && suppliersPageSizes.includes(query.page_size);
 }
 
 /**

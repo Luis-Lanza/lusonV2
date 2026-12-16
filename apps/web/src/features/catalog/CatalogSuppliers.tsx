@@ -3,11 +3,11 @@ import { createSuppliersAPI, SuppliersAPIError } from './catalogSuppliersAPI';
 import {
   canonicalSupplierOffers, supplierCatalogUnavailable, supplierDraftOf, supplierEntryDetail,
   supplierEntryLabel, supplierKindLabel, supplierOffersLabel, supplierOffersMessage, supplierStateLabel,
-  suppliersErrorMessages, suppliersListUnavailable, supplierOffersUnavailable, validateSupplierDraft,
+  suppliersDefaultPageSize, suppliersErrorMessages, suppliersListUnavailable, suppliersPageSizes,
+  supplierOffersUnavailable, validateSupplierDraft,
   type SupplierCatalogEntry, type SupplierKind, type SupplierListPage, type SupplierListRow,
   type SuppliersErrorCode,
 } from './catalogSuppliersModel';
-import { catalogPricesDefaultPageSize, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
 import Chip from '../../shared/ui/Chip';
 import Message from '../../shared/ui/Message';
 import Pager from '../../shared/ui/Pager';
@@ -88,8 +88,8 @@ function OfferEditor({ name, busy, assigned, catalog, search, kind, pageSize, pr
         <select id="catalog-suppliers-entry-page-size" value={pageSize} disabled={busy}
           onChange={event => {
             const next = Number(event.target.value);
-            if (catalogPricesPageSizes.includes(next)) onPageSize(next);
-          }}>{catalogPricesPageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
+            if (suppliersPageSizes.includes(next)) onPageSize(next);
+          }}>{suppliersPageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
       </label>
     </div>
     {assigned.phase === 'loading' && <Message tone="loading">Consultando los productos que ofrece el proveedor…</Message>}
@@ -118,7 +118,7 @@ function OfferEditor({ name, busy, assigned, catalog, search, kind, pageSize, pr
 export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: CatalogSuppliersProps) {
   const api = useMemo(() => createSuppliersAPI(fetcher), [fetcher]);
   const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = useState(catalogPricesDefaultPageSize);
+  const [pageSize, setPageSize] = useState(suppliersDefaultPageSize);
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<ListState>({ phase: 'loading', page: null, problem: suppliersListUnavailable });
   const [create, setCreate] = useState<CreateDraft>({ name: '', contact: '' });
@@ -129,7 +129,7 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
   const [catalogState, setCatalogState] = useState<EntriesState>({ phase: 'loading', entries: [], problem: '' });
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogKind, setCatalogKind] = useState<'' | SupplierKind>('');
-  const [catalogPageSize, setCatalogPageSize] = useState(catalogPricesDefaultPageSize);
+  const [catalogPageSize, setCatalogPageSize] = useState(suppliersDefaultPageSize);
   const [assignedRevision, setAssignedRevision] = useState(0);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [createProblem, setCreateProblem] = useState('');
@@ -279,7 +279,7 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
     if (busy || pending.current || row.retired) return;
     clearPanels();
     // Every opening starts from the whole catalogue again.
-    setCatalogSearch(''); setCatalogKind(''); setCatalogPageSize(catalogPricesDefaultPageSize);
+    setCatalogSearch(''); setCatalogKind(''); setCatalogPageSize(suppliersDefaultPageSize);
     setAssigning({ id: row.id, name: row.name });
   }
   function closeEditor() {
@@ -509,7 +509,7 @@ export default function CatalogSuppliers({ csrf, fetcher = globalThis.fetch }: C
       {listProblem !== '' && <Message tone="problem">{listProblem}</Message>}
       <Pager ariaLabel="Paginación de proveedores" rowsLabel="Proveedores por página"
         id="catalog-suppliers-page-size" unit={{ one: 'proveedor', many: 'proveedores' }}
-        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={catalogPricesPageSizes}
+        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={suppliersPageSizes}
         total={total} firstRow={firstRow} lastRow={lastRow} busy={busy}
         setPageNumber={setPageNumber} setPageSize={setPageSize} />
       <Message tone="notice">{notice}</Message>

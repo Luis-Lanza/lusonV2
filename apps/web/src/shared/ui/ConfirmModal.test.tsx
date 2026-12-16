@@ -23,6 +23,7 @@ describe('shared ConfirmModal', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Abrir confirmación' }));
     const dialog = screen.getByRole('dialog', { name: 'Retirar CAR NS40ZL' });
+    expect(dialog.parentElement).toHaveClass('ui-overlay-backdrop', 'ui-modal-backdrop');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveTextContent('La batería sale del catálogo');
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeVisible();

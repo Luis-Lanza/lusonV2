@@ -24,7 +24,7 @@ export default function ConfirmModal({ open, onClose, title, busy = false, panel
   const titleId = useId();
   useDialogFocus(open, panelRef, busy, onClose);
   if (!open) return null;
-  return <div className="ui-overlay-backdrop ui-overlay-backdrop-modal"
+  return <div className="ui-overlay-backdrop ui-modal-backdrop"
     onClick={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <section ref={panelRef} id={panelId} tabIndex={-1} role="dialog" aria-modal="true"
       aria-labelledby={titleId} aria-busy={busy}

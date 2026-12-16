@@ -2,12 +2,11 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CatalogOtherProductsAPIError, createCatalogOtherProductsAPI } from './catalogOtherProductsAPI';
 import {
   catalogOtherFieldLabel, catalogOtherFieldsCountLabel, catalogOtherProductDraftOf,
-  catalogOtherProductsErrorMessages, catalogOtherProductsListUnavailable, catalogOtherProductsMaxFields,
-  validateCatalogOtherProductDraft,
+  catalogOtherProductsDefaultPageSize, catalogOtherProductsErrorMessages, catalogOtherProductsListUnavailable,
+  catalogOtherProductsMaxFields, catalogOtherProductsPageSizes, validateCatalogOtherProductDraft,
   type CatalogOtherFieldKind, type CatalogOtherProductDraft, type CatalogOtherProductPage,
   type CatalogOtherProductRecord, type CatalogOtherProductsErrorCode,
 } from './catalogOtherProductsModel';
-import { catalogPricesDefaultPageSize, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
 import Chip from '../../shared/ui/Chip';
 import Message from '../../shared/ui/Message';
 import Pager from '../../shared/ui/Pager';
@@ -100,7 +99,7 @@ export default function CatalogOtherProducts({ csrf, fetcher = globalThis.fetch 
   const api = useMemo(() => createCatalogOtherProductsAPI(fetcher), [fetcher]);
   const [search, setSearch] = useState('');
   const [pageNumber, setPageNumber] = useState(1);
-  const [pageSize, setPageSize] = useState(catalogPricesDefaultPageSize);
+  const [pageSize, setPageSize] = useState(catalogOtherProductsDefaultPageSize);
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<ListState>({ phase: 'loading', page: null, problem: catalogOtherProductsListUnavailable });
   // Field rows are identified by a key of their own, so reordering never reuses a row.
@@ -390,7 +389,7 @@ export default function CatalogOtherProducts({ csrf, fetcher = globalThis.fetch 
       {listProblem !== '' && <Message tone="problem">{listProblem}</Message>}
       <Pager ariaLabel="Paginación del catálogo de otros productos" rowsLabel="Productos por página"
         id="catalog-other-products-page-size" unit={{ one: 'producto', many: 'productos' }}
-        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={catalogPricesPageSizes}
+        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={catalogOtherProductsPageSizes}
         total={total} firstRow={firstRow} lastRow={lastRow} busy={busy}
         setPageNumber={setPageNumber} setPageSize={setPageSize} />
       <Message tone="notice">{notice}</Message>

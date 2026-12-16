@@ -6,6 +6,7 @@ import {
   validWholesaleBusinessesQuery, validateWholesaleBusinessCreate, validateWholesaleBusinessEdit,
   wholesaleBusinessAddressMessage, wholesaleBusinessDocumentMessage, wholesaleBusinessNameMessage,
   wholesaleBusinessPhoneMessage, wholesaleBusinessUnchangedMessage, wholesaleBusinessesPath,
+  wholesaleBusinessesPageSizes,
   wholesaleBusinessBalanceLabel, wholesaleBusinessRetirementPath, wholesaleBusinessPath,
   wholesaleRetirementRefusalMessage, type WholesaleBusiness, type WholesaleBusinessDraft,
 } from './model';
@@ -121,6 +122,14 @@ describe('the frozen read path', () => {
   ])('refuses %s', (_name, query) => {
     expect(validWholesaleBusinessesQuery(query)).toBe(false);
     expect(() => wholesaleBusinessesPath(query)).toThrow();
+  });
+
+  it('stays within its server cap of 50 after the catalogue page sizes widen', () => {
+    expect(wholesaleBusinessesPageSizes).toEqual([10, 25, 50]);
+    const query = { search: '', page: 1, page_size: 100 };
+    expect(validWholesaleBusinessesQuery(query)).toBe(false);
+    expect(() => wholesaleBusinessesPath(query)).toThrow();
+    expect(() => parseWholesaleBusinessesPage(page([], { page_size: 100 }))).toThrow();
   });
 
   it('names one business and its retirement action', () => {

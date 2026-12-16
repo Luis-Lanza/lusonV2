@@ -179,6 +179,31 @@ describe('catalogue matrix', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('marks the thresholds drawer busy during save and refuses dismissal until the write resolves', async () => {
+    let resolveWrite!: (response: Response) => void;
+    const h = harness({ thresholdsWrite: () => new Promise<Response>(resolve => { resolveWrite = resolve; }) });
+    await ready(h);
+    const trigger = screen.getByRole('button', { name: 'Umbrales de stock' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Umbrales de stock bajo' });
+    const thresholds = within(within(dialog).getByRole('region', { name: 'Umbral de stock bajo' }));
+    await waitFor(() => expect(thresholds.getByLabelText('Umbral de baterías')).toHaveValue('3'));
+    fireEvent.change(thresholds.getByLabelText('Umbral de baterías'), { target: { value: '5' } });
+    fireEvent.change(thresholds.getByLabelText('Umbral de otros productos'), { target: { value: '2' } });
+    fireEvent.click(thresholds.getByRole('button', { name: 'Guardar umbrales' }));
+    await waitFor(() => expect(dialog).toHaveAttribute('aria-busy', 'true'));
+    expect(within(dialog).getByRole('button', { name: 'Cerrar' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(dialog).toBeVisible();
+    resolveWrite(json(JSON.stringify({ battery_threshold: 5, other_threshold: 2 })));
+    await waitFor(() => expect(dialog).toHaveAttribute('aria-busy', 'false'));
+    expect(within(dialog).getByRole('button', { name: 'Cerrar' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+    expect(await thresholds.findByText('Umbrales guardados: baterías 5 · otros productos 2.')).toBeInTheDocument();
+  });
+
   it('offers search, brand and capacity only: the polarity no longer distinguishes a price', async () => {
     const h = harness();
     await ready(h);
