@@ -218,3 +218,62 @@
     grid-template-columns: 1fr 1fr; gap: 8px; }
   .catalog-other-products-table .catalog-row-action { width: 100%; }
 }
+
+/* Proveedores redraw: filterable table, dense row actions, header create and drawers.
+   Additive rules only; every selector the wholesale, cash, prices, batteries and
+   other-products screens use stays intact. */
+.catalog-suppliers-heading { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; }
+.catalog-suppliers-create { flex-shrink: 0; min-height: 44px; }
+.catalog-suppliers-filters { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr); }
+.catalog-suppliers-table { cursor: default; }
+.catalog-suppliers-table .catalog-suppliers-row { cursor: default; }
+.catalog-suppliers-table caption { padding-bottom: 8px; color: var(--muted); font-size: 12px; }
+.catalog-suppliers-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.catalog-suppliers-name strong { min-width: 0; overflow-wrap: anywhere; }
+.catalog-suppliers-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.catalog-suppliers-table .catalog-row-action-retire { color: #991515; }
+.catalog-suppliers-table .catalog-row-action-retire:hover:not(:disabled) { background: #FFF0F0;
+  border-color: #991515; }
+.catalog-suppliers-drawer form { display: grid; gap: 16px; min-width: 0; }
+.catalog-suppliers-drawer .catalog-hint { margin-top: 0; }
+.catalog-offer-sections { display: grid; gap: 16px; min-width: 0; }
+.catalog-offer-section { display: grid; gap: 8px; min-width: 0; }
+.catalog-offer-section-head { display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; }
+.catalog-offer-section-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.catalog-offer-list { display: grid; gap: 8px; min-width: 0; }
+.catalog-offer-group { margin: 0; padding: 0; border: 0; }
+.catalog-offer-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px;
+  align-items: center; min-width: 0; margin: 0; padding: 10px 12px; min-height: 44px;
+  background: #fff; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.catalog-offer-row input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0;
+  accent-color: var(--wine); }
+.catalog-offer-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.catalog-offer-name strong { font-size: 13px; font-weight: 600; }
+.catalog-offer-name small { color: var(--muted); font-size: 12px; }
+.catalog-filters.catalog-offer-filters { grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr); }
+.catalog-offer-drawer .catalog-filters label { gap: 8px; }
+@media (max-width: 1023px) {
+  .catalog-suppliers-filters, .catalog-filters.catalog-offer-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .catalog-suppliers-filters label:first-child, .catalog-offer-filters label:first-child {
+    grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .catalog-suppliers-heading { align-items: stretch; }
+  .catalog-suppliers-create { width: 100%; }
+  .catalog-suppliers-filters, .catalog-filters.catalog-offer-filters {
+    grid-template-columns: minmax(0, 1fr); }
+  .catalog-suppliers-filters label:first-child, .catalog-offer-filters label:first-child {
+    grid-column: auto; }
+}
+@media (max-width: 600px) {
+  .catalog-suppliers-table tr.catalog-suppliers-row { grid-template-columns: minmax(0, 1fr); gap: 8px;
+    margin-bottom: 8px; }
+  .catalog-suppliers-table td[data-label="Acciones"] { grid-column: 1 / -1; }
+  .catalog-suppliers-table .catalog-suppliers-row-actions { display: grid;
+    grid-template-columns: 1fr 1fr; gap: 8px; }
+  .catalog-suppliers-table .catalog-row-action { width: 100%; }
+  .catalog-offer-row { grid-template-columns: auto minmax(0, 1fr); }
+}

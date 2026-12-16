@@ -21,7 +21,7 @@ const supplierListPage = JSON.stringify({
 const supplierDetail = JSON.stringify({
   id: 3, name: 'Baterías del Sur', contact: '', retired: false, offers: [], kinds: [],
 });
-const supplierCatalogPage = JSON.stringify({ entries: [], page_size: 10, total_entries: 0 });
+const supplierCatalogPage = JSON.stringify({ entries: [], page: 1, page_size: 10, total_entries: 0 });
 
 describe('catalogue page sizes stay within each module server cap', () => {
   it('keeps prices and batteries at 10, 25, 50 and 100', () => {
@@ -46,15 +46,19 @@ describe('catalogue page sizes stay within each module server cap', () => {
     expect([...select.children].map(option => option.textContent)).toEqual(['10', '25', '50', '100']);
   });
 
-  it('keeps suppliers list and catalog parsers, validators and UI consistent at 50', async () => {
-    expect(validSupplierListQuery({ page: 1, page_size: 100 })).toBe(false);
+  it('keeps suppliers list and catalog parsers, validators and UI consistent at 10, 25, 50 and 100', async () => {
+    expect(validSupplierListQuery({ page: 1, page_size: 100 })).toBe(true);
     expect(() => parseSupplierListPage(JSON.stringify({
       suppliers: [], page: 1, page_size: 100, total_suppliers: 0,
-    }))).toThrow();
-    expect(validSupplierCatalogQuery({ kind: '', search: '', page_size: 100 })).toBe(false);
+    }))).not.toThrow();
+    expect(validSupplierListQuery({ page: 1, page_size: 15 })).toBe(false);
+    expect(validSupplierListQuery({ page: 1, page_size: 101 })).toBe(false);
+    expect(validSupplierCatalogQuery({ kind: '', search: '', page_size: 100 })).toBe(true);
     expect(() => parseSupplierCatalogPage(JSON.stringify({
-      entries: [], page_size: 100, total_entries: 0,
-    }))).toThrow();
+      entries: [], page: 1, page_size: 100, total_entries: 0,
+    }), 1)).not.toThrow();
+    expect(validSupplierCatalogQuery({ kind: '', search: '', page_size: 15 })).toBe(false);
+    expect(validSupplierCatalogQuery({ kind: '', search: '', page_size: 101 })).toBe(false);
 
     const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
       const url = String(input);
@@ -66,9 +70,10 @@ describe('catalogue page sizes stay within each module server cap', () => {
     });
     render(createElement(CatalogSuppliers, { csrf, fetcher }));
     const listSelect = await screen.findByLabelText('Proveedores por página');
-    expect([...listSelect.children].map(option => option.textContent)).toEqual(['10', '25', '50']);
+    expect([...listSelect.children].map(option => option.textContent)).toEqual(['10', '25', '50', '100']);
     fireEvent.click(screen.getByRole('button', { name: 'Asignar productos a Baterías del Sur' }));
     const catalogSelect = await screen.findByLabelText('Resultados por página');
-    expect([...catalogSelect.children].map(option => option.textContent)).toEqual(['10', '25', '50']);
+    expect([...catalogSelect.children].map(option => option.textContent)).toEqual(['10', '25', '50', '100']);
   });
+
 });

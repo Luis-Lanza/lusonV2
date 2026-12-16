@@ -20,6 +20,9 @@ const detailBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
 const catalogBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   entries: [batteryEntry, otherEntry], page_size: 10, total_entries: 2, ...overrides,
 });
+const pagedCatalogBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  entries: [batteryEntry, otherEntry], page: 1, page_size: 10, total_entries: 2, ...overrides,
+});
 const recordBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   id: 11, name: 'Baterías del Sur', contact: 'Llamar al 4455-1122', ...overrides,
 });
@@ -52,10 +55,24 @@ describe('the supplier listing read', () => {
     expect(parsed.total_suppliers).toBe(1);
   });
 
+  it('sends the optional search and status filters and accepts a 100-row page', async () => {
+    const h = harness(() => json(listBody({ page_size: 100 })));
+    const parsed = await h.api.list({ ...query, page_size: 100, search: 'Willard', status: 'active' });
+    expect(h.calls[0].url).toBe('/api/suppliers?search=Willard&status=active&page=1&page_size=100');
+    expect(parsed.page_size).toBe(100);
+    const all = harness(() => json(listBody({ page_size: 25 })));
+    await all.api.list({ ...query, page_size: 25, status: 'all' });
+    expect(all.calls[0].url).toBe('/api/suppliers?status=all&page=1&page_size=25');
+  });
+
   it('never sends an inadmissible query', async () => {
     const h = harness(() => json(listBody()));
     expect(await codeOf(h.api.list({ ...query, page: 0 }))).toBe('invalid_request');
     expect(await codeOf(h.api.list({ ...query, page_size: 7 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.list({ ...query, page_size: 15 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.list({ ...query, page_size: 101 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.list({ ...query, search: 'á'.repeat(129) }))).toBe('invalid_request');
+    expect(await codeOf(h.api.list({ ...query, status: 'liquid' as never }))).toBe('invalid_request');
     expect(h.calls).toHaveLength(0);
   });
 
@@ -129,9 +146,38 @@ describe('the assignable catalogue read', () => {
     expect(h.calls[0].url).toBe('/api/suppliers/catalog?kind=battery&search=Willard+12N24&page_size=25');
   });
 
+  it('keeps the legacy framing when page is omitted and requires the echoed page when sent', async () => {
+    const legacy = harness(() => json(catalogBody()));
+    const parsed = await legacy.api.catalog(catalogQuery);
+    expect(legacy.calls[0].url).toBe('/api/suppliers/catalog?page_size=10');
+    expect(parsed.page).toBeUndefined();
+    const paged = harness(() => json(pagedCatalogBody({ page: 2, page_size: 100, total_entries: 102 })));
+    const second = await paged.api.catalog({ ...catalogQuery, page: 2, page_size: 100, supplier_id: 3 });
+    expect(paged.calls[0].url).toBe('/api/suppliers/catalog?page=2&page_size=100&supplier_id=3');
+    expect(second.page).toBe(2);
+    expect(second.entries.map(entry => entry.catalog_entry_id)).toEqual([7, 9]);
+  });
+
+  it('refuses a missing, mismatched or legacy-breaking page echo and malformed paged entries', async () => {
+    const missing = harness(() => json(catalogBody()));
+    expect(await codeOf(missing.api.catalog({ ...catalogQuery, page: 1 }))).toBe('invalid_response');
+    const mismatched = harness(() => json(pagedCatalogBody({ page: 2 })));
+    expect(await codeOf(mismatched.api.catalog({ ...catalogQuery, page: 1 }))).toBe('invalid_response');
+    const legacyWithPage = harness(() => json(pagedCatalogBody({ page: 1 })));
+    expect(await codeOf(legacyWithPage.api.catalog(catalogQuery))).toBe('invalid_response');
+    const pastTotal = harness(() => json(pagedCatalogBody({ page: 2, total_entries: 11 })));
+    expect(await codeOf(pastTotal.api.catalog({ ...catalogQuery, page: 2 }))).toBe('invalid_response');
+  });
+
   it('never sends an inadmissible query and refuses an off-contract page', async () => {
     const h = harness(() => json(catalogBody()));
     expect(await codeOf(h.api.catalog({ ...catalogQuery, page_size: 7 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.catalog({ ...catalogQuery, page_size: 15 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.catalog({ ...catalogQuery, page_size: 101 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.catalog({ ...catalogQuery, page: 0 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.catalog({ ...catalogQuery, page: 1_000_001 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.catalog({ ...catalogQuery, supplier_id: 0 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.catalog({ ...catalogQuery, supplier_id: 2_147_483_648 }))).toBe('invalid_request');
     expect(await codeOf(h.api.catalog({ ...catalogQuery, kind: 'liquid' as never }))).toBe('invalid_request');
     expect(h.calls).toHaveLength(0);
     const wrong = harness(() => json(catalogBody({ page_size: 25 })));

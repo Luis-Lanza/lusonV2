@@ -28,6 +28,9 @@ const detail = (overrides: Record<string, unknown> = {}) => JSON.stringify({
 const catalogPage = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   entries: [batteryEntry, otherEntry], page_size: 10, total_entries: 2, ...overrides,
 });
+const pagedCatalogPage = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  entries: [batteryEntry, otherEntry], page: 1, page_size: 10, total_entries: 2, ...overrides,
+});
 const draft = (overrides: Partial<SupplierDraft> = {}): SupplierDraft =>
   ({ name: 'Baterías del Sur', contact: 'Llamar al 4455-1122', ...overrides });
 
@@ -56,6 +59,18 @@ describe('one page of the supplier listing', () => {
   it('admits an empty page', () => {
     expect(parseSupplierListPage(JSON.stringify({ suppliers: [], page: 2, page_size: 10, total_suppliers: 10 })))
       .toMatchObject({ rows: [], page: 2, page_size: 10, total_suppliers: 10 });
+  });
+
+  it('admits the widened page size of 100 and refuses 15 and 101', () => {
+    expect(parseSupplierListPage(JSON.stringify({
+      suppliers: [], page: 1, page_size: 100, total_suppliers: 0,
+    }))).toMatchObject({ page_size: 100 });
+    expect(() => parseSupplierListPage(JSON.stringify({
+      suppliers: [], page: 1, page_size: 15, total_suppliers: 0,
+    }))).toThrow();
+    expect(() => parseSupplierListPage(JSON.stringify({
+      suppliers: [], page: 1, page_size: 101, total_suppliers: 0,
+    }))).toThrow();
   });
 
   it.each([
@@ -188,11 +203,12 @@ describe('one supplier with the entries it offers', () => {
 });
 
 describe('one page of the assignable catalogue', () => {
-  it('admits the entries and the announced total', () => {
+  it('admits the legacy framing without a page key and keeps it frozen', () => {
     const parsed = parseSupplierCatalogPage(catalogPage());
     expect(parsed.entries.map(entry => entry.catalog_entry_id)).toEqual([7, 9]);
     expect(parsed.page_size).toBe(10);
     expect(parsed.total_entries).toBe(2);
+    expect('page' in parsed).toBe(false);
     expect(Object.isFrozen(parsed)).toBe(true);
     expect(Object.isFrozen(parsed.entries)).toBe(true);
   });
@@ -204,27 +220,54 @@ describe('one page of the assignable catalogue', () => {
       .toMatchObject({ total_entries: 40 });
   });
 
+  it('admits a paged response when the sent page is echoed and validates the page window', () => {
+    const parsed = parseSupplierCatalogPage(pagedCatalogPage({ page: 2, total_entries: 12 }), 2);
+    expect(parsed.page).toBe(2);
+    expect(parsed.page_size).toBe(10);
+    expect(parsed.total_entries).toBe(12);
+    expect(Object.isFrozen(parsed)).toBe(true);
+    expect(parseSupplierCatalogPage(JSON.stringify({ entries: [], page: 1, page_size: 100, total_entries: 0 }), 1))
+      .toMatchObject({ entries: [], page: 1, page_size: 100 });
+  });
+
   it.each([
-    ['an unknown key', catalogPage({ page: 1 })],
+    ['an unknown key', catalogPage({ pages: 1 })],
+    ['a page key when the legacy request omitted page', catalogPage({ page: 1 })],
+    ['a missing page when the request sent one', catalogPage()],
+    ['a page that does not repeat the sent page', pagedCatalogPage({ page: 2 })],
+    ['a page below one', pagedCatalogPage({ page: 0 })],
+    ['a page past the bound', pagedCatalogPage({ page: 1_000_001 })],
     ['a missing entries list', JSON.stringify({ page_size: 10, total_entries: 0 })],
     ['a page size outside the contract', catalogPage({ page_size: 7 })],
+    ['a page size of 15', catalogPage({ page_size: 15 })],
+    ['a page size past 100', catalogPage({ page_size: 101 })],
     ['more entries than the page holds', catalogPage({ entries: Array.from({ length: 11 }, (_, index) =>
       ({ catalog_entry_id: index + 1, kind: 'other', name: `Producto ${index}` })), total_entries: 11 })],
     ['entries past the announced total', catalogPage({ total_entries: 1 })],
+    ['entries past the announced total on page two', pagedCatalogPage({ page: 2, total_entries: 11 })],
     ['two entries with the same id', catalogPage({ entries: [otherEntry, otherEntry], total_entries: 2 })],
     ['an entry that grew a key', catalogPage({ entries: [{ ...otherEntry, priced: true }] })],
   ])('refuses %s', (_name, body) => {
-    expect(() => parseSupplierCatalogPage(body)).toThrow();
+    const expected = _name.includes('page that does not repeat') || _name.includes('missing page') ? 1 : undefined;
+    expect(() => parseSupplierCatalogPage(body, expected)).toThrow();
   });
 });
 
 describe('the frozen paths', () => {
-  it('always carries the page and the page size of the listing', () => {
+  it('always carries the page and the page size of the listing and its optional filters', () => {
     expect(supplierListPath({ page: 1, page_size: 10 })).toBe('/api/suppliers?page=1&page_size=10');
     expect(supplierListPath({ page: 3, page_size: 25 })).toBe('/api/suppliers?page=3&page_size=25');
-    for (const broken of [{ page: 0, page_size: 10 }, { page: 1, page_size: 7 }, { page: 1_000_001, page_size: 10 }]) {
-      expect(validSupplierListQuery(broken)).toBe(false);
-      expect(() => supplierListPath(broken)).toThrow();
+    expect(supplierListPath({ page: 2, page_size: 100, search: 'Willard', status: 'active' }))
+      .toBe('/api/suppliers?search=Willard&status=active&page=2&page_size=100');
+    expect(supplierListPath({ page: 1, page_size: 25, status: 'all' }))
+      .toBe('/api/suppliers?status=all&page=1&page_size=25');
+    expect(supplierListPath({ page: 1, page_size: 25, status: '' })).toBe('/api/suppliers?page=1&page_size=25');
+    for (const broken of [{ page: 0, page_size: 10 }, { page: 1, page_size: 7 },
+      { page: 1, page_size: 15 }, { page: 1, page_size: 101 }, { page: 1_000_001, page_size: 10 },
+      { page: 1, page_size: 10, search: 'a\0b' }, { page: 1, page_size: 10, search: 'á'.repeat(129) },
+      { page: 1, page_size: 10, status: 'liquid' as never }]) {
+      expect(validSupplierListQuery(broken as never)).toBe(false);
+      expect(() => supplierListPath(broken as never)).toThrow();
     }
   });
 
@@ -237,18 +280,26 @@ describe('the frozen paths', () => {
     }
   });
 
-  it('omits an empty kind and search and always carries the page size', () => {
+  it('omits an empty kind and search and always carries the page size, page and supplier ordering hint', () => {
     expect(supplierCatalogPath({ kind: '', search: '', page_size: 10 })).toBe('/api/suppliers/catalog?page_size=10');
     expect(supplierCatalogPath({ kind: 'battery', search: 'Willard 12N24', page_size: 25 }))
       .toBe('/api/suppliers/catalog?kind=battery&search=Willard+12N24&page_size=25');
     expect(supplierCatalogPath({ kind: 'other', search: '', page_size: 10 }))
       .toBe('/api/suppliers/catalog?kind=other&page_size=10');
+    expect(supplierCatalogPath({ kind: '', search: '', page: 2, page_size: 100, supplier_id: 3 }))
+      .toBe('/api/suppliers/catalog?page=2&page_size=100&supplier_id=3');
+    expect(supplierCatalogPath({ kind: 'battery', search: 'Willard', page: 1, page_size: 25, supplier_id: 3 }))
+      .toBe('/api/suppliers/catalog?kind=battery&search=Willard&page=1&page_size=25&supplier_id=3');
   });
 
   it('refuses an assignable query outside the contract', () => {
     const query = { kind: 'battery' as const, search: '', page_size: 10 };
     expect(validSupplierCatalogQuery(query)).toBe(true);
+    expect(validSupplierCatalogQuery({ ...query, page: 1, page_size: 100, supplier_id: 3 })).toBe(true);
     for (const broken of [{ ...query, kind: 'liquid' as never }, { ...query, page_size: 7 },
+      { ...query, page_size: 15 }, { ...query, page_size: 101 },
+      { ...query, page: 0 }, { ...query, page: 1_000_001 },
+      { ...query, supplier_id: 0 }, { ...query, supplier_id: 2_147_483_648 }, { ...query, supplier_id: 1.5 },
       { ...query, search: 'a\0b' }, { ...query, search: 'á'.repeat(129) }]) {
       expect(validSupplierCatalogQuery(broken as never)).toBe(false);
       expect(() => supplierCatalogPath(broken as never)).toThrow();
