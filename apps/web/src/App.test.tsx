@@ -1966,9 +1966,17 @@ describe('warehouse catalogue section', () => {
   });
 
   it('offers both catalogue screens and reaches the battery catalogue from the price screen', async () => {
-    const mock = setup(session, url => url.startsWith('/api/catalog/prices?')
-      ? Promise.resolve(new Response(catalogPage, { status: 200, headers: { 'Content-Type': 'application/json' } }))
-      : undefined);
+    const createdBattery = JSON.stringify({ id: 5, brand: 'PRUEBA', model: 'NUEVA', capacity_ah: '45',
+      variants: [{ id: 9, polarity: 'L' }], priced_branches: 0 });
+    const mock = setup(session, (url, init) => {
+      if (url.startsWith('/api/catalog/prices?')) {
+        return Promise.resolve(new Response(catalogPage, { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (url === '/api/catalog/batteries' && init.method === 'POST') {
+        return Promise.resolve(new Response(createdBattery, { status: 201, headers: { 'Content-Type': 'application/json' } }));
+      }
+      return undefined;
+    });
     render(<App />); await inventory();
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Navegación principal' }))
       .getByRole('button', { name: 'Catálogo' }));
@@ -1979,14 +1987,40 @@ describe('warehouse catalogue section', () => {
     await screen.findByRole('heading', { name: 'Baterías del catálogo' });
     expect(window.location.hash).toBe('#/catalogo/baterias');
     expect(screen.queryByRole('heading', { name: 'Catálogo de precios' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Crear batería' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nueva batería' })).toBeInTheDocument();
     expect(await screen.findByText('CAR NS40ZL')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Catálogo' })).toHaveAttribute('aria-current', 'page');
+    expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+
+    // The redesigned screen opens the creation drawer from its heading action; the
+    // submit inside the drawer sends the complete identity and its polarities.
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva batería' }));
+    const create = screen.getByRole('dialog', { name: 'Nueva batería' });
+    expect(create).toHaveAttribute('aria-modal', 'true');
+    fireEvent.change(within(create).getByLabelText('Marca'), { target: { value: 'PRUEBA' } });
+    fireEvent.change(within(create).getByLabelText('Modelo'), { target: { value: 'NUEVA' } });
+    fireEvent.change(within(create).getByLabelText('Capacidad (Ah)'), { target: { value: '45' } });
+    fireEvent.click(within(create).getByRole('checkbox', { name: 'Polaridad L' }));
+    fireEvent.click(within(create).getByRole('button', { name: 'Crear batería' }));
+    expect(await screen.findByText(/Batería #5 creada con las variantes #9 L\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const writes = mock.mock.calls.filter(([, init]) => init?.method !== undefined && init.method !== 'GET');
+    expect(writes).toHaveLength(1);
+    const write = writes[0];
+    if (write === undefined || write[1] === undefined) throw new Error('la alta no registró su petición');
+    expect(write[0]).toBe('/api/catalog/batteries');
+    expect(write[1]).toMatchObject({ method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } });
+    expect(JSON.parse(String(write[1].body)))
+      .toEqual({ brand: 'PRUEBA', model: 'NUEVA', capacity_ah: '45', polarities: ['L'] });
+
     // Coming back to the price matrix is the section's own hash.
     fireEvent.click(within(screens).getByRole('button', { name: 'Precios' }));
     await screen.findByRole('heading', { name: 'Catálogo de precios' });
     expect(window.location.hash).toBe('#/catalogo');
-    expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+    expect(mock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    expect(mock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+    expect(mock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
   });
 
   it('restores a typed #/catalogo/baterias hash for the warehouse identity', async () => {

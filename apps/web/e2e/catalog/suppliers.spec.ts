@@ -33,7 +33,9 @@ test('el Almacén registra un proveedor y la lista lo publica como activo', asyn
   await expect(page.getByRole('button', { name: 'Proveedores', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(new URL(page.url()).hash).toBe('#/catalogo/proveedores');
 
+  await page.getByRole('button', { name: 'Nuevo proveedor' }).click();
   const create = page.getByRole('dialog', { name: 'Nuevo proveedor' });
+  await expect(create).toBeVisible();
   await expect(create).toHaveAttribute('aria-modal', 'true');
   await create.getByLabel('Nombre', { exact: true }).fill(name);
   await create.getByLabel('Contacto', { exact: true }).fill(contact);
