@@ -88,8 +88,8 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .catalog-table tr[hidden]{display:none}
 .stock-cell{font-variant-numeric:tabular-nums;white-space:nowrap}
 .stock-cell.low{color:var(--warn-ink);font-weight:600}
-.price-cell{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
-.price-cell small{display:block;font-size:11px;color:var(--muted);margin-top:2px;text-align:right}
+.catalog-table th:nth-child(2),.catalog-table td:nth-child(2){width:72px}
+.catalog-table th:nth-child(3),.catalog-table td:nth-child(3){width:104px}
 .add-btn{min-height:44px;min-width:64px;padding:8px 10px;font-weight:600;color:var(--wine);border-color:var(--border)}
 .add-btn:hover{border-color:var(--wine);background:var(--tint)}
 .catalog-foot,.doc-foot{flex:0 0 auto;padding-top:10px;border-top:1px solid var(--border);color:var(--muted);font-size:11px;line-height:1.6}
@@ -201,18 +201,17 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 
       <div class="catalog-scroll" tabindex="0" aria-label="Productos del catálogo de BATEVOL">
         <table class="catalog-table">
-          <caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Variantes de batería que ofrece BATEVOL, agrupadas por marca, con stock y último precio</caption>
+          <caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Variantes de batería que ofrece BATEVOL, agrupadas por marca, con stock disponible</caption>
           <thead>
             <tr>
               <th scope="col">Producto</th>
               <th scope="col" class="num">Stock</th>
-              <th scope="col" class="num">Último precio</th>
               <th scope="col"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Agregar</span></th>
             </tr>
           </thead>
           <tbody id="grp-toyo">
             <tr class="group-row">
-              <td colspan="4">
+              <td colspan="3">
                 <button type="button" class="group-head" aria-expanded="true" aria-controls="grp-toyo" data-group="grp-toyo">
                   <span>TOYO</span><span class="count">6 variantes</span><span class="mark" aria-hidden="true">▾</span>
                 </button>
@@ -221,44 +220,38 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
             <tr data-group-body="grp-toyo">
               <td><strong>TOYO NS40ZL</strong><small>35 Ah · Polaridad L</small></td>
               <td class="num stock-cell">12</td>
-              <td class="price-cell">Bs 118.000,00<small>10/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar TOYO NS40ZL polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-toyo">
               <td><strong>TOYO NS40ZL</strong><small>35 Ah · Polaridad R</small></td>
               <td class="num stock-cell">7</td>
-              <td class="price-cell">Bs 118.000,00<small>10/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar TOYO NS40ZL polaridad R" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-toyo">
               <td><strong>TOYO NS60L</strong><small>45 Ah · Polaridad L</small></td>
               <td class="num stock-cell">18</td>
-              <td class="price-cell">Bs 142.000,00<small>10/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar TOYO NS60L polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-toyo">
               <td><strong>TOYO NS60L</strong><small>45 Ah · Polaridad R</small></td>
               <td class="num stock-cell low">3</td>
-              <td class="price-cell">Bs 142.000,00<small>10/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar TOYO NS60L polaridad R" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-toyo">
               <td><strong>TOYO BT45L</strong><small>45 Ah · Polaridad L</small></td>
               <td class="num stock-cell">9</td>
-              <td class="price-cell">Bs 136.000,00<small>10/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar TOYO BT45L polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-toyo">
               <td><strong>TOYO 95D31L</strong><small>95 Ah · Polaridad L</small></td>
               <td class="num stock-cell">4</td>
-              <td class="price-cell">Bs 268.000,00<small>10/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar TOYO 95D31L polaridad L" data-demo>Agregar</button></td>
             </tr>
 
           </tbody>
           <tbody id="grp-willard">
             <tr class="group-row">
-              <td colspan="4">
+              <td colspan="3">
                 <button type="button" class="group-head" aria-expanded="true" aria-controls="grp-willard" data-group="grp-willard">
                   <span>WILLARD</span><span class="count">4 variantes</span><span class="mark" aria-hidden="true">▾</span>
                 </button>
@@ -267,32 +260,28 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
             <tr data-group-body="grp-willard">
               <td><strong>WILLARD 55D23L</strong><small>60 Ah · Polaridad L</small></td>
               <td class="num stock-cell">6</td>
-              <td class="price-cell">Bs 184.000,00<small>09/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar WILLARD 55D23L polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-willard">
               <td><strong>WILLARD 75D26L</strong><small>75 Ah · Polaridad L</small></td>
               <td class="num stock-cell">11</td>
-              <td class="price-cell">Bs 226.000,00<small>09/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar WILLARD 75D26L polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-willard">
               <td><strong>WILLARD 75D26R</strong><small>75 Ah · Polaridad R</small></td>
               <td class="num stock-cell">5</td>
-              <td class="price-cell">Bs 226.000,00<small>09/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar WILLARD 75D26R polaridad R" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-willard">
               <td><strong>WILLARD 95D31R</strong><small>95 Ah · Polaridad R</small></td>
               <td class="num stock-cell low">2</td>
-              <td class="price-cell">Bs 272.000,00<small>09/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar WILLARD 95D31R polaridad R" data-demo>Agregar</button></td>
             </tr>
 
           </tbody>
           <tbody id="grp-moura">
             <tr class="group-row">
-              <td colspan="4">
+              <td colspan="3">
                 <button type="button" class="group-head" aria-expanded="false" aria-controls="grp-moura" data-group="grp-moura">
                   <span>MOURA</span><span class="count">3 variantes</span><span class="mark" aria-hidden="true">▸</span>
                 </button>
@@ -301,26 +290,23 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
             <tr data-group-body="grp-moura" hidden>
               <td><strong>MOURA 95D31L</strong><small>95 Ah · Polaridad L</small></td>
               <td class="num stock-cell">8</td>
-              <td class="price-cell">Bs 264.000,00<small>08/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar MOURA 95D31L polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-moura" hidden>
               <td><strong>MOURA 75D26L</strong><small>75 Ah · Polaridad L</small></td>
               <td class="num stock-cell">14</td>
-              <td class="price-cell">Bs 219.000,00<small>08/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar MOURA 75D26L polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-moura" hidden>
               <td><strong>MOURA 55D23L</strong><small>60 Ah · Polaridad L</small></td>
               <td class="num stock-cell">10</td>
-              <td class="price-cell">Bs 176.000,00<small>08/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar MOURA 55D23L polaridad L" data-demo>Agregar</button></td>
             </tr>
 
           </tbody>
           <tbody id="grp-bosch">
             <tr class="group-row">
-              <td colspan="4">
+              <td colspan="3">
                 <button type="button" class="group-head" aria-expanded="false" aria-controls="grp-bosch" data-group="grp-bosch">
                   <span>BOSCH</span><span class="count">2 variantes</span><span class="mark" aria-hidden="true">▸</span>
                 </button>
@@ -329,20 +315,18 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
             <tr data-group-body="grp-bosch" hidden>
               <td><strong>BOSCH S4</strong><small>60 Ah · Polaridad L</small></td>
               <td class="num stock-cell">5</td>
-              <td class="price-cell">Bs 212.000,00<small>05/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar BOSCH S4 polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-bosch" hidden>
               <td><strong>BOSCH S5</strong><small>75 Ah · Polaridad R</small></td>
               <td class="num stock-cell">3</td>
-              <td class="price-cell">Bs 246.000,00<small>05/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar BOSCH S5 polaridad R" data-demo>Agregar</button></td>
             </tr>
 
           </tbody>
           <tbody id="grp-car">
             <tr class="group-row">
-              <td colspan="4">
+              <td colspan="3">
                 <button type="button" class="group-head" aria-expanded="false" aria-controls="grp-car" data-group="grp-car">
                   <span>CAR</span><span class="count">2 variantes</span><span class="mark" aria-hidden="true">▸</span>
                 </button>
@@ -351,13 +335,11 @@ th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
             <tr data-group-body="grp-car" hidden>
               <td><strong>CAR NS40ZL</strong><small>35 Ah · Polaridad L</small></td>
               <td class="num stock-cell">15</td>
-              <td class="price-cell">Bs 112.000,00<small>04/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar CAR NS40ZL polaridad L" data-demo>Agregar</button></td>
             </tr>
             <tr data-group-body="grp-car" hidden>
               <td><strong>CAR NS60L</strong><small>45 Ah · Polaridad L</small></td>
               <td class="num stock-cell">9</td>
-              <td class="price-cell">Bs 138.000,00<small>04/12/2026</small></td>
               <td><button type="button" class="add-btn" aria-label="Agregar CAR NS60L polaridad L" data-demo>Agregar</button></td>
             </tr>
           </tbody>
