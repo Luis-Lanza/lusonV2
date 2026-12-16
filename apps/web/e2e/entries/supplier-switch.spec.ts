@@ -1,6 +1,6 @@
 import {
   addBattery, arrangeBatterySupplier, catalogRow, catalogSearch, chooseSupplier, documentPanel, draftRow,
-  draftTotals, expect, listedSupplier, openEntries, supplierOptionLabel, supplierSelect, test, warehouseRole,
+  draftTotals, expect, listedSupplier, openNewEntry, supplierOptionLabel, supplierSelect, test, warehouseRole,
   warehouseSessionState, warehouseStock,
 } from './harness';
 
@@ -29,7 +29,7 @@ test('cambiar de proveedor con un borrador cargado pide confirmación y descarta
     if (firstVariant === undefined) throw new Error('el primer proveedor no publicó su variante');
     const stockBefore = await warehouseStock(warehouse, 'battery', first.model, firstVariant.variantId);
 
-    await openEntries(page);
+    await openNewEntry(page);
     await chooseSupplier(page, warehouse, first.supplierId);
     await expect(supplierSelect(page)).toHaveValue(String(first.supplierId));
     await catalogSearch(page, 'battery').fill(first.model);

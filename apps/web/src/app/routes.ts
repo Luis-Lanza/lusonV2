@@ -17,7 +17,7 @@ import {
  * access is decided in the shell any more: the shell looks the entry up and reads these values.
  */
 
-export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'businesses' } | { section: 'wholesaleSale' } | { section: 'dispatchAudit' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
+export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock'; screen?: 'new' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'businesses' } | { section: 'wholesaleSale' } | { section: 'dispatchAudit' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
 
 /** The two sides of the network: the warehouse (location 1) and a branch (a location above 1). */
 export type Side = 'warehouse' | 'branch';
@@ -137,6 +137,13 @@ export const ROUTES: readonly RouteEntry[] = [
     menu: { label: 'Ingresos', icon: 'warehouse' },
     audience: 'warehouse', tag: 'admin', component: StockScreen,
     inert: true,
+  },
+  {
+    // The dedicated entry view of the same section: it keeps the section's title
+    // and `main` id, and the index's menu entry stays the current one.
+    hash: '#/ingresos/nuevo', route: { section: 'stock', screen: 'new' },
+    title: 'Luson Ingresos', main: 'ingresos',
+    audience: 'warehouse', tag: 'admin', component: StockScreen,
   },
   {
     // Ingress is a warehouse-only surface, the adjustment is not: the document belongs to the
@@ -315,7 +322,7 @@ export const ROUTES: readonly RouteEntry[] = [
 /** The `screen` of a route that holds more than one, as the table states it. */
 function screenOf(route: NavigationRoute): string | null {
   return route.section === 'administration' || route.section === 'catalog' || route.section === 'warranty'
-    ? route.screen ?? null : null;
+    || route.section === 'stock' ? route.screen ?? null : null;
 }
 
 /**

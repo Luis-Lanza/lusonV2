@@ -71,8 +71,12 @@ function setup(current: unknown = anonymous, override?: (url: string, init: Requ
       return Promise.resolve(new Response(JSON.stringify({ page_size: 50,
         items: [{ variant_id: 4, catalog_entry_id: 1, kind: params.get('kind') ?? 'battery',
           name: 'TOYO · NS40ZL', detail: '6.5 Ah · L',
-          battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '6.5', polarity: 'L' }, fields: null }] }),
+          battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '6.5', polarity: 'L' }, fields: null, stock: 0 }] }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+    if (url.startsWith('/api/stock-entries?')) {
+      return Promise.resolve(new Response(JSON.stringify({ page: 1, page_size: 25, total_entries: 0, entries: [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }));
     }
     // The catalogue reads the wholesale amount from its own warehouse-only collection.
     if (url.startsWith('/api/catalog/wholesale-prices?')) {
@@ -1743,13 +1747,23 @@ describe('URL navigation boundaries', () => {
 });
 
 describe('stock ingress section', () => {
-  it('offers Ingresos to the warehouse identity and opens the real section', async () => {
+  it('offers Ingresos to the warehouse identity, opens the index and routes Nuevo ingreso to the dedicated view', async () => {
     const mock = setup(session); render(<App />); await inventory();
     fireEvent.click(screen.getByRole('button', { name: 'Ingresos' }));
-    await screen.findByRole('heading', { name: 'Nuevo ingreso de stock' });
+    await screen.findByRole('heading', { name: 'Ingresos al almacén' });
     expect(window.location.hash).toBe('#/ingresos');
     expect(screen.getByText('Luson Ingresos')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
+    // The index reads the supplier list for its filter and the first history page.
+    expect(mock.mock.calls.some(([url]) => String(url) === '/api/suppliers?page=1&page_size=50')).toBe(true);
+    await waitFor(() => expect(mock.mock.calls.some(([url]) => String(url) === '/api/stock-entries?page=1&page_size=25')).toBe(true));
+    expect(screen.getByRole('region', { name: 'Filtros del historial de ingresos' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Historial de ingresos' })).toBeInTheDocument();
+    // The primary action opens the dedicated entry view under the same section.
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo ingreso' }));
+    await screen.findByRole('heading', { name: 'Nuevo ingreso de stock' });
+    expect(window.location.hash).toBe('#/ingresos/nuevo');
+    expect(screen.getByRole('button', { name: 'Ingresos' })).toHaveAttribute('aria-current', 'page');
     // The screen asks who brings the merchandise first: the supplier strip is the
     // only read, and no catalogue is read until a supplier is chosen. The strip is
     // compact because the supplier is a native select, not a list of buttons.
@@ -1765,19 +1779,39 @@ describe('stock ingress section', () => {
     await waitFor(() => expect(mock.mock.calls.some(([url]) => String(url) === '/api/suppliers/3/catalog?kind=battery')).toBe(true));
     expect(mock.mock.calls.some(([url]) => String(url).startsWith('/api/inventory') && String(url).includes('kind=battery'))).toBe(false);
     expect(mock.mock.calls.some(([url]) => String(url) === '/api/stock-entries')).toBe(false);
+    // Leaving the entry view returns to the index.
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a ingresos' }));
+    await screen.findByRole('heading', { name: 'Ingresos al almacén' });
+    expect(window.location.hash).toBe('#/ingresos');
   });
-  it('hides Ingresos from a branch identity and falls back from a typed hash to inventory', async () => {
+  it('hides Ingresos from a branch identity and falls back from typed hashes to inventory', async () => {
     window.history.replaceState(null, '', '/#/ingresos');
     const mock = setup({ ...session, identity: { ...identity, account_id: 2, location: metadata.locations[1] } });
     render(<App />); await inventory();
     expect(screen.queryByRole('button', { name: 'Ingresos' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Nuevo ingreso de stock' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Ingresos al almacén' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
     expect(mock.mock.calls.some(([url]) => String(url) === '/api/stock-entries')).toBe(false);
   });
+  it('never opens the entry view for a branch identity even from its typed hash', async () => {
+    window.history.replaceState(null, '', '/#/ingresos/nuevo');
+    const mock = setup({ ...session, identity: { ...identity, account_id: 2, location: metadata.locations[1] } });
+    render(<App />); await inventory();
+    expect(screen.queryByRole('heading', { name: 'Nuevo ingreso de stock' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
+    expect(mock.mock.calls.some(([url]) => String(url) === '/api/stock-entries')).toBe(false);
+  });
   it('restores a typed #/ingresos hash for the warehouse identity without any write', async () => {
     window.history.replaceState(null, '', '/#/ingresos');
+    const mock = setup(session); render(<App />);
+    await screen.findByRole('heading', { name: 'Ingresos al almacén' });
+    expect(screen.getByRole('button', { name: 'Ingresos' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Inventario' })).not.toHaveAttribute('aria-current');
+    expect(mock.mock.calls.some(([url]) => String(url) === '/api/stock-entries')).toBe(false);
+  });
+  it('restores a typed #/ingresos/nuevo hash for the warehouse identity into the entry view', async () => {
+    window.history.replaceState(null, '', '/#/ingresos/nuevo');
     const mock = setup(session); render(<App />);
     await screen.findByRole('heading', { name: 'Nuevo ingreso de stock' });
     expect(screen.getByRole('button', { name: 'Ingresos' })).toHaveAttribute('aria-current', 'page');

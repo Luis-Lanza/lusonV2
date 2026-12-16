@@ -1,6 +1,6 @@
 import {
   addBattery, allListedSuppliers, arrangeBatterySupplier, catalogPanel, catalogRow, catalogRows, catalogSearch,
-  chooseSupplier, confirmButton, documentPanel, draftQuantity, draftRow, draftTotals, expect, openEntries,
+  chooseSupplier, confirmButton, documentPanel, draftQuantity, draftRow, draftTotals, expect, openNewEntry,
   supplierCatalog, supplierOptionText, supplierOptions, supplierPlaceholderOption, supplierSelect, test,
   warehouseRole, warehouseSessionState,
 } from './harness';
@@ -46,7 +46,7 @@ test('la búsqueda en el catálogo del proveedor filtra sus productos y llena la
     // El proveedor de la corrida es el último activo: el control tiene que llegar hasta él.
     expect(active.at(-1)?.id).toBe(supplier.supplierId);
 
-    await openEntries(page);
+    await openNewEntry(page);
     // Las opciones del selector son la lista publicada entera, con sus nombres y en su orden: la primera
     // opción es el pedido de elegir un proveedor y las demás son las filas del contrato, retirados al final.
     await expect(supplierSelect(page).locator('option')).toHaveCount(published.length + 1);

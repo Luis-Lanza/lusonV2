@@ -4,10 +4,10 @@ import { canonicalStockEntryInput, canonicalStockEntryReversalInput, matchesStoc
   parseSupplierList, stockEntryDetailPath, stockEntryHistoryPath,
   stockEntryReversalPath, stockEntryReversible, stockSupplierListPath, supplierCatalogPath,
   validStockEntryHistoryQuery, validStockSupplierQuery,
-  type StockEntryDetail, type StockEntryDetailErrorCode, type StockEntryErrorCode, type StockEntryHistoryPage,
-  type StockEntryHistoryRow, type StockEntryInput, type StockEntryRecord, type StockEntryReversalErrorCode,
-  type StockEntryReversalInput, type StockEntrySupplierErrorCode, type SupplierCatalogRow,
-  type SupplierListPage } from './stockEntryModel';
+  type StockEntryDetail, type StockEntryDetailErrorCode, type StockEntryErrorCode, type StockEntryHistoryFilters,
+  type StockEntryHistoryPage, type StockEntryHistoryRow, type StockEntryInput, type StockEntryRecord,
+  type StockEntryReversalErrorCode, type StockEntryReversalInput, type StockEntrySupplierErrorCode,
+  type SupplierCatalogRow, type SupplierListPage } from './stockEntryModel';
 import type { Kind } from '../../domains/model';
 import { createHttp, csrfTokenIsValid } from '../../shared/http';
 
@@ -159,10 +159,18 @@ export function createStockEntryAPI(fetch: typeof globalThis.fetch = globalThis.
       try { return parseSupplierCatalog(outcome.raw, kind); } catch { throw malformed(); }
     },
 
-    async history(page: number, pageSize: number, signal?: AbortSignal): Promise<StockEntryHistoryPage> {
-      // The page and size are the frozen read contract: a bad one never leaves here.
-      if (!validStockEntryHistoryQuery(page, pageSize)) throw new StockEntryAPIError('invalid_request', null);
-      const outcome = await http.send({ path: stockEntryHistoryPath(page, pageSize), signal });
+    async history(page: number, pageSize: number,
+      filtersOrSignal: StockEntryHistoryFilters | AbortSignal = {},
+      maybeSignal?: AbortSignal): Promise<StockEntryHistoryPage> {
+      // The additive filters are optional; a signal may still arrive in the third
+      // position as the unfiltered call always sent it.
+      const signalOnly = typeof (filtersOrSignal as AbortSignal | undefined)?.aborted === 'boolean'
+        && typeof (filtersOrSignal as AbortSignal).addEventListener === 'function';
+      const filters = signalOnly ? {} : filtersOrSignal as StockEntryHistoryFilters;
+      const signal = signalOnly ? filtersOrSignal as AbortSignal : maybeSignal;
+      // The page, size and filters are the frozen read contract: a bad one never leaves here.
+      if (!validStockEntryHistoryQuery(page, pageSize, filters)) throw new StockEntryAPIError('invalid_request', null);
+      const outcome = await http.send({ path: stockEntryHistoryPath(page, pageSize, filters), signal });
       if (outcome.kind === 'refused') throw new StockEntryAPIError('invalid_request', null);
       if (outcome.kind === 'transport') throw new StockEntryAPIError(outcome.failure, null);
       const malformed = () => new StockEntryAPIError('invalid_response', outcome.status);

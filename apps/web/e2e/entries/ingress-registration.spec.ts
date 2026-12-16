@@ -1,7 +1,8 @@
 import {
   addBattery, arrangeBatterySupplier, catalogRow, catalogSearch, chooseSupplier, confirmButton, confirmIngress,
-  documentPanel, draftQuantity, draftRow, draftTotals, expect, historyRow, kindGroup, noteField, openEntries,
-  readEntry, showEntryRow, supplierSelect, test, uniqueTag, warehouseRole, warehouseSessionState, warehouseStock,
+  documentPanel, draftQuantity, draftRow, draftTotals, expect, historyRow, kindGroup, leaveNewEntry, noteField,
+  openNewEntry, readEntry, showEntryRow, supplierSelect, test, uniqueTag, warehouseRole, warehouseSessionState,
+  warehouseStock,
 } from './harness';
 
 // El ingreso es del Almacén: la pantalla vive detrás de su sesión y de ninguna otra.
@@ -31,10 +32,10 @@ test('el Almacén registra un ingreso con el proveedor elegido y el stock se apl
     const before = await warehouseStock(warehouse, 'battery', supplier.model, variant.variantId);
     expect(before.existing).toBe(0);
 
-    await openEntries(page);
-    // La sección es la del Almacén y su hash propio la restaura.
+    await openNewEntry(page);
+    // La vista de carga es del Almacén y vive en su hash propio dentro de la sección.
     await expect(page.getByRole('button', { name: 'Ingresos' })).toHaveAttribute('aria-current', 'page');
-    expect(new URL(page.url()).hash).toBe('#/ingresos');
+    expect(new URL(page.url()).hash).toBe('#/ingresos/nuevo');
 
     // El proveedor es la primera decisión: el selector publica la página de proveedores del contrato y
     // el de esta corrida está en ella; el documento lo publica en su ficha y no pregunta el tipo, porque
@@ -72,13 +73,14 @@ test('el Almacén registra un ingreso con el proveedor elegido y el stock se apl
     await expect(documentPanel(page).getByText('Todavía no agregaste líneas.')).toBeVisible();
     await expect(confirmButton(page)).toBeDisabled();
 
-    // La fila del historial publica el documento, la nota, el proveedor y el estado.
+    // Volver al índice publica la fila del historial con el documento, la nota, el proveedor y el estado.
+    await leaveNewEntry(page);
     const row = await showEntryRow(page, confirmed.id);
-    await expect(row.locator('td[data-label="Documento"]')).toHaveText(`#${confirmed.id}`);
+    await expect(row.locator('.doc-code')).toHaveText(`#${confirmed.id}`);
     await expect(row.locator('td[data-label="Nota"]')).toHaveText(note);
     await expect(row.locator('td[data-label="Líneas"]')).toHaveText('1');
     await expect(row.locator('td[data-label="Unidades"]')).toHaveText('3');
-    await expect(row.locator('td[data-label="Estado"]')).toHaveText('Aplicado');
+    await expect(row.locator('td[data-label="Estado"]')).toHaveText('Vigente');
     await expect(row.locator('td[data-label="Proveedor"]')).toHaveText(supplier.supplierName);
     await expect(row.getByRole('button', { name: `Anular ingreso #${confirmed.id}` })).toBeEnabled();
     await expect(historyRow(page, confirmed.id)).toHaveCount(1);

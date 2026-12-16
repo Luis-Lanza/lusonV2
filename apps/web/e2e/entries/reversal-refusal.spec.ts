@@ -55,6 +55,6 @@ test('el contra-asiento sin motivo se niega en la pantalla y no escribe ningún 
     // Cancelar cierra la confirmación y deja la fila como estaba, ofreciendo anularse.
     await dialog.getByRole('button', { name: 'Cancelar' }).click();
     await expect(dialog).toBeHidden();
-    await expect(row.locator('td[data-label="Estado"]')).toHaveText('Aplicado');
+    await expect(row.locator('td[data-label="Estado"]')).toHaveText('Vigente');
     await expect(row.getByRole('button', { name: `Anular ingreso #${document.id}` })).toBeEnabled();
   });

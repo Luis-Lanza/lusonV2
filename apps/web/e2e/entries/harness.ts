@@ -7,7 +7,8 @@ import { expect, type Session } from '../warranty/harness';
  * Reusa el arnés de la vertical de garantías tal cual: la sesión del Almacén abierta por
  * `e2e/warranty/auth.setup.ts`, el fixture `api` que dispone una sesión por rol y el `test` y el
  * `expect` de Playwright. Este archivo sólo agrega lo que el ingreso tiene de propio: la pantalla
- * `#/ingresos` con su selector de proveedor, su catálogo y su historial, el arreglo por la API pública
+ * el índice `#/ingresos` y la vista dedicada `#/ingresos/nuevo` con su selector de proveedor, su catálogo
+ * y su documento, el historial del índice, el arreglo por la API pública
  * de la misma sesión —el proveedor, la batería y el documento que cada acto no ejercita— y las lecturas
  * con las que se contrasta lo que la pantalla afirmó, siempre por el contrato que el servidor ya
  * publica (`apps/api/docs/stock-entries.md`, `suppliers.md`, `catalog-batteries.md`,
@@ -148,6 +149,7 @@ export interface SupplierCatalogVariant {
   readonly name: string;
   readonly detail: string;
   readonly catalog_entry_id: number;
+  readonly stock: number;
   readonly battery: { readonly brand: string; readonly model: string; readonly capacity_ah: string;
     readonly polarity: 'L' | 'R' } | null;
 }
@@ -341,11 +343,29 @@ export async function warehouseStock(session: Session, kind: 'battery' | 'other'
 // La pantalla: el contexto, el catálogo, el documento y el historial por sus propias etiquetas
 // ---------------------------------------------------------------------------------
 
-/** La pantalla del ingreso, por su hash propio: el Almacén entra desde su navegación. */
+/** El índice de ingresos, por su hash propio: el Almacén entra desde su navegación. */
 export async function openEntries(page: Page): Promise<void> {
   await page.goto('/#/ingresos');
-  await expect(page.getByRole('heading', { level: 1, name: 'Nuevo ingreso de stock' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ingresos al almacén' })).toBeVisible();
   await expect(page.getByText('ALMACÉN / INGRESOS')).toBeVisible();
+}
+
+/**
+ * La vista dedicada de carga, abierta como la abre el operador: desde el índice con la acción primaria
+ * «Nuevo ingreso». El hash propio de la vista queda a la vista para restaurar o dejar la pantalla.
+ */
+export async function openNewEntry(page: Page): Promise<void> {
+  await openEntries(page);
+  await page.getByRole('button', { name: 'Nuevo ingreso' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nuevo ingreso de stock' })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('#/ingresos/nuevo');
+}
+
+/** Deja la vista de carga y vuelve al índice, como lo hace el operador. */
+export async function leaveNewEntry(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Volver a ingresos' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ingresos al almacén' })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('#/ingresos');
 }
 
 /**

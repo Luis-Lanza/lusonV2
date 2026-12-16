@@ -53,13 +53,13 @@ test('el contra-asiento anula un ingreso con su motivo y la mercadería deja de 
     await expect(notice).toHaveText(`Contra-asiento registrado: documento ${counter.id} · -4 unidades.`);
 
     // El original sigue en el historial, ahora anulado, y ya no ofrece anularse otra vez.
-    await expect(row.locator('td[data-label="Estado"]')).toHaveText('Anulado por contra-asiento');
+    await expect(row.locator('td[data-label="Estado"]')).toHaveText('Revertido');
     await expect(row.getByRole('button', { name: `Anular ingreso #${document.id}` })).toHaveCount(0);
     await expect(row.getByRole('button', { name: `Ver detalle del ingreso #${document.id}` })).toBeEnabled();
 
     // Y el contra-asiento es un documento aparte, con su total en negativo y sin acción de anulación.
     const counterRow = await showEntryRow(page, counter.id);
-    await expect(counterRow.locator('td[data-label="Documento"]')).toHaveText(`#${counter.id}`);
+    await expect(counterRow.locator('.doc-code')).toHaveText(`#${counter.id}`);
     await expect(counterRow.locator('td[data-label="Líneas"]')).toHaveText('1');
     await expect(counterRow.locator('td[data-label="Unidades"]')).toHaveText('-4');
     await expect(counterRow.locator('td[data-label="Proveedor"]')).toHaveText(supplier.supplierName);
