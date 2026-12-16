@@ -27,11 +27,11 @@ S8. Borrador: «Borrador guardado en el navegador (recomendado)» — «Sobreviv
 
 - T1 · S1, S2, S3, S4 · crear el documento ODD de la feature (`odd/tasks/ingresos-almacen-redisenio-visual.md`) · ee50cac
 - T2 · S1, S2, S3, S4 · autorar los artboards y `design.json` en `design/ingresos-almacen/` · ee50cac
-- T3 · S5, S6 · API: filtros aditivos en `GET /api/stock-entries` (supplier_id, from, to, status vigente/revertido, búsqueda por nota) y stock actual por variante en `GET /api/suppliers/{id}/catalog`; actualizar `apps/api/docs/stock-entries.md` y `apps/api/docs/suppliers.md` y sus tests · —
-- T4 · S3 · Índice `#/ingresos`: barra de filtros, tabla densa de historial, paginación 10/25/50, CTA «Nuevo ingreso» y fila que abre el detalle; estado de ruta para la vista de carga dedicada · —
-- T5 · S3, S5, S7 · Vista de carga dedicada dirección A (artboard `02-carga-documento.html`): dos paneles (catálogo del proveedor con stock | documento), virtualización de listas, avance y estado de duplicados, totales, atajos de teclado, overlay de alta rápida y «pegar lote», y vista angosta apilada (`06-angosto-carga.html`) · —
-- T6 · S8 · Confirmación del ingreso en modal (`04-confirmar-ingreso.html`) y borrador persistente en el navegador con reanudar/descartar · —
-- T7 · S2 · Detalle y reversión unificados en el mismo patrón de modal (`05-detalle-y-reversion.html`), más un visual-audit e2e nuevo de ingresos y la actualización de e2e/unitarios existentes · —
+- T3 · S5, S6 · API: filtros aditivos en `GET /api/stock-entries` (supplier_id, from, to, status vigente/revertido, búsqueda por nota) y stock actual por variante en `GET /api/suppliers/{id}/catalog`; actualizar `apps/api/docs/stock-entries.md` y `apps/api/docs/suppliers.md` y sus tests · 0455e15
+- T4 · S3 · Índice `#/ingresos`: barra de filtros, tabla densa de historial, paginación 10/25/50, CTA «Nuevo ingreso» y fila que abre el detalle; estado de ruta para la vista de carga dedicada · 6c05392
+- T5 · S3, S5, S7 · Vista de carga dedicada dirección A (artboard `02-carga-documento.html`): dos paneles (catálogo del proveedor con stock | documento), virtualización de listas, avance y estado de duplicados, totales, atajos de teclado, overlay de alta rápida y «pegar lote», y vista angosta apilada (`06-angosto-carga.html`) · b9ebee2, 4b51f36, 0764b75
+- T6 · S8 · Confirmación del ingreso en modal (`04-confirmar-ingreso.html`) y borrador persistente en el navegador con reanudar/descartar · 572f5bf, 0779744
+- T7 · S2 · Detalle y reversión unificados en el mismo patrón de modal (`05-detalle-y-reversion.html`), más un visual-audit e2e nuevo de ingresos y la actualización de e2e/unitarios existentes · 0303fb6, 5632c69
 
 ## Log
 
