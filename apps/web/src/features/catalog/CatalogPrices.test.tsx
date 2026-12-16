@@ -64,6 +64,7 @@ function harness(options: {
   wholesale?: (url: string) => Response | Promise<Response>;
   write?: (body: string) => Response | Promise<Response>;
   wholesaleWrite?: (body: string) => Response | Promise<Response>;
+  thresholdsWrite?: (body: string) => Response | Promise<Response>;
 } = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
@@ -75,7 +76,11 @@ function harness(options: {
     if (url.startsWith('/api/catalog/wholesale-prices?')) {
       return options.wholesale?.(url) ?? json(wholesalePageBody());
     }
-    if (url === '/api/inventory/thresholds') return json(thresholdsBody());
+    if (url === '/api/inventory/thresholds') {
+      return init.method === 'PUT'
+        ? options.thresholdsWrite?.(String(init.body)) ?? json(String(init.body))
+        : json(thresholdsBody());
+    }
     if (url === '/api/catalog/prices') return options.write?.(String(init.body)) ?? json(resultBody());
     // The product tab is the same read with the other kind: the default page follows it.
     if (url.startsWith('/api/catalog/prices?')) {
@@ -87,15 +92,16 @@ function harness(options: {
     writes: () => calls.filter(call => call.url === '/api/catalog/prices'),
     wholesaleReads: () => calls.filter(call => call.url.startsWith('/api/catalog/wholesale-prices?')),
     wholesaleWrites: () => calls.filter(call => call.url === '/api/catalog/wholesale-prices'),
-    thresholdReads: () => calls.filter(call => call.url === '/api/inventory/thresholds') };
+    thresholdReads: () => calls.filter(call => call.url === '/api/inventory/thresholds' && (call.init.method ?? 'GET') === 'GET'),
+    thresholdWrites: () => calls.filter(call => call.url === '/api/inventory/thresholds' && call.init.method === 'PUT') };
 }
 
 const pickRow = (label: string) => screen.getAllByRole('row')
-  .find(row => row.hasAttribute('aria-controls') && (row.textContent ?? '').startsWith(label))!;
-const detailOf = (label: string) => document.getElementById(pickRow(label).getAttribute('aria-controls')!)!;
+  .find(row => row.id.startsWith('catalog-row-') && (row.textContent ?? '').startsWith(label))!;
+const editButton = (label: string) => within(pickRow(label)).getByRole('button', { name: 'Editar precios' });
 const openRow = (label: string) => {
-  fireEvent.click(pickRow(label));
-  return detailOf(label);
+  fireEvent.click(editButton(label));
+  return screen.getByRole('dialog');
 };
 const amount = (detail: HTMLElement, label: string) => within(detail).getByRole('textbox', { name: label });
 async function ready(h: ReturnType<typeof harness>) {
@@ -117,28 +123,60 @@ describe('catalogue matrix', () => {
     expect(within(car).getByText('A')).toBeInTheDocument();
     expect(within(car).getByText('B')).toBeInTheDocument();
     expect(within(car).getByText('C sin precio')).toBeInTheDocument();
-    expect(within(car).getByText('Desplegar +')).toBeInTheDocument();
-    expect(car).toHaveAttribute('aria-expanded', 'false');
-    expect(car).toHaveAttribute('tabindex', '0');
+    expect(within(car).getByRole('button', { name: 'Editar precios' })).toBeInTheDocument();
+    expect(car).not.toHaveAttribute('aria-expanded');
+    expect(car).not.toHaveAttribute('tabindex');
     expect(within(car).getByText('Almacén')).toBeInTheDocument();
     // A battery with a single polarity says so, and still gets a single row.
     expect(within(pickRow('TOYO NS60L')).getByText('45 Ah · Polaridad R')).toBeInTheDocument();
-    expect(screen.getAllByRole('row').filter(row => row.hasAttribute('aria-controls'))).toHaveLength(2);
+    expect(screen.getAllByRole('row').filter(row => row.id.startsWith('catalog-row-'))).toHaveLength(2);
     expect(screen.queryByText(/garantía/i)).not.toBeInTheDocument();
-    expect(screen.getByText('95 baterías · desplegá una batería para cargar o cambiar sus precios')).toBeInTheDocument();
+    expect(screen.getByText('95 baterías · abrí la edición en el panel lateral con «Editar precios»')).toBeInTheDocument();
     expect(h.reads()[0].url).toBe('/api/catalog/prices?kind=battery&page=1&page_size=10');
     expect(h.reads()[0].init).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
   });
 
-  it('mounts the global low stock thresholds block inside the section, not as another screen', async () => {
+  it('opens the global low stock thresholds in a drawer from the heading, not as another screen', async () => {
     const h = harness();
     await ready(h);
-    const thresholds = within(screen.getByRole('region', { name: 'Umbral de stock bajo' }));
+    // The drawer is closed, so the thresholds are neither shown nor read yet.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(h.thresholdReads()).toHaveLength(0);
+    const trigger = screen.getByRole('button', { name: 'Umbrales de stock' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Umbrales de stock bajo' });
+    const thresholds = within(within(dialog).getByRole('region', { name: 'Umbral de stock bajo' }));
     await waitFor(() => expect(thresholds.getByLabelText('Umbral de baterías')).toHaveValue('3'));
     expect(thresholds.getByLabelText('Umbral de otros productos')).toHaveValue('3');
-    // It is a block of this screen: the price matrix is still the screen it was opened on.
+    // It is a drawer of this screen: the price matrix is still the screen it was opened on.
     expect(screen.getByRole('heading', { name: 'Catálogo de precios' })).toBeInTheDocument();
     expect(h.thresholdReads()).toHaveLength(1);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(h.writes()).toHaveLength(0);
+  });
+
+  it('saves the thresholds from its drawer with the unchanged API body', async () => {
+    const h = harness();
+    await ready(h);
+    const trigger = screen.getByRole('button', { name: 'Umbrales de stock' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Umbrales de stock bajo' });
+    const thresholds = within(within(dialog).getByRole('region', { name: 'Umbral de stock bajo' }));
+    await waitFor(() => expect(thresholds.getByLabelText('Umbral de baterías')).toHaveValue('3'));
+    fireEvent.change(thresholds.getByLabelText('Umbral de baterías'), { target: { value: '5' } });
+    fireEvent.change(thresholds.getByLabelText('Umbral de otros productos'), { target: { value: '2' } });
+    fireEvent.click(thresholds.getByRole('button', { name: 'Guardar umbrales' }));
+    await waitFor(() => expect(h.thresholdWrites()).toHaveLength(1));
+    expect(JSON.parse(String(h.thresholdWrites()[0].init.body)))
+      .toEqual({ battery_threshold: 5, other_threshold: 2 });
+    expect(await thresholds.findByText('Umbrales guardados: baterías 5 · otros productos 2.')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
   it('offers search, brand and capacity only: the polarity no longer distinguishes a price', async () => {
@@ -173,6 +211,31 @@ describe('catalogue matrix', () => {
     await waitFor(() => expect(h.reads().at(-1)?.url)
       .toBe('/api/catalog/prices?kind=battery&search=NS40&brand=CAR&capacity=45&page=1&page_size=10'));
   });
+
+  it('offers page sizes up to 100 and re-reads both collections at the chosen size', async () => {
+    const pageFor = (url: string) => {
+      const params = new URL(url, 'http://localhost').searchParams;
+      return json(JSON.stringify({ branches, rows: [batteryOf()], page: Number(params.get('page')),
+        page_size: Number(params.get('page_size')), total: 250 }));
+    };
+    const wholesaleFor = (url: string) => {
+      const params = new URL(url, 'http://localhost').searchParams;
+      return json(JSON.stringify({ rows: [wholesaleOf(1)], page: Number(params.get('page')),
+        page_size: Number(params.get('page_size')), total: 250 }));
+    };
+    const h = harness({ page: pageFor, wholesale: wholesaleFor });
+    await ready(h);
+    const select = screen.getByLabelText('Baterías por página');
+    expect([...select.children].map(option => option.textContent)).toEqual(['10', '25', '50', '100']);
+    fireEvent.change(select, { target: { value: '100' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/catalog/prices?kind=battery&page=1&page_size=100'));
+    await waitFor(() => expect(h.wholesaleReads().at(-1)?.url)
+      .toBe('/api/catalog/wholesale-prices?page=1&page_size=100'));
+    expect(screen.getByText('Mostrando 1–1 de 250 baterías')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Siguiente página' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/catalog/prices?kind=battery&page=2&page_size=100'));
+    expect(await screen.findByText('Mostrando 101–101 de 250 baterías')).toBeInTheDocument();
+  });
 });
 
 describe('catalogue tabs', () => {
@@ -200,7 +263,7 @@ describe('catalogue tabs', () => {
     expect(screen.queryByLabelText('Marca')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Capacidad')).not.toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Producto' })).toBeInTheDocument();
-    expect(screen.getByText('4 productos · desplegá un producto para cargar o cambiar sus precios')).toBeInTheDocument();
+    expect(screen.getByText('4 productos · abrí la edición en el panel lateral con «Editar precios»')).toBeInTheDocument();
     // The battery tab reads the battery page again, with no filter carried over either.
     fireEvent.click(screen.getByRole('tab', { name: 'Baterías' }));
     await screen.findByText('CAR NS40ZL');
@@ -208,16 +271,17 @@ describe('catalogue tabs', () => {
     expect(screen.getByRole('columnheader', { name: 'Batería' })).toBeInTheDocument();
   });
 
-  it('closes the unfolded row of the tab it leaves, so no draft crosses kinds', async () => {
+  it('closes the open price drawer of the tab it leaves, so no draft crosses kinds', async () => {
     const h = harness();
     await ready(h);
     openRow('CAR NS40ZL');
-    expect(pickRow('CAR NS40ZL')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('dialog')).toBeVisible();
     await productTab();
     // The draft of the battery row is gone whole: no amount field survives the tab.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Precios de CAR NS40ZL' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Precio mínimo de venta' })).toBeNull();
-    expect(pickRow('Agua acidulada')).toHaveAttribute('aria-expanded', 'false');
+    expect(editButton('Agua acidulada')).toBeInTheDocument();
   });
 });
 
@@ -269,7 +333,7 @@ describe('product catalogue', () => {
     });
     expect(await screen.findByText(/Precios aplicados: Agua acidulada · mínimo \$ 1\.500 · sugerido \$ 1\.800 en 2 sucursales\./))
       .toBeInTheDocument();
-    expect(pickRow('Agua acidulada')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('mirrors the server rules on a product before sending anything', async () => {
@@ -289,57 +353,93 @@ describe('product catalogue', () => {
   });
 });
 
-describe('catalogue unfolding', () => {
-  it('unfolds the detail under the row with aria-expanded and aria-controls', async () => {
+describe('catalogue price drawer', () => {
+  it('opens the price editor as a lateral dialog from the row action', async () => {
     const h = harness();
     await ready(h);
-    const car = pickRow('CAR NS40ZL');
     const detail = openRow('CAR NS40ZL');
-    expect(car).toHaveAttribute('aria-expanded', 'true');
-    expect(car).toHaveAttribute('aria-controls', detail.id);
-    expect(detail).not.toHaveAttribute('hidden');
-    expect(within(car).getByText('Cerrar −')).toBeInTheDocument();
+    expect(detail).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByRole('dialog', { name: 'Precios de CAR NS40ZL' })).toBe(detail);
     expect(within(detail).getByRole('heading', { name: 'Precios de CAR NS40ZL' })).toBeInTheDocument();
     expect(within(detail).getByText('35 Ah · Polaridades L y R · 3 celdas de origen (B5, C5, D5)')).toBeInTheDocument();
     // The whole point of the section: one price covers both polarities.
     expect(within(detail).getByText('Un mismo precio para las polaridades L y R de esta batería.')).toBeInTheDocument();
+    // The inline row form is gone: the only way in is the row action.
+    expect(document.getElementById('catalog-detail-1')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toHaveFocus();
   });
 
-  it.each([['Enter'], [' ']])('unfolds and folds again with the %s key', async key => {
+  it('traps Tab inside the drawer and closes with Escape, backdrop and Cerrar, restoring focus to the row action', async () => {
     const h = harness();
     await ready(h);
-    const car = pickRow('CAR NS40ZL');
-    fireEvent.keyDown(car, { key });
-    expect(car).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.keyDown(car, { key });
-    expect(car).toHaveAttribute('aria-expanded', 'false');
-    expect(detailOf('CAR NS40ZL')).toHaveAttribute('hidden');
+    const trigger = editButton('CAR NS40ZL');
+    trigger.focus();
+    fireEvent.click(trigger);
+    let detail = screen.getByRole('dialog');
+    const close = within(detail).getByRole('button', { name: 'Cerrar' });
+    const apply = within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' });
+    apply.focus();
+    fireEvent.keyDown(apply, { key: 'Tab' });
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(apply).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    detail = screen.getByRole('dialog');
+    fireEvent.click(detail.parentElement!);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 
-  it('closes the open row when another row is unfolded', async () => {
+  it('closes with Cancelar and returns focus to the row action without writing', async () => {
     const h = harness();
     await ready(h);
-    openRow('CAR NS40ZL');
-    const toyo = pickRow('TOYO NS60L');
-    openRow('TOYO NS60L');
-    expect(pickRow('CAR NS40ZL')).toHaveAttribute('aria-expanded', 'false');
-    expect(detailOf('CAR NS40ZL')).toHaveAttribute('hidden');
-    expect(toyo).toHaveAttribute('aria-expanded', 'true');
-    const detail = detailOf('TOYO NS60L');
+    const trigger = editButton('CAR NS40ZL');
+    trigger.focus();
+    fireEvent.click(trigger);
+    const detail = screen.getByRole('dialog');
+    fireEvent.click(within(detail).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(h.writes()).toHaveLength(0);
+  });
+
+  it('keeps the drawer in the DOM only while open and closes it on Escape before a write', async () => {
+    const h = harness();
+    await ready(h);
+    const detail = openRow('TOYO NS60L');
     expect(within(detail).getByRole('heading', { name: 'Precios de TOYO NS60L' })).toBeInTheDocument();
     expect(within(detail).getByText('Un mismo precio para la polaridad R de esta batería.')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
   });
 
-  it('closes with Cancelar and returns focus to the row', async () => {
-    const h = harness();
+  it('marks the drawer aria-busy during save and refuses Escape while the write is in flight', async () => {
+    let resolveWrite!: (response: Response) => void;
+    const h = harness({ write: () => new Promise<Response>(resolve => { resolveWrite = resolve; }) });
     await ready(h);
-    const detail = openRow('CAR NS40ZL');
-    fireEvent.click(within(detail).getByRole('button', { name: 'Cancelar' }));
-    const car = pickRow('CAR NS40ZL');
-    expect(car).toHaveAttribute('aria-expanded', 'false');
-    expect(detail).toHaveAttribute('hidden');
-    expect(car).toHaveFocus();
-    expect(h.writes()).toHaveLength(0);
+    const trigger = editButton('CAR NS40ZL');
+    trigger.focus();
+    fireEvent.click(trigger);
+    const detail = screen.getByRole('dialog');
+    expect(detail).toHaveAttribute('aria-busy', 'false');
+    fireEvent.click(within(detail).getByRole('button', { name: 'Aplicar a 2 destinos' }));
+    await waitFor(() => expect(detail).toHaveAttribute('aria-busy', 'true'));
+    expect(within(detail).getByRole('button', { name: 'Cerrar' })).toBeDisabled();
+    expect(within(detail).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(detail).toBeVisible();
+    resolveWrite(json(resultBody()));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(await screen.findByText(/Precios aplicados: CAR · NS40ZL/)).toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });
 
@@ -409,7 +509,7 @@ describe('catalogue detail form', () => {
     expect(within(detail).getByRole('alert')).toHaveTextContent(catalogPricesErrorMessages.invalid_request);
     expect(amount(detail, 'Precio mínimo de venta')).toHaveValue('86000');
     expect(within(detail).getByRole('checkbox', { name: 'Aplicar a Sucursal C' })).toBeChecked();
-    expect(pickRow('CAR NS40ZL')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('dialog')).toBeVisible();
     expect(h.writes()).toHaveLength(1);
   });
 
@@ -514,8 +614,7 @@ describe('catalogue write outcome', () => {
       catalog_entry_id: 1, min_price: '85000', suggested_price: '96000', branch_ids: [2, 3, 4],
     });
     await screen.findByText('Precios aplicados: CAR · NS40ZL · mínimo $ 85.000 · sugerido $ 96.000 en 3 sucursales.');
-    expect(pickRow('CAR NS40ZL')).toHaveAttribute('aria-expanded', 'false');
-    expect(detailOf('CAR NS40ZL')).toHaveAttribute('hidden');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(within(pickRow('CAR NS40ZL')).getByText('C')).toBeInTheDocument());
     expect(within(pickRow('CAR NS40ZL')).queryByText('C sin precio')).not.toBeInTheDocument();
     expect(h.reads().length).toBeGreaterThan(1);
@@ -623,7 +722,7 @@ describe('the wholesale destination of the unfolded row', () => {
     // A destination that is not ticked is not written, and no branch price travelled.
     expect(h.writes()).toHaveLength(0);
     expect(await screen.findByText('Precios aplicados: TOYO · NS60L · mayorista $ 84.000.')).toBeInTheDocument();
-    expect(pickRow('TOYO NS60L')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('leaves the wholesale amount untouched when its box is unticked', async () => {

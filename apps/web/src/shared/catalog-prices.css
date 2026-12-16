@@ -119,3 +119,28 @@
   .catalog-branch { grid-template-columns: auto minmax(0, 1fr); }
   .catalog-branch-values { grid-column: 1 / -1; text-align: left; }
 }
+
+/* Precios redraw: the heading action, the dense row action and the lateral drawer body.
+   Additive rules only; every selector the wholesale and cash screens use stays intact. */
+.catalog-heading.catalog-prices-heading { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; }
+.catalog-prices-heading-copy { display: grid; gap: 8px; min-width: 0; }
+.catalog-heading-action { flex-shrink: 0; min-height: 44px; padding: 8px 12px; border-color: var(--border);
+  color: var(--muted); font-size: 12px; }
+.catalog-heading-action:hover { background: var(--tint); color: var(--wine); }
+.catalog-price-table .catalog-row { cursor: default; }
+.catalog-row-action { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px;
+  background: #fff; color: var(--wine); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.catalog-row-action:hover:not(:disabled) { background: var(--tint); border-color: var(--wine); }
+.catalog-price-drawer .catalog-form { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.catalog-price-drawer .catalog-shared { margin: 0; color: var(--wine); font-size: 13px; font-weight: 600;
+  line-height: 1.6; }
+.catalog-price-drawer .catalog-note { margin-top: 16px; }
+.catalog-thresholds-drawer .catalog-thresholds-body { display: grid; gap: 16px; min-width: 0; }
+.catalog-thresholds-drawer form { display: grid; gap: 16px; }
+.ui-drawer-foot .catalog-cancel { border-color: var(--border); color: var(--muted); }
+.ui-drawer-foot .catalog-cancel:hover:not(:disabled) { background: var(--tint); color: var(--wine); }
+@media (max-width: 767px) {
+  .catalog-heading.catalog-prices-heading { align-items: stretch; }
+  .catalog-heading-action { width: 100%; }
+}

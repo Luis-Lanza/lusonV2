@@ -22,6 +22,12 @@ export interface CatalogThresholdsProps {
   // CSRF token can never publish a pair into a newer warehouse session.
   csrf: string;
   fetcher?: typeof globalThis.fetch;
+  /** Inside a drawer the shared header names the panel, so the block drops its own panel chrome. */
+  inDrawer?: boolean;
+  /** Optional cancel action offered beside Guardar when the block lives in a drawer. */
+  onCancel?: () => void;
+  /** Tells a host drawer when a write is in flight, so it can stay busy and refuse dismissal. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /**
@@ -32,7 +38,8 @@ export interface CatalogThresholdsProps {
  * publishes the stored pair in place (S10), so the screen never needs a reload, and no
  * timer or second subscription is added to learn what this very write produced.
  */
-export default function CatalogThresholds({ csrf, fetcher = globalThis.fetch }: CatalogThresholdsProps) {
+export default function CatalogThresholds({ csrf, fetcher = globalThis.fetch, inDrawer = false,
+  onCancel, onBusyChange }: CatalogThresholdsProps) {
   const api = useMemo(() => createCatalogThresholdsAPI(fetcher), [fetcher]);
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<ThresholdsState>({
@@ -52,6 +59,7 @@ export default function CatalogThresholds({ csrf, fetcher = globalThis.fetch }: 
     lifetime.current = flight;
     return () => { mounted.current = false; flight.abort(); };
   }, []);
+  useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
   // Every handler checks the same fence: a reply from an aborted or replaced mount never
   // mutates the state of the session that is reading now.
   const alive = () => mounted.current && !lifetime.current.signal.aborted;
@@ -131,14 +139,18 @@ export default function CatalogThresholds({ csrf, fetcher = globalThis.fetch }: 
   // impossible the block says so instead of waiting for a click that cannot happen.
   const invalidMessage = state.phase === 'ready' && !validation.valid ? validation.message : '';
 
-  return <section className="catalog-panel" aria-labelledby="catalog-thresholds-title" aria-busy={state.phase === 'loading'}>
-    <div className="catalog-panel-head">
+  return <section className={inDrawer ? 'catalog-thresholds-body' : 'catalog-panel'}
+    aria-labelledby={inDrawer ? undefined : 'catalog-thresholds-title'}
+    aria-label={inDrawer ? 'Umbral de stock bajo' : undefined}
+    aria-busy={state.phase === 'loading'}>
+    {!inDrawer && <div className="catalog-panel-head">
       <div>
         <h2 id="catalog-thresholds-title">Umbral de stock bajo</h2>
         <p className="catalog-hint">Un par de números globales: el Almacén y cada sucursal comparan contra los mismos dos umbrales. Aplica el stock físico, no el disponible.</p>
       </div>
       <span className="catalog-tag">{state.phase === 'ready' ? 'Global' : 'Almacén'}</span>
-    </div>
+    </div>}
+    {inDrawer && <p className="catalog-hint">Un par de números globales: el Almacén y cada sucursal comparan contra los mismos dos umbrales. Aplica el stock físico, no el disponible.</p>}
     <form aria-busy={busy} onSubmit={event => void save(event)}>
       <div className="catalog-pair">
         <label htmlFor="catalog-threshold-battery">Umbral de baterías
@@ -154,6 +166,8 @@ export default function CatalogThresholds({ csrf, fetcher = globalThis.fetch }: 
       </div>
       <p id="catalog-thresholds-hint" className="catalog-hint">Enteros mayores o iguales a cero. Una variante activa con existencias físicas en cero o por debajo de su umbral cuenta como stock bajo.</p>
       <div className="catalog-actions">
+        {inDrawer && onCancel !== undefined
+          && <button type="button" className="catalog-cancel" disabled={busy} onClick={onCancel}>Cancelar</button>}
         <button type="submit" className="primary" disabled={!canSave}>Guardar umbrales</button>
       </div>
     </form>

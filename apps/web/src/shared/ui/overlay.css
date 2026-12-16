@@ -1,0 +1,64 @@
+/* Shared overlay primitives: the backdrop, lateral drawer and centred confirmation modal
+   used by the catalogue redraw. Every value is built from the tokens declared in
+   style.css: no new colour, radius or shadow enters the application. */
+.ui-overlay-backdrop { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center;
+  justify-content: center; padding: 24px; background: rgb(36 33 36 / 45%); }
+.ui-overlay-backdrop-drawer { padding: 0; align-items: stretch; justify-content: flex-end; }
+
+.ui-drawer { display: flex; flex-direction: column; width: min(440px, 100%); max-width: 100%;
+  height: 100%; max-height: 100%; min-width: 0; background: #fff; border-left: 1px solid var(--border);
+  box-shadow: 0 20px 50px #24212433; overflow: hidden; outline: none; }
+.ui-drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 20px 24px; border-bottom: 1px solid var(--border); }
+.ui-drawer-head h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.ui-drawer-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+.ui-drawer-close { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 4px; background: #fff; color: var(--muted);
+  font-size: 16px; line-height: 1; }
+.ui-drawer-close:not(:disabled):hover { background: var(--tint); color: var(--wine); }
+.ui-drawer-body { flex: 1; min-height: 0; overflow: auto; padding: 24px; display: grid; gap: 16px;
+  align-content: start; }
+.ui-drawer-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px;
+  padding: 16px 24px; border-top: 1px solid var(--border); background: var(--page); }
+.ui-drawer-foot button { min-height: 44px; }
+
+.ui-modal-backdrop { padding: 24px; }
+.ui-modal { display: flex; flex-direction: column; width: min(400px, 100%); max-width: 100%;
+  max-height: 92dvh; min-width: 0; gap: 16px; padding: 24px; background: #fff; border-radius: 6px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 20%); overflow: auto; outline: none; }
+.ui-modal h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.ui-modal-body { display: grid; gap: 12px; color: var(--muted); font-size: 13px; line-height: 1.6;
+  overflow-wrap: anywhere; }
+.ui-modal-body p { margin: 0; }
+.ui-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px;
+  border: 0; padding: 0; margin: 0; min-width: 0; }
+.ui-modal-actions button { min-height: 44px; }
+
+.ui-drawer :is(button, input, select, textarea):focus-visible,
+.ui-modal :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--wine); outline-offset: 3px;
+}
+
+@media (max-width: 767px) {
+  .ui-drawer { width: 100%; }
+  .ui-drawer-head, .ui-drawer-body, .ui-drawer-foot { padding: 16px; }
+  .ui-drawer-foot button { flex: 1 1 100%; }
+  .ui-modal-backdrop { padding: 12px; }
+  .ui-modal { padding: 16px; }
+  .ui-modal-actions button { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-drawer { animation: ui-drawer-in .18s ease-out; }
+  .ui-modal { animation: ui-modal-in .15s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-drawer, .ui-modal { animation: none; }
+}
+@keyframes ui-drawer-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes ui-modal-in {
+  from { transform: scale(.98); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}

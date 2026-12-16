@@ -62,6 +62,14 @@ describe('catalog prices read transport', () => {
     expect(fetch.mock.calls[0][0]).toBe('/api/catalog/prices?kind=battery&page=1&page_size=10');
   });
 
+  it('reads a page of up to 100 with the exact query', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(pageBody({ page: 2, page_size: 100, total: 250 })));
+    const page = await createCatalogPricesAPI(fetch).list({ ...query, page: 2, page_size: 100 });
+    expect(page.page_size).toBe(100);
+    expect(fetch.mock.calls[0][0])
+      .toBe('/api/catalog/prices?kind=battery&search=NS40ZL&brand=CAR&capacity=35&page=2&page_size=100');
+  });
+
   it('forwards the abort signal of the read', async () => {
     const controller = new AbortController();
     const fetch = mockFetch().mockResolvedValue(json(pageBody()));
@@ -92,6 +100,8 @@ describe('catalog prices read transport', () => {
   it('fails closed on an inadmissible query without any call', async () => {
     const fetch = mockFetch();
     await expect(createCatalogPricesAPI(fetch).list({ ...query, page_size: 15 }))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    await expect(createCatalogPricesAPI(fetch).list({ ...query, page_size: 101 }))
       .rejects.toMatchObject({ code: 'invalid_request', status: null });
     await expect(createCatalogPricesAPI(fetch).list({ ...query, search: 'x'.repeat(129) }))
       .rejects.toMatchObject({ code: 'invalid_request', status: null });
@@ -233,6 +243,13 @@ describe('wholesale price transport', () => {
         '/api/catalog/wholesale-prices']);
   });
 
+  it('reads an extended wholesale page of up to 100', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(wholesalePageBody({ page: 2, page_size: 100, total: 250 })));
+    const page = await createCatalogPricesAPI(fetch).wholesale({ ...wholesaleQuery, page: 2, page_size: 100 });
+    expect(page.page_size).toBe(100);
+    expect(fetch.mock.calls[0][0]).toBe('/api/catalog/wholesale-prices?page=2&page_size=100');
+  });
+
   it('puts the exact write with the session CSRF header', async () => {
     const fetch = mockFetch().mockResolvedValue(json(wholesaleResultBody()));
     const result = await createCatalogPricesAPI(fetch).setWholesale(input(), csrf);
@@ -291,6 +308,8 @@ describe('wholesale price transport', () => {
   it('fails closed on an inadmissible wholesale query without any call', async () => {
     const fetch = mockFetch();
     await expect(createCatalogPricesAPI(fetch).wholesale({ ...wholesaleQuery, page_size: 15 } as never))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    await expect(createCatalogPricesAPI(fetch).wholesale({ ...wholesaleQuery, page_size: 101 } as never))
       .rejects.toMatchObject({ code: 'invalid_request', status: null });
     expect(fetch).not.toHaveBeenCalled();
   });

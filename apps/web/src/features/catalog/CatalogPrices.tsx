@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from '../../shared/TransferDate';
 import Chip from '../../shared/ui/Chip';
+import Drawer from '../../shared/ui/Drawer';
 import Message from '../../shared/ui/Message';
+import Pager from '../../shared/ui/Pager';
 import CatalogThresholds from './CatalogThresholds';
 import { CatalogPricesAPIError, createCatalogPricesAPI } from '../../domains/catalogPricesAPI';
 import {
@@ -18,7 +20,7 @@ interface PricesState {
   /** The wholesale amounts of the page, by catalogue entry: its own collection, joined here. */
   readonly wholesale: ReadonlyMap<number, WholesalePrice | null>; readonly problem: string;
 }
-/** The unfolded row: which catalogue entry, and the draft its form currently holds. */
+/** The open price drawer: which catalogue entry, and the draft its form currently holds. */
 interface OpenRow { readonly entryId: number; readonly draft: Draft }
 interface Draft {
   readonly min: string; readonly suggested: string; readonly checked: readonly number[];
@@ -66,13 +68,14 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<PricesState>({ phase: 'loading', page: null, wholesale: new Map(), problem: catalogPricesListUnavailable });
   const [open, setOpen] = useState<OpenRow | null>(null);
+  const [thresholdsOpen, setThresholdsOpen] = useState(false);
+  const [thresholdsBusy, setThresholdsBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const lifetime = useRef(new AbortController());
   const mounted = useRef(true);
   const pending = useRef(false);
-  const rowRefs = useRef(new Map<number, HTMLTableRowElement>());
 
   useEffect(() => {
     mounted.current = true;
@@ -144,7 +147,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
     row.kind === 'battery' ? state.wholesale.get(row.catalog_entry_id) ?? null : null;
 
   /**
-   * A tab is a new page: the unfolded draft and the battery-only filters of the other
+   * A tab is a new page: the open drawer and the battery-only filters of the other
    * kind never travel to it, because a product page refuses brand and capacity.
    */
   function chooseKind(next: CatalogKind) {
@@ -154,7 +157,7 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
     setKind(next);
   }
 
-  /** The draft an unfolded row starts with: its first persisted pair and the destinations it already reaches. */
+  /** The draft an open drawer starts with: its first persisted pair and the destinations it already reaches. */
   function draftFor(row: CatalogPriceRow, matrix: readonly { id: number }[], amount: WholesalePrice | null): Draft {
     const priced = matrix
       .map(branch_ => row.prices.find(price => price.branch_location_id === branch_.id))
@@ -170,17 +173,16 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
     };
   }
 
-  function toggle(row: CatalogPriceRow) {
+  function openDrawer(row: CatalogPriceRow, trigger: HTMLButtonElement) {
     if (busy) return;
     setProblem(''); setNotice('');
-    if (open?.entryId === row.catalog_entry_id) { setOpen(null); return; }
+    // Focus the row action before opening so closing the shared drawer restores it.
+    trigger.focus();
     setOpen({ entryId: row.catalog_entry_id, draft: draftFor(row, branches, wholesaleAmount(row)) });
   }
-  function close(entryId: number) {
+  function closeDrawer() {
     if (busy) return;
     setOpen(null); setProblem('');
-    // Cancelar returns the reader to the row it came from.
-    rowRefs.current.get(entryId)?.focus();
   }
   function edit(patch: Partial<Draft>) {
     setProblem('');
@@ -258,14 +260,21 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
   const latest = (row: CatalogPriceRow) => row.prices.reduce<(typeof row.prices)[number] | null>(
     (newest, price) => newest === null || Date.parse(price.updated_at) >= Date.parse(newest.updated_at) ? price : newest, null);
   const column = catalogKindColumns[kind];
+  const totalLabel = batteryTab
+    ? `${total} ${total === 1 ? 'batería' : 'baterías'}`
+    : `${total} ${total === 1 ? 'producto' : 'productos'}`;
 
   return <section className="catalog-prices" aria-labelledby="catalog-prices-title">
-    <header className="catalog-heading">
-      <small>ALMACÉN / CATÁLOGO</small>
-      <h1 id="catalog-prices-title">Catálogo de precios</h1>
-      <p>{batteryTab
-        ? 'Cada batería guarda tres importes: el mínimo y el sugerido que reciben las sucursales y el mayorista para vender al por mayor a un negocio. En la misma fila se elige a qué destinos se aplican, y ventas por mayor es uno más de esa lista. Ninguna sucursal ve el importe mayorista.'
-        : 'El Almacén define el precio mínimo y el sugerido de cada producto y elige a qué sucursales se les aplica. Cada sucursal mantiene sus propios valores.'}</p>
+    <header className="catalog-heading catalog-prices-heading">
+      <div className="catalog-prices-heading-copy">
+        <small>ALMACÉN / CATÁLOGO</small>
+        <h1 id="catalog-prices-title">Catálogo de precios</h1>
+        <p>{batteryTab
+          ? 'Cada batería guarda tres importes: el mínimo y el sugerido que reciben las sucursales y el mayorista para vender al por mayor a un negocio. En el panel lateral se elige a qué destinos se aplican, y ventas por mayor es uno más de esa lista. Ninguna sucursal ve el importe mayorista.'
+          : 'El Almacén define el precio mínimo y el sugerido de cada producto y elige a qué sucursales se les aplica. Cada sucursal mantiene sus propios valores.'}</p>
+      </div>
+      <button type="button" className="catalog-heading-action"
+        onClick={event => { event.currentTarget.focus(); setThresholdsOpen(true); }}>Umbrales de stock</button>
     </header>
     {/* One page is one kind: the same two tabs the stock screens already use. */}
     <div className="catalog-kinds" role="tablist" aria-label="Tipo de producto del catálogo de precios">
@@ -276,11 +285,9 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
       <div className="catalog-panel-head">
         <div>
           <h2 id="catalog-list-title">{catalogKindLabels[kind]}</h2>
-          <p className="catalog-hint">{batteryTab
-            ? `${total} ${total === 1 ? 'batería' : 'baterías'} · desplegá una batería para cargar o cambiar sus precios`
-            : `${total} ${total === 1 ? 'producto' : 'productos'} · desplegá un producto para cargar o cambiar sus precios`}</p>
+          <p className="catalog-hint">{totalLabel} · abrí la edición en el panel lateral con «Editar precios»</p>
         </div>
-        <span className="catalog-tag">{state.phase === 'ready' ? `${rows.length} en esta página` : 'Almacén'}</span>
+        <span className="catalog-tag">{state.phase === 'ready' ? totalLabel : 'Almacén'}</span>
       </div>
       {/* Marca y capacidad son filtros de batería: una página de productos no los nombra. */}
       <div className={batteryTab ? 'catalog-filters' : 'catalog-filters catalog-filters-single'}>
@@ -303,133 +310,35 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
         </label>}
       </div>
       {rows.length > 0 && <div className="catalog-table-wrap">
-        <table className="catalog-table">
-          <caption className="sr-only">{batteryTab
-            ? 'Baterías del catálogo de precios, con sus polaridades, sus sucursales y su última actualización'
-            : 'Otros productos del catálogo de precios, con sus sucursales y su última actualización'}</caption>
+        <table className="catalog-table catalog-price-table">
+          <caption>{batteryTab
+            ? 'Precios mínimos y sugeridos por sucursal. La edición se abre en un panel lateral para no perder de vista la lista.'
+            : 'Precios mínimos y sugeridos de cada producto por sucursal. La edición se abre en un panel lateral para no perder de vista la lista.'}</caption>
           <thead><tr>
             <th scope="col">{column}</th><th scope="col">Sucursales con precio</th>
             <th scope="col">Última actualización</th><th scope="col">Acción</th>
           </tr></thead>
           <tbody>{rows.map(row => {
-            const expanded = open?.entryId === row.catalog_entry_id;
-            const detailId = `catalog-detail-${row.catalog_entry_id}`;
-            const rowId = `catalog-row-${row.catalog_entry_id}`;
             const updated = latest(row);
-            return [
-              <tr key={`row-${row.catalog_entry_id}`} id={rowId} className="catalog-row" tabIndex={0}
-                aria-expanded={expanded} aria-controls={detailId}
-                ref={element => { if (element) rowRefs.current.set(row.catalog_entry_id, element); else rowRefs.current.delete(row.catalog_entry_id); }}
-                onClick={() => toggle(row)}
-                onKeyDown={event => {
-                  if (event.key !== 'Enter' && event.key !== ' ') return;
-                  event.preventDefault(); toggle(row);
-                }}>
-                <td data-label={column}>{row.kind === 'battery'
-                  ? <><strong>{row.brand} {row.model}</strong><small>{row.capacity_ah} Ah · {polaritiesLabel(row.polarities)}</small></>
-                  : <><strong>{row.name}</strong><small>{row.detail}</small></>}</td>
-                <td data-label="Sucursales con precio"><div className="catalog-chips">{branches.map(branch_ => {
-                  const price = row.prices.find(entry => entry.branch_location_id === branch_.id);
-                  return price
-                    ? <Chip key={branch_.id} tone="ok" title={`${branch_.name}: mínimo ${formatCatalogMoney(price.min_price)} · sugerido ${formatCatalogMoney(price.suggested_price)}`}>{branchTag(branch_.name)}</Chip>
-                    : <Chip key={branch_.id} tone="short" title={`${branch_.name}: sin precio`}>{branchTag(branch_.name)} sin precio</Chip>;
-                })}</div></td>
-                <td data-label="Última actualización">{updated
-                  ? <><TransferDate value={updated.updated_at} />{updated.updated_by_display_name !== ''
-                    && <small>{updated.updated_by_display_name}</small>}</>
-                  : <small>Sin precio cargado</small>}</td>
-                <td data-label="Acción"><span className="catalog-openaction">{expanded ? 'Cerrar −' : 'Desplegar +'}</span></td>
-              </tr>,
-              <tr key={`detail-${row.catalog_entry_id}`} id={detailId} className="catalog-detail" hidden={!expanded}>
-                <td colSpan={4}>{expanded && open && current !== null && current.catalog_entry_id === row.catalog_entry_id &&
-                  <div className="catalog-detail-inner">
-                    <header>
-                      <div>
-                        <h3>{row.kind === 'battery' ? `Precios de ${row.brand} ${row.model}` : `Precios de ${row.name}`}</h3>
-                        <p>{row.kind === 'battery'
-                          ? <>{row.capacity_ah} Ah · {polaritiesLabel(row.polarities)}
-                            {row.cells.length > 0 && ` · ${row.cells.length} ${row.cells.length === 1 ? 'celda de origen' : 'celdas de origen'} (${row.cells.join(', ')})`}</>
-                          : row.detail}</p>
-                      </div>
-                      <span className="catalog-tag">{row.kind === 'battery' ? 'Mínimo, sugerido y mayorista' : 'Mínimo y sugerido por sucursal'}</span>
-                    </header>
-                    {/* A product has no polarity, so the shared-price line has nothing to say. */}
-                    {row.kind === 'battery' && <p className="catalog-shared">{sharedPriceLabel(row.polarities)}</p>}
-                    <div className="catalog-form">
-                      <div>
-                        <div className={row.kind === 'battery' ? 'catalog-pair catalog-pair-three' : 'catalog-pair'}>
-                          <label htmlFor={`catalog-min-${row.catalog_entry_id}`}>Precio mínimo de venta
-                            <input id={`catalog-min-${row.catalog_entry_id}`} inputMode="decimal" value={open.draft.min}
-                              aria-describedby={`catalog-amounts-${row.catalog_entry_id}`} disabled={busy}
-                              onChange={event => edit({ min: event.target.value })} />
-                          </label>
-                          <label htmlFor={`catalog-suggested-${row.catalog_entry_id}`}>Precio sugerido de venta
-                            <input id={`catalog-suggested-${row.catalog_entry_id}`} inputMode="decimal" value={open.draft.suggested}
-                              aria-describedby={`catalog-amounts-${row.catalog_entry_id}`} disabled={busy}
-                              onChange={event => edit({ suggested: event.target.value })} />
-                          </label>
-                          {/* The third amount is the warehouse's own: a battery is the unit, not a branch. */}
-                          {row.kind === 'battery' && <div className="catalog-amount">
-                            <label htmlFor={`catalog-wholesale-${row.catalog_entry_id}`}>Precio mayorista
-                              <input id={`catalog-wholesale-${row.catalog_entry_id}`} inputMode="decimal" placeholder="—"
-                                value={open.draft.wholesale} disabled={busy}
-                                aria-describedby={`catalog-wholesale-hint-${row.catalog_entry_id}`}
-                                onChange={event => edit({ wholesale: event.target.value })} />
-                            </label>
-                            <span className="catalog-field-mark">Sólo el Almacén</span>
-                          </div>}
-                        </div>
-                        <p id={`catalog-amounts-${row.catalog_entry_id}`} className="catalog-hint">Montos con dos decimales. El sugerido nunca puede quedar por debajo del mínimo: por debajo del mínimo la sucursal no puede vender.</p>
-                        {row.kind === 'battery' && <p id={`catalog-wholesale-hint-${row.catalog_entry_id}`} className="catalog-hint">
-                          El mayorista no tiene piso ni se compara con el precio de ninguna sucursal: lo decide el Almacén. Ninguna sucursal lo ve.</p>}
-                      </div>
-                      <div>
-                        <fieldset className="catalog-branches">
-                          <legend>Destinos a los que se aplica este precio</legend>
-                          {/* Ventas por mayor is one more destination, first in the list, drawn like a branch. */}
-                          {row.kind === 'battery' && <label className="catalog-branch">
-                            <input type="checkbox" checked={open.draft.wholesaleChecked} disabled={busy}
-                              aria-label="Aplicar a ventas por mayor"
-                              onChange={event => edit({ wholesaleChecked: event.target.checked })} />
-                            <span><strong>Ventas por mayor</strong><small>sólo el Almacén</small></span>
-                            <span className="catalog-branch-values">{wholesale
-                              ? <span>{formatCatalogMoney(wholesale.price)}</span>
-                              : <span>{catalogWholesaleAbsenceLabel}</span>}</span>
-                          </label>}
-                          {branches.map(branch_ => {
-                            const price = row.prices.find(entry => entry.branch_location_id === branch_.id);
-                            const checked = open.draft.checked.includes(branch_.id);
-                            return <label key={branch_.id} className="catalog-branch">
-                              <input type="checkbox" checked={checked} disabled={busy} aria-label={`Aplicar a ${branch_.name}`}
-                                onChange={event => toggleBranch(branch_.id, event.target.checked)} />
-                              <span><strong>{branch_.name}</strong><small>activo</small></span>
-                              <span className="catalog-branch-values">{price
-                                ? <><span>{`mín ${formatCatalogMoney(price.min_price)}`}</span><span>{`sug ${formatCatalogMoney(price.suggested_price)}`}</span></>
-                                : <span>sin precio</span>}</span>
-                            </label>;
-                          })}
-                        </fieldset>
-                        <div className="catalog-note">
-                          <strong>{replaced === 0
-                            ? 'No se reemplaza ningún precio existente.'
-                            : `Se van a reemplazar ${replaced} ${replaced === 1 ? 'precio existente' : 'precios existentes'}.`}</strong>{' '}
-                          {row.kind === 'battery'
-                            ? 'Las destinaciones sin tildar no se tocan, igual que las sucursales: si destildás ventas por mayor, su precio queda donde está. Un precio mayorista se reemplaza, nunca se borra.'
-                            : 'Las sucursales sin tildar no se tocan: las que hoy tienen precio quedan con este par mínimo/sugerido.'}
-                        </div>
-                        <div className="catalog-actions">
-                          <button type="button" className="catalog-cancel" disabled={busy}
-                            onClick={() => close(row.catalog_entry_id)}>Cancelar</button>
-                          <button type="button" className="primary" disabled={busy}
-                            onClick={() => void apply(row)}>{`Aplicar a ${destinations} ${destinationWord(destinations)}`}</button>
-                        </div>
-                        {problem !== '' && <Message tone="problem">{problem}</Message>}
-                      </div>
-                    </div>
-                  </div>}
-                </td>
-              </tr>,
-            ];
+            return <tr key={row.catalog_entry_id} id={`catalog-row-${row.catalog_entry_id}`} className="catalog-row">
+              <td data-label={column}>{row.kind === 'battery'
+                ? <><strong>{row.brand} {row.model}</strong><small>{row.capacity_ah} Ah · {polaritiesLabel(row.polarities)}</small></>
+                : <><strong>{row.name}</strong><small>{row.detail}</small></>}</td>
+              <td data-label="Sucursales con precio"><div className="catalog-chips">{branches.map(branch_ => {
+                const price = row.prices.find(entry => entry.branch_location_id === branch_.id);
+                return price
+                  ? <Chip key={branch_.id} tone="ok" title={`${branch_.name}: mínimo ${formatCatalogMoney(price.min_price)} · sugerido ${formatCatalogMoney(price.suggested_price)}`}>{branchTag(branch_.name)}</Chip>
+                  : <Chip key={branch_.id} tone="short" title={`${branch_.name}: sin precio`}>{branchTag(branch_.name)} sin precio</Chip>;
+              })}</div></td>
+              <td data-label="Última actualización">{updated
+                ? <><TransferDate value={updated.updated_at} />{updated.updated_by_display_name !== ''
+                  && <small>{updated.updated_by_display_name}</small>}</>
+                : <small>Sin precio cargado</small>}</td>
+              <td data-label="Acción">
+                <button type="button" className="catalog-row-action" disabled={busy}
+                  onClick={event => openDrawer(row, event.currentTarget)}>Editar precios</button>
+              </td>
+            </tr>;
           })}</tbody>
         </table>
       </div>}
@@ -438,30 +347,107 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
         <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button></Message>}
       {state.phase === 'ready' && rows.length === 0
         && <Message tone="plain">{batteryTab ? 'Sin baterías para esta consulta.' : 'Sin productos para esta consulta.'}</Message>}
-      <nav className="pager" aria-label="Paginación del catálogo de precios">
-        <span className="range" aria-live="polite">{page
-          ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> {batteryTab ? 'baterías' : 'productos'}</>
-          : 'Sin resultados cargados.'}</span>
-        <div className="page-controls">
-          <label htmlFor="catalog-page-size">{batteryTab ? 'Baterías por página' : 'Productos por página'}</label>
-          <select id="catalog-page-size" value={pageSize} disabled={busy}
-            onChange={event => {
-              const next = Number(event.target.value);
-              if (catalogPricesPageSizes.includes(next)) { setPageNumber(1); setPageSize(next); }
-            }}>{catalogPricesPageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
-          <button type="button" disabled={busy || pageNumber <= 1} onClick={() => setPageNumber(value => Math.max(1, value - 1))}>Anterior página</button>
-          <span className="current-page" aria-current="page">{pageNumber}</span>
-          <button type="button" disabled={busy || page === null || pageNumber * pageSize >= total}
-            onClick={() => setPageNumber(value => value + 1)}>Siguiente página</button>
-        </div>
-      </nav>
+      <Pager ariaLabel="Paginación del catálogo de precios"
+        rowsLabel={batteryTab ? 'Baterías por página' : 'Productos por página'}
+        id="catalog-page-size"
+        unit={batteryTab ? { one: 'batería', many: 'baterías' } : { one: 'producto', many: 'productos' }}
+        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={catalogPricesPageSizes}
+        total={total} firstRow={firstRow} lastRow={lastRow} busy={busy}
+        setPageNumber={setPageNumber} setPageSize={setPageSize} />
       <Message tone="notice">{notice}</Message>
       <p className="catalog-hint">{batteryTab
-        ? 'Una fila por batería y un solo precio para sus polaridades. El formulario se despliega debajo de la fila elegida y se cierra con Cancelar.'
-        : 'Una fila por producto y un solo par de precios por sucursal. El formulario se despliega debajo de la fila elegida y se cierra con Cancelar.'}</p>
+        ? 'Una fila por batería y un solo precio para sus polaridades. La edición se abre en el panel lateral y se cierra con Cancelar.'
+        : 'Una fila por producto y un solo par de precios por sucursal. La edición se abre en el panel lateral y se cierra con Cancelar.'}</p>
     </section>
-    {/* El umbral es global y del catálogo: es un bloque de esta sección, con su propio
-        número de baterías y de otros productos, y nunca una pantalla ni una ruta nueva. */}
-    <CatalogThresholds csrf={csrf} fetcher={fetcher} />
+    {current !== null && open !== null && <Drawer key={open.entryId} open onClose={closeDrawer}
+      title={current.kind === 'battery'
+        ? `Precios de ${current.brand} ${current.model}`
+        : `Precios de ${current.name}`}
+      subtitle={current.kind === 'battery'
+        ? <>{current.capacity_ah} Ah · {polaritiesLabel(current.polarities)}
+          {current.cells.length > 0 && ` · ${current.cells.length} ${current.cells.length === 1 ? 'celda de origen' : 'celdas de origen'} (${current.cells.join(', ')})`}</>
+        : current.detail}
+      busy={busy} panelId="catalog-price-drawer" className="catalog-price-drawer"
+      footer={<>
+        <button type="button" className="catalog-cancel" disabled={busy} onClick={closeDrawer}>Cancelar</button>
+        <button type="button" className="primary" disabled={busy}
+          onClick={() => void apply(current)}>{`Aplicar a ${destinations} ${destinationWord(destinations)}`}</button>
+      </>}>
+      {/* A product has no polarity, so the shared-price line has nothing to say. */}
+      {current.kind === 'battery' && <p className="catalog-shared">{sharedPriceLabel(current.polarities)}</p>}
+      <div className="catalog-form">
+        <div>
+          <div className={current.kind === 'battery' ? 'catalog-pair catalog-pair-three' : 'catalog-pair'}>
+            <label htmlFor={`catalog-min-${current.catalog_entry_id}`}>Precio mínimo de venta
+              <input id={`catalog-min-${current.catalog_entry_id}`} inputMode="decimal" value={open.draft.min}
+                aria-describedby={`catalog-amounts-${current.catalog_entry_id}`} disabled={busy}
+                onChange={event => edit({ min: event.target.value })} />
+            </label>
+            <label htmlFor={`catalog-suggested-${current.catalog_entry_id}`}>Precio sugerido de venta
+              <input id={`catalog-suggested-${current.catalog_entry_id}`} inputMode="decimal" value={open.draft.suggested}
+                aria-describedby={`catalog-amounts-${current.catalog_entry_id}`} disabled={busy}
+                onChange={event => edit({ suggested: event.target.value })} />
+            </label>
+            {/* The third amount is the warehouse's own: a battery is the unit, not a branch. */}
+            {current.kind === 'battery' && <div className="catalog-amount">
+              <label htmlFor={`catalog-wholesale-${current.catalog_entry_id}`}>Precio mayorista
+                <input id={`catalog-wholesale-${current.catalog_entry_id}`} inputMode="decimal" placeholder="—"
+                  value={open.draft.wholesale} disabled={busy}
+                  aria-describedby={`catalog-wholesale-hint-${current.catalog_entry_id}`}
+                  onChange={event => edit({ wholesale: event.target.value })} />
+              </label>
+              <span className="catalog-field-mark">Sólo el Almacén</span>
+            </div>}
+          </div>
+          <p id={`catalog-amounts-${current.catalog_entry_id}`} className="catalog-hint">Montos con dos decimales. El sugerido nunca puede quedar por debajo del mínimo: por debajo del mínimo la sucursal no puede vender.</p>
+          {current.kind === 'battery' && <p id={`catalog-wholesale-hint-${current.catalog_entry_id}`} className="catalog-hint">
+            El mayorista no tiene piso ni se compara con el precio de ninguna sucursal: lo decide el Almacén. Ninguna sucursal lo ve.</p>}
+        </div>
+        <div>
+          <fieldset className="catalog-branches">
+            <legend>Destinos a los que se aplica este precio</legend>
+            {/* Ventas por mayor is one more destination, first in the list, drawn like a branch. */}
+            {current.kind === 'battery' && <label className="catalog-branch">
+              <input type="checkbox" checked={open.draft.wholesaleChecked} disabled={busy}
+                aria-label="Aplicar a ventas por mayor"
+                onChange={event => edit({ wholesaleChecked: event.target.checked })} />
+              <span><strong>Ventas por mayor</strong><small>sólo el Almacén</small></span>
+              <span className="catalog-branch-values">{wholesale
+                ? <span>{formatCatalogMoney(wholesale.price)}</span>
+                : <span>{catalogWholesaleAbsenceLabel}</span>}</span>
+            </label>}
+            {branches.map(branch_ => {
+              const price = current.prices.find(entry => entry.branch_location_id === branch_.id);
+              const checked = open.draft.checked.includes(branch_.id);
+              return <label key={branch_.id} className="catalog-branch">
+                <input type="checkbox" checked={checked} disabled={busy} aria-label={`Aplicar a ${branch_.name}`}
+                  onChange={event => toggleBranch(branch_.id, event.target.checked)} />
+                <span><strong>{branch_.name}</strong><small>activo</small></span>
+                <span className="catalog-branch-values">{price
+                  ? <><span>{`mín ${formatCatalogMoney(price.min_price)}`}</span><span>{`sug ${formatCatalogMoney(price.suggested_price)}`}</span></>
+                  : <span>sin precio</span>}</span>
+              </label>;
+            })}
+          </fieldset>
+          <div className="catalog-note">
+            <strong>{replaced === 0
+              ? 'No se reemplaza ningún precio existente.'
+              : `Se van a reemplazar ${replaced} ${replaced === 1 ? 'precio existente' : 'precios existentes'}.`}</strong>{' '}
+            {current.kind === 'battery'
+              ? 'Las destinaciones sin tildar no se tocan, igual que las sucursales: si destildás ventas por mayor, su precio queda donde está. Un precio mayorista se reemplaza, nunca se borra.'
+              : 'Las sucursales sin tildar no se tocan: las que hoy tienen precio quedan con este par mínimo/sugerido.'}
+          </div>
+        </div>
+      </div>
+      {problem !== '' && <Message tone="problem">{problem}</Message>}
+    </Drawer>}
+    {/* El umbral es global y del catálogo: se abre en un drawer de esta sección,
+        con su propio número de baterías y de otros productos, y nunca una pantalla ni una ruta nueva. */}
+    {thresholdsOpen && <Drawer open onClose={() => setThresholdsOpen(false)}
+      title="Umbrales de stock bajo" subtitle="Almacén · valores globales"
+      busy={thresholdsBusy} panelId="catalog-thresholds-drawer" className="catalog-thresholds-drawer">
+      <CatalogThresholds csrf={csrf} fetcher={fetcher} inDrawer
+        onCancel={() => setThresholdsOpen(false)} onBusyChange={setThresholdsBusy} />
+    </Drawer>}
   </section>;
 }

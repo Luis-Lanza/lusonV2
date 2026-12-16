@@ -6,10 +6,10 @@ import {
 /**
  * S2 · el catálogo de precios, recorrido en el navegador.
  *
- * La primera pantalla de la sección es la matriz: una fila por entrada del catálogo y, debajo de la fila
- * elegida, el par mínimo/sugerido y las sucursales a las que se aplica. El acto del Almacén es siempre el
+ * La primera pantalla de la sección es la matriz: una fila por entrada del catálogo y un drawer lateral
+ * con el par mínimo/sugerido y las sucursales a las que se aplica. El acto del Almacén es siempre el
  * mismo para las dos clases de entrada —una batería y un producto—, así que cada clase tiene su prueba y
- * las dos recorren la pantalla: pestaña, búsqueda, despliegue, montos, sucursal y confirmación.
+ * las dos recorren la pantalla: pestaña, búsqueda, edición, montos, sucursal y confirmación.
  *
  * Las entradas que se tasan son propias de esta corrida (marca y modelo, o nombre, con el sello del run):
  * un precio se escribe sobre la entrada y la sucursal, no sobre un identificador compartido, y las demás
@@ -39,9 +39,9 @@ test('el Almacén carga el precio de una batería y la matriz lo publica en la s
     // Una batería recién creada no tiene precio en ninguna sucursal, y la fila lo dice antes del acto.
     await expect(row.getByTitle(`${branchAName}: sin precio`)).toBeVisible();
 
-    // El despliegue es el formulario: el mismo precio cubre las dos polaridades de la batería.
-    await row.click();
-    const detail = page.locator(`#catalog-detail-${battery.id}`);
+    // La edición se abre en un drawer lateral: el mismo precio cubre las dos polaridades de la batería.
+    await row.getByRole('button', { name: 'Editar precios' }).click();
+    const detail = page.getByRole('dialog', { name: `Precios de ${battery.brand} ${battery.model}` });
     await expect(detail.getByRole('heading', { name: `Precios de ${battery.brand} ${battery.model}` }))
       .toBeVisible();
     await expect(detail.getByText('Un mismo precio para las polaridades L y R de esta batería.')).toBeVisible();
@@ -60,8 +60,8 @@ test('el Almacén carga el precio de una batería y la matriz lo publica en la s
     await expect(notice).toHaveText(
       `Precios aplicados: ${battery.brand} · ${battery.model} · mínimo $ 137.000 · sugerido $ 149.500 en 1 sucursal.`);
 
-    // El formulario se cierra y la fila pasa a publicar el par de la sucursal elegida.
-    await expect(detail).toBeHidden();
+    // El drawer se cierra y la fila pasa a publicar el par de la sucursal elegida.
+    await expect(detail).toHaveCount(0);
     await expect(row.getByTitle(`${branchAName}: mínimo $ 137.000 · sugerido $ 149.500`)).toBeVisible();
 
     // Lo persistido, leído por el contrato público de la matriz: una fila por sucursal y entrada.
@@ -95,9 +95,9 @@ test('el Almacén carga el precio de un producto en la otra pestaña de la matri
   await page.getByLabel('Buscar nombre o dato del producto').fill(product.name);
   const row = page.locator(`#catalog-row-${product.id}`);
   await expect(row).toContainText(product.name);
-  await row.click();
+  await row.getByRole('button', { name: 'Editar precios' }).click();
 
-  const detail = page.locator(`#catalog-detail-${product.id}`);
+  const detail = page.getByRole('dialog', { name: `Precios de ${product.name}` });
   await expect(detail.getByRole('heading', { name: `Precios de ${product.name}` })).toBeVisible();
   // Un producto no tiene polaridades, así que la línea del precio compartido no se muestra.
   await expect(detail.getByText('Un mismo precio para')).toHaveCount(0);
