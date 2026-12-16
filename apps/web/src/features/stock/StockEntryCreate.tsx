@@ -13,6 +13,10 @@ import {
   type StockEntryErrorCode, type StockEntryInput, type SupplierCatalogProduct, type SupplierCatalogRow,
   type SupplierChoice,
 } from './stockEntryModel';
+import {
+  clearStockEntryDraft, readStockEntryDraft, writeStockEntryDraft,
+  type StockEntryDraft, type StockEntryDraftLine,
+} from './stockEntryDraft';
 import { parseStockEntryPaste, previewStockEntryPaste, type StockEntryPasteProblem } from './stockEntryPaste';
 import { stockWindowFallbackViewport, stockWindowRange, stockWindowRowHeight } from './stockEntryWindow';
 import './stock-entry.css';
@@ -111,6 +115,15 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
   const [confirmError, setConfirmError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  // The browser draft is read once per mount; while it is being restored the
+  // auto-save stays off so the empty initial desk never overwrites it.
+  const [initialDraft] = useState<StockEntryDraft | null>(() => readStockEntryDraft());
+  const [resumed, setResumed] = useState(false);
+  const draftSavingEnabled = useRef(initialDraft === null);
+  const pendingDraftLines = useRef<readonly StockEntryDraftLine[] | null>(
+    initialDraft === null ? null : initialDraft.lines);
+  const restoreApplied = useRef(false);
+  const skipNextSave = useRef(false);
   const [catalogScrollTop, setCatalogScrollTop] = useState(0);
   const [catalogViewport, setCatalogViewport] = useState(stockWindowFallbackViewport);
   const [focusedVariantID, setFocusedVariantID] = useState<number | null>(null);
@@ -167,6 +180,77 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
     })();
     return () => controller.abort();
   }, [suppliersRequest]);
+
+  // A valid draft restores its supplier, kind and note once the supplier read is
+  // ready; its lines wait for the catalogue so every line keeps the exact
+  // identity of the variant the supplier actually offers. The restore yields to
+  // the first tick so an operator who starts another document immediately is
+  // never overridden by the stored draft.
+  useEffect(() => {
+    if (suppliersState.phase !== 'ready' || initialDraft === null || restoreApplied.current) return;
+    const timer = setTimeout(() => {
+      if (restoreApplied.current) return;
+      restoreApplied.current = true;
+      const choice = suppliersState.choices.find(candidate => candidate.id === initialDraft.supplier_id);
+      if (choice === undefined) {
+        pendingDraftLines.current = null;
+        draftSavingEnabled.current = true;
+        return;
+      }
+      operationKey.current = null;
+      offered.current = new Set();
+      setSupplier(choice);
+      const draftedKind = initialDraft.kind;
+      const restoredKind = choice.kinds.includes(draftedKind)
+        ? draftedKind : (choice.kinds.length === 1 ? choice.kinds[0] : null);
+      setKind(restoredKind);
+      setNote(initialDraft.note);
+      setSearch('');
+      setStatus('');
+      setCatalog({ phase: 'loading', items: [], problem: supplierCatalogUnavailable });
+      setExpandedGroups(null);
+      setLines([]);
+      setCatalogScrollTop(0);
+      setDocScrollTop(0);
+      setFocusedVariantID(null);
+      setFocusedLineVariantID(null);
+      setResumed(true);
+      if (initialDraft.lines.length === 0 || restoredKind === null) {
+        pendingDraftLines.current = null;
+        draftSavingEnabled.current = true;
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [suppliersState, initialDraft]);
+
+  // The draft lines join the document once their catalogue is ready, keeping
+  // the stored quantity text and dropping variants the catalogue no longer offers.
+  useEffect(() => {
+    if (catalog.phase !== 'ready' || pendingDraftLines.current === null) return;
+    const pending = pendingDraftLines.current;
+    pendingDraftLines.current = null;
+    const restored: DocumentLine[] = [];
+    for (const draftLine of pending) {
+      const item = catalog.items.find(candidate => candidate.variant_id === draftLine.variant_id);
+      if (item === undefined) continue;
+      restored.push({ ...identityOf(item), quantity: draftLine.quantity });
+    }
+    setLines(restored);
+    draftSavingEnabled.current = true;
+  }, [catalog.phase, catalog.items]);
+
+  // Every change of the draft state persists the document in this browser.
+  useEffect(() => {
+    if (!draftSavingEnabled.current) return;
+    if (supplier === null || kind === null) return;
+    if (skipNextSave.current) { skipNextSave.current = false; return; }
+    writeStockEntryDraft({
+      supplier_id: supplier.id,
+      kind,
+      note,
+      lines: lines.map(line => ({ variant_id: line.variant_id, quantity: line.quantity })),
+    });
+  }, [supplier, kind, note, lines]);
 
   // The supplier's catalogue, described once per supplier, kind, search and generation: nothing is read before
   // the supplier and its kind are chosen, and only that supplier's catalogue is read after -- there is no
@@ -228,6 +312,10 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
   function applySupplier(next: SupplierChoice) {
     forgetAttempt();
     offered.current = new Set();
+    pendingDraftLines.current = null;
+    draftSavingEnabled.current = true;
+    restoreApplied.current = true;
+    setResumed(false);
     setSupplier(next);
     setSupplierSwitch(null);
     setKindSwitch(null);
@@ -266,6 +354,10 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
   function applyKind(next: Kind) {
     forgetAttempt();
     offered.current = new Set();
+    pendingDraftLines.current = null;
+    draftSavingEnabled.current = true;
+    restoreApplied.current = true;
+    setResumed(false);
     setKind(next);
     setKindSwitch(null);
     setSearch('');
@@ -291,6 +383,36 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
     const trigger = kindSwitch?.trigger;
     setKindSwitch(null);
     if (trigger?.isConnected) trigger.focus();
+  }
+  // Discarding is explicit: the stored draft is removed and the desk returns to
+  // its empty state, with no supplier, no kind and no document lines.
+  function discardDraft() {
+    if (busy || pending.current) return;
+    clearStockEntryDraft();
+    forgetAttempt();
+    offered.current = new Set();
+    pendingDraftLines.current = null;
+    draftSavingEnabled.current = true;
+    restoreApplied.current = true;
+    setResumed(false);
+    setSupplier(null);
+    setSupplierSwitch(null);
+    setKind(null);
+    setKindSwitch(null);
+    setSearch('');
+    setCatalog({ phase: 'loading', items: [], problem: supplierCatalogUnavailable });
+    setExpandedGroups(null);
+    setLines([]);
+    setNote('');
+    setStatus('');
+    setPasteText('');
+    setPasteOpen(null);
+    setConfirmOpen(null);
+    setConfirmError('');
+    setCatalogScrollTop(0);
+    setDocScrollTop(0);
+    setFocusedVariantID(null);
+    setFocusedLineVariantID(null);
   }
   // Focus moves into the confirmation as soon as it exists.
   useEffect(() => {
@@ -448,6 +570,9 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
       const result = await api.create(prepared, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       const units = result.record.total_units;
+      clearStockEntryDraft();
+      skipNextSave.current = true;
+      setResumed(false);
       setLines([]); setNote(''); setDocScrollTop(0); setFocusedLineVariantID(null);
       forgetAttempt(); setRevision(value => value + 1);
       setConfirmOpen(null); setConfirmError('');
@@ -589,6 +714,11 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
       </div>
       <button type="button" className="stock-back" onClick={() => onBack?.()}>Volver a ingresos</button>
     </header>
+    {resumed && <section className="stock-resume" role="status" aria-label="Borrador reanudado">
+      <p><strong>Borrador reanudado</strong> — el documento guardado en este navegador se restauró en la mesa.</p>
+      <button type="button" className="stock-resume-discard" disabled={busy}
+        onClick={discardDraft}>Descartar</button>
+    </section>}
     {/* One compact strip: the supplier is the context of the document, and the
         kind is a fact when the supplier offers one and a control only when it
         offers both. No sentence explains a step that does not exist (S4). */}

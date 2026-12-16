@@ -261,6 +261,14 @@
 .stock-index-heading p strong { color: #242124; font-weight: 600; }
 .stock-create-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .stock-create-heading > div { display: grid; gap: 8px; min-width: 0; }
+/* Resume notice: the browser draft was restored, with the explicit discard. */
+.stock-resume { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px; background: var(--tint); border: 1px solid var(--wine); border-radius: 4px;
+  color: #242124; font-size: 13px; line-height: 1.6; }
+.stock-resume p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.stock-resume-discard { min-height: 44px; padding: 8px 12px; border: 1px solid var(--wine); border-radius: 4px;
+  background: #fff; color: var(--wine); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.stock-resume-discard:hover { background: var(--tint); }
 .stock-new { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 10px 16px; white-space: nowrap; }
 .stock-back { min-height: 44px; padding: 10px 12px; border-color: var(--muted); white-space: nowrap; }
 .stock-index-filters { padding: 20px; gap: 12px; }
