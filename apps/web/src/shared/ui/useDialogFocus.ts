@@ -8,7 +8,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 const focusable = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function useDialogFocus(open: boolean, panelRef: RefObject<HTMLElement | null>,
-  busy: boolean, onClose: () => void) {
+  busy: boolean, onClose: () => void, initialFocusSelector?: string) {
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const closeRef = useRef(onClose);
@@ -22,7 +22,12 @@ export function useDialogFocus(open: boolean, panelRef: RefObject<HTMLElement | 
     const controls = () => [...panel.querySelectorAll<HTMLElement>(focusable)]
       .filter(element => element.getAttribute('aria-hidden') !== 'true' && !element.closest('[hidden]'));
 
-    const initial = controls()[0] ?? panel;
+    const items = controls();
+    let preferred: HTMLElement | null = null;
+    if (initialFocusSelector !== undefined) {
+      try { preferred = panel.querySelector<HTMLElement>(initialFocusSelector); } catch { preferred = null; }
+    }
+    const initial = preferred !== null && items.includes(preferred) ? preferred : items[0] ?? panel;
     initial.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -56,5 +61,5 @@ export function useDialogFocus(open: boolean, panelRef: RefObject<HTMLElement | 
       document.removeEventListener('keydown', onKeyDown);
       if (previous !== null && previous.isConnected) previous.focus();
     };
-  }, [open, panelRef]);
+  }, [open, panelRef, initialFocusSelector]);
 }

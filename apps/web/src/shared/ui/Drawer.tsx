@@ -11,6 +11,8 @@ export interface DrawerProps {
   subtitle?: ReactNode;
   /** While a write is in flight the drawer is `aria-busy` and refuses every dismissal. */
   busy?: boolean;
+  /** Optional selector of the control that receives initial focus; the close button stays the fallback. */
+  initialFocusSelector?: string;
   closeLabel?: string;
   panelId?: string;
   className?: string;
@@ -22,11 +24,11 @@ export interface DrawerProps {
  * The lateral drawer shared by the catalogue: 440px on the right, dimmed backdrop,
  * trapped focus, Escape/backdrop close and focus return to the trigger.
  */
-export default function Drawer({ open, onClose, title, subtitle, busy = false, closeLabel = 'Cerrar',
-  panelId, className, footer, children }: DrawerProps) {
+export default function Drawer({ open, onClose, title, subtitle, busy = false, initialFocusSelector,
+  closeLabel = 'Cerrar', panelId, className, footer, children }: DrawerProps) {
   const panelRef = useRef<HTMLElement>(null);
   const titleId = useId();
-  useDialogFocus(open, panelRef, busy, onClose);
+  useDialogFocus(open, panelRef, busy, onClose, initialFocusSelector);
   if (!open) return null;
   return <div className="ui-overlay-backdrop ui-overlay-backdrop-drawer" data-overlay-backdrop
     onClick={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>

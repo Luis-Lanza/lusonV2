@@ -15,6 +15,23 @@ function Harness({ busy = false, onClose = () => {} }: { busy?: boolean; onClose
   </>;
 }
 
+function FocusHarness({ selector, disabled = false, present = true }: {
+  selector?: string; disabled?: boolean; present?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" onClick={event => { event.currentTarget.focus(); setOpen(true); }}>Abrir panel</button>
+    <Drawer open={open} onClose={() => setOpen(false)} title="Nuevo producto"
+      initialFocusSelector={selector} footer={<button type="button">Guardar</button>}>
+      {present && <>
+        <label htmlFor="first-field">Primer campo</label>
+        <input id="first-field" disabled={disabled} />
+      </>}
+      <button type="button">Campo</button>
+    </Drawer>
+  </>;
+}
+
 describe('shared Drawer', () => {
   it('renders a labelled modal dialog with its header, body, footer and close button', () => {
     render(<Harness />);
@@ -74,5 +91,25 @@ describe('shared Drawer', () => {
     fireEvent.click(dialog.parentElement!);
     expect(onClose).not.toHaveBeenCalled();
     expect(dialog).toBeVisible();
+  });
+
+  it('lets the caller focus a chosen first form field and still restores the trigger on close', () => {
+    render(<FocusHarness selector="#first-field" />);
+    const trigger = screen.getByRole('button', { name: 'Abrir panel' });
+    fireEvent.click(trigger);
+    expect(screen.getByLabelText('Primer campo')).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('falls back to the close button when the chosen field is absent or disabled', () => {
+    const first = render(<FocusHarness selector="#missing" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir panel' }));
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toHaveFocus();
+    first.unmount();
+    render(<FocusHarness selector="#first-field" disabled />);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir panel' }));
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toHaveFocus();
   });
 });

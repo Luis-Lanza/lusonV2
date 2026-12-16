@@ -114,6 +114,18 @@ describe('the other products catalogue screen', () => {
     expect(h.writes()).toHaveLength(0);
   });
 
+  it('focuses the first form field when the create and edit drawers open', async () => {
+    const h = harness();
+    await ready(h);
+    fireEvent.click(screen.getByRole('button', { name: 'Nuevo producto' }));
+    expect(within(createDialog()).getByLabelText('Nombre')).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(within(rowOf('Agua acidulada')).getByRole('button', { name: 'Editar Agua acidulada' }));
+    const editor = within(screen.getByRole('dialog', { name: 'Editar Agua acidulada' }));
+    expect(editor.getByLabelText('Nuevo nombre')).toHaveFocus();
+    expect(h.writes()).toHaveLength(0);
+  });
+
   it('reads the list again with the search the operator typed', async () => {
     const h = harness();
     await ready(h);
@@ -223,6 +235,7 @@ describe('the other products catalogue screen', () => {
     fireEvent.click(within(rowOf('Agua acidulada')).getByRole('button', { name: 'Editar Agua acidulada' }));
     const dialog = screen.getByRole('dialog', { name: 'Editar Agua acidulada' });
     const editor = within(dialog);
+    expect(editor.getByLabelText('Nuevo nombre')).toHaveFocus();
     expect(editor.getByText(/Otros productos · 2 campos/)).toBeInTheDocument();
     expect(editor.getByLabelText('Nuevo nombre')).toHaveValue('Agua acidulada');
     expect(within(fieldRow(editor, 1)).getByLabelText('Nombre del campo')).toHaveValue('volumen en L');
@@ -274,7 +287,7 @@ describe('the other products catalogue screen', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const close = within(dialog).getByRole('button', { name: 'Cerrar' });
     const submit = within(dialog).getByRole('button', { name: 'Crear producto' });
-    expect(close).toHaveFocus();
+    expect(within(dialog).getByLabelText('Nombre')).toHaveFocus();
     submit.focus();
     fireEvent.keyDown(submit, { key: 'Tab' });
     expect(close).toHaveFocus();
