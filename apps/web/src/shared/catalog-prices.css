@@ -144,3 +144,36 @@
   .catalog-heading.catalog-prices-heading { align-items: stretch; }
   .catalog-heading-action { width: 100%; }
 }
+
+/* Baterías redraw: dense table, drawer bodies, retire action and empty state.
+   Additive rules only; every selector the wholesale, cash and prices screens use stays intact. */
+.catalog-battery-table .catalog-battery-row { cursor: default; }
+.catalog-battery-table .catalog-battery-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end;
+  gap: 8px; }
+.catalog-battery-table .catalog-row-action-retire { color: #991515; }
+.catalog-battery-table .catalog-row-action-retire:hover:not(:disabled) { background: #FFF0F0; border-color: #991515; }
+.catalog-battery-drawer form { display: grid; gap: 16px; min-width: 0; }
+.catalog-battery-drawer .catalog-hint { margin-top: 0; }
+.catalog-battery-create { flex-shrink: 0; min-height: 44px; }
+.catalog-modal-note { margin: 0; padding: 12px; background: var(--tint); border-left: 2px solid var(--wine);
+  border-radius: 4px; color: #242124; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.catalog-empty { display: grid; gap: 8px; justify-items: start; padding: 20px;
+  border: 1px dashed var(--border); border-radius: 4px; background: var(--page); }
+.catalog-empty h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.catalog-empty p { margin: 0; max-width: 64ch; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.catalog-clear-filters { min-height: 44px; padding: 8px 12px; border-color: var(--border);
+  background: #fff; color: var(--muted); font-size: 12px; }
+.catalog-clear-filters:hover:not(:disabled) { background: var(--tint); color: var(--wine); }
+@media (max-width: 767px) {
+  .catalog-battery-heading { align-items: stretch; }
+  .catalog-battery-create { width: 100%; }
+}
+@media (max-width: 600px) {
+  .catalog-battery-table tr.catalog-battery-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px; margin-bottom: 8px; }
+  .catalog-battery-table td[data-label="Batería"],
+  .catalog-battery-table td[data-label="Precio en sucursales"],
+  .catalog-battery-table td[data-label="Acciones"] { grid-column: 1 / -1; }
+  .catalog-battery-table .catalog-battery-row-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .catalog-battery-table .catalog-row-action { width: 100%; }
+}

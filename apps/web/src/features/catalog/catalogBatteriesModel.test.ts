@@ -144,6 +144,25 @@ describe('the battery listing', () => {
       .toBe('/api/catalog/prices?kind=battery&page=2&page_size=25');
     expect(() => catalogBatteriesPath({ kind: 'battery', search: '', brand: '', capacity: '', page: 0, page_size: 25 })).toThrow();
   });
+
+  it('sends the search, brand and capacity filters with page sizes up to 100', () => {
+    expect(catalogBatteriesPath({ kind: 'battery', search: 'NS40', brand: 'TOYO', capacity: '45', page: 1, page_size: 100 }))
+      .toBe('/api/catalog/prices?kind=battery&search=NS40&brand=TOYO&capacity=45&page=1&page_size=100');
+    expect(catalogBatteriesPath({ kind: 'battery', search: '', brand: '', capacity: '', page: 1, page_size: 10 }))
+      .toBe('/api/catalog/prices?kind=battery&page=1&page_size=10');
+  });
+
+  it('accepts a 100-row battery page and refuses an inadmissible page size', () => {
+    const hundred = JSON.stringify({
+      branches: [{ id: 2, name: 'Sucursal A' }],
+      rows: [{ kind: 'battery', catalog_entry_id: 96, brand: 'TOYO', model: 'NS40ZL', capacity_ah: '45',
+        polarities: ['L', 'R'], cells: [], prices: [] }],
+      page: 1, page_size: 100, total: 1,
+    });
+    expect(parseCatalogBatteryPage(hundred)).toMatchObject({ page: 1, page_size: 100, total_batteries: 1 });
+    expect(() => parseCatalogBatteryPage(page().replace('"page_size":10', '"page_size":7'))).toThrow();
+    expect(() => parseCatalogBatteryPage(page().replace('"page_size":10', '"page_size":101'))).toThrow();
+  });
 });
 
 describe('the create and edit drafts', () => {

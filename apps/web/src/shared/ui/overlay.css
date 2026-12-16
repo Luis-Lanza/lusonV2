@@ -33,6 +33,8 @@
 .ui-modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px;
   border: 0; padding: 0; margin: 0; min-width: 0; }
 .ui-modal-actions button { min-height: 44px; }
+.ui-modal-danger { border-color: #991515; color: #991515; font-weight: 600; }
+.ui-modal-danger:hover:not(:disabled) { background: #FFF0F0; border-color: #991515; color: #991515; }
 
 .ui-drawer :is(button, input, select, textarea):focus-visible,
 .ui-modal :is(button, input, select, textarea):focus-visible {

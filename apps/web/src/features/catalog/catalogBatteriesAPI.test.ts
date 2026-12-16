@@ -52,7 +52,24 @@ describe('the battery listing read', () => {
     const h = harness(() => json(matrix()));
     expect(await codeOf(h.api.list({ ...query, page: 0 }))).toBe('invalid_request');
     expect(await codeOf(h.api.list({ ...query, page_size: 7 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.list({ ...query, page_size: 101 }))).toBe('invalid_request');
     expect(h.calls).toHaveLength(0);
+  });
+
+  it('sends brand and capacity and accepts a page_size of 100 with the echo checked', async () => {
+    const hundred = JSON.stringify({
+      branches: [{ id: 2, name: 'Sucursal A' }],
+      rows: [{ kind: 'battery', catalog_entry_id: 96, brand: 'TOYO', model: 'NS40ZL', capacity_ah: '45',
+        polarities: ['L', 'R'], cells: [], prices: [price(2)] }],
+      page: 1, page_size: 100, total: 1,
+    });
+    const h = harness(() => json(hundred));
+    const page = await h.api.list({ ...query, brand: 'TOYO', capacity: '45', page_size: 100 });
+    expect(h.calls[0].url).toBe('/api/catalog/prices?kind=battery&brand=TOYO&capacity=45&page=1&page_size=100');
+    expect(page.page_size).toBe(100);
+    expect(page.rows.map(row => row.brand)).toEqual(['TOYO']);
+    const mismatch = harness(() => json(matrix()));
+    expect(await codeOf(mismatch.api.list({ ...query, page_size: 100 }))).toBe('invalid_response');
   });
 
   it.each([

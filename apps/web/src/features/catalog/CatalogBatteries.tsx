@@ -8,6 +8,8 @@ import {
 } from './catalogBatteriesModel';
 import { catalogPricesDefaultPageSize, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
 import Chip from '../../shared/ui/Chip';
+import ConfirmModal from '../../shared/ui/ConfirmModal';
+import Drawer from '../../shared/ui/Drawer';
 import Message from '../../shared/ui/Message';
 import Pager from '../../shared/ui/Pager';
 // The catalogue's own layout, tokens and 44px targets: this screen adds no colour
@@ -34,13 +36,16 @@ const productLabel = (row: { brand: string; model: string }) => `${row.brand} ${
 export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: CatalogBatteriesProps) {
   const api = useMemo(() => createCatalogBatteriesAPI(fetcher), [fetcher]);
   const [search, setSearch] = useState('');
+  const [brand, setBrand] = useState('');
+  const [capacity, setCapacity] = useState('');
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(catalogPricesDefaultPageSize);
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<ListState>({ phase: 'loading', page: null, problem: catalogBatteriesListUnavailable });
+  const [createOpen, setCreateOpen] = useState(false);
   const [create, setCreate] = useState<CreateDraft>(emptyCreate);
   const [edit, setEdit] = useState<EditDraft | null>(null);
-  const [archive, setArchive] = useState<number | null>(null);
+  const [archive, setArchive] = useState<CatalogBatteryRow | null>(null);
   const [createProblem, setCreateProblem] = useState('');
   const [editProblem, setEditProblem] = useState('');
   const [listProblem, setListProblem] = useState('');
@@ -65,9 +70,9 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
   // served from the one before; the read is described once per query and generation -- never once per
   // render -- so the effect below re-runs when a read is really due and never on a repaint.
   const request = useMemo(() => ({
-    query: { kind: 'battery' as const, search, brand: '', capacity: '', page: pageNumber, page_size: pageSize },
+    query: { kind: 'battery' as const, search, brand, capacity, page: pageNumber, page_size: pageSize },
     generation: revision,
-  }), [search, pageNumber, pageSize, revision]);
+  }), [search, brand, capacity, pageNumber, pageSize, revision]);
   useEffect(() => {
     const controller = new AbortController();
     // The fence is read from the refs, so this effect depends on the read alone.
@@ -96,6 +101,30 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
   const total = page?.total_batteries ?? 0;
   const firstRow = page && rows.length > 0 ? (page.page - 1) * page.page_size + 1 : 0;
   const lastRow = page && rows.length > 0 ? firstRow + rows.length - 1 : 0;
+  const brandOptions = useMemo(() => {
+    const present = [...new Set(rows.map(row => row.brand))];
+    if (brand !== '' && !present.includes(brand)) present.push(brand);
+    return present.sort((left, right) => left.localeCompare(right, 'es'));
+  }, [rows, brand]);
+  const capacityOptions = useMemo(() => {
+    const present = [...new Set(rows.map(row => row.capacity_ah))];
+    if (capacity !== '' && !present.includes(capacity)) present.push(capacity);
+    return present.sort((left, right) => Number(left) - Number(right));
+  }, [rows, capacity]);
+  const editingRow = edit === null ? null : rows.find(row => row.id === edit.id) ?? null;
+  const editLabel = editingRow !== null ? productLabel(editingRow)
+    : edit !== null ? `${edit.brand} ${edit.model}` : '';
+  const emptySubject = (() => {
+    const parts: string[] = [];
+    if (search !== '') parts.push(`«${search}»`);
+    if (brand !== '' && capacity !== '') parts.push(`${brand} de ${capacity} Ah`);
+    else if (brand !== '') parts.push(brand);
+    else if (capacity !== '') parts.push(`${capacity} Ah`);
+    return parts.join(' · ');
+  })();
+  const emptyMessage = emptySubject === ''
+    ? 'Sin baterías para esta consulta.'
+    : `«Sin baterías para ${emptySubject}». Los filtros actuales no devuelven modelos; se limpian con un botón y la tabla vuelve a la página 1.`;
 
   function refused(failure: unknown): string {
     const code: CatalogBatteriesErrorCode = failure instanceof CatalogBatteriesAPIError ? failure.code : 'invalid_response';
@@ -108,9 +137,26 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
       polarities: checked ? [...current.polarities, tag] : current.polarities.filter(entry => entry !== tag),
     }));
   }
+  function clearFilters() {
+    if (busy || pending.current) return;
+    setSearch(''); setBrand(''); setCapacity(''); setPageNumber(1);
+  }
 
-  async function createBattery(event: FormEvent) {
-    event.preventDefault();
+  function openCreate(trigger: HTMLButtonElement) {
+    if (busy || pending.current) return;
+    trigger.focus();
+    setCreate(emptyCreate);
+    setCreateProblem(''); setEditProblem(''); setListProblem(''); setNotice('');
+    setEdit(null); setArchive(null);
+    setCreateOpen(true);
+  }
+  function closeCreate() {
+    if (busy) return;
+    setCreateOpen(false); setCreateProblem('');
+  }
+
+  async function createBattery(event?: FormEvent) {
+    event?.preventDefault();
     if (pending.current || !alive()) return;
     const validation = validateCatalogBatteryCreateDraft(create);
     setNotice('');
@@ -124,6 +170,7 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
       // The allocated id, the variant ids and the priced-branch count shown now are
       // the server's answer: nothing here was guessed by the client.
       setCreate(emptyCreate);
+      setCreateOpen(false);
       setNotice(`Batería #${record.id} creada con las variantes ${variantsLabel(record.variants)}.`
         + (record.priced_branches === 0
           ? ` Todavía no es vendible: ${pricedBranchesLabel(0).toLowerCase()}. ${catalogBatteryPricingHint}`
@@ -139,25 +186,31 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
     }
   }
 
-  function openEdit(row: CatalogBatteryRow) {
+  function openEdit(row: CatalogBatteryRow, trigger: HTMLButtonElement) {
     if (busy || pending.current) return;
+    trigger.focus();
     setEditProblem(''); setListProblem(''); setNotice('');
-    setArchive(null);
+    setCreateOpen(false); setArchive(null);
     setEdit({ id: row.id, brand: row.brand, model: row.model, capacity_ah: row.capacity_ah });
   }
-  function openArchive(row: CatalogBatteryRow) {
+  function openArchive(row: CatalogBatteryRow, trigger: HTMLButtonElement) {
     if (busy || pending.current) return;
+    trigger.focus();
     setEditProblem(''); setListProblem(''); setNotice('');
-    setEdit(null);
-    setArchive(row.id);
+    setCreateOpen(false); setEdit(null);
+    setArchive(row);
   }
   function closeEditor() {
     if (busy) return;
     setEdit(null); setEditProblem('');
   }
+  function closeArchive() {
+    if (busy) return;
+    setArchive(null);
+  }
 
-  async function saveEdit(event: FormEvent) {
-    event.preventDefault();
+  async function saveEdit(event?: FormEvent) {
+    event?.preventDefault();
     if (pending.current || !alive() || edit === null) return;
     const validation = validateCatalogBatteryIdentityDraft({
       brand: edit.brand, model: edit.model, capacity_ah: edit.capacity_ah,
@@ -182,7 +235,7 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
   }
 
   async function archiveBattery(id: number) {
-    if (pending.current || !alive() || archive !== id) return;
+    if (pending.current || !alive() || archive === null || archive.id !== id) return;
     pending.current = true; setBusy(true); setNotice(''); setListProblem('');
     try {
       await api.archive(id, csrf, lifetime.current.signal);
@@ -207,20 +260,104 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
   }
 
   return <section className="catalog-prices" aria-labelledby="catalog-batteries-title">
-    <header className="catalog-heading">
-      <small>ALMACÉN / CATÁLOGO</small>
-      <h1 id="catalog-batteries-title">Baterías del catálogo</h1>
-      <p>El Almacén crea, edita y archiva las baterías del catálogo. Crear una batería no la pone en venta: queda sin precio hasta que se cargue en el catálogo de precios.</p>
+    <header className="catalog-heading catalog-prices-heading catalog-battery-heading">
+      <div className="catalog-prices-heading-copy">
+        <small>ALMACÉN / CATÁLOGO</small>
+        <h1 id="catalog-batteries-title">Baterías del catálogo</h1>
+        <p>Altas, identidad y variantes de cada batería, con o sin precio en sucursal. La tabla está preparada para 50–100 modelos: filtros por marca y capacidad, búsqueda y páginas de hasta 100.</p>
+      </div>
+      <button type="button" className="primary catalog-battery-create" disabled={busy}
+        onClick={event => openCreate(event.currentTarget)}>Nueva batería</button>
     </header>
-    <section className="catalog-panel" aria-labelledby="catalog-batteries-create-title">
+    <section className="catalog-panel catalog-battery-panel" aria-labelledby="catalog-batteries-list-title" aria-busy={state.phase === 'loading'}>
       <div className="catalog-panel-head">
         <div>
-          <h2 id="catalog-batteries-create-title">Nueva batería</h2>
-          <p className="catalog-hint">Marca, modelo, capacidad y al menos una polaridad. El identificador de la batería y el de cada variante los asigna el servidor.</p>
+          <h2 id="catalog-batteries-list-title">Baterías</h2>
+          <p className="catalog-hint">{`${total} ${total === 1 ? 'batería' : 'baterías'} · una fila por batería, con sus polaridades y su estado de venta`}</p>
         </div>
-        <span className="catalog-tag">Catálogo activo</span>
+        <span className="catalog-tag">{state.phase === 'ready' ? `${total} ${total === 1 ? 'batería' : 'baterías'}` : 'Almacén'}</span>
       </div>
-      <form aria-busy={busy} onSubmit={event => void createBattery(event)}>
+      <div className="catalog-filters catalog-battery-filters">
+        <label htmlFor="catalog-batteries-search">Buscar marca o modelo
+          <input id="catalog-batteries-search" type="search" value={search} placeholder="NS40ZL, TOYO" disabled={busy}
+            onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
+        </label>
+        <label htmlFor="catalog-batteries-brand">Marca
+          <select id="catalog-batteries-brand" value={brand} disabled={busy}
+            onChange={event => { setPageNumber(1); setBrand(event.target.value); }}>
+            <option value="">Todas</option>
+            {brandOptions.map(value => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
+        <label htmlFor="catalog-batteries-capacity">Capacidad
+          <select id="catalog-batteries-capacity" value={capacity} disabled={busy}
+            onChange={event => { setPageNumber(1); setCapacity(event.target.value); }}>
+            <option value="">Todas</option>
+            {capacityOptions.map(value => <option key={value} value={value}>{value} Ah</option>)}
+          </select>
+        </label>
+      </div>
+      {rows.length > 0 && <div className="catalog-table-wrap">
+        <table className="catalog-table catalog-battery-table">
+          <caption>{`${total} ${total === 1 ? 'batería' : 'baterías'} cargadas. La tabla admite páginas de 10, 25, 50 y 100; el selector llega a 100.`}</caption>
+          <thead><tr>
+            <th scope="col">Batería</th>
+            <th scope="col">Capacidad</th>
+            <th scope="col">Polaridades</th>
+            <th scope="col">Precio en sucursales</th>
+            <th scope="col">Acciones</th>
+          </tr></thead>
+          <tbody>{rows.map(row => {
+            const label = productLabel(row);
+            return <tr key={row.id} data-battery-id={row.id} className="catalog-row catalog-battery-row">
+              <td data-label="Batería"><strong>{row.brand} {row.model}</strong></td>
+              <td data-label="Capacidad">{row.capacity_ah} Ah</td>
+              {/* The listing publishes one polarity per variant; the allocated variant
+                  ids only ever come from the echo of a write, never from this read. */}
+              <td data-label="Polaridades"><div className="catalog-chips">
+                {row.polarities.map(tag => <Chip key={tag}>{tag}</Chip>)}
+              </div></td>
+              <td data-label="Precio en sucursales">{row.priced_branches === 0
+                ? <><Chip tone="short">{catalogBatteryUnsellableLabel}</Chip>
+                  <small>{catalogBatteryPricingHint}</small></>
+                : <Chip tone="ok">{pricedBranchesLabel(row.priced_branches)}</Chip>}</td>
+              <td data-label="Acciones"><div className="catalog-battery-row-actions">
+                <button type="button" className="catalog-row-action" disabled={busy} aria-label={`Editar ${label}`}
+                  onClick={event => openEdit(row, event.currentTarget)}>Editar</button>
+                <button type="button" className="catalog-row-action catalog-row-action-retire" disabled={busy}
+                  aria-label={`Retirar ${label}`}
+                  onClick={event => openArchive(row, event.currentTarget)}>Retirar</button>
+              </div></td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>}
+      {state.phase === 'loading' && <Message tone="loading">Consultando el catálogo de baterías…</Message>}
+      {state.phase === 'error' && <Message tone="loadFailure">{state.problem}
+        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button></Message>}
+      {state.phase === 'ready' && rows.length === 0 && <section className="catalog-empty"
+        aria-labelledby="catalog-batteries-empty-title">
+        <h3 id="catalog-batteries-empty-title">Estado sin resultados</h3>
+        <p>{emptyMessage}</p>
+        <button type="button" className="catalog-clear-filters" disabled={busy} onClick={clearFilters}>Limpiar filtros</button>
+      </section>}
+      {listProblem !== '' && <Message tone="problem">{listProblem}</Message>}
+      <Pager ariaLabel="Paginación del catálogo de baterías" rowsLabel="Baterías por página"
+        id="catalog-batteries-page-size" unit={{ one: 'batería', many: 'baterías' }}
+        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={catalogPricesPageSizes}
+        total={total} firstRow={firstRow} lastRow={lastRow} busy={busy}
+        setPageNumber={setPageNumber} setPageSize={setPageSize} />
+      <Message tone="notice">{notice}</Message>
+      <p className="catalog-hint">Una batería sin precio en ninguna sucursal existe en el catálogo pero no se puede vender: cargá su precio en el catálogo de precios. Archivar reemplaza a eliminar y no se deshace.</p>
+    </section>
+    {createOpen && <Drawer open onClose={closeCreate} title="Nueva batería"
+      subtitle="Marca, modelo, capacidad y al menos una polaridad. El identificador de la batería y el de cada variante los asigna el servidor."
+      busy={busy} panelId="catalog-battery-create-drawer" className="catalog-battery-drawer"
+      footer={<>
+        <button type="button" className="catalog-cancel" disabled={busy} onClick={closeCreate}>Cancelar</button>
+        <button type="button" className="primary" disabled={busy} onClick={() => void createBattery()}>Crear batería</button>
+      </>}>
+      <form aria-label="Nueva batería" aria-busy={busy} onSubmit={event => void createBattery(event)}>
         <div className="catalog-pair">
           <label htmlFor="catalog-battery-brand">Marca
             <input id="catalog-battery-brand" value={create.brand} autoComplete="off" disabled={busy}
@@ -231,13 +368,11 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
               onChange={event => { setCreateProblem(''); setCreate(current => ({ ...current, model: event.target.value })); }} />
           </label>
         </div>
-        <div className="catalog-pair">
-          <label htmlFor="catalog-battery-capacity">Capacidad (Ah)
-            <input id="catalog-battery-capacity" inputMode="decimal" value={create.capacity_ah} autoComplete="off" disabled={busy}
-              aria-describedby="catalog-battery-capacity-hint"
-              onChange={event => { setCreateProblem(''); setCreate(current => ({ ...current, capacity_ah: event.target.value })); }} />
-          </label>
-        </div>
+        <label htmlFor="catalog-battery-capacity">Capacidad (Ah)
+          <input id="catalog-battery-capacity" inputMode="decimal" value={create.capacity_ah} autoComplete="off" disabled={busy}
+            aria-describedby="catalog-battery-capacity-hint"
+            onChange={event => { setCreateProblem(''); setCreate(current => ({ ...current, capacity_ah: event.target.value })); }} />
+        </label>
         <p id="catalog-battery-capacity-hint" className="catalog-hint">Capacidad positiva, hasta seis enteros y seis decimales. Se guarda normalizada: 045.50 queda como 45.5.</p>
         <fieldset className="catalog-branches">
           <legend>Polaridades en las que existe</legend>
@@ -248,115 +383,46 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
             <span className="catalog-branch-values"><span>{create.polarities.includes(tag) ? 'incluida' : 'no incluida'}</span></span>
           </label>)}
         </fieldset>
-        <div className="catalog-actions">
-          <button type="submit" className="primary" disabled={busy}>Crear batería</button>
-        </div>
       </form>
       {createProblem !== '' && <Message tone="problem">{createProblem}</Message>}
-    </section>
-    <section className="catalog-panel" aria-labelledby="catalog-batteries-list-title" aria-busy={state.phase === 'loading'}>
-      <div className="catalog-panel-head">
-        <div>
-          <h2 id="catalog-batteries-list-title">Baterías</h2>
-          <p className="catalog-hint">{`${total} ${total === 1 ? 'batería' : 'baterías'} · una fila por batería, con sus variantes y su estado de venta`}</p>
+    </Drawer>}
+    {edit !== null && <Drawer key={edit.id} open onClose={closeEditor}
+      title={`Editar ${editLabel}`}
+      subtitle={<>Variantes: {editingRow === null ? '' : editingRow.polarities.join(' · ')} · no cambian al editar la identidad</>}
+      busy={busy} panelId={`catalog-battery-edit-drawer-${edit.id}`} className="catalog-battery-drawer"
+      footer={<>
+        <button type="button" className="catalog-cancel" disabled={busy} onClick={closeEditor}>Cancelar</button>
+        <button type="button" className="primary" disabled={busy} onClick={() => void saveEdit()}>Guardar cambios</button>
+      </>}>
+      <form aria-label={`Editar ${editLabel}`} aria-busy={busy} onSubmit={event => void saveEdit(event)}>
+        <div className="catalog-pair">
+          <label htmlFor={`catalog-battery-new-brand-${edit.id}`}>Nueva marca
+            <input id={`catalog-battery-new-brand-${edit.id}`} value={edit.brand} autoComplete="off" disabled={busy}
+              onChange={event => { setEditProblem(''); setEdit(current => current === null ? null : { ...current, brand: event.target.value }); }} />
+          </label>
+          <label htmlFor={`catalog-battery-new-model-${edit.id}`}>Nuevo modelo
+            <input id={`catalog-battery-new-model-${edit.id}`} value={edit.model} autoComplete="off" disabled={busy}
+              onChange={event => { setEditProblem(''); setEdit(current => current === null ? null : { ...current, model: event.target.value }); }} />
+          </label>
         </div>
-        <span className="catalog-tag">{state.phase === 'ready' ? `${rows.length} en esta página` : 'Almacén'}</span>
-      </div>
-      <div className="catalog-filters">
-        <label htmlFor="catalog-batteries-search">Buscar marca o modelo
-          <input id="catalog-batteries-search" type="search" value={search} placeholder="NS40ZL, TOYO" disabled={busy}
-            onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
+        <label htmlFor={`catalog-battery-new-capacity-${edit.id}`}>Nueva capacidad (Ah)
+          <input id={`catalog-battery-new-capacity-${edit.id}`} inputMode="decimal" value={edit.capacity_ah} autoComplete="off" disabled={busy}
+            onChange={event => { setEditProblem(''); setEdit(current => current === null ? null : { ...current, capacity_ah: event.target.value }); }} />
         </label>
-      </div>
-      {rows.length > 0 && <div className="catalog-table-wrap">
-        <table className="catalog-table">
-          <caption className="sr-only">Baterías del catálogo activo, con sus variantes, su estado de venta y sus acciones</caption>
-          <thead><tr>
-            <th scope="col">Batería</th><th scope="col">Variantes</th>
-            <th scope="col">Venta</th><th scope="col">Acciones</th>
-          </tr></thead>
-          <tbody>{rows.map(row => {
-            const detailId = `catalog-battery-detail-${row.id}`;
-            const editing = edit !== null && edit.id === row.id;
-            const archiving = archive === row.id;
-            return [
-              <tr key={`row-${row.id}`} data-battery-id={row.id} className="catalog-row" aria-expanded={editing || archiving}
-                aria-controls={detailId}>
-                <td data-label="Batería"><strong>{row.brand} {row.model}</strong><small>{row.capacity_ah} Ah</small></td>
-                {/* The listing publishes one polarity per variant; the allocated variant
-                    ids only ever come from the echo of a write, never from this read. */}
-                <td data-label="Variantes"><div className="catalog-chips">
-                  {row.polarities.map(tag => <Chip key={tag}>{tag}</Chip>)}
-                </div></td>
-                <td data-label="Venta">{row.priced_branches === 0
-                  ? <><Chip tone="short">{catalogBatteryUnsellableLabel}</Chip>
-                    <small>{catalogBatteryPricingHint}</small></>
-                  : <Chip tone="ok">{pricedBranchesLabel(row.priced_branches)}</Chip>}</td>
-                <td data-label="Acciones"><div className="catalog-actions">
-                  <button type="button" disabled={busy} aria-label={`Editar ${productLabel(row)}`}
-                    onClick={() => openEdit(row)}>Editar</button>
-                  <button type="button" disabled={busy} aria-label={`Archivar ${productLabel(row)}`}
-                    onClick={() => openArchive(row)}>Archivar</button>
-                </div></td>
-              </tr>,
-              <tr key={`detail-${row.id}`} id={detailId} className="catalog-detail" hidden={!editing && !archiving}>
-                <td colSpan={4}>{editing && edit !== null && <div className="catalog-detail-inner">
-                  <form aria-label={`Editar ${row.brand} ${row.model}`} aria-busy={busy}
-                    onSubmit={event => void saveEdit(event)}>
-                    <h3>{`Editar ${productLabel(row)}`}</h3>
-                    <p className="catalog-hint">Se envían siempre la marca, el modelo y la capacidad completa: la edición nunca cambia los identificadores, las variantes ni el precio.</p>
-                    <div className="catalog-pair">
-                      <label htmlFor={`catalog-battery-new-brand-${row.id}`}>Nueva marca
-                        <input id={`catalog-battery-new-brand-${row.id}`} value={edit.brand} autoComplete="off" disabled={busy}
-                          onChange={event => { setEditProblem(''); setEdit(current => current === null ? null : { ...current, brand: event.target.value }); }} />
-                      </label>
-                      <label htmlFor={`catalog-battery-new-model-${row.id}`}>Nuevo modelo
-                        <input id={`catalog-battery-new-model-${row.id}`} value={edit.model} autoComplete="off" disabled={busy}
-                          onChange={event => { setEditProblem(''); setEdit(current => current === null ? null : { ...current, model: event.target.value }); }} />
-                      </label>
-                    </div>
-                    <label htmlFor={`catalog-battery-new-capacity-${row.id}`}>Nueva capacidad (Ah)
-                      <input id={`catalog-battery-new-capacity-${row.id}`} inputMode="decimal" value={edit.capacity_ah} autoComplete="off" disabled={busy}
-                        onChange={event => { setEditProblem(''); setEdit(current => current === null ? null : { ...current, capacity_ah: event.target.value }); }} />
-                    </label>
-                    <p className="catalog-hint">{`Variantes: ${row.polarities.join(' · ')} · no cambian al editar la identidad`}</p>
-                    <div className="catalog-actions">
-                      <button type="button" className="catalog-cancel" disabled={busy} onClick={closeEditor}>Cancelar</button>
-                      <button type="submit" className="primary" disabled={busy}>Guardar cambios</button>
-                    </div>
-                    {editProblem !== '' && <Message tone="problem">{editProblem}</Message>}
-                  </form>
-                </div>}
-                {archiving && <div className="catalog-detail-inner">
-                  <fieldset className="catalog-branches">
-                    <legend>{`Archivar ${productLabel(row)}`}</legend>
-                    <p>Archivar {productLabel(row)} la saca del catálogo para siempre: no se puede volver a activar y las ventas, transferencias, ingresos y ajustes pasados la siguen mostrando. Sus existencias deben estar en cero y no puede tener transferencias pendientes.</p>
-                    <div className="catalog-actions">
-                      <button type="button" className="catalog-cancel" disabled={busy}
-                        onClick={() => { if (!busy) setArchive(null); }}>Cancelar archivado</button>
-                      <button type="button" className="primary" disabled={busy}
-                        onClick={() => void archiveBattery(row.id)}>Confirmar archivado</button>
-                    </div>
-                  </fieldset>
-                </div>}
-                </td>
-              </tr>,
-            ];
-          })}</tbody>
-        </table>
-      </div>}
-      {state.phase === 'loading' && <Message tone="loading">Consultando el catálogo de baterías…</Message>}
-      {state.phase === 'error' && <Message tone="loadFailure">{state.problem}
-        <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button></Message>}
-      {state.phase === 'ready' && rows.length === 0 && <Message tone="plain">Sin baterías para esta consulta.</Message>}
-      {listProblem !== '' && <Message tone="problem">{listProblem}</Message>}
-      <Pager ariaLabel="Paginación del catálogo de baterías" rowsLabel="Baterías por página"
-        id="catalog-batteries-page-size" unit={{ one: 'baterías', many: 'baterías' }}
-        ready={page !== null} pageNumber={pageNumber} pageSize={pageSize} pageSizes={catalogPricesPageSizes}
-        total={total} firstRow={firstRow} lastRow={lastRow} busy={busy}
-        setPageNumber={setPageNumber} setPageSize={setPageSize} />
-      <Message tone="notice">{notice}</Message>
-      <p className="catalog-hint">Una batería sin precio en ninguna sucursal existe en el catálogo pero no se puede vender: cargá su precio en el catálogo de precios. Archivar reemplaza a eliminar y no se deshace.</p>
-    </section>
+        <p className="catalog-hint">Se envían siempre la marca, el modelo y la capacidad completa: la edición nunca cambia los identificadores, las variantes ni el precio.</p>
+      </form>
+      {editProblem !== '' && <Message tone="problem">{editProblem}</Message>}
+    </Drawer>}
+    {archive !== null && <ConfirmModal open onClose={closeArchive} title={`Retirar ${productLabel(archive)}`}
+      busy={busy} panelId="catalog-battery-retire-modal" className="catalog-battery-retire"
+      actions={<>
+        <button type="button" className="catalog-cancel" disabled={busy} onClick={closeArchive}>Cancelar</button>
+        <button type="button" className="ui-modal-danger" disabled={busy}
+          onClick={() => void archiveBattery(archive.id)}>Retirar batería</button>
+      </>}>
+      <p>La batería sale del catálogo y deja de ofrecerse en el punto de venta.</p>
+      <p>{`Archivar ${productLabel(archive)} la saca del catálogo para siempre: no se puede volver a activar y las ventas, transferencias, ingresos y ajustes pasados la siguen mostrando. Sus existencias deben estar en cero y no puede tener transferencias pendientes.`}</p>
+      <p className="catalog-modal-note">Las ventas, los ingresos y los movimientos que ya nombran esta batería se conservan: retirar no borra el historial.</p>
+    </ConfirmModal>}
   </section>;
 }
