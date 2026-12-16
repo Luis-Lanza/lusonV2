@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-precios.html",
+  "handoffs": {
+    "01-precios.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-16T20:15:42.097Z",
+      "startedAt": "2026-12-16T20:15:50.232Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/catalogo-almacen-redisenio-visual.md",
+      "note": "Dirección aprobada; arranca implementación de las 4 pantallas en las próximas porciones."
+    }
+  }
+}
