@@ -313,6 +313,54 @@ export function validStockQuantity(value: number): boolean {
   return Number.isInteger(value) && value >= 1 && value <= stockEntryMaxQuantity;
 }
 
+/** One draft line as the screen holds it: the variant and the raw quantity text. */
+export interface StockEntryDocumentSummaryLine {
+  readonly variant_id: number; readonly quantity: string;
+}
+/** Totals of the document being built, computed from its draft lines. */
+export interface StockEntryDocumentSummary {
+  readonly lines: number; readonly maxLines: number; readonly units: number;
+  readonly validLines: number; readonly invalidLines: number; readonly duplicateLines: number;
+  readonly progress: number;
+}
+
+// The draft quantity is typed text: only a canonical positive integer is read,
+// then validated with the same bound the document contract enforces.
+function draftQuantity(value: string): number | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!/^(0|[1-9]\d*)$/.test(trimmed)) return null;
+  const quantity = Number(trimmed);
+  return validStockQuantity(quantity) ? quantity : null;
+}
+
+/**
+ * Summarizes the draft document: line count, valid and invalid quantities, the
+ * units of the valid lines, repeated variants and the progress capped at the
+ * ceiling of lines a document admits.
+ */
+export function stockEntryDocumentSummary(
+  lines: readonly StockEntryDocumentSummaryLine[],
+): StockEntryDocumentSummary {
+  let units = 0;
+  let validLines = 0;
+  let invalidLines = 0;
+  let duplicateLines = 0;
+  const seen = new Set<number>();
+  for (const line of lines) {
+    if (seen.has(line.variant_id)) duplicateLines += 1;
+    else seen.add(line.variant_id);
+    const quantity = draftQuantity(line.quantity);
+    if (quantity === null) { invalidLines += 1; continue; }
+    validLines += 1;
+    units += quantity;
+  }
+  return {
+    lines: lines.length, maxLines: stockEntryMaxLines, units, validLines, invalidLines, duplicateLines,
+    progress: Math.min(1, lines.length / stockEntryMaxLines),
+  };
+}
+
 function canonicalInput(input: StockEntryInput): StockEntryInput {
   // note is optional in the contract; everything else must be present and nothing else is admitted.
   const record = fields(input, ['operation_key', 'supplier_id', 'note', 'lines'], false);

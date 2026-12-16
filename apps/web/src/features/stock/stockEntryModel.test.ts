@@ -14,7 +14,7 @@ import {
   stockSupplierNoOffers, stockSupplierPageCount, stockSupplierPageSize, readStockSupplierChoices, supplierCatalogPath,
   unofferedStockEntryVariantIDs,
   groupSupplierCatalog, supplierCatalogGroupDraftUnits, supplierCatalogGroupKeyOf, supplierCatalogProductCount,
-  supplierCatalogProductDraftUnits, stockEntryOtherGroupLabel,
+  supplierCatalogProductDraftUnits, stockEntryOtherGroupLabel, stockEntryDocumentSummary, stockEntryMaxLines,
   type StockEntryHistoryRow, type StockEntryInput, type StockEntryReversalInput, type SupplierCatalogRow,
   type SupplierListPage,
 } from './stockEntryModel';
@@ -1039,5 +1039,38 @@ describe('supplier catalogue grouping', () => {
   it('keeps the copy of the grouping free of the internal word for variants', () => {
     expect(stockEntryOtherGroupLabel).toBe('Otros productos');
     expect(stockEntryOtherGroupLabel).not.toMatch(/variante/i);
+  });
+});
+
+describe('stock entry document summary', () => {
+  it('counts the lines, the valid quantities, the units and the progress against the ceiling', () => {
+    expect(stockEntryDocumentSummary([])).toEqual({ lines: 0, maxLines: stockEntryMaxLines, units: 0,
+      validLines: 0, invalidLines: 0, duplicateLines: 0, progress: 0 });
+    expect(stockEntryDocumentSummary([
+      { variant_id: 4, quantity: '5' }, { variant_id: 9, quantity: '2' },
+    ])).toEqual({ lines: 2, maxLines: stockEntryMaxLines, units: 7, validLines: 2, invalidLines: 0,
+      duplicateLines: 0, progress: 2 / stockEntryMaxLines });
+  });
+
+  it('keeps invalid quantities out of the units and reports them separately', () => {
+    const summary = stockEntryDocumentSummary([
+      { variant_id: 1, quantity: '5' },
+      { variant_id: 2, quantity: '0' },
+      { variant_id: 3, quantity: '1000000' },
+      { variant_id: 4, quantity: '' },
+      { variant_id: 5, quantity: '1000001' },
+    ]);
+    expect(summary).toMatchObject({ lines: 5, units: 1000005, validLines: 2, invalidLines: 3 });
+  });
+
+  it('reports repeated lines and clamps the progress when it exceeds the ceiling', () => {
+    const repeated = stockEntryDocumentSummary([
+      { variant_id: 1, quantity: '2' }, { variant_id: 1, quantity: '3' }, { variant_id: 1, quantity: '4' },
+    ]);
+    expect(repeated.duplicateLines).toBe(2);
+    const overflow = stockEntryDocumentSummary(Array.from({ length: stockEntryMaxLines + 10 },
+      (_, index) => ({ variant_id: index + 1, quantity: '1' })));
+    expect(overflow.progress).toBe(1);
+    expect(overflow.lines).toBe(stockEntryMaxLines + 10);
   });
 });
