@@ -370,3 +370,84 @@
   .stock-paste-body { padding: 16px; }
   .stock-paste-preview { padding: 10px; }
 }
+
+/* Confirmation modal: the artboard's review dialog, built from the section's
+   tokens and 44px targets. The body and table wrap stay inside the viewport at
+   390 px so the desk never gains a horizontal scrollbar. */
+.stock-confirm-modal { width: min(820px, 100%); max-width: 100%; max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column; overflow: hidden; }
+.stock-confirm-modal > header { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; padding: 24px; border-bottom: 1px solid var(--border); flex: 0 0 auto; min-width: 0; }
+.stock-confirm-modal > header > div { min-width: 0; }
+.stock-confirm-modal > header h2 { margin: 0; font-size: 22px; font-weight: 600;
+  letter-spacing: -.015em; line-height: 1.3; }
+.stock-confirm-modal > header p { margin: 6px 0 0; color: var(--muted); font-size: 13px;
+  line-height: 1.6; max-width: 70ch; overflow-wrap: anywhere; }
+.stock-confirm-modal > header p strong { color: #242124; font-weight: 600; }
+.stock-confirm-close { min-width: 44px; min-height: 44px; padding: 4px; color: var(--muted);
+  border-color: var(--border); font-size: 18px; line-height: 1; flex: 0 0 auto; }
+.stock-confirm-close:hover { color: #991515; border-color: #CCAAAA; background: #FFF0F0; }
+.stock-confirm-body { padding: 24px; display: grid; gap: 16px; overflow-y: auto; overflow-x: hidden;
+  min-height: 0; min-width: 0; }
+.stock-confirm-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
+  background: var(--border); border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+  margin: 0; min-width: 0; }
+.stock-confirm-facts > div { background: #fff; padding: 12px 14px; min-width: 0; }
+.stock-confirm-facts dt { color: var(--muted); font-size: 11px; letter-spacing: .04em;
+  text-transform: uppercase; }
+.stock-confirm-facts dd { margin: 3px 0 0; font-size: 14px; font-weight: 600;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stock-confirm-facts dd small { display: block; margin-top: 2px; font-size: 11px; font-weight: 400;
+  color: var(--muted); }
+.stock-confirm-alert { background: #FFF0F0; border: 1px solid #FFDAD6; border-radius: 4px;
+  padding: 14px 16px; display: grid; gap: 8px; min-width: 0; }
+.stock-confirm-alert h3 { margin: 0; font-size: 14px; color: #991515; font-weight: 600; }
+.stock-confirm-alert ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.stock-confirm-alert li { position: relative; padding-left: 16px; color: #991515; font-size: 12px;
+  line-height: 1.55; overflow-wrap: anywhere; }
+.stock-confirm-alert li::before { content: "•"; position: absolute; left: 0; }
+.stock-confirm-table-wrap { border: 1px solid var(--border); border-radius: 4px; overflow-x: auto;
+  max-width: 100%; min-width: 0; }
+.stock-confirm-table { width: 100%; table-layout: fixed; margin: 0; }
+.stock-confirm-table caption { text-align: left; font-size: 12px; color: var(--muted); padding: 10px 12px;
+  border-bottom: 1px solid var(--border); background: var(--page); overflow-wrap: anywhere; }
+.stock-confirm-table th { height: 40px; padding: 8px 12px; text-align: left; color: var(--muted);
+  background: var(--page); border-bottom: 1px solid var(--border); font-size: 11px; font-weight: 600;
+  letter-spacing: .03em; text-transform: uppercase; }
+.stock-confirm-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); vertical-align: middle;
+  overflow-wrap: anywhere; }
+.stock-confirm-table tbody tr:last-child td { border-bottom: 0; }
+.stock-confirm-table td small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.stock-confirm-table th.stock-num, .stock-confirm-table td.stock-num { text-align: right;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stock-confirm-table tr.stock-confirm-row-error td { background: #FFF0F0; }
+.stock-confirm-table .stock-pill.warn { background: #fff; border-color: #CCAAAA; color: #991515;
+  white-space: nowrap; }
+.stock-confirm-table .stock-pill.ok { white-space: nowrap; }
+.stock-confirm-note { margin: 0; }
+.stock-confirm-error { margin: 0; padding: 12px 14px; background: #FFF0F0; border: 1px solid #FFDAD6;
+  border-radius: 4px; color: #991515; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.stock-confirm-body .stock-status { min-height: 0; color: var(--wine); }
+.stock-confirm-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px 20px; padding: 20px 24px; border-top: 1px solid var(--border); background: #fff;
+  flex: 0 0 auto; min-width: 0; }
+.stock-confirm-block { flex: 1 1 280px; margin: 0; font-size: 12px; line-height: 1.5; color: #991515;
+  overflow-wrap: anywhere; }
+.stock-confirm-block.stock-hint { color: var(--muted); }
+.stock-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; min-width: 0; }
+.stock-confirm-actions button { min-height: 44px; }
+.stock-confirm-actions button.primary:disabled { color: #595459; border-color: #AAA5AA; background: #EFEDEF; }
+@media (max-width: 900px) {
+  .stock-confirm-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .stock-confirm-modal { max-height: calc(100vh - 24px); width: 100%; }
+  .stock-confirm-modal > header, .stock-confirm-body, .stock-confirm-footer { padding: 16px; }
+  .stock-confirm-facts { grid-template-columns: 1fr; }
+  .stock-confirm-actions { width: 100%; }
+  .stock-confirm-actions button { flex: 1 1 140px; }
+  .stock-confirm-table-wrap { border: 0; }
+  .stock-confirm-table caption { padding: 8px 0; border: 0; background: transparent; }
+  .stock-confirm-table td { padding: 0; border: 0; }
+  .stock-confirm-table tr.stock-confirm-row-error { border-color: #CCAAAA; }
+}

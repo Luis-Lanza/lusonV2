@@ -112,6 +112,17 @@ const addProduct = (name: string) => within(catalogPanel()).getByRole('button', 
 const totalFor = (label: 'Líneas' | 'Unidades') =>
   within(documentPanel()).getByText(label, { selector: 'dt' }).closest('div') as HTMLElement;
 const confirmButton = () => within(documentPanel()).getByRole('button', { name: 'Confirmar ingreso' });
+const confirmDialog = () => screen.getByRole('dialog', { name: 'Confirmar ingreso' });
+const modalConfirm = (dialog: HTMLElement) => within(dialog).getByRole('button', { name: 'Confirmar ingreso' });
+const openConfirm = () => {
+  fireEvent.click(confirmButton());
+  return confirmDialog();
+};
+const sendConfirm = () => {
+  const dialog = openConfirm();
+  fireEvent.click(modalConfirm(dialog));
+  return dialog;
+};
 // The screen asks who brings the merchandise before anything else, so every flow
 // starts by choosing the supplier and then the kind of the document.
 const chooseSupplier = async (name = north.name) => {
@@ -447,7 +458,7 @@ describe('stock entry document', () => {
       .toHaveTextContent('3 productos · 2 líneas en el documento · 3 u.');
     // The brand header aggregates what the draft already holds from that brand.
     expect(groupHead('TOYO')).toHaveTextContent('3 u.');
-    fireEvent.click(confirmButton());
+    sendConfirm();
     await waitFor(() => expect(h.posts()).toHaveLength(1));
     expect(JSON.parse(String(h.posts()[0].init.body))).toMatchObject({
       supplier_id: 3, lines: [{ variant_id: 4, quantity: 2 }, { variant_id: 5, quantity: 1 }],
@@ -519,8 +530,10 @@ describe('stock entry document', () => {
     const documento = documentPanel();
     fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
     fireEvent.change(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L'), { target: { value: '0' } });
-    fireEvent.click(confirmButton());
-    expect(within(documento).getByRole('status')).toHaveTextContent('Cantidad inválida: ingresá un entero entre 1 y 1.000.000 en cada línea.');
+    const dialog = openConfirm();
+    expect(modalConfirm(dialog)).toBeDisabled();
+    expect(within(dialog).getByRole('alert'))
+      .toHaveTextContent('Cantidad inválida: ingresá un entero entre 1 y 1.000.000 en cada línea.');
     expect(h.posts()).toHaveLength(0);
   });
 
@@ -532,7 +545,7 @@ describe('stock entry document', () => {
     fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
     fireEvent.change(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L'), { target: { value: '3' } });
     fireEvent.change(within(documento).getByLabelText('Nota (opcional)'), { target: { value: 'Remito 0002' } });
-    fireEvent.click(confirmButton());
+    sendConfirm();
     await waitFor(() => expect(h.posts()).toHaveLength(1));
     const post = h.posts()[0];
     expect(post.init).toMatchObject({ method: 'POST', credentials: 'same-origin', cache: 'no-store' });
@@ -557,12 +570,12 @@ describe('stock entry document', () => {
     fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
     fireEvent.change(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L'), { target: { value: '3' } });
     fireEvent.change(within(documento).getByLabelText('Nota (opcional)'), { target: { value: 'Remito 0002' } });
-    fireEvent.click(confirmButton());
+    const dialog = sendConfirm();
     await waitFor(() => expect(within(documento).getByRole('status')).toHaveTextContent(stockEntryErrorMessages.service_unavailable));
     expect(within(documento).queryByText(/Ingreso confirmado/)).not.toBeInTheDocument();
     expect(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L')).toHaveValue(3);
     expect(within(documento).getByLabelText('Nota (opcional)')).toHaveValue('Remito 0002');
-    fireEvent.click(confirmButton());
+    fireEvent.click(modalConfirm(dialog));
     await waitFor(() => expect(h.posts()).toHaveLength(2));
     // The replay is the same intent: the same key and the same supplier.
     expect(h.posts()[1].init.body).toBe(h.posts()[0].init.body);
@@ -574,9 +587,10 @@ describe('stock entry document', () => {
     await ready(h);
     const documento = documentPanel();
     fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
-    fireEvent.click(confirmButton());
+    const dialog = sendConfirm();
     await waitFor(() => expect(within(documento).getByRole('status'))
       .toHaveTextContent(stockEntryErrorMessages.decision_conflict));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(stockEntryErrorMessages.decision_conflict);
     expect(h.posts()).toHaveLength(1);
   });
 
@@ -587,10 +601,12 @@ describe('stock entry document', () => {
     const documento = documentPanel();
     fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
     fireEvent.change(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L'), { target: { value: '3' } });
-    fireEvent.click(confirmButton());
+    const dialog = openConfirm();
+    fireEvent.click(modalConfirm(dialog));
     await waitFor(() => expect(confirmButton()).toBeDisabled());
+    expect(modalConfirm(dialog)).toBeDisabled();
     expect(within(documento).getByRole('status')).toHaveTextContent('Confirmando ingreso…');
-    fireEvent.click(confirmButton());
+    fireEvent.click(modalConfirm(dialog));
     expect(h.posts()).toHaveLength(1);
     resolve(entryReply());
     await within(documento).findByText(/Ingreso confirmado: documento 7/);
@@ -703,7 +719,7 @@ describe('stock entry other products', () => {
     expect(within(documento).queryByText(/Ah/)).not.toBeInTheDocument();
     expect(within(documento).queryByText(/Polaridad/)).not.toBeInTheDocument();
     fireEvent.change(within(documento).getByLabelText('Cantidad de Agua acidulada'), { target: { value: '20' } });
-    fireEvent.click(confirmButton());
+    sendConfirm();
     await waitFor(() => expect(h.posts()).toHaveLength(1));
     expect(JSON.parse(String(h.posts()[0].init.body))).toEqual({
       operation_key: expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/), supplier_id: 3, lines: [{ variant_id: 210, quantity: 20 }],

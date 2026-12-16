@@ -107,6 +107,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
   const [note, setNote] = useState('');
   const [pasteText, setPasteText] = useState('');
   const [pasteOpen, setPasteOpen] = useState<{ trigger: HTMLElement | null } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState<{ trigger: HTMLElement | null } | null>(null);
+  const [confirmError, setConfirmError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [catalogScrollTop, setCatalogScrollTop] = useState(0);
@@ -124,6 +126,7 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
   const searchInput = useRef<HTMLInputElement>(null);
   const pasteButton = useRef<HTMLButtonElement>(null);
   const pasteDialog = useRef<HTMLElement>(null);
+  const confirmDialog = useRef<HTMLElement>(null);
   const pasteTextarea = useRef<HTMLTextAreaElement>(null);
   const pasteRows = useMemo(() => parseStockEntryPaste(pasteText), [pasteText]);
   const pasteDocumentLines = useMemo(() => lines.map(line => ({ variant_id: line.variant_id })), [lines]);
@@ -338,6 +341,28 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
     setPasteText('');
     restorePasteFocus(trigger);
   }
+  function openConfirm(trigger: HTMLElement) {
+    if (busy || pending.current || supplierSwitch || kindSwitch || pasteOpen || confirmOpen) return;
+    if (supplier === null || kind === null) return;
+    setConfirmError('');
+    setConfirmOpen({ trigger });
+  }
+  function restoreConfirmFocus(target: HTMLElement | null) {
+    if (target === null || !target.isConnected) return;
+    if (target instanceof HTMLButtonElement && target.disabled) return;
+    target.focus();
+  }
+  function closeConfirm() {
+    if (busy || pending.current) return;
+    const trigger = confirmOpen?.trigger ?? null;
+    setConfirmOpen(null);
+    setConfirmError('');
+    restoreConfirmFocus(trigger);
+  }
+  // Focus moves into the confirmation as soon as it exists.
+  useEffect(() => {
+    if (confirmOpen) confirmDialog.current?.focus();
+  }, [confirmOpen]);
   function applyPaste() {
     if (busy || pending.current || pastePreview.totals.added === 0) return;
     const added: DocumentLine[] = [];
@@ -374,7 +399,7 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
           || target.isContentEditable);
       if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !editing) {
-        if (supplier === null || kind === null || supplierSwitch || kindSwitch || pasteOpen) return;
+        if (supplier === null || kind === null || supplierSwitch || kindSwitch || pasteOpen || confirmOpen) return;
         const field = searchInput.current;
         if (field === null || !field.isConnected) return;
         event.preventDefault();
@@ -382,7 +407,7 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         return;
       }
       if (event.key.toLowerCase() === 'p' && event.altKey && !event.ctrlKey && !event.metaKey) {
-        if (supplier === null || kind === null || busy || supplierSwitch || kindSwitch || pasteOpen) return;
+        if (supplier === null || kind === null || busy || supplierSwitch || kindSwitch || pasteOpen || confirmOpen) return;
         event.preventDefault();
         const active = document.activeElement;
         const focused = active instanceof HTMLElement && active !== document.body ? active : pasteButton.current;
@@ -391,46 +416,50 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [supplier, kind, busy, supplierSwitch, kindSwitch, pasteOpen, openPaste]);
+  }, [supplier, kind, busy, supplierSwitch, kindSwitch, pasteOpen, confirmOpen, openPaste]);
 
   const quantitiesValid = lines.every(line => validStockQuantity(Number(line.quantity)));
   const totalUnits = lines.reduce((total, line) => total + (validStockQuantity(Number(line.quantity)) ? Number(line.quantity) : 0), 0);
 
   async function confirm() {
     if (busy || pending.current) return;
-    if (supplier === null) { setStatus(stockSupplierRequired); return; }
+    const fail = (message: string) => { setStatus(message); setConfirmError(message); };
+    if (supplier === null) { fail(stockSupplierRequired); return; }
     // A supplier without assigned products cannot receive an ingress at all.
-    if (supplier.offers === 0) { setStatus(stockSupplierNoOffers); return; }
-    if (!lines.length) { setStatus('Agregá al menos una línea antes de confirmar.'); return; }
-    if (!quantitiesValid) { setStatus('Cantidad inválida: ingresá un entero entre 1 y 1.000.000 en cada línea.'); return; }
+    if (supplier.offers === 0) { fail(stockSupplierNoOffers); return; }
+    if (!lines.length) { fail('Agregá al menos una línea antes de confirmar.'); return; }
+    if (!quantitiesValid) { fail('Cantidad inválida: ingresá un entero entre 1 y 1.000.000 en cada línea.'); return; }
     // The offer list is a rule of the document, not only of the picker: a line the
     // supplier does not offer is refused whole before anything is sent.
     if (unofferedStockEntryVariantIDs(offered.current, lines.map(line => line.variant_id)).length > 0) {
-      setStatus(stockSupplierDraftNotOffered);
+      fail(stockSupplierDraftNotOffered);
       return;
     }
     if (operationKey.current === null) {
       try { operationKey.current = newStockEntryOperationKey(); }
-      catch { setStatus('No se pudo generar una clave segura para este ingreso. No se envió nada.'); return; }
+      catch { fail('No se pudo generar una clave segura para este ingreso. No se envió nada.'); return; }
     }
     const input: StockEntryInput = { operation_key: operationKey.current, supplier_id: supplier.id, note,
       lines: lines.map(line => ({ variant_id: line.variant_id, quantity: Number(line.quantity) })) };
     let prepared: StockEntryInput;
-    try { prepared = canonicalStockEntryInput(input); } catch { setStatus('El documento no es válido. Revisá las líneas y la nota.'); return; }
-    pending.current = true; setBusy(true); setStatus('Confirmando ingreso…');
+    try { prepared = canonicalStockEntryInput(input); } catch { fail('El documento no es válido. Revisá las líneas y la nota.'); return; }
+    pending.current = true; setBusy(true); setStatus('Confirmando ingreso…'); setConfirmError('');
     try {
       const result = await api.create(prepared, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       const units = result.record.total_units;
       setLines([]); setNote(''); setDocScrollTop(0); setFocusedLineVariantID(null);
       forgetAttempt(); setRevision(value => value + 1);
+      setConfirmOpen(null); setConfirmError('');
       setStatus(`Ingreso confirmado: documento ${result.record.id} · ${units} ${units === 1 ? 'unidad' : 'unidades'}${result.replayed ? ' (reintento sin duplicar)' : ''}.`);
     } catch (failure) {
       if (!mounted.current || lifetime.current.signal.aborted) return;
       const code: StockEntryErrorCode = failure instanceof StockEntryAPIError ? failure.code : 'invalid_response';
       // A definite rejection wrote nothing; anything else keeps the key for an idempotent retry.
       if (stockEntryFailureIsDefinite(code)) forgetAttempt();
-      setStatus(stockEntryErrorMessages[code]);
+      const message = stockEntryErrorMessages[code];
+      setStatus(message);
+      setConfirmError(message);
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);
@@ -479,6 +508,27 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
       : [...openGroupKeys, key]);
   }
   const documentSummary = stockEntryDocumentSummary(lines);
+  const lineVariantIDs = lines.map(line => line.variant_id);
+  const unofferedIDs = new Set(unofferedStockEntryVariantIDs(offered.current, lineVariantIDs));
+  const lineCounts = new Map<number, number>();
+  for (const variantID of lineVariantIDs) lineCounts.set(variantID, (lineCounts.get(variantID) ?? 0) + 1);
+  const blockingReasons: string[] = [];
+  if (supplier === null) blockingReasons.push(stockSupplierRequired);
+  else if (supplier.offers === 0) blockingReasons.push(stockSupplierNoOffers);
+  if (lines.length === 0) blockingReasons.push('Agregá al menos una línea antes de confirmar.');
+  if (lines.length > stockEntryMaxLines) blockingReasons.push(`El documento admite hasta ${stockEntryMaxLines} líneas.`);
+  if (!quantitiesValid) blockingReasons.push('Cantidad inválida: ingresá un entero entre 1 y 1.000.000 en cada línea.');
+  if (unofferedIDs.size > 0) blockingReasons.push(stockSupplierDraftNotOffered);
+  if (documentSummary.duplicateLines > 0) {
+    blockingReasons.push('El documento tiene líneas duplicadas: un documento no puede repetir la misma variante.');
+  }
+  const confirmBlocked = blockingReasons.length > 0;
+  const reviewLabel = (line: DocumentLine) => {
+    if ((lineCounts.get(line.variant_id) ?? 0) > 1) return 'Duplicada';
+    if (unofferedIDs.has(line.variant_id)) return 'No ofrecida';
+    if (!validStockQuantity(Number(line.quantity))) return 'Cantidad inválida';
+    return 'Válida';
+  };
   // Every open group is flattened into one list so the window can slice across
   // groups: only the rows in view (plus the row holding focus) stay mounted, and
   // fixed-height spacers measure the rows left off screen.
@@ -777,7 +827,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
             <span>{`${documentSummary.validLines} ${documentSummary.validLines === 1 ? 'línea válida' : 'líneas válidas'} · ${documentSummary.units} ${documentSummary.units === 1 ? 'unidad' : 'unidades'}`}</span>
           </p>
           <button type="button" className="primary stock-confirm" disabled={busy || lines.length === 0}
-            aria-describedby="stock-confirm-reason" onClick={() => void confirm()}>Confirmar ingreso</button>
+            aria-describedby="stock-confirm-reason"
+            onClick={event => openConfirm(event.currentTarget)}>Confirmar ingreso</button>
           <p className="stock-note" id="stock-confirm-reason">{lines.length === 0
             ? 'Agregá al menos una línea para confirmar. El stock no se toca hasta que confirmes.'
             : 'Se aplica todo junto; al confirmar el documento queda fijo y se corrige con un contra-asiento.'}</p>
@@ -798,7 +849,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
           : <span className="stock-pill ok">Sin duplicados</span>}
       </div>
       <button type="button" className="primary" disabled={busy || lines.length === 0}
-        aria-describedby="stock-mobile-confirm-reason" onClick={() => void confirm()}>Confirmar ingreso</button>
+        aria-describedby="stock-mobile-confirm-reason"
+        onClick={event => openConfirm(event.currentTarget)}>Confirmar ingreso</button>
       <p className="sr-only" id="stock-mobile-confirm-reason">{lines.length === 0
         ? 'Agregá al menos una línea para confirmar. El stock no se toca hasta que confirmes.'
         : 'Se aplica todo junto; al confirmar el documento queda fijo y se corrige con un contra-asiento.'}</p>
@@ -891,5 +943,87 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         <button type="button" className="primary" disabled={busy || pastePreview.totals.added === 0}
           onClick={applyPaste}>Agregar al documento</button></footer>
     </section></div>}
+    {confirmOpen && supplier !== null && kind !== null && <div className="transfer-decision-backdrop">
+      <section ref={confirmDialog} tabIndex={-1}
+        className="transfer-decision-modal stock-confirm-modal" role="dialog" aria-modal="true"
+        aria-labelledby="stock-confirm-title" aria-describedby="stock-confirm-desc" aria-busy={busy}
+        onKeyDown={event => {
+          if (event.key === 'Escape') { event.preventDefault(); closeConfirm(); return; }
+          trapFocus(event, confirmDialog.current);
+        }}>
+        <header><div>
+          <h2 id="stock-confirm-title">Confirmar ingreso</h2>
+          <p id="stock-confirm-desc">Revisá el documento antes de enviarlo. <strong>El stock se aplica completo</strong>
+            {' '}y el documento queda fijo: se corrige solo con un contra-asiento.</p>
+        </div>
+          <button type="button" className="stock-confirm-close" aria-label="Cerrar confirmación de ingreso"
+            disabled={busy} onClick={closeConfirm}>×</button></header>
+        <div className="stock-confirm-body">
+          <dl className="stock-confirm-facts">
+            <div><dt>Proveedor</dt><dd>{supplier.name}
+              <small>{`${offerCount(supplier)} · ${stockEntryKindLabels[kind]}`}</small></dd></div>
+            <div><dt>Nota</dt><dd>{note || 'Sin nota'}
+              <small>{note ? 'Nota del documento' : 'Opcional'}</small></dd></div>
+            <div><dt>Líneas</dt><dd>{documentSummary.lines}
+              <small>{`máximo ${stockEntryMaxLines}`}</small></dd></div>
+            <div><dt>Unidades</dt><dd>{documentSummary.units}
+              <small>{`${documentSummary.lines} ${documentSummary.lines === 1 ? 'línea cargada' : 'líneas cargadas'}`}</small></dd></div>
+          </dl>
+          <div className="stock-progress-wrap">
+            <div className="stock-progress-label">
+              <span>Progreso del documento</span>
+              <b>{`${documentSummary.lines} de ${documentSummary.maxLines} líneas`}</b>
+            </div>
+            <div className="stock-progress" role="progressbar" aria-valuemin={0}
+              aria-valuemax={documentSummary.maxLines} aria-valuenow={documentSummary.lines}
+              aria-label={`${documentSummary.lines} de ${documentSummary.maxLines} líneas cargadas`}>
+              <span style={{ width: `${Math.round(documentSummary.progress * 100)}%` }} />
+            </div>
+          </div>
+          {confirmBlocked && <div className="stock-confirm-alert" role="alert" aria-labelledby="stock-confirm-alert-title">
+            <h3 id="stock-confirm-alert-title">{`No se puede confirmar: el documento tiene ${blockingReasons.length} ${blockingReasons.length === 1 ? 'problema' : 'problemas'}`}</h3>
+            <ul>{blockingReasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+          </div>}
+          <div className="stock-confirm-table-wrap">
+            <table className="stock-table stock-confirm-table">
+              <caption>{`Líneas del documento: vista previa de ${countLabel(documentSummary.lines, 'línea', 'líneas')}. Las líneas marcadas se corrigen en el documento antes de confirmar.`}</caption>
+              <colgroup><col style={{ width: '42%' }} /><col style={{ width: '14%' }} />
+                <col style={{ width: '12%' }} /><col style={{ width: '32%' }} /></colgroup>
+              <thead><tr>
+                <th scope="col">Producto</th>
+                <th scope="col" className="stock-num">Cantidad</th>
+                <th scope="col">Unidad</th>
+                <th scope="col">Revisión</th>
+              </tr></thead>
+              <tbody>{lines.map(line => {
+                const label = reviewLabel(line);
+                const invalid = label !== 'Válida';
+                return <tr key={`${line.variant_id}-${line.quantity}-${line.name}-${line.detail}`} data-variant-id={line.variant_id}
+                  className={invalid ? 'stock-confirm-row-error' : undefined}>
+                  <td data-label="Producto"><strong>{line.name}</strong><small>{lineDetail(line)}</small></td>
+                  <td data-label="Cantidad" className="stock-num">{line.quantity}</td>
+                  <td data-label="Unidad">u.</td>
+                  <td data-label="Revisión"><span className={invalid ? 'stock-pill warn' : 'stock-pill ok'}>{label}</span></td>
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>
+          <p className="stock-hint stock-confirm-note">El documento no se envió: no se aplicó ningún cambio en el stock.
+            Podés corregir las líneas y volver a abrir esta confirmación.</p>
+          {busy && <p role="status" className="stock-status">Confirmando ingreso…</p>}
+          {confirmError && !busy && <p role="alert" className="stock-confirm-error">{confirmError}</p>}
+        </div>
+        <footer className="stock-confirm-footer">
+          {confirmBlocked
+            ? <p className="stock-confirm-block" id="stock-confirm-blocked">{blockingReasons.join(' ')}</p>
+            : <p className="stock-confirm-block stock-hint" id="stock-confirm-blocked">Se aplica todo junto; al confirmar el documento queda fijo y se corrige con un contra-asiento.</p>}
+          <div className="stock-confirm-actions">
+            <button type="button" disabled={busy} onClick={closeConfirm}>Volver al documento</button>
+            <button type="button" className="primary" disabled={busy || confirmBlocked}
+              aria-describedby="stock-confirm-blocked" aria-busy={busy}
+              onClick={() => void confirm()}>Confirmar ingreso</button>
+          </div>
+        </footer>
+      </section></div>}
   </section>;
 }
