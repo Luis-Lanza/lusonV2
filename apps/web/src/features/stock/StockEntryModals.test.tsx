@@ -126,6 +126,21 @@ describe('stock ingress modals', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('closes the detail modal by clicking the backdrop, never from inside the modal', async () => {
+    const h = harness();
+    render(<StockEntry csrf={csrf} fetcher={h.fetcher} />);
+    const historial = historyPanel();
+    await within(historial).findByText('#6');
+    const trigger = within(historial).getByRole('button', { name: 'Ver detalle del ingreso #6' });
+    const dialog = await openDetail(trigger);
+    await within(dialog).findByText('TOYO · NS60L');
+    fireEvent.click(within(dialog).getByRole('heading', { name: 'Detalle del ingreso #6' }));
+    expect(screen.getByRole('dialog', { name: 'Detalle del ingreso #6' })).toBeInTheDocument();
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('shows a counter-entry detail as Contra-asiento del #N with its motive in its own block', async () => {
     const h = harness({ detail: id => detailReply({
       id: Number(id), note: '', reverses_entry_id: 5, reversed_by: null,
@@ -182,6 +197,20 @@ describe('stock ingress modals', () => {
     expect(confirm).toBeEnabled();
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes the reversal modal by clicking the backdrop, never from inside the modal', async () => {
+    const h = harness();
+    render(<StockEntry csrf={csrf} fetcher={h.fetcher} />);
+    const historial = historyPanel();
+    await within(historial).findByText('#6');
+    const trigger = within(historial).getByRole('button', { name: 'Anular ingreso #6' });
+    const dialog = await openReversal(trigger);
+    fireEvent.click(within(dialog).getByRole('note'));
+    expect(screen.getByRole('dialog', { name: 'Registrar contra-asiento' })).toBeInTheDocument();
+    fireEvent.click(dialog.parentElement as HTMLElement);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });

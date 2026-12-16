@@ -21,10 +21,15 @@ Alcance: la pantalla «Ajustes» del almacén (`#/ajustes`): historial de ajuste
 
 - S7 — Conservar las reglas y las copias vigentes del ajuste: documento inmutable, conteo ciego (sin esperado ni stock en el catálogo antes de aplicar), un único contra-asiento con motivo obligatorio, autoridad por ubicación de la sesión (`odd/tasks/conteo-fisico-ajuste-stock.md` S1–S8, `odd/tasks/other-products-stock.md` S4/S8/S9). El rediseño no cambia contratos de API ni textos de negocio.
 
+- S8 — Correcciones del usuario tras probar (verbatim, dos mensajes):
+  1) "en INGRESOS correciones. 1. el espacio ahi en el documento es muy pequenio solo se logran ver 2 baterias y tengo que scrollear, me refiero en la seccion de la derecha" — en `#/ingresos/nuevo`, la lista de lineas del panel derecho «Documento» debe mostrar muchas mas lineas con menos scroll.
+  2) "en el historial y en la pantalla ... debe poder cerrarse esto clickeando el fondo No solo con la X" — los drawers/modales de Ajustes (`#/ajustes`) e Ingresos (`#/ingresos`) deben cerrarse clickeando el fondo, con la misma semantica que la X y Escape.
+
 ## Tasks
 
-- T1 [S1, S2, S4, S5, S6] — Direcciones de diseño: `design/ajustes-almacen/` con 3 artboards de estructura distinta + `design.json`, con los tokens de `design/system.md` — route: gentle-ai-worker — commit: pendiente
-- T2 [S2, S4, S5, S6, S7] — Implementar la direccion 01 en en `apps/web/src/features/stock/` — route: gentle-ai-worker — commit: pendiente
+- T1 [S1, S2, S4, S5, S6] — Direcciones de diseño: `design/ajustes-almacen/` con 3 artboards de estructura distinta + `design.json`, con los tokens de `design/system.md` — route: gentle-ai-worker — commit: 7206689
+- T2 [S2, S4, S5, S6, S7] — Implementar la direccion 01 en en `apps/web/src/features/stock/` — route: gentle-ai-worker — commit: 5cbd1ee + 9b4ef65
+- T3 [S8] — Implementar las correcciones S8: (a) mas altura para la lista de lineas del panel «Documento» de `#/ingresos/nuevo`; (b) cerrar con clic en el fondo el drawer de captura «Nuevo ajuste» y el drawer de documento de Ajustes, y el detalle/modal del historial de Ingresos (misma semantica que X/Escape), con pruebas — route: gentle-ai-worker — commit: pendiente
 
 ## Log
 
@@ -34,3 +39,9 @@ Alcance: la pantalla «Ajustes» del almacén (`#/ajustes`): historial de ajuste
 - L4 (exploración): pantalla actual `StockAdjustment.tsx` (historial con fila expandible, drawer de captura, modal de contra-asiento); catálogo de captura fijo en 25 ítems sin paginador; `design/system.md` al día; antecedentes `design/stock-count` (elegido `03-history-first.html`) y `design/other-products-stock/04-ajustes-dos-solapas.html`.
 - L5 (direcciones): design/ajustes-almacen con 01-historial-documento-modal.html, 02-mesa-de-captura.html, 03-rail-de-documentos.html y design.json; canvas abierto; verificadas (tokens de design/system.md, JS OK, sin referencias externas).
 - L6 (eleccion): el usuario eligio el artboard 01 Historial denso y documento en drawer; 02 y 03 quedan como alternativas. Handoff registrado con gentle_design implement (en curso).
+- L7 (implementación, commits en la rama feat/ajustes-almacen-redisenio-visual): 7206689 diseño+doc; 5cbd1ee paginador del catálogo (page); 9b4ef65 historial filtrado, documento en drawer, bandeja de líneas contadas y paso de revisión. Checks: vitest 40/40 (spot check de la sesión), model 107/107, API 85/85, typecheck 0, lint 0. E2E ajustes: no verificado en vivo (el setup de auth falló, ajeno a ajustes).
+
+- L8 (correcciones del usuario tras probar, verbatim):
+  > "en INGRESOS. correciones. 1. el espacio ahi en el documento es muy pequenio solo se logran ver 2 baterias y tengo que scrollear, me refiero en la seccion de la derecha"
+  > "en el historial y en la pantalla ... debe poder cerrarse esto clickeando el fondo No solo con la X"
+  Con imagenes: (1) `#/ingresos/nuevo` con panel Documento cortado en ~2 lineas; (2) `#/ajustes` historial; (3) `#/ingresos` historial; (4) `#/ajustes` drawer «Nuevo ajuste» sin cierre por fondo.

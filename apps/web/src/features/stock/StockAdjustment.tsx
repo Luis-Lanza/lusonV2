@@ -513,7 +513,8 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
 
   function renderDocumentDrawer() {
     if (expanded === null || !detailView) return null;
-    return <div className="adjustment-drawer-backdrop">
+    return <div className="adjustment-drawer-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeDocument(); }}>
       <aside className="adjustment-drawer adjustment-document-drawer" id={`adjustment-lines-${expanded}`}
         role="dialog" aria-modal="true" aria-labelledby="adjustment-document-title" tabIndex={-1}
         ref={documentDialog} aria-busy={detailView.phase === 'loading'}
@@ -681,7 +682,8 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
         onNext={() => { if (historyPage < stockAdjustmentMaxPage) setHistoryPage(historyPage + 1); }} />
     </section>
     {renderDocumentDrawer()}
-    {open && <div className="adjustment-drawer-backdrop">
+    {open && <div className="adjustment-drawer-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeDrawer(); }}>
       <aside className="adjustment-drawer adjustment-capture-drawer" role="dialog" aria-modal="true"
         aria-labelledby="adjustment-drawer-title" ref={drawerDialog} aria-busy={applyBusy}
         onKeyDown={event => {
@@ -844,7 +846,8 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
         </footer>
       </aside>
     </div>}
-    {kindSwitch && <div className="adjustment-modal-backdrop"><section ref={kindDialog} tabIndex={-1}
+    {kindSwitch && <div className="adjustment-modal-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeKindSwitch(); }}><section ref={kindDialog} tabIndex={-1}
       className="transfer-decision-modal adjustment-kind-modal" role="dialog" aria-modal="true"
       aria-labelledby="adjustment-kind-title" aria-describedby="adjustment-kind-notice"
       onKeyDown={event => {
@@ -863,7 +866,8 @@ export default function StockAdjustment({ csrf, location, fetcher = globalThis.f
         <button type="button" className="primary" disabled={applyBusy}
           onClick={() => applyKind(kindSwitch.next)}>Descartar borrador y cambiar tipo</button></footer>
     </section></div>}
-    {reversal && <div className="adjustment-modal-backdrop">
+    {reversal && <div className="adjustment-modal-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeReversal(); }}>
       <section className="transfer-decision-modal adjustment-reversal-modal" role="dialog" aria-modal="true"
         aria-labelledby="adjustment-reversal-title" aria-describedby="adjustment-reversal-notice"
         aria-busy={reversalBusy} tabIndex={-1} ref={reversalDialog}

@@ -85,7 +85,7 @@
 .adjustment-blind strong { color: var(--wine); }
 .adjustment-blind p { margin: 0; color: #242124; font-size: 13px; line-height: 1.6; }
 .adjustment-count-step { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-.adjustment-catalog-scroll { max-height: 288px; overflow: auto; border: 1px solid var(--border);
+.adjustment-catalog-scroll { max-height: min(56dvh, 520px); overflow: auto; border: 1px solid var(--border);
   border-radius: 4px; scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
 .adjustment-catalog-scroll .stock-table th { position: sticky; top: 0; z-index: 1; }
 .adjustment-capture td:nth-child(4) { text-align: right; }
@@ -99,7 +99,7 @@
   gap: 12px; }
 .adjustment-tray-head h3 { font-size: 14px; font-weight: 600; }
 .adjustment-tray-head .stock-hint { margin-top: 2px; }
-.adjustment-tray-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: 240px;
+.adjustment-tray-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; max-height: min(28dvh, 320px);
   overflow: auto; scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
 .adjustment-tray-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px auto; gap: 8px;
   align-items: center; padding: 6px 8px; background: #fff; border: 1px solid var(--border); border-radius: 4px; }
@@ -111,7 +111,7 @@
   white-space: normal; overflow-wrap: anywhere; }
 .adjustment-review { display: grid; gap: 12px; }
 .adjustment-review h3 { font-size: 14px; font-weight: 600; }
-.adjustment-review-scroll { border: 1px solid var(--border); border-radius: 4px; max-height: 240px; overflow: auto;
+.adjustment-review-scroll { border: 1px solid var(--border); border-radius: 4px; max-height: min(40dvh, 420px); overflow: auto;
   scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
 .adjustment-review-scroll .stock-table th { position: sticky; top: 0; z-index: 1; }
 .adjustment-reason { display: grid; gap: 8px; color: var(--muted); font-size: 12px; }
@@ -187,5 +187,5 @@
   .adjustment-capture td:nth-child(4) { text-align: left; }
   .adjustment-tray-row { grid-template-columns: minmax(0, 1fr) 92px; }
   .adjustment-tray-row .stock-remove { grid-column: 1 / -1; }
-  .adjustment-catalog-scroll, .adjustment-review-scroll { max-height: 260px; }
+  .adjustment-catalog-scroll, .adjustment-review-scroll { max-height: min(46dvh, 360px); }
 }

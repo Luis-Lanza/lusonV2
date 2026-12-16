@@ -262,6 +262,23 @@ describe('adjustment history', () => {
     expect(disclosure(6)).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('closes the document drawer by clicking its backdrop, never from inside the drawer', async () => {
+    const h = harness();
+    await ready(h);
+    fireEvent.click(disclosure(6));
+    const dialog = documentDialog(6);
+    expect(await within(dialog).findByText('TOYO · NS60L')).toBeInTheDocument();
+    const backdrop = dialog.parentElement as HTMLElement;
+    expect(backdrop).toHaveClass('adjustment-drawer-backdrop');
+    // A click inside the panel never closes it, not even over the backdrop wrapper.
+    fireEvent.click(within(dialog).getByText('TOYO · NS60L'));
+    expect(document.getElementById('adjustment-lines-6')).toBe(dialog);
+    fireEvent.click(backdrop);
+    expect(document.getElementById('adjustment-lines-6')).toBeNull();
+    expect(disclosure(6)).toHaveAttribute('aria-expanded', 'false');
+    expect(disclosure(6)).toHaveFocus();
+  });
+
   it('searches the lines of the open document and counts them live', async () => {
     const h = harness({
       history: () => historyReply([summary({ id: 9, reason: motive, detail: 'pasillo 2', lines: 2, total_difference: -6 })]),
@@ -394,6 +411,39 @@ describe('blind capture', () => {
     expect(within(drawer).queryByText(/^18$/)).not.toBeInTheDocument();
   });
 
+  it('closes the capture drawer by clicking its backdrop with the same semantics as the X', async () => {
+    const h = harness();
+    await ready(h);
+    const trigger = screen.getByRole('button', { name: 'Nuevo ajuste' });
+    fireEvent.click(trigger);
+    const drawer = screen.getByRole('dialog', { name: 'Nuevo ajuste' });
+    fireEvent.change(await within(drawer).findByLabelText('Contado de CAR · NS40ZL'), { target: { value: '12' } });
+    const backdrop = drawer.parentElement as HTMLElement;
+    expect(backdrop).toHaveClass('adjustment-drawer-backdrop');
+    // A click inside the drawer keeps the counted draft open.
+    fireEvent.click(within(drawer).getByRole('tab', { name: 'Baterías' }));
+    expect(screen.getByRole('dialog', { name: 'Nuevo ajuste' })).toBeInTheDocument();
+    fireEvent.click(backdrop);
+    expect(screen.queryByRole('dialog', { name: 'Nuevo ajuste' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    // Reopening behaves like the X: the abandoned count leaves no draft behind.
+    fireEvent.click(trigger);
+    const reopened = screen.getByRole('dialog', { name: 'Nuevo ajuste' });
+    expect(await within(reopened).findByText('Sin líneas contadas todavía.')).toBeInTheDocument();
+  });
+
+  it('keeps the capture catalogue rows rendered in their own scroll region', async () => {
+    const many = Array.from({ length: 12 }, (_, index) => catalogItem(300 + index, `M${index + 1}`));
+    const h = harness({ catalog: () => catalogReply(many, 1, many.length) });
+    await ready(h);
+    const drawer = await openDrawer();
+    expect(await within(drawer).findByText('TOYO · M12')).toBeInTheDocument();
+    const scroll = drawer.querySelector<HTMLElement>('.adjustment-catalog-scroll');
+    expect(scroll).not.toBeNull();
+    expect(scroll).toHaveClass('stock-table-wrap', 'adjustment-catalog-scroll');
+    expect(within(scroll as HTMLElement).getAllByRole('row')).toHaveLength(13);
+  });
+
   // The drawer asks for the kind with two tabs, and only that kind's picker is
   // offered: the battery picker stays exactly as it is today.
   it('offers the kind with two tabs and only that kind\u2019s picker', async () => {
@@ -436,6 +486,14 @@ describe('blind capture', () => {
     expect(screen.queryByRole('dialog', { name: 'Cambiar el tipo del ajuste' })).not.toBeInTheDocument();
     expect(countedBox(drawer, 'CAR · NS40ZL')).toHaveValue(12);
     expect(within(drawer).getByRole('tab', { name: 'Baterías' })).toHaveAttribute('aria-selected', 'true');
+    // The confirmation also closes with a backdrop click, keeping the counted line.
+    fireEvent.click(within(drawer).getByRole('tab', { name: 'Otros productos' }));
+    const kindAgain = screen.getByRole('dialog', { name: 'Cambiar el tipo del ajuste' });
+    fireEvent.click(within(kindAgain).getByText(/se descarta el borrador completo/));
+    expect(screen.getByRole('dialog', { name: 'Cambiar el tipo del ajuste' })).toBeInTheDocument();
+    fireEvent.click(kindAgain.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog', { name: 'Cambiar el tipo del ajuste' })).not.toBeInTheDocument();
+    expect(countedBox(drawer, 'CAR · NS40ZL')).toHaveValue(12);
     // Confirming discards the whole draft and reads the other kind's picker.
     fireEvent.click(within(drawer).getByRole('tab', { name: 'Otros productos' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Cambiar el tipo del ajuste' }))
@@ -690,6 +748,17 @@ describe('adjustment counter-entry', () => {
     expect(within(historial()).queryByRole('button', { name: 'Revertir ajuste #7' })).not.toBeInTheDocument();
   });
 
+  it('closes the reversal modal by clicking the backdrop, never from inside the modal', async () => {
+    const h = harness();
+    await ready(h);
+    const dialog = openReversal(6);
+    fireEvent.click(within(dialog).getByText('Diferencia del original'));
+    expect(screen.getByRole('dialog', { name: 'Registrar contra-asiento' })).toBeInTheDocument();
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog', { name: 'Registrar contra-asiento' })).not.toBeInTheDocument();
+    expect(within(historial()).getByRole('button', { name: 'Revertir ajuste #6' })).toHaveFocus();
+  });
+
   it('offers exactly the four operator motives and refuses a blank reason', async () => {
     const h = harness();
     await ready(h);
@@ -755,6 +824,9 @@ describe('adjustment counter-entry', () => {
     await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Registrando contra-asiento…'));
     expect(within(dialog).getByRole('button', { name: 'Confirmar contra-asiento' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    // The backdrop is guarded by the same busy rule as the X and Escape: it stays open.
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.getByRole('dialog', { name: 'Registrar contra-asiento' })).toBeInTheDocument();
     resolve(counterReply());
     await waitFor(() => expect(document.getElementById('adjustment-lines-10')).not.toBeNull());
   });

@@ -239,7 +239,7 @@
    Each panel keeps its header above and its footer below, and only the middle
    region scrolls (search above it in the catalogue, sticky thead inside it). */
 .stock-entry .stock-catalog-panel, .stock-entry .stock-document-panel { display: flex; flex-direction: column;
-  gap: 12px; height: 680px; min-height: 0; padding: 20px; overflow: hidden; }
+  gap: 12px; height: clamp(680px, calc(100dvh - 80px), 940px); min-height: 0; padding: 20px; overflow: hidden; }
 .stock-catalog-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
   border-top: 1px solid var(--border); scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
 .stock-catalog-scroll:focus-visible, .stock-doc-scroll:focus-visible { outline: 2px solid var(--wine);
@@ -295,13 +295,22 @@
 .stock-catalog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 4px 16px; }
 .stock-catalog-foot b, .stock-doc-count b { color: #242124; font-variant-numeric: tabular-nums; }
-.stock-doc-head { display: grid; gap: 10px; flex: 0 0 auto; }
+.stock-doc-head { display: grid; gap: 8px; flex: 0 0 auto; }
+.stock-doc-head .stock-note { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
 .stock-doc-context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .stock-doc-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
   border-top: 1px solid var(--border); scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
 .stock-doc-scroll .stock-table td { padding: 6px 8px; }
 .stock-doc-scroll .stock-quantity { width: 88px; }
-.stock-doc-foot { display: flex; flex-direction: column; gap: 10px; }
+.stock-doc-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 168px);
+  grid-template-areas: "totals confirm" "progress confirm" "validation confirm" "note note" "status status";
+  gap: 6px 12px; padding-top: 10px; }
+.stock-doc-foot .stock-totals { grid-area: totals; gap: 16px; }
+.stock-doc-foot .stock-progress-wrap { grid-area: progress; }
+.stock-doc-foot .stock-validation { grid-area: validation; }
+.stock-doc-foot .stock-confirm { grid-area: confirm; align-self: stretch; height: auto; }
+.stock-doc-foot > .stock-note { grid-area: note; }
+.stock-doc-foot .stock-status { grid-area: status; }
 .stock-doc-foot .stock-totals { justify-content: flex-start; }
 .stock-doc-foot .stock-units-total dd { font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
 .stock-confirm { min-height: 44px; width: 100%; }
@@ -524,4 +533,10 @@
   .stock-confirm-table caption { padding: 8px 0; border: 0; background: transparent; }
   .stock-confirm-table td { padding: 0; border: 0; }
   .stock-confirm-table tr.stock-confirm-row-error { border-color: #CCAAAA; }
+}
+
+@media (max-width: 600px) {
+  .stock-doc-head .stock-note { grid-template-columns: minmax(0, 1fr); }
+  .stock-doc-foot { grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "totals" "progress" "validation" "confirm" "note" "status"; }
 }

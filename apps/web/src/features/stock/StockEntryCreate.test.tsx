@@ -647,6 +647,27 @@ describe('stock entry bounded panels', () => {
     expect(docFoot).toHaveTextContent('Unidades');
   });
 
+  it('keeps the document rows rendered inside its scroll region with the panel head and footer', async () => {
+    const h = harness();
+    await ready(h);
+    fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
+    const documento = documentPanel();
+    expect(documento).toHaveClass('stock-document-panel');
+    const docScroll = within(documento).getByRole('region', { name: 'Líneas del documento' });
+    expect(docScroll).toHaveClass('stock-doc-scroll');
+    expect(docScroll).toContainElement(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L'));
+    const docHead = documento.querySelector<HTMLElement>('.stock-doc-head');
+    expect(docHead).not.toBeNull();
+    expect(within(docHead as HTMLElement).getByLabelText('Nota (opcional)')).toBeInTheDocument();
+    const docFoot = documento.querySelector<HTMLElement>('.stock-doc-foot');
+    expect(docFoot).not.toBeNull();
+    expect(docFoot).toHaveTextContent('Líneas');
+    expect(docFoot).toHaveTextContent('Unidades');
+    expect(docFoot).toHaveTextContent('Progreso del documento');
+    expect(docFoot).toHaveTextContent('Sin duplicados');
+    expect(within(docFoot as HTMLElement).getByRole('button', { name: 'Confirmar ingreso' })).toBeInTheDocument();
+  });
+
   it('keeps the operator copy free of the removed words and the removed kind step', async () => {
     const h = harness();
     await ready(h);
@@ -754,6 +775,60 @@ describe('stock entry other products', () => {
     expect(within(documento).getByText('Todavía no agregaste líneas.')).toBeInTheDocument();
     expect(within(documento).getByLabelText('Nota (opcional)')).toHaveValue('');
     expect(within(documento).getByRole('note', { name: 'Tipo del documento' })).toHaveTextContent('Otros productos');
+  });
+});
+
+describe('stock entry dialogs close on backdrop', () => {
+  it('closes the confirmation dialog by its backdrop and keeps the draft when clicking inside', async () => {
+    const h = harness();
+    await ready(h);
+    const documento = documentPanel();
+    fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
+    fireEvent.click(confirmButton());
+    const dialog = confirmDialog();
+    fireEvent.click(within(dialog).getByRole('heading', { name: 'Confirmar ingreso' }));
+    expect(screen.getByRole('dialog', { name: 'Confirmar ingreso' })).toBeInTheDocument();
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog', { name: 'Confirmar ingreso' })).not.toBeInTheDocument();
+    expect(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L')).toHaveValue(1);
+    expect(confirmButton()).toHaveFocus();
+  });
+
+  it('closes the paste dialog by its backdrop and returns focus to its trigger', async () => {
+    const h = harness();
+    await ready(h);
+    const trigger = within(catalogPanel()).getByRole('button', { name: 'Pegar lote' });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Pegar lote' });
+    fireEvent.click(within(dialog).getByLabelText('Líneas para pegar'));
+    expect(screen.getByRole('dialog', { name: 'Pegar lote' })).toBeInTheDocument();
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog', { name: 'Pegar lote' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes the supplier and kind confirmations by backdrop without discarding the draft', async () => {
+    const h = harness();
+    await ready(h);
+    const documento = documentPanel();
+    fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
+    await chooseSupplier('Baterías Sur');
+    const supplierDialog = screen.getByRole('dialog', { name: 'Cambiar de proveedor' });
+    fireEvent.click(within(supplierDialog).getByText(/no se convierten ni se migran/));
+    expect(screen.getByRole('dialog', { name: 'Cambiar de proveedor' })).toBeInTheDocument();
+    fireEvent.click(supplierDialog.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(supplierSelect().value).toBe('3');
+    expect(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L')).toHaveValue(1);
+
+    chooseKind('Otros productos');
+    const kind = screen.getByRole('dialog', { name: 'Cambiar el tipo del ingreso' });
+    fireEvent.click(within(kind).getByText(/nunca mezcla los dos tipos/));
+    expect(screen.getByRole('dialog', { name: 'Cambiar el tipo del ingreso' })).toBeInTheDocument();
+    fireEvent.click(kind.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(documento).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L')).toHaveValue(1);
+    expect(h.catalogs().at(-1)?.url).toContain('kind=battery');
   });
 });
 

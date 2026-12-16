@@ -985,7 +985,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         ? 'Agregá al menos una línea para confirmar. El stock no se toca hasta que confirmes.'
         : 'Se aplica todo junto; al confirmar el documento queda fijo y se corrige con un contra-asiento.'}</p>
     </aside>}
-    {supplierSwitch && <div className="transfer-decision-backdrop"><section ref={supplierDialog} tabIndex={-1}
+    {supplierSwitch && <div className="transfer-decision-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeSupplierSwitch(); }}><section ref={supplierDialog} tabIndex={-1}
       className="transfer-decision-modal stock-supplier-modal" role="dialog" aria-modal="true"
       aria-labelledby="stock-supplier-title" aria-describedby="stock-supplier-notice"
       onKeyDown={event => {
@@ -1004,7 +1005,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         <button type="button" className="primary" disabled={busy}
           onClick={() => applySupplier(supplierSwitch.next)}>Descartar borrador y cambiar proveedor</button></footer>
     </section></div>}
-    {kindSwitch && <div className="transfer-decision-backdrop"><section ref={kindDialog} tabIndex={-1}
+    {kindSwitch && <div className="transfer-decision-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeKindSwitch(); }}><section ref={kindDialog} tabIndex={-1}
       className="transfer-decision-modal stock-kind-modal" role="dialog" aria-modal="true"
       aria-labelledby="stock-kind-title" aria-describedby="stock-kind-notice"
       onKeyDown={event => {
@@ -1023,7 +1025,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         <button type="button" className="primary" disabled={busy}
           onClick={() => applyKind(kindSwitch.next)}>Descartar borrador y cambiar tipo</button></footer>
     </section></div>}
-    {pasteOpen && <div className="transfer-decision-backdrop"><section ref={pasteDialog} tabIndex={-1}
+    {pasteOpen && <div className="transfer-decision-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closePaste(); }}><section ref={pasteDialog} tabIndex={-1}
       className="transfer-decision-modal stock-paste-modal" role="dialog" aria-modal="true"
       aria-labelledby="stock-paste-title" aria-describedby="stock-paste-help"
       onKeyDown={event => {
@@ -1073,7 +1076,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         <button type="button" className="primary" disabled={busy || pastePreview.totals.added === 0}
           onClick={applyPaste}>Agregar al documento</button></footer>
     </section></div>}
-    {confirmOpen && supplier !== null && kind !== null && <div className="transfer-decision-backdrop">
+    {confirmOpen && supplier !== null && kind !== null && <div className="transfer-decision-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeConfirm(); }}>
       <section ref={confirmDialog} tabIndex={-1}
         className="transfer-decision-modal stock-confirm-modal" role="dialog" aria-modal="true"
         aria-labelledby="stock-confirm-title" aria-describedby="stock-confirm-desc" aria-busy={busy}
