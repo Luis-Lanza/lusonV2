@@ -220,7 +220,7 @@ describe('stock entry payload evidence', () => {
 describe('stock ingress history read contract', () => {
   const historyRow = (overrides: Record<string, unknown> = {}) => ({
     id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null,
-    lines: 2, total_units: 18, reversed_by: null, ...overrides });
+    lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null, ...overrides });
   const historyJSON = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     page: 1, page_size: 25, total_entries: 1, entries: [historyRow()], ...overrides });
 
@@ -291,10 +291,26 @@ describe('stock ingress history read contract', () => {
     }));
     expect(page).toEqual({ page: 2, page_size: 10, total_entries: 12, entries: [
       { id: 9007199254740990, note: '', created_at: '2026-11-04T14:20:00Z', supplier: null,
-        lines: 2, total_units: -3, reversed_by: 9007199254740991 },
+        lines: 2, total_units: -3, reversed_by: 9007199254740991, reverses_entry_id: null },
       { id: 8, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null,
-        lines: 1, total_units: 1, reversed_by: null },
+        lines: 1, total_units: 1, reversed_by: null, reverses_entry_id: null },
     ] });
+    expect(Object.isFrozen(page)).toBe(true);
+    expect(Object.isFrozen(page.entries)).toBe(true);
+    expect(Object.isFrozen(page.entries[0])).toBe(true);
+  });
+
+  it('parses a counter-entry with its reversal target and keeps an ingress target null', () => {
+    const page = parseStockEntryHistory(JSON.stringify({
+      page: 1, page_size: 25, total_entries: 2,
+      entries: [
+        historyRow({ id: 10, note: '', lines: 2, total_units: -18, reverses_entry_id: 7 }),
+        historyRow({ id: 7 }),
+      ],
+    }));
+    expect(page.entries[0]).toEqual({ id: 10, note: '', created_at: '2026-11-04T14:20:00Z', supplier: null,
+      lines: 2, total_units: -18, reversed_by: null, reverses_entry_id: 7 });
+    expect(page.entries[1].reverses_entry_id).toBeNull();
     expect(Object.isFrozen(page)).toBe(true);
     expect(Object.isFrozen(page.entries)).toBe(true);
     expect(Object.isFrozen(page.entries[0])).toBe(true);
@@ -336,8 +352,9 @@ describe('stock ingress history read contract', () => {
         historyRow({ id: 10 })] })],
     ['a page whose rows exceed the total', historyJSON({ page: 2, page_size: 10, total_entries: 5, entries: [historyRow({ id: 3 })] })],
     ['an extra row field', historyJSON({ entries: [historyRow({ variant_id: 4 })] })],
-    ['a missing row field', historyJSON({ entries: [{ id: 7, created_at: '2026-11-04T14:20:00Z', supplier: null, lines: 2, total_units: 18, reversed_by: null }] })],
-    ['a row without a supplier key', historyJSON({ entries: [{ id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', lines: 2, total_units: 18, reversed_by: null }] })],
+    ['a missing row field', historyJSON({ entries: [{ id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null, lines: 2, total_units: 18, reversed_by: null }] })],
+    ['a row without a supplier key', historyJSON({ entries: [{ id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null }] })],
+    ['a row without a reversal target key', historyJSON({ entries: [{ id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null, lines: 2, total_units: 18, reversed_by: null }] })],
     ['a row supplier with an extra key', historyJSON({ entries: [historyRow({ supplier: { ...supplier, retired: false } })] })],
     ['a row supplier without a name', historyJSON({ entries: [historyRow({ supplier: { id: 3 } })] })],
     ['a row supplier with a zero id', historyJSON({ entries: [historyRow({ supplier: { id: 0, name: 'Proveedor del norte' } })] })],
@@ -354,6 +371,9 @@ describe('stock ingress history read contract', () => {
     ['a reversal that is not later', historyJSON({ entries: [historyRow({ id: 7, reversed_by: 7 })] })],
     ['a zero reversal id', historyJSON({ entries: [historyRow({ id: 7, reversed_by: 0 })] })],
     ['a string reversal id', historyJSON({ entries: [historyRow({ id: 7, reversed_by: '9' })] })],
+    ['a reversal target that is not earlier', historyJSON({ entries: [historyRow({ id: 7, reverses_entry_id: 7 })] })],
+    ['a zero reversal target', historyJSON({ entries: [historyRow({ id: 7, reverses_entry_id: 0 })] })],
+    ['a string reversal target', historyJSON({ entries: [historyRow({ id: 7, reverses_entry_id: '5' })] })],
     ['an impossible date', historyJSON({ entries: [historyRow({ created_at: '2026-02-31T00:00:00Z' })] })],
     ['a note with NUL', historyJSON({ entries: [historyRow({ note: 'a\u0000b' })] })],
     ['a note over 500 characters', historyJSON({ entries: [historyRow({ note: 'n'.repeat(501) })] })],
@@ -692,7 +712,7 @@ describe('supplier read contract of the ingress screen', () => {
 describe('stock counter-entry contract', () => {
   const reversible = (overrides: Partial<StockEntryHistoryRow> = {}): StockEntryHistoryRow => ({
     id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null, lines: 2, total_units: 18,
-    reversed_by: null, ...overrides });
+    reversed_by: null, reverses_entry_id: null, ...overrides });
   const counterJSON = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     id: 9, location_id: 1, note: '', created_by_account_id: 1, created_at: '2026-11-04T14:21:00Z',
     supplier, lines: [{ variant_id: 1, quantity: -4 }, { variant_id: 2, quantity: -14 }], total_units: -18, ...overrides });
@@ -760,7 +780,8 @@ describe('stock counter-entry contract', () => {
   it('offers the action only on documents that have no counter-entry yet', () => {
     expect(stockEntryReversible(reversible())).toBe(true);
     expect(stockEntryReversible(reversible({ reversed_by: 9 }))).toBe(false);
-    // A counter-entry is never reversible: its own lines are already negative.
+    // A counter-entry is never reversible: it reverses another document and its lines are negative.
+    expect(stockEntryReversible(reversible({ reverses_entry_id: 5 }))).toBe(false);
     expect(stockEntryReversible(reversible({ total_units: -18 }))).toBe(false);
   });
 

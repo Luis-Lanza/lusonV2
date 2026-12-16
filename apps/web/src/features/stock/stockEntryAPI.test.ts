@@ -17,7 +17,7 @@ const json = (body: string, status = 201) => new Response(body, { status, header
 const mockFetch = () => vi.fn<typeof fetch>();
 const historyRow = (overrides: Record<string, unknown> = {}) => ({
   id: 7, note: 'Remito 0002', created_at: '2026-05-01T14:20:00Z', supplier: null,
-  lines: 2, total_units: 18, reversed_by: null, ...overrides });
+  lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null, ...overrides });
 const historyBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   page: 1, page_size: 25, total_entries: 1, entries: [historyRow()], ...overrides });
 const historyResponse = (body = historyBody()) => json(body, 200);
@@ -122,7 +122,7 @@ describe('stock ingress history transport', () => {
     const page = await createStockEntryAPI(fetch).history(2, 50);
     expect(page).toMatchObject({ page: 1, page_size: 25, total_entries: 1 });
     expect(page.entries[0]).toEqual({ id: 7, note: 'Remito 0002', created_at: '2026-05-01T14:20:00Z',
-      supplier: null, lines: 2, total_units: 18, reversed_by: null });
+      supplier: null, lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null });
     expect(fetch.mock.calls[0]).toEqual(['/api/stock-entries?page=2&page_size=50', {
       method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: undefined,
     }]);
@@ -222,7 +222,7 @@ describe('stock ingress history transport', () => {
 describe('stock counter-entry transport', () => {
   const listed = (overrides: Record<string, unknown> = {}) => ({
     id: 7, note: 'Remito 0002', created_at: '2026-05-01T14:20:00Z', supplier,
-    lines: 2, total_units: 18, reversed_by: null, ...overrides });
+    lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null, ...overrides });
   const reversal = { operation_key: 'warehouse_reverse_01', reason: ' error de carga ' };
   const counterBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     id: 9, location_id: 1, note: '', created_by_account_id: 1, created_at: '2026-05-01T14:21:00Z',

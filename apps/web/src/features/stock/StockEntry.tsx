@@ -420,12 +420,15 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
               <span className="doc-code">#{row.id}</span>
             </td>
             <td data-label="Proveedor"><span className="stock-supplier">{supplierName(row.supplier)}</span></td>
-            <td data-label="Nota">{row.note || '—'}</td>
+            <td data-label="Nota">{row.note || (row.reverses_entry_id === null
+              ? '—' : `Contra-asiento del #${row.reverses_entry_id}`)}</td>
             <td data-label="Líneas" className="stock-num">{row.lines}</td>
             <td data-label="Unidades" className="stock-num">{row.total_units}</td>
-            <td data-label="Estado">{row.reversed_by === null
-              ? <span className="stock-pill ok">Vigente</span>
-              : <span className="stock-pill quiet">Revertido</span>}</td>
+            <td data-label="Estado">{row.reverses_entry_id !== null
+              ? <span className="stock-pill quiet">Contra-asiento</span>
+              : row.reversed_by === null
+                ? <span className="stock-pill ok">Vigente</span>
+                : <span className="stock-pill quiet">Revertido</span>}</td>
             <td data-label="Acción"><div className="stock-row-actions">
               <button type="button" className="stock-detail" aria-label={`Ver detalle del ingreso #${row.id}`}
                 disabled={reversalBusy} onClick={event => openDetail(row, event.currentTarget)}>Ver detalle</button>

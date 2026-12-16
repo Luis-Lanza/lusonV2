@@ -369,7 +369,7 @@
 .stock-history-table tbody tr:hover td { background: var(--page); }
 .stock-history-table tbody tr.reverted td { color: var(--muted); }
 .stock-history-table tbody tr.reverted .doc-code { color: var(--muted); }
-.stock-cell-time { display: block; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stock-cell-time { display: block; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; }
 .stock-history-table .doc-code { display: block; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px; font-weight: 600; color: var(--wine); white-space: nowrap; }
 .stock-supplier { display: block; line-height: 1.4; overflow-wrap: anywhere; }

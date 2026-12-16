@@ -33,7 +33,8 @@ export type StockEntryReversalErrorCode = 'invalid_request' | 'unauthenticated' 
 export interface StockEntryHistoryRow {
   readonly id: number; readonly note: string; readonly created_at: string;
   readonly supplier: StockSupplierRef | null;
-  readonly lines: number; readonly total_units: number; readonly reversed_by: number | null;
+  readonly lines: number; readonly total_units: number;
+  readonly reverses_entry_id: number | null; readonly reversed_by: number | null;
 }
 /**
  * One persisted line of a document detail: the catalogue identity of the variant
@@ -822,7 +823,8 @@ export function parseStockEntryHistory(raw: string): StockEntryHistoryPage {
   if (record.entries.length > 0 && (page - 1) * page_size + record.entries.length > total_entries) return invalidResponse();
   let previous = Number.POSITIVE_INFINITY;
   const entries = record.entries.map(value => {
-    const row = fields(value, ['id', 'note', 'created_at', 'supplier', 'lines', 'total_units', 'reversed_by']);
+    const row = fields(value, ['id', 'note', 'created_at', 'supplier', 'lines', 'total_units',
+      'reverses_entry_id', 'reversed_by']);
     const id = integer(row.id, 1, Number.MAX_SAFE_INTEGER);
     if (id >= previous) return invalidResponse();
     previous = id;
@@ -831,10 +833,14 @@ export function parseStockEntryHistory(raw: string): StockEntryHistoryPage {
     const supplier = row.supplier === null ? null : supplierRef(row.supplier);
     const lines = integer(row.lines, 1, stockEntryMaxLines);
     const total_units = signedInteger(row.total_units, -stockEntryMaxDocumentUnits, stockEntryMaxDocumentUnits);
+    // A counter-entry points at an earlier document of this warehouse; an ingress
+    // document points at nothing. Same strictness as the detail read.
+    const reverses_entry_id = row.reverses_entry_id === null
+      ? null : integer(row.reverses_entry_id, 1, id - 1);
     const reversed_by = row.reversed_by === null ? null : integer(row.reversed_by, 1, Number.MAX_SAFE_INTEGER);
     if (reversed_by !== null && reversed_by <= id) return invalidResponse();
     return Object.freeze({ id, note: note(row.note), created_at: timestamp(row.created_at), supplier,
-      lines, total_units, reversed_by });
+      lines, total_units, reverses_entry_id, reversed_by });
   });
   return Object.freeze({ page, page_size, total_entries, entries: Object.freeze(entries) });
 }
@@ -845,7 +851,7 @@ export function parseStockEntryHistory(raw: string): StockEntryHistoryPage {
  * exactly what `total_units > 0` proves here.
  */
 export function stockEntryReversible(row: StockEntryHistoryRow): boolean {
-  return row.reversed_by === null && row.total_units > 0;
+  return row.reversed_by === null && row.reverses_entry_id === null && row.total_units > 0;
 }
 
 /**

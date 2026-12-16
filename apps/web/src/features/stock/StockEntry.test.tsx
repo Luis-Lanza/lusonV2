@@ -20,8 +20,9 @@ const errorReply = (code: string, status: number) => new Response(JSON.stringify
   { status, headers: { 'Content-Type': 'application/json' } });
 
 const historyRow = (id: number, note: string, lines: number, units: number, reversedBy: number | null = null,
-  supplier: { id: number; name: string } | null = north) =>
-  JSON.stringify({ id, note, created_at: '2026-05-01T14:20:00Z', supplier, lines, total_units: units, reversed_by: reversedBy });
+  supplier: { id: number; name: string } | null = north, reversesEntryId: number | null = null) =>
+  JSON.stringify({ id, note, created_at: '2026-05-01T14:20:00Z', supplier, lines, total_units: units,
+    reversed_by: reversedBy, reverses_entry_id: reversesEntryId });
 const historyReply = (rows: readonly string[], page = 1, pageSize = 25, total = rows.length) => new Response(
   JSON.stringify({ page, page_size: pageSize, total_entries: total,
     entries: rows.map(row => JSON.parse(row) as unknown) }),
