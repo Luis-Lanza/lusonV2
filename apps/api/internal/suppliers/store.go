@@ -450,7 +450,7 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, q EntryQuery) 
 		return EntryPage{}, err
 	}
 	defer rollback(tx)
-	result := EntryPage{Page: q.Page, PageSize: q.PageSize, SupplierID: q.SupplierID, Entries: []Offer{}}
+	result := EntryPage{Page: q.Page, PageSize: q.PageSize, SupplierID: q.SupplierID, EchoPage: q.EchoPage, Entries: []Offer{}}
 	args := []any{string(q.Kind), literalPattern(q.Search)}
 	if tx.QueryRow(ctx, "SELECT count(*)"+entryFilter, args...).Scan(&result.Total) != nil {
 		return EntryPage{}, fail(ctx)

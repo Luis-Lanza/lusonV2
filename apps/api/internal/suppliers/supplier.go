@@ -179,6 +179,9 @@ type EntryQuery struct {
 	Page       int
 	PageSize   int
 	SupplierID *int64
+	// EchoPage reports whether the caller supplied an explicit page parameter, so
+	// the response can keep the legacy framing when it was omitted.
+	EchoPage bool
 }
 
 // EntryPage is one page of the assignable catalogue plus the total of matching
@@ -190,6 +193,7 @@ type EntryPage struct {
 	PageSize   int
 	Total      int64
 	SupplierID *int64
+	EchoPage   bool
 }
 
 // VariantQuery is the read filter of the ingress picker: the kind, absent for both,

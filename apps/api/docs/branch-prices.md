@@ -80,7 +80,7 @@ GET /api/catalog/prices?kind=&search=&brand=&capacity=&page=&page_size=
   `400 invalid_request`. It is a **battery** filter too: `kind=other&capacity=45` is
   `400 invalid_request`.
 * `page` is a canonical integer from 1 to 1000000 and defaults to 1.
-* `page_size` is one of `10`, `25`, `50` and defaults to 10.
+* `page_size` is one of `10`, `25`, `50`, `100` and defaults to 10.
 * The query is token-exact: repeated parameters, unknown keys, empty values, an
   unknown `kind`, a bare `?` and non-canonical integers (`01`, `+1`, `1e3`, `1.0`,
   `%31`) are all `400 invalid_request`. Parameter order is irrelevant. The free text

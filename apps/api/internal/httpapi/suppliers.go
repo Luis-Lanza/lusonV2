@@ -513,6 +513,7 @@ func supplierCatalogQuery(raw string) (suppliers.EntryQuery, error) {
 				return query, suppliers.ErrInvalid
 			}
 			query.Page = int(n)
+			query.EchoPage = true
 		case "page_size":
 			n, err := canonicalAdjustmentInteger(value.raw, supplierMaxPageSize)
 			if err != nil {
@@ -772,7 +773,7 @@ type supplierDetailDTO struct {
 // entries, the echoed page window and the total, so a truncated read stays visible.
 type supplierCatalogDTO struct {
 	Entries      []supplierOfferDTO `json:"entries"`
-	Page         int                `json:"page"`
+	Page         *int               `json:"page,omitempty"`
 	PageSize     int                `json:"page_size"`
 	TotalEntries int64              `json:"total_entries"`
 }
@@ -915,7 +916,12 @@ func supplierCatalogRecord(page suppliers.EntryPage) (supplierCatalogDTO, error)
 		}
 		entries = append(entries, item)
 	}
-	return supplierCatalogDTO{Entries: entries, Page: page.Page, PageSize: page.PageSize, TotalEntries: page.Total}, nil
+	record := supplierCatalogDTO{Entries: entries, PageSize: page.PageSize, TotalEntries: page.Total}
+	if page.EchoPage {
+		paged := page.Page
+		record.Page = &paged
+	}
+	return record, nil
 }
 
 // supplierVariantPageRecord validates one page of the ingress picker: the fixed page

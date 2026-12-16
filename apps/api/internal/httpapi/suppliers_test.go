@@ -240,7 +240,7 @@ func TestSuppliersRoutesShapes(t *testing.T) {
 
 	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/catalog?kind=other&search=acidulada&page_size=10", ""))
 	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
-		`"page":1,"page_size":10,"total_entries":1}`+"\n", f.product))
+		`"page_size":10,"total_entries":1}`+"\n", f.product))
 
 	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/1/catalog?kind=battery", ""))
 	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"items":[`+
@@ -964,10 +964,11 @@ func TestSuppliersCatalogPagingAndOrdering(t *testing.T) {
 		t.Fatalf("assign offers answered %d %s", w.Code, w.Body.String())
 	}
 
-	// The default page size stays the historical 50 and the first page is echoed.
+	// The default page size stays the historical 50 and the legacy framing carries no
+	// page echo when the request did not supply one.
 	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/catalog?kind=other&search=acidulada", ""))
 	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
-		`"page":1,"page_size":50,"total_entries":1}`+"\n", f.product))
+		`"page_size":50,"total_entries":1}`+"\n", f.product))
 
 	type catalogPage struct {
 		Entries []struct {
@@ -1057,4 +1058,33 @@ func TestSuppliersCatalogPagingAndOrdering(t *testing.T) {
 	if beyond.Page != 100 || beyond.PageSize != 10 || beyond.TotalEntries != 97 || len(beyond.Entries) != 0 {
 		t.Fatalf("page beyond the last one = %+v", beyond)
 	}
+}
+
+// The assignable catalogue keeps the legacy response framing exactly when the request
+// omits the page parameter, so the shipped strict web parser keeps decoding it; the
+// page echo appears only when the caller actually supplied a page.
+func TestSuppliersCatalogLegacyAndPageFraming(t *testing.T) {
+	f := suppliersFixture(t)
+	legacy := f.serve(t, f.request(1, http.MethodGet,
+		"/api/suppliers/catalog?kind=other&search=acidulada&page_size=10", ""))
+	f.expect(t, legacy, http.StatusOK, fmt.Sprintf(
+		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page_size":10,"total_entries":1}`+"\n", f.product))
+
+	legacyHundred := f.serve(t, f.request(1, http.MethodGet,
+		"/api/suppliers/catalog?kind=other&search=acidulada&page_size=100", ""))
+	f.expect(t, legacyHundred, http.StatusOK, fmt.Sprintf(
+		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page_size":100,"total_entries":1}`+"\n", f.product))
+
+	paged := f.serve(t, f.request(1, http.MethodGet,
+		"/api/suppliers/catalog?kind=other&search=acidulada&page=1&page_size=10", ""))
+	f.expect(t, paged, http.StatusOK, fmt.Sprintf(
+		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page":1,"page_size":10,"total_entries":1}`+"\n", f.product))
+
+	beyond := f.serve(t, f.request(1, http.MethodGet,
+		"/api/suppliers/catalog?kind=other&search=acidulada&page=2&page_size=10", ""))
+	f.expect(t, beyond, http.StatusOK,
+		`{"entries":[],"page":2,"page_size":10,"total_entries":1}`+"\n")
 }

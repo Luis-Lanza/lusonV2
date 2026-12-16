@@ -47,9 +47,9 @@ Every route requires the **warehouse administrator**: account 1 assigned to loca
 
 | Method | Path | Success | Meaning |
 | --- | --- | --- | --- |
-| `GET` | `/api/suppliers?page=&page_size=` | `200` page | Active suppliers first by name, retired ones last |
+| `GET` | `/api/suppliers?page=&page_size=&search=&status=` | `200` page | Active suppliers first by name, retired ones last |
 | `POST` | `/api/suppliers` | `201` record | Create a supplier |
-| `GET` | `/api/suppliers/catalog?kind=&search=&page_size=` | `200` entries | The assignable catalog entries |
+| `GET` | `/api/suppliers/catalog?kind=&search=&page=&page_size=&supplier_id=` | `200` entries | The assignable catalog entries |
 | `GET` | `/api/suppliers/{id}` | `200` detail | One supplier with its whole offer set |
 | `PATCH` | `/api/suppliers/{id}` | `200` record | Replace the name and the contact |
 | `DELETE` | `/api/suppliers/{id}` | `204` | Retire the supplier, one way |
@@ -76,8 +76,14 @@ catalog's order (`battery` before `other`) and `offers` is the exact number of o
 entries, so a row states both what the supplier offers and how much of it, without a
 second read. `total_suppliers` counts every supplier of every page.
 
-`page` defaults to 1 and `page_size` to 10; the admitted page sizes are 10, 25 and 50
-and the admitted page bound is 1000000. Any other value, an unknown key, a repeated
+`search` is optional and literal (a typed `%` or `_` never becomes a wildcard) over the
+name and the contact, case-insensitive and at most 128 characters. `status` is optional
+and admits `all`, `active` or `retired`; absent and `all` both list every supplier,
+while `active` and `retired` narrow both the page and `total_suppliers`. The filters
+combine with AND and keep the active-first ordering.
+
+`page` defaults to 1 and `page_size` to 10; the admitted page sizes are 10, 25, 50 and
+100 and the admitted page bound is 1000000. Any other value, an unknown key, a repeated
 key or an empty value is `400`.
 
 ### Create and edit
@@ -148,8 +154,8 @@ supplier and keep their lines forever.
 
 ### Assignable catalog entries
 
-`GET /api/suppliers/catalog?kind=&search=&page_size=` answers the entries a supplier
-can be assigned:
+`GET /api/suppliers/catalog?kind=&search=&page=&page_size=&supplier_id=` answers the
+entries a supplier can be assigned:
 
 ```json
 { "entries": [
@@ -164,10 +170,16 @@ can be assigned:
   kinds, so `all` is not an alias here and is `400`.
 - `search` is optional and literal (a typed `%` or `_` never becomes a wildcard) over
   the brand, the model and the product name, at most 128 characters.
-- `page_size` defaults to 50 (admitted 10, 25, 50). This read has no `page`
-  parameter: it publishes the first page in ascending entry id order and
-  `total_entries` tells whether the catalog was truncated, so the search is what
-  narrows a long catalog.
+- `page` is a canonical integer from 1 to 1000000 and defaults to 1. When the request
+  supplies it, the response echoes it as `"page"`; when it is omitted the legacy
+  framing `{entries, page_size, total_entries}` is kept without that key.
+- `page_size` defaults to 50 (admitted 10, 25, 50, 100). `total_entries` counts every
+  matching active entry of every page, so a truncated read stays visible.
+- `supplier_id` is optional and must be a canonical positive integer. It is an ordering
+  hint, not a filter: entries already assigned to that supplier come first in ascending
+  `catalog_entry_id` order and the remaining active entries follow in ascending
+  `catalog_entry_id` order, without changing `total_entries` or the kind/search
+  filters. Without it, entries stay in ascending `catalog_entry_id` order.
 
 ### Variants the supplier offers (the ingress picker)
 

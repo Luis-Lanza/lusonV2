@@ -64,7 +64,7 @@ GET /api/catalog/wholesale-prices?search=&brand=&capacity=&page=&page_size=
 | `brand` | An exact brand filter |
 | `capacity` | An exact catalogue capacity (`"35"`, `"6.5"`), validated as a catalogue decimal, so `6,5` or `abc` is `400 invalid_request` |
 | `page` | A canonical integer from 1 to 1000000, default 1 |
-| `page_size` | One of `10`, `25` or `50`, default 10 |
+| `page_size` | One of `10`, `25`, `50` or `100`, default 10 |
 
 One page is **always the battery kind**, so there is no `kind` parameter: the amount
 belongs to a sellable battery and to nothing else. There is no `polarity` parameter either
