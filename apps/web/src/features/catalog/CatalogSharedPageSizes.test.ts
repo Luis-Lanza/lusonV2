@@ -3,7 +3,9 @@ import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import CatalogOtherProducts from './CatalogOtherProducts';
 import CatalogSuppliers from './CatalogSuppliers';
-import { parseCatalogOtherProductPage, validCatalogOtherProductsQuery } from './catalogOtherProductsModel';
+import {
+  catalogOtherProductsPageSizes, parseCatalogOtherProductPage, validCatalogOtherProductsQuery,
+} from './catalogOtherProductsModel';
 import {
   parseSupplierCatalogPage, parseSupplierListPage, validSupplierCatalogQuery, validSupplierListQuery,
 } from './catalogSuppliersModel';
@@ -26,21 +28,22 @@ describe('catalogue page sizes stay within each module server cap', () => {
     expect(catalogPricesPageSizes).toEqual([10, 25, 50, 100]);
   });
 
-  it('keeps other products parser, validator and UI consistent at its cap of 50', async () => {
+  it('keeps other products parser, validator and UI consistent at 10, 25, 50 and 100', async () => {
+    expect(catalogOtherProductsPageSizes).toEqual([10, 25, 50, 100]);
     const query = { search: '', page: 1, page_size: 100 };
-    const admits100 = validCatalogOtherProductsQuery(query);
-    const page100 = JSON.stringify({ products: [], page: 1, page_size: 100, total_products: 0 });
-    if (admits100) {
-      expect(() => parseCatalogOtherProductPage(page100)).not.toThrow();
-    } else {
-      expect(() => parseCatalogOtherProductPage(page100)).toThrow();
-    }
-    expect(admits100).toBe(false);
+    expect(validCatalogOtherProductsQuery(query)).toBe(true);
+    expect(() => parseCatalogOtherProductPage(otherProductsPage)).not.toThrow();
+    expect(() => parseCatalogOtherProductPage(JSON.stringify({ products: [], page: 1, page_size: 100, total_products: 0 })))
+      .not.toThrow();
+    expect(validCatalogOtherProductsQuery({ ...query, page_size: 15 })).toBe(false);
+    expect(validCatalogOtherProductsQuery({ ...query, page_size: 101 })).toBe(false);
+    expect(() => parseCatalogOtherProductPage(JSON.stringify({ products: [], page: 1, page_size: 15, total_products: 0 })))
+      .toThrow();
 
     const fetcher = vi.fn<typeof fetch>(async () => json(otherProductsPage));
     render(createElement(CatalogOtherProducts, { csrf, fetcher }));
     const select = await screen.findByLabelText('Productos por página');
-    expect([...select.children].map(option => option.textContent)).toEqual(['10', '25', '50']);
+    expect([...select.children].map(option => option.textContent)).toEqual(['10', '25', '50', '100']);
   });
 
   it('keeps suppliers list and catalog parsers, validators and UI consistent at 50', async () => {

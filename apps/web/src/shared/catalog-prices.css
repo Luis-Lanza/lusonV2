@@ -177,3 +177,44 @@
   .catalog-battery-table .catalog-battery-row-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .catalog-battery-table .catalog-row-action { width: 100%; }
 }
+
+/* Otros productos redraw: dense table, dynamic field rows in the drawer and retire action.
+   Additive rules only; every selector the subsidy, cash, prices and batteries screens use stays intact. */
+.catalog-other-products-table .catalog-other-products-row { cursor: default; }
+.catalog-other-products-table .catalog-other-products-row-actions { display: flex; flex-wrap: wrap;
+  justify-content: flex-end; gap: 8px; }
+.catalog-other-products-table .catalog-row-action-retire { color: #991515; }
+.catalog-other-products-table .catalog-row-action-retire:hover:not(:disabled) { background: #FFF0F0;
+  border-color: #991515; }
+.catalog-other-products-create { flex-shrink: 0; min-height: 44px; }
+.catalog-other-products-drawer form { display: grid; gap: 16px; min-width: 0; }
+.catalog-other-products-drawer .catalog-hint { margin-top: 0; }
+.catalog-field-rows { display: grid; gap: 12px; }
+.catalog-field-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, .7fr) minmax(0, 1fr) auto;
+  gap: 8px; align-items: end; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 4px; }
+.catalog-field-row.catalog-field-row-text { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr) minmax(0, 1fr) auto; }
+.catalog-field-row label { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 11px; }
+.catalog-field-row :is(input, select) { min-height: 44px; padding: 8px 10px; border-color: var(--muted);
+  color: #242124; font-size: 12px; }
+.catalog-field-row-remove { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px;
+  background: #fff; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.catalog-field-row-remove:hover:not(:disabled) { background: var(--tint); border-color: var(--wine); color: var(--wine); }
+.catalog-field-add { display: flex; justify-content: flex-start; }
+.catalog-field-add .catalog-clear-filters { min-height: 44px; }
+@media (max-width: 1023px) {
+  .catalog-field-row, .catalog-field-row.catalog-field-row-text { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+  .catalog-other-products-heading { align-items: stretch; }
+  .catalog-other-products-create { width: 100%; }
+  .catalog-field-row, .catalog-field-row.catalog-field-row-text { grid-template-columns: minmax(0, 1fr); }
+  .catalog-field-row-remove, .catalog-field-add .catalog-clear-filters { width: 100%; }
+}
+@media (max-width: 600px) {
+  .catalog-other-products-table tr.catalog-other-products-row { grid-template-columns: minmax(0, 1fr); gap: 8px;
+    margin-bottom: 8px; }
+  .catalog-other-products-table td[data-label="Acciones"] { grid-column: 1 / -1; }
+  .catalog-other-products-table .catalog-other-products-row-actions { display: grid;
+    grid-template-columns: 1fr 1fr; gap: 8px; }
+  .catalog-other-products-table .catalog-row-action { width: 100%; }
+}

@@ -62,9 +62,9 @@ export type CatalogOtherProductsErrorCode = 'invalid_request' | 'unauthenticated
   | 'invalid_response' | 'network' | 'aborted';
 
 export const catalogOtherProductsMaxID = 2_147_483_647;
-/** The listing's page sizes and default, kept at the current server cap of 50. */
+/** The listing's page sizes and default, kept at the current server cap of 100. */
 export const catalogOtherProductsDefaultPageSize = 10;
-export const catalogOtherProductsPageSizes: readonly number[] = [10, 25, 50];
+export const catalogOtherProductsPageSizes: readonly number[] = [10, 25, 50, 100];
 /** At most twenty custom fields per product, as the server enforces. */
 export const catalogOtherProductsMaxFields = 20;
 /** A product name is 3-64 bytes of trimmed UTF-8, unique among the active products. */
@@ -303,7 +303,7 @@ export function parseCatalogOtherProduct(raw: string): CatalogOtherProductRecord
 export function parseCatalogOtherProductPage(raw: string): CatalogOtherProductPage {
   const record = response(decode(raw), ['products', 'page', 'page_size', 'total_products']);
   const page = integer(record.page, 1, catalogPricesMaxPage);
-  const page_size = integer(record.page_size, 10, 50);
+  const page_size = integer(record.page_size, 10, 100);
   if (!catalogOtherProductsPageSizes.includes(page_size)) return invalidResponse();
   const total_products = integer(record.total_products, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.products) || record.products.length > page_size) return invalidResponse();

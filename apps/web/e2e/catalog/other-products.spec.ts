@@ -28,8 +28,11 @@ test('el Almacén crea un producto con sus campos y el catálogo lo publica', as
   await expect(page.getByRole('button', { name: 'Otros productos', exact: true }))
     .toHaveAttribute('aria-pressed', 'true');
   expect(new URL(page.url()).hash).toBe('#/catalogo/otros-productos');
+  await expect(page.getByLabel('Productos por página').locator('option')).toHaveText(['10', '25', '50', '100']);
 
-  const create = page.getByRole('region', { name: 'Nuevo producto' });
+  await page.getByRole('button', { name: 'Nuevo producto' }).click();
+  const create = page.getByRole('dialog', { name: 'Nuevo producto' });
+  await expect(create).toBeVisible();
   await create.getByLabel('Nombre', { exact: true }).fill(name);
 
   // El primer campo es un número con su unidad.
@@ -56,8 +59,8 @@ test('el Almacén crea un producto con sus campos y el catálogo lo publica', as
   if (created === undefined) throw new Error('la confirmación del producto no nombra el identificador');
   await expect(notice).toHaveText(`Producto #${created} creado: ${name} · 2 campos.`);
 
-  // El formulario vuelve a su fila vacía y la lista publica el producto con sus campos.
-  await expect(create.getByLabel('Nombre', { exact: true })).toHaveValue('');
+  // El drawer se cierra y la lista publica el producto con sus campos.
+  await expect(create).toHaveCount(0);
   await page.getByLabel('Buscar producto').fill(name);
   const row = page.locator(`tr[data-product-id="${created}"]`);
   await expect(row).toBeVisible();
@@ -98,8 +101,9 @@ test('el Almacén edita un producto y la edición reemplaza sus campos', async (
     .toHaveText(['volumen en L: 5 L', 'origen: importado']);
 
   await row.getByRole('button', { name: `Editar ${original}` }).click();
-  const editor = page.getByRole('form', { name: `Editar ${original}` });
+  const editor = page.getByRole('dialog', { name: `Editar ${original}` });
   await expect(editor).toBeVisible();
+  await expect(editor).toContainText('Otros productos · 2 campos');
   await expect(editor.getByText('La edición reemplaza todos los campos del producto: los que quites no se'
     + ' conservan y los nuevos se guardan en su lugar.')).toBeVisible();
 
@@ -141,7 +145,7 @@ test('el Almacén retira un producto y el catálogo deja de publicarlo', async (
   await row.getByRole('button', { name: `Retirar ${name}` }).click();
 
   // La confirmación es la que la pantalla publica: el retiro es de una sola vía y tiene su condición.
-  const confirmation = page.getByRole('group', { name: `Retirar ${name}` });
+  const confirmation = page.getByRole('dialog', { name: `Retirar ${name}` });
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText('lo saca del catálogo para siempre: no se puede volver a activar');
   await expect(confirmation).toContainText('Sus existencias deben estar en cero y no puede tener transferencias pendientes.');
@@ -152,7 +156,9 @@ test('el Almacén retira un producto y el catálogo deja de publicarlo', async (
   await expect(notice).toHaveText(
     `Producto #${product.id} retirado. No se puede volver a activar y deja de aparecer en el catálogo.`);
   await expect(row).toHaveCount(0);
-  await expect(page.getByText('Sin productos para esta consulta.')).toBeVisible();
+  const empty = page.getByRole('region', { name: 'Estado sin resultados' });
+  await expect(empty).toBeVisible();
+  await expect(empty).toContainText(`Sin productos para «${name}»`);
 
   // Y lo persistido: el producto ya no está en la lista activa del contrato.
   expect(await findOtherProduct(warehouse, name)).toBeNull();
