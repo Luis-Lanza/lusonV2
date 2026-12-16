@@ -328,3 +328,45 @@
   .stock-history-table { min-width: 0; }
   .stock-history-table .stock-row-actions button { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* Shortcuts and paste batch: the visible keys, the header action and the overlay
+   preview, built only from the tokens declared in style.css and the section's
+   44px targets. */
+.stock-panel-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: 8px; min-width: 0; }
+.stock-paste-open { min-height: 44px; padding: 8px 10px; gap: 6px; border-color: var(--muted);
+  color: var(--wine); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.stock-paste-open:hover { border-color: var(--wine); background: var(--tint); }
+.stock-paste-open kbd, .stock-shortcuts kbd { font-family: inherit; font-size: 11px; padding: 2px 6px;
+  border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 3px; background: #fff;
+  color: var(--muted); white-space: nowrap; }
+.stock-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0;
+  color: var(--muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.stock-paste-modal { width: min(680px, 100%); max-width: 100%; }
+.stock-paste-body { overflow-x: hidden; }
+.stock-paste-field { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; }
+.stock-paste-field textarea { width: 100%; max-width: 100%; min-height: 120px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #fff; color: #242124;
+  font-family: inherit; font-size: 13px; line-height: 1.6; resize: vertical; }
+.stock-entry textarea:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.stock-paste-preview { display: grid; gap: 10px; min-width: 0; padding: 12px; background: var(--page);
+  border: 1px solid var(--border); border-radius: 4px; }
+.stock-paste-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0;
+  color: var(--muted); font-size: 12px; line-height: 1.6; }
+.stock-paste-summary b { color: #242124; font-variant-numeric: tabular-nums; }
+.stock-paste-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.stock-paste-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+  min-width: 0; font-size: 12px; line-height: 1.6; }
+.stock-paste-line, .stock-paste-match { min-width: 0; overflow-wrap: anywhere; }
+.stock-paste-line { color: var(--muted); }
+.stock-paste-line strong { color: #242124; font-weight: 600; }
+.stock-paste-match { color: #242124; font-weight: 600; }
+.stock-paste-rows .stock-pill { white-space: normal; overflow-wrap: anywhere; }
+.stock-paste-excess { margin: 0; color: #805400; font-size: 12px; line-height: 1.6;
+  overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .stock-panel-actions { justify-content: flex-start; }
+  .stock-paste-open { width: 100%; justify-content: center; white-space: normal; }
+  .stock-paste-body { padding: 16px; }
+  .stock-paste-preview { padding: 10px; }
+}

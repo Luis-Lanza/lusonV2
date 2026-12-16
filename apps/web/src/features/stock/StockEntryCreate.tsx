@@ -4,7 +4,7 @@ import { identityOf, validSearch } from '../../domains/model';
 import { createStockEntryAPI, StockEntryAPIError } from './stockEntryAPI';
 import {
   canonicalStockEntryInput, newStockEntryOperationKey, stockEntryDocumentSummary, stockEntryErrorMessages,
-  stockEntryFailureIsDefinite, stockEntryKindLabels, stockEntryKinds, stockEntryMaxNote,
+  stockEntryFailureIsDefinite, stockEntryKindLabels, stockEntryKinds, stockEntryMaxLines, stockEntryMaxNote,
   stockEntryMaxQuantity,
   groupSupplierCatalog, supplierCatalogGroupDraftUnits, supplierCatalogGroupKeyOf, supplierCatalogProductCount,
   supplierCatalogProductDraftUnits,
@@ -13,6 +13,7 @@ import {
   type StockEntryErrorCode, type StockEntryInput, type SupplierCatalogProduct, type SupplierCatalogRow,
   type SupplierChoice,
 } from './stockEntryModel';
+import { parseStockEntryPaste, previewStockEntryPaste, type StockEntryPasteProblem } from './stockEntryPaste';
 import { stockWindowFallbackViewport, stockWindowRange, stockWindowRowHeight } from './stockEntryWindow';
 import './stock-entry.css';
 
@@ -66,6 +67,18 @@ const lineName = (line: VariantIdentity) =>
   line.battery === null ? line.name : `${line.name} polaridad ${line.battery.polarity}`;
 const lineDetail = (line: VariantIdentity) =>
   line.battery === null ? line.detail : `${line.battery.capacity_ah} Ah · Polaridad ${line.battery.polarity}`;
+// The paste preview names every reason a pasted line cannot join the document,
+// in the same Spanish the rest of the desk speaks.
+function pasteProblemLabel(problem: StockEntryPasteProblem | null): string {
+  switch (problem) {
+    case 'duplicate': return 'Duplicada: ya está en el documento';
+    case 'unmatched': return 'Sin coincidencia en el catálogo';
+    case 'invalid-quantity': return 'Cantidad inválida';
+    case 'missing-product': return 'Falta el producto';
+    case 'excess': return `Supera el máximo de ${stockEntryMaxLines} líneas`;
+    default: return 'Se agrega';
+  }
+}
 
 export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onBack }: StockEntryCreateProps) {
   const api = useMemo(() => createStockEntryAPI(fetcher), [fetcher]);
@@ -92,6 +105,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
   const [expandedGroups, setExpandedGroups] = useState<readonly string[] | 'all' | null>(null);
   const [lines, setLines] = useState<readonly DocumentLine[]>([]);
   const [note, setNote] = useState('');
+  const [pasteText, setPasteText] = useState('');
+  const [pasteOpen, setPasteOpen] = useState<{ trigger: HTMLElement | null } | null>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [catalogScrollTop, setCatalogScrollTop] = useState(0);
@@ -106,6 +121,16 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
   const lifetime = useRef(new AbortController());
   const mounted = useRef(true);
   const pending = useRef(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const pasteButton = useRef<HTMLButtonElement>(null);
+  const pasteDialog = useRef<HTMLElement>(null);
+  const pasteTextarea = useRef<HTMLTextAreaElement>(null);
+  const pasteRows = useMemo(() => parseStockEntryPaste(pasteText), [pasteText]);
+  const pasteDocumentLines = useMemo(() => lines.map(line => ({ variant_id: line.variant_id })), [lines]);
+  const pastePreview = useMemo(
+    () => previewStockEntryPaste(pasteRows, catalog.items, pasteDocumentLines),
+    [pasteRows, catalog.items, pasteDocumentLines],
+  );
   // One key per unchanged draft: an uncertain retry replays exactly, an edit becomes a new document.
   const operationKey = useRef<string | null>(null);
   useEffect(() => {
@@ -298,6 +323,75 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
     forgetAttempt(); setStatus('');
     setLines(lines.filter(line => line.variant_id !== variant));
   }
+  const openPaste = useCallback((trigger: HTMLElement | null) => {
+    if (busy || pending.current || supplierSwitch || kindSwitch || pasteOpen) return;
+    setPasteText('');
+    setPasteOpen({ trigger: trigger ?? pasteButton.current });
+  }, [busy, supplierSwitch, kindSwitch, pasteOpen]);
+  function restorePasteFocus(target: HTMLElement | null) {
+    const element = target !== null && target.isConnected ? target : pasteButton.current;
+    if (element?.isConnected) element.focus();
+  }
+  function closePaste() {
+    const trigger = pasteOpen?.trigger ?? null;
+    setPasteOpen(null);
+    setPasteText('');
+    restorePasteFocus(trigger);
+  }
+  function applyPaste() {
+    if (busy || pending.current || pastePreview.totals.added === 0) return;
+    const added: DocumentLine[] = [];
+    for (const row of pastePreview.rows) {
+      if (row.problem !== null || row.variant_id === null || row.source.quantity === null) continue;
+      const source = catalog.items.find(item => item.variant_id === row.variant_id);
+      if (source === undefined) continue;
+      added.push({ ...identityOf(source), quantity: String(row.source.quantity) });
+    }
+    if (added.length === 0) return;
+    const trigger = pasteOpen?.trigger ?? null;
+    const excess = pastePreview.totals.excess;
+    forgetAttempt();
+    setLines([...lines, ...added]);
+    const verb = added.length === 1 ? 'Se agregó' : 'Se agregaron';
+    const message = `${verb} ${countLabel(added.length, 'línea', 'líneas')} al documento.`;
+    setStatus(excess > 0
+      ? `${message} ${countLabel(excess, 'línea', 'líneas')} no se ${excess === 1 ? 'agregó' : 'agregaron'}: `
+        + `el documento admite hasta ${stockEntryMaxLines} líneas.`
+      : message);
+    setPasteOpen(null);
+    setPasteText('');
+    restorePasteFocus(trigger);
+  }
+  // The overlay opens with its textarea ready for paste.
+  useEffect(() => {
+    if (pasteOpen) pasteTextarea.current?.focus();
+  }, [pasteOpen]);
+  // The desk shortcuts stay inert whenever another dialog owns the screen.
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const editing = target !== null
+        && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'
+          || target.isContentEditable);
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !editing) {
+        if (supplier === null || kind === null || supplierSwitch || kindSwitch || pasteOpen) return;
+        const field = searchInput.current;
+        if (field === null || !field.isConnected) return;
+        event.preventDefault();
+        field.focus();
+        return;
+      }
+      if (event.key.toLowerCase() === 'p' && event.altKey && !event.ctrlKey && !event.metaKey) {
+        if (supplier === null || kind === null || busy || supplierSwitch || kindSwitch || pasteOpen) return;
+        event.preventDefault();
+        const active = document.activeElement;
+        const focused = active instanceof HTMLElement && active !== document.body ? active : pasteButton.current;
+        openPaste(focused);
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [supplier, kind, busy, supplierSwitch, kindSwitch, pasteOpen, openPaste]);
 
   const quantitiesValid = lines.every(line => validStockQuantity(Number(line.quantity)));
   const totalUnits = lines.reduce((total, line) => total + (validStockQuantity(Number(line.quantity)) ? Number(line.quantity) : 0), 0);
@@ -500,12 +594,28 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
           <div><h2 id="stock-catalog-title">Catálogo</h2>
             <p className="stock-hint">{`${supplier.name} · ${stockEntryKindLabels[kind]} · ${countLabel(catalogGroups.length,
               kind === 'battery' ? 'marca' : 'grupo', kind === 'battery' ? 'marcas' : 'grupos')}`}</p></div>
-          <span className="stock-tag">{countLabel(catalogProducts, 'producto', 'productos')}</span>
+          <div className="stock-panel-actions">
+            <span className="stock-tag">{countLabel(catalogProducts, 'producto', 'productos')}</span>
+            <button ref={pasteButton} type="button" className="stock-paste-open" aria-haspopup="dialog"
+              aria-label="Pegar lote" aria-keyshortcuts="Alt+P" disabled={busy}
+              onClick={event => openPaste(event.currentTarget)}>Pegar lote <kbd>Alt+P</kbd></button>
+          </div>
         </div>
         <label className="stock-search">{kind === 'other' ? 'Buscar nombre o dato del producto' : 'Buscar marca, modelo o capacidad'}
-          <input type="search" value={search} placeholder={kind === 'other' ? 'Agua acidulada, 5 L' : 'NS40ZL, TOYO, 45 Ah'}
-            onChange={event => { setSearch(event.target.value); setCatalogScrollTop(0); }} />
+          <input ref={searchInput} type="search" value={search} aria-describedby="stock-entry-shortcuts"
+            aria-keyshortcuts="/"
+            placeholder={kind === 'other' ? 'Agua acidulada, 5 L · / para buscar' : 'NS40ZL, TOYO, 45 Ah · / para buscar'}
+            onChange={event => { setSearch(event.target.value); setCatalogScrollTop(0); }}
+            onKeyDown={event => {
+              if (event.key !== 'Enter') return;
+              const first = catalog.items.find(item => offered.current.has(item.variant_id));
+              if (first === undefined) return;
+              event.preventDefault();
+              add(first, supplierCatalogGroupKeyOf(catalogGroups, first.variant_id));
+              searchInput.current?.focus();
+            }} />
         </label>
+        <p className="stock-shortcuts" id="stock-entry-shortcuts"><kbd>/</kbd> enfoca la búsqueda · <kbd>Enter</kbd> agrega el primer resultado · <kbd>Alt</kbd>+<kbd>P</kbd> pega lote · <kbd>Esc</kbd> cierra</p>
         {catalog.phase === 'ready' && catalog.items.length > 0 && <>
           <section className="stock-catalog-scroll" aria-label="Productos del catálogo"
             ref={measureCatalogScroll}
@@ -730,6 +840,56 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
       <footer><button type="button" disabled={busy} onClick={closeKindSwitch}>Cancelar</button>
         <button type="button" className="primary" disabled={busy}
           onClick={() => applyKind(kindSwitch.next)}>Descartar borrador y cambiar tipo</button></footer>
+    </section></div>}
+    {pasteOpen && <div className="transfer-decision-backdrop"><section ref={pasteDialog} tabIndex={-1}
+      className="transfer-decision-modal stock-paste-modal" role="dialog" aria-modal="true"
+      aria-labelledby="stock-paste-title" aria-describedby="stock-paste-help"
+      onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); closePaste(); return; }
+        trapFocus(event, pasteDialog.current);
+      }}>
+      <header><div><h2 id="stock-paste-title">Pegar lote</h2>
+        <p id="stock-paste-help">Una línea por producto: SKU o modelo y cantidad opcional (1 si se omite), separados por espacio o tabulación.</p></div>
+        <button type="button" aria-label="Cerrar pegar lote" disabled={busy} onClick={closePaste}>×</button></header>
+      <div className="stock-detail-body stock-paste-body">
+        <label className="stock-paste-field">Líneas para pegar
+          <textarea ref={pasteTextarea} rows={5} spellCheck={false} value={pasteText}
+            aria-describedby="stock-paste-help" placeholder={'NS60L 2\n55D23L 3'}
+            onChange={event => setPasteText(event.target.value)} />
+        </label>
+        <div className="stock-paste-preview" role="status" aria-live="polite" aria-label="Vista previa del lote">
+          {pastePreview.rows.length === 0
+            ? <p className="stock-hint">Pegá una o más líneas para ver la vista previa.</p>
+            : <>
+              <p className="stock-paste-summary">
+                <span><b>{pastePreview.totals.rows}</b> {pastePreview.totals.rows === 1 ? 'línea detectada' : 'líneas detectadas'}</span>
+                <span><b>{pastePreview.totals.added}</b> para agregar</span>
+                {pastePreview.totals.rejected > 0 && <span><b>{pastePreview.totals.rejected}</b> {pastePreview.totals.rejected === 1 ? 'rechazada' : 'rechazadas'}</span>}
+                {pastePreview.totals.excess > 0 && <span><b>{pastePreview.totals.excess}</b> por encima de {pastePreview.totals.maxLines} líneas</span>}
+              </p>
+              <ul className="stock-paste-rows" aria-label="Detalle de líneas pegadas">
+                {pastePreview.rows.map(row => {
+                  const source = row.variant_id === null ? null
+                    : catalog.items.find(item => item.variant_id === row.variant_id) ?? null;
+                  return <li key={row.source.line} data-problem={row.problem ?? 'ok'}>
+                    <span className="stock-paste-line">{`Línea ${row.source.line}:`} <strong>{row.source.text}</strong></span>
+                    {source !== null && <span className="stock-paste-match">{`${lineName(source)}${row.source.quantity === null ? '' : ` · ${row.source.quantity} u.`}`}</span>}
+                    <span className={row.problem === null ? 'stock-pill ok' : 'stock-pill warn'}>
+                      {pasteProblemLabel(row.problem)}
+                    </span>
+                  </li>;
+                })}
+              </ul>
+              {pastePreview.totals.excess > 0 && <p className="stock-paste-excess">
+                {`El documento admite hasta ${stockEntryMaxLines} líneas: ${pastePreview.totals.excess === 1
+                  ? 'la línea excedente no se agrega.' : 'las líneas excedentes no se agregan.'}`}
+              </p>}
+            </>}
+        </div>
+      </div>
+      <footer><button type="button" onClick={closePaste} disabled={busy}>Cancelar</button>
+        <button type="button" className="primary" disabled={busy || pastePreview.totals.added === 0}
+          onClick={applyPaste}>Agregar al documento</button></footer>
     </section></div>}
   </section>;
 }
