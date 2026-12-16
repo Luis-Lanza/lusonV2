@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-historial-documento-modal.html",
+  "handoffs": {
+    "01-historial-documento-modal.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-16T17:18:02.666Z",
+      "startedAt": "2026-12-16T17:18:24.758Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/ajustes-almacen-redisenio-visual.md",
+      "note": "implement wins形式和: implementando la dirección 01 en features/stock (historial con búsqueda+filtro, drawer de documento, captura con paginador毁ador y bandeja, contra-asiento modal)."
+    }
+  }
+}

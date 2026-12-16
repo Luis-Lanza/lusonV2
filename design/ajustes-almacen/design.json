@@ -1,0 +1,28 @@
+{
+  "title": "Ajustes del almacén: historial y documento",
+  "brief": "Rediseño de la pantalla Ajustes del almacén (#/ajustes) con historial y captura para 50-100 baterías",
+  "feature": "odd/tasks/ajustes-almacen-redisenio-visual.md",
+  "artboards": [
+    {
+      "file": "01-historial-documento-modal.html",
+      "title": "Historial denso y documento en drawer",
+      "tradeoff": "La tabla del historial queda limpia y el documento se lee sin perder la lista; en pantallas angostas el drawer tapa el historial.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-mesa-de-captura.html",
+      "title": "Mesa de captura con bandeja de líneas",
+      "tradeoff": "La captura de 50-100 baterías está toda en una mesa verificable; el historial pasa a segundo plano.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-rail-de-documentos.html",
+      "title": "Riel de documentos y documento en su panel",
+      "tradeoff": "Se lee un ajuste completo sin modal y la lista queda siempre a la vista; consume más ancho horizontal.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

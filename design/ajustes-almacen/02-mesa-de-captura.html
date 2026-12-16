@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Ajustes del almacén: mesa de captura con bandeja de líneas contadas, historial compacto, detalle y contra-asiento.">
+<title>Mesa de captura · Ajustes del almacén · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;--soft:0 1px 2px #2421240D;--modal:0 20px 50px #24212433}
+html,body{margin:0}
+body{font:13px/1.45 sans-serif;color:var(--ink);background:var(--page)}
+h1,h2,h3,p,dl,dd,dt{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:8px 12px;min-height:44px;font-size:12px;font-weight:500}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed}
+button:hover:not(:disabled){background:var(--tint)}
+button.primary:hover:not(:disabled){background:var(--hover)}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select{padding:8px 10px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+label{display:grid;gap:5px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);min-width:0}
+@media (prefers-reduced-motion:no-preference){button{transition:background .15s ease,transform .15s ease}button:active{transform:translateY(1px)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+.skip{position:absolute;top:-60px;left:12px;z-index:99;background:var(--surface);color:var(--wine);padding:10px 12px;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:8px}
+.board{width:1440px;height:900px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;position:relative;background:var(--page)}
+.tabsbar{height:44px;flex:0 0 44px;background:var(--ink);color:var(--surface);display:flex;align-items:center;gap:8px;padding:0 14px}
+.tabsbar span{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--border);margin-right:4px}
+.tabsbar button{min-height:32px;padding:3px 11px;border:1px solid var(--surface);background:transparent;color:var(--surface);font-size:12px;border-radius:4px}
+.tabsbar button:hover:not(:disabled){background:var(--tint);color:var(--ink);border-color:var(--tint)}
+.tabsbar button[aria-pressed="true"]{background:var(--surface);color:var(--ink);font-weight:600}
+.tabsbar :focus-visible{outline:2px solid var(--surface);outline-offset:2px}
+.app{flex:1;min-height:0;display:flex;position:relative}
+aside.nav{flex:0 0 240px;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;gap:10px}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 4px 12px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:7px 8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px;display:block}
+.brand small{display:block}
+.nav-links{display:grid;gap:4px}
+.nav-links button{text-align:left;border:0;padding:10px 12px;font-size:12px;min-height:40px;font-weight:500;background:transparent;border-radius:0;color:var(--ink)}
+.nav-links button.active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{margin-top:auto;padding:10px 12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.identity strong{font-size:12.5px;display:block}
+.identity small{display:block;margin-top:4px}
+.col{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{height:56px;flex:0 0 56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;display:flex;justify-content:space-between;align-items:center}
+.topbar strong{font-size:18px;font-weight:600}
+.loc{font-size:12px;color:var(--muted)}
+.loc b{color:var(--ink);font-weight:600}
+main{flex:1;min-height:0;padding:12px 24px 14px 32px;display:flex;flex-direction:column}
+.view{display:none;flex:1;min-height:0;flex-direction:column}
+.view.on{display:flex}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:10px}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.head p{color:var(--muted);font-size:12.5px;margin-top:4px;max-width:80ch}
+.head p strong{color:var(--ink);font-weight:600}
+.hint{font-size:12px;color:var(--muted)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:var(--soft);min-width:0;min-height:0;display:flex;flex-direction:column}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.panel-head h2{font-size:18px}
+.tag{display:inline-block;padding:3px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;font-size:11px;color:var(--muted);white-space:nowrap}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.wine{background:var(--tint);color:var(--wine)}
+.kind-chip{display:inline-block;padding:2px 7px;border-radius:3px;background:var(--tint);color:var(--wine);font-size:11px;font-weight:600}
+.tabs{display:flex;gap:4px}
+.tabs button{min-height:44px;padding:6px 12px;font-size:12px;color:var(--muted)}
+.tabs button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+.desk{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:14px;flex:1;min-height:0}
+.cat .pad,.hist .pad{padding:10px 16px}
+.cat .pad{border-bottom:1px solid var(--border);display:grid;gap:8px}
+.cat-tools{display:grid;grid-template-columns:minmax(0,1fr) 140px 160px;gap:8px;align-items:end}
+.notes{background:var(--tint);border-radius:6px;padding:7px 10px;display:grid;gap:2px;font-size:12px}
+.notes .kind-line{color:var(--wine);font-weight:600}
+.notes .blind{color:var(--ink)}
+.twrap{overflow:auto;flex:1;min-height:0;border-top:1px solid var(--border)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+caption{text-align:left;font-size:12px;color:var(--muted);padding:6px 0}
+th{position:sticky;top:0;z-index:1;background:var(--page);height:40px;padding:6px 10px;text-align:left;font-size:11px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);font-weight:600;border-bottom:1px solid var(--border)}
+td{height:44px;padding:4px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+tbody tr:hover td{background:var(--page)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.counted td:first-child{box-shadow:inset 3px 0 0 var(--wine)}
+.pol{display:inline-block;padding:1px 7px;border:1px solid var(--border);border-radius:3px;background:var(--page);font-size:11px;font-weight:600}
+.qty{width:92px;min-height:44px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+td .qty{display:block;margin-left:auto}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted)}
+.pager .btns{display:flex;align-items:center;gap:6px}
+.pager button{min-height:40px;padding:4px 10px;font-size:12px}
+.pager .cur{background:var(--wine);color:var(--surface);border:1px solid var(--wine);border-radius:4px;min-height:40px;padding:4px 11px;font-weight:600;font-variant-numeric:tabular-nums}
+.pager select{width:auto;min-height:40px;font-size:12px;padding:4px 8px}
+.tray-head{padding:12px 14px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.tray-head h2{font-size:18px}
+.tray-head p{font-size:12px;color:var(--muted);margin-top:2px}
+.tray-list{flex:1;min-height:0;overflow:auto;border-top:1px solid var(--border)}
+.tray-list th{height:36px;padding:4px 10px}
+.tray-list td{height:52px;padding:3px 10px}
+.tray-list td:nth-child(2){width:92px}
+.tray-list td:last-child,.tray-list th:last-child{width:56px;text-align:center}
+.tray-row strong{font-size:12.5px}
+.tray-row small{display:block;font-size:11px;margin-top:1px;font-variant-numeric:tabular-nums}
+.tray-row input{width:76px;min-height:44px;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.tray-row button{min-height:44px;width:44px;padding:0;font-size:16px;color:var(--muted)}
+.tray-list th.num{text-align:right}
+.tray-foot{border-top:1px solid var(--border);padding:9px 14px 12px;display:grid;gap:8px}
+.totals{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.totals dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.totals dd{font-size:20px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hist-tools{display:grid;grid-template-columns:minmax(0,1fr) 170px 180px;gap:8px;align-items:end;margin:10px 0 8px}
+.hist table td{height:50px}
+.doc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine);background:transparent;border:0;padding:4px 0;min-height:40px;text-decoration:underline;text-underline-offset:2px}
+.doc:hover:not(:disabled){background:var(--tint)}
+.row-action{min-height:40px;padding:4px 10px;font-size:12px}
+.neg{color:var(--short-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.pos{color:var(--ok-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.zero{color:var(--muted);font-variant-numeric:tabular-nums}
+.overlay{position:absolute;inset:0;background:rgb(36 33 36 / 45%);display:none;align-items:center;justify-content:center;z-index:40;padding:16px}
+.overlay.on{display:flex}
+.modal{background:var(--surface);border-radius:6px;box-shadow:var(--modal);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
+.modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:14px 20px;border-bottom:1px solid var(--border)}
+.modal-head h2{font-size:18px}
+.modal-head p{font-size:12px;color:var(--muted);margin-top:2px}
+.x{width:44px;height:44px;padding:0;border:1px solid var(--muted);color:var(--muted);font-size:18px;line-height:1}
+.modal-body{padding:14px 20px;overflow:auto;display:grid;gap:10px;min-height:0}
+.modal-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 20px;border-top:1px solid var(--border)}
+.modal-foot .btns{display:flex;gap:8px;flex:0 0 auto}
+.modal-foot p{font-size:12px;color:var(--muted);max-width:62ch}
+.summary{display:grid;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.summary>div{background:var(--page);padding:8px 10px}
+.summary dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.summary dd{font-size:13px;font-weight:600;margin-top:2px}
+.s4{grid-template-columns:repeat(4,1fr)}
+.s2{grid-template-columns:repeat(2,1fr)}
+.detail-modal{width:940px}
+.detail-lines{max-height:340px;overflow:auto;border:1px solid var(--border);border-radius:4px}
+.detail-lines th{top:0}
+.reversal-modal{width:580px}
+.alert{background:var(--short-bg);border:1px solid var(--short-border);color:var(--short-ink);border-radius:4px;padding:8px 10px;font-size:12px}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Saltar al contenido</a>
+<div class="board">
+  <div class="tabsbar" role="group" aria-label="Vistas del artboard">
+    <span>Artboard · vistas</span>
+    <button type="button" data-view="captura" aria-pressed="true">Mesa de captura</button>
+    <button type="button" data-view="historial" aria-pressed="false">Historial</button>
+    <button type="button" data-view="detalle" aria-pressed="false">Detalle del documento</button>
+    <button type="button" data-view="reversal" aria-pressed="false">Contra-asiento</button>
+  </div>
+  <div class="app">
+    <aside class="nav" aria-label="Navegación principal">
+      <div class="brand"><div class="logo" aria-hidden="true">L</div><div><strong>Luson</strong><small>Almacén central</small></div></div>
+      <nav class="nav-links">
+        <button type="button">Inicio</button>
+        <button type="button">Punto de venta</button>
+        <button type="button">Ingresos</button>
+        <button type="button" class="active" aria-current="page">Ajustes</button>
+        <button type="button">Transferencias</button>
+        <button type="button">Catálogo</button>
+        <button type="button">Caja</button>
+        <button type="button">Administración</button>
+      </nav>
+      <div class="identity"><strong>Almacén Central</strong><small>Sesión de almacén</small></div>
+    </aside>
+    <div class="col">
+      <header class="topbar"><strong>Ajustes</strong><span class="loc">Ubicación: <b>Almacén Central</b></span></header>
+      <main id="main">
+        <!-- 1 · Mesa de captura -->
+        <section class="view on" id="v-captura" aria-labelledby="cap-title">
+          <div class="head">
+            <div>
+              <p class="eyebrow">Almacén Central / Ajustes</p>
+              <h1 id="cap-title">Nuevo ajuste</h1>
+              <p>Almacén Central · un documento puntual por conteo. El ajuste mueve el stock vendible de <strong>Almacén Central</strong>.</p>
+            </div>
+            <span class="tag wine">Borrador sin aplicar</span>
+          </div>
+          <div class="desk">
+            <div class="panel cat" aria-labelledby="cat-title">
+              <div class="pad">
+                <div class="panel-head">
+                  <h2 id="cat-title">Catálogo del local</h2>
+                  <div class="tabs" role="tablist" aria-label="Tipo de producto del ajuste">
+                    <button type="button" role="tab" aria-selected="true">Baterías</button>
+                    <button type="button" role="tab" aria-selected="false">Otros productos</button>
+                  </div>
+                  <span class="tag">96 variantes</span>
+                  <span class="tag">25 por página</span>
+                </div>
+                <div class="cat-tools">
+                  <label>Buscar variante<input type="search" placeholder="NS40ZL, TOYO, 45 Ah" aria-label="Buscar variante"></label>
+                  <label>Marca<select aria-label="Filtrar por marca"><option>Todas</option><option>SGD</option><option>TOYO</option></select></label>
+                  <label>Capacidad<select aria-label="Filtrar por capacidad"><option>Todas</option><option>35–45 Ah</option><option>50–70 Ah</option><option>75–100 Ah</option></select></label>
+                </div>
+                <div class="notes" role="note">
+                  <p class="kind-line">Este ajuste es de Baterías. Un documento nunca mezcla los dos tipos.</p>
+                  <p class="blind">Conteo ciego. No se muestra el stock esperado. Cargá lo que contaste; la diferencia se conoce al aplicar.</p>
+                </div>
+              </div>
+              <div class="twrap">
+                <table>
+                  <caption class="sr-only" style="position:absolute;left:-9999px">Variantes del catálogo de Almacén Central para contar</caption>
+                  <thead><tr><th scope="col" style="width:38%">Producto</th><th scope="col" style="width:16%">Capacidad</th><th scope="col" style="width:14%">Polaridad</th><th scope="col" class="num" style="width:32%">Contado</th></tr></thead>
+                  <tbody id="catBody"></tbody>
+                </table>
+              </div>
+              <div class="pager">
+                <span>Mostrando 1–25 de 96 · Página 1 de 4</span>
+                <div class="btns" role="group" aria-label="Paginación del catálogo">
+                  <button type="button" disabled aria-label="Página anterior">← Anterior</button>
+                  <span class="cur" aria-current="page">1</span>
+                  <button type="button" aria-label="Página siguiente">Siguiente →</button>
+                </div>
+              </div>
+            </div>
+            <div class="panel tray" aria-labelledby="tray-title">
+              <div class="tray-head">
+                <div><h2 id="tray-title">Bandeja de conteo</h2><p id="traySub">Documento de Baterías · 64 líneas cargadas</p></div>
+                <span class="tag wine" id="countTag">64 de 190 líneas</span>
+              </div>
+              <div class="tray-list">
+                <table>
+                  <caption class="sr-only" style="position:absolute;left:-9999px">Líneas contadas del borrador de ajuste</caption>
+                  <thead><tr><th scope="col">Producto</th><th scope="col" class="num">Contado</th><th scope="col">Quitar</th></tr></thead>
+                  <tbody id="trayList"></tbody>
+                </table>
+              </div>
+              <div class="tray-foot">
+                <dl class="totals">
+                  <div><dt>Variantes contadas</dt><dd id="linesDD">64</dd></div>
+                  <div><dt>Total contado</dt><dd id="qtyDD">0</dd></div>
+                </dl>
+                <label for="adj-motive">Motivo del ajuste
+                  <select id="adj-motive"><option value="">Elegí un motivo</option><option>Conteo físico periódico</option><option>Merma o rotura</option><option>Diferencia detectada en preparación</option><option>Otro</option></select>
+                </label>
+                <div class="actions">
+                  <button type="button" data-view="historial">Cancelar</button>
+                  <button type="button" class="primary">Aplicar ajuste</button>
+                </div>
+                <p class="hint">El motivo es obligatorio al aplicar; el documento queda inmutable.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2 · Historial compacto -->
+        <section class="view" id="v-historial" aria-labelledby="hist-title">
+          <div class="head">
+            <div>
+              <p class="eyebrow">Almacén Central / Ajustes</p>
+              <h1 id="hist-title">Historial de ajustes</h1>
+              <p>Cada ajuste es un documento inmutable con el esperado, lo contado y la diferencia. Las correcciones son contra-asientos.</p>
+              <p class="hint">El ajuste mueve el stock vendible de <strong>Almacén Central</strong>.</p>
+            </div>
+            <button type="button" class="primary" data-view="captura">Nuevo ajuste</button>
+          </div>
+          <div class="panel hist" aria-labelledby="docs-title">
+            <div class="pad">
+              <div class="panel-head">
+                <div><h2 id="docs-title">Documentos</h2><p class="hint">Abrí un documento para ver sus líneas con esperado, contado y diferencia.</p></div>
+                <span class="tag">84 documentos</span>
+              </div>
+              <div class="hist-tools">
+                <label>Buscar documento o motivo<input type="search" placeholder="Documento, motivo o detalle" aria-label="Buscar en el historial"></label>
+                <label>Tipo<select aria-label="Filtrar por tipo"><option>Todos</option><option>Baterías</option><option>Otros productos</option></select></label>
+                <label>Estado<select aria-label="Filtrar por estado"><option>Todos</option><option>Aplicado</option><option>Revertido</option><option>Contra-asiento</option></select></label>
+              </div>
+            </div>
+            <div class="twrap">
+              <table>
+                <thead><tr><th scope="col">Documento</th><th scope="col">Tipo</th><th scope="col">Fecha</th><th scope="col">Motivo</th><th scope="col" class="num">Líneas</th><th scope="col" class="num">Diferencia</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
+                <tbody id="histBody"></tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>Mostrando 1–25 de 84</span>
+              <label style="display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-weight:500;font-size:12px">Ajustes por página
+                <select aria-label="Ajustes por página"><option>10</option><option selected>25</option><option>50</option></select>
+              </label>
+              <div class="btns" role="group" aria-label="Paginación del historial de ajustes">
+                <button type="button" disabled>← Anterior</button>
+                <span class="cur" aria-current="page">1</span>
+                <button type="button">2</button><button type="button">3</button><button type="button">4</button>
+                <button type="button">Siguiente →</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- 3 · Detalle del documento (modal) -->
+    <div class="overlay" id="ov-detalle" role="presentation">
+      <section class="modal detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+        <header class="modal-head">
+          <div><h2 id="detail-title">Ajuste #1042</h2><p>Baterías · 12 nov 2026, 16:40</p></div>
+          <button type="button" class="x" aria-label="Cerrar el detalle del ajuste" data-view="historial">×</button>
+        </header>
+        <div class="modal-body">
+          <dl class="summary s4">
+            <div><dt>Documento</dt><dd>#1042</dd></div>
+            <div><dt>Fecha</dt><dd>12 nov 2026, 16:40</dd></div>
+            <div><dt>Motivo</dt><dd>Conteo físico periódico</dd></div>
+            <div><dt>Diferencia total</dt><dd><span class="neg">-18</span></dd></div>
+          </dl>
+          <div class="detail-lines">
+            <table>
+              <caption style="padding:6px 10px">Líneas del ajuste #1042 con esperado, contado y diferencia — 64 líneas</caption>
+              <thead><tr><th scope="col">Producto</th><th scope="col">Capacidad</th><th scope="col">Polaridad</th><th scope="col" class="num">Esperado</th><th scope="col" class="num">Contado</th><th scope="col" class="num">Diferencia</th></tr></thead>
+              <tbody id="detailBody"></tbody>
+            </table>
+          </div>
+          <p class="hint">El esperado es la foto del momento del ajuste: el stock actual puede haber cambiado.</p>
+        </div>
+        <footer class="modal-foot">
+          <p>El documento no se edita: las correcciones se registran como un contra-asiento.</p>
+          <div class="btns">
+            <button type="button" data-view="historial">Cerrar</button>
+            <button type="button" class="primary" data-view="reversal">Registrar contra-asiento</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+
+    <!-- 4 · Contra-asiento (modal centrado) -->
+    <div class="overlay" id="ov-reversal" role="presentation">
+      <section class="modal reversal-modal" role="dialog" aria-modal="true" aria-labelledby="rev-title" aria-describedby="rev-notice">
+        <header class="modal-head">
+          <div><h2 id="rev-title">Registrar contra-asiento</h2><p>Documento #1042 · 12 nov 2026, 16:40</p></div>
+          <button type="button" class="x" aria-label="Cerrar contra-asiento" data-view="historial">×</button>
+        </header>
+        <div class="modal-body">
+          <dl class="summary s2">
+            <div><dt>Motivo del original</dt><dd>Conteo físico periódico</dd></div>
+            <div><dt>Líneas</dt><dd>64</dd></div>
+            <div><dt>Diferencia del original</dt><dd><span class="neg">-18</span></dd></div>
+            <div><dt>Diferencia del contra-asiento</dt><dd><span class="pos">+18</span></dd></div>
+          </dl>
+          <p id="rev-notice" class="hint">Se registra un documento nuevo con las líneas espejadas y este motivo. El original nunca cambia: ambos documentos quedan visibles en el historial.</p>
+          <label for="rev-motive">Motivo del contra-asiento
+            <select id="rev-motive" required><option value="">Elegí un motivo</option><option>Conteo físico periódico</option><option>Merma o rotura</option><option>Diferencia detectada en preparación</option><option>Otro</option></select>
+          </label>
+          <p class="hint">Obligatorio: elegí uno de los motivos de la lista.</p>
+          <p class="alert" role="alert">El motivo del contra-asiento es obligatorio: elegí uno de los motivos de la lista.</p>
+        </div>
+        <footer class="modal-foot">
+          <span class="hint">El original y su contra-asiento quedan visibles.</span>
+          <div class="btns">
+            <button type="button" data-view="historial">Cancelar</button>
+            <button type="button" class="primary" disabled>Confirmar contra-asiento</button>
+          </div>
+        </footer>
+      </section>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  var models=[['NS40ZL',40,'L'],['NS60L',60,'L'],['N40',40,'R'],['N40L',40,'L'],['55D26L',55,'L'],['55D26R',55,'R'],['65D26L',65,'L'],['65D26R',65,'R'],['75D26L',75,'L'],['75D26R',75,'R'],['80D26L',80,'L'],['80D26R',80,'R'],['95D31L',95,'L'],['95D31R',95,'R'],['100D31L',100,'L'],['100D31R',100,'R'],['NS40',35,'R'],['NS60',45,'L'],['35-550',35,'L'],['45-600',45,'R'],['60-650',60,'L'],['70-750',70,'R'],['L2',60,'L'],['L3',70,'R'],['D31',90,'L']];
+  var brands=['SGD','TOYO'],variants=[],p,i,m;
+  for(p=0;p<4;p++)for(i=0;i<25;i++){if(variants.length>=96)break;m=models[(i+p*7)%models.length];variants.push({id:variants.length+1,name:m[0],brand:brands[(i+p)%2],cap:m[1],pol:m[2]});}
+  var state=[];
+  for(i=0;i<65;i++){if(i===5)continue;m=variants[i];state.push({id:m.id,name:m.name,brand:m.brand,cap:m.cap,pol:m.pol,qty:4+(i*7)%19});}
+  var $=function(id){return document.getElementById(id);};
+  var catBody=$('catBody'),trayList=$('trayList'),linesDD=$('linesDD'),qtyDD=$('qtyDD'),countTag=$('countTag'),traySub=$('traySub');
+
+  function findLine(id){for(var j=0;j<state.length;j++)if(state[j].id===id)return state[j];return null;}
+  function totals(){
+    var sum=0;for(var j=0;j<state.length;j++)sum+=state[j].qty;
+    linesDD.textContent=state.length;qtyDD.textContent=sum.toLocaleString('es-BO');
+    countTag.textContent=state.length+' de 190 líneas';
+    traySub.textContent='Documento de Baterías · '+state.length+' líneas cargadas';
+  }
+  function renderTray(){
+    trayList.innerHTML=state.map(function(l){
+      return '<tr class="tray-row" data-id="'+l.id+'"><td><strong>'+l.name+'</strong><small>'+l.brand+' · '+l.cap+' Ah · '+l.pol+'</small></td>'+
+        '<td><input type="number" min="0" step="1" inputmode="numeric" aria-label="Contado de '+l.name+'" value="'+l.qty+'"></td>'+
+        '<td><button type="button" aria-label="Quitar '+l.name+' de la bandeja" data-remove="'+l.id+'">×</button></td></tr>';
+    }).join('');
+    totals();
+  }
+  catBody.innerHTML=variants.slice(0,25).map(function(v){
+    var l=findLine(v.id);
+    return '<tr data-id="'+v.id+'"'+(l?' class="counted"':'')+'><td><strong>'+v.name+'</strong> <small>'+v.brand+'</small></td><td>'+v.cap+' Ah</td><td><span class="pol">'+v.pol+'</span></td>'+
+      '<td><input class="qty" type="number" min="0" step="1" inputmode="numeric" placeholder="—" aria-label="Contado de '+v.name+'" value="'+(l?l.qty:'')+'"></td></tr>';
+  }).join('');
+
+  catBody.addEventListener('input',function(e){
+    var inp=e.target;if(!inp.classList.contains('qty'))return;
+    var id=+inp.closest('tr').dataset.id,v=variants[id-1],l=findLine(id),raw=inp.value.trim();
+    if(raw===''){if(l)state=state.filter(function(x){return x.id!==id;});}
+    else{var n=Math.max(0,parseInt(raw,10)||0);if(l)l.qty=n;else state.push({id:v.id,name:v.name,brand:v.brand,cap:v.cap,pol:v.pol,qty:n});}
+    inp.closest('tr').classList.toggle('counted',!!findLine(id));
+    renderTray();
+  });
+  trayList.addEventListener('input',function(e){
+    var inp=e.target;if(inp.tagName!=='INPUT')return;
+    var l=findLine(+inp.closest('tr').dataset.id);if(!l)return;
+    l.qty=Math.max(0,parseInt(inp.value,10)||0);totals();
+    var tr=catBody.querySelector('tr[data-id="'+l.id+'"] input');if(tr)tr.value=l.qty;
+  });
+  trayList.addEventListener('click',function(e){
+    var b=e.target.closest('[data-remove]');if(!b)return;
+    var id=+b.dataset.remove;state=state.filter(function(x){return x.id!==id;});
+    renderTray();
+    var row=catBody.querySelector('tr[data-id="'+id+'"]');if(row){row.classList.remove('counted');row.querySelector('input').value='';}
+  });
+  renderTray();
+
+  var diffs=[0,0,-1,0,1,0,-2,0];
+  $('detailBody').innerHTML=state.map(function(l,idx){
+    var d=diffs[idx%8]-(idx===63?2:0),exp=l.qty-d,cls=d<0?'neg':d>0?'pos':'zero',txt=d>0?'+'+d:String(d);
+    return '<tr><td><strong>'+l.name+'</strong> <small>'+l.brand+'</small></td><td>'+l.cap+' Ah</td><td><span class="pol">'+l.pol+'</span></td><td class="num">'+exp+'</td><td class="num">'+l.qty+'</td><td class="num"><span class="'+cls+'">'+txt+'</span></td></tr>';
+  }).join('');
+
+  var hist=[
+    ['#1042','Baterías','12 nov 2026, 16:40','Conteo físico periódico',64,-18,'Aplicado',true],
+    ['#1041','Baterías','12 nov 2026, 11:05','Merma o rotura',3,-2,'Aplicado',true],
+    ['#1040','Otros productos','11 nov 2026, 18:22','Diferencia detectada en preparación',2,1,'Aplicado',true],
+    ['#1039','Baterías','11 nov 2026, 09:14','Conteo físico periódico',48,7,'Revertido',false],
+    ['#1038','Baterías','11 nov 2026, 10:02','Conteo físico periódico',48,-7,'Contra-asiento',false],
+    ['#1037','Baterías','10 nov 2026, 15:31','Merma o rotura',4,-4,'Aplicado',true],
+    ['#1036','Baterías','10 nov 2026, 12:18','Conteo físico periódico',56,-12,'Aplicado',true],
+    ['#1035','Otros productos','09 nov 2026, 17:03','Otro',1,-1,'Aplicado',true],
+    ['#1034','Baterías','09 nov 2026, 08:45','Diferencia detectada en preparación',5,2,'Aplicado',true],
+    ['#1033','Baterías','08 nov 2026, 14:27','Conteo físico periódico',72,-23,'Aplicado',true]
+  ];
+  $('histBody').innerHTML=hist.map(function(r){
+    var kind=r[1]==='Baterías'?'<span class="kind-chip">Baterías</span>':'<span class="tag">Otros productos</span>';
+    var status=r[6]==='Aplicado'?'<span class="tag ok">Aplicado</span>':'<span class="tag">'+r[6]+'</span>';
+    var cls=r[5]<0?'neg':'pos',txt=(r[5]>0?'+':'')+r[5];
+    var act=r[7]?'<button type="button" class="row-action" data-view="reversal" aria-label="Revertir ajuste '+r[0]+'">Revertir</button>':'<span class="muted">—</span>';
+    return '<tr><td><button type="button" class="doc" data-view="detalle">'+r[0]+'</button></td><td>'+kind+'</td><td>'+r[2]+'</td><td>'+r[3]+'</td><td class="num">'+r[4]+'</td><td class="num"><span class="'+cls+'">'+txt+'</span></td><td>'+status+'</td><td>'+act+'</td></tr>';
+  }).join('');
+
+  var tabBtns=document.querySelectorAll('.tabsbar button');
+  function show(name){
+    tabBtns.forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.view===name));});
+    $('v-captura').classList.toggle('on',name==='captura');
+    $('v-historial').classList.toggle('on',name==='historial'||name==='detalle'||name==='reversal');
+    $('ov-detalle').classList.toggle('on',name==='detalle');
+    $('ov-reversal').classList.toggle('on',name==='reversal');
+  }
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-view]');if(!b||b.disabled)return;
+    var target=b.dataset.view;if(['captura','historial','detalle','reversal'].indexOf(target)<0)return;
+    show(target);
+  });
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&( $('ov-detalle').classList.contains('on')||$('ov-reversal').classList.contains('on') )){show('historial');}
+  });
+  var revSel=$('rev-motive'),revBtn=document.querySelector('#ov-reversal button.primary'),revAlert=document.querySelector('#ov-reversal .alert');
+  revSel.addEventListener('change',function(){
+    var ok=revSel.value!=='';revBtn.disabled=!ok;revAlert.style.display=ok?'none':'block';
+  });
+})();
+</script>
+</body>
+</html>
