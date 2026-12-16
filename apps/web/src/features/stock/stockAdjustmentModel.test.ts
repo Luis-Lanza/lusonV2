@@ -363,6 +363,9 @@ describe('adjustment evidence and paths', () => {
       .toBe('/api/stock-adjustments/catalog?page=1&page_size=25&kind=other&search=NS40ZL');
     expect(stockAdjustmentCatalogPath('45 Ah', 'battery'))
       .toBe('/api/stock-adjustments/catalog?page=1&page_size=25&kind=battery&search=45+Ah');
+    expect(stockAdjustmentCatalogPath('', 'battery', 2))
+      .toBe('/api/stock-adjustments/catalog?page=2&page_size=25&kind=battery');
+    expect(() => stockAdjustmentCatalogPath('', 'battery', 0)).toThrow('Documento de ajuste inválido.');
     expect(stockAdjustmentDetailPath(6)).toBe('/api/stock-adjustments/6');
     expect(stockAdjustmentReversalPath(6)).toBe('/api/stock-adjustments/6/reverse');
     expect(validStockAdjustmentHistoryQuery(1, 25)).toBe(true);
@@ -371,6 +374,7 @@ describe('adjustment evidence and paths', () => {
     expect(() => stockAdjustmentDetailPath(0)).toThrow('Detalle de ajuste inválido.');
     expect(() => stockAdjustmentReversalPath(1.5)).toThrow('Contra-asiento inválido.');
     expect(() => stockAdjustmentCatalogPath('x'.repeat(129), 'battery')).toThrow('Documento de ajuste inválido.');
+    expect(() => stockAdjustmentCatalogPath('', 'battery', 1.5)).toThrow('Documento de ajuste inválido.');
   });
 });
 

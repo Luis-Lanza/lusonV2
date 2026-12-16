@@ -432,9 +432,10 @@ export function stockAdjustmentHistoryPath(page: number, pageSize: number): stri
  * kind is always declared, so the picker can only answer the document's own kind,
  * and an empty search is omitted entirely because the contract refuses empty values.
  */
-export function stockAdjustmentCatalogPath(search: string, kind: Kind): string {
+export function stockAdjustmentCatalogPath(search: string, kind: Kind, page = 1): string {
   if (!validSearch(search)) return invalidInput();
-  const params = new URLSearchParams({ page: '1', page_size: String(stockAdjustmentCatalogPageSize), kind });
+  if (!Number.isInteger(page) || page < 1 || page > stockAdjustmentMaxPage) return invalidInput();
+  const params = new URLSearchParams({ page: String(page), page_size: String(stockAdjustmentCatalogPageSize), kind });
   if (search !== '') params.set('search', search);
   return '/api/stock-adjustments/catalog?' + params.toString();
 }

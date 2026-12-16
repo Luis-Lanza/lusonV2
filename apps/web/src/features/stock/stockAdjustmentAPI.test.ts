@@ -228,6 +228,15 @@ describe('blind capture catalogue transport', () => {
     expect(fetch.mock.calls[1][0]).toBe('/api/stock-adjustments/catalog?page=1&page_size=25&kind=battery&search=NS40ZL');
   });
 
+  it('reads a requested catalogue page with the existing page parameter', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(catalogBody({ page: 2, total_variants: 30 })));
+    const page = await transport(fetch).catalog('', 'battery', 2);
+    expect(page.page).toBe(2);
+    expect(page.total_variants).toBe(30);
+    expect(fetch.mock.calls[0][0]).toBe('/api/stock-adjustments/catalog?page=2&page_size=25&kind=battery');
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+  });
+
   it('reads the product picker as the product identity alone', async () => {
     const fetch = mockFetch().mockResolvedValue(json(catalogBody({ items: [{ variant_id: 9, catalog_entry_id: 2,
       kind: 'other', name: 'Agua acidulada', detail: 'volumen en L: 5 L', battery: null,
@@ -256,9 +265,11 @@ describe('blind capture catalogue transport', () => {
       await expect(transport(fetch).catalog('', 'battery')).rejects.toMatchObject({ code, status });
     });
 
-  it('fails closed on an inadmissible search without any call', async () => {
+  it('fails closed on an inadmissible search or page without any call', async () => {
     const fetch = mockFetch();
     await expect(transport(fetch).catalog('x'.repeat(129), 'battery'))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    await expect(transport(fetch).catalog('', 'battery', 0))
       .rejects.toMatchObject({ code: 'invalid_request', status: null });
     expect(fetch).not.toHaveBeenCalled();
   });

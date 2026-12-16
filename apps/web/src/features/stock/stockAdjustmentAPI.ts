@@ -137,12 +137,12 @@ export function createStockAdjustmentAPI(locationID: number, fetch: typeof globa
       return detail;
     },
 
-    async catalog(search: string, kind: Kind, signal?: AbortSignal): Promise<StockAdjustmentCatalogPage> {
+    async catalog(search: string, kind: Kind, pageNumber = 1, signal?: AbortSignal): Promise<StockAdjustmentCatalogPage> {
       // The capture catalogue is its own quantity-free read of the kind the
-      // document declares; an inadmissible search never leaves here, and an empty
-      // one is simply absent from the query.
+      // document declares; an inadmissible search or page never leaves here, and an
+      // empty search is simply absent from the query.
       let path: string;
-      try { path = stockAdjustmentCatalogPath(search, kind); } catch { throw new StockAdjustmentAPIError('invalid_request', null); }
+      try { path = stockAdjustmentCatalogPath(search, kind, pageNumber); } catch { throw new StockAdjustmentAPIError('invalid_request', null); }
       const outcome = await http.send({ path, signal });
       if (outcome.kind === 'refused') throw new StockAdjustmentAPIError('invalid_request', null);
       if (outcome.kind === 'transport') throw new StockAdjustmentAPIError(outcome.failure, null);
@@ -155,7 +155,7 @@ export function createStockAdjustmentAPI(locationID: number, fetch: typeof globa
       }
       let page: StockAdjustmentCatalogPage;
       try { page = parseStockAdjustmentCatalog(outcome.raw, kind); } catch { throw malformed(); }
-      if (page.page !== 1 || page.page_size !== stockAdjustmentCatalogPageSize) throw malformed();
+      if (page.page !== pageNumber || page.page_size !== stockAdjustmentCatalogPageSize) throw malformed();
       return page;
     },
   };
