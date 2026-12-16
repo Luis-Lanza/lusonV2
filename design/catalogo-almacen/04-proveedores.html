@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo · Proveedores · Luson</title>
+<style>
+
+
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:15px;font-weight:600}
+p{line-height:1.6}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:8px;font-size:12px;color:var(--muted);min-width:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px 0 16px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 24px 40px;max-width:1600px}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:8px 0 16px;flex-wrap:wrap}
+.heading h1{margin-top:4px}
+.heading p{color:var(--muted);font-size:13px;max-width:74ch;margin-top:4px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:0 12px;min-height:44px;white-space:nowrap;font-size:13px}
+.tabs button[aria-selected="true"]{border-bottom-color:var(--wine);color:var(--wine);font-weight:600}
+.tabs button:hover{background:var(--tint)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:24px;box-shadow:0 1px 2px #2421240D;display:grid;gap:16px;min-width:0}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px;min-width:0}
+.panel-head h2{font-size:18px;font-weight:600}
+.panel-head p{color:var(--muted);font-size:12px;margin-top:4px}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.chip{display:inline-block;padding:3px 8px;border:1px solid var(--border);border-radius:3px;background:var(--page);color:var(--muted);font-size:11px;white-space:nowrap}
+.chip.ok{background:var(--tint);border-color:var(--border);color:var(--wine);font-weight:600}
+.chip.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink);border-style:dashed}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.filters{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+caption{text-align:left;color:var(--muted);font-size:12px;padding-bottom:8px}
+th{text-align:left;background:var(--page);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle;text-align:left}
+tbody tr:hover{background:var(--page)}
+td strong{display:block;font-size:13px}
+td small{display:block;margin-top:3px;color:var(--muted);font-size:12px}
+.row-actions{display:flex;gap:8px;flex-wrap:wrap}
+.row-action{color:var(--wine);font-weight:600;border:1px solid var(--border);background:var(--surface);min-height:44px;padding:8px 12px;font-size:12px;white-space:nowrap}
+.row-action:hover{background:var(--tint);border-color:var(--wine)}
+.row-action.retire{color:var(--short-ink);border-color:var(--border)}
+.row-action.retire:hover{background:var(--short-bg);border-color:var(--short-border)}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.pager-info{font-size:12px;color:var(--muted)}
+.pager-info b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pager-controls label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.pager-controls select{width:auto;min-width:92px;padding:8px 10px}
+.pager-controls button{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+.pager-controls button:hover{background:var(--tint);color:var(--wine)}
+.pager-controls button[aria-current="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600}
+.empty{display:grid;gap:8px;justify-items:start;padding:20px;border:1px dashed var(--border);border-radius:4px;background:var(--page)}
+.empty p{color:var(--muted);font-size:13px;max-width:64ch}
+footer{color:var(--muted);font-size:12px;padding:16px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1023px){
+  .filters{grid-template-columns:1fr 1fr}
+  .filters label:first-child{grid-column:1/-1}
+}
+
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-size:12px;color:var(--muted);margin-bottom:8px}
+.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.specimen{display:grid;grid-template-columns:minmax(0,260px) minmax(0,620px);gap:24px;align-items:start;padding:24px;margin-top:24px;background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D}
+.specimen-note h2{font-size:18px}
+.specimen-note p{color:var(--muted);font-size:13px;margin-top:8px}
+.specimen-note ul{display:grid;gap:8px;margin-top:12px}
+.specimen-note li{font-size:12px;color:var(--muted);padding-left:12px;border-left:2px solid var(--border);line-height:1.5}
+.specimen-note li b{color:var(--ink);font-weight:600}
+.drawer{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 20px 50px #24212433;overflow:hidden}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid var(--border)}
+.drawer-head h2{font-size:18px;font-weight:600}
+.drawer-head p{color:var(--muted);font-size:12px;margin-top:4px}
+.drawer-close{border:1px solid var(--border);color:var(--muted);min-width:44px;min-height:44px;padding:0 10px;font-size:16px;line-height:1}
+.drawer-body{padding:24px;display:grid;gap:16px}
+.drawer-foot{display:flex;justify-content:flex-end;gap:12px;padding:16px 24px;border-top:1px solid var(--border);background:var(--page)}
+.fields{display:grid;gap:12px}
+.field-row{border:1px solid var(--border);border-radius:4px;padding:12px;display:grid;grid-template-columns:1.4fr .8fr .7fr 1fr auto;gap:8px;align-items:end}
+.field-row.two{grid-template-columns:1.4fr .8fr 1fr auto}
+.field-row label{font-size:11px}
+.field-row input,.field-row select{min-height:44px;padding:8px 10px;font-size:12px}
+@media(max-width:1023px){.specimen{grid-template-columns:1fr}.field-row,.field-row.two{grid-template-columns:1fr 1fr}}
+/*ENDCSS*/
+.offer-filters{display:grid;grid-template-columns:1.4fr .8fr .8fr;gap:12px}
+.offer-list{display:grid;gap:8px}
+.offer-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid var(--border);border-radius:4px;padding:10px 12px;background:var(--surface)}
+.offer-row input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--wine)}
+.offer-row strong{font-size:13px;display:block}
+.offer-row small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>Inventario</button>
+      <button type="button" data-demo>Transferencias</button>
+      <button type="button" data-demo>Ingresos</button>
+      <button type="button" data-demo>Ajustes</button>
+      <button type="button" class="active" aria-current="page">Catálogo</button>
+      <button type="button" data-demo>Administración</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacén</strong><small>Almacén · Administrador</small></div>
+</aside>
+<header class="top"><strong>Catálogo de proveedores</strong><span>Almacén / Proveedores</span></header>
+<main id="main">
+  <div class="crumb">Catálogo / Proveedores</div>
+  <div class="heading">
+    <div>
+      <h1>Proveedores del catálogo</h1>
+      <p>Los proveedores que ofrecen productos al almacén y el conjunto de productos que ofrece cada uno.</p>
+    </div>
+    <button type="button" class="primary" data-demo>Nuevo proveedor</button>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Secciones del catálogo">
+    <button type="button" role="tab" aria-selected="false">Precios</button>
+    <button type="button" role="tab" aria-selected="false">Baterías</button>
+    <button type="button" role="tab" aria-selected="false">Otros productos</button>
+    <button type="button" role="tab" aria-selected="true">Proveedores</button>
+    <button type="button" role="tab" aria-selected="false">Motivos de caja</button>
+  <section class="panel" aria-labelledby="prov-listado">
+    <div class="panel-head">
+      <div>
+        <h2 id="prov-listado">Proveedores</h2>
+        <p>Editar cambia nombre y contacto. Asignar productos abre el OfferEditor con busqueda y paging.</p>
+      </div>
+      <span class="tag">5 proveedores</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption class="muted">Proveedores del almacén y cuántos productos ofrece cada uno.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Proveedor</th>
+            <th scope="col">Contacto</th>
+            <th scope="col">Productos que ofrece</th>
+            <th scope="col">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Willard</strong></td>
+            <td>María Gómez</td>
+            <td><div class="chips"><span class="chip ok">3 productos</span></div></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>TOYO</strong></td>
+            <td>Jorge Ruiz</td>
+            <td><div class="chips"><span class="chip ok">12 productos</span></div></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>CAR</strong></td>
+            <td>Lucía Pérez</td>
+            <td><div class="chips"><span class="chip ok">8 productos</span></div></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>HYBRID</strong></td>
+            <td>Sin contacto</td>
+            <td><div class="chips"><span class="chip short">Sin productos</span></div></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>VOLTA</strong></td>
+            <td>Carlos Díaz</td>
+            <td><div class="chips"><span class="chip ok">4 productos</span></div></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager" aria-label="Paginación de proveedores">
+      <p class="pager-info">Mostrando <b>1–5</b> de <b>5</b> proveedores</p>
+      <div class="pager-controls">
+        <label>Por página
+          <select aria-label="Resultados por página"><option selected>10</option><option>25</option><option>50</option><option>100</option></select>
+        </label>
+        <button type="button" disabled>Anterior</button>
+        <button type="button" aria-current="true">1</button>
+        <button type="button" disabled>Siguiente</button>
+      </div>
+    </div>
+  </section>
+  <section class="specimen" aria-labelledby="offer-demo-title">
+    <div class="specimen-note">
+      <h2 id="offer-demo-title">OfferEditor en drawer</h2>
+      <p>La asignación de productos de un proveedor se edita en un drawer con búsqueda, tipo, tamaño de página y paging. Se reemplaza el conjunto completo al guardar.</p>
+      <ul>
+        <li><b>Asignados primero:</b> los productos ya asignados quedan arriba aunque la búsqueda no los devuelva.</li>
+        <li><b>Paging:</b> 10, 25, 50 o 100 entradas por página; el contador de asignados queda siempre visible.</li>
+        <li><b>Guardar:</b> reemplaza el conjunto completo; quitar un producto no borra los ingresos ya registrados.</li>
+      </ul>
+    </div>
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="offer-title">
+      <div class="drawer-head">
+        <div>
+          <h2 id="offer-title">Productos que ofrece Willard</h2>
+          <p>Asignación del proveedor · conjunto completo</p>
+        </div>
+        <button type="button" class="drawer-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="drawer-body">
+        <p class="hint">Guardar reemplaza el conjunto completo de productos que ofrece el proveedor. Quitar un producto no borra los ingresos ya registrados: los documentos que lo nombran se siguen leyendo igual.</p>
+        <p class="offer-status" role="status">Productos asignados: 3</p>
+        <div class="offer-filters">
+          <label>Buscar en el catálogo<input type="search" placeholder="Willard 12N24"></label>
+          <label>Tipo de producto<select><option selected>Todos</option><option>Baterías</option><option>Otros productos</option></select></label>
+          <label>Resultados por página<select><option selected>10</option><option>25</option><option>50</option><option>100</option></select></label>
+        </div>
+        <div class="offer-list" role="group" aria-label="Productos del catálogo">
+          <label class="offer-row">
+            <input type="checkbox" checked aria-label="Ofrecer Willard 12N24">
+            <span><strong>Willard 12N24</strong><small>Batería · 45 Ah · Polaridad R · 6 meses</small></span>
+            <span class="chip ok">Asignado</span>
+          </label>
+          <label class="offer-row">
+            <input type="checkbox" checked aria-label="Ofrecer Agua acidulada">
+            <span><strong>Agua acidulada</strong><small>Otro producto · Presentación 5 L</small></span>
+            <span class="chip ok">Asignado</span>
+          </label>
+          <label class="offer-row">
+            <input type="checkbox" aria-label="Ofrecer Willard 55D23L">
+            <span><strong>Willard 55D23L</strong><small>Batería · 45 Ah · Polaridad L · 12 meses</small></span>
+            <span></span>
+          </label>
+          <label class="offer-row">
+            <input type="checkbox" aria-label="Ofrecer Electrolito preparado">
+            <span><strong>Electrolito preparado</strong><small>Otro producto · Densidad 1.28 g/cm³</small></span>
+            <span></span>
+          </label>
+          <label class="offer-row">
+            <input type="checkbox" aria-label="Ofrecer Willard 65D26L">
+            <span><strong>Willard 65D26L</strong><small>Batería · 65 Ah · Polaridad L · 12 meses</small></span>
+            <span></span>
+          </label>
+        </div>
+        <div class="pager" aria-label="Paginación del catálogo del proveedor">
+          <p class="pager-info">Mostrando <b>1–10</b> de <b>24</b> entradas</p>
+          <div class="pager-controls">
+            <label>Por página
+              <select aria-label="Resultados por página"><option selected>10</option><option>25</option><option>50</option><option>100</option></select>
+            </label>
+            <button type="button" data-demo>Anterior</button>
+            <button type="button" aria-current="true">1</button>
+            <button type="button" data-demo>2</button>
+            <button type="button" data-demo>3</button>
+            <button type="button" data-demo>Siguiente</button>
+          </div>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button type="button" class="quiet" data-demo>Cancelar</button>
+        <button type="button" class="primary" data-demo>Guardar asignación</button>
+      </div>
+    </div>
+  </section>
+  <footer>Los proveedores sin productos asignados se muestran con la etiqueta «Sin productos».</footer>
+</main>
+</body>
+</html>

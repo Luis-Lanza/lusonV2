@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catálogo · Otros productos · Luson</title>
+<style>
+
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:15px;font-weight:600}
+p{line-height:1.6}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:8px;font-size:12px;color:var(--muted);min-width:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px 0 16px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 24px 40px;max-width:1600px}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:8px 0 16px;flex-wrap:wrap}
+.heading h1{margin-top:4px}
+.heading p{color:var(--muted);font-size:13px;max-width:74ch;margin-top:4px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:0 12px;min-height:44px;white-space:nowrap;font-size:13px}
+.tabs button[aria-selected="true"]{border-bottom-color:var(--wine);color:var(--wine);font-weight:600}
+.tabs button:hover{background:var(--tint)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:24px;box-shadow:0 1px 2px #2421240D;display:grid;gap:16px;min-width:0}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px;min-width:0}
+.panel-head h2{font-size:18px;font-weight:600}
+.panel-head p{color:var(--muted);font-size:12px;margin-top:4px}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.chip{display:inline-block;padding:3px 8px;border:1px solid var(--border);border-radius:3px;background:var(--page);color:var(--muted);font-size:11px;white-space:nowrap}
+.chip.ok{background:var(--tint);border-color:var(--border);color:var(--wine);font-weight:600}
+.chip.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink);border-style:dashed}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.filters{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+caption{text-align:left;color:var(--muted);font-size:12px;padding-bottom:8px}
+th{text-align:left;background:var(--page);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle;text-align:left}
+tbody tr:hover{background:var(--page)}
+td strong{display:block;font-size:13px}
+td small{display:block;margin-top:3px;color:var(--muted);font-size:12px}
+.row-actions{display:flex;gap:8px;flex-wrap:wrap}
+.row-action{color:var(--wine);font-weight:600;border:1px solid var(--border);background:var(--surface);min-height:44px;padding:8px 12px;font-size:12px;white-space:nowrap}
+.row-action:hover{background:var(--tint);border-color:var(--wine)}
+.row-action.retire{color:var(--short-ink);border-color:var(--border)}
+.row-action.retire:hover{background:var(--short-bg);border-color:var(--short-border)}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.pager-info{font-size:12px;color:var(--muted)}
+.pager-info b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pager-controls label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.pager-controls select{width:auto;min-width:92px;padding:8px 10px}
+.pager-controls button{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+.pager-controls button:hover{background:var(--tint);color:var(--wine)}
+.pager-controls button[aria-current="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600}
+.empty{display:grid;gap:8px;justify-items:start;padding:20px;border:1px dashed var(--border);border-radius:4px;background:var(--page)}
+.empty p{color:var(--muted);font-size:13px;max-width:64ch}
+footer{color:var(--muted);font-size:12px;padding:16px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1023px){
+  .filters{grid-template-columns:1fr 1fr}
+  .filters label:first-child{grid-column:1/-1}
+}
+
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-size:12px;color:var(--muted);margin-bottom:8px}
+.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.specimen{display:grid;grid-template-columns:minmax(0,260px) minmax(0,620px);gap:24px;align-items:start;padding:24px;margin-top:24px;background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D}
+.specimen-note h2{font-size:18px}
+.specimen-note p{color:var(--muted);font-size:13px;margin-top:8px}
+.specimen-note ul{display:grid;gap:8px;margin-top:12px}
+.specimen-note li{font-size:12px;color:var(--muted);padding-left:12px;border-left:2px solid var(--border);line-height:1.5}
+.specimen-note li b{color:var(--ink);font-weight:600}
+.drawer{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 20px 50px #24212433;overflow:hidden}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid var(--border)}
+.drawer-head h2{font-size:18px;font-weight:600}
+.drawer-head p{color:var(--muted);font-size:12px;margin-top:4px}
+.drawer-close{border:1px solid var(--border);color:var(--muted);min-width:44px;min-height:44px;padding:0 10px;font-size:16px;line-height:1}
+.drawer-body{padding:24px;display:grid;gap:16px}
+.drawer-foot{display:flex;justify-content:flex-end;gap:12px;padding:16px 24px;border-top:1px solid var(--border);background:var(--page)}
+.fields{display:grid;gap:12px}
+.field-row{border:1px solid var(--border);border-radius:4px;padding:12px;display:grid;grid-template-columns:1.4fr .8fr .7fr 1fr auto;gap:8px;align-items:end}
+.field-row.two{grid-template-columns:1.4fr .8fr 1fr auto}
+.field-row label{font-size:11px}
+.field-row input,.field-row select{min-height:44px;padding:8px 10px;font-size:12px}
+@media(max-width:1023px){.specimen{grid-template-columns:1fr}.field-row,.field-row.two{grid-template-columns:1fr 1fr}}
+/*ENDCSS*/
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>Inventario</button>
+      <button type="button" data-demo>Transferencias</button>
+      <button type="button" data-demo>Ingresos</button>
+      <button type="button" data-demo>Ajustes</button>
+      <button type="button" class="active" aria-current="page">Catálogo</button>
+      <button type="button" data-demo>Administración</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacén</strong><small>Almacén · Administrador</small></div>
+</aside>
+<header class="top"><strong>Catálogo de otros productos</strong><span>Almacén / Otros productos</span></header>
+<main id="main">
+  <div class="crumb">Catálogo / Otros productos</div>
+  <div class="heading">
+    <div>
+      <h1>Otros productos del catálogo</h1>
+      <p>El Almacén crea, edita y retira los productos que no son baterías. Cada producto lleva su nombre y los campos que le correspondan: un número con unidad opcional, o un texto.</p>
+    </div>
+    <button type="button" class="primary" data-demo>Nuevo producto</button>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Secciones del catálogo">
+    <button type="button" role="tab" aria-selected="false">Precios</button>
+    <button type="button" role="tab" aria-selected="false">Baterías</button>
+    <button type="button" role="tab" aria-selected="true">Otros productos</button>
+    <button type="button" role="tab" aria-selected="false">Proveedores</button>
+    <button type="button" role="tab" aria-selected="false">Motivos de caja</button>
+  </div>
+  <section class="panel" aria-labelledby="otros-listado">
+    <div class="panel-head">
+      <div>
+        <h2 id="otros-listado">Otros productos</h2>
+        <p>Productos que no son baterías: agua acidulada, electrolitos, limpia-bornes. Editar abre el drawer con sus campos.</p>
+      </div>
+      <span class="tag">18 productos</span>
+    </div>
+    <div class="filters">
+      <label>Buscar producto<input type="search" placeholder="Agua acidulada, 5 L"></label>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption class="muted">Otros productos con sus campos personalizados y sus sucursales con precio.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Producto</th>
+            <th scope="col">Campos</th>
+            <th scope="col">Sucursales con precio</th>
+            <th scope="col">Última actualización</th>
+            <th scope="col">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Agua acidulada</strong><small>Unidad de venta: 5 L</small></td>
+            <td><div class="chips"><span class="chip">Acidez 3.2 %</span><span class="chip">Presentación 5 L</span><span class="chip">Uso: diluir 1:1</span></div></td>
+            <td><div class="chips"><span class="chip ok">A</span><span class="chip ok">B</span><span class="chip ok">C</span></div></td>
+            <td><small>03/11/2026 · almacén</small></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>Electrolito preparado</strong><small>Densidad 1.28 g/cm³</small></td>
+            <td><div class="chips"><span class="chip">Densidad 1.28 g/cm³</span><span class="chip">Presentación 1 L</span></div></td>
+            <td><div class="chips"><span class="chip ok">A</span><span class="chip ok">B</span><span class="chip short">C sin precio</span></div></td>
+            <td><small>01/11/2026 · almacén</small></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>Agua destilada</strong><small>Presentación 5 L</small></td>
+            <td><div class="chips"><span class="chip">Presentación 5 L</span><span class="chip">Uso: baterías</span></div></td>
+            <td><div class="chips"><span class="chip ok">A</span><span class="chip ok">B</span><span class="chip ok">C</span></div></td>
+            <td><small>29/10/2026 · almacén</small></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+          <tr>
+            <td><strong>Limpiador de bornes</strong><small>Contenido 250 cm³</small></td>
+            <td><div class="chips"><span class="chip">Contenido 250 cm³</span><span class="chip">Aplicación: bornes</span></div></td>
+            <td><div class="chips"><span class="chip ok">A</span><span class="chip short">C sin precio</span></div></td>
+            <td><small>24/10/2026 · almacén</small></td>
+            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager" aria-label="Paginación de otros productos">
+      <p class="pager-info">Mostrando <b>1–18</b> de <b>18</b> productos</p>
+      <div class="pager-controls">
+        <label>Por página
+          <select aria-label="Resultados por página"><option selected>10</option><option>25</option><option>50</option><option>100</option></select>
+        </label>
+        <button type="button" data-demo>Anterior</button>
+        <button type="button" aria-current="true">1</button>
+        <button type="button" data-demo>2</button>
+        <button type="button" data-demo>Siguiente</button>
+      </div>
+    </div>
+  </section>
+  <section class="specimen" aria-labelledby="drawer-demo-title">
+    <div class="specimen-note">
+      <h2 id="drawer-demo-title">Drawer de alta y edición</h2>
+      <p>El mismo panel sirve para «Nuevo producto» y para «Editar». Se abre por la derecha sobre la tabla, con el fondo atenuado; al cerrar, el foco vuelve al botón que lo abrió.</p>
+      <ul>
+        <li><b>Campos dinámicos:</b> «Agregar campo» suma otro; «Quitar campo» lo saca de la lista sin guardar.</li>
+        <li><b>Tipo:</b> Número muestra unidad opcional y valor decimal; Texto no pide unidad.</li>
+        <li><b>Foco:</b> el primer campo toma el foco al abrir; Escape cierra y devuelve el foco.</li>
+      </ul>
+    </div>
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-detalle-title">
+      <div class="drawer-head">
+        <div>
+          <h2 id="drawer-detalle-title">Editar Agua acidulada</h2>
+          <p>Otros productos · 3 campos personalizados</p>
+        </div>
+        <button type="button" class="drawer-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="drawer-body">
+        <label>Nombre<input type="text" value="Agua acidulada"></label>
+        <fieldset class="fields">
+          <legend>Campos personalizados</legend>
+          <div class="field-row" role="group" aria-label="Campo 1">
+            <label>Nombre del campo<input type="text" value="Acidez"></label>
+            <label>Tipo<select><option selected>Número</option><option>Texto</option></select></label>
+            <label>Unidad<input type="text" value="%"></label>
+            <label>Valor<input type="text" inputmode="decimal" value="3.2"></label>
+            <button type="button" class="quiet" aria-label="Quitar campo 1">Quitar</button>
+          </div>
+          <div class="field-row" role="group" aria-label="Campo 2">
+            <label>Nombre del campo<input type="text" value="Presentación"></label>
+            <label>Tipo<select><option selected>Número</option><option>Texto</option></select></label>
+            <label>Unidad<input type="text" value="L"></label>
+            <label>Valor<input type="text" inputmode="decimal" value="5"></label>
+            <button type="button" class="quiet" aria-label="Quitar campo 2">Quitar</button>
+          </div>
+          <div class="field-row two" role="group" aria-label="Campo 3">
+            <label>Nombre del campo<input type="text" value="Uso"></label>
+            <label>Tipo<select><option>Número</option><option selected>Texto</option></select></label>
+            <label>Valor<input type="text" value="Diluir 1:1"></label>
+            <button type="button" class="quiet" aria-label="Quitar campo 3">Quitar</button>
+          </div>
+          <button type="button" class="quiet" data-demo>Agregar campo</button>
+        </fieldset>
+      </div>
+      <div class="drawer-foot">
+        <button type="button" class="quiet" data-demo>Cancelar</button>
+        <button type="button" class="primary" data-demo>Guardar cambios</button>
+      </div>
+    </div>
+  </section>
+  <footer>El alta y la edición comparten el mismo drawer; el retiro se confirma en un modal.</footer>
+</main>
+</body>
+</html>

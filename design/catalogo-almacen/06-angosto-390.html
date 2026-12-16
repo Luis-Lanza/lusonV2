@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Catálogo del almacén a 390 px: Baterías en tarjetas, filtros apilados, paginación y navegación inferior.">
+<title>Catálogo · 390 px · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-weight:600}
+p{line-height:1.55}
+small,.muted{color:var(--muted);font-size:11px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px}
+button:hover{background:var(--tint)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+.phone{max-width:390px;margin:0 auto;min-height:100vh;background:var(--page);padding-bottom:92px;position:relative;overflow-x:hidden}
+.m-top{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border)}
+.m-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;min-height:56px}
+.m-head h1{font-size:18px;letter-spacing:-.015em}
+.m-head small{display:block;color:var(--muted);font-size:11px;font-weight:400;letter-spacing:0;margin-top:2px}
+.m-tabs{display:flex;gap:2px;overflow-x:auto;padding:0 8px;border-top:1px solid var(--border)}
+.m-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:0 10px;min-height:44px;font-size:12px;white-space:nowrap}
+.m-tabs button[aria-selected=true]{border-bottom-color:var(--wine);color:var(--wine);font-weight:600}
+main{padding:12px 16px;display:grid;gap:12px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;box-shadow:0 1px 2px #2421240D;display:grid;gap:10px}
+.panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.panel-head h2{font-size:16px}
+.panel-head p{color:var(--muted);font-size:11px;margin-top:2px}
+.tag{display:inline-block;padding:3px 7px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.filters label:first-child{grid-column:1/-1}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-block;padding:3px 8px;border:1px solid var(--border);border-radius:3px;background:var(--page);color:var(--muted);font-size:11px;white-space:nowrap}
+.chip.ok{background:var(--tint);border-color:var(--border);color:var(--wine);font-weight:600}
+.chip.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink);border-style:dashed}
+.card-list{display:grid;gap:8px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;display:grid;gap:8px}
+.card h3{font-size:14px}
+.card small{color:var(--muted);font-size:11px}
+.card-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row-action{color:var(--wine);font-weight:600;border:1px solid var(--border);min-height:44px;padding:8px 10px;font-size:12px}
+.row-action.retire{color:var(--short-ink);border-color:var(--border)}
+.pager{display:grid;gap:8px;padding:10px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.pager-info{color:var(--muted);font-size:11px}
+.pager-info b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pager-controls label{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:0}
+.pager-controls select{width:auto;padding:8px 10px}
+.pager-controls button{min-height:44px;padding:8px 10px;font-size:12px;border-color:var(--border);color:var(--muted)}
+.pager-controls button[aria-current=true]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600}
+.add-btn{width:100%}
+.bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:20;max-width:390px;margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));min-height:64px;background:var(--surface);border-top:1px solid var(--border)}
+.bottom-nav button{border:0;border-radius:0;background:transparent;color:var(--muted);font-size:11px;min-height:56px;padding:6px 4px}
+.bottom-nav .active{color:var(--wine);font-weight:600;border-bottom:2px solid var(--wine)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<div class="phone">
+  <header class="m-top">
+    <div class="m-head">
+      <div>
+        <h1>Catálogo</h1>
+        <small>Baterías · 95 modelos</small>
+      </div>
+      <span class="tag">Almacén</span>
+    </div>
+    <div class="m-tabs" role="tablist" aria-label="Secciones del catálogo">
+      <button type="button" role="tab" aria-selected="false">Precios</button>
+      <button type="button" role="tab" aria-selected="true">Baterías</button>
+      <button type="button" role="tab" aria-selected="false">Otros productos</button>
+      <button type="button" role="tab" aria-selected="false">Proveedores</button>
+      <button type="button" role="tab" aria-selected="false">Motivos de caja</button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="panel" aria-labelledby="m-filtros">
+      <div class="panel-head">
+        <div>
+          <h2 id="m-filtros">Baterías</h2>
+          <p>95 baterías · 190 variantes</p>
+        </div>
+        <span class="tag">Página 1 de 2</span>
+      </div>
+      <div class="filters">
+        <label>Buscar marca o modelo<input type="search" placeholder="NS40ZL, TOYO"></label>
+        <label>Marca<select><option>Todas</option><option>CAR</option><option>TOYO</option><option>Willard</option><option>HYBRID</option><option>VOLTA</option></select></label>
+        <label>Capacidad<select><option>Todas</option><option>35 Ah</option><option>45 Ah</option><option>75 Ah</option><option>150 Ah</option></select></label>
+      </div>
+      <button type="button" class="primary add-btn" data-demo>Nueva batería</button>
+    </section>
+    <section class="panel" aria-labelledby="m-lista">
+      <div class="panel-head">
+        <div>
+          <h2 id="m-lista">Listado</h2>
+          <p>Mostrando 1–50 de 95 baterías</p>
+        </div>
+      </div>
+      <div class="card-list">
+        <article class="card">
+          <div><h3>CAR NS40ZL</h3><small>35 Ah · Polaridad L · 6 meses de garantía</small></div>
+          <div class="chips"><span class="chip ok">2 de 3 sucursales</span><span class="chip">L</span></div>
+          <small>Actualizada 04/11/2026 · almacén</small>
+          <div class="card-actions">
+            <button type="button" class="row-action" data-demo>Editar</button>
+            <button type="button" class="row-action retire" data-demo>Retirar</button>
+          </div>
+        </article>
+        <article class="card">
+          <div><h3>TOYO NS40ZL</h3><small>35 Ah · Polaridad L · 6 meses de garantía</small></div>
+          <div class="chips"><span class="chip ok">3 de 3 sucursales</span><span class="chip">L</span></div>
+          <small>Actualizada 02/11/2026 · almacén</small>
+          <div class="card-actions">
+            <button type="button" class="row-action" data-demo>Editar</button>
+            <button type="button" class="row-action retire" data-demo>Retirar</button>
+          </div>
+        </article>
+        <article class="card">
+          <div><h3>HYBRID 75D26R</h3><small>75 Ah · Polaridad R · 12 meses de garantía</small></div>
+          <div class="chips"><span class="chip short">Sin precio</span><span class="chip">R</span></div>
+          <small>Actualizada 27/10/2026 · almacén</small>
+          <div class="card-actions">
+            <button type="button" class="row-action" data-demo>Editar</button>
+            <button type="button" class="row-action retire" data-demo>Retirar</button>
+          </div>
+        </article>
+        <article class="card">
+          <div><h3>Willard 12N24</h3><small>45 Ah · Polaridad R · 6 meses de garantía</small></div>
+          <div class="chips"><span class="chip ok">1 de 3 sucursales</span><span class="chip">R</span></div>
+          <small>Actualizada 30/10/2026 · almacén</small>
+          <div class="card-actions">
+            <button type="button" class="row-action" data-demo>Editar</button>
+            <button type="button" class="row-action retire" data-demo>Retirar</button>
+          </div>
+        </article>
+      </div>
+      <div class="pager" aria-label="Paginación de baterías">
+        <p class="pager-info">Mostrando <b>1–50</b> de <b>95</b></p>
+        <div class="pager-controls">
+          <label>Por página<select aria-label="Resultados por página"><option>10</option><option>25</option><option selected>50</option><option>100</option></select></label>
+          <button type="button" data-demo>Anterior</button>
+          <button type="button" aria-current="true">1</button>
+          <button type="button" data-demo>2</button>
+          <button type="button" data-demo>Siguiente</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <nav class="bottom-nav" aria-label="Navegación inferior">
+    <button type="button" data-demo>Inventario</button>
+    <button type="button" data-demo>Ingresos</button>
+    <button type="button" class="active" aria-current="page">Catálogo</button>
+  </nav>
+</div>
+</body>
+</html>
