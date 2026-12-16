@@ -3,10 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Catálogo del almacén, Proveedores: tabla ordenada con contacto, productos que ofrece y acciones; alta y edición en drawer, asignación en el OfferEditor de 05.">
 <title>Catálogo · Proveedores · Luson</title>
 <style>
-
-
 *{box-sizing:border-box}
 :root{
   font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
@@ -69,7 +68,7 @@ main{margin-left:240px;padding:80px 24px 24px 40px;max-width:1600px}
 .chip.ok{background:var(--tint);border-color:var(--border);color:var(--wine);font-weight:600}
 .chip.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink);border-style:dashed}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
-.filters{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.filters{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr);gap:12px}
 .table-wrap{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:13px}
 caption{text-align:left;color:var(--muted);font-size:12px;padding-bottom:8px}
@@ -78,6 +77,10 @@ td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle;text
 tbody tr:hover{background:var(--page)}
 td strong{display:block;font-size:13px}
 td small{display:block;margin-top:3px;color:var(--muted);font-size:12px}
+col.w-supplier{width:38%}
+col.w-offers{width:30%}
+col.w-actions{width:32%}
+.name-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .row-actions{display:flex;gap:8px;flex-wrap:wrap}
 .row-action{color:var(--wine);font-weight:600;border:1px solid var(--border);background:var(--surface);min-height:44px;padding:8px 12px;font-size:12px;white-space:nowrap}
 .row-action:hover{background:var(--tint);border-color:var(--wine)}
@@ -117,20 +120,7 @@ legend{font-size:12px;color:var(--muted);margin-bottom:8px}
 .drawer-close{border:1px solid var(--border);color:var(--muted);min-width:44px;min-height:44px;padding:0 10px;font-size:16px;line-height:1}
 .drawer-body{padding:24px;display:grid;gap:16px}
 .drawer-foot{display:flex;justify-content:flex-end;gap:12px;padding:16px 24px;border-top:1px solid var(--border);background:var(--page)}
-.fields{display:grid;gap:12px}
-.field-row{border:1px solid var(--border);border-radius:4px;padding:12px;display:grid;grid-template-columns:1.4fr .8fr .7fr 1fr auto;gap:8px;align-items:end}
-.field-row.two{grid-template-columns:1.4fr .8fr 1fr auto}
-.field-row label{font-size:11px}
-.field-row input,.field-row select{min-height:44px;padding:8px 10px;font-size:12px}
-@media(max-width:1023px){.specimen{grid-template-columns:1fr}.field-row,.field-row.two{grid-template-columns:1fr 1fr}}
-/*ENDCSS*/
-.offer-filters{display:grid;grid-template-columns:1.4fr .8fr .8fr;gap:12px}
-.offer-list{display:grid;gap:8px}
-.offer-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid var(--border);border-radius:4px;padding:10px 12px;background:var(--surface)}
-.offer-row input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--wine)}
-.offer-row strong{font-size:13px;display:block}
-.offer-row small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
-
+@media(max-width:1023px){.specimen{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -154,8 +144,8 @@ legend{font-size:12px;color:var(--muted);margin-bottom:8px}
   <div class="crumb">Catálogo / Proveedores</div>
   <div class="heading">
     <div>
-      <h1>Proveedores del catálogo</h1>
-      <p>Los proveedores que ofrecen productos al almacén y el conjunto de productos que ofrece cada uno.</p>
+      <h1>Proveedores del almacén</h1>
+      <p>El Almacén crea, edita y retira sus proveedores y les asigna los productos del catálogo que ofrecen. Un proveedor retirado deja de estar disponible en Ingresos y sus documentos ya registrados se siguen leyendo.</p>
     </div>
     <button type="button" class="primary" data-demo>Nuevo proveedor</button>
   </div>
@@ -165,61 +155,113 @@ legend{font-size:12px;color:var(--muted);margin-bottom:8px}
     <button type="button" role="tab" aria-selected="false">Otros productos</button>
     <button type="button" role="tab" aria-selected="true">Proveedores</button>
     <button type="button" role="tab" aria-selected="false">Motivos de caja</button>
+  </div>
   <section class="panel" aria-labelledby="prov-listado">
     <div class="panel-head">
       <div>
         <h2 id="prov-listado">Proveedores</h2>
-        <p>Editar cambia nombre y contacto. Asignar productos abre el OfferEditor con busqueda y paging.</p>
+        <p>Activos primero y retirados al final. Cada fila reúne el contacto, los productos que ofrece y sus acciones.</p>
       </div>
-      <span class="tag">5 proveedores</span>
+      <span class="tag">6 proveedores</span>
+    </div>
+    <div class="filters">
+      <label>Buscar proveedor<input type="search" placeholder="Willard, María Gómez"></label>
+      <label>Estado<select><option selected>Todos</option><option>Activos</option><option>Retirados</option></select></label>
     </div>
     <div class="table-wrap">
       <table>
-        <caption class="muted">Proveedores del almacén y cuántos productos ofrece cada uno.</caption>
+        <caption class="muted">Proveedores del almacén con los productos que ofrece cada uno. Retirar es de una sola vía.</caption>
+        <colgroup><col class="w-supplier"><col class="w-offers"><col class="w-actions"></colgroup>
         <thead>
           <tr>
             <th scope="col">Proveedor</th>
-            <th scope="col">Contacto</th>
             <th scope="col">Productos que ofrece</th>
             <th scope="col">Acciones</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>Willard</strong></td>
-            <td>María Gómez</td>
-            <td><div class="chips"><span class="chip ok">3 productos</span></div></td>
-            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+            <td>
+              <div class="name-line"><strong>Willard</strong><span class="chip ok">Activo</span></div>
+              <small>María Gómez</small>
+            </td>
+            <td>
+              <strong>3 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span><span class="chip">Otros productos</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
           </tr>
           <tr>
-            <td><strong>TOYO</strong></td>
-            <td>Jorge Ruiz</td>
-            <td><div class="chips"><span class="chip ok">12 productos</span></div></td>
-            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+            <td>
+              <div class="name-line"><strong>TOYO</strong><span class="chip ok">Activo</span></div>
+              <small>Jorge Ruiz</small>
+            </td>
+            <td>
+              <strong>12 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
           </tr>
           <tr>
-            <td><strong>CAR</strong></td>
-            <td>Lucía Pérez</td>
-            <td><div class="chips"><span class="chip ok">8 productos</span></div></td>
-            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+            <td>
+              <div class="name-line"><strong>CAR</strong><span class="chip ok">Activo</span></div>
+              <small>Lucía Pérez</small>
+            </td>
+            <td>
+              <strong>8 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
           </tr>
           <tr>
-            <td><strong>HYBRID</strong></td>
-            <td>Sin contacto</td>
-            <td><div class="chips"><span class="chip short">Sin productos</span></div></td>
-            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+            <td>
+              <div class="name-line"><strong>HYBRID</strong><span class="chip ok">Activo</span></div>
+              <small>Sin contacto</small>
+            </td>
+            <td>
+              <div class="chips"><span class="chip short">Sin productos asignados</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
           </tr>
           <tr>
-            <td><strong>VOLTA</strong></td>
-            <td>Carlos Díaz</td>
-            <td><div class="chips"><span class="chip ok">4 productos</span></div></td>
-            <td><div class="row-actions"><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action retire" data-demo>Retirar</button></div></td>
+            <td>
+              <div class="name-line"><strong>VOLTA</strong><span class="chip ok">Activo</span></div>
+              <small>Carlos Díaz</small>
+            </td>
+            <td>
+              <strong>4 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <div class="name-line"><strong>DUNCAN</strong><span class="chip short">Retirado</span></div>
+              <small>Sin contacto</small>
+            </td>
+            <td>
+              <strong>2 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span></div>
+            </td>
+            <td>
+              <div class="chips"><span class="chip short">Solo lectura</span></div>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
     <div class="pager" aria-label="Paginación de proveedores">
-      <p class="pager-info">Mostrando <b>1–5</b> de <b>5</b> proveedores</p>
+      <p class="pager-info">Mostrando <b>1–6</b> de <b>6</b> proveedores</p>
       <div class="pager-controls">
         <label>Por página
           <select aria-label="Resultados por página"><option selected>10</option><option>25</option><option>50</option><option>100</option></select>
@@ -230,80 +272,37 @@ legend{font-size:12px;color:var(--muted);margin-bottom:8px}
       </div>
     </div>
   </section>
-  <section class="specimen" aria-labelledby="offer-demo-title">
+  <section class="specimen" aria-labelledby="prov-drawer-title">
     <div class="specimen-note">
-      <h2 id="offer-demo-title">OfferEditor en drawer</h2>
-      <p>La asignación de productos de un proveedor se edita en un drawer con búsqueda, tipo, tamaño de página y paging. Se reemplaza el conjunto completo al guardar.</p>
+      <h2 id="prov-drawer-title">Alta y edición en drawer</h2>
+      <p>«Nuevo proveedor» y «Editar» comparten el mismo panel lateral: nombre y contacto, con el listado visible detrás.</p>
       <ul>
-        <li><b>Asignados primero:</b> los productos ya asignados quedan arriba aunque la búsqueda no los devuelva.</li>
-        <li><b>Paging:</b> 10, 25, 50 o 100 entradas por página; el contador de asignados queda siempre visible.</li>
-        <li><b>Guardar:</b> reemplaza el conjunto completo; quitar un producto no borra los ingresos ya registrados.</li>
+        <li><b>Nombre:</b> obligatorio, entre 3 y 64 caracteres y único entre los proveedores activos.</li>
+        <li><b>Contacto:</b> opcional, hasta 200 caracteres; si queda vacío la tabla muestra «Sin contacto».</li>
+        <li><b>Productos:</b> se asignan aparte con «Asignar productos»; el OfferEditor es el drawer del tablero de modales.</li>
+        <li><b>Retirar:</b> se confirma antes de ejecutarse; es de una sola vía y los documentos que nombran al proveedor se siguen leyendo.</li>
       </ul>
     </div>
-    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="offer-title">
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="prov-edit-title">
       <div class="drawer-head">
         <div>
-          <h2 id="offer-title">Productos que ofrece Willard</h2>
-          <p>Asignación del proveedor · conjunto completo</p>
+          <h2 id="prov-edit-title">Editar Willard</h2>
+          <p>Proveedor activo · 3 productos asignados</p>
         </div>
         <button type="button" class="drawer-close" aria-label="Cerrar">×</button>
       </div>
       <div class="drawer-body">
-        <p class="hint">Guardar reemplaza el conjunto completo de productos que ofrece el proveedor. Quitar un producto no borra los ingresos ya registrados: los documentos que lo nombran se siguen leyendo igual.</p>
-        <p class="offer-status" role="status">Productos asignados: 3</p>
-        <div class="offer-filters">
-          <label>Buscar en el catálogo<input type="search" placeholder="Willard 12N24"></label>
-          <label>Tipo de producto<select><option selected>Todos</option><option>Baterías</option><option>Otros productos</option></select></label>
-          <label>Resultados por página<select><option selected>10</option><option>25</option><option>50</option><option>100</option></select></label>
-        </div>
-        <div class="offer-list" role="group" aria-label="Productos del catálogo">
-          <label class="offer-row">
-            <input type="checkbox" checked aria-label="Ofrecer Willard 12N24">
-            <span><strong>Willard 12N24</strong><small>Batería · 45 Ah · Polaridad R · 6 meses</small></span>
-            <span class="chip ok">Asignado</span>
-          </label>
-          <label class="offer-row">
-            <input type="checkbox" checked aria-label="Ofrecer Agua acidulada">
-            <span><strong>Agua acidulada</strong><small>Otro producto · Presentación 5 L</small></span>
-            <span class="chip ok">Asignado</span>
-          </label>
-          <label class="offer-row">
-            <input type="checkbox" aria-label="Ofrecer Willard 55D23L">
-            <span><strong>Willard 55D23L</strong><small>Batería · 45 Ah · Polaridad L · 12 meses</small></span>
-            <span></span>
-          </label>
-          <label class="offer-row">
-            <input type="checkbox" aria-label="Ofrecer Electrolito preparado">
-            <span><strong>Electrolito preparado</strong><small>Otro producto · Densidad 1.28 g/cm³</small></span>
-            <span></span>
-          </label>
-          <label class="offer-row">
-            <input type="checkbox" aria-label="Ofrecer Willard 65D26L">
-            <span><strong>Willard 65D26L</strong><small>Batería · 65 Ah · Polaridad L · 12 meses</small></span>
-            <span></span>
-          </label>
-        </div>
-        <div class="pager" aria-label="Paginación del catálogo del proveedor">
-          <p class="pager-info">Mostrando <b>1–10</b> de <b>24</b> entradas</p>
-          <div class="pager-controls">
-            <label>Por página
-              <select aria-label="Resultados por página"><option selected>10</option><option>25</option><option>50</option><option>100</option></select>
-            </label>
-            <button type="button" data-demo>Anterior</button>
-            <button type="button" aria-current="true">1</button>
-            <button type="button" data-demo>2</button>
-            <button type="button" data-demo>3</button>
-            <button type="button" data-demo>Siguiente</button>
-          </div>
-        </div>
+        <label>Nombre<input type="text" value="Willard"></label>
+        <label>Contacto<input type="text" value="María Gómez" placeholder="Sin contacto"></label>
+        <p class="hint">El nombre es único entre los proveedores activos. Los productos que ofrece se conservan y se asignan aparte.</p>
       </div>
       <div class="drawer-foot">
         <button type="button" class="quiet" data-demo>Cancelar</button>
-        <button type="button" class="primary" data-demo>Guardar asignación</button>
+        <button type="button" class="primary" data-demo>Guardar cambios</button>
       </div>
     </div>
   </section>
-  <footer>Los proveedores sin productos asignados se muestran con la etiqueta «Sin productos».</footer>
+  <footer>Retirar es de una sola vía: un proveedor retirado no se reactiva, deja de poder recibir productos nuevos y sus documentos pasados lo siguen nombrando.</footer>
 </main>
 </body>
 </html>

@@ -26,17 +26,17 @@
     },
     {
       "file": "04-proveedores.html",
-      "title": "Proveedores · tabla y OfferEditor en drawer",
-      "tradeoff": "El proveedor se gestiona en tabla y sus productos asignados en un OfferEditor con búsqueda, tipo, páginas de 10 a 100 y asignados siempre arriba. El costo: guardar reemplaza el conjunto completo y exige revisar antes.",
+      "title": "Proveedores · tabla ordenada, alta y edición en drawer",
+      "tradeoff": "Una tabla manda: proveedor con estado y contacto, productos que ofrece y tres acciones por fila; el alta y la edición comparten drawer con nombre y contacto. El costo: asignar productos sale a otro panel y retirar exige confirmar.",
       "width": 1440,
-      "height": 1420
+      "height": 1640
     },
     {
       "file": "05-modales-y-drawers.html",
       "title": "Estados superpuestos: modal, drawer de precios, OfferEditor y umbrales",
-      "tradeoff": "Un solo tablero reúne los cuatro estados que no se ven en las pantallas base, con foco atrapado y fondo atenuado. El costo: es una referencia de componentes, no un flujo completo en uso.",
+      "tradeoff": "Un solo tablero reúne los cuatro estados que no se ven en las pantallas base, con foco atrapado y fondo atenuado. El OfferEditor separa asignados primero del catálogo disponible con búsqueda por tipo, páginas de 10 a 100 y un solo botón primario. El costo: es una referencia de componentes, no un flujo completo en uso.",
       "width": 1440,
-      "height": 1680
+      "height": 2160
     },
     {
       "file": "06-angosto-390.html",
