@@ -485,9 +485,11 @@ const entryFilter = ` FROM catalog_entries e
 
 // OfferedVariants reads the variants of the entries one supplier offers, which is
 // what the ingress picker needs: the assignment is entry level and the document names
-// variants, so one offered battery expands to every one of its polarities. The read
-// carries no stock number at all, and a retired supplier fills no picker because it
-// can no longer supply.
+// variants, so one offered battery expands to every one of its polarities. Each row
+// carries the current units of the variant in the warehouse (location 1) from the
+// same inventory_balances.existing the inventory read uses, joined in the same
+// statement so the read stays bounded and never becomes an N+1 lookup. A retired
+// supplier fills no picker because it can no longer supply.
 func (s *Store) OfferedVariants(ctx context.Context, actor auth.Identity, id int64, q VariantQuery) (VariantPage, error) {
 	if ctx == nil || s == nil || s.pool == nil {
 		return VariantPage{}, ErrUnavailable
@@ -524,25 +526,28 @@ func (s *Store) OfferedVariants(ctx context.Context, actor auth.Identity, id int
 	}
 	result := VariantPage{PageSize: OfferedVariantsPageSize, Items: []Variant{}}
 	rows, err := tx.Query(ctx, `SELECT v.id,e.id,e.kind,coalesce(e.brand,''),coalesce(e.model,''),
-  e.capacity_ah::text,coalesce(v.polarity,''),coalesce(e.name,'')
+  e.capacity_ah::text,coalesce(v.polarity,''),coalesce(e.name,''),coalesce(b.existing,0)
  FROM catalog_variants v
  JOIN catalog_entries e ON e.id=v.catalog_entry_id
  JOIN supplier_offers o ON o.catalog_entry_id=e.id AND o.supplier_id=$1
+ LEFT JOIN inventory_balances b ON b.location_id=$5 AND b.variant_id=v.id
  WHERE e.deleted_at IS NULL
  AND ($2='' OR e.kind=$2)
  AND ($3='' OR e.brand ILIKE $3 ESCAPE '\' OR e.model ILIKE $3 ESCAPE '\' OR e.name ILIKE $3 ESCAPE '\')
  ORDER BY v.id
- LIMIT $4`, id, string(q.Kind), literalPattern(q.Search), int64(OfferedVariantsPageSize))
+ LIMIT $4`, id, string(q.Kind), literalPattern(q.Search), int64(OfferedVariantsPageSize), warehouseLocationID)
 	if err != nil {
 		return VariantPage{}, fail(ctx)
 	}
 	selected := make([]catalog.Row, 0, 8)
+	stocks := make([]int64, 0, 8)
 	entryIDs := make([]int32, 0, 8)
 	for rows.Next() {
 		var row catalog.Row
 		var capacity *string
+		var stock int64
 		if rows.Scan(&row.VariantID, &row.CatalogEntryID, &row.Kind, &row.Brand, &row.Model,
-			&capacity, &row.Polarity, &row.Name) != nil {
+			&capacity, &row.Polarity, &row.Name, &stock) != nil {
 			rows.Close()
 			return VariantPage{}, fail(ctx)
 		}
@@ -551,7 +556,7 @@ func (s *Store) OfferedVariants(ctx context.Context, actor auth.Identity, id int
 		if capacity != nil {
 			row.Capacity = *capacity
 		}
-		if row.VariantID < 1 || row.CatalogEntryID < 1 ||
+		if row.VariantID < 1 || row.CatalogEntryID < 1 || stock < 0 ||
 			(len(selected) > 0 && row.VariantID <= selected[len(selected)-1].VariantID) {
 			rows.Close()
 			return VariantPage{}, ErrUnavailable
@@ -560,6 +565,7 @@ func (s *Store) OfferedVariants(ctx context.Context, actor auth.Identity, id int
 			entryIDs = append(entryIDs, int32(row.CatalogEntryID))
 		}
 		selected = append(selected, row)
+		stocks = append(stocks, stock)
 	}
 	if rows.Err() != nil {
 		rows.Close()
@@ -572,12 +578,12 @@ func (s *Store) OfferedVariants(ctx context.Context, actor auth.Identity, id int
 	if err != nil {
 		return VariantPage{}, fail(ctx)
 	}
-	for _, row := range selected {
+	for i, row := range selected {
 		identity, err := row.Identity(fields[row.CatalogEntryID])
 		if err != nil {
 			return VariantPage{}, ErrUnavailable
 		}
-		result.Items = append(result.Items, Variant{Identity: identity, CatalogEntryID: int64(row.CatalogEntryID)})
+		result.Items = append(result.Items, Variant{Identity: identity, CatalogEntryID: int64(row.CatalogEntryID), Stock: stocks[i]})
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return VariantPage{}, fail(ctx)

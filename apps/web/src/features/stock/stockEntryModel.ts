@@ -33,7 +33,8 @@ export type StockEntryReversalErrorCode = 'invalid_request' | 'unauthenticated' 
 export interface StockEntryHistoryRow {
   readonly id: number; readonly note: string; readonly created_at: string;
   readonly supplier: StockSupplierRef | null;
-  readonly lines: number; readonly total_units: number; readonly reversed_by: number | null;
+  readonly lines: number; readonly total_units: number;
+  readonly reverses_entry_id: number | null; readonly reversed_by: number | null;
 }
 /**
  * One persisted line of a document detail: the catalogue identity of the variant
@@ -67,9 +68,12 @@ export interface SupplierListPage {
 }
 /**
  * One row of the catalogue of a supplier: the variant identity the warehouse
- * already reads, plus the catalogue entry it belongs to and no stock numbers.
+ * already reads, the catalogue entry it belongs to and its current stock in the
+ * ingress location, which is the additive field the supplier read publishes.
  */
-export interface SupplierCatalogRow extends VariantIdentity { readonly catalog_entry_id: number }
+export interface SupplierCatalogRow extends VariantIdentity {
+  readonly catalog_entry_id: number; readonly stock: number;
+}
 export type StockEntryDetailErrorCode = 'invalid_request' | 'unauthenticated' | 'forbidden' | 'not_found'
   | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';
 /** One newest-first page of persisted ingress documents plus the exact total. */
@@ -121,8 +125,20 @@ export const stockSupplierRequired = 'Elegí el proveedor del ingreso antes de c
 export const stockEntryHistoryPageSizes: readonly number[] = [10, 25, 50];
 export const stockEntryHistoryDefaultPageSize = 25;
 export const stockEntryHistoryMaxPage = 1_000_000;
+export const stockEntryHistoryMaxSupplierID = Number.MAX_SAFE_INTEGER;
+export const stockEntryHistoryMaxQueryLength = 128;
 export const stockEntryHistoryUnavailable =
   'No se pudo consultar el historial de ingresos. Revisá la conexión e intentá de nuevo.';
+export const stockEntryHistoryNoResults = 'Sin resultados para estos filtros.';
+/** The additive filters of the history read; an absent or empty filter is not sent. */
+export type StockEntryHistoryStatus = 'active' | 'reversed';
+export interface StockEntryHistoryFilters {
+  readonly supplier_id?: number;
+  readonly from?: string;
+  readonly to?: string;
+  readonly status?: StockEntryHistoryStatus;
+  readonly q?: string;
+}
 
 /** Admitted error envelope per HTTP status; nothing else may reach the UI. */
 export const stockEntryAdmittedErrors: ReadonlyMap<number, readonly StockEntryErrorCode[]> = new Map([
@@ -296,6 +312,54 @@ function timestamp(value: unknown): string {
 
 export function validStockQuantity(value: number): boolean {
   return Number.isInteger(value) && value >= 1 && value <= stockEntryMaxQuantity;
+}
+
+/** One draft line as the screen holds it: the variant and the raw quantity text. */
+export interface StockEntryDocumentSummaryLine {
+  readonly variant_id: number; readonly quantity: string;
+}
+/** Totals of the document being built, computed from its draft lines. */
+export interface StockEntryDocumentSummary {
+  readonly lines: number; readonly maxLines: number; readonly units: number;
+  readonly validLines: number; readonly invalidLines: number; readonly duplicateLines: number;
+  readonly progress: number;
+}
+
+// The draft quantity is typed text: only a canonical positive integer is read,
+// then validated with the same bound the document contract enforces.
+function draftQuantity(value: string): number | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!/^(0|[1-9]\d*)$/.test(trimmed)) return null;
+  const quantity = Number(trimmed);
+  return validStockQuantity(quantity) ? quantity : null;
+}
+
+/**
+ * Summarizes the draft document: line count, valid and invalid quantities, the
+ * units of the valid lines, repeated variants and the progress capped at the
+ * ceiling of lines a document admits.
+ */
+export function stockEntryDocumentSummary(
+  lines: readonly StockEntryDocumentSummaryLine[],
+): StockEntryDocumentSummary {
+  let units = 0;
+  let validLines = 0;
+  let invalidLines = 0;
+  let duplicateLines = 0;
+  const seen = new Set<number>();
+  for (const line of lines) {
+    if (seen.has(line.variant_id)) duplicateLines += 1;
+    else seen.add(line.variant_id);
+    const quantity = draftQuantity(line.quantity);
+    if (quantity === null) { invalidLines += 1; continue; }
+    validLines += 1;
+    units += quantity;
+  }
+  return {
+    lines: lines.length, maxLines: stockEntryMaxLines, units, validLines, invalidLines, duplicateLines,
+    progress: Math.min(1, lines.length / stockEntryMaxLines),
+  };
 }
 
 function canonicalInput(input: StockEntryInput): StockEntryInput {
@@ -533,8 +597,10 @@ export function supplierCatalogPath(supplierID: number, kind: Kind, search: stri
 
 /**
  * Parses the catalogue of one supplier strictly: the typed identity of the
- * warehouse plus its catalogue entry, without stock numbers, and only rows of
- * the kind the document declares. This is the only catalogue an ingress names.
+ * warehouse, its catalogue entry and its current stock, and only rows of the
+ * kind the document declares. The stock is required and non-negative: a row
+ * without it is a reply this contract never composed. This is the only
+ * catalogue an ingress names.
  */
 export function parseSupplierCatalog(raw: string, kind: Kind): readonly SupplierCatalogRow[] {
   const record = fields(decode(raw), ['items', 'page_size']);
@@ -542,12 +608,13 @@ export function parseSupplierCatalog(raw: string, kind: Kind): readonly Supplier
   if (!Array.isArray(record.items) || record.items.length > page_size) return invalidResponse();
   const seen = new Set<number>();
   const items = record.items.map(value => {
-    const item = fields(value, ['variant_id', 'catalog_entry_id', 'kind', 'name', 'detail', 'battery', 'fields']);
-    const identity = parseVariantIdentity(item, ['catalog_entry_id']);
+    const item = fields(value, ['variant_id', 'catalog_entry_id', 'kind', 'name', 'detail', 'battery', 'fields', 'stock']);
+    const identity = parseVariantIdentity(item, ['catalog_entry_id', 'stock']);
     if (identity.kind !== kind) return invalidResponse();
     if (seen.has(identity.variant_id)) return invalidResponse();
     seen.add(identity.variant_id);
-    return Object.freeze({ ...identity, catalog_entry_id: integer(item.catalog_entry_id, 1, stockSupplierMaxID) });
+    return Object.freeze({ ...identity, catalog_entry_id: integer(item.catalog_entry_id, 1, stockSupplierMaxID),
+      stock: integer(item.stock, 0, Number.MAX_SAFE_INTEGER) });
   });
   return Object.freeze(items);
 }
@@ -655,14 +722,88 @@ export function parseStockCatalog(raw: string, kind: Kind): readonly Item[] {
   return Object.freeze(page.items.map(item => Object.freeze({ ...item })));
 }
 
-/** Only the frozen page and page sizes are ever requested. */
-export function validStockEntryHistoryQuery(page: number, pageSize: number): boolean {
-  return Number.isInteger(page) && page >= 1 && page <= stockEntryHistoryMaxPage
-    && Number.isInteger(pageSize) && stockEntryHistoryPageSizes.includes(pageSize);
+// A real calendar date in YYYY-MM-DD form: the server reads the Bolivia day and
+// refuses anything else, so the client never sends an impossible or aliased one.
+function validStockEntryHistoryDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= days[month - 1];
 }
 
-export function stockEntryHistoryPath(page: number, pageSize: number): string {
-  return `/api/stock-entries?page=${page}&page_size=${pageSize}`;
+function presentFilter<T>(value: T | '' | null | undefined): value is T {
+  return value !== undefined && value !== null && value !== '';
+}
+
+interface CanonicalHistoryFilters {
+  readonly supplier_id?: number; readonly from?: string; readonly to?: string;
+  readonly status?: StockEntryHistoryStatus; readonly q?: string;
+}
+
+/**
+ * Validates the additive history filters locally, with the same contract the
+ * server publishes: an absent or empty filter is not sent, a supplied one must
+ * be canonical before it can reach the query string.
+ */
+function canonicalStockEntryHistoryFilters(filters: StockEntryHistoryFilters = {}): CanonicalHistoryFilters {
+  if (!filters || typeof filters !== 'object' || Array.isArray(filters)) return invalidResponse();
+  const record = fields(filters, ['supplier_id', 'from', 'to', 'status', 'q'], false);
+  const canonical: { supplier_id?: number; from?: string; to?: string; status?: StockEntryHistoryStatus; q?: string } = {};
+  if (presentFilter(record.supplier_id)) {
+    const value = record.supplier_id;
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > stockEntryHistoryMaxSupplierID) {
+      return invalidResponse();
+    }
+    canonical.supplier_id = value;
+  }
+  for (const key of ['from', 'to'] as const) {
+    if (!presentFilter(record[key])) continue;
+    const value = record[key];
+    if (typeof value !== 'string' || !validStockEntryHistoryDate(value)) return invalidResponse();
+    canonical[key] = value;
+  }
+  if (canonical.from !== undefined && canonical.to !== undefined && canonical.from > canonical.to) {
+    return invalidResponse();
+  }
+  if (presentFilter(record.status)) {
+    const value = record.status;
+    if (value !== 'active' && value !== 'reversed') return invalidResponse();
+    canonical.status = value;
+  }
+  if (presentFilter(record.q)) {
+    const value = record.q;
+    if (typeof value !== 'string' || value.includes('\0') || !value.isWellFormed()) return invalidResponse();
+    const trimmed = value.trim();
+    if (trimmed === '' || Array.from(trimmed).length > stockEntryHistoryMaxQueryLength) return invalidResponse();
+    canonical.q = trimmed;
+  }
+  return canonical;
+}
+
+/** Only the frozen page, page sizes and canonical filters are ever requested. */
+export function validStockEntryHistoryQuery(page: number, pageSize: number,
+  filters: StockEntryHistoryFilters = {}): boolean {
+  if (!(Number.isInteger(page) && page >= 1 && page <= stockEntryHistoryMaxPage
+    && Number.isInteger(pageSize) && stockEntryHistoryPageSizes.includes(pageSize))) return false;
+  try { canonicalStockEntryHistoryFilters(filters); return true; } catch { return false; }
+}
+
+export function stockEntryHistoryPath(page: number, pageSize: number,
+  filters: StockEntryHistoryFilters = {}): string {
+  const canonical = canonicalStockEntryHistoryFilters(filters);
+  const params = new URLSearchParams();
+  if (canonical.supplier_id !== undefined) params.set('supplier_id', String(canonical.supplier_id));
+  if (canonical.from !== undefined) params.set('from', canonical.from);
+  if (canonical.to !== undefined) params.set('to', canonical.to);
+  if (canonical.status !== undefined) params.set('status', canonical.status);
+  if (canonical.q !== undefined) params.set('q', canonical.q);
+  params.set('page', String(page));
+  params.set('page_size', String(pageSize));
+  return `/api/stock-entries?${params.toString()}`;
 }
 
 /**
@@ -682,7 +823,8 @@ export function parseStockEntryHistory(raw: string): StockEntryHistoryPage {
   if (record.entries.length > 0 && (page - 1) * page_size + record.entries.length > total_entries) return invalidResponse();
   let previous = Number.POSITIVE_INFINITY;
   const entries = record.entries.map(value => {
-    const row = fields(value, ['id', 'note', 'created_at', 'supplier', 'lines', 'total_units', 'reversed_by']);
+    const row = fields(value, ['id', 'note', 'created_at', 'supplier', 'lines', 'total_units',
+      'reverses_entry_id', 'reversed_by']);
     const id = integer(row.id, 1, Number.MAX_SAFE_INTEGER);
     if (id >= previous) return invalidResponse();
     previous = id;
@@ -691,10 +833,14 @@ export function parseStockEntryHistory(raw: string): StockEntryHistoryPage {
     const supplier = row.supplier === null ? null : supplierRef(row.supplier);
     const lines = integer(row.lines, 1, stockEntryMaxLines);
     const total_units = signedInteger(row.total_units, -stockEntryMaxDocumentUnits, stockEntryMaxDocumentUnits);
+    // A counter-entry points at an earlier document of this warehouse; an ingress
+    // document points at nothing. Same strictness as the detail read.
+    const reverses_entry_id = row.reverses_entry_id === null
+      ? null : integer(row.reverses_entry_id, 1, id - 1);
     const reversed_by = row.reversed_by === null ? null : integer(row.reversed_by, 1, Number.MAX_SAFE_INTEGER);
     if (reversed_by !== null && reversed_by <= id) return invalidResponse();
     return Object.freeze({ id, note: note(row.note), created_at: timestamp(row.created_at), supplier,
-      lines, total_units, reversed_by });
+      lines, total_units, reverses_entry_id, reversed_by });
   });
   return Object.freeze({ page, page_size, total_entries, entries: Object.freeze(entries) });
 }
@@ -705,7 +851,7 @@ export function parseStockEntryHistory(raw: string): StockEntryHistoryPage {
  * exactly what `total_units > 0` proves here.
  */
 export function stockEntryReversible(row: StockEntryHistoryRow): boolean {
-  return row.reversed_by === null && row.total_units > 0;
+  return row.reversed_by === null && row.reverses_entry_id === null && row.total_units > 0;
 }
 
 /**

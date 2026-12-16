@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Vista dedicada de carga de un ingreso al almacén con un campo de comando, sugerencias y pegado de lote.">
+<title>Nuevo ingreso · command-first · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --reject-ink:#991515;--reject-bg:#FFF0F0;--reject-border:#FFDAD6;--reject-edge:#CCAAAA;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.6}
+ul{list-style:none;padding:0}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;font-weight:500;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+textarea{min-height:104px;resize:vertical;line-height:1.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+kbd{font-family:inherit;font-size:11px;padding:2px 6px;border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;background:var(--surface);color:var(--muted);white-space:nowrap}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:20}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+.nav-links{display:grid;gap:4px;margin-top:12px}
+.nav-links button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:500;background:transparent;border-radius:0}
+.nav-links .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity strong{font-size:13px}
+.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:16px 24px;display:flex;justify-content:space-between;align-items:center;z-index:15}
+.top strong{font-size:18px;font-weight:600}
+.top .loc{font-size:12px;color:var(--muted)}
+.top .loc b{color:var(--ink);font-weight:600}
+main{margin-left:240px;padding:80px 24px 24px 40px;max-width:1600px;min-width:0}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading p{color:var(--muted);margin-top:6px;max-width:74ch;font-size:13px}
+.heading p strong{color:var(--ink);font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;box-shadow:0 1px 2px #2421240D;min-width:0}
+.context{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding:12px 16px;margin-bottom:16px}
+.context .supplier{flex:0 1 240px}
+.kind-switch{display:flex;gap:6px;align-items:center}
+.kind-switch button{min-height:44px;font-size:12px;padding:8px 12px;color:var(--muted)}
+.kind-switch button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+.context .note{flex:1 1 280px;min-width:220px}
+.chip{display:inline-flex;align-items:center;min-height:32px;background:var(--tint);color:var(--wine);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;font-size:11px;color:var(--muted);white-space:nowrap}
+.top-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:stretch;margin-bottom:16px}
+.command-panel{display:flex;flex-direction:column;gap:12px}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px}
+.panel-head h2,.panel-head h3{line-height:1.35}
+.panel-head .sub{color:var(--muted);font-size:12px;margin-top:4px}
+.command-row{display:grid;grid-template-columns:minmax(0,1fr) 128px auto;gap:10px;align-items:end}
+.command-row label{gap:6px}
+.command-row .search-input{font-size:16px;font-weight:500;min-height:48px}
+.command-row .qty-input{text-align:right;font-variant-numeric:tabular-nums;font-size:16px;font-weight:600;min-height:48px}
+.command-row .add-line{min-height:48px;padding:10px 16px;font-weight:600;white-space:nowrap}
+.suggestions{display:grid;gap:0;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.suggestion{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;width:100%;min-height:48px;padding:8px 12px;border:0;border-bottom:1px solid var(--border);border-radius:0;background:var(--surface);text-align:left;font-size:13px;font-weight:400}
+.suggestion:last-child{border-bottom:0}
+.suggestion:hover{background:var(--tint)}
+.suggestion[aria-selected="true"]{background:var(--tint);box-shadow:inset 3px 0 0 var(--wine)}
+.suggestion strong{display:block;font-weight:600}
+.suggestion small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.suggestion .meta{font-size:11px;color:var(--muted);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.suggestion .enter{font-size:11px;color:var(--wine);font-weight:600;white-space:nowrap}
+.kbd-legend{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:11px;color:var(--muted);margin-top:2px}
+.kbd-legend kbd{font-size:10px}
+.paste-panel{display:flex;flex-direction:column;gap:12px}
+.paste-panel p{color:var(--muted);font-size:12px;line-height:1.55}
+.paste-preview{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:var(--page);border:1px solid var(--border);border-radius:4px;font-size:12px;color:var(--muted)}
+.paste-preview b{color:var(--ink);font-variant-numeric:tabular-nums}
+.paste-panel textarea{flex:1 1 auto}
+.paste-panel .add-batch{width:100%}
+.document-panel{display:flex;flex-direction:column;gap:12px;height:400px;overflow:hidden;padding:20px}
+.doc-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;flex:0 0 auto}
+.doc-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.doc-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;border-top:1px solid var(--border);scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)}
+.doc-scroll:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{height:40px;text-align:left;font-size:11px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);background:var(--page);padding:8px 10px;border-bottom:1px solid var(--border);font-weight:600;position:sticky;top:0;z-index:2}
+td{padding:6px 10px;border-bottom:1px solid var(--border);vertical-align:middle}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lines-table td:first-child{line-height:1.4}
+.lines-table td small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+.qty-input{width:88px;min-height:44px;padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums;margin-left:auto}
+.unit-cell{color:var(--muted);font-size:12px;white-space:nowrap;text-align:center}
+.remove-btn{min-width:44px;min-height:44px;padding:6px;border-color:var(--border);color:var(--muted);font-size:16px;line-height:1}
+.remove-btn:hover{color:var(--reject-ink);border-color:var(--reject-edge);background:var(--reject-bg)}
+.doc-foot{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;flex:0 0 auto;padding-top:10px;border-top:1px solid var(--border)}
+.totals{display:flex;gap:24px;margin:0}
+.totals dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.totals dd{margin-top:2px;font-size:20px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.progress-wrap{flex:1 1 220px;min-width:180px;display:grid;gap:4px}
+.progress-label{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
+.progress-label b{color:var(--ink);font-variant-numeric:tabular-nums}
+.progress{height:6px;border:1px solid var(--border);border-radius:999px;background:var(--page);overflow:hidden}
+.progress span{display:block;height:100%;width:36%;background:var(--wine);border-radius:999px}
+.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600;border:1px solid var(--border);background:var(--page);color:var(--muted);white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.confirm{min-height:44px;padding:10px 18px}
+.hint{font-size:11px;line-height:1.5;color:var(--muted);flex:1 1 100%}
+@media(max-width:1150px){
+  .top-grid{grid-template-columns:1fr}
+  .document-panel{height:420px}
+}
+@media(max-width:767px){
+  aside.nav,.top{display:none}
+  main{margin-left:0;padding:16px 16px 32px}
+  .panel{padding:16px;border-radius:8px}
+  .command-row{grid-template-columns:1fr}
+  .command-row .add-line{width:100%}
+  .suggestion{grid-template-columns:1fr}
+  .suggestion .meta,.suggestion .enter{text-align:left}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav class="nav-links" aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" class="active" aria-current="page">＋ Ingresos</button>
+      <button type="button" data-demo>⇄ Transferencias</button>
+      <button type="button" data-demo>▤ Catálogo</button>
+      <button type="button" data-demo>Bs Precios por sucursal</button>
+      <button type="button" data-demo>▥ Libro de todo</button>
+      <button type="button" data-demo>▣ Garantías</button>
+      <button type="button" data-demo>✎ Proformas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacen</strong><small>Almacén Central · Administrador</small></div>
+</aside>
+<header class="top"><strong>Nuevo ingreso</strong><span class="loc"><b>Almacén Central</b> / Ingresos / Nuevo</span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="eyebrow">Almacén Central · Ingresos · Nuevo</p>
+      <h1>Nuevo ingreso de stock</h1>
+      <p>Cargá el documento del proveedor. <strong>El stock se aplica recién al confirmar</strong> y el documento queda fijo.</p>
+    </div>
+    <button type="button" data-demo>← Volver a ingresos</button>
+  </div>
+
+  <section class="panel context" aria-label="Contexto del documento">
+    <label class="supplier">Proveedor
+      <select>
+        <option selected>BATEVOL · 214 productos</option>
+        <option>Importadora Andina de Baterías S.R.L. · 86 productos</option>
+        <option>Comercial Sur · 42 productos</option>
+        <option>TOYO Baterías · 38 productos</option>
+      </select>
+    </label>
+    <div>
+      <span id="kind-label" style="display:block;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px">Tipo de producto</span>
+      <div class="kind-switch" role="group" aria-labelledby="kind-label">
+        <button type="button" aria-pressed="true">Baterías</button>
+        <button type="button" aria-pressed="false">Otros productos</button>
+      </div>
+    </div>
+    <span class="chip" role="note" aria-label="Estado del documento">Sin aplicar</span>
+    <label class="note">Nota (opcional)
+      <input value="Remito 0002-00045871" maxlength="500">
+    </label>
+  </section>
+
+  <div class="top-grid">
+    <section class="panel command-panel" aria-labelledby="command-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="command-title">Agregar producto</h2>
+          <p class="sub">Escribí SKU o modelo, elegí la variante y presioná Enter. El foco vuelve al buscador después de agregar.</p>
+        </div>
+        <span class="tag">68 líneas · 1.240 u.</span>
+      </div>
+
+      <div class="command-row">
+        <label>Producto o SKU
+          <input class="search-input" type="search" value="NS40" placeholder="NS40ZL, TOYO, 45 Ah" autofocus aria-describedby="command-help" aria-controls="suggestions">
+        </label>
+        <label>Cantidad
+          <input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="24" aria-label="Cantidad para la variante seleccionada">
+        </label>
+        <button type="button" class="add-line" data-demo aria-label="Agregar TOYO NS40ZL polaridad L con cantidad 24">Agregar</button>
+      </div>
+
+      <div class="suggestions" id="suggestions" role="listbox" aria-label="Sugerencias para NS40">
+        <button type="button" class="suggestion" role="option" aria-selected="true" data-demo>
+          <span><strong>TOYO NS40ZL</strong><small>35 Ah · Polaridad L · BATEVOL</small></span>
+          <span class="meta">Stock 12</span>
+          <span class="enter">Enter agrega</span>
+        </button>
+        <button type="button" class="suggestion" role="option" aria-selected="false" data-demo>
+          <span><strong>TOYO NS40ZL</strong><small>35 Ah · Polaridad R · BATEVOL</small></span>
+          <span class="meta">Stock 7</span>
+          <span class="enter">Enter agrega</span>
+        </button>
+        <button type="button" class="suggestion" role="option" aria-selected="false" data-demo>
+          <span><strong>CAR NS40ZL</strong><small>35 Ah · Polaridad L · CAR</small></span>
+          <span class="meta">Stock 15</span>
+          <span class="enter">Enter agrega</span>
+        </button>
+      </div>
+
+      <p class="kbd-legend" id="command-help"><kbd>↑</kbd> <kbd>↓</kbd> elegir · <kbd>Enter</kbd> agrega y vuelve al buscador · <kbd>Tab</kbd> pasa a cantidad · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> confirma</p>
+    </section>
+
+    <section class="panel paste-panel" aria-labelledby="paste-title">
+      <div class="panel-head">
+        <div>
+          <h3 id="paste-title">Pegar lote</h3>
+          <p class="sub">Una línea por producto: SKU o modelo, polaridad y cantidad.</p>
+        </div>
+        <span class="tag">4 líneas detectadas</span>
+      </div>
+      <p>Se valida contra el catálogo de BATEVOL antes de agregar. Las líneas que no coincidan se informan y no se suman al documento.</p>
+      <label>Líneas pegadas
+        <textarea spellcheck="false" aria-describedby="paste-help">NS40ZL L 24
+NS60L L 18
+55D23L L 20
+95D31L L 16</textarea>
+      </label>
+      <div class="paste-preview" id="paste-help">
+        <span><b>4</b> líneas válidas · <b>78</b> unidades</span>
+        <span>TOYO, WILLARD · BATEVOL</span>
+      </div>
+      <button type="button" class="add-batch" data-demo>Agregar 4 líneas al documento</button>
+    </section>
+  </div>
+
+  <section class="panel document-panel" aria-labelledby="document-title">
+    <div class="doc-head">
+      <div>
+        <h2 id="document-title">Documento</h2>
+        <div class="doc-chips">
+          <span class="chip">BATEVOL</span>
+          <span class="chip">Baterías</span>
+          <span class="tag">Sin aplicar</span>
+        </div>
+      </div>
+      <span class="tag">68 líneas</span>
+    </div>
+
+    <div class="doc-scroll" tabindex="0" aria-label="Líneas del documento de ingreso">
+      <table class="lines-table">
+        <caption style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Líneas del documento: variante, cantidad, unidad y quitar</caption>
+        <thead>
+          <tr>
+            <th scope="col">Producto</th>
+            <th scope="col" class="num">Cantidad</th>
+            <th scope="col" style="text-align:center">Unidad</th>
+            <th scope="col"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Quitar</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>TOYO NS40ZL</strong><small>35 Ah · L</small></td>
+            <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="24" aria-label="Cantidad de TOYO NS40ZL polaridad L"></td>
+            <td class="unit-cell">u.</td>
+            <td><button type="button" class="remove-btn" aria-label="Quitar TOYO NS40ZL polaridad L" data-demo>×</button></td>
+          </tr>
+          <tr>
+            <td><strong>TOYO NS40ZL</strong><small>35 Ah · R</small></td>
+            <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="16" aria-label="Cantidad de TOYO NS40ZL polaridad R"></td>
+            <td class="unit-cell">u.</td>
+            <td><button type="button" class="remove-btn" aria-label="Quitar TOYO NS40ZL polaridad R" data-demo>×</button></td>
+          </tr>
+          <tr>
+            <td><strong>TOYO NS60L</strong><small>45 Ah · L</small></td>
+            <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="18" aria-label="Cantidad de TOYO NS60L polaridad L"></td>
+            <td class="unit-cell">u.</td>
+            <td><button type="button" class="remove-btn" aria-label="Quitar TOYO NS60L polaridad L" data-demo>×</button></td>
+          </tr>
+          <tr>
+            <td><strong>WILLARD 55D23L</strong><small>60 Ah · L</small></td>
+            <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="20" aria-label="Cantidad de WILLARD 55D23L polaridad L"></td>
+            <td class="unit-cell">u.</td>
+            <td><button type="button" class="remove-btn" aria-label="Quitar WILLARD 55D23L polaridad L" data-demo>×</button></td>
+          </tr>
+          <tr>
+            <td><strong>TOYO 95D31L</strong><small>95 Ah · L</small></td>
+            <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="16" aria-label="Cantidad de TOYO 95D31L polaridad L"></td>
+            <td class="unit-cell">u.</td>
+            <td><button type="button" class="remove-btn" aria-label="Quitar TOYO 95D31L polaridad L" data-demo>×</button></td>
+          </tr>
+          <tr>
+            <td><strong>WILLARD 75D26L</strong><small>75 Ah · L</small></td>
+            <td class="num"><input class="qty-input" type="number" inputmode="numeric" min="1" max="1000000" value="14" aria-label="Cantidad de WILLARD 75D26L polaridad L"></td>
+            <td class="unit-cell">u.</td>
+            <td><button type="button" class="remove-btn" aria-label="Quitar WILLARD 75D26L polaridad L" data-demo>×</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="doc-foot">
+      <dl class="totals">
+        <div><dt>Líneas</dt><dd>68</dd></div>
+        <div><dt>Unidades</dt><dd>1.240</dd></div>
+      </dl>
+      <div class="progress-wrap">
+        <div class="progress-label"><span>Progreso del documento</span><b>68 / 190 líneas</b></div>
+        <div class="progress" role="progressbar" aria-valuenow="68" aria-valuemin="0" aria-valuemax="190" aria-label="Líneas cargadas de 190 máximas"><span></span></div>
+      </div>
+      <span class="pill ok">Sin duplicados</span>
+      <button type="button" class="primary confirm" data-demo>Confirmar ingreso</button>
+      <p class="hint">Se aplica todo junto; al confirmar el documento queda fijo y se corrige con un contra-asiento.</p>
+    </div>
+  </section>
+</main>
+<script>
+document.querySelectorAll('.kind-switch button').forEach(function(btn){
+  btn.addEventListener('click',function(){
+    document.querySelectorAll('.kind-switch button').forEach(function(other){other.setAttribute('aria-pressed',String(other===btn));});
+  });
+});
+document.querySelectorAll('.suggestion').forEach(function(option){
+  option.addEventListener('click',function(){
+    document.querySelectorAll('.suggestion').forEach(function(other){other.setAttribute('aria-selected',String(other===option));});
+    var search=document.querySelector('.search-input');
+    if(search){search.focus();}
+  });
+});
+</script>
+</body>
+</html>

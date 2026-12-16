@@ -317,47 +317,84 @@ func stockCanonicalInteger(value string, max int64) (int64, error) {
 	return 0, stockentries.ErrInvalid
 }
 
-// stockEntryQuery reads the frozen history query: only page and page_size, each
-// exactly once, as a canonical integer. Order is irrelevant; duplicates, empty
-// values, unknown keys and encoding aliases are rejections, never defaults.
-func stockEntryQuery(raw string) (page, pageSize int, err error) {
-	page, pageSize = 1, stockentries.DefaultPageSize
-	if raw == "" {
-		return page, pageSize, nil
+// stockEntryQuery reads the frozen history query with its additive filters: page
+// and page_size plus the optional supplier_id, from, to, status and q. Every key
+// appears at most once, order is irrelevant, empty values, unknown keys, malformed
+// percent escapes, invalid UTF-8 and NUL are rejections, and every failure is the
+// same invalid_request the history already publishes. Dates are typed as Bolivia
+// calendar days (the repository's fixed -04:00 calendar) and composed into the
+// half-open instant window the store accepts, inclusive on both ends.
+func stockEntryQuery(raw string) (stockentries.ListQuery, error) {
+	query := stockentries.ListQuery{Page: 1, PageSize: stockentries.DefaultPageSize}
+	values, err := stockAdjustmentQueryValues(raw)
+	if err != nil {
+		return query, stockentries.ErrInvalid
 	}
-	if len(raw) > 4096 {
-		return 0, 0, stockentries.ErrInvalid
-	}
-	seen := map[string]bool{}
-	for _, part := range strings.Split(raw, "&") {
-		key, value, ok := strings.Cut(part, "=")
-		if !ok || value == "" || seen[key] {
-			return 0, 0, stockentries.ErrInvalid
-		}
-		seen[key] = true
-		var n int64
+	var from, until *time.Time
+	for key, value := range values {
 		var read error
 		switch key {
 		case "page":
-			n, read = stockCanonicalInteger(value, stockentries.MaxPage)
-			page = int(n)
+			var n int64
+			n, read = stockCanonicalInteger(value.raw, stockentries.MaxPage)
+			query.Page = int(n)
 		case "page_size":
-			n, read = stockCanonicalInteger(value, 50)
-			pageSize = int(n)
+			var n int64
+			n, read = stockCanonicalInteger(value.raw, 50)
+			query.PageSize = int(n)
 			if n != 10 && n != stockentries.DefaultPageSize && n != 50 {
 				read = stockentries.ErrInvalid
 			}
+		case "supplier_id":
+			var n int64
+			n, read = stockCanonicalInteger(value.raw, math.MaxInt64)
+			if read == nil {
+				query.SupplierID = &n
+			}
+		case "from":
+			var day time.Time
+			var ok bool
+			day, ok = warehouseTransfersDay(value.decoded)
+			if !ok {
+				read = stockentries.ErrInvalid
+			} else {
+				from = &day
+			}
+		case "to":
+			var day time.Time
+			var ok bool
+			day, ok = warehouseTransfersDay(value.decoded)
+			if !ok {
+				read = stockentries.ErrInvalid
+			} else {
+				until = &day
+			}
+		case "status":
+			switch stockentries.StatusFilter(value.decoded) {
+			case stockentries.StatusActive, stockentries.StatusReversed:
+				query.Status = stockentries.StatusFilter(value.decoded)
+			default:
+				read = stockentries.ErrInvalid
+			}
+		case "q":
+			query.Search = value.decoded
 		default:
-			return 0, 0, stockentries.ErrInvalid
+			read = stockentries.ErrInvalid
 		}
 		if read != nil {
-			return 0, 0, stockentries.ErrInvalid
+			return query, stockentries.ErrInvalid
 		}
 	}
-	if !stockentries.ValidPage(page, pageSize) {
-		return 0, 0, stockentries.ErrInvalid
+	start, end, err := warehouseTransfersWindow(from, until)
+	if err != nil {
+		return query, stockentries.ErrInvalid
 	}
-	return page, pageSize, nil
+	query.From, query.Until = start, end
+	canonical, err := stockentries.CanonicalListQuery(query)
+	if err != nil {
+		return query, stockentries.ErrInvalid
+	}
+	return canonical, nil
 }
 
 type stockEntryLineDTO struct {
@@ -560,13 +597,14 @@ func stockEntryDetailRecord(entry stockentries.EntryDetail) (stockEntryDetailDTO
 }
 
 type stockEntrySummaryDTO struct {
-	ID         int64                  `json:"id"`
-	Note       string                 `json:"note"`
-	Supplier   *stockEntrySupplierDTO `json:"supplier"`
-	CreatedAt  string                 `json:"created_at"`
-	Lines      int                    `json:"lines"`
-	TotalUnits int64                  `json:"total_units"`
-	ReversedBy *int64                 `json:"reversed_by"`
+	ID              int64                  `json:"id"`
+	Note            string                 `json:"note"`
+	Supplier        *stockEntrySupplierDTO `json:"supplier"`
+	CreatedAt       string                 `json:"created_at"`
+	Lines           int                    `json:"lines"`
+	TotalUnits      int64                  `json:"total_units"`
+	ReversesEntryID *int64                 `json:"reverses_entry_id"`
+	ReversedBy      *int64                 `json:"reversed_by"`
 }
 
 type stockEntryPageDTO struct {
@@ -598,7 +636,14 @@ func stockEntryPage(page stockentries.EntryPage) (stockEntryPageDTO, error) {
 			return stockEntryPageDTO{}, stockentries.ErrUnavailable
 		}
 		previous = entry.ID
-		var reversedBy *int64
+		var reverses, reversedBy *int64
+		if entry.ReversesEntryID != nil {
+			if *entry.ReversesEntryID < 1 || *entry.ReversesEntryID >= entry.ID {
+				return stockEntryPageDTO{}, stockentries.ErrUnavailable
+			}
+			target := *entry.ReversesEntryID
+			reverses = &target
+		}
 		if entry.ReversedBy != nil {
 			if *entry.ReversedBy <= entry.ID {
 				return stockEntryPageDTO{}, stockentries.ErrUnavailable
@@ -614,7 +659,7 @@ func stockEntryPage(page stockentries.EntryPage) (stockEntryPageDTO, error) {
 		}
 		entries = append(entries, stockEntrySummaryDTO{ID: entry.ID, Note: entry.Note, Supplier: supplier,
 			CreatedAt: entry.CreatedAt.UTC().Format(time.RFC3339), Lines: entry.Lines,
-			TotalUnits: entry.TotalUnits, ReversedBy: reversedBy})
+			TotalUnits: entry.TotalUnits, ReversesEntryID: reverses, ReversedBy: reversedBy})
 	}
 	return stockEntryPageDTO{Page: page.Page, PageSize: page.PageSize, TotalEntries: page.TotalEntries, Entries: entries}, nil
 }
@@ -645,12 +690,12 @@ func (a *API) registerStockEntries(mux *http.ServeMux, store *stockentries.Store
 				failure(w, 400, "invalid_request")
 				return
 			}
-			page, pageSize, err := stockEntryQuery(r.URL.RawQuery)
+			query, err := stockEntryQuery(r.URL.RawQuery)
 			if err != nil {
 				stockEntryFailure(w, err)
 				return
 			}
-			result, err := store.ListEntries(r.Context(), actor, page, pageSize)
+			result, err := store.ListEntries(r.Context(), actor, query)
 			if err != nil {
 				stockEntryFailure(w, err)
 				return

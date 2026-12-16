@@ -170,10 +170,13 @@ type VariantQuery struct {
 }
 
 // Variant is one variant a supplier offers, with the typed catalogue identity every
-// warehouse screen already reads. It carries no stock number at all.
+// warehouse screen already reads and the current units of that variant in the
+// warehouse (location 1), from the same inventory_balances source the inventory
+// read uses. The vertical stays money-free: no price travels on this shape.
 type Variant struct {
 	catalog.Identity
 	CatalogEntryID int64
+	Stock          int64
 }
 
 // VariantPage is one bounded page of the variants a supplier offers.

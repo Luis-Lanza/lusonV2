@@ -166,22 +166,34 @@ func TestStoreGuards(t *testing.T) {
 	if _, _, err := nilStore.CreateEntry(context.Background(), warehouse(), input("guard-key-0000000003", stockentries.Line{VariantID: 1, Quantity: 1})); !errors.Is(err, stockentries.ErrUnavailable) {
 		t.Fatal("nil store must fail closed")
 	}
-	if _, err := stockentries.New(nil).ListEntries(context.Background(), warehouse(), 1, 25); !errors.Is(err, stockentries.ErrUnavailable) {
+	defaultQuery := func(page, size int) stockentries.ListQuery {
+		return stockentries.ListQuery{Page: page, PageSize: size}
+	}
+	if _, err := stockentries.New(nil).ListEntries(context.Background(), warehouse(), defaultQuery(1, 25)); !errors.Is(err, stockentries.ErrUnavailable) {
 		t.Fatal("unavailable pool must fail the history read closed")
 	}
-	if _, err := stockentries.New(nil).ListEntries(nil, warehouse(), 1, 25); !errors.Is(err, stockentries.ErrUnavailable) {
+	if _, err := stockentries.New(nil).ListEntries(nil, warehouse(), defaultQuery(1, 25)); !errors.Is(err, stockentries.ErrUnavailable) {
 		t.Fatal("missing context must fail the history read closed")
 	}
-	if _, err := nilStore.ListEntries(context.Background(), warehouse(), 1, 25); !errors.Is(err, stockentries.ErrUnavailable) {
+	if _, err := nilStore.ListEntries(context.Background(), warehouse(), defaultQuery(1, 25)); !errors.Is(err, stockentries.ErrUnavailable) {
 		t.Fatal("nil store must fail the history read closed")
 	}
 }
 
 func listWarehouse(t *testing.T, ctx context.Context, s *stockentries.Store, page, pageSize int) stockentries.EntryPage {
 	t.Helper()
-	result, err := s.ListEntries(ctx, warehouse(), page, pageSize)
+	result, err := s.ListEntries(ctx, warehouse(), stockentries.ListQuery{Page: page, PageSize: pageSize})
 	if err != nil {
 		t.Fatal("warehouse history read failed")
+	}
+	return result
+}
+
+func listWarehouseFiltered(t *testing.T, ctx context.Context, s *stockentries.Store, query stockentries.ListQuery) stockentries.EntryPage {
+	t.Helper()
+	result, err := s.ListEntries(ctx, warehouse(), query)
+	if err != nil {
+		t.Fatalf("warehouse filtered history read failed: %v", err)
 	}
 	return result
 }
@@ -213,7 +225,7 @@ func TestListEntriesNewestFirst(t *testing.T) {
 	}
 	second := page.Entries[1]
 	if second.Note != "Remito 0002-00045871" || second.Lines != 2 || second.TotalUnits != 18 ||
-		second.ReversedBy != nil || second.CreatedAt.IsZero() {
+		second.ReversedBy != nil || second.ReversesEntryID != nil || second.CreatedAt.IsZero() {
 		t.Fatal("summary does not match the persisted document")
 	}
 	// Every row carries the supplier of its own document, without an N+1 lookup.
@@ -224,6 +236,44 @@ func TestListEntriesNewestFirst(t *testing.T) {
 	}
 	if page.Entries[0].Note != "" || page.Entries[0].Lines != 1 || page.Entries[0].TotalUnits != 1 {
 		t.Fatal("an empty note and a single line must be summarized exactly")
+	}
+}
+
+func TestListEntriesReversesEntryID(t *testing.T) {
+	ctx, p, s := fixture(t)
+	original, _, err := s.CreateEntry(ctx, warehouse(), input("history-target-key-01",
+		stockentries.Line{VariantID: 1, Quantity: 2}))
+	if err != nil {
+		t.Fatal("original document was not created")
+	}
+	plain, _, err := s.CreateEntry(ctx, warehouse(), input("history-target-key-02",
+		stockentries.Line{VariantID: 2, Quantity: 1}))
+	if err != nil {
+		t.Fatal("plain ingress was not created")
+	}
+	if err := reverse(t, ctx, p, original.ID, "history-target-counter-01", "error de carga",
+		stockentries.Line{VariantID: 1, Quantity: -2}); err != nil {
+		t.Fatalf("counter-entry was not created: %v", sqlState(err))
+	}
+	var counterID int64
+	if p.QueryRow(ctx, "SELECT id FROM stock_entries WHERE reverses_entry_id=$1", original.ID).Scan(&counterID) != nil {
+		t.Fatal("counter-entry read failed")
+	}
+	page := listWarehouse(t, ctx, s, 1, 25)
+	byID := map[int64]stockentries.EntrySummary{}
+	for _, row := range page.Entries {
+		byID[row.ID] = row
+	}
+	if row, ok := byID[plain.ID]; !ok || row.ReversesEntryID != nil || row.ReversedBy != nil {
+		t.Fatal("a plain ingress must have null reversal cross-references")
+	}
+	if row, ok := byID[original.ID]; !ok || row.ReversesEntryID != nil ||
+		row.ReversedBy == nil || *row.ReversedBy != counterID || row.TotalUnits != 2 {
+		t.Fatal("a reversed original must keep its total and null reversal target")
+	}
+	if row, ok := byID[counterID]; !ok || row.ReversesEntryID == nil || *row.ReversesEntryID != original.ID ||
+		row.ReversedBy != nil || row.TotalUnits != -2 {
+		t.Fatal("a counter-entry must expose the document it reverses")
 	}
 }
 
@@ -284,9 +334,15 @@ func TestListEntriesReversedBy(t *testing.T) {
 	if counter.ID != counterID || counter.Lines != 2 || counter.TotalUnits != -5 || counter.ReversedBy != nil {
 		t.Fatal("the counter-entry must be listed with its own negative total")
 	}
+	if counter.ReversesEntryID == nil || *counter.ReversesEntryID != entry.ID {
+		t.Fatal("the counter-entry must expose the document it reverses")
+	}
 	original := page.Entries[1]
 	if original.ID != entry.ID || original.TotalUnits != 5 || original.ReversedBy == nil || *original.ReversedBy != counterID {
 		t.Fatal("a reversed document must expose its counter-entry and keep its total")
+	}
+	if original.ReversesEntryID != nil {
+		t.Fatal("a reversed document must keep a null reversal target")
 	}
 	// A counter-entry inherits the supplier of its original, so both rows agree.
 	if counter.Supplier == nil || counter.Supplier.ID != testSupplierID ||
@@ -295,7 +351,244 @@ func TestListEntriesReversedBy(t *testing.T) {
 	}
 }
 
-func TestListEntriesRejectsInvalidQueryBeforeSQL(t *testing.T) {
+// backdateEntry rewrites only created_at of one persisted document with the
+// append-only protection trigger off for the shortest window; every other column
+// stays exactly as the domain wrote it.
+func backdateEntry(t *testing.T, ctx context.Context, p *pgxpool.Pool, id int64, at time.Time) {
+	t.Helper()
+	enable := func() {
+		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
+		defer done()
+		_, _ = p.Exec(cleanup, "ALTER TABLE stock_entries ENABLE TRIGGER protect_stock_entries")
+	}
+	t.Cleanup(enable)
+	if _, err := p.Exec(ctx, "ALTER TABLE stock_entries DISABLE TRIGGER protect_stock_entries"); err != nil {
+		t.Fatal("backdate fixture setup failed")
+	}
+	if _, err := p.Exec(ctx, "UPDATE stock_entries SET created_at=$2 WHERE id=$1", id, at); err != nil {
+		enable()
+		t.Fatal("backdate update failed")
+	}
+	enable()
+}
+
+func entryIDs(page stockentries.EntryPage) []int64 {
+	ids := make([]int64, len(page.Entries))
+	for i, row := range page.Entries {
+		ids[i] = row.ID
+	}
+	return ids
+}
+
+func sameEntryIDs(got []int64, want ...int64) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	seen := make(map[int64]bool, len(want))
+	for _, id := range want {
+		seen[id] = true
+	}
+	for _, id := range got {
+		if !seen[id] {
+			return false
+		}
+		seen[id] = false
+	}
+	for _, used := range seen {
+		if used {
+			return false
+		}
+	}
+	return true
+}
+
+// The additive history filters are optional and combine with AND over the whole
+// filtered set: supplier, status active/reversed, trimmed literal note search and
+// the half-open window a Bolivia calendar day range composes.
+func TestListEntriesFilters(t *testing.T) {
+	ctx, p, s := fixture(t)
+	other := seedSupplier(t, ctx, p, "Proveedor Sur")
+	create := func(supplier int64, key, note string) int64 {
+		t.Helper()
+		entry, _, err := s.CreateEntry(ctx, warehouse(), stockentries.CreateInput{
+			OperationKey: key, SupplierID: supplier, Note: note,
+			Lines: []stockentries.Line{{VariantID: 1, Quantity: 1}},
+		})
+		if err != nil {
+			t.Fatalf("document %s was not created: %v", key, err)
+		}
+		return entry.ID
+	}
+	d1 := create(testSupplierID, "filters-key-0000000001", "Remito Alfa 0001")
+	d2 := create(other, "filters-key-0000000002", "Remito Beta 0002")
+	d3 := create(testSupplierID, "filters-key-0000000003", "REMITO ALFA 0003")
+	d4 := create(testSupplierID, "filters-key-0000000004", "Guia_A 50% fin")
+	d5 := create(testSupplierID, "filters-key-0000000005", "Remito Alfa Especial")
+	d6 := create(testSupplierID, "filters-key-0000000006", "GuiaXA 50X fin")
+	d7 := create(testSupplierID, "filters-key-0000000007", `Ruta\Norte 7+1`)
+	if err := reverse(t, ctx, p, d1, "filters-counter-000001", "error", stockentries.Line{VariantID: 1, Quantity: -1}); err != nil {
+		t.Fatalf("first reversal failed: %v", err)
+	}
+	if err := reverse(t, ctx, p, d3, "filters-counter-000002", "error", stockentries.Line{VariantID: 1, Quantity: -1}); err != nil {
+		t.Fatalf("second reversal failed: %v", err)
+	}
+	c1 := scalar(t, ctx, p, "SELECT id FROM stock_entries WHERE reverses_entry_id=$1", d1)
+	c3 := scalar(t, ctx, p, "SELECT id FROM stock_entries WHERE reverses_entry_id=$1", d3)
+
+	bolivia := time.FixedZone("America/La_Paz", -4*60*60)
+	day := func(year int, month time.Month, d, hour, minute, sec int) time.Time {
+		return time.Date(year, month, d, hour, minute, sec, 0, bolivia)
+	}
+	backdateEntry(t, ctx, p, d1, day(2026, 12, 1, 0, 0, 0))
+	backdateEntry(t, ctx, p, c1, day(2026, 11, 20, 12, 0, 0))
+	backdateEntry(t, ctx, p, d2, day(2026, 12, 7, 23, 59, 59))
+	backdateEntry(t, ctx, p, d3, day(2026, 12, 8, 0, 0, 0))
+	backdateEntry(t, ctx, p, c3, day(2026, 12, 20, 12, 0, 0))
+	backdateEntry(t, ctx, p, d4, day(2026, 11, 30, 23, 59, 59))
+	backdateEntry(t, ctx, p, d5, day(2026, 12, 5, 12, 0, 0))
+	backdateEntry(t, ctx, p, d6, day(2026, 12, 6, 12, 0, 0))
+	backdateEntry(t, ctx, p, d7, day(2026, 12, 3, 12, 0, 0))
+
+	assert := func(name string, query stockentries.ListQuery, total int64, want ...int64) {
+		t.Helper()
+		page := listWarehouseFiltered(t, ctx, s, query)
+		if page.TotalEntries != total || len(page.Entries) != len(want) {
+			t.Fatalf("%s: total=%d rows=%d, want total=%d rows=%d", name, page.TotalEntries, len(page.Entries), total, len(want))
+		}
+		if got := entryIDs(page); !sameEntryIDs(got, want...) {
+			t.Fatalf("%s: ids=%v, want set %v", name, got, want)
+		}
+	}
+	base := func() stockentries.ListQuery {
+		return stockentries.ListQuery{Page: 1, PageSize: 25}
+	}
+	withSupplier := func(id int64) stockentries.ListQuery {
+		q := base()
+		q.SupplierID = &id
+		return q
+	}
+	statused := func(status stockentries.StatusFilter) stockentries.ListQuery {
+		q := base()
+		q.Status = status
+		return q
+	}
+	searched := func(text string) stockentries.ListQuery {
+		q := base()
+		q.Search = text
+		return q
+	}
+	fromDay := day(2026, 12, 1, 0, 0, 0)
+	afterLast := day(2026, 12, 8, 0, 0, 0)
+	untilDay := day(2026, 12, 8, 0, 0, 0)
+
+	assert("supplier", withSupplier(other), 1, d2)
+	assert("supplier_unknown_empty", withSupplier(999), 0)
+	assert("status_reversed", statused(stockentries.StatusReversed), 2, d1, d3)
+	active := listWarehouseFiltered(t, ctx, s, statused(stockentries.StatusActive))
+	if active.TotalEntries != 7 || len(active.Entries) != 7 {
+		t.Fatalf("status_active total=%d rows=%d, want 7", active.TotalEntries, len(active.Entries))
+	}
+	for _, row := range active.Entries {
+		if row.ReversedBy != nil || row.ID == d1 || row.ID == d3 {
+			t.Fatalf("status_active published a reversed row: %+v", row)
+		}
+	}
+	if !sameEntryIDs(entryIDs(active), d2, d4, d5, d6, d7, c1, c3) {
+		t.Fatalf("status_active ids=%v", entryIDs(active))
+	}
+	assert("search_casefold", searched("alfa"), 3, d1, d3, d5)
+	assert("search_trimmed_spaces", searched("  ALFA  "), 3, d1, d3, d5)
+	assert("search_empty_result", searched("sin coincidencias"), 0)
+	assert("search_literal_percent", searched("50%"), 1, d4)
+	assert("search_literal_underscore", searched("Guia_A"), 1, d4)
+	assert("search_literal_plus", searched("7+1"), 1, d7)
+	assert("search_literal_backslash", searched(`Ruta\Norte`), 1, d7)
+	rangeBoth := base()
+	rangeBoth.From, rangeBoth.Until = &fromDay, &untilDay
+	assert("range_inclusive_days", rangeBoth, 5, d1, d2, d5, d6, d7)
+	fromOnly := base()
+	fromOnly.From = &afterLast
+	assert("from_only", fromOnly, 2, d3, c3)
+	toOnlyUntil := day(2026, 12, 2, 0, 0, 0)
+	untilOnly := base()
+	untilOnly.Until = &toOnlyUntil
+	assert("until_only", untilOnly, 3, d1, d4, c1)
+	combined := stockentries.ListQuery{Page: 1, PageSize: 25, Status: stockentries.StatusActive, Search: "  alfa "}
+	supplierOne := int64(testSupplierID)
+	combined.SupplierID = &supplierOne
+	combined.From, combined.Until = &fromDay, &untilDay
+	assert("combined_and", combined, 1, d5)
+	combinedOther := stockentries.ListQuery{Page: 1, PageSize: 25, Status: stockentries.StatusActive, Search: "beta"}
+	combinedOther.SupplierID = &other
+	dec7 := day(2026, 12, 7, 0, 0, 0)
+	dec8 := day(2026, 12, 8, 0, 0, 0)
+	combinedOther.From, combinedOther.Until = &dec7, &dec8
+	assert("combined_supplier_two", combinedOther, 1, d2)
+	combinedEmpty := stockentries.ListQuery{Page: 1, PageSize: 25, Status: stockentries.StatusReversed}
+	combinedEmpty.SupplierID = &other
+	assert("combined_empty", combinedEmpty, 0)
+}
+
+// Filters page over the whole filtered set: the total counts every matching
+// document and a page beyond the filtered end is empty with that same total.
+func TestListEntriesFilteredPagination(t *testing.T) {
+	ctx, p, s := fixture(t)
+	other := seedSupplier(t, ctx, p, "Proveedor Sur")
+	ids := make([]int64, 0, 12)
+	for i := 1; i <= 12; i++ {
+		entry, _, err := s.CreateEntry(ctx, warehouse(), stockentries.CreateInput{
+			OperationKey: fmt.Sprintf("filter-page-key-%04d", i), SupplierID: other, Note: fmt.Sprintf("Paginado %02d", i),
+			Lines: []stockentries.Line{{VariantID: 1, Quantity: 1}},
+		})
+		if err != nil {
+			t.Fatalf("filtered page document %d was not created: %v", i, err)
+		}
+		ids = append(ids, entry.ID)
+	}
+	for i := 1; i <= 3; i++ {
+		if _, _, err := s.CreateEntry(ctx, warehouse(), stockentries.CreateInput{
+			OperationKey: fmt.Sprintf("filter-page-other-%02d", i), SupplierID: testSupplierID,
+			Note: "Paginado otro", Lines: []stockentries.Line{{VariantID: 1, Quantity: 1}},
+		}); err != nil {
+			t.Fatalf("other supplier document %d was not created: %v", i, err)
+		}
+	}
+	query := func(page, size int) stockentries.ListQuery {
+		q := stockentries.ListQuery{Page: page, PageSize: size}
+		q.SupplierID = &other
+		return q
+	}
+	first := listWarehouseFiltered(t, ctx, s, query(1, 10))
+	if first.Page != 1 || first.PageSize != 10 || first.TotalEntries != 12 || len(first.Entries) != 10 {
+		t.Fatalf("filtered first page = %+v", first)
+	}
+	for _, row := range first.Entries {
+		if row.Supplier == nil || row.Supplier.ID != other {
+			t.Fatalf("filtered page published another supplier: %+v", row)
+		}
+	}
+	if first.Entries[0].ID != ids[11] || first.Entries[9].ID != ids[2] {
+		t.Fatal("filtered first page is not the newest subset in descending id order")
+	}
+	second := listWarehouseFiltered(t, ctx, s, query(2, 10))
+	if second.Page != 2 || second.TotalEntries != 12 || len(second.Entries) != 2 ||
+		second.Entries[0].ID != ids[1] || second.Entries[1].ID != ids[0] {
+		t.Fatalf("filtered second page = %+v", second)
+	}
+	beyond := listWarehouseFiltered(t, ctx, s, query(3, 10))
+	if beyond.TotalEntries != 12 || len(beyond.Entries) != 0 {
+		t.Fatalf("filtered page beyond last = %+v", beyond)
+	}
+	searched := query(1, 25)
+	searched.Search = "paginado"
+	if page := listWarehouseFiltered(t, ctx, s, searched); page.TotalEntries != 12 || len(page.Entries) != 12 {
+		t.Fatalf("filtered search page = %+v", page)
+	}
+}
+
+// Every rejected filter stops before the first statement, exactly like a rejected
+// page: the dead pool proves the store never reaches SQL.
+func TestListEntriesRejectsInvalidFilterBeforeSQL(t *testing.T) {
 	ctx, p, _ := fixture(t)
 	dead, err := pgxpool.NewWithConfig(ctx, p.Config())
 	if err != nil {
@@ -303,21 +596,59 @@ func TestListEntriesRejectsInvalidQueryBeforeSQL(t *testing.T) {
 	}
 	dead.Close()
 	s := stockentries.New(dead)
-	for name, query := range map[string][2]int{
-		"zero_page":         {0, 25},
-		"negative_page":     {-1, 10},
-		"page_above_bound":  {1000001, 25},
-		"zero_size":         {1, 0},
-		"size_not_admitted": {1, 15},
-		"size_above_bound":  {1, 100},
-		"negative_size":     {1, -25},
+	zero := int64(0)
+	negative := int64(-1)
+	validSupplier := int64(1)
+	start := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	zeroTime := time.Time{}
+	for name, query := range map[string]stockentries.ListQuery{
+		"supplier_zero":       {Page: 1, PageSize: 25, SupplierID: &zero},
+		"supplier_negative":   {Page: 1, PageSize: 25, SupplierID: &negative},
+		"status_unknown":      {Page: 1, PageSize: 25, Status: "all"},
+		"search_whitespace":   {Page: 1, PageSize: 25, Search: "   "},
+		"search_too_long":     {Page: 1, PageSize: 25, Search: strings.Repeat("a", 129)},
+		"search_nul":          {Page: 1, PageSize: 25, Search: "a\x00b"},
+		"search_invalid_utf8": {Page: 1, PageSize: 25, Search: "a\xffb"},
+		"from_zero":           {Page: 1, PageSize: 25, From: &zeroTime},
+		"until_zero":          {Page: 1, PageSize: 25, Until: &zeroTime},
+		"range_inverted":      {Page: 1, PageSize: 25, From: &start, Until: &end},
+		"range_equal":         {Page: 1, PageSize: 25, From: &start, Until: &start},
 	} {
-		if _, err := s.ListEntries(ctx, warehouse(), query[0], query[1]); !errors.Is(err, stockentries.ErrInvalid) {
+		if _, err := s.ListEntries(ctx, warehouse(), query); !errors.Is(err, stockentries.ErrInvalid) {
+			t.Fatalf("%s must be refused before the database", name)
+		}
+	}
+	valid := stockentries.ListQuery{Page: 1, PageSize: 25, SupplierID: &validSupplier, Search: "  alfa  "}
+	if _, err := s.ListEntries(ctx, warehouse(), valid); !errors.Is(err, stockentries.ErrUnavailable) {
+		t.Fatal("a valid filter must reach the database and fail closed")
+	}
+}
+
+func TestListEntriesRejectsInvalidQueryBeforeSQL(t *testing.T) {
+
+	ctx, p, _ := fixture(t)
+	dead, err := pgxpool.NewWithConfig(ctx, p.Config())
+	if err != nil {
+		t.Fatal("closed-pool fixture failed")
+	}
+	dead.Close()
+	s := stockentries.New(dead)
+	for name, query := range map[string]stockentries.ListQuery{
+		"zero_page":         {Page: 0, PageSize: 25},
+		"negative_page":     {Page: -1, PageSize: 10},
+		"page_above_bound":  {Page: 1000001, PageSize: 25},
+		"zero_size":         {Page: 1, PageSize: 0},
+		"size_not_admitted": {Page: 1, PageSize: 15},
+		"size_above_bound":  {Page: 1, PageSize: 100},
+		"negative_size":     {Page: 1, PageSize: -25},
+	} {
+		if _, err := s.ListEntries(ctx, warehouse(), query); !errors.Is(err, stockentries.ErrInvalid) {
 			t.Fatalf("%s must be refused before the database", name)
 		}
 	}
 	// The same closed pool proves a valid query does reach the database.
-	if _, err := s.ListEntries(ctx, warehouse(), 1, 25); !errors.Is(err, stockentries.ErrUnavailable) {
+	if _, err := s.ListEntries(ctx, warehouse(), stockentries.ListQuery{Page: 1, PageSize: 25}); !errors.Is(err, stockentries.ErrUnavailable) {
 		t.Fatal("a valid query must reach the database and fail closed")
 	}
 	for _, valid := range [][2]int{{1, 10}, {1, 25}, {1, 50}, {1000000, 25}} {
@@ -344,7 +675,7 @@ func TestListEntriesActorBoundary(t *testing.T) {
 		"unassigned":      {},
 		"password_change": pending,
 	} {
-		if _, err := s.ListEntries(ctx, actor, 1, 25); !errors.Is(err, stockentries.ErrForbidden) {
+		if _, err := s.ListEntries(ctx, actor, stockentries.ListQuery{Page: 1, PageSize: 25}); !errors.Is(err, stockentries.ErrForbidden) {
 			t.Fatalf("%s must be forbidden", name)
 		}
 	}

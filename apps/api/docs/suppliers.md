@@ -173,30 +173,40 @@ can be assigned:
 
 `GET /api/suppliers/{id}/catalog?kind=&search=` answers the **variants** of the entries
 that supplier offers, using the typed catalog identity the whole warehouse already
-reads:
+reads, plus the current stock of each variant in the warehouse:
 
 ```json
 { "items": [
     { "variant_id": 9, "kind": "battery", "name": "CAR · N120", "detail": "120 Ah · L",
       "battery": { "brand": "CAR", "model": "N120", "capacity_ah": "120", "polarity": "L" },
-      "fields": null, "catalog_entry_id": 5 },
+      "fields": null, "catalog_entry_id": 5, "stock": 7 },
     { "variant_id": 227, "kind": "other", "name": "Agua acidulada",
-      "detail": "Agua acidulada", "battery": null, "fields": [], "catalog_entry_id": 113 } ],
+      "detail": "Agua acidulada", "battery": null, "fields": [], "catalog_entry_id": 113,
+      "stock": 0 } ],
   "page_size": 500 }
 ```
 
 One offered battery entry expands to **every** one of its polarities, because the
 assignment is entry level while the ingress document names variants. A product entry
-expands to its single polarity-less variant and keeps its typed `fields`. There is no
-stock number on this shape at all, and no variant of an entry the supplier does not
-offer ever appears.
+expands to its single polarity-less variant and keeps its typed `fields`. No variant
+of an entry the supplier does not offer ever appears.
+
+`stock` is additive: it is the current number of units of that variant
+ in the ingress location, the warehouse (`location_id` 1), read from the same
+`inventory_balances.existing` column the inventory read uses (physical units on hand,
+which includes reserved units; it is never `available`). It is a non-negative JSON
+integer (PostgreSQL `bigint`, no float) and is `0` when the variant has no units or
+no balance row. It is joined in the same bounded set-based statement that reads the
+variants, never by a query per row (no N+1). There is no `last_price` field on this
+shape: purchase price is out of scope for this redesign and the vertical carries no
+price.
 
 The read is bounded to 500 variants, which is more than the largest set a supplier may
 offer (200 entries × at most two polarities), so the picker never hides a variant a
-document could legally name; `page_size` states that bound. `kind` and `search` behave
-like the assignable catalog above. A retired supplier fills no picker (`409
-conflict`), because it can no longer supply; its own detail read still shows its frozen
-offer set.
+document could legally name; `page_size` states that bound. `kind`, `search`, the
+ascending variant order and the filter behavior are unchanged. A retired supplier
+fills no picker (`409 conflict`), because it can no longer supply; its own detail read
+still shows its frozen offer set.
 
 ## Limits
 

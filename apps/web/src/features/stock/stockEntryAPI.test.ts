@@ -17,7 +17,7 @@ const json = (body: string, status = 201) => new Response(body, { status, header
 const mockFetch = () => vi.fn<typeof fetch>();
 const historyRow = (overrides: Record<string, unknown> = {}) => ({
   id: 7, note: 'Remito 0002', created_at: '2026-05-01T14:20:00Z', supplier: null,
-  lines: 2, total_units: 18, reversed_by: null, ...overrides });
+  lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null, ...overrides });
 const historyBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   page: 1, page_size: 25, total_entries: 1, entries: [historyRow()], ...overrides });
 const historyResponse = (body = historyBody()) => json(body, 200);
@@ -122,10 +122,48 @@ describe('stock ingress history transport', () => {
     const page = await createStockEntryAPI(fetch).history(2, 50);
     expect(page).toMatchObject({ page: 1, page_size: 25, total_entries: 1 });
     expect(page.entries[0]).toEqual({ id: 7, note: 'Remito 0002', created_at: '2026-05-01T14:20:00Z',
-      supplier: null, lines: 2, total_units: 18, reversed_by: null });
+      supplier: null, lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null });
     expect(fetch.mock.calls[0]).toEqual(['/api/stock-entries?page=2&page_size=50', {
       method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: undefined,
     }]);
+  });
+
+  it('sends the four filters in the query and parses the filtered total and page', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(historyBody({ page: 2, page_size: 10, total_entries: 0, entries: [] }), 200));
+    const page = await createStockEntryAPI(fetch).history(2, 10, {
+      supplier_id: 1, from: '2026-11-01', to: '2026-11-30', status: 'active', q: 'remito',
+    });
+    expect(page).toEqual({ page: 2, page_size: 10, total_entries: 0, entries: [] });
+    expect(fetch.mock.calls[0]).toEqual([
+      '/api/stock-entries?supplier_id=1&from=2026-11-01&to=2026-11-30&status=active&q=remito&page=2&page_size=10',
+      { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: undefined },
+    ]);
+  });
+
+  it('skips empty filters, keeping the unfiltered query byte-identical', async () => {
+    const fetch = mockFetch().mockResolvedValue(historyResponse());
+    await createStockEntryAPI(fetch).history(1, 25, { supplier_id: undefined, from: '', to: '', status: undefined, q: '' });
+    expect(fetch.mock.calls[0][0]).toBe('/api/stock-entries?page=1&page_size=25');
+  });
+
+  it('validates the filters before any network call', async () => {
+    for (const filters of [
+      { supplier_id: 0 }, { from: '2026-02-30' }, { to: '2026-13-01' }, { from: '2026-11-02', to: '2026-11-01' },
+      { status: 'vigente' as unknown as 'active' }, { q: '   ' }, { q: 'n'.repeat(129) },
+    ]) {
+      const fetch = mockFetch();
+      await expect(createStockEntryAPI(fetch).history(1, 25, filters))
+        .rejects.toMatchObject({ code: 'invalid_request', status: null });
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  });
+
+  it('sends the abort signal with filtered history', async () => {
+    const fetch = mockFetch().mockResolvedValue(historyResponse());
+    const controller = new AbortController();
+    await createStockEntryAPI(fetch).history(1, 25, { status: 'reversed' }, controller.signal);
+    expect(fetch.mock.calls[0][1]?.signal).toBe(controller.signal);
+    expect(fetch.mock.calls[0][0]).toBe('/api/stock-entries?status=reversed&page=1&page_size=25');
   });
 
   it('sends the abort signal it was given', async () => {
@@ -184,7 +222,7 @@ describe('stock ingress history transport', () => {
 describe('stock counter-entry transport', () => {
   const listed = (overrides: Record<string, unknown> = {}) => ({
     id: 7, note: 'Remito 0002', created_at: '2026-05-01T14:20:00Z', supplier,
-    lines: 2, total_units: 18, reversed_by: null, ...overrides });
+    lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null, ...overrides });
   const reversal = { operation_key: 'warehouse_reverse_01', reason: ' error de carga ' };
   const counterBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     id: 9, location_id: 1, note: '', created_by_account_id: 1, created_at: '2026-05-01T14:21:00Z',
@@ -366,7 +404,7 @@ describe('supplier read transport', () => {
     suppliers: [supplierChoice()], page: 1, page_size: 50, total_suppliers: 1, ...overrides });
   const catalogueBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     items: [{ variant_id: 4, catalog_entry_id: 2, kind: 'battery', name: 'TOYO · NS40ZL', detail: '35 Ah · L',
-      battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null }],
+      battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null, stock: 7 }],
     page_size: 50, ...overrides });
 
   it('reads one page of suppliers with the session cookie and no CSRF header', async () => {
@@ -382,7 +420,7 @@ describe('supplier read transport', () => {
   it('reads the catalogue of exactly one supplier with its kind and search', async () => {
     const fetch = mockFetch().mockResolvedValue(json(catalogueBody(), 200));
     const items = await createStockEntryAPI(fetch).supplierCatalog(3, 'battery', 'NS40');
-    expect(items[0]).toMatchObject({ variant_id: 4, catalog_entry_id: 2, kind: 'battery' });
+    expect(items[0]).toMatchObject({ variant_id: 4, catalog_entry_id: 2, kind: 'battery', stock: 7 });
     expect(fetch.mock.calls[0]).toEqual(['/api/suppliers/3/catalog?kind=battery&search=NS40', {
       method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: undefined,
     }]);
@@ -413,11 +451,17 @@ describe('supplier read transport', () => {
   it.each([
     ['a text/html body', new Response(catalogueBody(), { status: 200, headers: { 'Content-Type': 'text/html' } })],
     ['an unparseable catalogue', json('not json', 200)],
-    ['a catalogue with stock numbers', json(catalogueBody({ items: [{ variant_id: 4, catalog_entry_id: 2, kind: 'battery',
+    ['a catalogue missing the stock field', json(catalogueBody({ items: [{ variant_id: 4, catalog_entry_id: 2, kind: 'battery',
       name: 'TOYO · NS40ZL', detail: '35 Ah · L', battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' },
-      fields: null, existing: 14 }] }), 200)],
+      fields: null }] }), 200)],
+    ['a catalogue with a negative stock', json(catalogueBody({ items: [{ variant_id: 4, catalog_entry_id: 2, kind: 'battery',
+      name: 'TOYO · NS40ZL', detail: '35 Ah · L', battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' },
+      fields: null, stock: -1 }] }), 200)],
+    ['a catalogue with an unknown stock field', json(catalogueBody({ items: [{ variant_id: 4, catalog_entry_id: 2, kind: 'battery',
+      name: 'TOYO · NS40ZL', detail: '35 Ah · L', battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' },
+      fields: null, stock: 7, existing: 14 }] }), 200)],
     ['a catalogue of the other kind', json(catalogueBody({ items: [{ variant_id: 210, catalog_entry_id: 97, kind: 'other',
-      name: 'Agua acidulada', detail: 'volumen en L: 5 L', battery: null, fields: [] }] }), 200)],
+      name: 'Agua acidulada', detail: 'volumen en L: 5 L', battery: null, fields: [], stock: 0 }] }), 200)],
     ['an unadmitted success status', json(catalogueBody(), 201)],
   ])('refuses to interpret %s of a supplier catalogue', async (_, reply) => {
     const fetch = mockFetch().mockResolvedValue(reply);

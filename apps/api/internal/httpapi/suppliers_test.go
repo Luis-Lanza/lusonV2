@@ -244,15 +244,15 @@ func TestSuppliersRoutesShapes(t *testing.T) {
 	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/1/catalog?kind=battery", ""))
 	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"items":[`+
 		`{"variant_id":%d,"kind":"battery","name":"CAR · NS40ZL HTTP","detail":"35 Ah · L",`+
-		`"battery":{"brand":"CAR","model":"NS40ZL HTTP","capacity_ah":"35","polarity":"L"},"fields":null,"catalog_entry_id":%d},`+
+		`"battery":{"brand":"CAR","model":"NS40ZL HTTP","capacity_ah":"35","polarity":"L"},"fields":null,"catalog_entry_id":%d,"stock":0},`+
 		`{"variant_id":%d,"kind":"battery","name":"CAR · NS40ZL HTTP","detail":"35 Ah · R",`+
-		`"battery":{"brand":"CAR","model":"NS40ZL HTTP","capacity_ah":"35","polarity":"R"},"fields":null,"catalog_entry_id":%d}],`+
+		`"battery":{"brand":"CAR","model":"NS40ZL HTTP","capacity_ah":"35","polarity":"R"},"fields":null,"catalog_entry_id":%d,"stock":0}],`+
 		`"page_size":500}`+"\n", f.batteryLeft, f.battery, f.batteryRght, f.battery))
 
 	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/1/catalog?kind=other", ""))
 	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"items":[`+
 		`{"variant_id":%d,"kind":"other","name":"Agua acidulada","detail":"Agua acidulada","battery":null,"fields":[],`+
-		`"catalog_entry_id":%d}],"page_size":500}`+"\n", f.productOnly, f.product))
+		`"catalog_entry_id":%d,"stock":0}],"page_size":500}`+"\n", f.productOnly, f.product))
 
 	w = f.serve(t, f.request(1, http.MethodPatch, "/api/suppliers/1",
 		`{"name":"Distribuidora Norte SA","contact":""}`))
@@ -303,6 +303,7 @@ func TestSuppliersOfferedVariantsAtOperatorVolume(t *testing.T) {
 	var page struct {
 		Items []struct {
 			VariantID int64 `json:"variant_id"`
+			Stock     int64 `json:"stock"`
 		} `json:"items"`
 		PageSize int `json:"page_size"`
 	}
@@ -314,9 +315,82 @@ func TestSuppliersOfferedVariantsAtOperatorVolume(t *testing.T) {
 			page.PageSize, len(page.Items), suppliers.OfferedVariantsPageSize, entries*2)
 	}
 	for i, item := range page.Items {
-		if item.VariantID < 1 || (i > 0 && item.VariantID <= page.Items[i-1].VariantID) {
-			t.Fatalf("the picker read at operator volume published an unordered row at %d", i)
+		if item.VariantID < 1 || item.Stock != 0 || (i > 0 && item.VariantID <= page.Items[i-1].VariantID) {
+			t.Fatalf("the picker read at operator volume published an unordered row or wrong stock at %d", i)
 		}
+	}
+}
+
+// The ingress picker publishes the current units of each variant in the warehouse
+// (location 1), from the same inventory_balances source the inventory read uses:
+// existing stock includes reserved units, other locations never leak in, and a
+// variant with no stock publishes zero. No price field exists on this shape.
+func TestSuppliersCatalogStock(t *testing.T) {
+	f := suppliersFixture(t)
+	supplier := f.created(t, 1, "BATEVOL", "")
+	w := f.serve(t, f.request(1, http.MethodPut, fmt.Sprintf("/api/suppliers/%d/offers", supplier),
+		fmt.Sprintf(`{"catalog_entry_ids":[%d,%d]}`, f.battery, f.product)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("assign offers answered %d %s", w.Code, w.Body.String())
+	}
+	// The warehouse holds 7 units of the left polarity (2 reserved, so available 5),
+	// while Sucursal A holds a much larger balance that must never appear here.
+	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=7,reserved=2 WHERE location_id=1 AND variant_id=$1`, f.batteryLeft); err != nil {
+		t.Fatal("warehouse balance fixture failed")
+	}
+	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=99,reserved=0 WHERE location_id=2 AND variant_id=$1`, f.batteryLeft); err != nil {
+		t.Fatal("branch balance fixture failed")
+	}
+	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=88,reserved=0 WHERE location_id=2 AND variant_id=$1`, f.batteryRght); err != nil {
+		t.Fatal("branch balance fixture failed")
+	}
+
+	w = f.serve(t, f.request(1, http.MethodGet, fmt.Sprintf("/api/suppliers/%d/catalog", supplier), ""))
+	if w.Code != http.StatusOK {
+		t.Fatalf("catalog read answered %d %s", w.Code, w.Body.String())
+	}
+	var page struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if json.Unmarshal(w.Body.Bytes(), &page) != nil {
+		t.Fatalf("catalog read is not JSON: %s", w.Body.String())
+	}
+	if len(page.Items) != 3 {
+		t.Fatalf("catalog read published %d rows, want 3", len(page.Items))
+	}
+	want := []struct {
+		variant int64
+		stock   int64
+	}{{f.batteryLeft, 7}, {f.batteryRght, 0}, {f.productOnly, 0}}
+	for i, row := range page.Items {
+		var variant, stock int64
+		if json.Unmarshal(row["variant_id"], &variant) != nil || json.Unmarshal(row["stock"], &stock) != nil {
+			t.Fatalf("row %d lacks variant_id or stock: %s", i, w.Body.String())
+		}
+		if variant != want[i].variant || stock != want[i].stock {
+			t.Fatalf("row %d = variant %d stock %d, want variant %d stock %d", i, variant, stock, want[i].variant, want[i].stock)
+		}
+		if len(row) != 8 {
+			t.Fatalf("row %d whitelist changed (%d fields): %s", i, len(row), w.Body.String())
+		}
+		if _, has := row["last_price"]; has {
+			t.Fatal("the narrowed contract must not publish last_price")
+		}
+	}
+	// Ordering and filtering stay unchanged: ascending variant id, kind and search.
+	batteries := f.serve(t, f.request(1, http.MethodGet, fmt.Sprintf("/api/suppliers/%d/catalog?kind=battery", supplier), ""))
+	var filtered struct {
+		Items []struct {
+			VariantID int64 `json:"variant_id"`
+			Stock     int64 `json:"stock"`
+		} `json:"items"`
+	}
+	if batteries.Code != http.StatusOK || json.Unmarshal(batteries.Body.Bytes(), &filtered) != nil || len(filtered.Items) != 2 {
+		t.Fatalf("battery filter = %d %s", batteries.Code, batteries.Body.String())
+	}
+	if filtered.Items[0].VariantID != f.batteryLeft || filtered.Items[0].Stock != 7 ||
+		filtered.Items[1].VariantID != f.batteryRght || filtered.Items[1].Stock != 0 {
+		t.Fatalf("battery filter changed stock or order: %+v", filtered.Items)
 	}
 }
 

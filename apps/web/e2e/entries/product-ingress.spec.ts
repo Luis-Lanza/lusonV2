@@ -1,6 +1,6 @@
 import {
   addBattery, addProduct, arrangeMixedSupplier, catalogSearch, chooseSupplier, confirmIngress, documentPanel,
-  draftRow, draftTotals, expect, kindGroup, kindLabels, openEntries, readEntry, showEntryRow, test,
+  draftRow, draftTotals, expect, kindGroup, kindLabels, leaveNewEntry, openNewEntry, readEntry, showEntryRow, test,
   warehouseRole, warehouseSessionState, warehouseStock,
 } from './harness';
 
@@ -29,7 +29,7 @@ test('el operador elige el tipo del documento, descarta el borrador de la bater�
     const before = await warehouseStock(warehouse, 'other', supplier.productName, supplier.productVariantId);
     expect(before.existing).toBe(0);
 
-    await openEntries(page);
+    await openNewEntry(page);
     await chooseSupplier(page, warehouse, supplier.supplierId);
 
     // El proveedor ofrece los dos tipos: la pantalla pregunta y todavía no leyó ningún catálogo.
@@ -69,7 +69,8 @@ test('el operador elige el tipo del documento, descarta el borrador de la bater�
     const confirmed = await confirmIngress(page);
     expect(confirmed.units).toBe(2);
 
-    // El historial publica el documento de dos unidades con su proveedor.
+    // El índice publica el documento de dos unidades con su proveedor.
+    await leaveNewEntry(page);
     const row = await showEntryRow(page, confirmed.id);
     await expect(row.locator('td[data-label="Unidades"]')).toHaveText('2');
     await expect(row.locator('td[data-label="Proveedor"]')).toHaveText(supplier.supplierName);

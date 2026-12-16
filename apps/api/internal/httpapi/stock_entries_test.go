@@ -613,7 +613,7 @@ func TestStockEntryHTTPSupplierRejections(t *testing.T) {
 }
 
 // stockEntryHistoryWire admits only the frozen history shape: four page keys and
-// seven summary keys per row, with no per-line detail anywhere.
+// eight summary keys per row, with no per-line detail anywhere.
 func stockEntryHistoryWire(t *testing.T, w *httptest.ResponseRecorder) stockEntryHistoryWireDTO {
 	t.Helper()
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" {
@@ -634,16 +634,19 @@ func stockEntryHistoryWire(t *testing.T, w *httptest.ResponseRecorder) stockEntr
 	}
 	canonical := regexp.MustCompile(`^[1-9][0-9]*$`)
 	for _, row := range rows {
-		if len(row) != 7 {
+		if len(row) != 8 {
 			t.Fatal("history row whitelist changed")
 		}
-		for _, key := range []string{"id", "note", "supplier", "created_at", "lines", "total_units", "reversed_by"} {
+		for _, key := range []string{"id", "note", "supplier", "created_at", "lines", "total_units", "reversed_by", "reverses_entry_id"} {
 			if _, ok := row[key]; !ok {
 				t.Fatalf("history row whitelist incomplete: %s", key)
 			}
 		}
 		if reversed := string(row["reversed_by"]); reversed != "null" && !canonical.MatchString(reversed) {
 			t.Fatal("reversed_by must be null or a canonical id")
+		}
+		if reverses := string(row["reverses_entry_id"]); reverses != "null" && !canonical.MatchString(reverses) {
+			t.Fatal("reverses_entry_id must be null or a canonical id")
 		}
 		// The supplier of a row is null or exactly an id and a non-blank name.
 		if supplier := string(row["supplier"]); supplier != "null" {
@@ -676,13 +679,14 @@ type stockEntryHistoryWireDTO struct {
 }
 
 type stockEntryHistoryRowWireDTO struct {
-	ID         int64                  `json:"id"`
-	Note       string                 `json:"note"`
-	Supplier   *stockEntrySupplierDTO `json:"supplier"`
-	CreatedAt  string                 `json:"created_at"`
-	Lines      int                    `json:"lines"`
-	TotalUnits int64                  `json:"total_units"`
-	ReversedBy *int64                 `json:"reversed_by"`
+	ID              int64                  `json:"id"`
+	Note            string                 `json:"note"`
+	Supplier        *stockEntrySupplierDTO `json:"supplier"`
+	CreatedAt       string                 `json:"created_at"`
+	Lines           int                    `json:"lines"`
+	TotalUnits      int64                  `json:"total_units"`
+	ReversedBy      *int64                 `json:"reversed_by"`
+	ReversesEntryID *int64                 `json:"reverses_entry_id"`
 }
 
 // reverse persists a counter-entry exactly like the correction screen will, so
@@ -741,7 +745,8 @@ func TestStockEntryHTTPHistory(t *testing.T) {
 		t.Fatal("history must be ordered newest first")
 	}
 	second := page.Entries[1]
-	if second.Note != "Remito 0002-00045871" || second.Lines != 2 || second.TotalUnits != 18 || second.ReversedBy != nil {
+	if second.Note != "Remito 0002-00045871" || second.Lines != 2 || second.TotalUnits != 18 ||
+		second.ReversedBy != nil || second.ReversesEntryID != nil {
 		t.Fatal("summary does not match the frozen contract")
 	}
 	if stamp, err := time.Parse(time.RFC3339, second.CreatedAt); err != nil || stamp.UTC().Format(time.RFC3339) != second.CreatedAt {
@@ -768,8 +773,10 @@ func TestStockEntryHTTPHistory(t *testing.T) {
 	if after.TotalEntries != 4 || len(after.Entries) != 4 {
 		t.Fatal("the original document and its counter-entry must both be listed")
 	}
-	if after.Entries[0].ID != counter || after.Entries[0].TotalUnits != -3 || after.Entries[0].Lines != 1 || after.Entries[0].ReversedBy != nil {
-		t.Fatal("the counter-entry must be listed first with its own negative total")
+	if after.Entries[0].ID != counter || after.Entries[0].TotalUnits != -3 || after.Entries[0].Lines != 1 ||
+		after.Entries[0].ReversedBy != nil || after.Entries[0].ReversesEntryID == nil ||
+		*after.Entries[0].ReversesEntryID != ids[0] {
+		t.Fatal("the counter-entry must be listed first with its own negative total and reversal target")
 	}
 	var original *stockEntryHistoryRowWireDTO
 	for i, row := range after.Entries {
@@ -777,8 +784,9 @@ func TestStockEntryHTTPHistory(t *testing.T) {
 			original = &after.Entries[i]
 		}
 	}
-	if original == nil || original.TotalUnits != 3 || original.ReversedBy == nil || *original.ReversedBy != counter {
-		t.Fatal("a reversed document must expose its counter-entry and keep its total")
+	if original == nil || original.TotalUnits != 3 || original.ReversedBy == nil || *original.ReversedBy != counter ||
+		original.ReversesEntryID != nil {
+		t.Fatal("a reversed document must expose its counter-entry and keep its total with a null reversal target")
 	}
 	// A counter-entry inherits the supplier of its original, so both rows agree.
 	if after.Entries[0].Supplier == nil || original.Supplier == nil || *after.Entries[0].Supplier != *original.Supplier {
@@ -819,6 +827,33 @@ func TestStockEntryHTTPHistoryRejections(t *testing.T) {
 		"empty_size":         "?page_size=",
 		"trailing_separator": "?page=1&",
 		"empty_query":        "?",
+		"supplier_zero":      "?supplier_id=0",
+		"supplier_negative":  "?supplier_id=-1",
+		"supplier_padded":    "?supplier_id=01",
+		"supplier_signed":    "?supplier_id=+1",
+		"supplier_fraction":   "?supplier_id=1.0",
+		"supplier_word":       "?supplier_id=abc",
+		"supplier_empty":      "?supplier_id=",
+		"supplier_duplicate":  "?supplier_id=1&supplier_id=1",
+		"supplier_overflow":   "?supplier_id=9223372036854775808",
+		"from_bad_day":        "?from=2026-12-1",
+		"from_not_calendar":   "?from=2026-02-30",
+		"from_timestamp":      "?from=2026-12-01T00:00:00Z",
+		"from_empty":          "?from=",
+		"from_duplicate":      "?from=2026-12-01&from=2026-12-01",
+		"to_not_calendar":     "?to=2026-13-01",
+		"to_bad_format":       "?to=01/12/2026",
+		"range_inverted":      "?from=2026-12-05&to=2026-12-01",
+		"status_all":          "?status=all",
+		"status_unknown":      "?status=vigente",
+		"status_empty":        "?status=",
+		"status_duplicate":    "?status=active&status=reversed",
+		"q_whitespace":        "?q=+",
+		"q_nul":               "?q=a%00b",
+		"q_bad_escape":        "?q=%zz",
+		"q_too_long":          "?q=" + strings.Repeat("a", 129),
+		"q_duplicate":         "?q=alfa&q=beta",
+		"unknown_filter":      "?note=alfa",
 	} {
 		t.Run(name, func(t *testing.T) {
 			f.rejected(t, f.request(1, "GET", "/api/stock-entries"+query, ""), 400, "invalid_request")
@@ -832,40 +867,280 @@ func TestStockEntryHTTPHistoryRejections(t *testing.T) {
 	}
 }
 
+// backdate rewrites only created_at of one persisted document with the append-only
+// protection trigger off for the shortest window; every later read sees it unchanged
+// and every other column stays as the domain wrote it.
+func (f *stockEntryHTTPFixture) backdate(t *testing.T, id int64, at time.Time) {
+	t.Helper()
+	enable := func() {
+		cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
+		defer done()
+		_, _ = f.p.Exec(cleanup, "ALTER TABLE stock_entries ENABLE TRIGGER protect_stock_entries")
+	}
+	t.Cleanup(enable)
+	if _, err := f.p.Exec(f.ctx, "ALTER TABLE stock_entries DISABLE TRIGGER protect_stock_entries"); err != nil {
+		t.Fatal("backdate fixture setup failed")
+	}
+	if _, err := f.p.Exec(f.ctx, "UPDATE stock_entries SET created_at=$2 WHERE id=$1", id, at); err != nil {
+		enable()
+		t.Fatal("backdate update failed")
+	}
+	enable()
+}
+
+func stockEntryHistoryIDs(page stockEntryHistoryWireDTO) []int64 {
+	ids := make([]int64, len(page.Entries))
+	for i, row := range page.Entries {
+		ids[i] = row.ID
+	}
+	return ids
+}
+
+func sameIDSet(got []int64, want ...int64) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	seen := make(map[int64]bool, len(want))
+	for _, id := range want {
+		seen[id] = true
+	}
+	for _, id := range got {
+		if !seen[id] {
+			return false
+		}
+		seen[id] = false
+	}
+	for _, used := range seen {
+		if used {
+			return false
+		}
+	}
+	return true
+}
+
+// The four additive history filters are optional and AND-combinable over the whole
+// filtered set: supplier, status active/reversed, trimmed literal note search and
+// inclusive Bolivia-day range. The response shape stays exactly the frozen history.
+func TestStockEntryHTTPHistoryFilters(t *testing.T) {
+	f := stockEntryFixture(t)
+	other := f.supplier(t, "Proveedor Sur", 1)
+	create := func(body string) int64 {
+		t.Helper()
+		w := f.serve(t, f.request(1, http.MethodPost, "/api/stock-entries", body))
+		var document stockEntryDTO
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &document) != nil || document.ID < 1 {
+			t.Fatalf("create answered %d %s", w.Code, w.Body.String())
+		}
+		return document.ID
+	}
+	d1 := create(`{"operation_key":"http-filter-key-0001","supplier_id":1,"note":"Remito Alfa 0001","lines":[{"variant_id":1,"quantity":1}]}`)
+	d2 := create(`{"operation_key":"http-filter-key-0002","supplier_id":2,"note":"Remito Beta 0002","lines":[{"variant_id":1,"quantity":1}]}`)
+	d3 := create(`{"operation_key":"http-filter-key-0003","supplier_id":1,"note":"REMITO ALFA 0003","lines":[{"variant_id":1,"quantity":1}]}`)
+	d4 := create(`{"operation_key":"http-filter-key-0004","supplier_id":1,"note":"Guia_A 50% fin","lines":[{"variant_id":1,"quantity":1}]}`)
+	d5 := create(`{"operation_key":"http-filter-key-0005","supplier_id":1,"note":"Remito Alfa Especial","lines":[{"variant_id":1,"quantity":1}]}`)
+	d6 := create(`{"operation_key":"http-filter-key-0006","supplier_id":1,"note":"GuiaXA 50X fin","lines":[{"variant_id":1,"quantity":1}]}`)
+	d7 := create(`{"operation_key":"http-filter-key-0007","supplier_id":1,"note":"Ruta\\Norte 7+1","lines":[{"variant_id":1,"quantity":1}]}`)
+	c1 := f.reverse(t, d1, "http-filter-counter-01", "error", stockentries.Line{VariantID: 1, Quantity: -1})
+	c3 := f.reverse(t, d3, "http-filter-counter-02", "error", stockentries.Line{VariantID: 1, Quantity: -1})
+
+	bolivia := time.FixedZone("America/La_Paz", -4*60*60)
+	day := func(year int, month time.Month, d, hour, minute, sec int) time.Time {
+		return time.Date(year, month, d, hour, minute, sec, 0, bolivia)
+	}
+	f.backdate(t, d1, day(2026, 12, 1, 0, 0, 0))
+	f.backdate(t, c1, day(2026, 11, 20, 12, 0, 0))
+	f.backdate(t, d2, day(2026, 12, 7, 23, 59, 59))
+	f.backdate(t, d3, day(2026, 12, 8, 0, 0, 0))
+	f.backdate(t, c3, day(2026, 12, 20, 12, 0, 0))
+	f.backdate(t, d4, day(2026, 11, 30, 23, 59, 59))
+	f.backdate(t, d5, day(2026, 12, 5, 12, 0, 0))
+	f.backdate(t, d6, day(2026, 12, 6, 12, 0, 0))
+	f.backdate(t, d7, day(2026, 12, 3, 12, 0, 0))
+
+	history := func(query string) stockEntryHistoryWireDTO {
+		t.Helper()
+		return stockEntryHistoryWire(t, f.serve(t, f.request(1, http.MethodGet, "/api/stock-entries"+query, "")))
+	}
+	assert := func(name, query string, total int, want ...int64) {
+		t.Helper()
+		page := history(query)
+		if page.TotalEntries != total || len(page.Entries) != len(want) {
+			t.Fatalf("%s: total=%d rows=%d, want total=%d rows=%d", name, page.TotalEntries, len(page.Entries), total, len(want))
+		}
+		got := stockEntryHistoryIDs(page)
+		if !sameIDSet(got, want...) {
+			t.Fatalf("%s: ids=%v, want set %v", name, got, want)
+		}
+	}
+
+	assert("supplier", "?supplier_id=2", 1, d2)
+	assert("supplier_unknown_empty", "?supplier_id=999", 0)
+	assert("status_reversed", "?status=reversed", 2, d3, d1)
+	active := history("?status=active")
+	if active.TotalEntries != 7 || len(active.Entries) != 7 {
+		t.Fatalf("status_active total=%d rows=%d, want 7", active.TotalEntries, len(active.Entries))
+	}
+	for _, row := range active.Entries {
+		if row.ReversedBy != nil || row.ID == d1 || row.ID == d3 {
+			t.Fatalf("status_active published a reversed row: %+v", row)
+		}
+	}
+	if !sameIDSet(stockEntryHistoryIDs(active), d2, d4, d5, d6, d7, c1, c3) {
+		t.Fatalf("status_active ids=%v", stockEntryHistoryIDs(active))
+	}
+	assert("search_casefold", "?q=alfa", 3, d1, d3, d5)
+	assert("search_trimmed_spaces", "?q=+ALFA+", 3, d1, d3, d5)
+	assert("search_empty_result", "?q=sin-coincidencias", 0)
+	assert("search_literal_percent", "?q=50%25", 1, d4)
+	assert("search_literal_underscore", "?q=Guia_A", 1, d4)
+	assert("search_literal_plus", "?q=7%2B1", 1, d7)
+	assert("search_literal_backslash", "?q=Ruta%5CNorte", 1, d7)
+	// The range is whole Bolivia days, inclusive on both ends: midnight of the
+	// first typed day and 23:59:59 of the last typed day are inside, while the
+	// midnight after the last day is outside (04:00Z, not 00:00Z).
+	assert("range_inclusive_bolivia_days", "?from=2026-12-01&to=2026-12-07", 5, d1, d2, d5, d6, d7)
+	assert("from_only", "?from=2026-12-08", 2, d3, c3)
+	assert("to_only", "?to=2026-12-01", 3, d1, d4, c1)
+	assert("combined_and", "?supplier_id=1&from=2026-12-01&to=2026-12-08&status=active&q=alfa", 1, d5)
+	assert("combined_and_supplier_two", "?supplier_id=2&status=active&q=beta&from=2026-12-07&to=2026-12-07", 1, d2)
+	assert("combined_empty", "?supplier_id=2&status=reversed", 0)
+	if other < 1 || other == 1 {
+		t.Fatal("second supplier fixture identity changed")
+	}
+}
+
+// Filters page over the whole filtered set: total_entries counts every matching
+// document independent of the requested page, and a page beyond the filtered last
+// page is empty with the same total.
+func TestStockEntryHTTPHistoryFilteredPagination(t *testing.T) {
+	f := stockEntryFixture(t)
+	f.supplier(t, "Proveedor Sur", 1)
+	ids := make([]int64, 0, 12)
+	for i := 1; i <= 12; i++ {
+		w := f.serve(t, f.request(1, http.MethodPost, "/api/stock-entries",
+			fmt.Sprintf(`{"operation_key":"http-filter-page-%04d","supplier_id":2,"note":"Paginado %02d","lines":[{"variant_id":1,"quantity":1}]}`, i, i)))
+		var document stockEntryDTO
+		if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &document) != nil {
+			t.Fatalf("filtered page document %d not created: %d %s", i, w.Code, w.Body.String())
+		}
+		ids = append(ids, document.ID)
+	}
+	// Documents of the other supplier are outside the filtered set and its total.
+	for i := 1; i <= 3; i++ {
+		w := f.serve(t, f.request(1, http.MethodPost, "/api/stock-entries",
+			fmt.Sprintf(`{"operation_key":"http-filter-page-o%d","supplier_id":1,"note":"Paginado otro","lines":[{"variant_id":1,"quantity":1}]}`, i)))
+		if w.Code != http.StatusCreated {
+			t.Fatalf("other supplier document %d not created: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	page := func(query string) stockEntryHistoryWireDTO {
+		t.Helper()
+		return stockEntryHistoryWire(t, f.serve(t, f.request(1, http.MethodGet, "/api/stock-entries"+query, "")))
+	}
+	first := page("?supplier_id=2&page=1&page_size=10")
+	if first.Page != 1 || first.PageSize != 10 || first.TotalEntries != 12 || len(first.Entries) != 10 {
+		t.Fatalf("filtered first page = %+v", first)
+	}
+	for _, row := range first.Entries {
+		if row.Supplier == nil || row.Supplier.ID != 2 {
+			t.Fatalf("filtered page published another supplier: %+v", row)
+		}
+	}
+	if first.Entries[0].ID != ids[11] || first.Entries[9].ID != ids[2] {
+		t.Fatal("filtered first page is not the newest subset in descending id order")
+	}
+	second := page("?supplier_id=2&page=2&page_size=10")
+	if second.Page != 2 || second.TotalEntries != 12 || len(second.Entries) != 2 ||
+		second.Entries[0].ID != ids[1] || second.Entries[1].ID != ids[0] {
+		t.Fatalf("filtered second page = %+v", second)
+	}
+	beyond := page("?supplier_id=2&page=3&page_size=10")
+	if beyond.TotalEntries != 12 || len(beyond.Entries) != 0 {
+		t.Fatalf("filtered page beyond last = %+v", beyond)
+	}
+	searched := page("?supplier_id=2&q=paginado&page=1&page_size=25")
+	if searched.TotalEntries != 12 || len(searched.Entries) != 12 {
+		t.Fatalf("filtered search page = %+v", searched)
+	}
+}
+
 func TestStockEntryQuery(t *testing.T) {
-	for name, tc := range map[string]struct {
-		raw        string
-		page, size int
-		ok         bool
-	}{
-		"defaults":       {"", 1, 25, true},
-		"explicit":       {"page=1&page_size=25", 1, 25, true},
-		"bound":          {"page=1000000", 1000000, 25, true},
-		"ten":            {"page_size=10", 1, 10, true},
-		"fifty_reversed": {"page_size=50&page=3", 3, 50, true},
-		"zero_page":      {"page=0", 0, 0, false},
-		"page_bound":     {"page=1000001", 0, 0, false},
-		"padded":         {"page=01", 0, 0, false},
-		"signed":         {"page=+1", 0, 0, false},
-		"fraction":       {"page=1.0", 0, 0, false},
-		"empty":          {"page=", 0, 0, false},
-		"duplicate":      {"page=1&page=1", 0, 0, false},
-		"unknown":        {"page=1&status=all", 0, 0, false},
-		"size":           {"page_size=20", 0, 0, false},
-		"no_equals":      {"page", 0, 0, false},
-		"trailing":       {"page=1&", 0, 0, false},
-		"oversized":      {"?" + strings.Repeat("a", 5000) + "=1", 0, 0, false},
+	bolivia := time.FixedZone("America/La_Paz", -4*60*60)
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, bolivia)
+	end := time.Date(2026, 12, 8, 0, 0, 0, 0, bolivia)
+	parse := func(raw string) (stockentries.ListQuery, error) { return stockEntryQuery(raw) }
+	t.Run("valid", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			raw  string
+			want func(stockentries.ListQuery) bool
+		}{
+			"defaults": {"", func(q stockentries.ListQuery) bool { return q.Page == 1 && q.PageSize == 25 }},
+			"explicit": {"page=1&page_size=25", func(q stockentries.ListQuery) bool { return q.Page == 1 && q.PageSize == 25 }},
+			"bound":    {"page=1000000", func(q stockentries.ListQuery) bool { return q.Page == 1000000 && q.PageSize == 25 }},
+			"ten":      {"page_size=10", func(q stockentries.ListQuery) bool { return q.Page == 1 && q.PageSize == 10 }},
+			"fifty_reversed": {"page_size=50&page=3", func(q stockentries.ListQuery) bool { return q.Page == 3 && q.PageSize == 50 }},
+			"supplier": {"supplier_id=7", func(q stockentries.ListQuery) bool {
+				return q.SupplierID != nil && *q.SupplierID == 7
+			}},
+			"status_active": {"status=active", func(q stockentries.ListQuery) bool { return q.Status == stockentries.StatusActive }},
+			"status_reversed": {"status=reversed", func(q stockentries.ListQuery) bool { return q.Status == stockentries.StatusReversed }},
+			"range": {"from=2026-12-01&to=2026-12-07", func(q stockentries.ListQuery) bool {
+				return q.From != nil && q.Until != nil && q.From.Equal(start) && q.Until.Equal(end)
+			}},
+			"from_only": {"from=2026-12-01", func(q stockentries.ListQuery) bool {
+				return q.From != nil && q.From.Equal(start) && q.Until == nil
+			}},
+			"to_only": {"to=2026-12-07", func(q stockentries.ListQuery) bool {
+				return q.From == nil && q.Until != nil && q.Until.Equal(end)
+			}},
+			"search_decoded_trimmed": {"q=+Gu%C3%ADa+Alfa+", func(q stockentries.ListQuery) bool { return q.Search == "Guía Alfa" }},
+			"all_filters": {"page=2&page_size=10&supplier_id=7&from=2026-12-01&to=2026-12-07&status=reversed&q=alfa", func(q stockentries.ListQuery) bool {
+				return q.Page == 2 && q.PageSize == 10 && q.SupplierID != nil && *q.SupplierID == 7 &&
+					q.From != nil && q.From.Equal(start) && q.Until != nil && q.Until.Equal(end) &&
+					q.Status == stockentries.StatusReversed && q.Search == "alfa"
+			}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				query, err := parse(tc.raw)
+				if err != nil || !tc.want(query) {
+					t.Fatalf("query %q = %+v, %v", tc.raw, query, err)
+				}
+			})
+		}
+	})
+	for name, raw := range map[string]string{
+		"zero_page":          "page=0",
+		"page_bound":         "page=1000001",
+		"padded":             "page=01",
+		"signed":             "page=+1",
+		"fraction":           "page=1.0",
+		"empty":              "page=",
+		"duplicate":          "page=1&page=1",
+		"unknown":            "page=1&unknown=all",
+		"size":               "page_size=20",
+		"no_equals":          "page",
+		"trailing":           "page=1&",
+		"oversized":          "?" + strings.Repeat("a", 5000) + "=1",
+		"supplier_zero":      "supplier_id=0",
+		"supplier_padded":    "supplier_id=01",
+		"supplier_negative":  "supplier_id=-1",
+		"supplier_empty":     "supplier_id=",
+		"from_bad":           "from=2026-12-1",
+		"from_not_calendar":  "from=2026-02-30",
+		"to_bad":             "to=2026-12-01T00:00:00Z",
+		"range_inverted":     "from=2026-12-05&to=2026-12-01",
+		"status_unknown":     "status=all",
+		"status_empty":       "status=",
+		"q_whitespace":       "q=+",
+		"q_too_long":         "q=" + strings.Repeat("a", 129),
+		"q_nul":              "q=a%00b",
+		"q_bad_escape":       "q=%zz",
+		"q_empty":            "q=",
+		"q_duplicate":        "q=a&q=b",
 	} {
 		t.Run(name, func(t *testing.T) {
-			page, size, err := stockEntryQuery(tc.raw)
-			if tc.ok {
-				if err != nil || page != tc.page || size != tc.size {
-					t.Fatal("an admitted query was refused")
-				}
-				return
-			}
-			if !errors.Is(err, stockentries.ErrInvalid) {
-				t.Fatal("an inadmissible query was accepted")
+			if _, err := parse(raw); !errors.Is(err, stockentries.ErrInvalid) {
+				t.Fatalf("an inadmissible query %q was accepted", raw)
 			}
 		})
 	}

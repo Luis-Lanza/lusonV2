@@ -27,6 +27,7 @@ const DECLARED: readonly Row[] = [
   { hash: '#/inventario', audience: 'everyone', tag: 'none', warehouseTag: null, branches: null, main: 'inventario' },
   { hash: '#/transferencias', audience: 'everyone', tag: 'transfer', warehouseTag: null, branches: null, main: 'transferencias' },
   { hash: '#/ingresos', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'ingresos' },
+  { hash: '#/ingresos/nuevo', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'ingresos' },
   { hash: '#/ajustes', audience: 'everyone', tag: 'transfer', warehouseTag: null, branches: null, main: 'ajustes' },
   { hash: '#/catalogo', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'catalogo' },
   { hash: '#/catalogo/baterias', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'catalogo' },
@@ -75,7 +76,7 @@ const BRANCH: Authority = {
 // The whole surface a branch may not see, written out by hand and in the table's own order: the
 // warehouse's screens, its readings, and the administrator's panel.
 const REFUSED_TO_A_BRANCH: readonly string[] = [
-  '#/ingresos', '#/catalogo', '#/catalogo/baterias', '#/catalogo/otros-productos', '#/catalogo/proveedores',
+  '#/ingresos', '#/ingresos/nuevo', '#/catalogo', '#/catalogo/baterias', '#/catalogo/otros-productos', '#/catalogo/proveedores',
   '#/rendiciones', '#/metricas-sucursales', '#/negocios', '#/venta-mayorista', '#/libro-de-todo',
   '#/auditoria-despachos', '#/administracion', '#/administracion/sucursales',
 ];

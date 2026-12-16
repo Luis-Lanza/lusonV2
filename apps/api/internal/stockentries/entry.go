@@ -32,6 +32,7 @@ const (
 	maxQuantity         = 1_000_000
 	maxNote             = 500
 	maxReason           = 500
+	maxSearch           = 128
 )
 
 const (
@@ -123,8 +124,75 @@ type EntrySummary struct {
 	CreatedAt  time.Time
 	Lines      int
 	TotalUnits int64
+	// ReversesEntryID is the document this one counters, or nil for an ingress.
+	ReversesEntryID *int64
 	// ReversedBy is the counter-entry that reverses this document, or nil.
 	ReversedBy *int64
+}
+
+// StatusFilter selects a document by its reversal cross-reference: `reversed`
+// keeps the documents that have a counter-entry (`reversed_by` is non-null) and
+// `active` keeps the ones that do not. A counter-entry itself has no `reversed_by`,
+// so it belongs to active.
+type StatusFilter string
+
+const (
+	StatusActive   StatusFilter = "active"
+	StatusReversed StatusFilter = "reversed"
+)
+
+// ListQuery is the frozen history read with the additive optional filters. From
+// and Until are a half-open instant range on the document's created_at: the
+// handler composes typed Bolivia calendar days into that pair, and the store only
+// accepts a valid range.
+type ListQuery struct {
+	Page       int
+	PageSize   int
+	SupplierID *int64
+	From       *time.Time
+	Until      *time.Time
+	Status     StatusFilter
+	Search     string
+}
+
+// CanonicalListQuery admits the whole history query and returns the canonical
+// search text (trimmed) while validating every additive filter before any
+// statement runs. Absent filters stay absent; every present value must be inside
+// its contract bound. A whitespace-only search is refused rather than silently
+// widened to the unfiltered history.
+func CanonicalListQuery(q ListQuery) (ListQuery, error) {
+	if !ValidPage(q.Page, q.PageSize) {
+		return ListQuery{}, ErrInvalid
+	}
+	if q.SupplierID != nil && *q.SupplierID < 1 {
+		return ListQuery{}, ErrInvalid
+	}
+	if q.From != nil && q.From.IsZero() {
+		return ListQuery{}, ErrInvalid
+	}
+	if q.Until != nil && q.Until.IsZero() {
+		return ListQuery{}, ErrInvalid
+	}
+	if q.From != nil && q.Until != nil && !q.From.Before(*q.Until) {
+		return ListQuery{}, ErrInvalid
+	}
+	switch q.Status {
+	case "", StatusActive, StatusReversed:
+	default:
+		return ListQuery{}, ErrInvalid
+	}
+	if !utf8.ValidString(q.Search) || strings.ContainsRune(q.Search, 0) {
+		return ListQuery{}, ErrInvalid
+	}
+	trimmed := strings.TrimSpace(q.Search)
+	if q.Search != "" && trimmed == "" {
+		return ListQuery{}, ErrInvalid
+	}
+	if utf8.RuneCountInString(trimmed) > maxSearch {
+		return ListQuery{}, ErrInvalid
+	}
+	q.Search = trimmed
+	return q, nil
 }
 
 // EntryPage is one newest-first page of persisted documents plus the total.

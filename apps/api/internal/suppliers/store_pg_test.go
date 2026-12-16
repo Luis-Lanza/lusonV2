@@ -431,7 +431,10 @@ func TestStoreCatalogEntries(t *testing.T) {
 
 // The ingress picker read publishes the VARIANTS of the entries a supplier offers,
 // with the typed identity every warehouse screen already uses: a battery expands to
-// all its polarities and a product keeps its typed fields. No stock number appears.
+// all its polarities and a product keeps its typed fields. Each row carries the
+// current units of the variant in the warehouse (location 1), from the same
+// inventory_balances.existing the inventory read uses; other locations never leak
+// in, a variant with none publishes zero and no price field exists.
 func TestStoreOfferedVariants(t *testing.T) {
 	ctx, p, store, warehouse, _ := storeFixture(t)
 	battery, batteryVariants := batteryEntry(t, ctx, p, "NS40ZL-VARIANTS")
@@ -445,6 +448,20 @@ func TestStoreOfferedVariants(t *testing.T) {
 	if _, err := store.ReplaceOffers(ctx, warehouse, supplier.ID, []int64{battery, product}); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
+	// The warehouse holds 7 units of the first polarity (2 reserved, so available
+	// 5), while Sucursal A holds larger balances that must never leak into stock.
+	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=7,reserved=2 WHERE location_id=1 AND variant_id=$1`, batteryVariants[0]); err != nil {
+		t.Fatal("warehouse balance fixture failed")
+	}
+	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=99,reserved=0 WHERE location_id=2 AND variant_id=$1`, batteryVariants[0]); err != nil {
+		t.Fatal("branch balance fixture failed")
+	}
+	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=88,reserved=0 WHERE location_id=2 AND variant_id=$1`, batteryVariants[1]); err != nil {
+		t.Fatal("branch balance fixture failed")
+	}
+	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=66,reserved=0 WHERE location_id=2 AND variant_id=$1`, productVariant); err != nil {
+		t.Fatal("branch balance fixture failed")
+	}
 	page, err := store.OfferedVariants(ctx, warehouse, supplier.ID, suppliers.VariantQuery{})
 	if err != nil || page.PageSize != suppliers.OfferedVariantsPageSize || len(page.Items) != 3 {
 		t.Fatalf("variants = %+v, %v", page, err)
@@ -452,8 +469,12 @@ func TestStoreOfferedVariants(t *testing.T) {
 	for i, want := range batteryVariants {
 		item := page.Items[i]
 		polarity := []string{"L", "R"}[i]
-		if int64(item.VariantID) != want || item.CatalogEntryID != battery || item.Kind != catalog.BatteryKind || item.Battery == nil {
-			t.Fatalf("battery variant %d = %+v", i, item)
+		wantStock := int64(0)
+		if i == 0 {
+			wantStock = 7
+		}
+		if int64(item.VariantID) != want || item.CatalogEntryID != battery || item.Kind != catalog.BatteryKind || item.Battery == nil || item.Stock != wantStock {
+			t.Fatalf("battery variant %d = %+v (stock want %d)", i, item, wantStock)
 		}
 		if item.Identity.Valid() != nil || item.Name != catalog.BatteryName("CAR", "NS40ZL-VARIANTS") ||
 			item.Detail != catalog.BatteryDetail("35", polarity) || item.Battery.Polarity != polarity ||
@@ -466,7 +487,7 @@ func TestStoreOfferedVariants(t *testing.T) {
 	}
 	last := page.Items[2]
 	if int64(last.VariantID) != productVariant || last.CatalogEntryID != product || last.Kind != catalog.OtherKind ||
-		last.Battery != nil || last.Identity.Valid() != nil || last.Name != "Agua acidulada" {
+		last.Battery != nil || last.Identity.Valid() != nil || last.Name != "Agua acidulada" || last.Stock != 0 {
 		t.Fatalf("product variant = %+v", last)
 	}
 	if last.Fields == nil || len(last.Fields) != 0 {

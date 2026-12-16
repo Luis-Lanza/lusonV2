@@ -20,6 +20,7 @@ import Purchases from '../features/stock/Purchases';
 import SalesHistory from '../features/pos/SalesHistory';
 import StockAdjustment from '../features/stock/StockAdjustment';
 import StockEntry from '../features/stock/StockEntry';
+import StockEntryCreate from '../features/stock/StockEntryCreate';
 import TransferCreation from '../features/transfer/TransferCreation';
 import TransferPending from '../features/transfer/ui';
 import WarehouseTransferAudit from '../features/transfer/WarehouseTransferAudit';
@@ -55,7 +56,14 @@ export function CreationScreen({ context }: ScreenProps) {
 }
 
 export function StockScreen({ context }: ScreenProps) {
-  return <StockEntry key={context.adminOwner!} csrf={context.csrf} />;
+  const creating = context.route.section === 'stock' && context.route.screen === 'new';
+  // The index and the dedicated entry view are two screens of the same section:
+  // each is remounted per owner, and leaving the entry view returns to the index.
+  return creating
+    ? <StockEntryCreate key={`ingreso-nuevo-${context.adminOwner}`} csrf={context.csrf}
+        onBack={() => context.changeRoute({ section: 'stock' })} />
+    : <StockEntry key={`ingresos-${context.adminOwner}`} csrf={context.csrf}
+        onNew={() => context.changeRoute({ section: 'stock', screen: 'new' })} />;
 }
 
 export function AdjustmentsScreen({ context }: ScreenProps) {

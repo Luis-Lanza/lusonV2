@@ -10,10 +10,11 @@ test.use({ storageState: warehouseSessionState });
  * S2 · la negativa del contra-asiento cuando falta el motivo (T9).
  *
  * El motivo es obligatorio y el contrato lo rechaza sin escribir nada (`400 invalid_request`). La prueba
- * recorre la negativa por la pantalla: abre la anulación, confirma sin escribir el motivo y lee el aviso
- * de la confirmación, que sigue abierta. Después afirma que nada se escribió —el original no tiene
- * contra-asiento, su fila sigue ofreciendo anularse y el stock sigue siendo el que el ingreso aplicó—
- * porque una negativa no es evidencia de nada si el documento cambió igual.
+ * recorre la negativa por la pantalla: abre la anulación, comprueba que el primario está deshabilitado
+ * sin motivo y que un motivo en blanco deja el aviso visible y el primario todavía apagado. Después
+ * afirma que nada se escribió —el original no tiene contra-asiento, su fila sigue ofreciendo anularse y
+ * el stock sigue siendo el que el ingreso aplicó— porque una negativa no es evidencia de nada si el
+ * documento cambió igual.
  *
  * El ingreso lo registra la API pública de la misma sesión: lo que se ejerce es la negativa del acto.
  */
@@ -37,12 +38,16 @@ test('el contra-asiento sin motivo se niega en la pantalla y no escribe ningún 
     await row.getByRole('button', { name: `Anular ingreso #${document.id}` }).click();
     const dialog = reversalDialog(page);
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByLabel('Motivo del contra-asiento')).toHaveValue('');
+    const reason = dialog.getByLabel('Motivo del contra-asiento');
+    const confirm = dialog.getByRole('button', { name: 'Confirmar contra-asiento' });
+    await expect(reason).toHaveValue('');
+    await expect(confirm).toBeDisabled();
 
-    // Confirmar sin motivo no cierra la confirmación ni registra el contra-asiento.
-    await dialog.getByRole('button', { name: 'Confirmar contra-asiento' }).click();
+    // Un motivo en blanco deja el aviso visible, mantiene el primario apagado y no registra nada.
+    await reason.fill('   ');
     await expect(dialog.getByRole('alert'))
       .toHaveText('El motivo es obligatorio: escribí entre 1 y 500 caracteres.');
+    await expect(confirm).toBeDisabled();
     await expect(dialog).toBeVisible();
 
     // Nada se escribió: el original sigue sin contra-asiento y su mercadería sigue recibida.
@@ -55,6 +60,6 @@ test('el contra-asiento sin motivo se niega en la pantalla y no escribe ningún 
     // Cancelar cierra la confirmación y deja la fila como estaba, ofreciendo anularse.
     await dialog.getByRole('button', { name: 'Cancelar' }).click();
     await expect(dialog).toBeHidden();
-    await expect(row.locator('td[data-label="Estado"]')).toHaveText('Aplicado');
+    await expect(row.locator('td[data-label="Estado"]')).toHaveText('Vigente');
     await expect(row.getByRole('button', { name: `Anular ingreso #${document.id}` })).toBeEnabled();
   });

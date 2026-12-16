@@ -7,6 +7,20 @@ describe('T6 private navigation and existing transfer paths', () => {
     expect(window.location.hash).toBe('#/administracion/sucursales');
     expect(readNavigation()).toEqual({ section: 'administration', screen: 'branches' });
   });
+  it('gives the dedicated ingress entry view its own hash inside the ingresos section', () => {
+    expect(navigationHash({ section: 'stock' })).toBe('#/ingresos');
+    expect(navigationHash({ section: 'stock', screen: 'new' })).toBe('#/ingresos/nuevo');
+    writeNavigation({ section: 'stock', screen: 'new' });
+    expect(window.location.hash).toBe('#/ingresos/nuevo');
+    expect(readNavigation()).toEqual({ section: 'stock', screen: 'new' });
+    // The index stays its own hash, and a path below the entry view is not a screen.
+    window.history.replaceState(null, '', '/#/ingresos');
+    expect(readNavigation()).toEqual({ section: 'stock' });
+    for (const hash of ['/#/ingresos/nuevo/2', '/#/ingresos/otro']) {
+      window.history.replaceState(null, '', hash);
+      expect(readNavigation()).toEqual({ section: 'inventory' });
+    }
+  });
   it.each([['administration', '#/administracion'], ['password', '#/mi-contrasena'], ['inventory', '#/inventario'], ['stock', '#/ingresos'], ['catalog', '#/catalogo'], ['sales', '#/ventas'], ['salesHistory', '#/ventas/historial'], ['purchases', '#/compras'], ['metrics', '#/metricas']] as const)('roundtrips %s without private data in the URL', (section, hash) => {
     writeNavigation({ section }); expect(window.location.hash).toBe(hash); expect(readNavigation()).toEqual({ section });
   });

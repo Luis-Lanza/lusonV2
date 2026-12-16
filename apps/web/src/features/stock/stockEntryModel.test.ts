@@ -14,7 +14,7 @@ import {
   stockSupplierNoOffers, stockSupplierPageCount, stockSupplierPageSize, readStockSupplierChoices, supplierCatalogPath,
   unofferedStockEntryVariantIDs,
   groupSupplierCatalog, supplierCatalogGroupDraftUnits, supplierCatalogGroupKeyOf, supplierCatalogProductCount,
-  supplierCatalogProductDraftUnits, stockEntryOtherGroupLabel,
+  supplierCatalogProductDraftUnits, stockEntryOtherGroupLabel, stockEntryDocumentSummary, stockEntryMaxLines,
   type StockEntryHistoryRow, type StockEntryInput, type StockEntryReversalInput, type SupplierCatalogRow,
   type SupplierListPage,
 } from './stockEntryModel';
@@ -220,7 +220,7 @@ describe('stock entry payload evidence', () => {
 describe('stock ingress history read contract', () => {
   const historyRow = (overrides: Record<string, unknown> = {}) => ({
     id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null,
-    lines: 2, total_units: 18, reversed_by: null, ...overrides });
+    lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null, ...overrides });
   const historyJSON = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     page: 1, page_size: 25, total_entries: 1, entries: [historyRow()], ...overrides });
 
@@ -240,6 +240,49 @@ describe('stock ingress history read contract', () => {
     }
   });
 
+  it('builds the filtered query with only the filters that are set, before page and size', () => {
+    expect(stockEntryHistoryPath(2, 10, { supplier_id: 1, from: '2026-11-01', to: '2026-11-30',
+      status: 'active', q: 'remito' }))
+      .toBe('/api/stock-entries?supplier_id=1&from=2026-11-01&to=2026-11-30&status=active&q=remito&page=2&page_size=10');
+    expect(stockEntryHistoryPath(1, 25, { supplier_id: undefined, from: '', to: undefined, status: undefined, q: '' }))
+      .toBe('/api/stock-entries?page=1&page_size=25');
+    // The note search is trimmed, literal and URL-encoded as a normal query value.
+    expect(stockEntryHistoryPath(1, 25, { from: '2026-11-01', q: '  Remito 50%_a+b  ' }))
+      .toBe('/api/stock-entries?from=2026-11-01&q=Remito+50%25_a%2Bb&page=1&page_size=25');
+    expect(stockEntryHistoryPath(1, 50, { status: 'reversed' }))
+      .toBe('/api/stock-entries?status=reversed&page=1&page_size=50');
+    expect(validStockEntryHistoryQuery(1, 25, { supplier_id: 1, from: '2026-11-01', to: '2026-11-01',
+      status: 'active', q: 'remito' })).toBe(true);
+  });
+
+  it.each([
+    ['a zero supplier', { supplier_id: 0 }],
+    ['a negative supplier', { supplier_id: -1 }],
+    ['a fractional supplier', { supplier_id: 1.5 }],
+    ['an unsafe supplier', { supplier_id: Number.MAX_SAFE_INTEGER + 1 }],
+    ['a string supplier', { supplier_id: '1' as unknown as number }],
+    ['a malformed from date', { from: '2026-2-1' }],
+    ['an impossible from date', { from: '2026-02-30' }],
+    ['a timestamp instead of a from date', { from: '2026-11-01T00:00:00Z' }],
+    ['a malformed to date', { to: '2026-11-31' }],
+    ['a range whose from is later than its to', { from: '2026-11-02', to: '2026-11-01' }],
+    ['an unknown status', { status: 'vigente' as unknown as 'active' }],
+    ['an all status', { status: 'all' as unknown as 'active' }],
+    ['a blank note search', { q: '   ' }],
+    ['a note search with NUL', { q: 'a\u0000b' }],
+    ['a note search over 128 characters', { q: 'ñ'.repeat(129) }],
+  ])('rejects %s in the history query', (_, filters) => {
+    expect(validStockEntryHistoryQuery(1, 25, filters)).toBe(false);
+    expect(() => stockEntryHistoryPath(1, 25, filters)).toThrow('Respuesta inválida del servidor.');
+  });
+
+  it('admits the 128 character note search boundary and a one-day range', () => {
+    const q = 'ñ'.repeat(128);
+    expect(validStockEntryHistoryQuery(1, 25, { q })).toBe(true);
+    expect(stockEntryHistoryPath(1, 25, { from: '2026-11-01', to: '2026-11-01', q }))
+      .toBe(`/api/stock-entries?from=2026-11-01&to=2026-11-01&q=${encodeURIComponent(q).replace(/%20/g, '+')}&page=1&page_size=25`);
+  });
+
   it('keeps every number lossless and freezes the page and its rows', () => {
     const page = parseStockEntryHistory(JSON.stringify({
       page: 2, page_size: 10, total_entries: 12,
@@ -248,10 +291,26 @@ describe('stock ingress history read contract', () => {
     }));
     expect(page).toEqual({ page: 2, page_size: 10, total_entries: 12, entries: [
       { id: 9007199254740990, note: '', created_at: '2026-11-04T14:20:00Z', supplier: null,
-        lines: 2, total_units: -3, reversed_by: 9007199254740991 },
+        lines: 2, total_units: -3, reversed_by: 9007199254740991, reverses_entry_id: null },
       { id: 8, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null,
-        lines: 1, total_units: 1, reversed_by: null },
+        lines: 1, total_units: 1, reversed_by: null, reverses_entry_id: null },
     ] });
+    expect(Object.isFrozen(page)).toBe(true);
+    expect(Object.isFrozen(page.entries)).toBe(true);
+    expect(Object.isFrozen(page.entries[0])).toBe(true);
+  });
+
+  it('parses a counter-entry with its reversal target and keeps an ingress target null', () => {
+    const page = parseStockEntryHistory(JSON.stringify({
+      page: 1, page_size: 25, total_entries: 2,
+      entries: [
+        historyRow({ id: 10, note: '', lines: 2, total_units: -18, reverses_entry_id: 7 }),
+        historyRow({ id: 7 }),
+      ],
+    }));
+    expect(page.entries[0]).toEqual({ id: 10, note: '', created_at: '2026-11-04T14:20:00Z', supplier: null,
+      lines: 2, total_units: -18, reversed_by: null, reverses_entry_id: 7 });
+    expect(page.entries[1].reverses_entry_id).toBeNull();
     expect(Object.isFrozen(page)).toBe(true);
     expect(Object.isFrozen(page.entries)).toBe(true);
     expect(Object.isFrozen(page.entries[0])).toBe(true);
@@ -271,6 +330,13 @@ describe('stock ingress history read contract', () => {
     expect(page.total_entries).toBe(3);
   });
 
+  it('parses the filtered total of a page with no matching documents', () => {
+    const page = parseStockEntryHistory(historyJSON({ page: 1, page_size: 25, total_entries: 0, entries: [] }));
+    expect(page).toEqual({ page: 1, page_size: 25, total_entries: 0, entries: [] });
+    expect(Object.isFrozen(page)).toBe(true);
+    expect(Object.isFrozen(page.entries)).toBe(true);
+  });
+
   it.each([
     ['an extra page field', historyJSON({ extra: 1 })],
     ['a missing page field', JSON.stringify({ page_size: 25, total_entries: 1, entries: [historyRow()] })],
@@ -286,8 +352,9 @@ describe('stock ingress history read contract', () => {
         historyRow({ id: 10 })] })],
     ['a page whose rows exceed the total', historyJSON({ page: 2, page_size: 10, total_entries: 5, entries: [historyRow({ id: 3 })] })],
     ['an extra row field', historyJSON({ entries: [historyRow({ variant_id: 4 })] })],
-    ['a missing row field', historyJSON({ entries: [{ id: 7, created_at: '2026-11-04T14:20:00Z', supplier: null, lines: 2, total_units: 18, reversed_by: null }] })],
-    ['a row without a supplier key', historyJSON({ entries: [{ id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', lines: 2, total_units: 18, reversed_by: null }] })],
+    ['a missing row field', historyJSON({ entries: [{ id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null, lines: 2, total_units: 18, reversed_by: null }] })],
+    ['a row without a supplier key', historyJSON({ entries: [{ id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', lines: 2, total_units: 18, reversed_by: null, reverses_entry_id: null }] })],
+    ['a row without a reversal target key', historyJSON({ entries: [{ id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null, lines: 2, total_units: 18, reversed_by: null }] })],
     ['a row supplier with an extra key', historyJSON({ entries: [historyRow({ supplier: { ...supplier, retired: false } })] })],
     ['a row supplier without a name', historyJSON({ entries: [historyRow({ supplier: { id: 3 } })] })],
     ['a row supplier with a zero id', historyJSON({ entries: [historyRow({ supplier: { id: 0, name: 'Proveedor del norte' } })] })],
@@ -304,6 +371,9 @@ describe('stock ingress history read contract', () => {
     ['a reversal that is not later', historyJSON({ entries: [historyRow({ id: 7, reversed_by: 7 })] })],
     ['a zero reversal id', historyJSON({ entries: [historyRow({ id: 7, reversed_by: 0 })] })],
     ['a string reversal id', historyJSON({ entries: [historyRow({ id: 7, reversed_by: '9' })] })],
+    ['a reversal target that is not earlier', historyJSON({ entries: [historyRow({ id: 7, reverses_entry_id: 7 })] })],
+    ['a zero reversal target', historyJSON({ entries: [historyRow({ id: 7, reverses_entry_id: 0 })] })],
+    ['a string reversal target', historyJSON({ entries: [historyRow({ id: 7, reverses_entry_id: '5' })] })],
     ['an impossible date', historyJSON({ entries: [historyRow({ created_at: '2026-02-31T00:00:00Z' })] })],
     ['a note with NUL', historyJSON({ entries: [historyRow({ note: 'a\u0000b' })] })],
     ['a note over 500 characters', historyJSON({ entries: [historyRow({ note: 'n'.repeat(501) })] })],
@@ -367,10 +437,10 @@ describe('supplier read contract of the ingress screen', () => {
     suppliers: [supplierChoiceJSON()], page: 1, page_size: 50, total_suppliers: 1, ...overrides });
   const batteryEntry = (overrides: Record<string, unknown> = {}) => ({
     variant_id: 4, catalog_entry_id: 2, kind: 'battery', name: 'TOYO · NS40ZL', detail: '35 Ah · L',
-    battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null, ...overrides });
+    battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null, stock: 7, ...overrides });
   const productEntry = (overrides: Record<string, unknown> = {}) => ({
     variant_id: 210, catalog_entry_id: 97, kind: 'other', name: 'Agua acidulada', detail: 'volumen en L: 5 L',
-    battery: null, fields: [{ name: 'volumen en L', kind: 'number', unit: 'L', number: '5' }], ...overrides });
+    battery: null, fields: [{ name: 'volumen en L', kind: 'number', unit: 'L', number: '5' }], stock: 0, ...overrides });
   const supplierCatalogJSON = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     items: [batteryEntry()], page_size: 500, ...overrides });
   // The exact body the API answers for a supplier that offers 33 battery entries,
@@ -384,7 +454,7 @@ describe('supplier read contract of the ingress screen', () => {
       const polarity = index % 2 === 0 ? 'L' : 'R';
       return { variant_id: 194 + index, catalog_entry_id: 98 + Math.floor(index / 2), kind: 'battery',
         name: `CAR · ${model}`, detail: `35 Ah · ${polarity}`,
-        battery: { brand: 'CAR', model, capacity_ah: '35', polarity }, fields: null };
+        battery: { brand: 'CAR', model, capacity_ah: '35', polarity }, fields: null, stock: index };
     }),
     page_size: 500,
   });
@@ -562,14 +632,15 @@ describe('supplier read contract of the ingress screen', () => {
     expect(() => parseSupplierList(raw)).toThrow('Respuesta inválida del servidor.');
   });
 
-  it('parses the catalogue of one supplier as the typed identity without stock numbers', () => {
+  it('parses the catalogue of one supplier with its typed identity and current stock', () => {
     const items = parseSupplierCatalog(supplierCatalogJSON(), 'battery');
     expect(items).toEqual([{ variant_id: 4, catalog_entry_id: 2, kind: 'battery', name: 'TOYO · NS40ZL',
-      detail: '35 Ah · L', battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null }]);
+      detail: '35 Ah · L', battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null,
+      stock: 7 }]);
     expect(Object.isFrozen(items)).toBe(true);
     expect(Object.isFrozen(items[0])).toBe(true);
     const products = parseSupplierCatalog(supplierCatalogJSON({ items: [productEntry()] }), 'other');
-    expect(products[0]).toMatchObject({ variant_id: 210, catalog_entry_id: 97, kind: 'other', battery: null });
+    expect(products[0]).toMatchObject({ variant_id: 210, catalog_entry_id: 97, kind: 'other', battery: null, stock: 0 });
     expect(stockSupplierMaxCatalogPageSize).toBe(500);
   });
 
@@ -580,7 +651,7 @@ describe('supplier read contract of the ingress screen', () => {
     expect(items).toHaveLength(66);
     expect(items[0]).toMatchObject({ variant_id: 194, catalog_entry_id: 98, kind: 'battery',
       name: 'CAR · 12N24-01', detail: '35 Ah · L' });
-    expect(items[65]).toMatchObject({ variant_id: 259, catalog_entry_id: 130, detail: '35 Ah · R' });
+    expect(items[65]).toMatchObject({ variant_id: 259, catalog_entry_id: 130, detail: '35 Ah · R', stock: 65 });
     // The published bound itself, which is the whole defect: page_size 500 with a
     // single row was refused while the decoder's bound was smaller.
     expect(parseSupplierCatalog(supplierCatalogJSON({ page_size: 500 }), 'battery')).toHaveLength(1);
@@ -594,8 +665,14 @@ describe('supplier read contract of the ingress screen', () => {
     ['more items than the page size', supplierCatalogJSON({ page_size: 1, items: [batteryEntry(), batteryEntry({ variant_id: 9 })] })],
     ['items that are not an array', supplierCatalogJSON({ items: {} })],
     ['an extra item field', supplierCatalogJSON({ items: [batteryEntry({ existing: 14 })] })],
+    ['a row without stock', supplierCatalogJSON({ items: [{ variant_id: 4, catalog_entry_id: 2, kind: 'battery',
+      name: 'TOYO · NS40ZL', detail: '35 Ah · L', battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' },
+      fields: null }] })],
+    ['a negative stock', supplierCatalogJSON({ items: [batteryEntry({ stock: -1 })] })],
+    ['a fractional stock', supplierCatalogJSON({ items: [batteryEntry({ stock: 1.5 })] })],
+    ['a string stock', supplierCatalogJSON({ items: [batteryEntry({ stock: '7' })] })],
     ['a missing catalogue entry', supplierCatalogJSON({ items: [{ variant_id: 4, kind: 'battery', name: 'TOYO · NS40ZL',
-      detail: '35 Ah · L', battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null }] })],
+      detail: '35 Ah · L', battery: { brand: 'TOYO', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' }, fields: null, stock: 0 }] })],
     ['a zero catalogue entry', supplierCatalogJSON({ items: [batteryEntry({ catalog_entry_id: 0 })] })],
     ['a repeated variant', supplierCatalogJSON({ items: [batteryEntry(), batteryEntry()] })],
     ['a row of the other kind', supplierCatalogJSON({ items: [productEntry()] })],
@@ -635,7 +712,7 @@ describe('supplier read contract of the ingress screen', () => {
 describe('stock counter-entry contract', () => {
   const reversible = (overrides: Partial<StockEntryHistoryRow> = {}): StockEntryHistoryRow => ({
     id: 7, note: 'Remito 0002', created_at: '2026-11-04T14:20:00Z', supplier: null, lines: 2, total_units: 18,
-    reversed_by: null, ...overrides });
+    reversed_by: null, reverses_entry_id: null, ...overrides });
   const counterJSON = (overrides: Record<string, unknown> = {}) => JSON.stringify({
     id: 9, location_id: 1, note: '', created_by_account_id: 1, created_at: '2026-11-04T14:21:00Z',
     supplier, lines: [{ variant_id: 1, quantity: -4 }, { variant_id: 2, quantity: -14 }], total_units: -18, ...overrides });
@@ -703,7 +780,8 @@ describe('stock counter-entry contract', () => {
   it('offers the action only on documents that have no counter-entry yet', () => {
     expect(stockEntryReversible(reversible())).toBe(true);
     expect(stockEntryReversible(reversible({ reversed_by: 9 }))).toBe(false);
-    // A counter-entry is never reversible: its own lines are already negative.
+    // A counter-entry is never reversible: it reverses another document and its lines are negative.
+    expect(stockEntryReversible(reversible({ reverses_entry_id: 5 }))).toBe(false);
     expect(stockEntryReversible(reversible({ total_units: -18 }))).toBe(false);
   });
 
@@ -924,9 +1002,9 @@ describe('supplier catalogue grouping', () => {
     polarity: 'L' | 'R' = 'L'): SupplierCatalogRow => ({
     variant_id: variant, catalog_entry_id: entry, kind: 'battery', name: `${brand} · ${model}`,
     detail: `${capacity} Ah · ${polarity}`,
-    battery: { brand, model, capacity_ah: capacity, polarity }, fields: null });
+    battery: { brand, model, capacity_ah: capacity, polarity }, fields: null, stock: 0 });
   const product = (variant: number, entry: number, name: string, detail: string): SupplierCatalogRow => ({
-    variant_id: variant, catalog_entry_id: entry, kind: 'other', name, detail, battery: null, fields: null });
+    variant_id: variant, catalog_entry_id: entry, kind: 'other', name, detail, battery: null, fields: null, stock: 0 });
   const items: readonly SupplierCatalogRow[] = [
     battery(4, 11, 'TOYO', 'NS40ZL'), battery(5, 11, 'TOYO', 'NS40ZL', '35', 'R'),
     battery(8, 12, 'TOYO', 'NS60L', '45'), battery(9, 12, 'TOYO', 'NS60L', '45', 'R'),
@@ -982,5 +1060,38 @@ describe('supplier catalogue grouping', () => {
   it('keeps the copy of the grouping free of the internal word for variants', () => {
     expect(stockEntryOtherGroupLabel).toBe('Otros productos');
     expect(stockEntryOtherGroupLabel).not.toMatch(/variante/i);
+  });
+});
+
+describe('stock entry document summary', () => {
+  it('counts the lines, the valid quantities, the units and the progress against the ceiling', () => {
+    expect(stockEntryDocumentSummary([])).toEqual({ lines: 0, maxLines: stockEntryMaxLines, units: 0,
+      validLines: 0, invalidLines: 0, duplicateLines: 0, progress: 0 });
+    expect(stockEntryDocumentSummary([
+      { variant_id: 4, quantity: '5' }, { variant_id: 9, quantity: '2' },
+    ])).toEqual({ lines: 2, maxLines: stockEntryMaxLines, units: 7, validLines: 2, invalidLines: 0,
+      duplicateLines: 0, progress: 2 / stockEntryMaxLines });
+  });
+
+  it('keeps invalid quantities out of the units and reports them separately', () => {
+    const summary = stockEntryDocumentSummary([
+      { variant_id: 1, quantity: '5' },
+      { variant_id: 2, quantity: '0' },
+      { variant_id: 3, quantity: '1000000' },
+      { variant_id: 4, quantity: '' },
+      { variant_id: 5, quantity: '1000001' },
+    ]);
+    expect(summary).toMatchObject({ lines: 5, units: 1000005, validLines: 2, invalidLines: 3 });
+  });
+
+  it('reports repeated lines and clamps the progress when it exceeds the ceiling', () => {
+    const repeated = stockEntryDocumentSummary([
+      { variant_id: 1, quantity: '2' }, { variant_id: 1, quantity: '3' }, { variant_id: 1, quantity: '4' },
+    ]);
+    expect(repeated.duplicateLines).toBe(2);
+    const overflow = stockEntryDocumentSummary(Array.from({ length: stockEntryMaxLines + 10 },
+      (_, index) => ({ variant_id: index + 1, quantity: '1' })));
+    expect(overflow.progress).toBe(1);
+    expect(overflow.lines).toBe(stockEntryMaxLines + 10);
   });
 });
