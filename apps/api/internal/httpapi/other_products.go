@@ -34,7 +34,7 @@ const (
 	otherProductMaxFields = 20
 	// otherProductMaxPageSize is the largest admitted page size of the read
 	// contract, the price matrix's own bound.
-	otherProductMaxPageSize = 50
+	otherProductMaxPageSize = 100
 )
 
 // OtherProducts is the other-product catalog authority this surface mounts: the

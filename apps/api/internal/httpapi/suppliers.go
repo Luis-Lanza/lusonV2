@@ -32,10 +32,10 @@ const (
 	// impossible entry id never reaches the store.
 	supplierMaxEntryID = math.MaxInt32
 	// supplierMaxOffers, supplierMaxSearch and supplierMaxPageSize restate the store
-	// bounds so an inadmissible document or query never reaches it.
+	// bounds, so an inadmissible document or query never reaches it.
 	supplierMaxOffers   = 200
 	supplierMaxSearch   = 128
-	supplierMaxPageSize = 50
+	supplierMaxPageSize = 100
 )
 
 // Suppliers is the supplier administration authority this surface mounts: the
@@ -49,7 +49,7 @@ const (
 // vertical uses.
 type Suppliers interface {
 	Authorize(ctx context.Context, actor auth.Identity) error
-	List(ctx context.Context, actor auth.Identity, page, pageSize int) (suppliers.Page, error)
+	List(ctx context.Context, actor auth.Identity, q suppliers.ListQuery) (suppliers.Page, error)
 	Create(ctx context.Context, actor auth.Identity, in suppliers.CreateInput) (suppliers.Supplier, error)
 	Edit(ctx context.Context, actor auth.Identity, id int64, in suppliers.EditInput) (suppliers.Supplier, error)
 	Retire(ctx context.Context, actor auth.Identity, id int64) error
@@ -196,12 +196,12 @@ func (a *API) suppliersCollection(store Suppliers) http.HandlerFunc {
 				failure(w, 400, "invalid_request")
 				return
 			}
-			page, pageSize, err := supplierListQuery(r.URL.RawQuery)
+			query, err := supplierListQuery(r.URL.RawQuery)
 			if err != nil {
 				supplierFailure(w, err)
 				return
 			}
-			result, err := store.List(r.Context(), actor, page, pageSize)
+			result, err := store.List(r.Context(), actor, query)
 			if err != nil {
 				supplierFailure(w, err)
 				return
@@ -432,44 +432,62 @@ func (a *API) supplierOfferedVariants(store Suppliers) http.HandlerFunc {
 	}
 }
 
-// supplierListQuery reads the frozen list query: only page and page_size, each exactly
-// once. Order is irrelevant; duplicates, empty values, unknown keys and encoding
-// aliases are rejections, never defaults. The numeric parameters stay canonical on
-// their raw spelling.
-func supplierListQuery(raw string) (page, pageSize int, err error) {
-	page, pageSize = 1, suppliers.DefaultPageSize
+// supplierListQuery reads the list query: page, page_size, the optional literal
+// search and the optional retirement-state filter, each exactly once. Order is
+// irrelevant; duplicates, empty values, unknown keys and encoding aliases are
+// rejections, never defaults. The numeric parameters stay canonical on their raw
+// spelling.
+func supplierListQuery(raw string) (suppliers.ListQuery, error) {
+	query := suppliers.ListQuery{Page: 1, PageSize: suppliers.DefaultPageSize}
 	values, err := stockAdjustmentQueryValues(raw)
 	if err != nil {
-		return 0, 0, suppliers.ErrInvalid
+		return query, suppliers.ErrInvalid
 	}
 	for key, value := range values {
-		var n int64
 		var read error
 		switch key {
 		case "page":
+			var n int64
 			n, read = canonicalAdjustmentInteger(value.raw, suppliers.MaxPage)
-			page = int(n)
+			query.Page = int(n)
 		case "page_size":
+			var n int64
 			n, read = canonicalAdjustmentInteger(value.raw, supplierMaxPageSize)
-			pageSize = int(n)
+			query.PageSize = int(n)
+		case "search":
+			if utf8.RuneCountInString(value.decoded) > supplierMaxSearch {
+				return query, suppliers.ErrInvalid
+			}
+			query.Search = value.decoded
+		case "status":
+			switch suppliers.StatusFilter(value.decoded) {
+			case suppliers.StatusAll:
+				query.Status = suppliers.StatusAll
+			case suppliers.StatusActive:
+				query.Status = suppliers.StatusActive
+			case suppliers.StatusRetired:
+				query.Status = suppliers.StatusRetired
+			default:
+				read = suppliers.ErrInvalid
+			}
 		default:
-			return 0, 0, suppliers.ErrInvalid
+			return query, suppliers.ErrInvalid
 		}
 		if read != nil {
-			return 0, 0, suppliers.ErrInvalid
+			return query, suppliers.ErrInvalid
 		}
 	}
-	if !suppliers.ValidPage(page, pageSize) {
-		return 0, 0, suppliers.ErrInvalid
+	if !suppliers.ValidListQuery(query) {
+		return query, suppliers.ErrInvalid
 	}
-	return page, pageSize, nil
+	return query, nil
 }
 
 // supplierCatalogQuery reads the assignable catalogue query: the absent or one of the
-// two catalogue kinds, a literal search and the admitted page size. It has no page
-// parameter, so the search is what narrows a long catalogue.
+// two catalogue kinds, a literal search, the page, the admitted page size and the
+// optional supplier_id ordering hint whose assigned entries come first.
 func supplierCatalogQuery(raw string) (suppliers.EntryQuery, error) {
-	query := suppliers.EntryQuery{PageSize: supplierMaxPageSize}
+	query := suppliers.EntryQuery{Page: 1, PageSize: suppliers.DefaultEntryPageSize}
 	values, err := stockAdjustmentQueryValues(raw)
 	if err != nil {
 		return query, suppliers.ErrInvalid
@@ -489,12 +507,24 @@ func supplierCatalogQuery(raw string) (suppliers.EntryQuery, error) {
 				return query, suppliers.ErrInvalid
 			}
 			query.Search = value.decoded
+		case "page":
+			n, err := canonicalAdjustmentInteger(value.raw, suppliers.MaxPage)
+			if err != nil {
+				return query, suppliers.ErrInvalid
+			}
+			query.Page = int(n)
 		case "page_size":
 			n, err := canonicalAdjustmentInteger(value.raw, supplierMaxPageSize)
 			if err != nil {
 				return query, suppliers.ErrInvalid
 			}
 			query.PageSize = int(n)
+		case "supplier_id":
+			n, err := canonicalAdjustmentInteger(value.raw, math.MaxInt64)
+			if err != nil {
+				return query, suppliers.ErrInvalid
+			}
+			query.SupplierID = &n
 		default:
 			return query, suppliers.ErrInvalid
 		}
@@ -738,10 +768,11 @@ type supplierDetailDTO struct {
 	Kinds   []string           `json:"kinds"`
 }
 
-// supplierCatalogDTO is the frozen assignable-catalogue response: the first page of
-// matching entries and the total, so a truncated read stays visible.
+// supplierCatalogDTO is the frozen assignable-catalogue response: one page of matching
+// entries, the echoed page window and the total, so a truncated read stays visible.
 type supplierCatalogDTO struct {
 	Entries      []supplierOfferDTO `json:"entries"`
+	Page         int                `json:"page"`
 	PageSize     int                `json:"page_size"`
 	TotalEntries int64              `json:"total_entries"`
 }
@@ -859,28 +890,32 @@ func supplierDetailRecord(detail suppliers.Detail) (supplierDetailDTO, error) {
 }
 
 // supplierCatalogRecord validates one page of the assignable catalogue before echoing
-// it: the page size, the total and the ascending entry order.
+// it: the page window, the total, unique entries and the ascending entry order when no
+// supplier ordering hint was used.
 func supplierCatalogRecord(page suppliers.EntryPage) (supplierCatalogDTO, error) {
 	unavailable := func() (supplierCatalogDTO, error) { return supplierCatalogDTO{}, suppliers.ErrUnavailable }
-	if !suppliers.ValidEntryQuery(suppliers.EntryQuery{PageSize: page.PageSize}) || page.Total < 0 ||
-		len(page.Entries) > page.PageSize ||
-		(page.Entries != nil && int64(len(page.Entries)) > page.Total) {
+	if !suppliers.ValidEntryQuery(suppliers.EntryQuery{Page: page.Page, PageSize: page.PageSize, SupplierID: page.SupplierID}) ||
+		page.Total < 0 || len(page.Entries) > page.PageSize ||
+		(len(page.Entries) > 0 &&
+			int64(page.Page-1)*int64(page.PageSize)+int64(len(page.Entries)) > page.Total) {
 		return unavailable()
 	}
 	entries := make([]supplierOfferDTO, 0, len(page.Entries))
+	seen := make(map[int64]bool, len(page.Entries))
 	previous := int64(0)
 	for _, offer := range page.Entries {
-		if offer.CatalogEntryID <= previous {
+		if seen[offer.CatalogEntryID] || (page.SupplierID == nil && offer.CatalogEntryID <= previous) {
 			return unavailable()
 		}
+		seen[offer.CatalogEntryID] = true
+		previous = offer.CatalogEntryID
 		item, err := supplierOfferRecord(offer)
 		if err != nil {
 			return unavailable()
 		}
-		previous = offer.CatalogEntryID
 		entries = append(entries, item)
 	}
-	return supplierCatalogDTO{Entries: entries, PageSize: page.PageSize, TotalEntries: page.Total}, nil
+	return supplierCatalogDTO{Entries: entries, Page: page.Page, PageSize: page.PageSize, TotalEntries: page.Total}, nil
 }
 
 // supplierVariantPageRecord validates one page of the ingress picker: the fixed page

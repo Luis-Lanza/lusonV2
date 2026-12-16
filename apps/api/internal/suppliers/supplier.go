@@ -69,14 +69,17 @@ const (
 	maxEntryID = math.MaxInt32
 )
 
-// MaxPage, DefaultPageSize and the admitted page sizes are the frozen read bounds
-// of this contract, checked before any statement.
+// MaxPage, the default page sizes and the admitted page sizes are the frozen read
+// bounds of this contract, checked before any statement. The assignable catalogue
+// keeps its historical default of 50; the supplier list defaults to 10.
 const (
-	MaxPage         = 1_000_000
-	DefaultPageSize = 10
-	pageSizeSmall   = 10
-	pageSizeMedium  = 25
-	pageSizeLarge   = 50
+	MaxPage              = 1_000_000
+	DefaultPageSize      = 10
+	DefaultEntryPageSize = 50
+	pageSizeSmall        = 10
+	pageSizeMedium       = 25
+	pageSizeLarge        = 50
+	pageSizeFull         = 100
 )
 
 // Supplier is the created or edited supplier: the allocated identity, the name and
@@ -126,7 +129,27 @@ type Summary struct {
 	Offers  int64
 }
 
-// Page is one page of the suppliers list together with the total of suppliers.
+// StatusFilter is the optional retirement-state filter of the suppliers list. The
+// absent value and "all" both mean every supplier; the other two narrow the list.
+type StatusFilter string
+
+const (
+	StatusAll     StatusFilter = "all"
+	StatusActive  StatusFilter = "active"
+	StatusRetired StatusFilter = "retired"
+)
+
+// ListQuery is the read filter of the suppliers list: the page, an optional literal
+// search over name and contact, and the optional retirement-state filter.
+type ListQuery struct {
+	Page     int
+	PageSize int
+	Search   string
+	Status   StatusFilter
+}
+
+// Page is one page of the suppliers list together with the total of matching
+// suppliers.
 type Page struct {
 	Suppliers []Summary
 	Page      int
@@ -146,20 +169,27 @@ type Detail struct {
 }
 
 // EntryQuery is the read filter of the assignable catalogue: the kind, which is
-// absent for both kinds, the literal search and the admitted page size. The read has
-// no page parameter, so the search is what narrows a long catalogue.
+// absent for both kinds, the literal search, the page and the admitted page size.
+// SupplierID is an optional ordering hint: entries that supplier already offers are
+// listed first, then the rest in ascending entry id order. It never filters rows or
+// changes the total.
 type EntryQuery struct {
-	Kind     catalog.Kind
-	Search   string
-	PageSize int
+	Kind       catalog.Kind
+	Search     string
+	Page       int
+	PageSize   int
+	SupplierID *int64
 }
 
-// EntryPage is the first page of the assignable catalogue plus the total of
-// matching entries, so a truncated read stays visible.
+// EntryPage is one page of the assignable catalogue plus the total of matching
+// entries and the ordering hint the page was read with, so a truncated read stays
+// visible and the page validator can tell whether assigned-first ordering applies.
 type EntryPage struct {
-	Entries  []Offer
-	PageSize int
-	Total    int64
+	Entries    []Offer
+	Page       int
+	PageSize   int
+	Total      int64
+	SupplierID *int64
 }
 
 // VariantQuery is the read filter of the ingress picker: the kind, absent for both,
@@ -286,16 +316,31 @@ func CanonicalOffers(ids []int64) ([]int32, error) {
 // other value is refused before the database is touched.
 func ValidPage(page, pageSize int) bool {
 	return page >= 1 && page <= MaxPage &&
-		(pageSize == pageSizeSmall || pageSize == pageSizeMedium || pageSize == pageSizeLarge)
+		(pageSize == pageSizeSmall || pageSize == pageSizeMedium ||
+			pageSize == pageSizeLarge || pageSize == pageSizeFull)
 }
 
-// ValidEntryQuery admits the assignable catalogue filter: one of the three admitted
-// page sizes, the absent or one of the two catalogue kinds, and a search inside the
-// database's own text bounds. The absent kind lists both kinds, so "all" is not an
-// alias here.
+// ValidListQuery admits the suppliers list filter: the frozen page contract, a
+// search inside the database's own text bounds and the absent or one of the three
+// retirement-state filters.
+func ValidListQuery(q ListQuery) bool {
+	if !ValidPage(q.Page, q.PageSize) || !validSearch(q.Search) {
+		return false
+	}
+	switch q.Status {
+	case "", StatusAll, StatusActive, StatusRetired:
+		return true
+	}
+	return false
+}
+
+// ValidEntryQuery admits the assignable catalogue filter: one of the four admitted
+// page sizes, a valid page, the absent or one of the two catalogue kinds, a search
+// inside the database's own text bounds and a positive supplier ordering hint when
+// present. The absent kind lists both kinds, so "all" is not an alias here.
 func ValidEntryQuery(q EntryQuery) bool {
-	return validKind(q.Kind) && validSearch(q.Search) &&
-		(q.PageSize == pageSizeSmall || q.PageSize == pageSizeMedium || q.PageSize == pageSizeLarge)
+	return validKind(q.Kind) && validSearch(q.Search) && ValidPage(q.Page, q.PageSize) &&
+		(q.SupplierID == nil || *q.SupplierID >= 1)
 }
 
 // ValidVariantQuery admits the ingress picker filter: the absent or one of the two

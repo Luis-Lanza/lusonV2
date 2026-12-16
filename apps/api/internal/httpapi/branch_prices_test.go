@@ -165,6 +165,7 @@ func TestBranchPriceQuery(t *testing.T) {
 		"decoded_text":          {"search=TOYO%20MOTO", pricing.BranchQuery{Search: "TOYO MOTO", Page: 1, PageSize: 10}, true},
 		"plus_text":             {"search=TOYO+MOTO", pricing.BranchQuery{Search: "TOYO MOTO", Page: 1, PageSize: 10}, true},
 		"fifty":                 {"page_size=50&page=3", pricing.BranchQuery{Page: 3, PageSize: 50}, true},
+		"hundred":               {"page_size=100&page=2", pricing.BranchQuery{Page: 2, PageSize: 100}, true},
 		"blank_search":          {"search=", pricing.BranchQuery{}, false},
 		"blank_brand":           {"brand=", pricing.BranchQuery{}, false},
 		// The price belongs to the battery, so a polarity filter is not part of this
@@ -177,6 +178,7 @@ func TestBranchPriceQuery(t *testing.T) {
 		"encoded_page":   {"page=%31", pricing.BranchQuery{}, false},
 		"padded_page":    {"page=01", pricing.BranchQuery{}, false},
 		"page_size":      {"page_size=20", pricing.BranchQuery{}, false},
+		"page_size_over": {"page_size=101", pricing.BranchQuery{}, false},
 		"page_zero":      {"page=0", pricing.BranchQuery{}, false},
 		"page_bound":     {"page=1000001", pricing.BranchQuery{}, false},
 		"long_search":    {"search=" + strings.Repeat("a", 129), pricing.BranchQuery{}, false},

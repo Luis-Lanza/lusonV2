@@ -233,6 +233,7 @@ func TestOtherProductsListQuery(t *testing.T) {
 		{otherProductRoutePath + "?search=agua%20acidulada", otherproducts.Query{Search: "agua acidulada", Page: 1, PageSize: 10}},
 		{otherProductRoutePath + "?page=2&page_size=25", otherproducts.Query{Page: 2, PageSize: 25}},
 		{otherProductRoutePath + "?page_size=50", otherproducts.Query{Page: 1, PageSize: 50}},
+		{otherProductRoutePath + "?page=2&page_size=100", otherproducts.Query{Page: 2, PageSize: 100}},
 	} {
 		w := otherProductsServe(t, handler, otherProductsWrite(http.MethodGet, c.target, ""))
 		if w.Code != 200 {
@@ -392,6 +393,7 @@ func TestOtherProductsWriteGuards(t *testing.T) {
 		{name: "padded_page", r: otherProductsWrite(http.MethodGet, otherProductRoutePath+"?page=01", "")},
 		{name: "page_bound", r: otherProductsWrite(http.MethodGet, otherProductRoutePath+"?page=1000001", "")},
 		{name: "bad_page_size", r: otherProductsWrite(http.MethodGet, otherProductRoutePath+"?page_size=15", "")},
+		{name: "page_size_over", r: otherProductsWrite(http.MethodGet, otherProductRoutePath+"?page_size=101", "")},
 		{name: "long_search", r: otherProductsWrite(http.MethodGet, otherProductRoutePath+"?search="+strings.Repeat("a", otherProductMaxSearch+1), "")},
 		{name: "put_on_collection", r: otherProductsWrite(http.MethodPut, otherProductRoutePath, otherProductExampleBody)},
 		{name: "get_on_item", r: otherProductsWrite(http.MethodGet, otherProductRoutePath+"/113", "")},

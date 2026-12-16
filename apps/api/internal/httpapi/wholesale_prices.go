@@ -126,7 +126,7 @@ func wholesalePriceQuery(raw string) (pricing.WholesaleQuery, error) {
 			}
 			query.Page = int(n)
 		case "page_size":
-			n, err := canonicalAdjustmentInteger(value.raw, 50)
+			n, err := canonicalAdjustmentInteger(value.raw, 100)
 			if err != nil {
 				return query, pricing.ErrInvalid
 			}

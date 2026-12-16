@@ -224,19 +224,25 @@ func (s *Store) Read(ctx context.Context, actor auth.Identity, id int64) (Detail
 
 // List reads one page of suppliers: the active ones first by name and the retired
 // ones last, each marked, with the kinds derived from its offers and the exact number
-// of offers. One count and one page statement answer the same question, and one
-// aggregate statement answers the offers of the whole page.
-func (s *Store) List(ctx context.Context, actor auth.Identity, page, pageSize int) (Page, error) {
+// of offers. The optional literal search over name and contact and the optional state
+// filter narrow both the total and the page, and one aggregate statement answers the
+// offers of the whole page.
+func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Page, error) {
 	if ctx == nil || s == nil || s.pool == nil {
 		return Page{}, ErrUnavailable
 	}
 	if !WarehouseAdmin(actor) {
 		return Page{}, ErrForbidden
 	}
-	// Every rejected page stops here, before the first statement.
-	if !ValidPage(page, pageSize) {
+	// Every rejected page or filter stops here, before the first statement.
+	if !ValidListQuery(q) {
 		return Page{}, ErrInvalid
 	}
+	status := q.Status
+	if status == "" {
+		status = StatusAll
+	}
+	pattern := literalPattern(q.Search)
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	if err := checkAssignment(ctx, s.pool, actor); err != nil {
@@ -247,18 +253,18 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, page, pageSize in
 		return Page{}, err
 	}
 	defer rollback(tx)
-	result := Page{Page: page, PageSize: pageSize, Suppliers: []Summary{}}
-	if tx.QueryRow(ctx, "SELECT count(*) FROM suppliers").Scan(&result.Total) != nil {
+	result := Page{Page: q.Page, PageSize: q.PageSize, Suppliers: []Summary{}}
+	args := []any{string(status), pattern}
+	if tx.QueryRow(ctx, "SELECT count(*)"+supplierListFilter, args...).Scan(&result.Total) != nil {
 		return Page{}, fail(ctx)
 	}
-	rows, err := tx.Query(ctx, `SELECT id,name,contact,deleted_at IS NOT NULL
- FROM suppliers
+	rows, err := tx.Query(ctx, `SELECT id,name,contact,deleted_at IS NOT NULL`+supplierListFilter+`
  ORDER BY (deleted_at IS NOT NULL), lower(name), id
- LIMIT $1 OFFSET $2`, int64(pageSize), int64(page-1)*int64(pageSize))
+ LIMIT $3 OFFSET $4`, string(status), pattern, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
 	if err != nil {
 		return Page{}, fail(ctx)
 	}
-	ids := make([]int64, 0, pageSize)
+	ids := make([]int64, 0, q.PageSize)
 	for rows.Next() {
 		var id int64
 		var name, contact string
@@ -294,6 +300,13 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, page, pageSize in
 	}
 	return result, nil
 }
+
+// supplierListFilter is shared by the count and the page, so both answer the same
+// question: the retirement state of the optional filter and the literal search over
+// the name and the contact.
+const supplierListFilter = ` FROM suppliers
+ WHERE (($1='all') OR ($1='active' AND deleted_at IS NULL) OR ($1='retired' AND deleted_at IS NOT NULL))
+ AND ($2='' OR name ILIKE $2 ESCAPE '\' OR contact ILIKE $2 ESCAPE '\')`
 
 // readKinds fills the derived kinds and the exact offer count of every listed
 // supplier from one aggregate statement, never a lookup per row.
@@ -413,9 +426,10 @@ func (s *Store) ReplaceOffers(ctx context.Context, actor auth.Identity, id int64
 	return detail, nil
 }
 
-// Catalog reads the first page of the assignable catalogue: the active entries of
-// both kinds, at entry level, because that is what a supplier offers. It carries no
-// stock number and never mutates the catalogue.
+// Catalog reads one page of the assignable catalogue: the active entries of both
+// kinds, at entry level, because that is what a supplier offers. With a supplier
+// ordering hint, the entries that supplier already offers come first; the rest keep
+// ascending entry id order. It carries no stock number and never mutates the catalogue.
 func (s *Store) Catalog(ctx context.Context, actor auth.Identity, q EntryQuery) (EntryPage, error) {
 	if ctx == nil || s == nil || s.pool == nil {
 		return EntryPage{}, ErrUnavailable
@@ -436,17 +450,24 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, q EntryQuery) 
 		return EntryPage{}, err
 	}
 	defer rollback(tx)
-	result := EntryPage{PageSize: q.PageSize, Entries: []Offer{}}
+	result := EntryPage{Page: q.Page, PageSize: q.PageSize, SupplierID: q.SupplierID, Entries: []Offer{}}
 	args := []any{string(q.Kind), literalPattern(q.Search)}
 	if tx.QueryRow(ctx, "SELECT count(*)"+entryFilter, args...).Scan(&result.Total) != nil {
 		return EntryPage{}, fail(ctx)
 	}
-	args = append(args, int64(q.PageSize))
+	var supplier any
+	if q.SupplierID != nil {
+		supplier = *q.SupplierID
+	}
+	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize), supplier)
 	rows, err := tx.Query(ctx, `SELECT e.id,e.kind,coalesce(e.brand,''),coalesce(e.model,''),e.capacity_ah::text,coalesce(e.name,'')`+
-		entryFilter+` ORDER BY e.id LIMIT $3`, args...)
+		entryFilter+`
+ ORDER BY EXISTS(SELECT 1 FROM supplier_offers o WHERE o.supplier_id=$5 AND o.catalog_entry_id=e.id) DESC, e.id
+ LIMIT $3 OFFSET $4`, args...)
 	if err != nil {
 		return EntryPage{}, fail(ctx)
 	}
+	seen := make(map[int64]bool, q.PageSize)
 	var previous int64
 	for rows.Next() {
 		var id int64
@@ -457,10 +478,11 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, q EntryQuery) 
 			return EntryPage{}, fail(ctx)
 		}
 		offer, err := storedOffer(id, kind, brand, model, text(capacity), name)
-		if err != nil || id <= previous {
+		if err != nil || seen[id] || (q.SupplierID == nil && id <= previous) {
 			rows.Close()
 			return EntryPage{}, ErrUnavailable
 		}
+		seen[id] = true
 		previous = id
 		result.Entries = append(result.Entries, offer)
 	}

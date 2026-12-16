@@ -279,13 +279,15 @@ const (
 	pageSizeSmall  = 10
 	pageSizeMedium = 25
 	pageSizeLarge  = 50
+	pageSizeFull   = 100
 )
 
 // ValidPage admits only the page and page size of the frozen read contract, so
 // every other value is refused before the database is touched.
 func ValidPage(page, pageSize int) bool {
 	return page >= 1 && page <= MaxPage &&
-		(pageSize == pageSizeSmall || pageSize == pageSizeMedium || pageSize == pageSizeLarge)
+		(pageSize == pageSizeSmall || pageSize == pageSizeMedium ||
+			pageSize == pageSizeLarge || pageSize == pageSizeFull)
 }
 
 // validText keeps an optional filter inside the database's own text bounds.

@@ -75,6 +75,7 @@ const (
 	pageSizeSmall   = 10
 	pageSizeMedium  = 25
 	pageSizeLarge   = 50
+	pageSizeFull    = 100
 	// maxSearch is the free-text bound of the catalog filter.
 	maxSearch = 128
 )
@@ -287,7 +288,8 @@ func CanonicalEdit(in EditInput) (EditInput, error) {
 // every other value is refused before the database is touched.
 func ValidPage(page, pageSize int) bool {
 	return page >= 1 && page <= MaxPage &&
-		(pageSize == pageSizeSmall || pageSize == pageSizeMedium || pageSize == pageSizeLarge)
+		(pageSize == pageSizeSmall || pageSize == pageSizeMedium ||
+			pageSize == pageSizeLarge || pageSize == pageSizeFull)
 }
 
 // ValidQuery admits the read filter: the page, the size and a search that fits the

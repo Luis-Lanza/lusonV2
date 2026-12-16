@@ -120,7 +120,7 @@ func TestStoreRefusesEveryOtherIdentity(t *testing.T) {
 	pending := warehouse
 	pending.MustChangePassword = true
 	for _, actor := range []auth.Identity{branch, pending, {}} {
-		if _, err := store.List(ctx, actor, 1, 10); !errors.Is(err, suppliers.ErrForbidden) {
+		if _, err := store.List(ctx, actor, suppliers.ListQuery{Page: 1, PageSize: 10}); !errors.Is(err, suppliers.ErrForbidden) {
 			t.Fatalf("identity %+v listed suppliers", actor)
 		}
 		if _, err := store.Create(ctx, actor, suppliers.CreateInput{Name: "Distribuidora"}); !errors.Is(err, suppliers.ErrForbidden) {
@@ -138,7 +138,7 @@ func TestStoreRefusesEveryOtherIdentity(t *testing.T) {
 		if _, err := store.ReplaceOffers(ctx, actor, 1, []int64{entry}); !errors.Is(err, suppliers.ErrForbidden) {
 			t.Fatalf("identity %+v assigned offers", actor)
 		}
-		if _, err := store.Catalog(ctx, actor, suppliers.EntryQuery{PageSize: 10}); !errors.Is(err, suppliers.ErrForbidden) {
+		if _, err := store.Catalog(ctx, actor, suppliers.EntryQuery{Page: 1, PageSize: 10}); !errors.Is(err, suppliers.ErrForbidden) {
 			t.Fatalf("identity %+v read the assignable catalogue", actor)
 		}
 		if _, err := store.OfferedVariants(ctx, actor, 1, suppliers.VariantQuery{}); !errors.Is(err, suppliers.ErrForbidden) {
@@ -257,7 +257,7 @@ func TestStoreListOrderingAndDerivedKinds(t *testing.T) {
 	if err := store.Retire(ctx, warehouse, alfa.ID); err != nil {
 		t.Fatalf("retire alfa: %v", err)
 	}
-	page, err := store.List(ctx, warehouse, 1, 10)
+	page, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 1, PageSize: 10})
 	if err != nil || page.Page != 1 || page.PageSize != 10 || page.Total != 2 || len(page.Suppliers) != 2 {
 		t.Fatalf("list = %+v, %v", page, err)
 	}
@@ -270,14 +270,14 @@ func TestStoreListOrderingAndDerivedKinds(t *testing.T) {
 		second.Kinds == nil || len(second.Kinds) != 0 {
 		t.Fatalf("second row = %+v", second)
 	}
-	empty, err := store.List(ctx, warehouse, 2, 10)
+	empty, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 2, PageSize: 10})
 	if err != nil || empty.Suppliers == nil || len(empty.Suppliers) != 0 || empty.Total != 2 {
 		t.Fatalf("a page beyond the last one must be empty: %+v, %v", empty, err)
 	}
-	if _, err := store.List(ctx, warehouse, 0, 10); !errors.Is(err, suppliers.ErrInvalid) {
+	if _, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 0, PageSize: 10}); !errors.Is(err, suppliers.ErrInvalid) {
 		t.Fatalf("a zero page was admitted: %v", err)
 	}
-	if _, err := store.List(ctx, warehouse, 1, 15); !errors.Is(err, suppliers.ErrInvalid) {
+	if _, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 1, PageSize: 15}); !errors.Is(err, suppliers.ErrInvalid) {
 		t.Fatalf("an inadmissible page size was admitted: %v", err)
 	}
 }
@@ -382,7 +382,7 @@ func TestStoreCatalogEntries(t *testing.T) {
 	retired, _ := productEntry(t, ctx, p, "Agua retirada")
 	retireEntry(t, ctx, p, retired)
 
-	page, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{PageSize: 50})
+	page, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 50})
 	if err != nil || page.PageSize != 50 || len(page.Entries) != 50 {
 		t.Fatalf("catalog page = %d rows, %v", len(page.Entries), err)
 	}
@@ -396,7 +396,7 @@ func TestStoreCatalogEntries(t *testing.T) {
 			t.Fatalf("catalog rows are not in ascending entry order: %+v", page.Entries)
 		}
 	}
-	batteries, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.BatteryKind, PageSize: 10})
+	batteries, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.BatteryKind, Page: 1, PageSize: 10})
 	if err != nil || len(batteries.Entries) != 10 {
 		t.Fatalf("battery page = %+v, %v", batteries, err)
 	}
@@ -405,26 +405,120 @@ func TestStoreCatalogEntries(t *testing.T) {
 			t.Fatalf("battery entry = %+v", entry)
 		}
 	}
-	products, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.OtherKind, PageSize: 10})
+	products, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.OtherKind, Page: 1, PageSize: 10})
 	if err != nil || len(products.Entries) != 1 || products.Total != 1 || products.Entries[0].CatalogEntryID != product {
 		t.Fatalf("product page = %+v, %v", products, err)
 	}
-	searched, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Search: "acidulada", PageSize: 10})
+	searched, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Search: "acidulada", Page: 1, PageSize: 10})
 	if err != nil || len(searched.Entries) != 1 || searched.Entries[0].CatalogEntryID != product {
 		t.Fatalf("name search = %+v, %v", searched, err)
 	}
-	if searched, err = store.Catalog(ctx, warehouse, suppliers.EntryQuery{Search: "NS40ZL-CATALOG", PageSize: 10}); err != nil ||
+	if searched, err = store.Catalog(ctx, warehouse, suppliers.EntryQuery{Search: "NS40ZL-CATALOG", Page: 1, PageSize: 10}); err != nil ||
 		len(searched.Entries) != 1 || searched.Entries[0].CatalogEntryID != battery {
 		t.Fatalf("model search = %+v, %v", searched, err)
 	}
 	// A literal search never widens into a pattern.
-	if wild, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Search: "%", PageSize: 10}); err != nil || len(wild.Entries) != 0 {
+	if wild, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Search: "%", Page: 1, PageSize: 10}); err != nil || len(wild.Entries) != 0 {
 		t.Fatalf("a percent search widened the catalogue: %+v, %v", wild, err)
 	}
-	if _, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: "all", PageSize: 10}); !errors.Is(err, suppliers.ErrInvalid) {
+	if _, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: "all", Page: 1, PageSize: 10}); !errors.Is(err, suppliers.ErrInvalid) {
 		t.Fatalf("an unknown kind was admitted: %v", err)
 	}
-	if _, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{PageSize: 15}); !errors.Is(err, suppliers.ErrInvalid) {
+	if _, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 15}); !errors.Is(err, suppliers.ErrInvalid) {
+		t.Fatalf("an inadmissible page size was admitted: %v", err)
+	}
+}
+
+// The list filters narrow the total and the page together while preserving the
+// active-first order, and the 100-entry page size is admitted.
+func TestStoreListFiltersAndHundred(t *testing.T) {
+	ctx, _, store, warehouse, _ := storeFixture(t)
+	willard, err := store.Create(ctx, warehouse, suppliers.CreateInput{Name: "Willard", Contact: "María Gómez"})
+	if err != nil {
+		t.Fatalf("create willard: %v", err)
+	}
+	if _, err := store.Create(ctx, warehouse, suppliers.CreateInput{Name: "CAR", Contact: "María Gómez"}); err != nil {
+		t.Fatalf("create car: %v", err)
+	}
+	if _, err := store.Create(ctx, warehouse, suppliers.CreateInput{Name: "TOYO", Contact: "Jorge Ruiz"}); err != nil {
+		t.Fatalf("create toyo: %v", err)
+	}
+	if _, err := store.Create(ctx, warehouse, suppliers.CreateInput{Name: "DUNCAN"}); err != nil {
+		t.Fatalf("create duncan: %v", err)
+	}
+	duncan, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 1, PageSize: 100, Search: "DUNCAN"})
+	if err != nil || len(duncan.Suppliers) != 1 {
+		t.Fatalf("search duncan = %+v %v", duncan, err)
+	}
+	if err := store.Retire(ctx, warehouse, duncan.Suppliers[0].ID); err != nil {
+		t.Fatalf("retire duncan: %v", err)
+	}
+	contact, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 1, PageSize: 100, Search: "Gómez"})
+	if err != nil || contact.Total != 2 || len(contact.Suppliers) != 2 ||
+		contact.Suppliers[0].Name != "CAR" || contact.Suppliers[1].Name != "Willard" || willard.ID != contact.Suppliers[1].ID {
+		t.Fatalf("contact search = %+v %v", contact, err)
+	}
+	active, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 1, PageSize: 100, Status: suppliers.StatusActive})
+	if err != nil || active.Total != 3 || len(active.Suppliers) != 3 {
+		t.Fatalf("active filter = %+v %v", active, err)
+	}
+	retired, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 1, PageSize: 100, Status: suppliers.StatusRetired})
+	if err != nil || retired.Total != 1 || len(retired.Suppliers) != 1 || !retired.Suppliers[0].Retired {
+		t.Fatalf("retired filter = %+v %v", retired, err)
+	}
+	all, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 1, PageSize: 100, Status: suppliers.StatusAll})
+	if err != nil || all.Total != 4 || len(all.Suppliers) != 4 || !all.Suppliers[3].Retired || all.Suppliers[3].Name != "DUNCAN" {
+		t.Fatalf("all filter = %+v %v", all, err)
+	}
+	combined, err := store.List(ctx, warehouse, suppliers.ListQuery{Page: 1, PageSize: 100,
+		Status: suppliers.StatusActive, Search: "Gómez"})
+	if err != nil || combined.Total != 2 || len(combined.Suppliers) != 2 {
+		t.Fatalf("combined filter = %+v %v", combined, err)
+	}
+}
+
+// The assignable catalogue paginates and orders the entries a supplier already offers
+// first without changing the total or the kind/search filters.
+func TestStoreCatalogPagingAndAssignedOrdering(t *testing.T) {
+	ctx, p, store, warehouse, _ := storeFixture(t)
+	battery, _ := batteryEntry(t, ctx, p, "NS40ZL-ORDER")
+	product, _ := productEntry(t, ctx, p, "Agua acidulada")
+	supplier, err := store.Create(ctx, warehouse, suppliers.CreateInput{Name: "Willard"})
+	if err != nil {
+		t.Fatalf("create supplier: %v", err)
+	}
+	if _, err := store.ReplaceOffers(ctx, warehouse, supplier.ID, []int64{80, product}); err != nil {
+		t.Fatalf("assign offers: %v", err)
+	}
+	first, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 10, SupplierID: &supplier.ID})
+	if err != nil || first.Page != 1 || first.PageSize != 10 || first.Total != 97 || len(first.Entries) != 10 ||
+		first.Entries[0].CatalogEntryID != 80 || first.Entries[1].CatalogEntryID != product ||
+		first.Entries[2].CatalogEntryID != 1 {
+		t.Fatalf("assigned-first page = %+v %v", first, err)
+	}
+	second, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 2, PageSize: 10, SupplierID: &supplier.ID})
+	if err != nil || second.Page != 2 || len(second.Entries) != 10 || second.Entries[0].CatalogEntryID != 9 {
+		t.Fatalf("assigned-first second page = %+v %v", second, err)
+	}
+	base, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 10})
+	if err != nil || base.Total != 97 || base.Entries[0].CatalogEntryID != 1 || base.Entries[9].CatalogEntryID != 10 {
+		t.Fatalf("unordered page changed = %+v %v", base, err)
+	}
+	hundred, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 100, SupplierID: &supplier.ID})
+	if err != nil || hundred.PageSize != 100 || hundred.Total != 97 || len(hundred.Entries) != 97 {
+		t.Fatalf("hundred-entry page = %+v %v", hundred, err)
+	}
+	filtered, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.OtherKind, Search: "Agua",
+		Page: 1, PageSize: 10, SupplierID: &supplier.ID})
+	if err != nil || filtered.Total != 1 || len(filtered.Entries) != 1 || filtered.Entries[0].CatalogEntryID != product {
+		t.Fatalf("filtered assigned page = %+v %v", filtered, err)
+	}
+	unmatched, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.BatteryKind,
+		Search: "NS40ZL-ORDER", Page: 1, PageSize: 10, SupplierID: &supplier.ID})
+	if err != nil || unmatched.Total != 1 || len(unmatched.Entries) != 1 || unmatched.Entries[0].CatalogEntryID != battery {
+		t.Fatalf("unassigned filter result = %+v %v", unmatched, err)
+	}
+	if _, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 15}); !errors.Is(err, suppliers.ErrInvalid) {
 		t.Fatalf("an inadmissible page size was admitted: %v", err)
 	}
 }
