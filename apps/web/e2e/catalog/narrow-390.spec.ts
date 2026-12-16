@@ -25,12 +25,18 @@ interface ClippedControl {
   readonly left: number;
   readonly right: number;
 }
+interface PagerButtonAudit {
+  readonly label: string;
+  readonly width: number; readonly height: number;
+  readonly clientWidth: number; readonly scrollWidth: number;
+}
 interface PageAudit {
   readonly innerWidth: number;
   readonly htmlClientWidth: number; readonly htmlScrollWidth: number;
   readonly bodyClientWidth: number; readonly bodyScrollWidth: number;
   readonly search: Box; readonly brand: Box; readonly capacity: Box;
   readonly create: Box; readonly pager: Box;
+  readonly pagerButtons: readonly PagerButtonAudit[];
   readonly clipped: readonly ClippedControl[];
 }
 interface DrawerAudit {
@@ -79,6 +85,15 @@ test('la pantalla de Baterías a 390 px no desborda y mantiene filtros, alta, pa
           });
         }
       }
+      const pagerButtons = Array.from(
+        document.querySelectorAll<HTMLElement>('.catalog-battery-panel .pager button')).map(button => {
+        const rect = button.getBoundingClientRect();
+        return {
+          label: (button.textContent ?? '').trim(),
+          width: rect.width, height: rect.height,
+          clientWidth: button.clientWidth, scrollWidth: button.scrollWidth,
+        };
+      });
       return {
         innerWidth,
         htmlClientWidth: documentElement.clientWidth, htmlScrollWidth: documentElement.scrollWidth,
@@ -88,6 +103,7 @@ test('la pantalla de Baterías a 390 px no desborda y mantiene filtros, alta, pa
         capacity: boxOf(document.querySelector('#catalog-batteries-capacity')!),
         create: boxOf(document.querySelector('.catalog-battery-create')!),
         pager: boxOf(document.querySelector('.catalog-battery-panel nav[aria-label="Paginación del catálogo de baterías"]')!),
+        pagerButtons,
         clipped,
       };
     });
@@ -123,6 +139,17 @@ test('la pantalla de Baterías a 390 px no desborda y mantiene filtros, alta, pa
     expect(pageAudit.create.right).toBeLessThanOrEqual(pageAudit.innerWidth + 0.5);
     expect(pageAudit.pager.left).toBeGreaterThanOrEqual(-0.5);
     expect(pageAudit.pager.right).toBeLessThanOrEqual(pageAudit.innerWidth + 0.5);
+    // Los botones del pager conservan su etiqueta completa y el tamaño de toque a 390 px.
+    expect(pageAudit.pagerButtons.length, 'el pager no expone sus botones').toBeGreaterThanOrEqual(2);
+    for (const button of pageAudit.pagerButtons) {
+      expect(button.scrollWidth,
+        `«${button.label}» recorta o desborda su texto: scrollWidth=${button.scrollWidth} `
+        + `clientWidth=${button.clientWidth}`).toBeLessThanOrEqual(button.clientWidth);
+      expect(button.width, `«${button.label}» queda por debajo de los 44 px de ancho`)
+        .toBeGreaterThanOrEqual(44);
+      expect(button.height, `«${button.label}» queda por debajo de los 44 px de alto`)
+        .toBeGreaterThanOrEqual(44);
+    }
 
     // El drawer de alta se abre desde el disparador y conserva su contenido dentro del viewport.
     await page.getByRole('button', { name: 'Nueva batería' }).click();

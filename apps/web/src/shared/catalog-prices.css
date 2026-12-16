@@ -90,6 +90,14 @@
 .catalog-panel .page-controls { flex-wrap: wrap; }
 .catalog-panel .page-controls :is(button, select) { min-height: 44px; }
 .catalog-prices :is(button, input, select):focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+/* The phone shell's icon pager shrinks every page-control button to 28 px; the battery
+   catalogue's text pager keeps its labels legible and its 44px touch target instead. */
+@media (max-width: 767px) {
+  .catalog-battery-panel .pager .page-controls button {
+    width: auto; height: auto; min-width: 44px; min-height: 44px;
+    padding: 8px 12px; font-size: 12px; line-height: 1.4; white-space: nowrap;
+  }
+}
 
 @media (max-width: 1050px) {
   .catalog-form { grid-template-columns: minmax(0, 1fr); }
