@@ -408,7 +408,7 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
           <tbody>{historyRows.map(row => <tr key={row.id} data-entry-id={row.id}
             className={row.reversed_by === null ? undefined : 'reverted'}>
             <td data-label="Fecha">
-              <span className="stock-cell-time"><TransferDate value={row.created_at} /></span>
+              <span className="stock-cell-time"><TransferDate value={row.created_at} hideZone /></span>
               <span className="doc-code">#{row.id}</span>
             </td>
             <td data-label="Proveedor"><span className="stock-supplier">{supplierName(row.supplier)}</span></td>
@@ -519,7 +519,7 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
           <button type="button" onClick={() => setDetailRevision(value => value + 1)}>Reintentar detalle</button></p>}
         {detailView?.phase === 'ready' && detailView.document && <>
           <dl className="stock-entry-facts">
-            <div><dt>Fecha</dt><dd><TransferDate value={detailView.document.created_at} /></dd></div>
+            <div><dt>Fecha</dt><dd><TransferDate value={detailView.document.created_at} hideZone /></dd></div>
             <div><dt>Proveedor</dt><dd>{supplierName(detailView.document.supplier)}</dd></div>
             <div><dt>Tipo</dt><dd>{detailKind === 'battery' ? 'Baterías' : detailKind === 'other' ? 'Otros' : '—'}</dd></div>
             {detailView.document.note !== '' && <div><dt>Nota</dt><dd>{detailView.document.note}</dd></div>}

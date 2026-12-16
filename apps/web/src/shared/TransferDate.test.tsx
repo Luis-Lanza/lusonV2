@@ -19,6 +19,14 @@ it.each([
   expect(time).toHaveAttribute('title', value);
 });
 
+it('omits the time zone suffix on request while keeping the exact evidence', () => {
+  const { container } = render(<TransferDate value="2028-01-01T00:00:00.123456789Z" hideZone />);
+  const time = container.querySelector('time');
+  expect(time?.textContent).toBe('31/12/2027 · 20:00');
+  expect(time).toHaveAttribute('datetime', '2028-01-01T00:00:00.123456789Z');
+  expect(time).toHaveAttribute('title', '2028-01-01T00:00:00.123456789Z');
+});
+
 it.each([null, undefined, '', 'garbage', '2028-01-01', '2028-01-01T00:00:00',
   '2028-02-30T00:00:00Z', '2027-02-29T00:00:00Z', '2028-13-01T00:00:00Z',
   '2028-01-01T24:00:00Z', '2028-01-01T00:00:60Z'])('does not fabricate a date for %j', value => {

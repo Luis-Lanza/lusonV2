@@ -1,5 +1,5 @@
 /** Presentation only: API timestamps, including nanoseconds, remain untouched. */
-export default function TransferDate({ value }: { value?: string | null }) {
+export default function TransferDate({ value, hideZone = false }: { value?: string | null; hideZone?: boolean }) {
   // Require an explicit offset; date-only/local strings would depend on the device.
   const match = value?.match(/^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.\d{1,9})?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/);
   let date: Date | null = null;
@@ -22,6 +22,6 @@ export default function TransferDate({ value }: { value?: string | null }) {
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value;
   // Construct separators deliberately, independent of locale punctuation changes.
   return <time dateTime={value!} title={value!}>
-    {`${part('day')}/${part('month')}/${part('year')} · ${part('hour')}:${part('minute')} (hora Bolivia)`}
+    {`${part('day')}/${part('month')}/${part('year')} · ${part('hour')}:${part('minute')}${hideZone ? '' : ' (hora Bolivia)'}`}
   </time>;
 }

@@ -98,6 +98,10 @@ describe('stock ingress modals', () => {
     // relation/motive own blocks carry their own copy.
     expect(within(dialog).getAllByRole('term').map(term => term.textContent))
       .toEqual(['Fecha', 'Proveedor', 'Tipo', 'Nota']);
+    const fecha = within(dialog).getAllByRole('definition')[0].querySelector('time');
+    expect(fecha?.textContent).toBe('01/05/2026 · 10:20');
+    expect(fecha).not.toHaveTextContent('hora Bolivia');
+    expect(fecha).toHaveAttribute('datetime', '2026-05-01T14:20:00Z');
     expect(within(dialog).queryByRole('term', { name: 'Documento' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('term', { name: 'Estado' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('table', { name: /líneas en el documento/ })).not.toBeInTheDocument();

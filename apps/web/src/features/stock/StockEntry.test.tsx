@@ -120,7 +120,10 @@ describe('stock ingress index', () => {
     const rows = within(historial).getAllByRole('row').slice(1) as HTMLElement[];
     expect(rows).toHaveLength(3);
     expect(cell(rows[0], 'Fecha').textContent).toContain('#9');
-    expect(cell(rows[0], 'Fecha').textContent).toContain('2026');
+    const fecha = cell(rows[0], 'Fecha').querySelector('time');
+    expect(fecha?.textContent).toBe('01/05/2026 · 10:20');
+    expect(fecha).not.toHaveTextContent('hora Bolivia');
+    expect(fecha).toHaveAttribute('datetime', '2026-05-01T14:20:00Z');
     expect(cell(rows[0], 'Proveedor').textContent).toBe('Importadora Andina de Baterías S.R.L.');
     expect(cell(rows[0], 'Nota').textContent).toBe('Remito 0003');
     expect(cell(rows[0], 'Líneas').textContent).toBe('1');
