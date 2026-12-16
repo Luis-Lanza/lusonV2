@@ -25,11 +25,14 @@ Alcance: la pantalla «Ajustes» del almacén (`#/ajustes`): historial de ajuste
   1) "en INGRESOS correciones. 1. el espacio ahi en el documento es muy pequenio solo se logran ver 2 baterias y tengo que scrollear, me refiero en la seccion de la derecha" — en `#/ingresos/nuevo`, la lista de lineas del panel derecho «Documento» debe mostrar muchas mas lineas con menos scroll.
   2) "en el historial y en la pantalla ... debe poder cerrarse esto clickeando el fondo No solo con la X" — los drawers/modales de Ajustes (`#/ajustes`) e Ingresos (`#/ingresos`) deben cerrarse clickeando el fondo, con la misma semantica que la X y Escape.
 
+- S9 — Correccion del usuario (verbatim): "ahora tanto ajustes como ingresos. estan asi, no ocupan todo el ancho del navegador, vez ese espacio blanco?" — las pantallas de Ajustes e Ingresos deben ocupar todo el ancho disponible, sin el espacio blanco a la derecha (hoy `.stock-entry` y `.stock-adjustment` limitan a `max-width: 1600px`).
+
 ## Tasks
 
 - T1 [S1, S2, S4, S5, S6] — Direcciones de diseño: `design/ajustes-almacen/` con 3 artboards de estructura distinta + `design.json`, con los tokens de `design/system.md` — route: gentle-ai-worker — commit: 7206689
 - T2 [S2, S4, S5, S6, S7] — Implementar la direccion 01 en en `apps/web/src/features/stock/` — route: gentle-ai-worker — commit: 5cbd1ee + 9b4ef65
-- T3 [S8] — Implementar las correcciones S8: (a) mas altura para la lista de lineas del panel «Documento» de `#/ingresos/nuevo`; (b) cerrar con clic en el fondo el drawer de captura «Nuevo ajuste» y el drawer de documento de Ajustes, y el detalle/modal del historial de Ingresos (misma semantica que X/Escape), con pruebas — route: gentle-ai-worker — commit: pendiente
+- T3 [S8] — Implementar las correcciones S8: (a) mas altura para la lista de lineas del panel «Documento» de `#/ingresos/nuevo`; (b) cerrar con clic en el fondo el drawer de captura «Nuevo ajuste» y el drawer de documento de Ajustes, y el detalle/modal del historial de Ingresos (misma semantica que X/Escape), con pruebas — route: gentle-ai-worker — commit: 5909c8f
+- T4 [S9] — Quitar el tope de ancho de las raices de Ajustes e Ingresos (`.stock-adjustment` y `.stock-entry` `max-width: 1600px` -> sin tope) manteniendo el padding del shell y sin desbordes horizontales, con pruebas — route: gentle-ai-worker — commit: f6cf9e5
 
 ## Log
 
@@ -45,3 +48,5 @@ Alcance: la pantalla «Ajustes» del almacén (`#/ajustes`): historial de ajuste
   > "en INGRESOS. correciones. 1. el espacio ahi en el documento es muy pequenio solo se logran ver 2 baterias y tengo que scrollear, me refiero en la seccion de la derecha"
   > "en el historial y en la pantalla ... debe poder cerrarse esto clickeando el fondo No solo con la X"
   Con imagenes: (1) `#/ingresos/nuevo` con panel Documento cortado en ~2 lineas; (2) `#/ajustes` historial; (3) `#/ingresos` historial; (4) `#/ajustes` drawer «Nuevo ajuste» sin cierre por fondo.
+- L9 (correccion del usuario, verbatim): "ahora tanto ajustes como ingresos. estan asi, no ocupan todo el ancho del navegador, vez ese espacio blanco?"
+- L10 (T4, commit f6cf9e5): ancho completo de Ajustes e Ingresos (max-width none en .stock-entry y .stock-adjustment); vitest stock 944/944, typecheck 0, lint 0.
