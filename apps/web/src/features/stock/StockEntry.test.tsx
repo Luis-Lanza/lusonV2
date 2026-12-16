@@ -257,8 +257,9 @@ describe('stock ingress index', () => {
       ['TOYO · NS40ZL', '35 Ah', 'L', '3'],
       ['TOYO · NS60L', '45 Ah', 'L', '15'],
     ]);
-    expect(within(dialog).getByText('Unidades del documento: 18')).toBeInTheDocument();
-    expect(within(dialog).getByText('Aplicado')).toBeInTheDocument();
+    expect(within(dialog).getByText('2 líneas · 18 unidades')).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('term').map(term => term.textContent))
+      .toEqual(['Fecha', 'Proveedor', 'Tipo', 'Nota']);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Volver' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
@@ -275,7 +276,7 @@ describe('stock ingress index', () => {
     const dialog = screen.getByRole('dialog', { name: 'Detalle del ingreso #6' });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('No pudimos traer el detalle de este ingreso');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reintentar detalle' }));
-    await within(dialog).findByText('Unidades del documento: 18');
+    await within(dialog).findByText('2 líneas · 18 unidades');
     expect(h.details()).toHaveLength(2);
   });
 

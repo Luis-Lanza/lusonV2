@@ -44,19 +44,14 @@ const detailBatteryLines = (lines: readonly StockEntryDetailLine[]) =>
   lines.flatMap(line => line.battery === null ? [] : [{ line, battery: line.battery }]);
 const supplierName = (supplier: { readonly name: string } | null) => supplier === null ? 'sin proveedor' : supplier.name;
 
-// One modal shell for the detail and the counter-entry: the same header (document
-// id, state pill, supplier and date), body and footer pattern. The artboard is
+// One modal shell for the detail and the counter-entry: the same header (kicker,
+// title, state pill and close), body and footer pattern. The artboard is
 // design/ingresos-almacen/05-detalle-y-reversion.html.
-function StockEntryModalHeader({ kicker, titleId, title, subId, documentId, createdAt, supplier, note,
+function StockEntryModalHeader({ kicker, titleId, title,
   status, closeLabel, closeDisabled = false, onClose }: {
   readonly kicker: string;
   readonly titleId: string;
   readonly title: string;
-  readonly subId: string;
-  readonly documentId: number;
-  readonly createdAt: string;
-  readonly supplier: { readonly name: string } | null;
-  readonly note: string;
   readonly status: { readonly label: string; readonly tone: 'ok' | 'quiet' };
   readonly closeLabel: string;
   readonly closeDisabled?: boolean;
@@ -66,9 +61,6 @@ function StockEntryModalHeader({ kicker, titleId, title, subId, documentId, crea
     <div className="stock-entry-modal-heading">
       <p className="stock-entry-kicker">{kicker}</p>
       <h2 id={titleId}>{title}</h2>
-      <p className="stock-entry-sub" id={subId}>
-        Documento #{documentId} · <TransferDate value={createdAt} /> · {supplierName(supplier)} · {note || 'sin nota'}
-      </p>
     </div>
     <div className="stock-entry-modal-header-right">
       <span className={`stock-pill ${status.tone}`}>{status.label}</span>
@@ -455,14 +447,13 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
     </section>
     {reversal && <div className="transfer-decision-backdrop"><section ref={reversalDialog} tabIndex={-1}
       className="transfer-decision-modal stock-entry-modal stock-reversal-modal" role="dialog" aria-modal="true"
-      aria-labelledby="stock-reversal-title" aria-describedby="stock-reversal-sub" aria-busy={reversalBusy}
+      aria-labelledby="stock-reversal-title" aria-describedby="stock-reversal-notice" aria-busy={reversalBusy}
       onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); closeReversal(); return; }
         trapFocus(event, reversalDialog.current);
       }}>
       <StockEntryModalHeader kicker="Almacén / Ingresos / Contra-asiento" titleId="stock-reversal-title"
-        title="Registrar contra-asiento" subId="stock-reversal-sub" documentId={reversal.row.id}
-        createdAt={reversal.row.created_at} supplier={reversal.row.supplier} note={reversal.row.note}
+        title="Registrar contra-asiento"
         status={reversal.row.reversed_by === null
           ? { label: 'Vigente', tone: 'ok' }
           : { label: 'Revertido', tone: 'quiet' }}
@@ -474,7 +465,7 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
           <div><dt>Unidades del original</dt><dd>{reversal.row.total_units}</dd></div>
           <div><dt>Unidades del contra-asiento</dt><dd className="negative">{`−${Math.abs(reversal.row.total_units)}`}</dd></div>
         </dl>
-        <p id="stock-reversal-notice" className="stock-entry-notice">Se registra un documento nuevo con las mismas líneas en negativo y este motivo.
+        <p id="stock-reversal-notice" className="stock-entry-notice">{`Contra-asiento del #${reversal.row.id}. `}Se registra un documento nuevo con las mismas líneas en negativo y este motivo.
           El contra-asiento hereda el proveedor del original: no se pide de nuevo.
           {' '}<strong>El original nunca cambia</strong>: queda Vigente en el historial y el contra-asiento aparece como documento aparte.</p>
         <div className="stock-entry-warning" role="note">
@@ -496,7 +487,6 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
         {reversalProblem && <p role="alert" className="stock-entry-error">{reversalProblem}</p>}
       </div>
       <footer className="stock-entry-modal-footer">
-        <p className="stock-entry-modal-footer-note">No se puede deshacer: el original sigue Vigente y el contra-asiento queda registrado como documento nuevo.</p>
         <div className="stock-entry-modal-actions">
           <button type="button" disabled={reversalBusy} onClick={closeReversal}>Cancelar</button>
           <button type="button" className="primary" disabled={reversalBusy || !reversalReasonValid}
@@ -506,14 +496,13 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
     </section></div>}
     {detail && <div className="transfer-decision-backdrop"><section ref={detailDialog} tabIndex={-1}
       className="transfer-decision-modal stock-entry-modal stock-detail-modal" role="dialog" aria-modal="true"
-      aria-labelledby="stock-detail-title" aria-describedby="stock-detail-sub" aria-busy={detailView?.phase !== 'ready'}
+      aria-labelledby="stock-detail-title" aria-busy={detailView?.phase !== 'ready'}
       onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); closeDetail(); return; }
         trapFocus(event, detailDialog.current);
       }}>
       <StockEntryModalHeader kicker="Almacén / Ingresos / Detalle" titleId="stock-detail-title"
-        title={`Detalle del ingreso #${detail.row.id}`} subId="stock-detail-sub" documentId={detail.row.id}
-        createdAt={detail.row.created_at} supplier={detail.row.supplier} note={detail.row.note}
+        title={`Detalle del ingreso #${detail.row.id}`}
         status={detailView?.phase === 'ready' && detailView.document !== null
           ? detailView.document.reverses_entry_id !== null
             ? { label: 'Contra-asiento', tone: 'quiet' }
@@ -530,25 +519,21 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
           <button type="button" onClick={() => setDetailRevision(value => value + 1)}>Reintentar detalle</button></p>}
         {detailView?.phase === 'ready' && detailView.document && <>
           <dl className="stock-entry-facts">
-            <div><dt>Documento</dt><dd>#{detailView.document.id}</dd></div>
             <div><dt>Fecha</dt><dd><TransferDate value={detailView.document.created_at} /></dd></div>
             <div><dt>Proveedor</dt><dd>{supplierName(detailView.document.supplier)}</dd></div>
-            <div><dt>Estado</dt><dd>{detailView.document.reverses_entry_id !== null
-              ? 'Contra-asiento'
-              : detailView.document.reversed_by !== null
-                ? `Anulado por contra-asiento #${detailView.document.reversed_by}`
-                : 'Aplicado'}</dd></div>
             <div><dt>Tipo</dt><dd>{detailKind === 'battery' ? 'Baterías' : detailKind === 'other' ? 'Otros' : '—'}</dd></div>
             {detailView.document.note !== '' && <div><dt>Nota</dt><dd>{detailView.document.note}</dd></div>}
             {detailView.document.reverses_entry_id !== null &&
-              <div><dt>Contra-asiento del documento</dt><dd>#{detailView.document.reverses_entry_id}</dd></div>}
-            {detailView.document.reverses_entry_id !== null &&
-              <div><dt>Motivo</dt><dd>{detailView.document.reason}</dd></div>}
+              <div><dt>Documento relacionado</dt><dd>{`Contra-asiento del #${detailView.document.reverses_entry_id}`}</dd></div>}
           </dl>
+          {detailView.document.reverses_entry_id !== null &&
+            <section className="stock-entry-reason" aria-labelledby="stock-detail-reason-title">
+              <h3 id="stock-detail-reason-title">Motivo</h3>
+              <p>{detailView.document.reason}</p>
+            </section>}
           <div className="stock-entry-table-wrap">
             {detailKind === 'other'
-              ? <table className="stock-table stock-detail-table">
-                <caption>{`${detailView.document.lines.length} ${detailView.document.lines.length === 1 ? 'línea' : 'líneas'} en el documento · Unidades totales: ${detailView.document.total_units}.`}</caption>
+              ? <table className="stock-table stock-detail-table" aria-label="Líneas del documento">
                 <thead><tr><th scope="col">Producto</th><th scope="col">Detalle</th><th scope="col" className="stock-num">Cantidad</th></tr></thead>
                 <tbody>{detailView.document.lines.map(line => <tr key={line.variant_id} data-variant-id={line.variant_id}>
                   <td data-label="Producto"><strong>{line.name}</strong></td>
@@ -556,8 +541,7 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
                   <td data-label="Cantidad" className="stock-num">{line.quantity}</td>
                 </tr>)}</tbody>
               </table>
-              : <table className="stock-table stock-detail-table">
-                <caption>{`${detailView.document.lines.length} ${detailView.document.lines.length === 1 ? 'línea' : 'líneas'} en el documento · Unidades totales: ${detailView.document.total_units}.`}</caption>
+              : <table className="stock-table stock-detail-table" aria-label="Líneas del documento">
                 <thead><tr><th scope="col">Producto</th><th scope="col">Capacidad</th><th scope="col">Polaridad</th><th scope="col" className="stock-num">Cantidad</th></tr></thead>
                 <tbody>{detailBatteryLines(detailView.document.lines).map(({ line, battery }) => <tr key={line.variant_id} data-variant-id={line.variant_id}>
                   <td data-label="Producto"><strong>{line.name}</strong></td>
@@ -569,12 +553,11 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
           </div>
           <div className="stock-entry-total-line">
             <span>Totales del documento</span>
-            <p className="stock-detail-total">{`Unidades del documento: ${detailView.document.total_units}`}</p>
+            <p className="stock-detail-total">{`${detailView.document.lines.length} ${detailView.document.lines.length === 1 ? 'línea' : 'líneas'} · ${detailView.document.total_units} ${Math.abs(detailView.document.total_units) === 1 ? 'unidad' : 'unidades'}`}</p>
           </div>
         </>}
       </div>
       <footer className="stock-entry-modal-footer">
-        <p className="stock-entry-modal-footer-note">Los documentos confirmados no se editan ni se borran: se corrigen con un contra-asiento.</p>
         <div className="stock-entry-modal-actions">
           <button type="button" onClick={closeDetail}>Volver</button>
         </div>
