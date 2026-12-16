@@ -104,13 +104,43 @@ left out:
 
 ```
 GET /api/stock-entries?page=1&page_size=25
+GET /api/stock-entries?supplier_id=1&from=2026-11-01&to=2026-11-30&status=active&q=remito&page=1&page_size=25
 ```
+
+The additive filters are all optional, combine with `AND`, and narrow both the
+rows and `total_entries`; absent filters keep the existing unfiltered history and
+the response shape is unchanged.
 
 * `page` is a canonical integer from 1 to 1000000 and defaults to 1.
 * `page_size` is one of `10`, `25`, `50` and defaults to 25.
+* `supplier_id` is optional and must be a canonical positive integer within the
+  `bigint` bound (`1` to `9223372036854775807`). It keeps only documents whose
+  supplier is that id; historical documents with `supplier: null` never match.
+* `from` and `to` are optional inclusive calendar dates in `YYYY-MM-DD` form. The
+  calendar is **Bolivia's** (`America/La_Paz`, fixed `UTC-04:00`, the same
+  calendar convention as the ledger and the warehouse transfer audit): `from`
+  starts at 00:00:00 Bolivia of that day and `to` includes the whole typed day, so
+  its exclusive end is 00:00:00 Bolivia of the next day. A document created at
+  23:59:59 Bolivia of the last typed day belongs to the range even though it is
+  already the next UTC day, and midnight Bolivia of the day after is outside. Each
+  bound may be present alone; when both are present, `from` must not be later
+  than `to`. A day that is not a real calendar date (`2026-02-30`), a timestamp,
+  a shortened spelling or a padded month/day is `400 invalid_request`.
+* `status` is optional and admits exactly `active` or `reversed`. A reversed
+  document is one with a reversal cross-reference: it has a counter-entry and
+  reports its id in `reversed_by`. An active document has `reversed_by: null`; a
+  counter-entry is itself a document with no `reversed_by`, so it is active too.
+  Any other word (`all`, `vigente`) is `400 invalid_request`.
+* `q` is optional and searches the document `note` as a case-insensitive literal
+  substring. The decoded value is trimmed at both ends and must be 1 to 128
+  Unicode characters after trimming (whitespace-only is refused); `%`, `_` and
+  `\` are literal characters, never SQL wildcards, and `+`/percent escapes are
+  decoded as normal URL query values. Invalid UTF-8, a NUL or a malformed escape
+  is `400 invalid_request`.
 * The query is token-exact: repeated parameters, unknown keys, empty values, a
-  bare `?` and non-canonical integers (`01`, `+1`, `1e3`, `1.0`) are all
-  `400 invalid_request`. Parameter order is irrelevant.
+  bare `?`, malformed percent escapes and non-canonical integers (`01`, `+1`,
+  `1e3`, `1.0`) are all `400 invalid_request`. Parameter order is irrelevant.
+  The raw query is bounded at 4096 bytes.
 
 ```json
 {"page":1,"page_size":25,"total_entries":3,
@@ -122,8 +152,12 @@ GET /api/stock-entries?page=1&page_size=25
 
 `entries` is ordered by `id` descending, so the newest document is always first
 and paging with a stable `page_size` never repeats or skips a document.
-`total_entries` counts every document of the warehouse, independent of the
-requested page, which makes an empty page beyond the last one harmless.
+`total_entries` counts every document matching the active filters (every
+document of the warehouse when no filter is stated), independent of the requested
+page, which makes an empty page beyond the last filtered page harmless. Every
+invalid filter value answers the existing `400 {"error":"invalid_request"}` and
+changes no stored state; unauthorized callers keep the existing `401
+unauthenticated` / `403 forbidden` answers.
 
 Each row is a summary of exactly seven fields:
 
@@ -345,7 +379,7 @@ Every failure returns exactly `{"error":"<code>"}`.
 
 | Status | Code | Meaning |
 |---|---|---|
-| 400 | `invalid_request` | Malformed body, missing or non-canonical `supplier_id`, a line the supplier does not offer, a document that mixes kinds, duplicate variant, an exceeded limit, or an inadmissible `page`/`page_size` |
+| 400 | `invalid_request` | Malformed body, missing or non-canonical `supplier_id`, a line the supplier does not offer, a document that mixes kinds, duplicate variant, an exceeded limit, or an inadmissible history `page`/`page_size`/filter (`supplier_id`, `from`, `to`, `status`, `q`) |
 | 403 | `forbidden` | The caller is not the warehouse administrator |
 | 409 | `decision_conflict` | The named supplier is unknown or retired (creation) |
 | 409 | `insufficient_stock` | The line would leave `existing < reserved` |

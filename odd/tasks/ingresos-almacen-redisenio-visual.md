@@ -1,9 +1,9 @@
 # Rediseño visual y de flujo de Ingresos al Almacén (`#/ingresos`)
 
 Rediseño visual y de flujo de las pantallas de ingreso de mercadería al Almacén, con la disciplina de
-`design-taste-frontend` y las reglas de `gentle-design` sobre `design/system.md`. Fase actual: solo
-artboards en `design/ingresos-almacen/`; la implementación se planifica después de que el humano
-apruebe una dirección.
+`design-taste-frontend` y las reglas de `gentle-design` sobre `design/system.md`. Fase actual: diseño
+aprobado (dirección A, artboard `02-carga-documento.html`) con el alcance acordado; la implementación
+está en curso.
 
 ## Specs
 
@@ -15,7 +15,7 @@ S3. Decisión del humano registrada en la conversación: «Sí: índice + vista 
 
 S4. Contexto de la decisión (pedido del humano, verbatim: «que me recomiendas y porque»): el ingreso de 50-100 baterías es una sesión de trabajo larga que necesita el ancho completo; el modal se reserva para tareas cortas —confirmación y alta rápida— y el índice es para consulta.
 
-S5. Catálogo del proveedor con stock actual y último precio: «Stock actual + último precio (recomendado)» — «Amplía la lectura del catálogo con stock de la ubicación y último precio de ingreso de ese proveedor. Cambio aditivo de la API.»
+S5. Catálogo del proveedor con stock actual (decisión posterior del humano, verbatim): «B · Solo stock, sin precio (recomendada)» — «T3 implementa los filtros del historial y el stock por variante. Se quita last_price del catálogo y la columna de precio del artboard 02. Si querés precio de compra, se diseña como feature aparte.» — el catálogo agrega solo el stock actual de cada variante en la ubicación de ingreso; el precio de compra queda fuera de alcance de este rediseño.
 
 S6. Filtros del índice: «Los cuatro (recomendado)» — «Proveedor, rango de fechas, estado vigente/revertido y búsqueda por nota.»
 
@@ -27,9 +27,9 @@ S8. Borrador: «Borrador guardado en el navegador (recomendado)» — «Sobreviv
 
 - T1 · S1, S2, S3, S4 · crear el documento ODD de la feature (`odd/tasks/ingresos-almacen-redisenio-visual.md`) · ee50cac
 - T2 · S1, S2, S3, S4 · autorar los artboards y `design.json` en `design/ingresos-almacen/` · ee50cac
-- T3 · S5, S6 · API: filtros aditivos en `GET /api/stock-entries` (supplier_id, from, to, status vigente/revertido, búsqueda por nota) y stock actual + último precio de ingreso del proveedor en `GET /api/suppliers/{id}/catalog`; actualizar `apps/api/docs/stock-entries.md` y `apps/api/docs/suppliers.md` y sus tests · —
+- T3 · S5, S6 · API: filtros aditivos en `GET /api/stock-entries` (supplier_id, from, to, status vigente/revertido, búsqueda por nota) y stock actual por variante en `GET /api/suppliers/{id}/catalog`; actualizar `apps/api/docs/stock-entries.md` y `apps/api/docs/suppliers.md` y sus tests · —
 - T4 · S3 · Índice `#/ingresos`: barra de filtros, tabla densa de historial, paginación 10/25/50, CTA «Nuevo ingreso» y fila que abre el detalle; estado de ruta para la vista de carga dedicada · —
-- T5 · S3, S5, S7 · Vista de carga dedicada dirección A (artboard `02-carga-documento.html`): dos paneles (catálogo del proveedor con stock y último precio | documento), virtualización de listas, avance y estado de duplicados, totales, atajos de teclado, overlay de alta rápida y «pegar lote», y vista angosta apilada (`06-angosto-carga.html`) · —
+- T5 · S3, S5, S7 · Vista de carga dedicada dirección A (artboard `02-carga-documento.html`): dos paneles (catálogo del proveedor con stock | documento), virtualización de listas, avance y estado de duplicados, totales, atajos de teclado, overlay de alta rápida y «pegar lote», y vista angosta apilada (`06-angosto-carga.html`) · —
 - T6 · S8 · Confirmación del ingreso en modal (`04-confirmar-ingreso.html`) y borrador persistente en el navegador con reanudar/descartar · —
 - T7 · S2 · Detalle y reversión unificados en el mismo patrón de modal (`05-detalle-y-reversion.html`), más un visual-audit e2e nuevo de ingresos y la actualización de e2e/unitarios existentes · —
 
@@ -46,3 +46,5 @@ L4 (2026-12-15, decisión del humano, verbatim): «me gusta mas la direccion A, 
 L5 (2026-12-15, decisiones del humano, etiquetas de opción y descripciones verbatim): Catálogo — «Stock actual + último precio (recomendado)», «Amplía la lectura del catálogo con stock de la ubicación y último precio de ingreso de ese proveedor. Cambio aditivo de la API.»; Alta rápida — «Pegar lote + atajos (recomendado)», «Un botón/atajo abre un overlay donde pegar SKU y cantidad de varias líneas; el buscador usa Enter para agregar y seguir.»; Filtros — «Los cuatro (recomendado)», «Proveedor, rango de fechas, estado vigente/revertido y búsqueda por nota.»; Borrador — «Borrador guardado en el navegador (recomendado)», «Sobrevive refresh/cierre de la pestaña; al volver se reanuda o se descarta a mano.»
 
 L6 (2026-12-15, registro): el commit ee50cac contiene T1 y T2 (documento y artboards); el commit excede a propósito el corte de ~400 líneas porque son solo artefactos de diseño, sin código fuente.
+
+L7 (2026-12-15, decisión del humano, verbatim): «B · Solo stock, sin precio (recomendada)» — «T3 implementa los filtros del historial y el stock por variante. Se quita last_price del catálogo y la columna de precio del artboard 02. Si querés precio de compra, se diseña como feature aparte.» Alcance recortado de T3: se quitan `last_price` del contrato de `GET /api/suppliers/{id}/catalog` y la columna de precio de los artboards (artboard 02, con sus referencias de precio fuera de este rediseño); el precio de compra queda como feature aparte.

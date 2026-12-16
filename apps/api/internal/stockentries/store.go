@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -328,19 +329,22 @@ func derivedLines(ctx context.Context, q querier, targetID int64) ([]Line, error
 // and the page is one statement plus one total: line counts and unit totals are
 // summed by the database, never by a Go loop over every line. The unit total is
 // cast to text before it becomes an int64, so an out-of-range sum fails closed
-// instead of wrapping.
-func (s *Store) ListEntries(ctx context.Context, actor auth.Identity, page, pageSize int) (EntryPage, error) {
-	result := EntryPage{Page: page, PageSize: pageSize, Entries: []EntrySummary{}}
+// instead of wrapping. The additive supplier, date range, status and note search
+// filters share one predicate between count and page, combine with AND and narrow
+// the reported total and the pages together.
+func (s *Store) ListEntries(ctx context.Context, actor auth.Identity, query ListQuery) (EntryPage, error) {
 	if ctx == nil || s == nil || s.pool == nil {
 		return EntryPage{}, ErrUnavailable
 	}
 	if !warehouseAdmin(actor) {
 		return EntryPage{}, ErrForbidden
 	}
-	// Every rejected page or size stops here, before the first statement.
-	if !ValidPage(page, pageSize) {
-		return EntryPage{}, ErrInvalid
+	// Every rejected page, size or filter stops here, before the first statement.
+	canonical, err := CanonicalListQuery(query)
+	if err != nil {
+		return EntryPage{}, err
 	}
+	result := EntryPage{Page: canonical.Page, PageSize: canonical.PageSize, Entries: []EntrySummary{}}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := checkAssignment(ctx, s.pool, actor); err != nil {
@@ -355,9 +359,21 @@ func (s *Store) ListEntries(ctx context.Context, actor auth.Identity, page, page
 		defer done()
 		_ = tx.Rollback(cleanup)
 	}()
-	if tx.QueryRow(ctx, "SELECT count(*) FROM stock_entries WHERE location_id=$1", warehouseLocationID).Scan(&result.TotalEntries) != nil {
+	var supplier, from, until any
+	if canonical.SupplierID != nil {
+		supplier = *canonical.SupplierID
+	}
+	if canonical.From != nil {
+		from = *canonical.From
+	}
+	if canonical.Until != nil {
+		until = *canonical.Until
+	}
+	args := []any{warehouseLocationID, supplier, from, until, string(canonical.Status), literalPattern(canonical.Search)}
+	if tx.QueryRow(ctx, "SELECT count(*) FROM stock_entries e"+entryListFilter, args...).Scan(&result.TotalEntries) != nil {
 		return EntryPage{}, fail(ctx)
 	}
+	args = append(args, int64(canonical.PageSize), int64(canonical.Page-1)*int64(canonical.PageSize))
 	rows, err := tx.Query(ctx, `SELECT e.id,e.note,e.created_at,
   count(l.variant_id)::bigint,
   coalesce(sum(l.quantity),0)::text,
@@ -365,11 +381,10 @@ func (s *Store) ListEntries(ctx context.Context, actor auth.Identity, page, page
   e.supplier_id, s.name
  FROM stock_entries e
  LEFT JOIN stock_entry_lines l ON l.entry_id=e.id
- LEFT JOIN suppliers s ON s.id=e.supplier_id
- WHERE e.location_id=$1
+ LEFT JOIN suppliers s ON s.id=e.supplier_id`+entryListFilter+`
  GROUP BY e.id, s.name
  ORDER BY e.id DESC
- LIMIT $2 OFFSET $3`, warehouseLocationID, int64(pageSize), int64(page-1)*int64(pageSize))
+ LIMIT $7 OFFSET $8`, args...)
 	if err != nil {
 		return EntryPage{}, fail(ctx)
 	}
@@ -410,6 +425,32 @@ func (s *Store) ListEntries(ctx context.Context, actor auth.Identity, page, page
 		return EntryPage{}, fail(ctx)
 	}
 	return result, nil
+}
+
+// entryListFilter is shared by the count and the page, so both answer the same
+// filtered question. The optional arguments are cast so a nil parameter stays
+// absent instead of becoming a guessed type, and the note search is a literal
+// ILIKE pattern whose wildcards were escaped by literalPattern. A reversed
+// document is one with a counter-entry; a counter-entry itself has no
+// reversed_by and belongs to active.
+const entryListFilter = ` WHERE e.location_id=$1
+ AND ($2::bigint IS NULL OR e.supplier_id=$2)
+ AND ($3::timestamptz IS NULL OR e.created_at >= $3)
+ AND ($4::timestamptz IS NULL OR e.created_at < $4)
+ AND ($5::text = '' OR ($5::text = 'active'
+   AND NOT EXISTS (SELECT 1 FROM stock_entries counter WHERE counter.reverses_entry_id=e.id))
+  OR ($5::text = 'reversed'
+   AND EXISTS (SELECT 1 FROM stock_entries counter WHERE counter.reverses_entry_id=e.id)))
+ AND ($6::text = '' OR e.note ILIKE $6 ESCAPE '\')`
+
+// literalPattern makes the note search a literal substring instead of a pattern,
+// so a typed % or _ never widens the history query; the backslash itself is
+// escaped too because it is the escape character.
+func literalPattern(search string) string {
+	if search == "" {
+		return ""
+	}
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search) + "%"
 }
 
 // ReadEntry reads one persisted document with its lines joined to the catalogue:

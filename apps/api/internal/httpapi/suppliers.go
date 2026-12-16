@@ -747,10 +747,12 @@ type supplierCatalogDTO struct {
 }
 
 // supplierVariantDTO is the typed catalogue identity of one variant a supplier offers,
-// together with the entry it belongs to. It has no stock field at all.
+// the entry it belongs to and the current units of that variant in the warehouse.
+// It carries no price field: purchase price is outside this redesign.
 type supplierVariantDTO struct {
 	catalog.Identity
 	CatalogEntryID int64 `json:"catalog_entry_id"`
+	Stock          int64 `json:"stock"`
 }
 
 // supplierVariantPageDTO is the frozen ingress-picker response: one bounded page of
@@ -894,11 +896,11 @@ func supplierVariantPageRecord(page suppliers.VariantPage) (supplierVariantPageD
 	previous := 0
 	for _, item := range page.Items {
 		if item.CatalogEntryID < 1 || item.CatalogEntryID > supplierMaxEntryID ||
-			item.Identity.Valid() != nil || item.VariantID <= previous {
+			item.Stock < 0 || item.Identity.Valid() != nil || item.VariantID <= previous {
 			return unavailable()
 		}
 		previous = item.VariantID
-		items = append(items, supplierVariantDTO{Identity: item.Identity, CatalogEntryID: item.CatalogEntryID})
+		items = append(items, supplierVariantDTO{Identity: item.Identity, CatalogEntryID: item.CatalogEntryID, Stock: item.Stock})
 	}
 	return supplierVariantPageDTO{Items: items, PageSize: page.PageSize}, nil
 }

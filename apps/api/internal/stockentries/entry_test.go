@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"luson/api/internal/auth"
@@ -224,6 +225,55 @@ func TestSameLines(t *testing.T) {
 	} {
 		if sameLines([]EntryLine{{VariantID: 1, Quantity: 2}}, other) {
 			t.Fatal("different payloads must not match")
+		}
+	}
+}
+
+func TestCanonicalListQuery(t *testing.T) {
+	valid := ListQuery{Page: 1, PageSize: 25}
+	got, err := CanonicalListQuery(valid)
+	if err != nil || got.Search != "" || got.SupplierID != nil || got.From != nil || got.Until != nil || got.Status != "" {
+		t.Fatalf("default query = %+v, %v", got, err)
+	}
+	trimmed, err := CanonicalListQuery(ListQuery{Page: 1, PageSize: 10, Search: "  Alfa  "})
+	if err != nil || trimmed.Search != "Alfa" {
+		t.Fatalf("trimmed search = %+v, %v", trimmed, err)
+	}
+	if got, err := CanonicalListQuery(ListQuery{Page: 1, PageSize: 50, Search: strings.Repeat("ñ", 128)}); err != nil || got.Search != strings.Repeat("ñ", 128) {
+		t.Fatalf("128-rune search = %q, %v", got.Search, err)
+	}
+	id := int64(7)
+	if got, err := CanonicalListQuery(ListQuery{Page: 1, PageSize: 25, SupplierID: &id, Status: StatusActive}); err != nil || got.SupplierID == nil || *got.SupplierID != 7 || got.Status != StatusActive {
+		t.Fatalf("supplier/status query = %+v, %v", got, err)
+	}
+	if _, err := CanonicalListQuery(ListQuery{Page: 1, PageSize: 25, Status: StatusReversed}); err != nil {
+		t.Fatalf("reversed status = %v", err)
+	}
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
+	if _, err := CanonicalListQuery(ListQuery{Page: 1, PageSize: 25, From: &start, Until: &end}); err != nil {
+		t.Fatalf("valid range = %v", err)
+	}
+	zero := int64(0)
+	negative := int64(-1)
+	zeroTime := time.Time{}
+	for name, q := range map[string]ListQuery{
+		"page_zero":         {Page: 0, PageSize: 25},
+		"size_not_admitted": {Page: 1, PageSize: 15},
+		"supplier_zero":     {Page: 1, PageSize: 25, SupplierID: &zero},
+		"supplier_negative": {Page: 1, PageSize: 25, SupplierID: &negative},
+		"status_unknown":    {Page: 1, PageSize: 25, Status: "vigente"},
+		"search_whitespace": {Page: 1, PageSize: 25, Search: " \t "},
+		"search_too_long":   {Page: 1, PageSize: 25, Search: strings.Repeat("a", 129)},
+		"search_nul":        {Page: 1, PageSize: 25, Search: "a\x00b"},
+		"search_invalid":    {Page: 1, PageSize: 25, Search: "a\xffb"},
+		"from_zero":         {Page: 1, PageSize: 25, From: &zeroTime},
+		"until_zero":        {Page: 1, PageSize: 25, Until: &zeroTime},
+		"range_inverted":    {Page: 1, PageSize: 25, From: &end, Until: &start},
+		"range_equal":       {Page: 1, PageSize: 25, From: &start, Until: &start},
+	} {
+		if _, err := CanonicalListQuery(q); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s must be invalid", name)
 		}
 	}
 }
