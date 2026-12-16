@@ -113,43 +113,102 @@
   .stock-entry .stock-catalog-battery thead, .stock-entry .stock-lines thead {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-/* Counter-entry: the history row action and the confirmation dialog. The dialog
-   reuses the shared backdrop/modal classes, so only its own body is laid out
-   here, with the same tokens and 44px targets as the rest of the section. */
-.stock-history .stock-reverse { min-width: 44px; min-height: 44px; border-color: var(--muted);
-  white-space: normal; overflow-wrap: anywhere; }
-.stock-reversal-modal { width: min(600px, 100%); }
-.stock-reversal-body { display: grid; gap: 16px; padding: 24px; overflow-y: auto; }
-.stock-reversal-summary { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; padding: 12px;
-  background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
-.stock-reversal-summary dt { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
-.stock-reversal-summary dd { margin: 2px 0 0; font-size: 16px; font-variant-numeric: tabular-nums; }
-.stock-reversal-reason { display: grid; gap: 8px; color: var(--muted); font-size: 12px; }
-.stock-reversal-reason textarea { width: 100%; min-height: 96px; padding: 10px 12px; border-color: var(--muted);
-  border-radius: 4px; color: #242124; font-family: inherit; font-size: 13px; line-height: 1.6; resize: vertical; }
-.stock-reversal-body .stock-status { min-height: 0; }
-@media (max-width: 767px) {
-  .stock-reversal-body { padding: 16px; }
-}
-/* Detail: one action per history row plus the read-only dialog. The layout reuses
-   the shared backdrop/modal classes, the existing table treatment and the same
-   tokens and 44px targets, so no new colour enters the section. */
+/* Counter-entry and detail: one modal pattern for both states
+   (design/ingresos-almacen/05-detalle-y-reversion.html). The shared house
+   backdrop/modal classes give the shell; this section adds the common header
+   (document id, state pill, supplier, date), body layout and footer. */
 .stock-history .stock-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .stock-history :is(.stock-detail, .stock-reverse) { min-width: 44px; min-height: 44px; border-color: var(--muted);
   white-space: normal; overflow-wrap: anywhere; }
 .stock-history .stock-detail { color: var(--wine); border-color: var(--border); font-weight: 600; }
-.stock-detail-modal { width: min(760px, 100%); }
-.stock-detail-body { display: grid; gap: 16px; padding: 24px; overflow-y: auto; }
-.stock-detail-summary { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 0; padding: 12px;
-  background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
-.stock-detail-summary dt { color: var(--muted); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
-.stock-detail-summary dd { margin: 2px 0 0; font-size: 16px; overflow-wrap: anywhere; }
+.stock-history .stock-reverse { min-width: 44px; min-height: 44px; border-color: var(--muted);
+  white-space: normal; overflow-wrap: anywhere; }
+.transfer-decision-modal.stock-entry-modal { width: min(760px, 100%); max-width: 100%;
+  max-height: calc(100vh - 48px); }
+.transfer-decision-modal.stock-entry-modal > header { display: flex; flex-wrap: wrap; align-items: flex-start;
+  justify-content: space-between; gap: 12px; padding: 20px 24px; border-bottom: 1px solid var(--border);
+  min-width: 0; }
+.stock-entry-modal-heading { flex: 1 1 200px; min-width: 0; }
+.stock-entry-kicker { margin: 0 0 4px; color: var(--muted); font-size: 11px; letter-spacing: .04em;
+  text-transform: uppercase; }
+.transfer-decision-modal.stock-entry-modal > header h2 { margin: 0; font-size: 20px; font-weight: 600;
+  letter-spacing: -.015em; line-height: 1.3; overflow-wrap: anywhere; }
+.stock-entry-sub { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45;
+  overflow-wrap: anywhere; }
+.stock-entry-modal-header-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.transfer-decision-modal.stock-entry-modal .stock-entry-modal-close { min-width: 44px; min-height: 44px;
+  padding: 4px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; background: #fff;
+  font-size: 18px; line-height: 1; flex: 0 0 auto; }
+.transfer-decision-modal.stock-entry-modal .stock-entry-modal-close:hover { color: #991515;
+  border-color: #CCAAAA; background: #FFF0F0; }
+.stock-entry-modal-body { display: grid; gap: 14px; padding: 20px 24px; overflow-y: auto; overflow-x: hidden;
+  min-height: 0; min-width: 0; }
+.stock-entry-facts, .stock-entry-band { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px; margin: 0; background: var(--border); border: 1px solid var(--border); border-radius: 4px;
+  overflow: hidden; min-width: 0; }
+.stock-entry-facts > div, .stock-entry-band > div { background: #fff; padding: 10px 12px; min-width: 0; }
+.stock-entry-facts dt, .stock-entry-band dt { color: var(--muted); font-size: 11px; letter-spacing: .04em;
+  text-transform: uppercase; line-height: 1.35; }
+.stock-entry-facts dd { margin: 2px 0 0; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; }
+.stock-entry-band > div { padding: 12px 14px; }
+.stock-entry-band dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stock-entry-band dd.negative { color: #991515; }
+.stock-entry-notice { margin: 0; padding: 12px 14px; background: var(--tint); border-radius: 6px;
+  color: var(--wine); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.stock-entry-notice strong { font-weight: 600; }
+.stock-entry-warning { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
+  background: #FFF0F0; border: 1px solid #FFDAD6; border-radius: 4px; color: #991515; min-width: 0; }
+.stock-entry-warning svg { width: 18px; height: 18px; flex: 0 0 auto; margin-top: 1px; }
+.stock-entry-warning p { margin: 0; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.stock-entry-warning strong { font-weight: 600; }
+.stock-reversal-reason { display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; min-width: 0; }
+.stock-reversal-reason textarea { width: 100%; max-width: 100%; min-height: 96px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #fff; color: #242124; font-family: inherit;
+  font-size: 13px; font-weight: 400; letter-spacing: 0; line-height: 1.6; text-transform: none; resize: vertical; }
+.stock-reversal-reason textarea[aria-invalid="true"] { border-color: #CCAAAA; }
+.stock-reversal-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.stock-entry-error { margin: 0; padding: 12px 14px; background: #FFF0F0; border: 1px solid #FFDAD6;
+  border-radius: 4px; color: #991515; font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.stock-entry-table-wrap { border: 1px solid var(--border); border-radius: 4px; overflow: auto;
+  max-width: 100%; min-width: 0; }
+.stock-entry-table-wrap .stock-detail-table caption { text-align: left; padding: 10px 12px;
+  border-bottom: 1px solid var(--border); background: var(--page); color: var(--muted); font-size: 12px;
+  overflow-wrap: anywhere; }
 .stock-detail-table td:nth-child(n+2) { font-variant-numeric: tabular-nums; }
-.stock-detail-total { padding-top: 12px; border-top: 1px solid var(--border); color: var(--wine);
-  font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stock-detail-table .stock-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stock-entry-total-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); min-width: 0; }
+.stock-entry-total-line > span { color: var(--muted); font-size: 11px; letter-spacing: .04em;
+  text-transform: uppercase; }
+.stock-detail-total { margin: 0; color: var(--wine); font-size: 20px; font-weight: 700; letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.transfer-decision-modal.stock-entry-modal > footer { display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 12px; padding: 16px 24px; border-top: 1px solid var(--border);
+  background: #fff; min-width: 0; }
+.stock-entry-modal-footer-note { flex: 1 1 220px; margin: 0; color: var(--muted); font-size: 11px;
+  line-height: 1.5; overflow-wrap: anywhere; }
+.stock-entry-modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; min-width: 0; }
+.stock-entry-modal-actions button { min-height: 44px; }
+.stock-entry-modal-actions button.primary:disabled { color: #595459; border-color: #AAA5AA; background: #EFEDEF; }
+.stock-entry-modal-body .stock-message button { min-width: 44px; min-height: 44px; border-color: var(--muted); }
+/* Shared dialog body for the loading view and the supplier/kind/paste modals. */
+.stock-detail-body { display: grid; gap: 16px; padding: 24px; overflow-y: auto; }
 .stock-detail-body .stock-message button { min-width: 44px; min-height: 44px; border-color: var(--muted); }
 @media (max-width: 767px) {
   .stock-detail-body { padding: 16px; }
+  .transfer-decision-modal.stock-entry-modal > header { padding: 16px; }
+  .stock-entry-modal-body { padding: 16px; }
+  .transfer-decision-modal.stock-entry-modal > footer { padding: 16px; }
+}
+@media (max-width: 600px) {
+  .stock-entry-facts, .stock-entry-band { grid-template-columns: minmax(0, 1fr); }
+  .transfer-decision-modal.stock-entry-modal .stock-entry-modal-actions { width: 100%; }
+  .transfer-decision-modal.stock-entry-modal .stock-entry-modal-actions button { flex: 1 1 140px; }
+  .stock-entry-table-wrap { border: 0; }
+  .stock-entry-table-wrap .stock-detail-table caption { padding: 8px 0; border: 0; background: transparent; }
 }
 /* Supplier step, compressed to the context of the document: one compact strip
    with the selector, its offer count and the kind — a fact with one kind and a
