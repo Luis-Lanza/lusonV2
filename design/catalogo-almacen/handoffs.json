@@ -3,13 +3,14 @@
   "chosen": "01-precios.html",
   "handoffs": {
     "01-precios.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-16T20:15:42.097Z",
       "startedAt": "2026-12-16T20:15:50.232Z",
-      "implementedAt": null,
+      "implementedAt": "2026-12-16T22:31:03.183Z",
       "feature": "odd/tasks/catalogo-almacen-redisenio-visual.md",
-      "note": "Dirección aprobada; arranca implementación de las 4 pantallas en las próximas porciones."
+      "note": "Las 4 pantallas implementadas en la rama feat/catalogo-almacen-redisenio-visual: tablas densas, drawers para alta/edición, modales de confirmación, OfferEditor paginado y page_size hasta 100. Suite web 6093/6093, e2e catálogo 18/18 (incluye 390 px).",
+      "previewUrl": "http://127.0.0.1:8080/"
     }
   }
 }
