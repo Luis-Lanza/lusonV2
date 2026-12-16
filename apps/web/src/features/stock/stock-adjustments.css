@@ -3,7 +3,7 @@
    (and the received/shortage status pairs used by the transfer surfaces). The panel,
    table, tag, pager and modal treatments are the ones stock-entry.css already
    declares, so no new component shape enters the app. */
-.stock-adjustment { display: grid; gap: 16px; min-width: 0; max-width: 1600px; width: 100%; }
+.stock-adjustment { display: grid; gap: 16px; min-width: 0; max-width: none; width: 100%; }
 .adjustment-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .adjustment-heading .primary { min-height: 44px; padding: 10px 16px; white-space: normal; overflow-wrap: anywhere; }
 

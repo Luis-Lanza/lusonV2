@@ -1,6 +1,6 @@
 /* Stock ingress section: layout only. Colors, radii, spacing, focus ring and the
    44px touch targets reuse the tokens and values already declared in style.css. */
-.stock-entry { display: grid; gap: 16px; min-width: 0; max-width: 1600px; width: 100%; }
+.stock-entry { display: grid; gap: 16px; min-width: 0; max-width: none; width: 100%; }
 .stock-entry-heading { display: grid; gap: 8px; }
 .stock-entry-heading small { color: var(--muted); font-size: 11px; letter-spacing: .04em; }
 .stock-entry-heading h1 { margin: 0; }
