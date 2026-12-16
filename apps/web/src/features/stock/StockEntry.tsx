@@ -445,7 +445,8 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
         onPrevious={() => { if (page > 1) setPage(page - 1); }}
         onNext={nextHistoryPage} />
     </section>
-    {reversal && <div className="transfer-decision-backdrop"><section ref={reversalDialog} tabIndex={-1}
+    {reversal && <div className="transfer-decision-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeReversal(); }}><section ref={reversalDialog} tabIndex={-1}
       className="transfer-decision-modal stock-entry-modal stock-reversal-modal" role="dialog" aria-modal="true"
       aria-labelledby="stock-reversal-title" aria-describedby="stock-reversal-notice" aria-busy={reversalBusy}
       onKeyDown={event => {
@@ -494,7 +495,8 @@ export default function StockEntry({ csrf, fetcher = globalThis.fetch, onNew }: 
         </div>
       </footer>
     </section></div>}
-    {detail && <div className="transfer-decision-backdrop"><section ref={detailDialog} tabIndex={-1}
+    {detail && <div className="transfer-decision-backdrop"
+      onClick={event => { if (event.target === event.currentTarget) closeDetail(); }}><section ref={detailDialog} tabIndex={-1}
       className="transfer-decision-modal stock-entry-modal stock-detail-modal" role="dialog" aria-modal="true"
       aria-labelledby="stock-detail-title" aria-busy={detailView?.phase !== 'ready'}
       onKeyDown={event => {

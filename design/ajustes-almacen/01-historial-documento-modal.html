@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Rediseño de Ajustes del almacén: historial denso con documento en drawer, captura paginada con bandeja de líneas y contra-asiento centrado.">
+<title>Historial denso y documento en drawer · Ajustes del almacén · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --ink:#242124;--surface:#FFFFFF;--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600}
+p{line-height:1.6}
+small,.muted,.hint{color:var(--muted);font-size:12px}
+.hint{line-height:1.5}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;font-weight:500;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+[hidden]{display:none!important}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:20}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav.links{display:grid;gap:4px;margin-top:12px}
+nav.links button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;font-weight:500;background:transparent;border-radius:0}
+nav.links .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:500}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;min-height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:8px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:15;flex-wrap:wrap}
+.top strong{font-size:16px;font-weight:600;white-space:nowrap}
+.topctl{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.topctl .toplabel{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.top button,.top select{min-height:32px;padding:5px 8px;font-size:12px}
+.top select{width:auto}
+.top label{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button[aria-pressed="true"],.seg button[aria-selected="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+main{margin-left:240px;padding:74px 24px 24px 32px;max-width:1600px;min-width:0}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.heading h1{margin-bottom:6px}
+.heading p{color:var(--muted);font-size:13px;max-width:78ch}
+.heading .hint{margin-top:4px}
+.heading .hint strong{color:var(--ink);font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px 20px;box-shadow:0 1px 2px #2421240D;min-width:0}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.panel-head h2{font-size:18px}
+.panel-head .hint{margin-top:4px;max-width:78ch}
+.filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin-bottom:12px}
+.grow{flex:1 1 240px}
+.tbl-wrap{overflow:auto;border-top:1px solid var(--border)}
+table.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{position:sticky;top:0;z-index:1;height:34px;text-align:left;font-size:11px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);background:var(--page);padding:7px 10px;border-bottom:1px solid var(--border);font-weight:600;white-space:nowrap}
+.tbl td{height:40px;padding:6px 10px;border-bottom:1px solid var(--border);vertical-align:middle;overflow-wrap:anywhere}
+.tbl td small{display:block;margin-top:2px}
+.tbl tbody tr:hover td{background:var(--page)}
+.tbl tbody tr{cursor:pointer}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.delta-pos{color:var(--ok-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.delta-neg{color:var(--short-ink);font-weight:600;font-variant-numeric:tabular-nums}
+.delta-zero{color:var(--muted);font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:3px 7px;border:1px solid var(--border);background:var(--page);border-radius:3px;font-size:11px;color:var(--muted);white-space:nowrap}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.counter{background:var(--tint);color:var(--wine);border-color:var(--border)}
+.tag.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.linklike{border:0;background:transparent;padding:4px 0;min-height:0;color:var(--wine);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.linklike:hover{background:transparent;color:var(--hover)}
+.btn-sm{min-height:32px;padding:5px 10px;font-size:12px}
+.actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:12px;font-size:12px;color:var(--muted)}
+.pager label{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
+.pager select{width:auto;min-height:36px;padding:5px 8px}
+.pgs{display:flex;align-items:center;gap:8px}
+.status{min-height:20px;margin-top:8px;font-size:13px;color:var(--wine)}
+.msg{font-size:13px;color:var(--muted);padding:16px 0;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.msg[role="alert"]{color:var(--short-ink)}
+.backdrop{position:fixed;inset:0;background:rgb(36 33 36 / 45%);z-index:30}
+.drawer{position:fixed;inset:0 0 0 auto;width:min(760px,94vw);background:var(--surface);border-left:1px solid var(--border);box-shadow:0 -4px 24px #24212433;z-index:31;display:flex;flex-direction:column}
+.drawer.capture{width:min(660px,94vw)}
+.drawer header,.modal header{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.drawer header .hint,.modal header .hint{margin-top:4px}
+.iconbtn{min-height:32px;padding:4px 10px;font-size:16px;line-height:1;border-color:var(--border);color:var(--muted)}
+.drawer-body{flex:1;min-height:0;overflow:auto;padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.drawer-body.noscroll{overflow:hidden}
+.summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px;background:var(--page);border:1px solid var(--border);border-radius:4px;padding:12px 14px}
+.summary.compact{grid-template-columns:repeat(2,minmax(0,1fr))}
+.summary dt{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+.summary dd{margin-top:3px;font-size:13px}
+.span2{grid-column:span 2}
+.tools{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.tools .field{flex:1 1 240px}
+.lines{flex:1;min-height:160px;overflow:auto;border:1px solid var(--border);border-radius:4px}
+.lines .tbl td{height:36px}
+.d-foot{flex:none;padding:12px 20px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--surface)}
+.d-foot .hint{flex:1 1 240px}
+.kindline{font-size:13px;color:var(--muted)}
+.kindline strong{color:var(--ink)}
+.note{background:var(--tint);border:1px solid var(--border);border-left:2px solid var(--wine);border-radius:4px;padding:10px 12px;font-size:13px}
+.tbl .qty{width:92px;text-align:right;font-variant-numeric:tabular-nums;min-height:36px;padding:5px 8px}
+.cat-wrap{max-height:288px;overflow:auto;border:1px solid var(--border);border-radius:4px}
+.cat-wrap .tbl th{background:var(--surface)}
+.strip{border:1px solid var(--border);border-radius:4px;background:var(--page);padding:10px 12px;display:grid;gap:8px}
+.strip-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:3px 4px 3px 8px;font-size:12px}
+.chip button{border:0;background:transparent;padding:2px 6px;min-height:24px;font-size:14px;line-height:1;color:var(--muted)}
+.chip button:hover{background:var(--tint);color:var(--wine)}
+.totalbar{display:flex;align-items:center;gap:8px}
+.totalbar small{display:block}
+.totalbar strong{font-size:18px;font-variant-numeric:tabular-nums}
+.reviewbox{border:1px solid var(--border);border-radius:4px;max-height:240px;overflow:auto}
+.modal-backdrop{position:fixed;inset:0;background:rgb(36 33 36 / 45%);z-index:40;display:grid;place-items:center;padding:16px}
+.modal{width:min(560px,94vw);background:var(--surface);border:1px solid var(--border);border-radius:6px;box-shadow:0 -4px 24px #24212433;max-height:calc(100vh - 32px);overflow:auto;display:flex;flex-direction:column}
+.modal-body{padding:16px 20px;display:grid;gap:12px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+@media(max-width:767px){
+  aside.nav{position:static;width:auto}
+  aside.nav .identity{display:none}
+  nav.links{grid-template-columns:repeat(2,1fr)}
+  .top{position:static;left:auto}
+  main{margin-left:0;padding:16px}
+  .drawer,.drawer.capture,.modal{width:100%;height:100%}
+  .summary,.summary.compact{grid-template-columns:1fr}
+  .span2{grid-column:auto}
+  .panel{padding:12px}
+}
+</style>
+</head>
+<body data-surface="history">
+<a class="skip" href="#main">Ir al contenido</a>
+
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand">
+      <span class="logo">L</span>
+      <div><strong>Luson</strong><small>Gestión de inventario</small></div>
+    </div>
+    <nav class="links" aria-label="Navegación principal">
+      <button type="button">Inventario</button>
+      <button type="button">Transferencias</button>
+      <button type="button">Ingresos</button>
+      <button type="button" class="active" aria-current="page">Ajustes</button>
+      <button type="button">Administración</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacen</strong><small>Almacén · Administrador único</small></div>
+</aside>
+
+<header class="top">
+  <strong>Ajustes de stock</strong>
+  <div class="topctl">
+    <span class="toplabel">Superficie</span>
+    <div class="seg" role="group" aria-label="Superficies del artboard">
+      <button type="button" class="surface-btn" data-surface="history" aria-pressed="true">1 Historial</button>
+      <button type="button" class="surface-btn" data-surface="doc" aria-pressed="false">2 Documento</button>
+      <button type="button" class="surface-btn" data-surface="capture" aria-pressed="false">3 Captura</button>
+      <button type="button" class="surface-btn" data-surface="reversal" aria-pressed="false">4 Contra-asiento</button>
+    </div>
+    <label>Historial<select id="hist-state"><option value="ready">Listo</option><option value="loading">Cargando</option><option value="error">Error</option><option value="empty">Vacío</option></select></label>
+    <label>Catálogo<select id="cat-state"><option value="ready">Listo</option><option value="loading">Cargando</option><option value="error">Error</option><option value="empty">Vacío</option></select></label>
+  </div>
+</header>
+
+<main id="main">
+  <div class="heading">
+    <div>
+      <small class="eyebrow">ALMACÉN / AJUSTES</small>
+      <h1 id="adjustment-title">Historial de ajustes</h1>
+      <p>Cada ajuste es un documento inmutable con el esperado, lo contado y la diferencia. Las correcciones son contra-asientos.</p>
+      <p class="hint">El ajuste mueve el stock vendible de <strong>Almacén</strong>.</p>
+    </div>
+    <button type="button" class="primary" id="new-adjustment">Nuevo ajuste</button>
+  </div>
+
+  <section class="panel" aria-labelledby="history-title">
+    <div class="panel-head">
+      <div>
+        <h2 id="history-title">Documentos</h2>
+        <p class="hint">Abrí un documento para ver sus líneas con esperado, contado y diferencia.</p>
+      </div>
+      <span class="tag" id="history-count">38 documentos</span>
+    </div>
+
+    <div class="filters">
+      <label class="grow">Buscar documento<input id="hist-search" type="search" placeholder="N.º, motivo o detalle"></label>
+      <label>Tipo<select id="hist-kind"><option value="all">Todos los tipos</option><option value="battery">Baterías</option><option value="other">Otros productos</option></select></label>
+    </div>
+
+    <div class="tbl-wrap" id="hist-wrap">
+      <table class="tbl">
+        <caption class="sr-only">Historial de ajustes de Almacén</caption>
+        <thead><tr><th scope="col">Documento</th><th scope="col">Tipo</th><th scope="col">Fecha</th><th scope="col">Motivo</th><th scope="col" class="num">Líneas</th><th scope="col" class="num">Diferencia</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
+        <tbody id="hist-body">
+          <tr data-kind="battery"><td><button type="button" class="linklike" data-opendoc>#482</button></td><td><span class="tag">Baterías</span></td><td>16/12/2026<small>14:20</small></td><td>Conteo físico periódico<small>Conteo de cierre de semana</small></td><td class="num">87</td><td class="num"><span class="delta-neg">-42</span></td><td><span class="tag ok">Aplicado</span></td><td><button type="button" class="btn-sm" data-reversal aria-label="Revertir ajuste #482">Revertir</button></td></tr>
+          <tr data-kind="battery"><td><button type="button" class="linklike" data-opendoc>#481</button></td><td><span class="tag">Baterías</span></td><td>16/12/2026<small>11:05</small></td><td>Diferencia detectada en preparación<small>Revisión de pedido mayorista</small></td><td class="num">12</td><td class="num"><span class="delta-pos">+6</span></td><td><span class="tag counter">Contra-asiento</span></td><td class="muted">—</td></tr>
+          <tr data-kind="battery"><td><button type="button" class="linklike" data-opendoc>#480</button></td><td><span class="tag">Baterías</span></td><td>15/12/2026<small>17:40</small></td><td>Conteo físico periódico</td><td class="num">87</td><td class="num"><span class="delta-pos">+42</span></td><td><span class="tag">Revertido</span></td><td class="muted">—</td></tr>
+          <tr data-kind="other"><td><button type="button" class="linklike" data-opendoc>#479</button></td><td><span class="tag">Otros productos</span></td><td>15/12/2026<small>10:12</small></td><td>Merma o rotura<small>Agua acidulada derramada en estante</small></td><td class="num">4</td><td class="num"><span class="delta-neg">-3</span></td><td><span class="tag ok">Aplicado</span></td><td><button type="button" class="btn-sm" data-reversal aria-label="Revertir ajuste #479">Revertir</button></td></tr>
+          <tr data-kind="battery"><td><button type="button" class="linklike" data-opendoc>#478</button></td><td><span class="tag">Baterías</span></td><td>14/12/2026<small>16:30</small></td><td>Otro<small>Reclasificación de exhibición</small></td><td class="num">23</td><td class="num"><span class="delta-neg">-8</span></td><td><span class="tag ok">Aplicado</span></td><td><button type="button" class="btn-sm" data-reversal aria-label="Revertir ajuste #478">Revertir</button></td></tr>
+          <tr data-kind="battery"><td><button type="button" class="linklike" data-opendoc>#477</button></td><td><span class="tag">Baterías</span></td><td>13/12/2026<small>09:15</small></td><td>Conteo físico periódico</td><td class="num">31</td><td class="num"><span class="delta-pos">+4</span></td><td><span class="tag">Revertido</span></td><td class="muted">—</td></tr>
+          <tr data-kind="other"><td><button type="button" class="linklike" data-opendoc>#476</button></td><td><span class="tag">Otros productos</span></td><td>12/12/2026<small>15:55</small></td><td>Conteo físico periódico</td><td class="num">9</td><td class="num"><span class="delta-pos">+2</span></td><td><span class="tag ok">Aplicado</span></td><td><button type="button" class="btn-sm" data-reversal aria-label="Revertir ajuste #476">Revertir</button></td></tr>
+          <tr data-kind="battery"><td><button type="button" class="linklike" data-opendoc>#475</button></td><td><span class="tag">Baterías</span></td><td>11/12/2026<small>12:05</small></td><td>Merma o rotura<small>Bornes sulfatados en estante</small></td><td class="num">6</td><td class="num"><span class="delta-neg">-5</span></td><td><span class="tag ok">Aplicado</span></td><td><button type="button" class="btn-sm" data-reversal aria-label="Revertir ajuste #475">Revertir</button></td></tr>
+          <tr data-kind="battery"><td><button type="button" class="linklike" data-opendoc>#474</button></td><td><span class="tag">Baterías</span></td><td>10/12/2026<small>18:20</small></td><td>Diferencia detectada en preparación</td><td class="num">18</td><td class="num"><span class="delta-neg">-2</span></td><td><span class="tag counter">Contra-asiento</span></td><td class="muted">—</td></tr>
+          <tr data-kind="other"><td><button type="button" class="linklike" data-opendoc>#473</button></td><td><span class="tag">Otros productos</span></td><td>09/12/2026<small>08:40</small></td><td>Otro<small>Devolución de cliente a stock</small></td><td class="num">2</td><td class="num"><span class="delta-pos">+1</span></td><td><span class="tag ok">Aplicado</span></td><td><button type="button" class="btn-sm" data-reversal aria-label="Revertir ajuste #473">Revertir</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p class="msg" id="hist-loading" hidden>Consultando el historial de ajustes…</p>
+    <p role="alert" class="msg" id="hist-error" hidden>No se pudo consultar el historial de ajustes. Revisá la conexión e intentá de nuevo. <button type="button" class="btn-sm" id="hist-retry">Reintentar historial</button></p>
+    <p class="msg" id="hist-empty" hidden>Todavía no hay ajustes registrados.</p>
+    <p role="status" class="status" id="hist-status"></p>
+
+    <div class="pager" id="hist-pager">
+      <label>Ajustes por página<select id="hist-size"><option value="10" selected>10</option><option value="25">25</option><option value="50">50</option></select></label>
+      <span id="hist-range">1–10 de 38</span>
+      <div class="pgs">
+        <button type="button" class="btn-sm" id="hist-prev" disabled>Anterior</button>
+        <button type="button" class="btn-sm" id="hist-next">Siguiente</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="backdrop" id="doc-backdrop" hidden></div>
+<aside class="drawer" id="doc-drawer" role="dialog" aria-modal="true" aria-labelledby="doc-title" hidden>
+  <header>
+    <div>
+      <h2 id="doc-title">Ajuste #482</h2>
+      <p class="hint"><span class="tag ok">Aplicado</span> <span class="tag">Baterías</span> <span class="tag">87 líneas</span></p>
+    </div>
+    <button type="button" class="iconbtn" id="doc-close" aria-label="Cerrar documento">×</button>
+  </header>
+  <div class="drawer-body noscroll">
+    <dl class="summary">
+      <div><dt>Documento</dt><dd>#482</dd></div>
+      <div><dt>Fecha</dt><dd>16/12/2026</dd></div>
+      <div><dt>Tipo</dt><dd>Baterías</dd></div>
+      <div><dt>Diferencia total</dt><dd><span class="delta-neg">-42</span></dd></div>
+      <div class="span2"><dt>Motivo</dt><dd>Conteo físico periódico</dd></div>
+      <div class="span2"><dt>Detalle</dt><dd>Conteo de cierre de semana</dd></div>
+    </dl>
+    <div class="tools">
+      <label class="field grow">Buscar variante<input id="doc-search" type="search" placeholder="NS40ZL, TOYO, 45 Ah"></label>
+      <span class="tag" id="doc-count" aria-live="polite">87 líneas</span>
+    </div>
+    <div class="lines" id="doc-lines">
+      <table class="tbl">
+        <caption class="sr-only">Líneas del ajuste #482 con esperado, contado y diferencia</caption>
+        <thead><tr><th scope="col">Producto</th><th scope="col">Capacidad</th><th scope="col">Polaridad</th><th scope="col" class="num">Esperado</th><th scope="col" class="num">Contado</th><th scope="col" class="num">Diferencia</th></tr></thead>
+        <tbody id="doc-body"></tbody>
+      </table>
+    </div>
+  </div>
+  <footer class="d-foot">
+    <p class="hint">El esperado es la foto del momento del ajuste: el stock actual puede haber cambiado.</p>
+    <div class="actions">
+      <button type="button" id="doc-close2">Cerrar</button>
+      <button type="button" class="primary" data-reversal aria-label="Revertir ajuste #482">Revertir</button>
+    </div>
+  </footer>
+</aside>
+<div class="backdrop" id="cap-backdrop" hidden></div>
+<aside class="drawer capture" id="cap-drawer" role="dialog" aria-modal="true" aria-labelledby="cap-title" hidden>
+  <header>
+    <div>
+      <h2 id="cap-title">Nuevo ajuste</h2>
+      <p class="hint">Almacén · un documento puntual por conteo</p>
+    </div>
+    <button type="button" class="iconbtn" id="cap-close" aria-label="Cerrar el ajuste">×</button>
+  </header>
+  <div class="drawer-body" id="cap-body">
+    <div class="seg" role="tablist" aria-label="Tipo de producto del ajuste">
+      <button type="button" role="tab" data-kind="battery" aria-selected="true">Baterías</button>
+      <button type="button" role="tab" data-kind="other" aria-selected="false">Otros productos</button>
+    </div>
+    <p class="kindline">Este ajuste es de <strong id="cap-kindlabel">Baterías</strong>. Un documento nunca mezcla los dos tipos.<span id="cap-kindwarn" hidden> Cambiar el tipo pide confirmación y descarta el borrador.</span></p>
+    <div class="note" role="note">Conteo ciego. No se muestra el stock esperado. Cargá lo que contaste; la diferencia se conoce al aplicar.</div>
+
+    <div class="step-count" id="step-count">
+      <label class="field">Buscar variante<input id="cat-search" type="search" placeholder="NS40ZL, TOYO, 45 Ah"></label>
+      <div id="cat-area">
+        <p class="msg" id="cat-loading" hidden>Consultando el catálogo de Almacén…</p>
+        <p role="alert" class="msg" id="cat-error" hidden>No se pudo consultar el catálogo del local. Revisá la conexión e intentá de nuevo. <button type="button" class="btn-sm" id="cat-retry">Reintentar catálogo</button></p>
+        <p class="msg" id="cat-empty" hidden>Sin variantes para esa búsqueda.</p>
+        <div id="cat-ready">
+          <div class="cat-wrap">
+            <table class="tbl">
+              <caption class="sr-only">Variantes del catálogo de Almacén para contar</caption>
+              <thead id="cat-head"></thead>
+              <tbody id="cat-body"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span id="cat-range">1–25 de 87 variantes</span>
+            <div class="pgs">
+              <button type="button" class="btn-sm" id="cat-prev" disabled>Anterior</button>
+              <span id="cat-page">Página 1 de 4</span>
+              <button type="button" class="btn-sm" id="cat-next">Siguiente</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="strip" aria-live="polite">
+        <div class="strip-head"><strong id="strip-count">3 variantes contadas</strong><span class="hint">Se conservan al cambiar de página.</span></div>
+        <div class="chips" id="strip-chips"></div>
+      </div>
+    </div>
+
+    <div class="step-review" id="step-review" hidden>
+      <h3>Revisar líneas contadas</h3>
+      <div class="reviewbox">
+        <table class="tbl">
+          <caption class="sr-only">Líneas contadas antes de aplicar el ajuste</caption>
+          <thead><tr id="rev-head"></tr></thead>
+          <tbody id="rev-body"></tbody>
+        </table>
+      </div>
+      <label class="field">Motivo del ajuste
+        <select id="cap-reason">
+          <option value="">Elegí un motivo</option>
+          <option>Conteo físico periódico</option>
+          <option>Merma o rotura</option>
+          <option>Diferencia detectada en preparación</option>
+          <option>Otro</option>
+        </select>
+      </label>
+      <p role="status" class="status" id="cap-status"></p>
+    </div>
+  </div>
+  <footer class="d-foot" id="cap-foot-count">
+    <button type="button" id="cap-cancel">Cancelar</button>
+    <button type="button" class="primary" id="cap-review-btn" disabled>Revisar líneas contadas (3)</button>
+  </footer>
+  <footer class="d-foot" id="cap-foot-review" hidden>
+    <div class="totalbar"><span><small id="rev-total-label">Variantes contadas</small><strong id="rev-total">3</strong></span></div>
+    <div class="actions">
+      <button type="button" id="cap-back">Volver a contar</button>
+      <button type="button" class="primary" id="cap-apply">Aplicar ajuste</button>
+    </div>
+  </footer>
+</aside>
+<div class="modal-backdrop" id="rev-backdrop" hidden>
+  <section class="modal" role="dialog" aria-modal="true" aria-labelledby="rev-title" aria-describedby="rev-note">
+    <header>
+      <div>
+        <h2 id="rev-title">Registrar contra-asiento</h2>
+        <p class="hint">Documento #482 · 16/12/2026</p>
+      </div>
+      <button type="button" class="iconbtn" id="rev-close" aria-label="Cerrar contra-asiento">×</button>
+    </header>
+    <div class="modal-body">
+      <dl class="summary compact">
+        <div><dt>Motivo del original</dt><dd>Conteo físico periódico</dd></div>
+        <div><dt>Líneas</dt><dd>87</dd></div>
+        <div><dt>Diferencia del original</dt><dd><span class="delta-neg">-42</span></dd></div>
+        <div><dt>Diferencia del contra-asiento</dt><dd><span class="delta-pos">+42</span></dd></div>
+      </dl>
+      <p id="rev-note" class="hint">Se registra un documento nuevo con las líneas espejadas y este motivo. El original nunca cambia: ambos documentos quedan visibles en el historial.</p>
+      <label class="field">Motivo del contra-asiento
+        <select id="rev-motive" required>
+          <option value="">Elegí un motivo</option>
+          <option>Conteo físico periódico</option>
+          <option>Merma o rotura</option>
+          <option>Diferencia detectada en preparación</option>
+          <option>Otro</option>
+        </select>
+      </label>
+      <p class="hint">Obligatorio: elegí uno de los motivos de la lista.</p>
+      <p role="alert" class="msg" id="rev-err" hidden></p>
+      <p role="status" class="status" id="rev-status"></p>
+    </div>
+    <footer class="d-foot">
+      <button type="button" id="rev-cancel">Cancelar</button>
+      <button type="button" class="primary" id="rev-confirm">Confirmar contra-asiento</button>
+    </footer>
+  </section>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const brands=['TOYO','SGD','TOYO'];
+const models=[['NS40ZL',35],['NS40ZL',45],['NS60L',45],['55B24L',50],['55B24L',60],['65B24L',65],['75D23L',75],['95D31L',90],['N70ZL',80],['N100ZL',100]];
+const pols=['Derecha','Izquierda'];
+const pat=[0,0,-1,-2,1,0,-3,0,2,-1,0,0,1,-4,0,0];
+const variants=[],docLines=[];
+for(let i=0;i<87;i++){
+  const m=models[(i*3+Math.floor(i/7))%models.length];
+  variants.push({id:i+1,name:brands[i%3]+' '+m[0],cap:m[1],pol:pols[i%2]});
+}
+for(let i=0;i<87;i++){
+  const v=variants[i],diff=pat[i%pat.length],exp=10+((i*7)%23),cnt=Math.max(0,exp+diff);
+  docLines.push({...v,exp,cnt,diff:cnt-exp});
+}
+const sum=docLines.reduce((a,l)=>a+l.diff,0),need=-42-sum,last=docLines[86];
+last.exp=40;last.cnt=40+need;last.diff=need;
+const signed=n=>(n>0?'+':'')+n;
+const deltaClass=d=>d>0?'delta-pos':d<0?'delta-neg':'delta-zero';
+
+function renderDoc(q){
+  const term=(q||'').trim().toLowerCase();
+  const rows=docLines.filter(l=>!term||(l.name+' '+l.cap+' '+l.pol).toLowerCase().includes(term));
+  $('#doc-body').innerHTML=rows.map(l=>'<tr><td><strong>'+l.name+'</strong></td><td>'+l.cap+' Ah</td><td>'+l.pol+'</td><td class="num">'+l.exp+'</td><td class="num">'+l.cnt+'</td><td class="num"><span class="'+deltaClass(l.diff)+'">'+signed(l.diff)+'</span></td></tr>').join('');
+  $('#doc-count').textContent=term?rows.length+' de 87 líneas':'87 líneas';
+}
+renderDoc('');
+$('#doc-search').addEventListener('input',e=>renderDoc(e.target.value));
+
+const histRows=[...document.querySelectorAll('#hist-body tr')];
+function filterHistory(){
+  const q=$('#hist-search').value.trim().toLowerCase(),k=$('#hist-kind').value;
+  let n=0;
+  histRows.forEach(r=>{
+    const ok=(k==='all'||r.dataset.kind===k)&&(!q||r.textContent.toLowerCase().includes(q));
+    r.hidden=!ok; if(ok)n++;
+  });
+  $('#history-count').textContent=(q||k!=='all')?n+' de 38 documentos':'38 documentos';
+}
+$('#hist-search').addEventListener('input',filterHistory);
+$('#hist-kind').addEventListener('change',filterHistory);
+
+function setHistState(s){
+  $('#hist-wrap').hidden=s!=='ready';
+  $('#hist-pager').hidden=s!=='ready';
+  $('#hist-loading').hidden=s!=='loading';
+  $('#hist-error').hidden=s!=='error';
+  $('#hist-empty').hidden=s!=='empty';
+  if(s==='ready')filterHistory();
+}
+$('#hist-state').addEventListener('change',e=>setHistState(e.target.value));
+$('#hist-retry').addEventListener('click',()=>{$('#hist-state').value='ready';setHistState('ready');});
+$('#hist-size').addEventListener('change',e=>{
+  const size=Number(e.target.value);
+  $('#hist-range').textContent=size>=50?'1–38 de 38':'1–'+size+' de 38';
+  $('#hist-next').disabled=size>=50;
+});
+
+const otherVariants=[
+  {id:101,name:'Agua acidulada, 5 L',detail:'Ácido sulfúrico diluido'},
+  {id:102,name:'Terminal de cobre',detail:'Ojo 10 mm'},
+  {id:103,name:'Caja de cartón reforzada',detail:'40 x 30 cm'},
+  {id:104,name:'Etiqueta térmica',detail:'Rollo 100 x 150 mm'},
+  {id:105,name:'Borne protector',detail:'Rojo, par'},
+  {id:106,name:'Asa de transporte',detail:'Nylon, par'}
+];
+let capKind='battery',catPage=1,step='count';
+const counted=new Map([[1,12],[4,8],[7,4]]);
+const allVariants=variants.concat(otherVariants);
+const capItems=()=>capKind==='battery'?variants:otherVariants;
+const capSearch=()=>$('#cat-search').value.trim().toLowerCase();
+const byId=id=>allVariants.find(v=>v.id===id)||{id,name:'Variante '+id,cap:'',pol:'',detail:''};
+function filteredCat(){
+  const q=capSearch();
+  return capItems().filter(v=>!q||(v.name+' '+(v.detail||'')+' '+v.cap+' '+v.pol).toLowerCase().includes(q));
+}
+function renderCat(){
+  const all=filteredCat(),size=25,pages=Math.max(1,Math.ceil(all.length/size));
+  catPage=Math.min(Math.max(1,catPage),pages);
+  const slice=all.slice((catPage-1)*size,catPage*size);
+  const battery=capKind==='battery';
+  $('#cat-head').innerHTML=battery
+    ?'<tr><th scope="col">Producto</th><th scope="col">Capacidad</th><th scope="col">Polaridad</th><th scope="col" class="num">Contado</th></tr>'
+    :'<tr><th scope="col">Producto</th><th scope="col">Detalle</th><th scope="col" class="num">Contado</th></tr>';
+  $('#cat-body').innerHTML=slice.map(v=>{
+    const val=counted.has(v.id)?counted.get(v.id):'';
+    const input='<input class="qty" type="number" inputmode="numeric" min="0" step="1" placeholder="—" aria-label="Contado de '+v.name+'" data-count="'+v.id+'" value="'+val+'">';
+    return battery
+      ?'<tr><td><strong>'+v.name+'</strong></td><td>'+v.cap+' Ah</td><td>'+v.pol+'</td><td class="num">'+input+'</td></tr>'
+      :'<tr><td><strong>'+v.name+'</strong></td><td>'+v.detail+'</td><td class="num">'+input+'</td></tr>';
+  }).join('');
+  const start=all.length?(catPage-1)*size+1:0,end=Math.min(catPage*size,all.length);
+  $('#cat-range').textContent=start+'–'+end+' de '+all.length+' '+(battery?'variantes':'productos');
+  $('#cat-page').textContent='Página '+catPage+' de '+pages;
+  $('#cat-prev').disabled=catPage<=1;
+  $('#cat-next').disabled=catPage>=pages;
+}
+function applyCatState(){
+  const st=$('#cat-state').value;
+  $('#cat-loading').hidden=st!=='loading';
+  $('#cat-error').hidden=st!=='error';
+  $('#cat-ready').hidden=true;
+  $('#cat-empty').hidden=true;
+  if(st!=='ready')return;
+  if(!filteredCat().length){
+    $('#cat-empty').hidden=false;
+    $('#cat-empty').textContent=capKind==='other'?'Sin productos para esa búsqueda.':'Sin variantes para esa búsqueda.';
+    return;
+  }
+  $('#cat-ready').hidden=false;
+  renderCat();
+}
+function updateStrip(){
+  const entries=[...counted.entries()];
+  const word=capKind==='other'?'productos contados':'variantes contadas';
+  $('#strip-count').textContent=entries.length+' '+word;
+  $('#strip-chips').innerHTML=entries.map(([id,n])=>{
+    const v=byId(id);
+    return '<span class="chip">'+v.name+' · '+n+'<button type="button" data-remove="'+id+'" aria-label="Quitar '+v.name+'">×</button></span>';
+  }).join('')||'<span class="hint">Sin líneas contadas todavía.</span>';
+  $('#cap-review-btn').disabled=entries.length===0;
+  $('#cap-review-btn').textContent='Revisar líneas contadas ('+entries.length+')';
+}
+function renderReview(){
+  const entries=[...counted.entries()],battery=capKind==='battery';
+  $('#rev-head').innerHTML=battery
+    ?'<th scope="col">Producto</th><th scope="col">Capacidad</th><th scope="col">Polaridad</th><th scope="col" class="num">Contado</th>'
+    :'<th scope="col">Producto</th><th scope="col">Detalle</th><th scope="col" class="num">Contado</th>';
+  $('#rev-body').innerHTML=entries.map(([id,n])=>{
+    const v=byId(id);
+    return battery
+      ?'<tr><td><strong>'+v.name+'</strong></td><td>'+v.cap+' Ah</td><td>'+v.pol+'</td><td class="num">'+n+'</td></tr>'
+      :'<tr><td><strong>'+v.name+'</strong></td><td>'+v.detail+'</td><td class="num">'+n+'</td></tr>';
+  }).join('');
+  $('#rev-total-label').textContent=capKind==='other'?'Productos contados':'Variantes contadas';
+  $('#rev-total').textContent=entries.length;
+}
+function showStep(s){
+  step=s;
+  $('#step-count').hidden=s!=='count';
+  $('#step-review').hidden=s!=='review';
+  $('#cap-foot-count').hidden=s!=='count';
+  $('#cap-foot-review').hidden=s!=='review';
+  if(s==='review')renderReview();
+}
+
+$('#cat-body').addEventListener('input',e=>{
+  const el=e.target;
+  if(!el.dataset.count)return;
+  const id=Number(el.dataset.count);
+  if(el.value.trim()===''||Number.isNaN(Number(el.value)))counted.delete(id);
+  else counted.set(id,Math.max(0,Number(el.value)));
+  updateStrip();
+  if(step==='review')renderReview();
+});
+document.querySelectorAll('#cap-body [role="tab"]').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    if(capKind===btn.dataset.kind)return;
+    capKind=btn.dataset.kind;
+    document.querySelectorAll('#cap-body [role="tab"]').forEach(b=>b.setAttribute('aria-selected',b===btn?'true':'false'));
+    $('#cap-kindlabel').textContent=capKind==='battery'?'Baterías':'Otros productos';
+    $('#cap-kindwarn').hidden=true;
+    $('#cat-search').value='';
+    $('#cat-search').parentElement.childNodes[0].textContent=capKind==='other'?'Buscar producto':'Buscar variante';
+    $('#cat-search').placeholder=capKind==='other'?'Agua acidulada, 5 L':'NS40ZL, TOYO, 45 Ah';
+    counted.clear();catPage=1;showStep('count');updateStrip();applyCatState();
+  });
+});
+$('#cat-search').addEventListener('input',()=>{catPage=1;applyCatState();});
+$('#cat-prev').addEventListener('click',()=>{catPage--;renderCat();});
+$('#cat-next').addEventListener('click',()=>{catPage++;renderCat();});
+$('.strip').addEventListener('click',e=>{
+  const b=e.target.closest('[data-remove]');
+  if(!b)return;
+  counted.delete(Number(b.dataset.remove));
+  updateStrip();
+  if($('#cat-state').value==='ready')renderCat();
+  if(step==='review')renderReview();
+});
+$('#cat-state').addEventListener('change',applyCatState);
+$('#cat-retry').addEventListener('click',()=>{$('#cat-state').value='ready';applyCatState();});
+$('#cap-review-btn').addEventListener('click',()=>{showStep('review');$('#cap-reason').focus();});
+$('#cap-back').addEventListener('click',()=>{showStep('count');$('#cat-search').focus();});
+$('#cap-apply').addEventListener('click',()=>{
+  const reason=$('#cap-reason'),st=$('#cap-status');
+  if(!reason.value){st.textContent='Elegí un motivo del ajuste antes de aplicar.';reason.focus();return;}
+  st.textContent='Aplicando ajuste…';
+});
+const docBd=$('#doc-backdrop'),docDr=$('#doc-drawer'),capBd=$('#cap-backdrop'),capDr=$('#cap-drawer'),revBd=$('#rev-backdrop');
+function setSurface(s){
+  document.body.dataset.surface=s;
+  document.querySelectorAll('.surface-btn').forEach(b=>b.setAttribute('aria-pressed',b.dataset.surface===s?'true':'false'));
+  docBd.hidden=!(s==='doc'||s==='reversal');
+  docDr.hidden=!(s==='doc'||s==='reversal');
+  capBd.hidden=s!=='capture';
+  capDr.hidden=s!=='capture';
+  revBd.hidden=s!=='reversal';
+  if(s==='doc')$('#doc-close').focus();
+  else if(s==='capture')$('#cap-close').focus();
+  else if(s==='reversal'){$('#rev-err').hidden=true;$('#rev-status').textContent='';$('#rev-motive').value='';$('#rev-motive').focus();}
+  else $('#new-adjustment').focus();
+}
+document.querySelectorAll('.surface-btn').forEach(b=>b.addEventListener('click',()=>setSurface(b.dataset.surface)));
+$('#hist-body').addEventListener('click',e=>{
+  if(e.target.closest('[data-reversal]')){setSurface('reversal');return;}
+  if(e.target.closest('button')&&!e.target.closest('[data-opendoc]'))return;
+  setSurface('doc');
+});
+$('#doc-drawer').addEventListener('click',e=>{if(e.target.closest('[data-reversal]'))setSurface('reversal');});
+$('#new-adjustment').addEventListener('click',()=>{showStep('count');applyCatState();updateStrip();setSurface('capture');});
+$('#doc-close').addEventListener('click',()=>setSurface('history'));
+$('#doc-close2').addEventListener('click',()=>setSurface('history'));
+$('#cap-close').addEventListener('click',()=>setSurface('history'));
+$('#cap-cancel').addEventListener('click',()=>setSurface('history'));
+$('#rev-close').addEventListener('click',()=>setSurface('doc'));
+$('#rev-cancel').addEventListener('click',()=>setSurface('doc'));
+$('#rev-confirm').addEventListener('click',()=>{
+  const val=$('#rev-motive').value,err=$('#rev-err'),st=$('#rev-status');
+  if(!val){err.hidden=false;err.textContent='El motivo del contra-asiento es obligatorio: elegí uno de los motivos de la lista.';st.textContent='';return;}
+  err.hidden=true;
+  st.textContent='Registrando contra-asiento…';
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  const s=document.body.dataset.surface;
+  if(s==='reversal')setSurface('doc');
+  else if(s==='doc'||s==='capture')setSurface('history');
+});
+updateStrip();
+applyCatState();
+</script>
+</body>
+</html>

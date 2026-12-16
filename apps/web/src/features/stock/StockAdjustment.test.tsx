@@ -21,8 +21,8 @@ const catalogItem = (variant_id: number, model: string, capacity = '35', polarit
 const productItem = (variant_id: number, name: string, detail: string) => ({
   variant_id, catalog_entry_id: 3, kind: 'other', name, detail, battery: null,
   fields: [{ name: 'volumen en L', kind: 'number', unit: 'L', number: '5' }] });
-const catalogReply = (items: readonly Record<string, unknown>[]) => json(JSON.stringify({
-  page: 1, page_size: 25, total_variants: items.length, items }));
+const catalogReply = (items: readonly Record<string, unknown>[], page = 1, total = items.length) =>
+  json(JSON.stringify({ page, page_size: 25, total_variants: total, items }));
 const defaultCatalog = [
   catalogItem(4, 'NS40ZL', '35', 'L', 'CAR'), catalogItem(7, 'NS60L', '45', 'L'),
 ];
@@ -90,7 +90,7 @@ const counterReply = (reason = 'Otro') => json(JSON.stringify({
 }), 201);
 
 function harness(options: {
-  catalog?: (search: string, kind: string) => Response | Promise<Response>;
+  catalog?: (search: string, kind: string, page: number) => Response | Promise<Response>;
   history?: (query: URLSearchParams) => Response | Promise<Response>;
   create?: (body: string) => Response | Promise<Response>;
   detail?: (id: string) => Response | Promise<Response>;
@@ -104,7 +104,8 @@ function harness(options: {
       const query = new URL(url, 'http://localhost').searchParams;
       const search = query.get('search') ?? '';
       const kind = query.get('kind') ?? '';
-      return options.catalog?.(search, kind) ?? (kind === 'other'
+      const page = Number(query.get('page') ?? '1');
+      return options.catalog?.(search, kind, page) ?? (kind === 'other'
         ? catalogReply(search === 'nada' ? [] : defaultProducts)
         : catalogReply(search === 'NS60'
           ? [catalogItem(7, 'NS60L', '45')] : search === 'nada' ? [] : defaultCatalog));
@@ -139,8 +140,11 @@ const openDrawer = async () => {
   return screen.getByRole('dialog', { name: 'Nuevo ajuste' });
 };
 const countedBox = (drawer: HTMLElement, label: string) => within(drawer).getByLabelText(`Contado de ${label}`);
+const reviewButton = (drawer: HTMLElement) => within(drawer).getByRole('button', { name: /Revisar líneas contadas/ });
 const applyButton = (drawer: HTMLElement) => within(drawer).getByRole('button', { name: 'Aplicar ajuste' });
+const reviewLines = (drawer: HTMLElement) => fireEvent.click(reviewButton(drawer));
 const historyStatus = () => within(historial()).getByRole('status');
+const documentDialog = (id: number) => screen.getByRole('dialog', { name: `Ajuste #${id}` });
 
 describe('adjustment history', () => {
   it('lists the newest document first with its state, line count and difference', async () => {
@@ -239,21 +243,102 @@ describe('adjustment history', () => {
     expect(panel.querySelector('table[data-kind="other"]')!.textContent).not.toContain('45 Ah');
   });
 
-  it('expands a document in place with expected, counted and difference', async () => {
+  it('opens a document in a side drawer with expected, counted and difference', async () => {
     const h = harness();
     await ready(h);
     expect(document.getElementById('adjustment-lines-6')).toBeNull();
     fireEvent.click(disclosure(6));
     expect(disclosure(6)).toHaveAttribute('aria-expanded', 'true');
-    const panel = document.getElementById('adjustment-lines-6')!;
-    expect(await within(panel).findByText('TOYO · NS60L')).toBeInTheDocument();
+    const dialog = documentDialog(6);
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(document.getElementById('adjustment-lines-6')).toBe(dialog);
+    expect(await within(dialog).findByText('TOYO · NS60L')).toBeInTheDocument();
     expect(h.details().map(call => call.url)).toEqual(['/api/stock-adjustments/6']);
-    const lines = within(panel).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell').map(cell => cell.textContent));
+    const lines = within(dialog).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell').map(cell => cell.textContent));
     expect(lines).toEqual([['TOYO · NS60L', '45 Ah', 'L', '18', '14', '-4']]);
-    expect(within(panel).getByText(/El esperado es la foto del momento del ajuste/)).toBeInTheDocument();
-    fireEvent.click(disclosure(6));
+    expect(within(dialog).getByText(/El esperado es la foto del momento del ajuste/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
     expect(document.getElementById('adjustment-lines-6')).toBeNull();
     expect(disclosure(6)).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('closes the document drawer by clicking its backdrop, never from inside the drawer', async () => {
+    const h = harness();
+    await ready(h);
+    fireEvent.click(disclosure(6));
+    const dialog = documentDialog(6);
+    expect(await within(dialog).findByText('TOYO · NS60L')).toBeInTheDocument();
+    const backdrop = dialog.parentElement as HTMLElement;
+    expect(backdrop).toHaveClass('adjustment-drawer-backdrop');
+    // A click inside the panel never closes it, not even over the backdrop wrapper.
+    fireEvent.click(within(dialog).getByText('TOYO · NS60L'));
+    expect(document.getElementById('adjustment-lines-6')).toBe(dialog);
+    fireEvent.click(backdrop);
+    expect(document.getElementById('adjustment-lines-6')).toBeNull();
+    expect(disclosure(6)).toHaveAttribute('aria-expanded', 'false');
+    expect(disclosure(6)).toHaveFocus();
+  });
+
+  it('searches the lines of the open document and counts them live', async () => {
+    const h = harness({
+      history: () => historyReply([summary({ id: 9, reason: motive, detail: 'pasillo 2', lines: 2, total_difference: -6 })]),
+      detail: () => detailReply({ id: 9, reason: motive, detail: 'pasillo 2', created_at: '2026-11-05T14:20:00Z',
+        lines: [
+          detailLine({ variant_id: 4, catalog_entry_id: 1, name: 'CAR · NS40ZL', detail: '35 Ah · L',
+            battery: { brand: 'CAR', model: 'NS40ZL', capacity_ah: '35', polarity: 'L' },
+            expected_quantity: 18, counted_quantity: 12, difference: -6 }),
+          detailLine({ variant_id: 7, expected_quantity: 0, counted_quantity: 0, difference: 0 }),
+        ], total_difference: -6 }),
+    });
+    mount(h.fetcher);
+    await within(historial()).findByText('#9');
+    fireEvent.click(disclosure(9));
+    const dialog = documentDialog(9);
+    expect(await within(dialog).findByText('CAR · NS40ZL')).toBeInTheDocument();
+    // The summary names the document, kind, motive, detail and total difference.
+    expect(within(dialog).getByText('Documento')).toBeInTheDocument();
+    expect(within(dialog).getByText('Fecha')).toBeInTheDocument();
+    expect(within(dialog).getByText('Motivo')).toBeInTheDocument();
+    expect(within(dialog).getByText('Detalle')).toBeInTheDocument();
+    expect(within(dialog).getByText('Diferencia total')).toBeInTheDocument();
+    expect(within(dialog).getByText('pasillo 2')).toBeInTheDocument();
+    expect(within(dialog).getByText('2 líneas')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Buscar línea'), { target: { value: 'NS60' } });
+    expect(within(dialog).queryByText('CAR · NS40ZL')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('TOYO · NS60L')).toBeInTheDocument();
+    expect(within(dialog).getByText('1 de 2 líneas')).toBeInTheDocument();
+    // Escape closes the drawer and returns focus to the row button that opened it.
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(document.getElementById('adjustment-lines-9')).toBeNull();
+    expect(disclosure(9)).toHaveAttribute('aria-expanded', 'false');
+    expect(disclosure(9)).toHaveFocus();
+  });
+
+  it('filters the loaded page by search and kind and says so honestly', async () => {
+    const h = harness({ history: () => historyReply([
+      summary({ id: 8, reason: 'Otro', detail: '', lines: 1, total_difference: 4, kind: 'other', reverses_adjustment_id: 7 }),
+      summary({ id: 7, reason: motive, detail: 'pasillo 2', lines: 1, total_difference: -4, reversed_by: 8 }),
+      summary({ id: 6, reason: motive, detail: '', lines: 1, total_difference: -4 }),
+      summary({ id: 5, reason: 'Merma o rotura', detail: '', lines: 1, total_difference: 0, kind: 'other' }),
+    ]) });
+    await ready(h);
+    const search_ = within(historial()).getByLabelText('Buscar documento');
+    const kind = within(historial()).getByLabelText('Tipo');
+    expect(within(historial()).getByText('4 documentos')).toBeInTheDocument();
+    fireEvent.change(search_, { target: { value: 'pasillo' } });
+    expect(within(historial()).queryByText('#6')).not.toBeInTheDocument();
+    expect(within(historial()).getByText('#7')).toBeInTheDocument();
+    expect(within(historial()).getByText('1 de 4 documentos en esta página')).toBeInTheDocument();
+    fireEvent.change(search_, { target: { value: '' } });
+    fireEvent.change(kind, { target: { value: 'other' } });
+    expect(within(historial()).getByText('#8')).toBeInTheDocument();
+    expect(within(historial()).getByText('#5')).toBeInTheDocument();
+    expect(within(historial()).queryByText('#6')).not.toBeInTheDocument();
+    expect(within(historial()).getByText('2 de 4 documentos en esta página')).toBeInTheDocument();
+    fireEvent.change(kind, { target: { value: 'all' } });
+    expect(within(historial()).getByText('4 documentos')).toBeInTheDocument();
+    expect(within(historial()).getByText('#6')).toBeInTheDocument();
+    expect(h.histories()).toHaveLength(1);
   });
 
   it('keeps the counter-entry cross-reference in both directions', async () => {
@@ -296,7 +381,7 @@ describe('adjustment history', () => {
     expect(within(historial()).getByRole('button', { name: 'Anterior página' })).toBeDisabled();
   });
 
-  it('reports a failed document read inside the expanded row and retries it', async () => {
+  it('reports a failed document read inside the drawer and retries it', async () => {
     let failing = true;
     const h = harness({ detail: id => { if (failing) { failing = false; return errorReply('service_unavailable', 503); } return detailsFor(Number(id)); } });
     await ready(h);
@@ -324,6 +409,39 @@ describe('blind capture', () => {
     expect(within(drawer).queryByText(/Esperado|Stock actual|Existencias|Disponibles|Reservadas/)).not.toBeInTheDocument();
     expect(within(drawer).queryByText(/^14$/)).not.toBeInTheDocument();
     expect(within(drawer).queryByText(/^18$/)).not.toBeInTheDocument();
+  });
+
+  it('closes the capture drawer by clicking its backdrop with the same semantics as the X', async () => {
+    const h = harness();
+    await ready(h);
+    const trigger = screen.getByRole('button', { name: 'Nuevo ajuste' });
+    fireEvent.click(trigger);
+    const drawer = screen.getByRole('dialog', { name: 'Nuevo ajuste' });
+    fireEvent.change(await within(drawer).findByLabelText('Contado de CAR · NS40ZL'), { target: { value: '12' } });
+    const backdrop = drawer.parentElement as HTMLElement;
+    expect(backdrop).toHaveClass('adjustment-drawer-backdrop');
+    // A click inside the drawer keeps the counted draft open.
+    fireEvent.click(within(drawer).getByRole('tab', { name: 'Baterías' }));
+    expect(screen.getByRole('dialog', { name: 'Nuevo ajuste' })).toBeInTheDocument();
+    fireEvent.click(backdrop);
+    expect(screen.queryByRole('dialog', { name: 'Nuevo ajuste' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    // Reopening behaves like the X: the abandoned count leaves no draft behind.
+    fireEvent.click(trigger);
+    const reopened = screen.getByRole('dialog', { name: 'Nuevo ajuste' });
+    expect(await within(reopened).findByText('Sin líneas contadas todavía.')).toBeInTheDocument();
+  });
+
+  it('keeps the capture catalogue rows rendered in their own scroll region', async () => {
+    const many = Array.from({ length: 12 }, (_, index) => catalogItem(300 + index, `M${index + 1}`));
+    const h = harness({ catalog: () => catalogReply(many, 1, many.length) });
+    await ready(h);
+    const drawer = await openDrawer();
+    expect(await within(drawer).findByText('TOYO · M12')).toBeInTheDocument();
+    const scroll = drawer.querySelector<HTMLElement>('.adjustment-catalog-scroll');
+    expect(scroll).not.toBeNull();
+    expect(scroll).toHaveClass('stock-table-wrap', 'adjustment-catalog-scroll');
+    expect(within(scroll as HTMLElement).getAllByRole('row')).toHaveLength(13);
   });
 
   // The drawer asks for the kind with two tabs, and only that kind's picker is
@@ -368,6 +486,14 @@ describe('blind capture', () => {
     expect(screen.queryByRole('dialog', { name: 'Cambiar el tipo del ajuste' })).not.toBeInTheDocument();
     expect(countedBox(drawer, 'CAR · NS40ZL')).toHaveValue(12);
     expect(within(drawer).getByRole('tab', { name: 'Baterías' })).toHaveAttribute('aria-selected', 'true');
+    // The confirmation also closes with a backdrop click, keeping the counted line.
+    fireEvent.click(within(drawer).getByRole('tab', { name: 'Otros productos' }));
+    const kindAgain = screen.getByRole('dialog', { name: 'Cambiar el tipo del ajuste' });
+    fireEvent.click(within(kindAgain).getByText(/se descarta el borrador completo/));
+    expect(screen.getByRole('dialog', { name: 'Cambiar el tipo del ajuste' })).toBeInTheDocument();
+    fireEvent.click(kindAgain.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog', { name: 'Cambiar el tipo del ajuste' })).not.toBeInTheDocument();
+    expect(countedBox(drawer, 'CAR · NS40ZL')).toHaveValue(12);
     // Confirming discards the whole draft and reads the other kind's picker.
     fireEvent.click(within(drawer).getByRole('tab', { name: 'Otros productos' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Cambiar el tipo del ajuste' }))
@@ -396,6 +522,7 @@ describe('blind capture', () => {
     fireEvent.click(within(drawer).getByRole('tab', { name: 'Otros productos' }));
     fireEvent.change(await within(drawer).findByLabelText('Contado de Agua acidulada'), { target: { value: '7' } });
     fireEvent.change(within(drawer).getByLabelText('Motivo del ajuste'), { target: { value: motive } });
+    reviewLines(drawer);
     fireEvent.click(applyButton(drawer));
     await waitFor(() => expect(h.posts()).toHaveLength(1));
     expect(JSON.parse(String(h.posts()[0].init.body))).toEqual({
@@ -422,13 +549,87 @@ describe('blind capture', () => {
     expect(await within(drawer).findByText('Sin variantes para esa búsqueda.')).toBeInTheDocument();
   });
 
+  it('keeps a real catalogue pager and a tray across pages with inline edit and remove', async () => {
+    const h = harness({
+      catalog: (_search, kind, page) => kind === 'other'
+        ? catalogReply(Array.from({ length: 2 }, (_, index) => productItem(200 + index, `Producto ${index + 1}`, 'detalle')), page, 2)
+        : page === 2
+          ? catalogReply([catalogItem(7, 'NS60L', '45')], 2, 30)
+          : catalogReply([catalogItem(4, 'NS40ZL', '35', 'L', 'CAR')], 1, 30),
+    });
+    await ready(h);
+    const drawer = await openDrawer();
+    await within(drawer).findByText('CAR · NS40ZL');
+    expect(within(drawer).getByText('Bandeja de líneas contadas')).toBeInTheDocument();
+    expect(within(drawer).getByText('0 / 190 líneas')).toBeInTheDocument();
+    fireEvent.change(countedBox(drawer, 'CAR · NS40ZL'), { target: { value: '5' } });
+    expect(within(drawer).getByText('1 / 190 líneas')).toBeInTheDocument();
+
+    expect(within(drawer).getByText('1–25 de 30 variantes')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Siguiente' }));
+    await waitFor(() => expect(h.catalogs().at(-1)?.url)
+      .toBe('/api/stock-adjustments/catalog?page=2&page_size=25&kind=battery'));
+    expect(await within(drawer).findByText('TOYO · NS60L')).toBeInTheDocument();
+    expect(within(drawer).getByText('Página 2 de 2')).toBeInTheDocument();
+    fireEvent.change(countedBox(drawer, 'TOYO · NS60L'), { target: { value: '3' } });
+
+    // The tray lists every counted line, including the one from the previous page.
+    const tray = within(drawer).getByRole('region', { name: 'Bandeja de líneas contadas' });
+    expect(within(tray).getByText('CAR · NS40ZL')).toBeInTheDocument();
+    expect(within(tray).getByText('TOYO · NS60L')).toBeInTheDocument();
+    expect(within(tray).getByText('2 / 190 líneas')).toBeInTheDocument();
+    // Inline quantity edit in the tray updates the same counted line.
+    fireEvent.change(within(tray).getByLabelText('Cantidad en bandeja de CAR · NS40ZL'), { target: { value: '7' } });
+    expect(within(tray).getByLabelText('Cantidad en bandeja de CAR · NS40ZL')).toHaveValue(7);
+    // Removing a line from the tray removes it from the draft.
+    fireEvent.click(within(tray).getByRole('button', { name: 'Quitar TOYO · NS60L de la bandeja' }));
+    expect(within(tray).queryByText('TOYO · NS60L')).not.toBeInTheDocument();
+    expect(within(tray).getByText('1 / 190 líneas')).toBeInTheDocument();
+    // Applying from the review step sends the edited tray line only.
+    fireEvent.change(within(drawer).getByLabelText('Motivo del ajuste'), { target: { value: motive } });
+    reviewLines(drawer);
+    fireEvent.click(applyButton(drawer));
+    await waitFor(() => expect(h.posts()).toHaveLength(1));
+    expect(JSON.parse(String(h.posts()[0].init.body))).toEqual({
+      operation_key: expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/), reason: motive,
+      lines: [{ variant_id: 4, counted_quantity: 7 }],
+    });
+  });
+
+  it('requires a review step before applying, keeping the count blind', async () => {
+    const h = harness();
+    await ready(h);
+    const drawer = await openDrawer();
+    await within(drawer).findByText('CAR · NS40ZL');
+    fireEvent.change(countedBox(drawer, 'CAR · NS40ZL'), { target: { value: '12' } });
+    expect(within(drawer).queryByRole('button', { name: 'Aplicar ajuste' })).not.toBeInTheDocument();
+    const review = reviewButton(drawer);
+    expect(review).toBeEnabled();
+    expect(review).toHaveTextContent('Revisar líneas contadas (1)');
+    fireEvent.click(review);
+    const reviewPanel = within(drawer).getByRole('region', { name: 'Revisar líneas contadas' });
+    expect(within(reviewPanel).getByText('CAR · NS40ZL')).toBeInTheDocument();
+    expect(within(reviewPanel).getByRole('columnheader', { name: 'Contado' })).toBeInTheDocument();
+    // The blind count holds in the review step too: no expected or difference column appears.
+    expect(within(drawer).queryByText(/Esperado|Stock actual|Existencias|Disponibles|Reservadas/))
+      .not.toBeInTheDocument();
+    expect(within(drawer).queryByRole('columnheader', { name: 'Diferencia' })).not.toBeInTheDocument();
+    expect(h.posts()).toHaveLength(0);
+    // Going back keeps the counted line and hides the apply button again.
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Volver a contar' }));
+    expect(countedBox(drawer, 'CAR · NS40ZL')).toHaveValue(12);
+    expect(within(drawer).queryByRole('button', { name: 'Aplicar ajuste' })).not.toBeInTheDocument();
+  });
+
   it('refuses an empty document without sending anything', async () => {
     const h = harness();
     await ready(h);
     const drawer = await openDrawer();
     await within(drawer).findByText('CAR · NS40ZL');
-    fireEvent.click(applyButton(drawer));
-    expect(within(drawer).getByRole('status')).toHaveTextContent('Agregá al menos una variante contada antes de aplicar.');
+    const review = reviewButton(drawer);
+    expect(review).toBeDisabled();
+    expect(review).toHaveTextContent('Revisar líneas contadas (0)');
+    expect(within(drawer).queryByRole('button', { name: 'Aplicar ajuste' })).not.toBeInTheDocument();
     expect(h.posts()).toHaveLength(0);
   });
 
@@ -437,6 +638,7 @@ describe('blind capture', () => {
     await ready(h);
     const drawer = await openDrawer();
     fireEvent.change(await within(drawer).findByLabelText('Contado de CAR · NS40ZL'), { target: { value: '12' } });
+    reviewLines(drawer);
     fireEvent.click(applyButton(drawer));
     expect(within(drawer).getByRole('status')).toHaveTextContent('Elegí un motivo del ajuste antes de aplicar.');
     expect(h.posts()).toHaveLength(0);
@@ -455,6 +657,7 @@ describe('blind capture', () => {
     fireEvent.change(await within(drawer).findByLabelText('Contado de CAR · NS40ZL'), { target: { value: '12' } });
     fireEvent.change(within(drawer).getByLabelText('Contado de TOYO · NS60L'), { target: { value: '0' } });
     fireEvent.change(within(drawer).getByLabelText('Motivo del ajuste'), { target: { value: motive } });
+    reviewLines(drawer);
     fireEvent.click(applyButton(drawer));
     await waitFor(() => expect(h.posts()).toHaveLength(1));
     const post = h.posts()[0];
@@ -464,10 +667,11 @@ describe('blind capture', () => {
       operation_key: expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/), reason: motive,
       lines: [{ variant_id: 4, counted_quantity: 12 }, { variant_id: 7, counted_quantity: 0 }],
     });
-    // The drawer closes, the history is refreshed and the new document opens by itself.
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The capture drawer closes, the history is refreshed and the new document opens by itself.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Nuevo ajuste' })).not.toBeInTheDocument());
     await waitFor(() => expect(historyStatus()).toHaveTextContent('Ajuste #9 aplicado: diferencia total -6.'));
     await waitFor(() => expect(document.getElementById('adjustment-lines-9')).not.toBeNull());
+    expect(documentDialog(9)).toBeInTheDocument();
     const panel = document.getElementById('adjustment-lines-9')!;
     expect(await within(panel).findByText('CAR · NS40ZL')).toBeInTheDocument();
     const lines = within(panel).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell').map(cell => cell.textContent));
@@ -493,6 +697,7 @@ describe('blind capture', () => {
     fireEvent.change(await within(first).findByLabelText('Contado de CAR · NS40ZL'), { target: { value: '12' } });
     fireEvent.change(within(first).getByLabelText('Contado de TOYO · NS60L'), { target: { value: '0' } });
     fireEvent.change(within(first).getByLabelText('Motivo del ajuste'), { target: { value: motive } });
+    reviewLines(first);
     fireEvent.click(applyButton(first));
     await waitFor(() => expect(h.posts()).toHaveLength(1));
     await waitFor(() => expect(historyStatus()).toHaveTextContent('Ajuste #9 aplicado: diferencia total -6.'));
@@ -518,6 +723,7 @@ describe('blind capture', () => {
     const drawer = await openDrawer();
     fireEvent.change(await within(drawer).findByLabelText('Contado de CAR · NS40ZL'), { target: { value: '12' } });
     fireEvent.change(within(drawer).getByLabelText('Motivo del ajuste'), { target: { value: motive } });
+    reviewLines(drawer);
     fireEvent.click(applyButton(drawer));
     await waitFor(() => expect(within(drawer).getByRole('alert')).toHaveTextContent(message));
     // The typed count survives the rejection and no second request leaves on its own.
@@ -540,6 +746,17 @@ describe('adjustment counter-entry', () => {
       .map(button => button.getAttribute('aria-label'))).toEqual(['Revertir ajuste #6', 'Revertir ajuste #5']);
     expect(within(historial()).queryByRole('button', { name: 'Revertir ajuste #8' })).not.toBeInTheDocument();
     expect(within(historial()).queryByRole('button', { name: 'Revertir ajuste #7' })).not.toBeInTheDocument();
+  });
+
+  it('closes the reversal modal by clicking the backdrop, never from inside the modal', async () => {
+    const h = harness();
+    await ready(h);
+    const dialog = openReversal(6);
+    fireEvent.click(within(dialog).getByText('Diferencia del original'));
+    expect(screen.getByRole('dialog', { name: 'Registrar contra-asiento' })).toBeInTheDocument();
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog', { name: 'Registrar contra-asiento' })).not.toBeInTheDocument();
+    expect(within(historial()).getByRole('button', { name: 'Revertir ajuste #6' })).toHaveFocus();
   });
 
   it('offers exactly the four operator motives and refuses a blank reason', async () => {
@@ -576,10 +793,42 @@ describe('adjustment counter-entry', () => {
       reason: 'Diferencia detectada en preparación',
     });
     expect(Object.keys(JSON.parse(String(h.reversals()[0].init.body)))).toEqual(['operation_key', 'reason']);
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Registrar contra-asiento' })).not.toBeInTheDocument());
     await waitFor(() => expect(historyStatus()).toHaveTextContent('Contra-asiento registrado: documento #10.'));
     await waitFor(() => expect(document.getElementById('adjustment-lines-10')).not.toBeNull());
+    expect(documentDialog(10)).toBeInTheDocument();
     expect(await within(historial()).findByText('Revertido')).toBeInTheDocument();
+  });
+
+  it('opens the same centered reversal modal from the document drawer', async () => {
+    const h = harness();
+    await ready(h);
+    fireEvent.click(disclosure(6));
+    const drawer = documentDialog(6);
+    expect(await within(drawer).findByText('TOYO · NS60L')).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Revertir ajuste #6' }));
+    const dialog = screen.getByRole('dialog', { name: 'Registrar contra-asiento' });
+    expect(within(dialog).getByText('Registrar contra-asiento')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Motivo del contra-asiento')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Confirmar contra-asiento' })).toBeEnabled();
+    expect(documentDialog(6)).toBeInTheDocument();
+  });
+
+  it('shows the busy state and disables confirm while registering', async () => {
+    let resolve!: (value: Response) => void;
+    const h = harness({ reverse: () => new Promise<Response>(yes => { resolve = yes; }) });
+    await ready(h);
+    const dialog = openReversal(6);
+    fireEvent.change(within(dialog).getByLabelText('Motivo del contra-asiento'), { target: { value: 'Otro' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar contra-asiento' }));
+    await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Registrando contra-asiento…'));
+    expect(within(dialog).getByRole('button', { name: 'Confirmar contra-asiento' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
+    // The backdrop is guarded by the same busy rule as the X and Escape: it stays open.
+    fireEvent.click(dialog.parentElement as HTMLElement);
+    expect(screen.getByRole('dialog', { name: 'Registrar contra-asiento' })).toBeInTheDocument();
+    resolve(counterReply());
+    await waitFor(() => expect(document.getElementById('adjustment-lines-10')).not.toBeNull());
   });
 
   it('keeps the dialog and the chosen motive when the server rejects the correction', async () => {
@@ -624,6 +873,7 @@ describe('the adjustment of a branch', () => {
     expect(within(drawer).getByText('Sucursal A · un documento puntual por conteo')).toBeInTheDocument();
     fireEvent.change(await within(drawer).findByLabelText('Contado de CAR · NS40ZL'), { target: { value: '12' } });
     fireEvent.change(within(drawer).getByLabelText('Motivo del ajuste'), { target: { value: motive } });
+    reviewLines(drawer);
     fireEvent.click(applyButton(drawer));
     await waitFor(() => expect(h.posts()).toHaveLength(1));
     // El cuerpo sigue siendo la clave, el motivo y las líneas contadas: el local no viaja.
@@ -653,6 +903,7 @@ describe('the adjustment of a branch', () => {
     const drawer = await openDrawer();
     fireEvent.change(await within(drawer).findByLabelText('Contado de TOYO · NS60L'), { target: { value: '12' } });
     fireEvent.change(within(drawer).getByLabelText('Motivo del ajuste'), { target: { value: motive } });
+    reviewLines(drawer);
     fireEvent.click(applyButton(drawer));
     await waitFor(() => expect(historyStatus()).toHaveTextContent('Ajuste #9 aplicado: diferencia total -6.'));
     await waitFor(() => expect(document.getElementById('adjustment-lines-9')).not.toBeNull());
@@ -670,6 +921,7 @@ describe('the adjustment of a branch', () => {
     const drawer = await openDrawer();
     fireEvent.change(await within(drawer).findByLabelText('Contado de CAR · NS40ZL'), { target: { value: '12' } });
     fireEvent.change(within(drawer).getByLabelText('Motivo del ajuste'), { target: { value: motive } });
+    reviewLines(drawer);
     fireEvent.click(applyButton(drawer));
     await waitFor(() => expect(within(drawer).getByRole('alert'))
       .toHaveTextContent(stockAdjustmentApplyMessages.branch_frozen));

@@ -119,6 +119,7 @@ export async function applyCount(page: Page, session: Session, variant: CountedV
   const line = drawer.locator(`tr[data-variant-id="${variant.variantId}"]`);
   await expect(line).toBeVisible();
   await line.getByRole('spinbutton').fill(String(counted));
+  await drawer.getByRole('button', { name: `Revisar líneas contadas (1)` }).click();
   await drawer.getByLabel('Motivo del ajuste').selectOption({ label: motive });
   await drawer.getByRole('button', { name: 'Aplicar ajuste' }).click();
 

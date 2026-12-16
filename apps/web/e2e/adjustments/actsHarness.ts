@@ -184,6 +184,19 @@ export async function chooseMotive(drawer: Locator, motive: string): Promise<voi
   await drawer.getByLabel('Motivo del ajuste').selectOption({ label: motive });
 }
 
+/** Pasa de contar a la revisión del borrador antes de elegir motivo y aplicar. */
+export async function reviewCount(drawer: Locator): Promise<void> {
+  await drawer.getByRole('button', { name: /Revisar líneas contadas/ }).click();
+}
+
+/** Cierra el drawer de detalle por su acción explícita para volver al historial. */
+export async function closeDocumentDrawer(page: Page, id: number): Promise<void> {
+  const panel = page.locator(`#adjustment-lines-${id}`);
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+}
+
 /**
  * Toca «Aplicar ajuste» como el operador y devuelve el número del documento que la confirmación nombra:
  * el único que la bandeja publica y con el que se lee el documento por el contrato de detalle.
@@ -203,6 +216,7 @@ export async function applyDocument(page: Page, session: Session, variant: Count
   motive: string, locationName: string): Promise<DocumentDetail> {
   const drawer = await openCount(page, locationName);
   await countLine(drawer, variant, counted);
+  await reviewCount(drawer);
   await chooseMotive(drawer, motive);
   return readDocument(session, await submitCount(page));
 }
@@ -214,7 +228,11 @@ export function documentRow(page: Page, id: number): Locator {
 
 /** La confirmación del historial que nombra un contra-asiento, abierta por el botón de su fila. */
 export async function openReversal(page: Page, id: number): Promise<Locator> {
-  await page.getByRole('button', { name: `Revertir ajuste #${id}` }).click();
+  // El documento recién aplicado ya está abierto en su drawer: el contra-asiento se pide desde ahí.
+  const detail = page.locator(`#adjustment-lines-${id}`);
+  const trigger = detail.getByRole('button', { name: `Revertir ajuste #${id}` });
+  await expect(trigger).toBeVisible();
+  await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'Registrar contra-asiento' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText(`Documento #${id}`);

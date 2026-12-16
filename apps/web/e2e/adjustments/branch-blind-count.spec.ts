@@ -1,7 +1,7 @@
 import {
   appliedDocument, applyCount, arrangeCountedVariant, branchA, expect, motive, openAdjustmentHistory, test,
 } from './harness';
-import { countDrawer, countLine, openCount, readLedger } from './actsHarness';
+import { countDrawer, countLine, openCount, readLedger, reviewCount } from './actsHarness';
 import { sellableExisting } from '../warranty/harness';
 
 /**
@@ -71,12 +71,14 @@ test('el ajuste sin motivo se rechaza en el borrador y no escribe ningún docume
   const drawer = await openCount(page, 'Sucursal A');
   const counted = before + 1;
   await countLine(drawer, variant, counted);
+  await reviewCount(drawer);
   await drawer.getByRole('button', { name: 'Aplicar ajuste' }).click();
 
   // La pantalla se niega antes de enviar nada y lo dice como un aviso del borrador, no como progreso.
   await expect(drawer.getByRole('status')).toHaveText('Elegí un motivo del ajuste antes de aplicar.');
   // El borrador sigue abierto con el conteo cargado: nada se perdió y nada se aplicó.
   await expect(drawer).toBeVisible();
+  await drawer.getByRole('button', { name: 'Volver a contar' }).click();
   await expect(drawer.locator(`tr[data-variant-id="${variant.variantId}"]`).getByRole('spinbutton'))
     .toHaveValue(String(counted));
   await expect(page.getByRole('status').filter({ hasText: /Ajuste #\d+ aplicado/ })).toHaveCount(0);

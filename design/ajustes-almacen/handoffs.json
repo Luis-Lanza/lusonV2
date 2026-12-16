@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "chosen": "01-historial-documento-modal.html",
+  "handoffs": {
+    "01-historial-documento-modal.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-16T17:18:02.666Z",
+      "startedAt": "2026-12-16T17:18:24.758Z",
+      "implementedAt": "2026-12-16T17:42:29.483Z",
+      "feature": "odd/tasks/ajustes-almacen-redisenio-visual.md",
+      "note": "implementado: historial filtrado, documento en drawer, captura con paginador + bandeja + revision, contra-asiento modal",
+      "previewUrl": "http://127.0.0.1:8080/"
+    }
+  }
+}

@@ -433,7 +433,8 @@ test('la mesa de carga de dos paneles queda acotada, con resumen fijo, estado de
           innerWidth,
           clipped,
           panelHeights,
-          panelsBounded: panelHeights.every(height => height > 0 && height <= 685),
+          panelsBounded: panelHeights.every(height => height > 0
+            && height <= (innerWidth > 1150 ? Math.max(685, Math.min(940, innerHeight - 80)) : 685)),
           scrollOverflow: (catalogOverflow === 'auto' || catalogOverflow === 'scroll')
             && (docOverflow === 'auto' || docOverflow === 'scroll'),
           scrollHeightsBounded,

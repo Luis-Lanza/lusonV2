@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riel de documentos · Ajustes · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+--received-bg:#ECFDF5;--received-ink:#047857;--received-border:#A7F3D0;
+--shortage-bg:#FFF0F0;--shortage-ink:#991515;--shortage-border:#FFDAD6;
+--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+body{margin:0;background:var(--page);color:var(--ink);height:100vh;overflow:hidden}
+h1,h2,h3,p,dl,dd,dt,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:8px 12px;min-height:44px;font-size:13px;font-weight:500;transition:background .15s ease,transform .15s ease}
+button:hover:not(:disabled){background:var(--tint)}
+button:active:not(:disabled){transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover:not(:disabled){background:var(--hover)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select{background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;padding:8px 10px;font-size:13px}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:20}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}.brand small{display:block}
+.nav-links{display:grid;gap:4px;margin-top:12px}
+.nav-links button{text-align:left;border:0;padding:10px 12px;font-size:12px;min-height:40px;display:flex;align-items:center;gap:8px;font-weight:500;background:transparent;border-radius:0}
+.nav-links button:hover{background:var(--page)}
+.nav-links .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity strong{font-size:13px}.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px 0 40px;display:flex;justify-content:space-between;align-items:center;z-index:15}
+.top strong{font-size:18px;font-weight:600}.top .loc{font-size:12px;color:var(--muted)}.top .loc b{color:var(--ink);font-weight:600}
+main{margin-left:240px;padding:80px 24px 24px 40px;height:100vh;display:flex;flex-direction:column;gap:14px;min-width:0;overflow:hidden}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;flex:0 0 auto}
+.heading>div{display:grid;gap:4px;min-width:0}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading p{color:var(--muted);margin-top:2px;max-width:78ch;font-size:13px;line-height:1.55}
+.heading p strong{color:var(--ink);font-weight:600}
+.hint{color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.workspace{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;flex:1;min-height:0}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D;min-width:0;min-height:0;overflow:hidden}
+.rail{display:flex;flex-direction:column}
+.rail-head{padding:14px 16px 12px;border-bottom:1px solid var(--border);display:grid;gap:8px;flex:0 0 auto}
+.rail-title{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rail-title h2{font-size:16px}
+.tag{display:inline-block;padding:3px 8px;border-radius:3px;border:1px solid var(--border);background:var(--page);color:var(--muted);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rail-filters{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:8px}
+.field{display:grid;gap:4px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);min-width:0}
+.field input,.field select{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
+.rail-list{list-style:none;padding:0;flex:1;min-height:0;overflow-y:auto}
+.doc-row{display:grid;gap:3px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--border);border-radius:0;background:var(--surface);padding:10px 12px;min-height:44px}
+.doc-row:hover{background:var(--page)}
+.doc-row[aria-current="true"]{background:var(--tint);box-shadow:inset 3px 0 0 var(--wine)}
+.doc-row[aria-current="true"]:hover{background:var(--tint)}
+.doc-row-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.doc-row-top .doc-code{font-size:11.5px}
+.row-right{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.row-reason{font-size:12.5px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.row-meta{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.doc-code{font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--wine)}
+.pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--border);background:var(--page);color:var(--muted);white-space:nowrap}
+.pill.ok{background:var(--received-bg);border-color:var(--received-border);color:var(--received-ink)}
+.pill.rev{background:var(--shortage-bg);border-color:var(--shortage-border);color:var(--shortage-ink)}
+.pill.counter{background:var(--tint);border-color:var(--border);color:var(--wine)}
+.delta{font-variant-numeric:tabular-nums;font-weight:600}
+.delta.pos{color:var(--received-ink)}.delta.neg{color:var(--shortage-ink)}
+.pager{padding:10px 14px;border-top:1px solid var(--border);background:var(--page);display:grid;gap:8px;flex:0 0 auto}
+.pager .range{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pager-controls{display:grid;gap:8px}
+.pager-controls label{display:grid;gap:4px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.pager-controls select{min-height:44px;padding:6px 8px}
+.pager-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pager-buttons button{min-height:44px;padding:6px 8px;font-size:11px;white-space:nowrap}
+.current-page{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:6px 10px;border-radius:4px;background:var(--tint);border:1px solid var(--wine);color:var(--wine);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mainpanel{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D;min-width:0;min-height:0;overflow:hidden}
+.doc-head{padding:14px 20px 12px;border-bottom:1px solid var(--border);display:grid;gap:10px;flex:0 0 auto}
+.doc-top{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.doc-title-wrap{display:grid;gap:3px;min-width:0}
+.doc-title-wrap h2{font-size:18px;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.doc-sub{font-size:12px;color:var(--muted)}
+.doc-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:wrap}
+.doc-actions button{min-height:44px;padding:8px 12px;color:var(--wine);border-color:var(--muted);font-weight:600}
+.band{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.band>div{background:var(--surface);padding:8px 12px;min-width:0}
+.band dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.band dd{margin-top:2px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.band dd.lead{font-size:20px;font-weight:700;letter-spacing:-.02em}
+.status{font-size:12.5px;line-height:1.5;color:var(--wine);background:var(--tint);border-bottom:1px solid var(--border);padding:8px 20px;overflow-wrap:anywhere}
+.status:empty{display:none}
+.doc-lines{display:flex;flex-direction:column;gap:10px;padding:12px 20px 16px;flex:1;min-height:0}
+.lines-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;flex:0 0 auto}
+.lines-title{display:flex;align-items:center;gap:8px}
+.inline-search{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);min-width:0}
+.inline-search input{width:232px;min-height:44px;font-weight:400;letter-spacing:0;text-transform:none}
+.tbl-scroll{flex:1;min-height:0;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+th{position:sticky;top:0;z-index:1;height:40px;padding:8px 10px;text-align:left;font-size:11px;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);background:var(--page);border-bottom:1px solid var(--border);font-weight:600}
+td{padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:middle;overflow-wrap:anywhere}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--page)}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pol{display:inline-block;padding:2px 7px;border-radius:3px;background:var(--page);border:1px solid var(--border);font-size:11px;font-weight:600;min-width:24px;text-align:center}
+.empty-cell{color:var(--muted);font-size:13px;text-align:center;padding:18px 12px}
+.empty-cell button{min-height:44px;margin-left:8px}
+.no-pad{padding:0}
+/* capture replacing the main panel */
+.capture{display:flex;flex-direction:column}
+.cap-head{padding:14px 20px 10px;border-bottom:1px solid var(--border);display:grid;gap:8px;flex:0 0 auto}
+.cap-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.cap-top h2{font-size:20px}
+.kind-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.kind-tabs{display:flex;gap:6px;flex:0 0 auto}
+.kind-tabs button{min-height:44px;padding:8px 12px;font-size:12px;color:var(--muted);border-color:var(--muted);font-weight:500}
+.kind-tabs button[aria-selected="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+.kind-tabs button[aria-selected="true"]:hover{background:var(--tint)}
+.kind-rule{font-size:12px;color:var(--muted);line-height:1.5;flex:1 1 280px;overflow-wrap:anywhere}
+.kind-rule strong{color:var(--wine);font-weight:600}
+.blind{padding:8px 12px;background:var(--tint);border-left:2px solid var(--wine);border-radius:4px;font-size:12.5px;line-height:1.5;color:var(--wine)}
+.cap-body{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;padding:10px 20px;flex:1;min-height:0}
+.cat-col{display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
+.cat-search{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);min-width:0}
+.cat-search input{flex:1;min-height:44px;font-weight:400;letter-spacing:0;text-transform:none}
+.cat-table th:nth-child(1){width:38%}.cat-table th:nth-child(2){width:16%}.cat-table th:nth-child(3){width:16%}.cat-table th:nth-child(4){width:30%}
+.cat-table.other th:nth-child(1){width:42%}.cat-table.other th:nth-child(2){width:32%}.cat-table.other th:nth-child(3){width:26%}
+.qty{width:86px;min-height:44px;text-align:right;padding:8px;font-variant-numeric:tabular-nums}
+.cat-pager{flex:0 0 auto;background:var(--page);border:1px solid var(--border);border-radius:4px;padding:8px 10px;display:grid;gap:6px}
+.cat-pager .pager-controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cat-pager label{font-size:11px;color:var(--muted)}
+.cat-pager select{width:auto;min-width:68px;min-height:44px;padding:6px 8px}
+.cat-pager .pager-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cat-pager button{min-height:44px;padding:6px 8px;font-size:11px;white-space:nowrap}
+.tray{display:flex;flex-direction:column;min-height:0;border:1px solid var(--border);border-radius:4px;overflow:hidden;background:var(--surface)}
+.tray-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;background:var(--page);border-bottom:1px solid var(--border);flex:0 0 auto}
+.tray-head h3{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.tray-list{list-style:none;padding:0;flex:1;min-height:0;overflow-y:auto}
+.tray-item{display:grid;grid-template-columns:minmax(0,1fr) 62px 44px;gap:6px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--border)}
+.tray-item:last-child{border-bottom:0}
+.tray-name{display:grid;gap:2px;min-width:0}
+.tray-name strong{font-size:12.5px;overflow-wrap:anywhere}
+.tray-name small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tray-item .qty{width:62px;padding:6px}
+.remove{min-height:44px;width:44px;padding:0;font-size:18px;line-height:1;color:var(--muted);border-color:var(--border)}
+.tray-empty{padding:14px 12px;color:var(--muted);font-size:12px;line-height:1.5}
+.tray-foot{flex:0 0 auto;padding:8px 12px;border-top:1px solid var(--border);color:var(--muted);font-size:11px;line-height:1.45;background:var(--page)}
+.cap-foot{flex:0 0 auto;padding:10px 20px 12px;border-top:1px solid var(--border);display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cap-foot .field{flex:0 1 320px}
+.cap-foot .actions{display:flex;gap:8px;flex-wrap:wrap}
+.cap-foot .status{margin:6px 0 0;width:100%;padding:6px 10px;border:0;border-radius:4px}
+/* modals */
+.backdrop{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:rgb(36 33 36 / 45%)}
+.modal{background:var(--surface);border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);width:min(560px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column;overflow:hidden}
+.modal>header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:20px 24px 14px;border-bottom:1px solid var(--border);flex:0 0 auto}
+.modal h2{font-size:20px;font-weight:600;letter-spacing:-.015em}
+.modal header p{font-size:12px;color:var(--muted);margin-top:4px}
+.close{min-width:44px;min-height:44px;padding:4px;font-size:20px;line-height:1;color:var(--ink);border-color:var(--border)}
+.modal-body{padding:18px 24px;display:grid;gap:12px;overflow:auto}
+.summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.summary>div{background:var(--surface);padding:9px 12px;min-width:0}
+.summary dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.summary dd{margin-top:3px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.modal .note{font-size:12.5px;line-height:1.55;color:var(--muted)}
+.modal .help{font-size:12px;color:var(--muted);line-height:1.5;margin-top:-4px}
+.alert{padding:10px 12px;background:var(--shortage-bg);border:1px solid var(--shortage-border);border-radius:4px;color:var(--shortage-ink);font-size:12px;line-height:1.5}
+.modal>footer{display:flex;justify-content:flex-end;gap:10px;padding:14px 24px;border-top:1px solid var(--border);flex:0 0 auto;flex-wrap:wrap}
+.modal>footer button{min-height:44px}
+@media(max-width:1023px){
+body{height:auto;overflow:auto}
+aside.nav{position:static;width:auto;inset:auto;border-right:0;border-bottom:1px solid var(--border);display:block;padding:8px 12px}
+.brand{padding:0 0 8px;border-bottom:0}.nav-links{display:flex;flex-wrap:wrap;margin-top:0;gap:2px}
+.nav-links button{border-bottom:2px solid transparent;min-height:44px;padding:8px 10px}
+.nav-links .active{border-left:0;border-bottom-color:var(--wine)}
+.identity{display:none}
+.top{position:static;height:auto;padding:10px 16px;margin-left:0;flex-wrap:wrap;gap:6px}
+main{margin-left:0;height:auto;padding:16px;overflow:visible}
+.workspace{grid-template-columns:1fr;flex:none}
+.rail{height:420px}
+.doc-head,.cap-head{padding:14px 16px 10px}
+.doc-lines,.cap-body{padding:10px 16px}
+.cap-foot{padding:10px 16px 12px}
+.doc-top{flex-wrap:wrap}
+.cap-body{grid-template-columns:1fr}
+.tray{max-height:340px;min-height:180px}
+.rail-head{padding:12px 16px}
+.pager{padding:10px 16px}
+}
+@media(max-width:600px){
+.heading .primary{width:100%}
+.lines-table{min-width:620px}.cat-table{min-width:520px}
+.band{grid-template-columns:repeat(2,minmax(0,1fr))}
+.inline-search{width:100%}.inline-search input{width:100%}
+.cat-search{flex-wrap:wrap}.cat-search input{flex:1 1 180px}
+.summary{grid-template-columns:1fr}
+.modal-body{padding:16px}.modal>header{padding:16px}.modal>footer{padding:14px 16px}
+.modal>footer button{flex:1 1 140px}
+.rail-filters{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+<div>
+<div class="brand"><span class="logo">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+<nav class="nav-links" aria-label="Navegación principal">
+<button type="button">▦ Inventario</button>
+<button type="button">⇄ Transferencias</button>
+<button type="button">⇩ Ingresos</button>
+<button type="button" class="active" aria-current="page">± Ajustes</button>
+<button type="button">▣ Catálogo</button>
+<button type="button">◷ Rendiciones</button>
+<button type="button">◫ Compras</button>
+<button type="button">◇ Garantías</button>
+<button type="button">⚙ Administración</button>
+<button type="button">◎ Mi contraseña</button>
+</nav>
+</div>
+<div class="identity"><strong>almacen</strong><small>Almacén · Administrador único</small></div>
+</aside>
+<header class="top"><strong>Ajustes de stock</strong><span class="loc">Ubicación asignada: <b>Almacén</b></span></header>
+<main id="main">
+<section class="heading" aria-labelledby="pageTitle">
+<div>
+<p class="eyebrow">ALMACÉN / AJUSTES</p>
+<h1 id="pageTitle">Historial de ajustes</h1>
+<p>Cada ajuste es un documento inmutable con el esperado, lo contado y la diferencia. Las correcciones son contra-asientos.</p>
+<p class="hint">El ajuste mueve el stock vendible de <strong>Almacén</strong>.</p>
+</div>
+<button type="button" class="primary" id="newBtn">Nuevo ajuste</button>
+</section>
+<div class="workspace">
+<section class="panel rail" aria-labelledby="railTitle">
+<div class="rail-head">
+<div class="rail-title"><h2 id="railTitle">Documentos</h2><span class="tag" id="railCount">162 documentos</span></div>
+<p class="hint">Abrí un documento para ver sus líneas con esperado, contado y diferencia.</p>
+<div class="rail-filters">
+<label class="field">Buscar documento<input id="railSearch" type="search" placeholder="Nº, motivo o tipo" autocomplete="off"></label>
+<label class="field">Tipo<select id="railKind"><option value="all">Todos</option><option value="battery">Baterías</option><option value="other">Otros productos</option></select></label>
+</div>
+</div>
+<ul class="rail-list" id="railList"></ul>
+<div class="pager" aria-label="Paginación del historial de ajustes">
+<span class="range">1–25 de 162</span>
+<div class="pager-controls">
+<label for="railSize">Ajustes por página<select id="railSize"><option>10</option><option selected>25</option><option>50</option></select></label>
+<div class="pager-buttons"><button type="button" disabled>Anterior página</button><span class="current-page" aria-current="page">Página 1</span><button type="button" id="railNext">Siguiente página</button></div>
+</div>
+</div>
+</section>
+<section class="panel mainpanel" id="detailPanel" aria-labelledby="docTitle">
+<header class="doc-head">
+<div class="doc-top">
+<div class="doc-title-wrap">
+<p class="eyebrow">Documento de ajuste</p>
+<h2 id="docTitle"><span class="doc-code" id="docCode">#1841</span> <span id="docReason">Conteo físico periódico</span></h2>
+<p class="doc-sub" id="docSub" hidden></p>
+</div>
+<div class="doc-actions"><span class="pill ok" id="docPill">Aplicado</span><button type="button" id="revertBtn" aria-label="Revertir ajuste #1841">Revertir</button></div>
+</div>
+<dl class="band">
+<div><dt>Tipo</dt><dd id="docType">Baterías</dd></div>
+<div><dt>Fecha</dt><dd id="docDate"></dd></div>
+<div><dt>Líneas</dt><dd id="docTotalLines">68</dd></div>
+<div><dt>Diferencia total</dt><dd class="lead" id="docDiff"></dd></div>
+</dl>
+<p class="hint" id="docHints"></p>
+</header>
+<p class="status" role="status" id="status"></p>
+<div class="doc-lines">
+<div class="lines-head">
+<div class="lines-title"><h3 id="linesHeading">Baterías</h3><span class="tag" id="lineCount">68 líneas</span></div>
+<label class="inline-search" for="lineSearch">Buscar en las líneas<input id="lineSearch" type="search" placeholder="Producto, capacidad o polaridad" autocomplete="off"></label>
+</div>
+<div class="tbl-scroll" id="lineScroll">
+<table id="lineTable"><caption class="sr-only" id="lineCaption"></caption><thead id="lineHead"></thead><tbody id="lineBody"></tbody></table>
+</div>
+</div>
+</section>
+<section class="panel mainpanel capture" id="capturePanel" hidden aria-labelledby="captureTitle">
+<div class="cap-head">
+<div class="cap-top"><div><p class="eyebrow">Documento nuevo</p><h2 id="captureTitle">Nuevo ajuste</h2><p class="hint">Almacén · un documento puntual por conteo</p></div></div>
+<div class="kind-row">
+<div class="kind-tabs" role="tablist" aria-label="Tipo de producto del ajuste">
+<button type="button" role="tab" id="tabBattery" aria-selected="true">Baterías</button>
+<button type="button" role="tab" id="tabOther" aria-selected="false">Otros productos</button>
+</div>
+<p class="kind-rule" id="kindRule"></p>
+</div>
+<p class="blind" role="note" id="blindNote"></p>
+</div>
+<div class="cap-body">
+<div class="cat-col">
+<label class="cat-search" for="catSearch"><span id="catSearchLabel">Buscar variante</span><input id="catSearch" type="search" placeholder="NS40ZL, TOYO, 45 Ah" autocomplete="off"></label>
+<div class="tbl-scroll" id="catScroll"><table class="cat-table" id="catTable"><caption class="sr-only" id="catCaption"></caption><thead id="catHead"></thead><tbody id="catBody"></tbody></table></div>
+<div class="cat-pager" id="catPager">
+<span class="range" id="catRange"></span>
+<div class="pager-controls">
+<label for="catSize"><span id="catSizeLabel">Variantes por página</span><select id="catSize"><option>10</option><option selected>25</option><option>50</option></select></label>
+<div class="pager-buttons"><button type="button" id="catPrev">Anterior página</button><span class="current-page" id="catPageNum" aria-current="page">Página 2</span><button type="button" id="catNext">Siguiente página</button></div>
+</div>
+</div>
+</div>
+<aside class="tray" aria-labelledby="trayTitle">
+<div class="tray-head"><h3 id="trayTitle">Variantes contadas</h3><span class="tag" id="trayCount">14</span></div>
+<ul class="tray-list" id="trayList"></ul>
+<p class="tray-foot">Incluye las líneas contadas de todas las páginas del catálogo.</p>
+</aside>
+</div>
+<div class="cap-foot">
+<label class="field" for="motive">Motivo del ajuste
+<select id="motive"><option value="">Elegí un motivo</option></select>
+</label>
+<div class="actions"><button type="button" id="cancelCapture">Cancelar</button><button type="button" class="primary" id="applyBtn">Aplicar ajuste</button></div>
+<p class="status" role="status" id="capStatus"></p>
+</div>
+</section>
+</div>
+</main>
+<div class="backdrop" id="revBackdrop" hidden>
+<section class="modal" role="dialog" aria-modal="true" aria-labelledby="revTitle" aria-describedby="revNotice" id="revModal">
+<header><div><h2 id="revTitle">Registrar contra-asiento</h2><p id="revSub"></p></div><button type="button" class="close" id="revClose" aria-label="Cerrar contra-asiento">×</button></header>
+<div class="modal-body">
+<dl class="summary">
+<div><dt>Motivo del original</dt><dd id="revOriginal"></dd></div>
+<div><dt>Líneas</dt><dd id="revLines"></dd></div>
+<div><dt>Diferencia del original</dt><dd id="revDiff"></dd></div>
+<div><dt>Diferencia del contra-asiento</dt><dd id="revCounter"></dd></div>
+</dl>
+<p class="note" id="revNotice">Se registra un documento nuevo con las líneas espejadas y este motivo. El original nunca cambia: ambos documentos quedan visibles en el historial.</p>
+<label class="field" for="revSelect">Motivo del contra-asiento
+<select id="revSelect" required></select>
+</label>
+<p class="help" id="revHelp">Obligatorio: elegí uno de los motivos de la lista.</p>
+<p class="alert" role="alert" id="revError" hidden></p>
+</div>
+<footer><button type="button" id="revCancel">Cancelar</button><button type="button" class="primary" id="revConfirm">Confirmar contra-asiento</button></footer>
+</section>
+</div>
+<div class="backdrop" id="kindBackdrop" hidden>
+<section class="modal" role="dialog" aria-modal="true" aria-labelledby="kindTitle" aria-describedby="kindNotice" id="kindModal">
+<header><div><h2 id="kindTitle">Cambiar el tipo del ajuste</h2><p id="kindSub"></p></div><button type="button" class="close" id="kindClose" aria-label="Cerrar cambio de tipo">×</button></header>
+<div class="modal-body"><p class="note" id="kindNotice"></p></div>
+<footer><button type="button" id="kindCancel">Cancelar</button><button type="button" class="primary" id="kindConfirm">Descartar borrador y cambiar tipo</button></footer>
+</section>
+</div>
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id)};
+var motives=['Conteo físico periódico','Merma o rotura','Diferencia detectada en preparación','Otro'];
+var kindLabels={battery:'Baterías',other:'Otros productos'};
+var blind='Conteo ciego. No se muestra el stock esperado. Cargá lo que contaste; la diferencia se conoce al aplicar.';
+var models=[['NS40ZL',35],['NS40',35],['NS60L',45],['NS60',45],['N50Z',50],['N50ZL',50],['NS70',65],['NS70L',65],['N100',100],['N100L',100],['12-45',45],['12-55',55],['12-60',60],['12-65',65],['12-70',70],['12-75',75],['12-80',80],['12-90',90],['12-100',100],['UB 12-45',45],['UB 12-60',60],['UB 12-75',75],['UB 12-100',100],['S4 12-45',45],['S4 12-60',60],['S4 12-75',75],['S4 12-100',100]];
+var brands=['TOYO','CAR','SGD','Willard','Moura','Bosch','Rocket','Volta'];
+var pool=[];
+models.forEach(function(mm){brands.forEach(function(b){var pol=mm[0].indexOf('L')>=0?'L':'R';pool.push({id:pool.length+1,name:b+' · '+mm[0],cap:mm[1]+' Ah',pol:pol,detail:mm[1]+' Ah · '+pol})})});
+pool=pool.slice(0,212);
+var otherItems=[['Agua acidulada · 5 L','Bidón 5 L'],['Agua destilada · 1 L','Botella 1 L'],['Terminales de bronce · par','Par positivo y negativo'],['Caja portabaterías · 12 V','Plástico reforzado'],['Cargador 12 V · 10 A','Con cables'],['Bastidor metálico · 2 vías','Acero pintado'],['Funda térmica · 45 Ah','Neopreno'],['Electrolito · 1 L','Envase sellado'],['Limpiador de bornes · 100 ml','Aerosol'],['Cinta aislante · 19 mm','Rollo 10 m'],['Portafusible · 12 V','Con fusible 30 A'],['Kit de fijación · batería','Tornillos y tuercas']].map(function(o,i){return {id:'o'+(i+1),name:o[0],detail:o[1]}});
+var reasons=['Conteo físico periódico','Diferencia detectada en preparación','Merma o rotura','Merma o rotura','Diferencia detectada en preparación','Conteo físico periódico','Diferencia detectada en preparación','Otro','Conteo físico periódico'];
+var counts=[68,12,12,34,5,50,9,18,2,40,27,15,7,31,22,11,6,44,19,8,3,25,14,21,10];
+var totals=[-14,9,-9,-22,3,7,-3,0,1,-8,12,-5,4,-17,6,-2,0,9,-4,2,-1,11,-6,5,-3];
+var extraKinds={4:'other',8:'other',17:'other'};
+var details={1841:'Cierre de mes · pasillos A y B',1836:'Conteo rotativo · pasillo C',1834:'Recuento de estantería'};
+var dateFmt=new Intl.DateTimeFormat('es-BO',{timeZone:'America/La_Paz',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+function fmtDate(ts){var p={};dateFmt.formatToParts(new Date(ts)).forEach(function(x){p[x.type]=x.value});return p.day+'/'+p.month+'/'+p.year+' · '+p.hour+':'+p.minute+' (hora Bolivia)'}
+var base=Date.UTC(2026,10,23,20,42,0);
+var docs=[];
+for(var i=0;i<25;i++){
+var id=1841-i;
+docs.push({id:id,kind:extraKinds[i]||'battery',reason:i===2?'Merma o rotura':i===1?'Diferencia detectada en preparación':reasons[i]||reasons[i%4],detail:details[id]||'',date:fmtDate(base-(i*4*3600+(i%3)*17*60)*1000),lines:counts[i],total:totals[i],status:i===1?'counter':i===2?'reversed':'applied',reverses:i===1?1839:null,reversedBy:i===2?1840:null});
+}
+function sign(v){return v>0?'+'+v:String(v)}
+function deltaHtml(v){return '<span class="delta'+(v>0?' pos':v<0?' neg':'')+'">'+sign(v)+'</span>'}
+function pillOf(d){if(d.status==='reversed')return ['rev','Revertido'];if(d.status==='counter')return ['counter','Contra-asiento'];return ['ok','Aplicado']}
+function diffMap(count,total){var m={};if(!total||!count)return m;var signT=total>0?1:-1;var n=Math.abs(total);for(var k=0;k<n;k++){var p=(k*7+2)%count;m[p]=(m[p]||0)+signT}var sum=0;Object.keys(m).forEach(function(k){sum+=m[k]});var guard=0;while(sum!==total&&guard<50){var pos=(guard*5)%count;var step=total-sum>0?1:-1;m[pos]=(m[pos]||0)+step;sum+=step;guard++}return m}
+function batteryLines(lines,total,seed){var dm=diffMap(lines,total);return Array.from({length:lines},function(_,j){var v=pool[(j+seed)%pool.length];var expected=6+((j*7+seed)%29);var d=dm[j]||0;return {name:v.name,detail:v.cap+' · '+v.pol,cap:v.cap,pol:v.pol,expected:expected,counted:expected+d,diff:d}})}
+function linesFor(d){
+if(d.kind==='other'){var dm=diffMap(d.lines,d.total);return Array.from({length:d.lines},function(_,j){var it=otherItems[j%otherItems.length];var exp=2+((j*5+d.id)%8);var delta=dm[j]||0;return {name:it.name,detail:it.detail,expected:exp,counted:exp+delta,diff:delta}})}
+if(d.id===1840){var orig=linesFor(docs.filter(function(x){return x.id===1839})[0]);return orig.map(function(l){return {name:l.name,detail:l.detail,cap:l.cap,pol:l.pol,expected:l.counted,counted:l.expected,diff:-l.diff}})}
+return batteryLines(d.lines,d.total,d.id%17);
+}
+var selectedId=1841;
+var currentLines=[];
+function renderRail(){
+var q=$('railSearch').value.trim().toLowerCase();var k=$('railKind').value;
+var list=docs.filter(function(d){var text=(d.id+' '+d.reason+' '+kindLabels[d.kind]).toLowerCase();return (k==='all'||d.kind===k)&&(!q||text.indexOf(q)>=0)});
+$('railCount').textContent=docs.length? '162 documentos':'0 documentos';
+if(!list.length){$('railList').innerHTML='<li class="tray-empty">Sin documentos para esa búsqueda.<br><button type="button" data-clear-rail style="margin-top:8px">Limpiar búsqueda</button></li>';return}
+$('railList').innerHTML=list.map(function(d){var p=pillOf(d);return '<li><button type="button" class="doc-row" data-id="'+d.id+'" aria-current="'+(d.id===selectedId?'true':'false')+'"><span class="doc-row-top"><span class="doc-code">#'+d.id+'</span><span class="row-right">'+deltaHtml(d.total)+'<span class="pill '+p[0]+'">'+p[1]+'</span></span></span><span class="row-reason">'+d.reason+'</span><span class="row-meta">'+kindLabels[d.kind]+' · '+d.lines+' líneas · '+d.date.replace(' (hora Bolivia)','')+'</span></button></li>'}).join('');
+}
+function renderDetail(){
+var d=docs.filter(function(x){return x.id===selectedId})[0];if(!d)return;
+$('docCode').textContent='#'+d.id;$('docReason').textContent=d.reason;
+$('docSub').hidden=!d.detail;$('docSub').textContent=d.detail?'Detalle: '+d.detail:'';
+var p=pillOf(d);$('docPill').className='pill '+p[0];$('docPill').textContent=p[1];
+$('revertBtn').hidden=d.status!=='applied';$('revertBtn').setAttribute('aria-label','Revertir ajuste #'+d.id);
+$('docType').textContent=kindLabels[d.kind];$('docDate').textContent=d.date;$('docTotalLines').textContent=d.lines;
+$('docDiff').innerHTML=deltaHtml(d.total);
+var hints=[];
+if(d.reverses)hints.push('Contra-asiento del documento #'+d.reverses+'.');
+if(d.reversedBy){var c=docs.filter(function(x){return x.id===d.reversedBy})[0];hints.push('Revertido por el contra-asiento #'+d.reversedBy+' · motivo: “'+(c?c.reason:'')+'”.')}
+hints.push('El esperado es la foto del momento del ajuste: el stock actual puede haber cambiado.');
+$('docHints').textContent=hints.join(' ');
+currentLines=linesFor(d);
+var battery=d.kind==='battery';
+$('linesHeading').textContent=kindLabels[d.kind];
+$('lineTable').className=battery?'lines-table':'lines-table other';
+$('lineCaption').textContent='Líneas del ajuste #'+d.id+' con esperado, contado y diferencia';
+$('lineHead').innerHTML=battery?'<tr><th>Producto</th><th>Capacidad</th><th>Polaridad</th><th class="num">Esperado</th><th class="num">Contado</th><th class="num">Diferencia</th></tr>':'<tr><th>Producto</th><th>Detalle</th><th class="num">Esperado</th><th class="num">Contado</th><th class="num">Diferencia</th></tr>';
+$('lineSearch').value='';$('lineScroll').scrollTop=0;updateDetailLines('');
+}
+function updateDetailLines(q){
+var d=docs.filter(function(x){return x.id===selectedId})[0];if(!d)return;
+var filtered=q?currentLines.filter(function(l){return (l.name+' '+l.detail+' '+(l.cap||'')+' '+(l.pol||'')).toLowerCase().indexOf(q)>=0}):currentLines;
+var battery=d.kind==='battery';var cols=battery?6:5;
+$('lineCount').textContent=q?filtered.length+' de '+d.lines+' líneas':d.lines+' líneas';
+if(!filtered.length){$('lineBody').innerHTML='<tr><td colspan="'+cols+'" class="empty-cell">Sin líneas para esa búsqueda. <button type="button" data-clear-line>Limpiar búsqueda</button></td></tr>';return}
+$('lineBody').innerHTML=filtered.map(function(l){return battery?'<tr><td><strong>'+l.name+'</strong></td><td>'+l.cap+'</td><td><span class="pol">'+l.pol+'</span></td><td class="num">'+l.expected+'</td><td class="num">'+l.counted+'</td><td class="num">'+deltaHtml(l.diff)+'</td></tr>':'<tr><td><strong>'+l.name+'</strong></td><td>'+l.detail+'</td><td class="num">'+l.expected+'</td><td class="num">'+l.counted+'</td><td class="num">'+deltaHtml(l.diff)+'</td></tr>'}).join('');
+}
+function selectDoc(id){selectedId=id;$('status').textContent='';setMode('detail');renderRail();renderDetail()}
+var kind='battery';var counted=new Map([[1,12],[4,3],[9,5],[18,2],[27,8],[34,4],[42,6],[49,1],[52,2],[75,10],[98,3],[130,4],[155,6],[180,2]]);
+var catPage=2,catSize=25,catQuery='',pendingKind=null;
+function itemsOf(k){return k==='battery'?pool:otherItems}
+function keyOf(raw){return kind==='battery'?Number(raw):String(raw)}
+function setMode(mode){var cap=mode==='capture';$('capturePanel').hidden=!cap;$('detailPanel').hidden=cap;$('newBtn').hidden=cap;if(cap){renderCapture()}}
+function renderCapture(){
+$('tabBattery').setAttribute('aria-selected',String(kind==='battery'));$('tabOther').setAttribute('aria-selected',String(kind==='other'));
+var kl=kindLabels[kind];
+$('kindRule').innerHTML='Este ajuste es de <strong>'+kl+'</strong>. Un documento nunca mezcla los dos tipos.'+(counted.size?' Cambiar el tipo pide confirmación y descarta el borrador.':'');
+$('blindNote').textContent=blind;
+$('catSearchLabel').textContent=kind==='other'?'Buscar producto':'Buscar variante';
+$('catSearch').placeholder=kind==='other'?'Agua acidulada, 5 L':'NS40ZL, TOYO, 45 Ah';
+$('catSizeLabel').textContent=kind==='other'?'Productos por página':'Variantes por página';
+$('trayTitle').textContent=kind==='other'?'Productos contados':'Variantes contadas';
+$('catCaption').textContent=kind==='other'?'Productos del catálogo de Almacén para contar':'Variantes del catálogo de Almacén para contar';
+$('catTable').className=kind==='other'?'cat-table other':'cat-table';
+renderCatalog();renderTray();
+}
+function renderCatalog(){
+var all=itemsOf(kind);var q=catQuery.trim().toLowerCase();
+var filtered=all.filter(function(it){var hay=(it.name+' '+it.detail+' '+(it.cap||'')+' '+(it.pol||'')).toLowerCase();return !q||hay.indexOf(q)>=0});
+var total=filtered.length;var pages=Math.max(1,Math.ceil(total/catSize));if(catPage>pages)catPage=pages;if(catPage<1)catPage=1;
+var battery=kind==='battery';
+$('catHead').innerHTML=battery?'<tr><th>Producto</th><th>Capacidad</th><th>Polaridad</th><th class="num">Contado</th></tr>':'<tr><th>Producto</th><th>Detalle</th><th class="num">Contado</th></tr>';
+if(!total){$('catBody').innerHTML='<tr><td colspan="'+(battery?4:3)+'" class="empty-cell">'+(kind==='other'?'Sin productos para esa búsqueda.':'Sin variantes para esa búsqueda.')+' <button type="button" data-clear-cat>Limpiar búsqueda</button></td></tr>';$('catRange').textContent='0 resultados';$('catPageNum').textContent='Página 1';$('catPrev').disabled=true;$('catNext').disabled=true;return}
+var start=(catPage-1)*catSize;var slice=filtered.slice(start,start+catSize);
+$('catRange').textContent=(start+1)+'–'+Math.min(start+catSize,total)+' de '+total+' '+(kind==='other'?'productos':'variantes');
+$('catPageNum').textContent='Página '+catPage;$('catPrev').disabled=catPage<=1;$('catNext').disabled=catPage>=pages;
+$('catBody').innerHTML=slice.map(function(it){var v=counted.has(it.id)?counted.get(it.id):'';var input='<input class="qty" type="number" inputmode="numeric" min="0" max="1000000" step="1" placeholder="—" data-id="'+it.id+'" value="'+v+'" aria-label="Contado de '+it.name+'">';return battery?'<tr><td><strong>'+it.name+'</strong></td><td>'+it.cap+'</td><td><span class="pol">'+it.pol+'</span></td><td class="num">'+input+'</td></tr>':'<tr><td><strong>'+it.name+'</strong></td><td>'+it.detail+'</td><td class="num">'+input+'</td></tr>'}).join('');
+}
+function renderTray(){
+var entries=Array.from(counted.entries());$('trayCount').textContent=String(entries.length);var all=itemsOf(kind);
+if(!entries.length){$('trayList').innerHTML='<li class="tray-empty">Sin líneas contadas. Cargá una cantidad en el catálogo.</li>';return}
+$('trayList').innerHTML=entries.map(function(e){var id=e[0],qty=e[1];var it=all.filter(function(x){return x.id===id})[0];if(!it)return '';var meta=kind==='battery'?it.cap+' · '+it.pol:it.detail;return '<li class="tray-item"><div class="tray-name"><strong>'+it.name+'</strong><small>'+meta+'</small></div><input class="qty" type="number" inputmode="numeric" min="0" max="1000000" step="1" value="'+qty+'" data-tray="'+it.id+'" aria-label="Contado en el borrador de '+it.name+'"><button type="button" class="remove" data-remove="'+it.id+'" aria-label="Quitar '+it.name+' de las líneas contadas">×</button></li>'}).join('');
+}
+function updateKindRule(){var kl=kindLabels[kind];$('kindRule').innerHTML='Este ajuste es de <strong>'+kl+'</strong>. Un documento nunca mezcla los dos tipos.'+(counted.size?' Cambiar el tipo pide confirmación y descarta el borrador.':'')}
+function readQty(raw){if(raw==='')return null;if(!/^\d{1,7}$/.test(raw))return undefined;var n=Number(raw);return n<=1000000?n:undefined}
+var revTrigger=null,kindTrigger=null;
+function openRev(){
+var d=docs.filter(function(x){return x.id===selectedId})[0];if(!d||d.status!=='applied')return;
+revTrigger=document.activeElement;
+$('revSub').textContent='Documento #'+d.id+' · '+d.date;
+$('revOriginal').textContent=d.reason;$('revLines').textContent=d.lines;
+$('revDiff').innerHTML=deltaHtml(d.total);$('revCounter').innerHTML=deltaHtml(-d.total);
+$('revSelect').innerHTML='<option value="">Elegí un motivo</option>'+motives.map(function(m){return '<option value="'+m+'">'+m+'</option>'}).join('');
+$('revSelect').value='';$('revError').hidden=true;
+$('revBackdrop').hidden=false;$('revSelect').focus();
+}
+function closeRev(){$('revBackdrop').hidden=true;if(revTrigger&&revTrigger.isConnected)revTrigger.focus();revTrigger=null}
+function confirmRev(){
+var d=docs.filter(function(x){return x.id===selectedId})[0];if(!d)return;
+if(!$('revSelect').value){$('revError').textContent='El motivo del contra-asiento es obligatorio: elegí uno de los motivos de la lista.';$('revError').hidden=false;$('revSelect').focus();return}
+var total=-d.total;closeRev();
+$('status').textContent='Contra-asiento registrado: documento #1842. Diferencia total '+sign(total)+'. El original y su contra-asiento quedan visibles.';
+}
+function requestKind(next){
+if(next===kind)return;
+if(counted.size===0){applyKind(next);return}
+pendingKind=next;kindTrigger=document.activeElement;
+$('kindSub').textContent='Documento de '+kindLabels[kind]+' · '+counted.size+' '+(counted.size===1?'línea':'líneas');
+$('kindNotice').innerHTML='Un documento nunca mezcla los dos tipos. Si cambiás a <strong>'+kindLabels[next]+'</strong>, se descarta el borrador completo: las líneas cargadas no se convierten ni se migran.';
+$('kindBackdrop').hidden=false;$('kindCancel').focus();
+}
+function closeKind(){$('kindBackdrop').hidden=true;if(kindTrigger&&kindTrigger.isConnected)kindTrigger.focus();kindTrigger=null}
+function applyKind(next){kind=next;counted=new Map();catQuery='';catPage=1;$('catSearch').value='';$('capStatus').textContent='';$('status').textContent='';renderCapture()}
+function trap(e,container){if(e.key!=='Tab')return;var f=Array.prototype.slice.call(container.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not(:disabled),textarea:not(:disabled),a[href]'));if(!f.length){e.preventDefault();return}var first=f[0],last=f[f.length-1];if(e.shiftKey&&(document.activeElement===first||!container.contains(document.activeElement))){e.preventDefault();last.focus()}else if(!e.shiftKey&&(document.activeElement===last||!container.contains(document.activeElement))){e.preventDefault();first.focus()}}
+function applyMock(){
+$('capStatus').textContent='';
+if(!counted.size){$('capStatus').textContent='Agregá al menos '+(kind==='other'?'un producto contado':'una variante contada')+' antes de aplicar.';return}
+if(!$('motive').value){$('capStatus').textContent='Elegí un motivo del ajuste antes de aplicar.';return}
+$('capStatus').textContent='Aplicando el ajuste…';$('capturePanel').setAttribute('aria-busy','true');$('applyBtn').disabled=true;$('cancelCapture').disabled=true;
+setTimeout(function(){
+$('capturePanel').removeAttribute('aria-busy');$('applyBtn').disabled=false;$('cancelCapture').disabled=false;
+var nd={id:1842,kind:kind,reason:$('motive').value,detail:'',date:fmtDate(Date.UTC(2026,10,23,20,45,0)),lines:counted.size,total:kind==='battery'?-14:3,status:'applied',reverses:null,reversedBy:null};
+docs.unshift(nd);selectedId=1842;counted=new Map();$('capStatus').textContent='';renderRail();renderDetail();setMode('detail');
+$('status').textContent='Ajuste #1842 aplicado: diferencia total '+sign(nd.total)+'. Abrimos el documento para ver el esperado, lo contado y la diferencia.';
+},600);
+}
+// events
+$('newBtn').addEventListener('click',function(){setMode('capture');$('catSearch').focus()});
+$('cancelCapture').addEventListener('click',function(){$('capStatus').textContent='';setMode('detail');$('newBtn').focus()});
+$('railSearch').addEventListener('input',renderRail);
+$('railKind').addEventListener('change',renderRail);
+$('railList').addEventListener('click',function(e){var clear=e.target.closest('[data-clear-rail]');if(clear){$('railSearch').value='';$('railKind').value='all';renderRail();$('railSearch').focus();return}var b=e.target.closest('.doc-row');if(b)selectDoc(Number(b.getAttribute('data-id')))});
+$('lineSearch').addEventListener('input',function(){updateDetailLines(this.value.trim().toLowerCase())});
+$('lineBody').addEventListener('click',function(e){if(e.target.closest('[data-clear-line]')){$('lineSearch').value='';updateDetailLines('');$('lineSearch').focus()}});
+$('revertBtn').addEventListener('click',openRev);
+$('revClose').addEventListener('click',closeRev);$('revCancel').addEventListener('click',closeRev);$('revConfirm').addEventListener('click',confirmRev);
+$('revSelect').addEventListener('change',function(){$('revError').hidden=true});
+$('revBackdrop').addEventListener('click',function(e){if(e.target===this)closeRev()});
+$('tabBattery').addEventListener('click',function(){requestKind('battery')});
+$('tabOther').addEventListener('click',function(){requestKind('other')});
+$('kindClose').addEventListener('click',closeKind);$('kindCancel').addEventListener('click',closeKind);
+$('kindConfirm').addEventListener('click',function(){var next=pendingKind;pendingKind=null;closeKind();if(next)applyKind(next)});
+$('kindBackdrop').addEventListener('click',function(e){if(e.target===this)closeKind()});
+document.addEventListener('keydown',function(e){
+if(!$('revBackdrop').hidden){if(e.key==='Escape'){e.preventDefault();closeRev()}else trap(e,$('revModal'));return}
+if(!$('kindBackdrop').hidden){if(e.key==='Escape'){e.preventDefault();closeKind()}else trap(e,$('kindModal'))}
+});
+$('catSearch').addEventListener('input',function(){catQuery=this.value;catPage=1;renderCatalog()});
+$('catSize').addEventListener('change',function(){catSize=Number(this.value);catPage=1;renderCatalog()});
+$('catPrev').addEventListener('click',function(){if(catPage>1){catPage--;renderCatalog()}});
+$('catNext').addEventListener('click',function(){catPage++;renderCatalog()});
+$('catBody').addEventListener('input',function(e){var inp=e.target.closest('.qty');if(!inp)return;var id=keyOf(inp.getAttribute('data-id'));var q=readQty(inp.value);if(q===null)counted.delete(id);else if(q!==undefined)counted.set(id,q);$('trayCount').textContent=String(counted.size);updateKindRule();renderTray()});
+$('catBody').addEventListener('change',function(e){if(e.target.closest('.qty'))renderCatalog()});
+$('catBody').addEventListener('click',function(e){if(e.target.closest('[data-clear-cat]')){catQuery='';$('catSearch').value='';catPage=1;renderCatalog();$('catSearch').focus()}});
+$('trayList').addEventListener('input',function(e){var inp=e.target.closest('.qty');if(!inp)return;var raw=inp.getAttribute('data-tray');var id=keyOf(raw);var q=readQty(inp.value);if(q===null)counted.delete(id);else if(q!==undefined)counted.set(id,q);$('trayCount').textContent=String(counted.size);updateKindRule();var c=$('catBody').querySelector('.qty[data-id="'+raw+'"]');if(c)c.value=inp.value});
+$('trayList').addEventListener('change',function(){renderCatalog();renderTray()});
+$('trayList').addEventListener('click',function(e){var b=e.target.closest('[data-remove]');if(!b)return;counted.delete(keyOf(b.getAttribute('data-remove')));renderCatalog();renderTray();updateKindRule()});
+$('applyBtn').addEventListener('click',applyMock);
+$('motive').innerHTML='<option value="">Elegí un motivo</option>'+motives.map(function(m){return '<option value="'+m+'">'+m+'</option>'}).join('');
+renderRail();renderDetail();renderTray();
+})();
+</script>
+</body>
+</html>
