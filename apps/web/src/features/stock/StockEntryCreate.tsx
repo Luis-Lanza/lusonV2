@@ -1,17 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Kind, VariantIdentity } from '../../domains/model';
 import { identityOf, validSearch } from '../../domains/model';
 import { createStockEntryAPI, StockEntryAPIError } from './stockEntryAPI';
 import {
-  canonicalStockEntryInput, newStockEntryOperationKey, stockEntryErrorMessages,
+  canonicalStockEntryInput, newStockEntryOperationKey, stockEntryDocumentSummary, stockEntryErrorMessages,
   stockEntryFailureIsDefinite, stockEntryKindLabels, stockEntryKinds, stockEntryMaxNote,
   stockEntryMaxQuantity,
   groupSupplierCatalog, supplierCatalogGroupDraftUnits, supplierCatalogGroupKeyOf, supplierCatalogProductCount,
   supplierCatalogProductDraftUnits,
   stockSupplierDraftNotOffered, stockSupplierNoOffers, stockSupplierRequired, readStockSupplierChoices,
   unofferedStockEntryVariantIDs, validStockQuantity,
-  type StockEntryErrorCode, type StockEntryInput, type SupplierCatalogRow, type SupplierChoice,
+  type StockEntryErrorCode, type StockEntryInput, type SupplierCatalogProduct, type SupplierCatalogRow,
+  type SupplierChoice,
 } from './stockEntryModel';
+import { stockWindowFallbackViewport, stockWindowRange, stockWindowRowHeight } from './stockEntryWindow';
 import './stock-entry.css';
 
 // One line of the draft: the identity of the picked variant plus the quantity as
@@ -21,6 +23,12 @@ interface CatalogState {
   readonly phase: 'loading' | 'ready' | 'error';
   readonly items: readonly SupplierCatalogRow[];
   readonly problem: string;
+}
+interface CatalogDeskRow {
+  readonly groupKey: string;
+  readonly product: SupplierCatalogProduct;
+  readonly variant: SupplierCatalogRow;
+  readonly index: number;
 }
 // The suppliers the screen can choose from are their own read: a failed read
 // never leaves a picker or a document behind. Every active supplier is here, not
@@ -86,6 +94,12 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
   const [note, setNote] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const [catalogScrollTop, setCatalogScrollTop] = useState(0);
+  const [catalogViewport, setCatalogViewport] = useState(stockWindowFallbackViewport);
+  const [focusedVariantID, setFocusedVariantID] = useState<number | null>(null);
+  const [docScrollTop, setDocScrollTop] = useState(0);
+  const [docViewport, setDocViewport] = useState(stockWindowFallbackViewport);
+  const [focusedLineVariantID, setFocusedLineVariantID] = useState<number | null>(null);
   // Every variant the chosen supplier actually offered while this document was
   // being typed: a line outside it can never be confirmed (S5).
   const offered = useRef<Set<number>>(new Set());
@@ -167,6 +181,18 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
       return kept.length === current.length ? current : kept;
     });
   }, [catalogGroups]);
+  // The window reads the real height of each scroll region as it mounts; before it
+  // is measured, the shared fallback viewport keeps the first slice rendered.
+  const measureCatalogScroll = useCallback((element: HTMLElement | null) => {
+    if (element === null) return;
+    const height = element.clientHeight > 0 ? element.clientHeight : stockWindowFallbackViewport;
+    setCatalogViewport(current => current === height ? current : height);
+  }, []);
+  const measureDocScroll = useCallback((element: HTMLElement | null) => {
+    if (element === null) return;
+    const height = element.clientHeight > 0 ? element.clientHeight : stockWindowFallbackViewport;
+    setDocViewport(current => current === height ? current : height);
+  }, []);
 
   function forgetAttempt() { operationKey.current = null; }
   // The supplier is the first decision of the document: choosing another one is a
@@ -186,6 +212,10 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
     setLines([]);
     setNote('');
     setStatus('');
+    setCatalogScrollTop(0);
+    setDocScrollTop(0);
+    setFocusedVariantID(null);
+    setFocusedLineVariantID(null);
   }
   function chooseSupplier(next: SupplierChoice, trigger: HTMLElement) {
     if (busy || pending.current || supplierSwitch || kindSwitch || next.retired || next.id === supplier?.id) return;
@@ -215,6 +245,10 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
     setLines([]);
     setNote('');
     setStatus('');
+    setCatalogScrollTop(0);
+    setDocScrollTop(0);
+    setFocusedVariantID(null);
+    setFocusedLineVariantID(null);
   }
   function chooseKind(next: Kind, trigger: HTMLButtonElement) {
     if (busy || pending.current || kindSwitch || next === kind) return;
@@ -294,7 +328,8 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
       const result = await api.create(prepared, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       const units = result.record.total_units;
-      setLines([]); setNote(''); forgetAttempt(); setRevision(value => value + 1);
+      setLines([]); setNote(''); setDocScrollTop(0); setFocusedLineVariantID(null);
+      forgetAttempt(); setRevision(value => value + 1);
       setStatus(`Ingreso confirmado: documento ${result.record.id} · ${units} ${units === 1 ? 'unidad' : 'unidades'}${result.replayed ? ' (reintento sin duplicar)' : ''}.`);
     } catch (failure) {
       if (!mounted.current || lifetime.current.signal.aborted) return;
@@ -348,6 +383,58 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
     setExpandedGroups(groupIsOpen(key)
       ? openGroupKeys.filter(candidate => candidate !== key)
       : [...openGroupKeys, key]);
+  }
+  const documentSummary = stockEntryDocumentSummary(lines);
+  // Every open group is flattened into one list so the window can slice across
+  // groups: only the rows in view (plus the row holding focus) stay mounted, and
+  // fixed-height spacers measure the rows left off screen.
+  const openCatalogRows: CatalogDeskRow[] = [];
+  if (kind !== null) {
+    for (const group of catalogGroups) {
+      if (!groupIsOpen(group.key)) continue;
+      for (const product of group.products) {
+        const variants = kind === 'other' ? product.variants.slice(0, 1) : product.variants;
+        for (const variant of variants) {
+          if (kind === 'battery' && variant.battery === null) continue;
+          openCatalogRows.push({ groupKey: group.key, product, variant, index: openCatalogRows.length });
+        }
+      }
+    }
+  }
+  const catalogWindow = stockWindowRange({ total: openCatalogRows.length, scrollTop: catalogScrollTop,
+    viewportHeight: catalogViewport });
+  const focusedCatalogIndex = focusedVariantID === null ? -1
+    : openCatalogRows.findIndex(row => row.variant.variant_id === focusedVariantID);
+  const catalogRowIsRendered = (row: CatalogDeskRow) => (row.index >= catalogWindow.start
+    && row.index < catalogWindow.end) || row.index === focusedCatalogIndex;
+  const documentWindow = stockWindowRange({ total: lines.length, scrollTop: docScrollTop,
+    viewportHeight: docViewport });
+  const focusedLineIndex = focusedLineVariantID === null ? -1
+    : lines.findIndex(line => line.variant_id === focusedLineVariantID);
+  function catalogRowElement(row: CatalogDeskRow) {
+    const { groupKey, product, variant } = row;
+    if (kind === 'other') {
+      const productUnits = supplierCatalogProductDraftUnits(product, draftUnits);
+      return <tr key={variant.variant_id} data-product-id={product.catalog_entry_id} data-window-index={row.index}>
+        <td data-label="Producto"><strong>{product.name}</strong><small>{product.detail}</small></td>
+        <td data-label="Agregar"><button type="button" className="stock-add" aria-label={`Agregar ${product.name}`}
+          onFocus={() => setFocusedVariantID(variant.variant_id)}
+          onClick={() => add(variant, groupKey)}>Agregar</button></td>
+        <td data-label="En el documento" className="stock-num"><strong>{`${productUnits} u.`}</strong></td>
+      </tr>;
+    }
+    const battery = variant.battery;
+    if (battery === null) return null;
+    return <tr key={variant.variant_id} data-variant-id={variant.variant_id}
+      data-product-id={product.catalog_entry_id} data-window-index={row.index}>
+      <td data-label="Producto"><strong>{variantName(variant)}</strong><small>{lineDetail(variant)}</small></td>
+      <td data-label="Stock" className="stock-num stock-cell">{variant.stock}</td>
+      <td data-label="Agregar"><button type="button" className="stock-add"
+        aria-label={`Agregar ${variantName(variant)} polaridad ${battery.polarity}`}
+        data-in={draftUnits.has(variant.variant_id) ? 'true' : 'false'}
+        onFocus={() => setFocusedVariantID(variant.variant_id)}
+        onClick={() => add(variant, groupKey)}>Agregar</button></td>
+    </tr>;
   }
   return <section className="stock-entry" aria-labelledby="stock-entry-title">
     <header className="stock-entry-heading stock-create-heading">
@@ -417,16 +504,42 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         </div>
         <label className="stock-search">{kind === 'other' ? 'Buscar nombre o dato del producto' : 'Buscar marca, modelo o capacidad'}
           <input type="search" value={search} placeholder={kind === 'other' ? 'Agua acidulada, 5 L' : 'NS40ZL, TOYO, 45 Ah'}
-            onChange={event => setSearch(event.target.value)} />
+            onChange={event => { setSearch(event.target.value); setCatalogScrollTop(0); }} />
         </label>
         {catalog.phase === 'ready' && catalog.items.length > 0 && <>
-          <section className="stock-catalog-scroll" aria-label="Productos del catálogo">
+          <section className="stock-catalog-scroll" aria-label="Productos del catálogo"
+            ref={measureCatalogScroll}
+            onScroll={event => setCatalogScrollTop(event.currentTarget.scrollTop)}>
             <div className="stock-groups">
               {catalogGroups.map((group, index) => {
                 const open = groupIsOpen(group.key);
                 const headID = `stock-group-head-${index}`;
                 const panelID = `stock-group-panel-${index}`;
                 const groupUnits = supplierCatalogGroupDraftUnits(group, draftUnits);
+                const groupRows = open ? openCatalogRows.filter(row => row.groupKey === group.key) : [];
+                const body: ReactNode[] = [];
+                const firstRow = groupRows[0];
+                if (open && firstRow) {
+                  let expected = 0;
+                  for (const row of groupRows) {
+                    if (!catalogRowIsRendered(row)) continue;
+                    const localIndex = row.index - firstRow.index;
+                    if (localIndex > expected) {
+                      body.push(<tr key={`stock-window-spacer-${group.key}-${expected}`}
+                        className="stock-window-spacer">
+                        <td colSpan={3} style={{ height: (localIndex - expected) * stockWindowRowHeight }} />
+                      </tr>);
+                    }
+                    body.push(catalogRowElement(row));
+                    expected = localIndex + 1;
+                  }
+                  if (expected < groupRows.length) {
+                    body.push(<tr key={`stock-window-spacer-${group.key}-${expected}`}
+                      className="stock-window-spacer">
+                      <td colSpan={3} style={{ height: (groupRows.length - expected) * stockWindowRowHeight }} />
+                    </tr>);
+                  }
+                }
                 return <div className="stock-group" key={group.key} data-group-key={group.key}>
                   <button type="button" id={headID} className="stock-group-head" aria-expanded={open}
                     aria-controls={panelID} onClick={() => toggleGroup(group.key)}>
@@ -436,34 +549,16 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
                     <span className="stock-group-mark" aria-hidden="true">▾</span>
                   </button>
                   <div className="stock-group-body" id={panelID}>
-                    {open && <table className="stock-table stock-catalog-table">
+                    {open && <table className={kind === 'other' ? 'stock-table stock-catalog-table'
+                      : 'stock-table stock-catalog-table stock-catalog-battery'}>
                       <caption className="sr-only">{`Productos ${group.label} que ofrece ${supplier.name}`}</caption>
                       <thead><tr>
                         <th scope="col">Producto</th>
-                        <th scope="col">{kind === 'other' ? 'Agregar' : 'Polaridad'}</th>
-                        <th scope="col" className="stock-num">En el documento</th>
+                        {kind === 'other'
+                          ? <><th scope="col">Agregar</th><th scope="col" className="stock-num">En el documento</th></>
+                          : <><th scope="col" className="stock-num">Stock</th><th scope="col">Agregar</th></>}
                       </tr></thead>
-                      <tbody>{group.products.map(product => {
-                        const productUnits = supplierCatalogProductDraftUnits(product, draftUnits);
-                        return <tr key={product.catalog_entry_id} data-product-id={product.catalog_entry_id}>
-                          <td data-label="Producto"><strong>{product.name}</strong><small>{product.detail}</small></td>
-                          <td data-label={kind === 'other' ? 'Agregar' : 'Polaridad'}>
-                            {kind === 'other'
-                              ? <button type="button" className="stock-add" aria-label={`Agregar ${product.name}`}
-                                onClick={() => { const variant = product.variants[0]; if (variant) add(variant, group.key); }}>Agregar</button>
-                              : <div className="stock-polarities">{product.variants.flatMap(variant => variant.battery === null ? [] : [
-                                <button key={variant.variant_id} type="button" className="stock-polarity"
-                                  aria-label={`Agregar ${variantName(variant)} polaridad ${variant.battery.polarity}`}
-                                  data-variant-id={variant.variant_id}
-                                  data-in={draftUnits.has(variant.variant_id) ? 'true' : 'false'}
-                                  onClick={() => add(variant, group.key)}>
-                                  <span aria-hidden="true">{variant.battery.polarity}</span>
-                                  <span aria-hidden="true" className="stock-polarity-count">{draftUnits.get(variant.variant_id) ?? 0}</span>
-                                </button>])}</div>}
-                          </td>
-                          <td data-label="En el documento" className="stock-num"><strong>{`${productUnits} u.`}</strong></td>
-                        </tr>;
-                      })}</tbody>
+                      <tbody>{body}</tbody>
                     </table>}
                   </div>
                 </div>;
@@ -501,29 +596,76 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
               onChange={event => { forgetAttempt(); setNote(event.target.value); }} />
           </label>
         </div>
-        <section className="stock-doc-scroll" aria-label="Líneas del documento">
+        <section className="stock-doc-scroll" aria-label="Líneas del documento"
+          ref={measureDocScroll}
+          onScroll={event => setDocScrollTop(event.currentTarget.scrollTop)}>
           {lines.length > 0
-            ? <table className="stock-table stock-lines">
-              <caption className="sr-only">Líneas del documento</caption>
-              <thead><tr><th scope="col">Producto</th><th scope="col" className="stock-num">Cantidad</th>
-                <th scope="col"><span className="sr-only">Quitar</span></th></tr></thead>
-              <tbody>{lines.map(line => <tr key={line.variant_id} data-variant-id={line.variant_id}>
-                <td data-label="Producto"><strong>{line.name}</strong><small>{lineDetail(line)}</small></td>
-                <td data-label="Cantidad" className="stock-num"><input className="stock-quantity" type="number" inputMode="numeric"
-                  min={1} max={stockEntryMaxQuantity} step={1}
-                  aria-label={`Cantidad de ${lineName(line)}`} value={line.quantity}
-                  onChange={event => setQuantity(line.variant_id, event.target.value)} /></td>
-                <td data-label="Quitar"><button type="button" className="stock-remove"
-                  aria-label={`Quitar ${lineName(line)}`} onClick={() => removeLine(line.variant_id)}>×</button></td>
-              </tr>)}</tbody>
-            </table>
+            ? (() => {
+              const body: ReactNode[] = [];
+              let expected = 0;
+              lines.forEach((line, index) => {
+                if (!((index >= documentWindow.start && index < documentWindow.end) || index === focusedLineIndex)) return;
+                if (index > expected) {
+                  body.push(<tr key={`stock-doc-spacer-${expected}`} className="stock-window-spacer">
+                    <td colSpan={4} style={{ height: (index - expected) * stockWindowRowHeight }} />
+                  </tr>);
+                }
+                body.push(<tr key={line.variant_id} data-variant-id={line.variant_id} data-window-index={index}>
+                  <td data-label="Producto"><strong>{line.name}</strong><small>{lineDetail(line)}</small></td>
+                  <td data-label="Cantidad" className="stock-num"><input className="stock-quantity" type="number"
+                    inputMode="numeric" min={1} max={stockEntryMaxQuantity} step={1}
+                    aria-label={`Cantidad de ${lineName(line)}`} value={line.quantity}
+                    onFocus={() => setFocusedLineVariantID(line.variant_id)}
+                    onChange={event => setQuantity(line.variant_id, event.target.value)} /></td>
+                  <td data-label="Unidad" className="stock-unit">u.</td>
+                  <td data-label="Quitar"><button type="button" className="stock-remove"
+                    aria-label={`Quitar ${lineName(line)}`}
+                    onFocus={() => setFocusedLineVariantID(line.variant_id)}
+                    onClick={() => removeLine(line.variant_id)}>×</button></td>
+                </tr>);
+                expected = index + 1;
+              });
+              if (expected < lines.length) {
+                body.push(<tr key={`stock-doc-spacer-${expected}`} className="stock-window-spacer">
+                  <td colSpan={4} style={{ height: (lines.length - expected) * stockWindowRowHeight }} />
+                </tr>);
+              }
+              return <table className="stock-table stock-lines">
+                <caption className="sr-only">Líneas del documento: producto, cantidad en unidades, unidad y quitar</caption>
+                <thead><tr><th scope="col">Producto</th><th scope="col" className="stock-num">Cantidad</th>
+                  <th scope="col" className="stock-unit-head">Unidad</th>
+                  <th scope="col"><span className="sr-only">Quitar</span></th></tr></thead>
+                <tbody>{body}</tbody>
+              </table>;
+            })()
             : <p className="stock-message">Todavía no agregaste líneas.</p>}
         </section>
         <div className="stock-doc-foot">
           <dl className="stock-totals">
-            <div><dt>Líneas</dt><dd>{lines.length}</dd></div>
-            <div className="stock-units-total"><dt>Unidades</dt><dd>{totalUnits}</dd></div>
+            <div><dt>Líneas</dt><dd>{documentSummary.lines}</dd></div>
+            <div className="stock-units-total"><dt>Unidades</dt><dd>{documentSummary.units}</dd></div>
           </dl>
+          <div className="stock-progress-wrap">
+            <div className="stock-progress-label">
+              <span>Progreso del documento</span>
+              <b>{`${documentSummary.lines} de ${documentSummary.maxLines} líneas`}</b>
+            </div>
+            <div className="stock-progress" role="progressbar" aria-valuemin={0}
+              aria-valuemax={documentSummary.maxLines} aria-valuenow={documentSummary.lines}
+              aria-label={`${documentSummary.lines} de ${documentSummary.maxLines} líneas cargadas`}>
+              <span style={{ width: `${Math.round(documentSummary.progress * 100)}%` }} />
+            </div>
+          </div>
+          <p className="stock-validation">
+            {documentSummary.duplicateLines > 0
+              ? <span className="stock-pill warn">{countLabel(documentSummary.duplicateLines, 'línea duplicada', 'líneas duplicadas')}</span>
+              : documentSummary.invalidLines > 0
+                ? <span className="stock-pill warn">{countLabel(documentSummary.invalidLines, 'cantidad inválida', 'cantidades inválidas')}</span>
+                : <span className="stock-pill ok">Sin duplicados</span>}
+            {documentSummary.duplicateLines > 0 && documentSummary.invalidLines > 0 &&
+              <span className="stock-pill warn">{countLabel(documentSummary.invalidLines, 'cantidad inválida', 'cantidades inválidas')}</span>}
+            <span>{`${documentSummary.validLines} ${documentSummary.validLines === 1 ? 'línea válida' : 'líneas válidas'} · ${documentSummary.units} ${documentSummary.units === 1 ? 'unidad' : 'unidades'}`}</span>
+          </p>
           <button type="button" className="primary stock-confirm" disabled={busy || lines.length === 0}
             aria-describedby="stock-confirm-reason" onClick={() => void confirm()}>Confirmar ingreso</button>
           <p className="stock-note" id="stock-confirm-reason">{lines.length === 0
@@ -533,6 +675,24 @@ export default function StockEntryCreate({ csrf, fetcher = globalThis.fetch, onB
         </div>
       </section>
     </div>}
+    {supplier !== null && kind !== null && <aside className="stock-mobile-summary"
+      aria-label="Resumen del documento">
+      <div className="stock-mobile-summary-figures">
+        <span><b>{documentSummary.lines}</b> {documentSummary.lines === 1 ? 'línea' : 'líneas'}</span>
+        <span><b>{documentSummary.units}</b> {documentSummary.units === 1 ? 'unidad' : 'unidades'}</span>
+        <span>{`${documentSummary.lines} de ${documentSummary.maxLines} líneas`}</span>
+        {documentSummary.duplicateLines > 0 || documentSummary.invalidLines > 0
+          ? <span className="stock-pill warn">{documentSummary.duplicateLines > 0
+            ? countLabel(documentSummary.duplicateLines, 'línea duplicada', 'líneas duplicadas')
+            : countLabel(documentSummary.invalidLines, 'cantidad inválida', 'cantidades inválidas')}</span>
+          : <span className="stock-pill ok">Sin duplicados</span>}
+      </div>
+      <button type="button" className="primary" disabled={busy || lines.length === 0}
+        aria-describedby="stock-mobile-confirm-reason" onClick={() => void confirm()}>Confirmar ingreso</button>
+      <p className="sr-only" id="stock-mobile-confirm-reason">{lines.length === 0
+        ? 'Agregá al menos una línea para confirmar. El stock no se toca hasta que confirmes.'
+        : 'Se aplica todo junto; al confirmar el documento queda fijo y se corrige con un contra-asiento.'}</p>
+    </aside>}
     {supplierSwitch && <div className="transfer-decision-backdrop"><section ref={supplierDialog} tabIndex={-1}
       className="transfer-decision-modal stock-supplier-modal" role="dialog" aria-modal="true"
       aria-labelledby="stock-supplier-title" aria-describedby="stock-supplier-notice"

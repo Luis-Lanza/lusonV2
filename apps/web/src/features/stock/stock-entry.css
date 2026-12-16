@@ -5,7 +5,8 @@
 .stock-entry-heading small { color: var(--muted); font-size: 11px; letter-spacing: .04em; }
 .stock-entry-heading h1 { margin: 0; }
 .stock-entry-heading p { color: var(--muted); font-size: 13px; line-height: 1.6; }
-.stock-entry-panels { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: stretch; }
+.stock-entry-panels { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; align-items: stretch;
+  min-width: 0; }
 .stock-entry-panel { display: grid; gap: 16px; min-width: 0; padding: 24px; background: #fff;
   border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 2px #2421240d; }
 .stock-panel-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; min-width: 0; }
@@ -52,7 +53,19 @@
 }
 @media (max-width: 767px) {
   .stock-entry-panel { padding: 16px; border-radius: 8px; }
-  .stock-entry .stock-catalog-panel, .stock-entry .stock-document-panel { height: 520px; }
+  .stock-entry .stock-catalog-panel, .stock-entry .stock-document-panel { height: auto; max-height: none; }
+  .stock-entry .stock-catalog-scroll { flex: 0 0 auto; height: 142px; }
+  .stock-entry .stock-doc-scroll { flex: 0 0 auto; height: 218px; }
+  .stock-mobile-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px;
+    align-items: center; position: fixed; left: 0; right: 0; bottom: 64px; z-index: 19; max-width: 390px;
+    margin: 0 auto; padding: 10px 16px; background: #fff; border-top: 1px solid var(--border);
+    box-shadow: 0 -2px 10px #2421240D; }
+  .stock-mobile-summary-figures { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
+    min-width: 0; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stock-mobile-summary-figures b { color: #242124; font-weight: 700; }
+  .stock-mobile-summary .stock-pill { white-space: nowrap; }
+  .stock-mobile-summary .primary { min-height: 44px; padding: 10px 12px; white-space: nowrap; }
+  .warehouse:has(.stock-mobile-summary) { padding-bottom: 200px; }
   .stock-panel-head h2 { font-size: 16px; }
   .stock-totalbar { align-items: stretch; }
   .stock-totalbar button.primary { width: 100%; }
@@ -73,6 +86,32 @@
     color: var(--muted); font-size: 11px; letter-spacing: .03em; text-transform: uppercase; }
   .stock-lines td:nth-child(2) { text-align: left; }
   .stock-quantity { width: 100%; }
+}
+@media (max-width: 600px) {
+  /* The two bounded desk lists keep their fixed 56px row while the table collapses
+     into the mobile grids of the 06 artboard: catalog identity / stock / add and
+     line identity / quantity / unit / remove. */
+  .stock-entry .stock-catalog-battery tbody, .stock-entry .stock-lines tbody { display: block; }
+  .stock-entry .stock-catalog-battery tbody tr:not(.stock-window-spacer),
+  .stock-entry .stock-lines tbody tr:not(.stock-window-spacer) { display: grid; align-items: center;
+    height: 56px; margin: 0; padding: 6px 0; background: #fff; border: 0;
+    border-bottom: 1px solid var(--border); border-radius: 0; }
+  .stock-entry .stock-catalog-battery tbody tr:not(.stock-window-spacer) {
+    grid-template-columns: minmax(0, 1fr) 38px 76px; gap: 8px; }
+  .stock-entry .stock-lines tbody tr:not(.stock-window-spacer) {
+    grid-template-columns: minmax(0, 1fr) 70px 18px 44px; gap: 6px; }
+  .stock-entry .stock-catalog-battery tbody tr:not(.stock-window-spacer) td,
+  .stock-entry .stock-lines tbody tr:not(.stock-window-spacer) td { display: block; padding: 0; border: 0; }
+  .stock-entry .stock-catalog-battery tbody tr:not(.stock-window-spacer) td[data-label]::before,
+  .stock-entry .stock-lines tbody tr:not(.stock-window-spacer) td[data-label]::before { display: none; }
+  .stock-entry .stock-lines .stock-quantity { width: 100%; }
+  .stock-entry .stock-catalog-battery .stock-add { min-width: 0; width: 100%; padding: 8px; }
+  .stock-entry .stock-lines .stock-remove { width: 44px; }
+  .stock-entry .stock-table tr.stock-window-spacer { display: block; margin: 0; padding: 0; border: 0;
+    border-radius: 0; background: transparent; }
+  .stock-entry .stock-table tr.stock-window-spacer td { display: block; padding: 0; border: 0; }
+  .stock-entry .stock-catalog-battery thead, .stock-entry .stock-lines thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 /* Counter-entry: the history row action and the confirmation dialog. The dialog
    reuses the shared backdrop/modal classes, so only its own body is laid out
@@ -134,12 +173,30 @@
    Each panel keeps its header above and its footer below, and only the middle
    region scrolls (search above it in the catalogue, sticky thead inside it). */
 .stock-entry .stock-catalog-panel, .stock-entry .stock-document-panel { display: flex; flex-direction: column;
-  gap: 12px; height: 640px; min-height: 0; padding: 20px; overflow: hidden; }
+  gap: 12px; height: 680px; min-height: 0; padding: 20px; overflow: hidden; }
 .stock-catalog-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
   border-top: 1px solid var(--border); scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
 .stock-catalog-scroll:focus-visible, .stock-doc-scroll:focus-visible { outline: 2px solid var(--wine);
   outline-offset: 3px; }
 .stock-catalog-scroll .stock-table th, .stock-doc-scroll .stock-table th { position: sticky; top: 0; z-index: 1; }
+.stock-catalog-table, .stock-lines { table-layout: fixed; }
+.stock-catalog-battery th:nth-child(2), .stock-catalog-battery td:nth-child(2) { width: 72px; }
+.stock-catalog-battery th:nth-child(3), .stock-catalog-battery td:nth-child(3) { width: 104px; }
+.stock-catalog-table tbody tr:not(.stock-window-spacer), .stock-lines tbody tr:not(.stock-window-spacer) {
+  height: 56px; }
+.stock-table tr.stock-window-spacer, .stock-table tr.stock-window-spacer td { padding: 0; border: 0;
+  background: transparent; }
+.stock-cell { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stock-cell.low { color: #805400; font-weight: 600; }
+.stock-catalog-table .stock-add { min-width: 64px; min-height: 44px; padding: 8px 10px; font-weight: 600;
+  color: var(--wine); border-color: var(--border); }
+.stock-catalog-table .stock-add:hover { border-color: var(--wine); background: var(--tint); }
+.stock-catalog-table .stock-add[data-in="true"] { background: var(--tint); border-color: var(--wine);
+  color: var(--wine); }
+.stock-lines th:nth-child(2), .stock-lines td:nth-child(2) { width: 104px; }
+.stock-lines th:nth-child(3), .stock-lines td:nth-child(3) { width: 44px; }
+.stock-lines th:nth-child(4), .stock-lines td:nth-child(4) { width: 56px; }
+.stock-unit, .stock-unit-head { color: var(--muted); font-size: 12px; text-align: center; white-space: nowrap; }
 .stock-groups { border-bottom: 1px solid var(--border); }
 .stock-group { border-bottom: 1px solid var(--border); }
 .stock-group:last-child { border-bottom: 0; }
@@ -184,6 +241,17 @@
 .stock-confirm { min-height: 44px; width: 100%; }
 .stock-doc-foot .stock-status { min-height: 0; }
 .stock-doc-foot .stock-note { color: var(--muted); font-size: 11px; line-height: 16px; }
+.stock-progress-wrap { display: grid; gap: 4px; }
+.stock-progress-label { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.stock-progress-label b { color: #242124; font-variant-numeric: tabular-nums; }
+.stock-progress { height: 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--page);
+  overflow: hidden; }
+.stock-progress span { display: block; height: 100%; background: var(--wine); border-radius: 999px; }
+.stock-validation { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 12px;
+  color: var(--muted); }
+.stock-pill.warn { background: #FFFBEF; color: #805400; border-color: #E8CF86; }
+.stock-doc-foot { position: sticky; bottom: 0; background: #fff; }
+.stock-mobile-summary { display: none; }
 
 /* The ingress index: page header with its primary action, the filter bar and
    the dense history ledger. Tokens and 44px targets are the section's own. */

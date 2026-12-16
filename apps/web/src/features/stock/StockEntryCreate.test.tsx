@@ -1,18 +1,24 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import StockEntryCreate from './StockEntryCreate';
-import { stockEntryErrorMessages, stockSupplierNoOffers } from './stockEntryModel';
+import { stockEntryErrorMessages, stockEntryMaxLines, stockSupplierNoOffers } from './stockEntryModel';
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+function mockViewportHeight(height: number) {
+  return vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
+}
 
 const csrf = 'c'.repeat(43);
 const north = { id: 3, name: 'Proveedor del norte' };
 type Polarity = 'L' | 'R';
-// The catalogue of the picker: the identity of the warehouse and the catalogue
-// entry it belongs to, never a stock number.
+// The catalogue of the picker: the identity of the warehouse, the catalogue
+// entry it belongs to and the stock the supplier read publishes per variant.
 const batteryRow = (variantID: number, entryID: number, brand: string, model: string, capacity: number,
-  polarity: Polarity) => JSON.stringify({
+  polarity: Polarity, stock = 0) => JSON.stringify({
   variant_id: variantID, catalog_entry_id: entryID, kind: 'battery', name: `${brand} · ${model}`,
   detail: `${capacity} Ah · ${polarity}`,
-  battery: { brand, model, capacity_ah: String(capacity), polarity }, fields: null, stock: 0,
+  battery: { brand, model, capacity_ah: String(capacity), polarity }, fields: null, stock,
 });
 const productRow = (variantID: number, entryID: number, name: string, detail: string) => JSON.stringify({
   variant_id: variantID, catalog_entry_id: entryID, kind: 'other', name, detail, battery: null,
@@ -24,6 +30,13 @@ const ns60l = [batteryRow(8, 12, 'TOYO', 'NS60L', 45, 'L'), batteryRow(9, 12, 'T
 const willard = [batteryRow(21, 21, 'WILLARD', '55D23L', 50, 'L'), batteryRow(22, 21, 'WILLARD', '55D23L', 50, 'R')];
 // 22 offered rows of batteries: 3 products under TOYO and 1 under WILLARD.
 const batteryItems = [...ns40zl, ...ns60l, ...willard];
+// The same product with the stock each polarity publishes in the chosen location.
+const stockedItems = [
+  batteryRow(4, 11, 'TOYO', 'NS40ZL', 35, 'L', 12),
+  batteryRow(5, 11, 'TOYO', 'NS40ZL', 35, 'R', 7),
+];
+const stockedReply = () => new Response(catalogPage(stockedItems),
+  { status: 200, headers: { 'Content-Type': 'application/json' } });
 const catalogReply = (search: string) => new Response(
   catalogPage(search === 'NS60' ? ns60l : search === 'nada' ? [] : batteryItems),
   { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -118,6 +131,10 @@ async function ready(h: ReturnType<typeof harness>) {
   await within(catalogPanel()).findByRole('button', { name: 'Agregar TOYO NS40ZL polaridad L' });
 }
 const productRows = () => Array.from(document.querySelectorAll('tr[data-product-id]'));
+const variantRows = () => Array.from(document.querySelectorAll('tr[data-variant-id]'));
+const mobileSummary = () => document.querySelector('.stock-mobile-summary') as HTMLElement;
+const catalogScroll = () => within(catalogPanel()).getByRole('region', { name: 'Productos del catálogo' });
+const progressBar = () => within(documentPanel()).getByRole('progressbar');
 
 describe('stock entry supplier first', () => {
   it('asks for the supplier before any kind, catalogue or document exists', async () => {
@@ -269,7 +286,8 @@ describe('stock entry supplier first', () => {
 });
 
 describe('stock entry catalogue', () => {
-  it('groups 66 variants of 33 products into 33 rows under their brand groups', async () => {
+  it('groups the browser catalogue under its brand headers', async () => {
+    const restore = mockViewportHeight(10000);
     const h = harness({ catalog: () => volumeReply() });
     render(<StockEntryCreate csrf={csrf} fetcher={h.fetcher} />);
     await chooseSupplier();
@@ -282,15 +300,15 @@ describe('stock entry catalogue', () => {
     // Default order: the group where the work starts, open; everything else closed.
     expect(heads[0]).toHaveAttribute('aria-expanded', 'true');
     expect(heads.slice(1).every(head => head.getAttribute('aria-expanded') === 'false')).toBe(true);
-    expect(productRows()).toHaveLength(3);
-    // The whole catalogue is 33 rows: one per product, never one per polarity.
+    expect(variantRows()).toHaveLength(6);
     fireEvent.click(within(catalogPanel()).getByRole('button', { name: 'Ver todos los productos (33)' }));
-    const rows = productRows();
-    expect(rows).toHaveLength(33);
+    const rows = variantRows();
+    expect(rows).toHaveLength(66);
+    expect(productRows()).toHaveLength(66);
     expect(new Set(rows.map(row => row.getAttribute('data-product-id'))).size).toBe(33);
     expect(within(catalogPanel()).getAllByRole('button', { name: /polaridad/ })).toHaveLength(66);
-    // The footer counts products, never polarities.
     expect(catalogPanel().querySelector('.stock-catalog-foot')).toHaveTextContent('33 productos');
+    restore.mockRestore();
   });
 
   it('collapses and expands a brand group with aria-expanded', async () => {
@@ -300,10 +318,10 @@ describe('stock entry catalogue', () => {
     const willardHead = groupHead('WILLARD');
     expect(toyo).toHaveAttribute('aria-expanded', 'true');
     expect(willardHead).toHaveAttribute('aria-expanded', 'false');
-    expect(productRows()).toHaveLength(2);
+    expect(variantRows()).toHaveLength(4);
     fireEvent.click(willardHead);
     expect(willardHead).toHaveAttribute('aria-expanded', 'true');
-    expect(productRows()).toHaveLength(3);
+    expect(variantRows()).toHaveLength(6);
     fireEvent.click(toyo);
     expect(toyo).toHaveAttribute('aria-expanded', 'false');
     expect(within(catalogPanel()).queryByRole('button', { name: 'Agregar TOYO NS40ZL polaridad L' })).not.toBeInTheDocument();
@@ -318,7 +336,7 @@ describe('stock entry catalogue', () => {
     fireEvent.click(within(catalogPanel()).getByRole('button', { name: 'Ver todos los productos (3)' }));
     expect(groupHead('TOYO')).toHaveAttribute('aria-expanded', 'true');
     expect(groupHead('WILLARD')).toHaveAttribute('aria-expanded', 'true');
-    expect(productRows()).toHaveLength(3);
+    expect(variantRows()).toHaveLength(6);
   });
 
   it('reads the supplier catalogue once, then again for the typed search', async () => {
@@ -327,13 +345,10 @@ describe('stock entry catalogue', () => {
     await chooseSupplier();
     chooseKind('Baterías');
     expect(within(catalogPanel()).getByRole('status')).toHaveTextContent('Consultando el catálogo del proveedor');
-    await within(catalogPanel()).findByText('NS40ZL');
-    expect(within(catalogPanel()).getByText('35 Ah')).toBeInTheDocument();
-    // The supplier catalogue carries no stock numbers of its own, and its rows are
-    // products with one control per polarity.
-    expect(within(catalogPanel()).getAllByRole('columnheader').map(head => head.textContent))
-      .toEqual(['Producto', 'Polaridad', 'En el documento']);
-    expect(within(catalogPanel()).queryByText('Stock actual')).not.toBeInTheDocument();
+    const left = await within(catalogPanel())
+      .findByRole('button', { name: 'Agregar TOYO NS40ZL polaridad L' });
+    expect(left.closest('tr')).toHaveTextContent('35 Ah · Polaridad L');
+    expect(within(catalogPanel()).getByRole('columnheader', { name: 'Stock' })).toBeInTheDocument();
     expect(h.catalogs()[0].url).toBe('/api/suppliers/3/catalog?kind=battery');
     expect(h.catalogs()[0].init).toMatchObject({ method: 'GET', credentials: 'same-origin', cache: 'no-store' });
     fireEvent.change(within(catalogPanel()).getByLabelText('Buscar marca, modelo o capacidad'), { target: { value: 'NS60' } });
@@ -357,6 +372,53 @@ describe('stock entry catalogue', () => {
     fireEvent.click(within(catalogo).getByRole('button', { name: 'Reintentar catálogo' }));
     await within(catalogo).findByRole('button', { name: 'Agregar TOYO NS40ZL polaridad L' });
     expect(h.catalogs()).toHaveLength(2);
+  });
+
+  it("shows identity, stock and the add action on each variant row", async () => {
+    const h = harness({ catalog: () => stockedReply() });
+    render(<StockEntryCreate csrf={csrf} fetcher={h.fetcher} />);
+    await chooseSupplier();
+    chooseKind('Baterías');
+    const left = await within(catalogPanel())
+      .findByRole('button', { name: 'Agregar TOYO NS40ZL polaridad L' });
+    const right = within(catalogPanel()).getByRole('button', { name: 'Agregar TOYO NS40ZL polaridad R' });
+    expect(within(catalogPanel()).getAllByRole('columnheader').map(head => head.textContent))
+      .toEqual(['Producto', 'Stock', 'Agregar']);
+    const leftRow = left.closest('tr') as HTMLElement;
+    const rightRow = right.closest('tr') as HTMLElement;
+    expect(variantRows()).toHaveLength(2);
+    expect(leftRow.querySelector('td[data-label="Stock"]')).toHaveTextContent('12');
+    expect(rightRow.querySelector('td[data-label="Stock"]')).toHaveTextContent('7');
+    expect(leftRow).toHaveTextContent('TOYO NS40ZL');
+    expect(leftRow).toHaveTextContent('35 Ah · Polaridad L');
+    expect(rightRow).toHaveTextContent('35 Ah · Polaridad R');
+  });
+
+  it('windows a long catalogue and follows the scroll while keeping a focused row mounted', async () => {
+    const restore = mockViewportHeight(560);
+    const h = harness({ catalog: () => volumeReply() });
+    render(<StockEntryCreate csrf={csrf} fetcher={h.fetcher} />);
+    await chooseSupplier();
+    chooseKind('Baterías');
+    await within(catalogPanel()).findByRole('button', { name: 'Agregar MARCA 1 P1 polaridad L' });
+    fireEvent.click(within(catalogPanel()).getByRole('button', { name: 'Ver todos los productos (33)' }));
+    const renderedRows = () => Array.from(catalogPanel().querySelectorAll('tbody tr:not(.stock-window-spacer)'));
+    expect(renderedRows().length).toBeLessThan(77);
+    expect(renderedRows()).toHaveLength(15);
+    for (const row of renderedRows()) expect(row.getAttribute('data-window-index')).not.toBeNull();
+    expect(within(catalogPanel()).queryByRole('button', { name: 'Agregar MARCA 11 P33 polaridad R' })).not.toBeInTheDocument();
+    const focused = within(catalogPanel()).getByRole('button', { name: 'Agregar MARCA 1 P1 polaridad L' });
+    focused.focus();
+    const scroll = catalogScroll();
+    scroll.scrollTop = 70 * 56;
+    fireEvent.scroll(scroll);
+    await waitFor(() => expect(within(catalogPanel())
+      .getByRole('button', { name: 'Agregar MARCA 11 P33 polaridad R' })).toBeInTheDocument());
+    expect(document.activeElement).toBe(focused);
+    expect(focused.isConnected).toBe(true);
+    expect(renderedRows().length).toBeLessThanOrEqual(16);
+    expect(within(catalogPanel()).queryByRole("button", { name: "Agregar MARCA 5 P15 polaridad L" })).not.toBeInTheDocument();
+    restore.mockRestore();
   });
 });
 
@@ -406,6 +468,34 @@ describe('stock entry document', () => {
     expect(document.getElementById(confirmButton().getAttribute('aria-describedby') ?? ''))
       .toHaveTextContent('Se aplica todo junto; al confirmar el documento queda fijo y se corrige con un contra-asiento.');
     expect(within(documento).getByText('Sin aplicar')).toBeInTheDocument();
+  });
+
+  it('shows the document progress against the 190-line ceiling', async () => {
+    const h = harness();
+    await ready(h);
+    const documento = documentPanel();
+    expect(progressBar()).toHaveAttribute('aria-valuemax', String(stockEntryMaxLines));
+    expect(progressBar()).toHaveAttribute('aria-valuenow', '0');
+    expect(documento).toHaveTextContent(`0 de ${stockEntryMaxLines} líneas`);
+    fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
+    expect(progressBar()).toHaveAttribute('aria-valuenow', '1');
+    expect(documento).toHaveTextContent(`1 de ${stockEntryMaxLines} líneas`);
+  });
+
+  it('mirrors the summary in the mobile bar with its invalid-line state', async () => {
+    const h = harness();
+    await ready(h);
+    fireEvent.click(polarityButton('TOYO', 'NS40ZL', 'L'));
+    fireEvent.change(within(documentPanel()).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L'), { target: { value: '2' } });
+    const summary = mobileSummary();
+    expect(summary).toBeInTheDocument();
+    expect(summary).toHaveTextContent('1 línea');
+    expect(summary).toHaveTextContent('2 unidades');
+    expect(summary).toHaveTextContent(`1 de ${stockEntryMaxLines} líneas`);
+    expect(summary).toHaveTextContent('Sin duplicados');
+    expect(within(summary).getByRole('button', { name: 'Confirmar ingreso' })).toBeEnabled();
+    fireEvent.change(within(documentPanel()).getByLabelText('Cantidad de TOYO · NS40ZL polaridad L'), { target: { value: '0' } });
+    expect(mobileSummary()).toHaveTextContent('cantidad inválida');
   });
 
   it('updates the totals when a quantity is edited or a line is removed', async () => {
