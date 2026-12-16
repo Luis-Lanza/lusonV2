@@ -46,14 +46,20 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
   const [create, setCreate] = useState<CreateDraft>(emptyCreate);
   const [edit, setEdit] = useState<EditDraft | null>(null);
   const [archive, setArchive] = useState<CatalogBatteryRow | null>(null);
+  const [optionBrands, setOptionBrands] = useState<readonly string[]>([]);
+  const [optionCapacities, setOptionCapacities] = useState<readonly string[]>([]);
   const [createProblem, setCreateProblem] = useState('');
   const [editProblem, setEditProblem] = useState('');
   const [listProblem, setListProblem] = useState('');
   const [notice, setNotice] = useState('');
+  const [retireFocus, setRetireFocus] = useState(false);
   const [busy, setBusy] = useState(false);
   const lifetime = useRef(new AbortController());
   const mounted = useRef(true);
   const pending = useRef(false);
+  const listTitleRef = useRef<HTMLHeadingElement>(null);
+  const revisionRef = useRef(revision);
+  revisionRef.current = revision;
 
   useEffect(() => {
     mounted.current = true;
@@ -96,35 +102,86 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
     return () => controller.abort();
   }, [api, request]);
 
+  // The brand and capacity selects list the whole active catalogue, read in separate
+  // unfiltered 100-row pages, so the table query keeps its own filters and page size.
+  useEffect(() => {
+    const startedRevision = revision;
+    const controller = new AbortController();
+    const active = () => mounted.current && !lifetime.current.signal.aborted
+      && !controller.signal.aborted && revisionRef.current === startedRevision;
+    void (async () => {
+      const brands = new Set<string>();
+      const capacities = new Set<string>();
+      let readAny = false;
+      const collect = (result: CatalogBatteryPage) => {
+        for (const row of result.rows) { brands.add(row.brand); capacities.add(row.capacity_ah); }
+      };
+      const commit = () => {
+        if (!active()) return;
+        setOptionBrands([...brands].sort((left, right) => left.localeCompare(right, 'es')));
+        setOptionCapacities([...capacities].sort((left, right) => Number(left) - Number(right)));
+      };
+      try {
+        const first = await api.list({ kind: 'battery', search: '', brand: '', capacity: '', page: 1, page_size: 100 }, controller.signal);
+        if (!active()) return;
+        readAny = true;
+        collect(first);
+        const totalOptions = first.total_batteries;
+        let nextPage = 2;
+        while ((nextPage - 1) * 100 < totalOptions) {
+          const next = await api.list({ kind: 'battery', search: '', brand: '', capacity: '', page: nextPage, page_size: 100 }, controller.signal);
+          if (!active()) return;
+          collect(next);
+          if (next.rows.length === 0) break;
+          nextPage += 1;
+        }
+        commit();
+      } catch {
+        // A failed option read never breaks the listing: keep the pages that succeeded
+        // and the current-page values remain available as a fallback.
+        if (readAny) commit();
+      }
+    })();
+    return () => controller.abort();
+  }, [api, revision]);
+  useEffect(() => {
+    if (!retireFocus || archive !== null) return;
+    listTitleRef.current?.focus();
+    setRetireFocus(false);
+  }, [retireFocus, archive]);
+
   const page = state.page;
   const rows = page?.rows ?? [];
   const total = page?.total_batteries ?? 0;
   const firstRow = page && rows.length > 0 ? (page.page - 1) * page.page_size + 1 : 0;
   const lastRow = page && rows.length > 0 ? firstRow + rows.length - 1 : 0;
   const brandOptions = useMemo(() => {
-    const present = [...new Set(rows.map(row => row.brand))];
-    if (brand !== '' && !present.includes(brand)) present.push(brand);
-    return present.sort((left, right) => left.localeCompare(right, 'es'));
-  }, [rows, brand]);
+    const present = new Set<string>([...optionBrands, ...rows.map(row => row.brand)]);
+    if (brand !== '') present.add(brand);
+    return [...present].sort((left, right) => left.localeCompare(right, 'es'));
+  }, [optionBrands, rows, brand]);
   const capacityOptions = useMemo(() => {
-    const present = [...new Set(rows.map(row => row.capacity_ah))];
-    if (capacity !== '' && !present.includes(capacity)) present.push(capacity);
-    return present.sort((left, right) => Number(left) - Number(right));
-  }, [rows, capacity]);
+    const present = new Set<string>([...optionCapacities, ...rows.map(row => row.capacity_ah)]);
+    if (capacity !== '') present.add(capacity);
+    return [...present].sort((left, right) => Number(left) - Number(right));
+  }, [optionCapacities, rows, capacity]);
   const editingRow = edit === null ? null : rows.find(row => row.id === edit.id) ?? null;
   const editLabel = editingRow !== null ? productLabel(editingRow)
     : edit !== null ? `${edit.brand} ${edit.model}` : '';
+  const filtersActive = search !== '' || brand !== '' || capacity !== '';
   const emptySubject = (() => {
     const parts: string[] = [];
-    if (search !== '') parts.push(`«${search}»`);
     if (brand !== '' && capacity !== '') parts.push(`${brand} de ${capacity} Ah`);
-    else if (brand !== '') parts.push(brand);
-    else if (capacity !== '') parts.push(`${capacity} Ah`);
+    else {
+      if (brand !== '') parts.push(brand);
+      if (capacity !== '') parts.push(`${capacity} Ah`);
+    }
+    if (search !== '') parts.push(search);
     return parts.join(' · ');
   })();
-  const emptyMessage = emptySubject === ''
-    ? 'Sin baterías para esta consulta.'
-    : `«Sin baterías para ${emptySubject}». Los filtros actuales no devuelven modelos; se limpian con un botón y la tabla vuelve a la página 1.`;
+  const emptyMessage = filtersActive
+    ? `«Sin baterías para ${emptySubject}». Los filtros actuales no devuelven modelos; se limpian con un botón y la tabla vuelve a la página 1.`
+    : 'Sin baterías para esta consulta.';
 
   function refused(failure: unknown): string {
     const code: CatalogBatteriesErrorCode = failure instanceof CatalogBatteriesAPIError ? failure.code : 'invalid_response';
@@ -241,6 +298,7 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
       await api.archive(id, csrf, lifetime.current.signal);
       if (!alive()) return;
       setArchive(null);
+      setRetireFocus(true);
       // A 204 is the retirement itself: the battery has left the editable catalogue,
       // so it leaves this list at once and the list is read again to report the page
       // the server now holds. Retirement is one way: nothing here restores it.
@@ -272,7 +330,7 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
     <section className="catalog-panel catalog-battery-panel" aria-labelledby="catalog-batteries-list-title" aria-busy={state.phase === 'loading'}>
       <div className="catalog-panel-head">
         <div>
-          <h2 id="catalog-batteries-list-title">Baterías</h2>
+          <h2 id="catalog-batteries-list-title" ref={listTitleRef} tabIndex={-1}>Baterías</h2>
           <p className="catalog-hint">{`${total} ${total === 1 ? 'batería' : 'baterías'} · una fila por batería, con sus polaridades y su estado de venta`}</p>
         </div>
         <span className="catalog-tag">{state.phase === 'ready' ? `${total} ${total === 1 ? 'batería' : 'baterías'}` : 'Almacén'}</span>
@@ -339,7 +397,8 @@ export default function CatalogBatteries({ csrf, fetcher = globalThis.fetch }: C
         aria-labelledby="catalog-batteries-empty-title">
         <h3 id="catalog-batteries-empty-title">Estado sin resultados</h3>
         <p>{emptyMessage}</p>
-        <button type="button" className="catalog-clear-filters" disabled={busy} onClick={clearFilters}>Limpiar filtros</button>
+        {filtersActive && <button type="button" className="catalog-clear-filters" disabled={busy}
+          onClick={clearFilters}>Limpiar filtros</button>}
       </section>}
       {listProblem !== '' && <Message tone="problem">{listProblem}</Message>}
       <Pager ariaLabel="Paginación del catálogo de baterías" rowsLabel="Baterías por página"

@@ -55,6 +55,12 @@ function harness(options: {
     writes: () => calls.filter(call => call.init.method !== undefined && call.init.method !== 'GET'),
   };
 }
+const tableReads = (h: ReturnType<typeof harness>) =>
+  h.reads().filter(call => !/[?&]page_size=100(?:&|$)/.test(call.url));
+const optionsPageBody = (page: number, total: number, rows: readonly unknown[]) => JSON.stringify({
+  branches: [{ id: 2, name: 'Sucursal A' }, { id: 3, name: 'Sucursal B' }],
+  rows, page, page_size: 100, total,
+});
 
 const rowOf = (label: string) => screen.getAllByRole('row')
   .find(row => row.hasAttribute('data-battery-id') && (row.textContent ?? '').startsWith(label))!;
@@ -99,6 +105,9 @@ describe('the catalogue battery screen', () => {
     expect(h.writes()).toHaveLength(0);
     expect(listing().getByText('Mostrando 1–2 de 97 baterías')).toBeInTheDocument();
     expect(listing().getByText('97 baterías')).toBeInTheDocument();
+    // Data the listing does not publish is not invented as a column or a line.
+    expect(screen.queryByRole('columnheader', { name: 'Variantes' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Actualizada/)).not.toBeInTheDocument();
   });
 
   it('offers the create, edit and archive affordances of every listed battery', async () => {
@@ -129,7 +138,7 @@ describe('the catalogue battery screen', () => {
     expect(screen.getByText(/Todavía no es vendible: sin precio en ninguna sucursal\./)).toBeInTheDocument();
     // The same hint also stands in the unpriced row; the notice carries it too.
     expect(screen.getByText(/Batería #98 creada/).closest('p')).toHaveTextContent(catalogBatteryPricingHint);
-    await waitFor(() => expect(h.reads()).toHaveLength(2));
+    await waitFor(() => expect(tableReads(h)).toHaveLength(2));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     openCreate();
     expect(createDialog().getByLabelText('Marca')).toHaveValue('');
@@ -151,7 +160,7 @@ describe('the catalogue battery screen', () => {
     expect(dialog.getByLabelText('Capacidad (Ah)')).toHaveValue('45');
     expect(dialog.getByRole('checkbox', { name: 'Polaridad L' })).toBeChecked();
     expect(h.writes()).toHaveLength(1);
-    expect(h.reads()).toHaveLength(1);
+    expect(tableReads(h)).toHaveLength(1);
   });
 
   it('mirrors the create rules before writing anything', async () => {
@@ -192,7 +201,7 @@ describe('the catalogue battery screen', () => {
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } });
     expect(JSON.parse(String(h.writes()[0].init.body))).toEqual({ brand: 'TOYO', model: 'NS40ZL', capacity_ah: '45.5' });
     expect(await screen.findByText('Batería #96 actualizada: TOYO NS40ZL · 45.5 Ah.')).toBeInTheDocument();
-    await waitFor(() => expect(h.reads()).toHaveLength(2));
+    await waitFor(() => expect(tableReads(h)).toHaveLength(2));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
@@ -289,7 +298,11 @@ describe('the catalogue battery screen', () => {
     let release = () => {};
     const pendingRead = new Promise<Response>(resolve => { release = () => resolve(json(pageBody([unpriced], 96))); });
     let reads = 0;
-    const h = harness({ page: () => { reads += 1; return reads === 1 ? json(pageBody()) : pendingRead; } });
+    const h = harness({ page: (url) => {
+      if (url.includes('page_size=100')) return json(optionsPageBody(1, 0, []));
+      reads += 1;
+      return reads === 1 ? json(pageBody()) : pendingRead;
+    } });
     await ready(h);
     fireEvent.click(within(rowOf('TOYO NS40ZL')).getByRole('button', { name: 'Retirar TOYO NS40ZL' }));
     const confirmation = within(screen.getByRole('dialog', { name: 'Retirar TOYO NS40ZL' }));
@@ -307,8 +320,9 @@ describe('the catalogue battery screen', () => {
       .toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getAllByRole('row').some(row => (row.textContent ?? '').startsWith('TOYO NS40ZL'))).toBe(false);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Baterías' })).toHaveFocus());
     release();
-    await waitFor(() => expect(h.reads()).toHaveLength(2));
+    await waitFor(() => expect(tableReads(h)).toHaveLength(2));
   });
 
   it('traps focus in the retire confirmation, closes with Escape and backdrop, and locks dismissal while busy', async () => {
@@ -363,7 +377,7 @@ describe('the catalogue battery screen', () => {
     expect(alert.textContent).not.toBe(catalogBatteriesErrorMessages.invalid_response);
     expect(rowOf('CAR NS60')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(h.reads()).toHaveLength(1);
+    expect(tableReads(h)).toHaveLength(1);
   });
 
   it('reports an unavailable listing and reads it again on demand', async () => {
@@ -374,17 +388,17 @@ describe('the catalogue battery screen', () => {
     failing = false;
     fireEvent.click(screen.getByRole('button', { name: 'Reintentar catálogo' }));
     await screen.findByText('TOYO NS40ZL');
-    expect(h.reads()).toHaveLength(2);
+    expect(tableReads(h)).toHaveLength(2);
   });
 
   it('keeps the read contract in the query when the page changes', async () => {
     const h = harness();
     await ready(h);
     fireEvent.click(listing().getByRole('button', { name: 'Siguiente página' }));
-    await waitFor(() => expect(h.reads()).toHaveLength(2));
-    expect(h.reads()[1].url).toBe('/api/catalog/prices?kind=battery&page=2&page_size=10');
+    await waitFor(() => expect(tableReads(h)).toHaveLength(2));
+    expect(tableReads(h)[1].url).toBe('/api/catalog/prices?kind=battery&page=2&page_size=10');
     fireEvent.change(listing().getByLabelText('Buscar marca o modelo'), { target: { value: 'NS40' } });
-    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/catalog/prices?kind=battery&search=NS40&page=1&page_size=10'));
+    await waitFor(() => expect(tableReads(h).at(-1)?.url).toBe('/api/catalog/prices?kind=battery&search=NS40&page=1&page_size=10'));
     expect(h.writes()).toHaveLength(0);
   });
 
@@ -402,13 +416,13 @@ describe('the catalogue battery screen', () => {
     expect([...screen.getByLabelText('Capacidad').querySelectorAll('option')].map(option => option.value))
       .toEqual(['', '45', '60']);
     fireEvent.click(listing().getByRole('button', { name: 'Siguiente página' }));
-    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/catalog/prices?kind=battery&page=2&page_size=10'));
+    await waitFor(() => expect(tableReads(h).at(-1)?.url).toBe('/api/catalog/prices?kind=battery&page=2&page_size=10'));
     fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'TOYO' } });
-    await waitFor(() => expect(h.reads().at(-1)?.url)
+    await waitFor(() => expect(tableReads(h).at(-1)?.url)
       .toBe('/api/catalog/prices?kind=battery&brand=TOYO&page=1&page_size=10'));
     expect(screen.getByLabelText('Marca')).toHaveValue('TOYO');
     fireEvent.change(screen.getByLabelText('Capacidad'), { target: { value: '45' } });
-    await waitFor(() => expect(h.reads().at(-1)?.url)
+    await waitFor(() => expect(tableReads(h).at(-1)?.url)
       .toBe('/api/catalog/prices?kind=battery&brand=TOYO&capacity=45&page=1&page_size=10'));
     expect(screen.getByLabelText('Marca')).toHaveValue('TOYO');
     expect(screen.getByLabelText('Capacidad')).toHaveValue('45');
@@ -436,7 +450,7 @@ describe('the catalogue battery screen', () => {
     expect(h.reads()).toHaveLength(reads);
   });
 
-  it('shows the empty state without results and clears active filters back to page 1', async () => {
+  it('shows the empty state with the artboard copy and clears active filters back to page 1', async () => {
     const h = harness({ page: (url) => {
       const params = new URL(url, 'http://localhost').searchParams;
       if (url.includes('brand=TOYO')) return json(pageBody([], 0));
@@ -447,26 +461,83 @@ describe('the catalogue battery screen', () => {
     } });
     await ready(h);
     fireEvent.click(listing().getByRole('button', { name: 'Siguiente página' }));
-    await waitFor(() => expect(h.reads()).toHaveLength(2));
+    await waitFor(() => expect(tableReads(h)).toHaveLength(2));
     fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'TOYO' } });
     const empty = await screen.findByRole('region', { name: 'Estado sin resultados' });
-    expect(empty).toHaveTextContent('Sin baterías para TOYO');
+    expect(empty).toHaveTextContent('«Sin baterías para TOYO».');
+    expect(empty).not.toHaveTextContent('«Sin baterías para «');
+    expect(within(empty).getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText('Mostrando 0–0 de 0 baterías')).toBeInTheDocument();
-    fireEvent.click(within(empty).getByRole('button', { name: 'Limpiar filtros' }));
-    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/catalog/prices?kind=battery&page=1&page_size=10'));
+    fireEvent.change(screen.getByLabelText('Capacidad'), { target: { value: '45' } });
+    await waitFor(() => expect(tableReads(h).at(-1)?.url)
+      .toBe('/api/catalog/prices?kind=battery&brand=TOYO&capacity=45&page=1&page_size=10'));
+    const withCapacity = await screen.findByRole('region', { name: 'Estado sin resultados' });
+    expect(withCapacity).toHaveTextContent('«Sin baterías para TOYO de 45 Ah».');
+    expect(withCapacity).not.toHaveTextContent('«Sin baterías para «');
+    fireEvent.click(within(withCapacity).getByRole('button', { name: 'Limpiar filtros' }));
+    await waitFor(() => expect(tableReads(h).at(-1)?.url).toBe('/api/catalog/prices?kind=battery&page=1&page_size=10'));
     expect(screen.getByLabelText('Buscar marca o modelo')).toHaveValue('');
     expect(screen.getByLabelText('Marca')).toHaveValue('');
     expect(screen.getByLabelText('Capacidad')).toHaveValue('');
     await screen.findByRole('table');
   });
 
-  it('shows the plain empty state when the active catalogue has no batteries', async () => {
+  it('shows the plain empty state without an action when the active catalogue has no batteries', async () => {
     const h = harness({ page: () => json(pageBody([], 0)) });
     render(<CatalogBatteries csrf={csrf} fetcher={h.fetcher} />);
     const empty = await screen.findByRole('region', { name: 'Estado sin resultados' });
     expect(empty).toHaveTextContent('Sin baterías para esta consulta.');
-    expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Limpiar filtros' })).not.toBeInTheDocument();
     expect(screen.getByText('Mostrando 0–0 de 0 baterías')).toBeInTheDocument();
+  });
+
+  it('loads brand and capacity options beyond the current page by iterating unfiltered 100-row pages', async () => {
+    const optionRows: Record<number, readonly unknown[]> = {
+      1: [{ ...priced, catalog_entry_id: 301, brand: 'ALFA', model: 'A1', capacity_ah: '30', polarities: ['L'], prices: [] }],
+      2: [{ ...priced, catalog_entry_id: 302, brand: 'ZETA', model: 'Z1', capacity_ah: '90', polarities: ['R'], prices: [] }],
+    };
+    const h = harness({ page: (url) => {
+      const params = new URL(url, 'http://localhost').searchParams;
+      if (params.get('page_size') === '100' && !params.has('search')
+        && !params.has('brand') && !params.has('capacity')) {
+        const page = Number(params.get('page'));
+        return json(optionsPageBody(page, 120, optionRows[page] ?? []));
+      }
+      return json(JSON.stringify({
+        branches: [{ id: 2, name: 'Sucursal A' }, { id: 3, name: 'Sucursal B' }],
+        rows: [priced], page: Number(params.get('page')), page_size: Number(params.get('page_size')), total: 120,
+      }));
+    } });
+    await ready(h);
+    const brandValues = () => [...screen.getByLabelText('Marca').querySelectorAll('option')].map(option => option.value);
+    const capacityValues = () => [...screen.getByLabelText('Capacidad').querySelectorAll('option')].map(option => option.value);
+    await waitFor(() => expect(brandValues()).toEqual(['', 'ALFA', 'TOYO', 'ZETA']));
+    expect(capacityValues()).toEqual(['', '30', '45', '90']);
+    expect(tableReads(h)[0].url).toBe('/api/catalog/prices?kind=battery&page=1&page_size=10');
+    expect(h.reads().filter(call => call.url.includes('page_size=100')).map(call => call.url)).toEqual([
+      '/api/catalog/prices?kind=battery&page=1&page_size=100',
+      '/api/catalog/prices?kind=battery&page=2&page_size=100',
+    ]);
+  });
+
+  it('keeps the listing usable when an option page fails and keeps the pages that succeeded', async () => {
+    const h = harness({ page: (url) => {
+      const params = new URL(url, 'http://localhost').searchParams;
+      if (params.get('page_size') === '100' && !params.has('search')
+        && !params.has('brand') && !params.has('capacity')) {
+        if (params.get('page') === '1') {
+          return json(optionsPageBody(1, 150, [{ ...priced, catalog_entry_id: 301, brand: 'ALFA', capacity_ah: '30', prices: [] }]));
+        }
+        return json('{"error":"service_unavailable"}', 503);
+      }
+      return json(pageBody());
+    } });
+    await ready(h);
+    await waitFor(() => expect([...screen.getByLabelText('Marca').querySelectorAll('option')]
+      .map(option => option.value)).toContain('ALFA'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(rowOf('TOYO NS40ZL')).toBeInTheDocument();
+    expect(screen.getByLabelText('Marca')).toHaveValue('');
   });
 });
