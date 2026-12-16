@@ -549,14 +549,21 @@ export function noteField(page: Page): Locator {
   return page.getByLabel('Nota (opcional)');
 }
 
-/** El botón que aplica el documento entero, con el total que la pantalla calculó. */
+/** El botón de la mesa que abre la confirmación del documento, con su total. */
 export function confirmButton(page: Page): Locator {
-  return page.getByRole('button', { name: 'Confirmar ingreso' });
+  return documentPanel(page).getByRole('button', { name: 'Confirmar ingreso' });
 }
 
-/** El mensaje de la confirmación, que nombra el documento y las unidades aplicadas. */
+/**
+ * Confirma el ingreso como lo hace el operador: abre el modal de confirmación y recién ahí envía el
+ * documento con su primario. Devuelve el documento y las unidades que la pantalla anunció al cerrar.
+ */
 export async function confirmIngress(page: Page): Promise<{ readonly id: number; readonly units: number }> {
   await confirmButton(page).click();
+  const dialog = page.getByRole('dialog', { name: 'Confirmar ingreso' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Confirmar ingreso' }).click();
+  await expect(dialog).toBeHidden();
   const status = page.getByRole('status').filter({ hasText: /Ingreso confirmado: documento [1-9][0-9]*/ });
   await expect(status).toHaveCount(1);
   const match = /Ingreso confirmado: documento ([1-9][0-9]*) · ([0-9]+) (?:unidad|unidades)\./

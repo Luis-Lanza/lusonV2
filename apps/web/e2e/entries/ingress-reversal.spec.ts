@@ -42,7 +42,7 @@ test('el contra-asiento anula un ingreso con su motivo y la mercadería deja de 
     const dialog = await openReversal(page, document.id);
     await expect(dialog.getByRole('term'))
       .toHaveText(['Líneas', 'Unidades del original', 'Unidades del contra-asiento']);
-    await expect(dialog.getByRole('definition')).toHaveText(['1', '4', '-4']);
+    await expect(dialog.getByRole('definition')).toHaveText(['1', '4', '−4']);
     await expect(dialog.getByText('Se registra un documento nuevo con las mismas líneas en negativo')).toBeVisible();
     await expect(dialog.getByLabel('Motivo del contra-asiento')).toHaveValue('');
 

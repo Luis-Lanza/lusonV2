@@ -40,16 +40,17 @@ test('el operador lee el detalle del ingreso con sus líneas, su total y su prov
     await expect(row.locator('td[data-label="Unidades"]')).toHaveText('7');
     await row.getByRole('button', { name: `Ver detalle del ingreso #${document.id}` }).click();
 
-    // El detalle es el documento abierto: su número, su proveedor, su nota y su estado.
+    // El detalle es el documento abierto: su número, su proveedor, su tipo, su nota y su estado.
     const dialog = detailDialog(page, document.id);
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('term')).toHaveText(['Documento', 'Fecha', 'Proveedor', 'Estado', 'Nota']);
+    await expect(dialog.getByRole('term')).toHaveText(['Documento', 'Fecha', 'Proveedor', 'Estado', 'Tipo', 'Nota']);
     const values = dialog.getByRole('definition');
     await expect(values.nth(0)).toHaveText(`#${document.id}`);
     expect(await values.nth(1).textContent()).toBeTruthy();
     await expect(values.nth(2)).toHaveText(supplier.supplierName);
     await expect(values.nth(3)).toHaveText('Aplicado');
-    await expect(values.nth(4)).toHaveText(note);
+    await expect(values.nth(4)).toHaveText('Baterías');
+    await expect(values.nth(5)).toHaveText(note);
 
     // Y sus líneas: cada polaridad con el producto, la capacidad y la cantidad que entraron.
     await expect(dialog.locator('tbody tr[data-variant-id]')).toHaveCount(2);
@@ -62,7 +63,8 @@ test('el operador lee el detalle del ingreso con sus líneas, su total y su prov
     await expect(dialog.locator(`tr[data-variant-id="${left.variantId}"] td[data-label="Cantidad"]`)).toHaveText('2');
     await expect(dialog.locator(`tr[data-variant-id="${right.variantId}"] td[data-label="Cantidad"]`)).toHaveText('5');
     await expect(dialog.getByText('Unidades del documento: 7')).toBeVisible();
-    await expect(dialog.getByText('Un documento confirmado no se edita ni se borra')).toBeVisible();
+    await expect(dialog.getByText('Los documentos confirmados no se editan ni se borran: se corrigen con un contra-asiento.'))
+      .toBeVisible();
 
     // Lo persistido repite exactamente las dos líneas que la pantalla mostró.
     const persisted = await readEntry(warehouse, document.id);
