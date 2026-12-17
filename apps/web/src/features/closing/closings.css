@@ -388,3 +388,123 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   font-weight: 600;
   line-height: 1.4;
 }
+
+/* Bandeja de rendiciones (design/rendiciones-almacen/03-bandeja-de-rendiciones.html, S5): the
+   index across branches above the selected settlement's own workspace. Every value is a token of
+   design/system.md; the table stays dense and scrolls horizontally on narrow screens while the
+   controls keep their 44px touch minimum under 767px. */
+.closing-workspace-compact .closing-bandeja-heading h1 { font-size: 22px; }
+.closing-headctl { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.closing-headctl label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 11px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.closing-headctl select { min-height: 44px; min-width: 200px; max-width: 100%; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
+  font-size: 13px; }
+.closing-headctl > button { min-height: 44px; }
+.closing-headctl :is(button, select) { transition: background-color .15s ease, color .15s ease,
+  border-color .15s ease, transform .15s ease; }
+.closing-headctl button:active { transform: translateY(1px); }
+.closing-headctl :is(button, select):focus-visible,
+.closing-bandeja :is(button, input, select):focus-visible {
+  outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-headctl button.primary:focus-visible { outline-color: #FFFFFF; outline-offset: -4px; }
+
+.closing-bandeja .closing-panel-head { align-items: flex-start; }
+.closing-bandeja .closing-panel-head > div { min-width: 0; display: grid; gap: 4px; }
+.closing-bandeja .closing-panel-head p { color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-bandeja .closing-panel-head .closing-bandeja-total { margin-left: auto; }
+.closing-bandeja-filters { display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border);
+  background: var(--page); }
+.closing-seg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.closing-seg button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: #FFFFFF;
+  color: var(--muted); font-size: 12px; font-weight: 500;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.closing-seg button b { color: #242124; font-size: 11px; font-weight: 700;
+  font-variant-numeric: tabular-nums; }
+.closing-seg button:hover { background: var(--tint); color: var(--wine); }
+.closing-seg button:active { transform: translateY(1px); }
+.closing-seg button[aria-pressed="true"] { background: var(--tint); border-color: var(--wine);
+  color: var(--wine); font-weight: 600; box-shadow: inset 0 0 0 1px var(--wine); }
+.closing-seg button[aria-pressed="true"] b { color: var(--wine); }
+.closing-bandeja-search { display: grid; gap: 6px; flex: 1 1 240px; max-width: 320px; min-width: 0; }
+.closing-bandeja-search label { color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-bandeja-search input { width: 100%; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
+  font-size: 13px; }
+.closing-bandeja-state { padding: 16px 20px; color: var(--muted); font-size: 13px; }
+.closing-bandeja-empty { display: grid; gap: 10px; justify-items: start; }
+.closing-bandeja-empty button { min-height: 44px; }
+.closing-bandeja-info { padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 12px;
+  line-height: 18px; }
+.closing-bandeja .closing-table-wrap { border-top: 1px solid var(--border); }
+.closing-bandeja-table-wrap { max-height: 60vh; }
+.closing-bandeja-table caption { padding: 8px 12px; color: var(--muted); font-size: 12px;
+  line-height: 18px; text-align: left; }
+.closing-bandeja-table th { background: var(--page); white-space: nowrap; }
+.closing-bandeja-table td { height: 44px; padding: 6px 10px; vertical-align: middle; }
+.closing-bandeja-table td.nowrap { white-space: nowrap; }
+.closing-bandeja-table tbody tr:hover td { background: var(--page); }
+.closing-bandeja-table tbody tr.selected td { background: var(--tint); }
+.closing-bandeja-table tbody tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--wine); }
+.closing-bandeja-table .branch-link { border: 0; background: transparent; min-height: 44px;
+  padding: 6px 0; color: var(--wine); font-size: 13px; font-weight: 600; text-align: left;
+  text-decoration: underline; text-underline-offset: 2px; }
+.closing-bandeja-table .branch-link:hover { background: transparent; color: var(--hover); }
+.closing-bandeja-table .branch-link:focus-visible { outline-offset: 2px; }
+.closing-bandeja-table .closing-status-pill { border-radius: 999px; padding: 3px 9px; }
+.closing-bandeja-table .diff { font-weight: 600; }
+.closing-bandeja-table .diff.zero { color: var(--muted); font-weight: 400; }
+.closing-bandeja-table .diff.neg { color: #991515; }
+.closing-bandeja-table .diff.pos { color: #047857; }
+.closing-bandeja .pager { padding: 8px 10px; border-top: 1px solid var(--border);
+  background: var(--page); flex-wrap: wrap; gap: 8px; }
+.closing-bandeja .page-controls { flex-wrap: wrap; gap: 6px; }
+.closing-bandeja .page-controls button, .closing-bandeja .page-controls select { min-height: 36px; }
+
+/* The selected settlement's region below the bandeja: its own heading, state tags, loading and
+   error, with the existing workspace panels kept inside it (S5, S6). */
+.closing-selected { display: grid; gap: 10px; min-width: 0; }
+.closing-selected-head { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; padding: 12px 16px; background: #FFFFFF;
+  border: 1px solid var(--border); border-radius: 4px; }
+.closing-selected-head > div:first-child { min-width: 0; }
+.closing-selected-head small { display: block; margin-bottom: 4px; color: var(--wine); font-weight: 600;
+  letter-spacing: .06em; }
+.closing-selected-head h2 { margin: 0; color: #242124; font-size: 18px; font-weight: 600;
+  letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.closing-selected-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.closing-selected-note { padding: 0 4px; }
+.closing-selected > .closing-note { padding: 0 4px; }
+.closing-selected-closed { display: grid; gap: 8px; justify-items: start; padding: 0 4px; }
+.closing-selected-closed button { min-height: 44px; }
+
+@media (max-width: 1023px) {
+  .closing-bandeja-filters { align-items: stretch; }
+  .closing-bandeja-search { max-width: none; flex-basis: 100%; }
+}
+@media (max-width: 767px) {
+  .closing-bandeja-heading { align-items: stretch; }
+  .closing-headctl { width: 100%; align-items: stretch; }
+  .closing-headctl label { flex: 1 1 100%; }
+  .closing-headctl select { width: 100%; min-width: 0; }
+  .closing-headctl > button { width: 100%; min-height: 44px; }
+  .closing-bandeja .closing-panel-head { padding: 12px; }
+  .closing-bandeja-filters { padding: 12px; }
+  .closing-seg { width: 100%; }
+  .closing-seg button { min-height: 44px; }
+  .closing-bandeja-state, .closing-bandeja-info { padding-right: 12px; padding-left: 12px; }
+  .closing-bandeja .closing-table-wrap { overflow-x: auto; }
+  .closing-bandeja-table { min-width: 720px; }
+  .closing-bandeja .pager { padding: 12px; }
+  .closing-bandeja .page-controls { width: 100%; justify-content: space-between; }
+  .closing-bandeja .page-controls button, .closing-bandeja .page-controls select {
+    width: auto; height: auto; min-height: 44px; padding: 8px 12px; font-size: 12px; }
+  .closing-selected-head { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-headctl :is(button, select), .closing-seg button { transition: none; }
+  .closing-headctl button:active, .closing-seg button:active { transform: none; }
+}

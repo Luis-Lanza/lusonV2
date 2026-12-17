@@ -64,6 +64,87 @@ const materialSheet = (counts: ReadonlyMap<string, string | null>) => [
 ];
 
 /**
+ * One complete settlement document for the board's own rows: every derived amount agrees with its
+ * own identities so the strict parser accepts it, and a row can override only what it states.
+ */
+const closingDocument = (overrides: Record<string, unknown> = {}) => ({
+  id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status: 'open',
+  period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z', closed_at: null,
+  commission_rate_percent: null,
+  opening_cash: '0.00', cash_sales: '0.00', cash_expenses: '0.00', cash_effective: '0.00',
+  expected_cash: '0.00', cash_movement_totals: [], counted_cash: null, cash_difference: null,
+  contributed_cash: '0.00', closing_cash: null, taken_cash: null,
+  sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00',
+  card_total: '0.00', transfer_total: '0.00', qr_total: '0.00', observation: '',
+  opened_by_account_id: 1,
+  count_lines: [countedLine({ expected_quantity: 4, counted_quantity: null })],
+  material_lines: [], rounds: [], expenses: [], corrections: [],
+  ...overrides,
+});
+
+/** One row of the board plus the document its own detail route answers with. */
+const boardRowFixture = (overrides: Record<string, unknown> = {}) => {
+  const status = (overrides.status as string | undefined) ?? 'open';
+  const closed = status === 'closed';
+  return {
+    id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status,
+    period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z',
+    closed_at: closed ? '2026-09-12T18:31:00Z' : null,
+    pending_batteries: 0, cash_difference: closed ? '0.00' : null, ...overrides,
+  };
+};
+
+/** The detail document that matches one board row. */
+const documentForBoardRow = (row: Record<string, unknown>) => {
+  const status = row.status as string;
+  return closingDocument({
+    id: row.id, branch_location_id: row.branch_location_id, branch_name: row.branch_name,
+    status, period_start: row.period_start, cut_at: row.cut_at, closed_at: row.closed_at,
+    ...(status === 'open' ? {} : { commission_rate_percent: '4.50' }),
+    ...(status === 'closed' ? {
+      counted_cash: '0.00', closing_cash: '0.00', cash_difference: '0.00', taken_cash: '0.00',
+    } : {}),
+  });
+};
+
+/**
+ * The board server of the bandeja tests: one page of rows across branches, filtered by state on
+ * the server exactly like `GET /api/closings/board`, and a detail document per row on demand.
+ */
+function boardServer(rows: readonly Record<string, unknown>[],
+  options: { failBoard?: () => boolean; failDetail?: (id: number) => boolean } = {}) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+    const url = String(input);
+    calls.push({ url, init });
+    const parsed = new URL(url, 'http://localhost');
+    if (parsed.pathname === '/api/closings/board') {
+      if (options.failBoard?.()) return json({ error: 'service_unavailable' }, 503);
+      const page = Number(parsed.searchParams.get('page'));
+      const pageSize = Number(parsed.searchParams.get('page_size'));
+      const status = parsed.searchParams.get('status');
+      const all = rows.filter(row => status === null || row.status === status);
+      const start = (page - 1) * pageSize;
+      return json({ page, page_size: pageSize, total_closings: all.length,
+        closings: all.slice(start, start + pageSize) });
+    }
+    const commission = /^\/api\/closings\/branches\/(\d+)\/commission$/.exec(parsed.pathname);
+    if (commission) {
+      return json({ branch_location_id: Number(commission[1]), commission_rate_percent: '4.50' });
+    }
+    const detail = /^\/api\/closings\/(\d+)$/.exec(parsed.pathname);
+    if (detail) {
+      const id = Number(detail[1]);
+      if (options.failDetail?.(id)) return json({ error: 'service_unavailable' }, 503);
+      const row = rows.find(entry => entry.id === id);
+      if (row) return json(documentForBoardRow(row));
+    }
+    throw new Error('Unexpected mocked URL: ' + url);
+  });
+  return { fetcher, calls };
+}
+
+/**
  * The branch catalogue as the screen reads it (`/api/inventory`): the three variants the sheet of
  * the cut already holds, the battery the branch counted and the system had none of (variant 20) and
  * a sibling variant the branch does hold (21), so an addition is never offered for it.
@@ -110,7 +191,11 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   // The money the window moved by kind, and the signed effect those terms produce: the acta prints one
   // line per kind present and its expectation is the one rule over them (S17).
   movementTotals?: unknown[],
-  effective?: string } = {}) {
+  effective?: string,
+  // Extra rows the bandeja lists across branches in place of the branch's own settlement.
+  boardRows?: readonly Record<string, unknown>[],
+  // The documents the detail route answers for rows other than the branch's own.
+  documents?: Readonly<Record<number, unknown>> } = {}) {
   const seeded: readonly (readonly [number, number])[] = options.product
     ? [[1, 12], [2, 9], [3, 14], [40, 5]] : [[1, 12], [2, 9], [3, 14]];
   const state = {
@@ -219,9 +304,28 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       rounds: state.rounds, expenses: options.expenses ?? [], corrections: state.corrections,
     };
   };
+  const boardRow = (doc: ReturnType<typeof document>) => ({
+    id: doc.id, branch_location_id: doc.branch_location_id, branch_name: doc.branch_name,
+    status: doc.status, period_start: doc.period_start, cut_at: doc.cut_at, closed_at: doc.closed_at,
+    pending_batteries: doc.count_lines.filter(line => line.counted_quantity === null).length,
+    cash_difference: doc.cash_difference,
+  });
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
     const url = String(input);
     calls.push({ url, init });
+    const parsed = new URL(url, 'http://localhost');
+    if (parsed.pathname === '/api/closings/board') {
+      const page = Number(parsed.searchParams.get('page'));
+      const pageSize = Number(parsed.searchParams.get('page_size'));
+      const status = parsed.searchParams.get('status');
+      const rows = options.boardRows !== undefined
+        ? options.boardRows
+        : (state.opened ? [boardRow(document())] : []);
+      const all = rows.filter(row => status === null || row.status === status);
+      const start = (page - 1) * pageSize;
+      return json({ page, page_size: pageSize, total_closings: all.length,
+        closings: all.slice(start, start + pageSize) });
+    }
     if (url.startsWith('/api/closings?')) {
       return json({ page: 1, page_size: 25, total_closings: state.opened ? 1 : 0,
         closings: state.opened ? [{ ...document(), count_lines: [], rounds: [] }] : [] });
@@ -230,11 +334,18 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       state.opened = true;
       return json(document(), 201);
     }
-    if (url === '/api/closings/1') return json(document());
-    if (url === '/api/closings/branches/2/commission') {
+    const detail = /^\/api\/closings\/(\d+)$/.exec(parsed.pathname);
+    if (detail) {
+      const id = Number(detail[1]);
+      if (id === 1) return json(document());
+      const extra = options.documents?.[id];
+      if (extra !== undefined) return json(extra);
+    }
+    const commission = /^\/api\/closings\/branches\/(\d+)\/commission$/.exec(parsed.pathname);
+    if (commission) {
       const rate = options.commission === undefined ? '4.50' : options.commission;
       return rate === null ? json({ error: 'not_found' }, 404)
-        : json({ branch_location_id: 2, commission_rate_percent: rate });
+        : json({ branch_location_id: Number(commission[1]), commission_rate_percent: rate });
     }
     if (url === '/api/closings/1/count' && init.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { lines: { variant_id: number; counted_quantity: number }[] };
@@ -308,10 +419,9 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
     posts: (suffix: string) => calls.filter(call => call.url.endsWith(suffix) && call.init.method === 'POST') };
 }
 
-async function ready(h: ReturnType<typeof server>, branch = 2) {
+async function ready(h: ReturnType<typeof server>) {
   const view = render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
-  fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: String(branch) } });
-  await screen.findByRole('region', { name: 'Sucursal a rendir' });
+  await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
   return view;
 }
 const sheet = () => screen.findByRole('region', { name: 'Conteo de stock' });
@@ -341,19 +451,250 @@ async function completeTheSheet() {
   await waitFor(() => expect(proposeButton()).toBeEnabled());
 }
 
+describe('S5 the renditions board (bandeja de rendiciones)', () => {
+  const statuses = ['open', 'proposed', 'proposed', 'closed', 'proposed', 'closed', 'open',
+    'proposed', 'closed', 'rejected', 'closed', 'closed'] as const;
+  const names = ['Sopocachi', 'Sucursal Ávila', 'Miraflores', 'Sucursal Centro', 'Sucursal Norte',
+    'San Pedro', 'Sucursal Sur', 'Sucursal A', 'Sucursal B', 'Sucursal C', 'Sucursal D', 'Miraflores'];
+  const pending = [6, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0];
+  const differences = [null, '-20.00', '0.00', '-35.00', '-15.00', '-60.00', null, '0.00',
+    '0.00', '12.00', '-8.00', '25.00'];
+  const rows = () => statuses.map((status, index) => boardRowFixture({
+    id: 12 - index,
+    branch_location_id: index % 2 === 0 ? 2 : 3,
+    branch_name: names[index],
+    status,
+    cut_at: `2026-09-${String(20 - Math.floor(index / 3)).padStart(2, '0')}T${String(18 - (index % 3)).padStart(2, '0')}:00:00Z`,
+    closed_at: status === 'closed' ? '2026-09-21T18:31:00Z' : null,
+    pending_batteries: pending[index],
+    cash_difference: differences[index],
+  }));
+
+  it('renders the Bandeja de rendiciones heading and the branch opening control', async () => {
+    const h = boardServer(rows());
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    const headings = await screen.findAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('Bandeja de rendiciones');
+    expect(screen.getByText(
+      'Todas las sucursales a la vista: estado, período, baterías pendientes y diferencia de caja. Elegí una fila y la rendición se abre en la región de abajo.'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Rendiciones por sucursal' })).toBeInTheDocument();
+    const select = screen.getByLabelText('Nueva rendición por sucursal');
+    expect(within(select).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Elegí la sucursal que vas a rendir', 'Sopocachi', 'Miraflores']);
+    const open = screen.getByRole('button', { name: 'Abrir rendición' });
+    expect(open).toBeDisabled();
+    fireEvent.change(select, { target: { value: '2' } });
+    expect(open).toBeEnabled();
+    expect(h.calls.some(call => call.url === '/api/closings/board?page=1&page_size=25')).toBe(true);
+    expect(h.calls.some(call => call.init.method === 'POST')).toBe(false);
+  });
+
+  it('shows the five state filters with counts and asks the server for the chosen state', async () => {
+    const h = boardServer(rows());
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
+    await waitFor(() => expect(within(group).getByRole('button', { name: /^Todas/ }))
+      .toHaveTextContent('12'));
+    expect(within(group).getByRole('button', { name: /^Todas/ })).toHaveTextContent('Todas');
+    expect(within(group).getByRole('button', { name: /^Abierta/ })).toHaveTextContent('2');
+    expect(within(group).getByRole('button', { name: /^Propuesta a la sucursal/ })).toHaveTextContent('4');
+    expect(within(group).getByRole('button', { name: /^Devuelta por la sucursal/ })).toHaveTextContent('1');
+    expect(within(group).getByRole('button', { name: /^Cerrada/ })).toHaveTextContent('5');
+    const all = within(group).getByRole('button', { name: /^Todas/ });
+    expect(all).toHaveAttribute('aria-pressed', 'true');
+    const proposed = within(group).getByRole('button', { name: /^Propuesta a la sucursal/ });
+    fireEvent.click(proposed);
+    await waitFor(() => expect(proposed).toHaveAttribute('aria-pressed', 'true'));
+    expect(all).toHaveAttribute('aria-pressed', 'false');
+    expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=1&page_size=25&status=proposed')).toBe(true);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Abrir rendición de / }))
+      .toHaveLength(4));
+  });
+
+  it('searches branches on the loaded page without rereading the server and clears a filtered empty',
+    async () => {
+      const h = boardServer(rows());
+      render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+      await screen.findByRole('button', { name: 'Abrir rendición de Sucursal Ávila' });
+      const reads = h.calls.length;
+      const search = screen.getByLabelText('Buscar sucursal');
+      fireEvent.change(search, { target: { value: 'avila' } });
+      expect(h.calls).toHaveLength(reads);
+      expect(screen.getByRole('button', { name: 'Abrir rendición de Sucursal Ávila' }))
+        .toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Abrir rendición de Sopocachi' }))
+        .not.toBeInTheDocument();
+      expect(screen.getByText(/mostrando 1 de 12 rendiciones/)).toBeInTheDocument();
+      fireEvent.change(search, { target: { value: 'zzz' } });
+      expect(screen.getByText(/Ninguna rendición de esta página coincide/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }));
+      expect(screen.getByRole('button', { name: 'Abrir rendición de Sopocachi' })).toBeInTheDocument();
+      expect(search).toHaveValue('');
+    });
+
+  it('paginates 10/25/50 on the server and shows the visible total', async () => {
+    const h = boardServer(rows());
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    const pager = () => screen.getByRole('navigation', { name: 'Paginación de la bandeja' });
+    await screen.findByRole('navigation', { name: 'Paginación de la bandeja' });
+    expect(within(pager()).getByText(/Mostrando 1–12 de 12 rendiciones/)).toBeInTheDocument();
+    const size = within(pager()).getByLabelText('Rendiciones por página');
+    expect(within(size).getAllByRole('option').map(option => option.getAttribute('value')))
+      .toEqual(['10', '25', '50']);
+    fireEvent.change(size, { target: { value: '10' } });
+    await waitFor(() => expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=1&page_size=10')).toBe(true));
+    await waitFor(() => expect(within(pager()).getByText(/Mostrando 1–10 de 12 rendiciones/))
+      .toBeInTheDocument());
+    fireEvent.click(within(pager()).getByRole('button', { name: 'Siguiente página' }));
+    await waitFor(() => expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=2&page_size=10')).toBe(true));
+    await waitFor(() => expect(within(pager()).getByText(/Mostrando 11–12 de 12 rendiciones/))
+      .toBeInTheDocument());
+    expect(within(pager()).getByText('2', { selector: '.current-page' })).toBeInTheDocument();
+    fireEvent.change(within(pager()).getByLabelText('Rendiciones por página'),
+      { target: { value: '50' } });
+    await waitFor(() => expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=1&page_size=50')).toBe(true));
+  });
+
+  it('marks the selected row with aria-pressed and loads its detail once in the workspace region',
+    async () => {
+      const h = boardServer(rows());
+      render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+      await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+      const sopo = screen.getByRole('button', { name: 'Abrir rendición de Sopocachi' });
+      expect(sopo).toHaveAttribute('aria-pressed', 'true');
+      expect(h.calls.filter(call => call.url === '/api/closings/12')).toHaveLength(1);
+      const centro = screen.getByRole('button', { name: 'Abrir rendición de Sucursal Centro' });
+      fireEvent.click(centro);
+      await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal Centro' });
+      expect(centro).toHaveAttribute('aria-pressed', 'true');
+      expect(sopo).toHaveAttribute('aria-pressed', 'false');
+      expect(h.calls.filter(call => call.url === '/api/closings/9')).toHaveLength(1);
+      const selected = screen.getByRole('region', { name: 'Rendición de cuentas · Sucursal Centro' });
+      expect(within(selected).getByText('Cerrada')).toBeInTheDocument();
+      expect(within(selected).getByText(/Mostrando la rendición #9 cerrada/)).toBeInTheDocument();
+    });
+
+  it('shows the empty state when there are no renditions', async () => {
+    const h = boardServer([]);
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Abrir rendición de / })).not.toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Paginación de la bandeja' }))
+      .toHaveTextContent(/Mostrando 0–0 de 0 rendiciones/);
+  });
+
+  it('keeps a state filter with no rows as filtered empty and offers to clear it', async () => {
+    const h = boardServer(rows().filter(row => row.status !== 'rejected'));
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
+    await screen.findByRole('button', { name: 'Abrir rendición de Sopocachi' });
+    fireEvent.click(within(group).getByRole('button', { name: /^Devuelta por la sucursal/ }));
+    expect(await screen.findByText('Ninguna rendición coincide con el filtro.')).toBeInTheDocument();
+    expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=1&page_size=25&status=rejected')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    await screen.findByRole('button', { name: 'Abrir rendición de Sopocachi' });
+    expect(within(group).getByRole('button', { name: /^Todas/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows the detail loading state while the chosen row is read', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const base = boardServer(rows());
+    const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+      if (String(input) === '/api/closings/9') await gate;
+      return base.fetcher(input as string, init as RequestInit);
+    });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
+    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Sucursal Centro' }));
+    expect(await screen.findByText('Consultando la rendición…')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Rendición de cuentas' })).toBeInTheDocument();
+    release();
+    expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal Centro' }))
+      .toBeInTheDocument();
+  });
+
+  it('announces the board while it loads, then shows the error and retries the read', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const server = boardServer(rows());
+    const loadingFetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+      if (String(input).startsWith('/api/closings/board')) await gate;
+      return server.fetcher(input as string, init as RequestInit);
+    });
+    const view = render(<ClosingWorkspace csrf={csrf} branches={branches}
+      fetcher={loadingFetcher} />);
+    expect(await screen.findByText('Consultando la bandeja de rendiciones…')).toBeInTheDocument();
+    release();
+    view.unmount();
+
+    let fail = true;
+    const h = boardServer(rows());
+    const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+      if (String(input).startsWith('/api/closings/board') && fail) {
+        return json({ error: 'service_unavailable' }, 503);
+      }
+      return h.fetcher(input as string, init as RequestInit);
+    });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El servicio no está disponible. No pudimos confirmar la operación.');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByRole('table');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Abrir rendición de Sopocachi' }))
+      .toBeInTheDocument();
+  });
+
+  it('shows the detail error with a retry and loads the settlement after it', async () => {
+    let fail = true;
+    const h = boardServer(rows(), { failDetail: id => fail && id === 12 });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El servicio no está disponible. No pudimos confirmar la operación.');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Recargar la rendición' }));
+    expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' }))
+      .toBeInTheDocument();
+  });
+
+  it('keeps the opening flow of the chosen branch: resumes a live rendition without opening',
+    async () => {
+      const h = server({ status: 'proposed' });
+      await ready(h);
+      fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'),
+        { target: { value: '2' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
+      await waitFor(() => expect(h.calls.some(call => call.url.startsWith('/api/closings?')))
+        .toBe(true));
+      expect(h.posts('/api/closings')).toHaveLength(0);
+      expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' }))
+        .toBeInTheDocument();
+      expect(screen.getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
+    });
+});
+
 describe('the settlement arrives on the branch stream (S10)', () => {
   it('resumes the settlement another window opened without a reload', async () => {
     const h = server({ opened: false });
-    await ready(h);
-    const scope = screen.getByRole('region', { name: 'Sucursal a rendir' });
-    expect(await within(scope).findByText('La sucursal no tiene una rendición abierta.'))
-      .toBeInTheDocument();
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
     // The settlement is opened elsewhere -- another window, or the API -- and its trigger (058)
-    // rides the branch's stream: this screen resumes the document instead of waiting for a reload.
+    // rides the branch's stream: the board reads again and resumes the document instead of waiting
+    // for a reload.
     h.state.opened = true;
     act(() => notifyClosingInvalidation());
     expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' }))
       .toBeInTheDocument();
+    const scope = screen.getByRole('region', { name: 'Rendición de cuentas · Sopocachi' });
     expect(within(scope).getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
     // And the sheet it resumes is the one the server holds, not a blank copy of it.
     expect(within(await sheet()).getByLabelText('Contado de Bosch Power R · 110 Ah')).toHaveValue('9');
@@ -400,10 +741,11 @@ describe('the settlement arrives on the branch stream (S10)', () => {
 describe('opening and resuming a settlement', () => {
   it('opens the settlement of the chosen branch with the only field the contract takes', async () => {
     const h = server({ opened: false });
-    await ready(h);
-    const scope = screen.getByRole('region', { name: 'Sucursal a rendir' });
-    expect(await within(scope).findByText('La sucursal no tiene una rendición abierta.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de cuentas' }));
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    expect(h.posts('/api/closings')).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
     await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
     expect(h.posts('/api/closings')).toHaveLength(1);
     expect(h.posts('/api/closings')[0].init.body).toBe('{"branch_location_id":2}');
@@ -417,7 +759,7 @@ describe('opening and resuming a settlement', () => {
     const h = server({ status: 'proposed' });
     await ready(h);
     await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
-    const scope = screen.getByRole('region', { name: 'Sucursal a rendir' });
+    const scope = screen.getByRole('region', { name: 'Rendición de cuentas · Sopocachi' });
     expect(within(scope).getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
     expect(within(scope).getByText('Sucursal congelada')).toBeInTheDocument();
     expect(within(scope).getByText('12 ago 2026 → 12 sept 2026')).toBeInTheDocument();
@@ -440,8 +782,9 @@ describe('opening and resuming a settlement', () => {
       return h.fetcher(input as string, init as RequestInit);
     });
     render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
-    fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Abrir rendición de cuentas' }));
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/la rendición #1 abierta/);
     // The refusal sends the operator to the document that holds the branch.
     expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' })).toBeInTheDocument();
@@ -653,8 +996,9 @@ describe('proposing (S14)', () => {
       return h.fetcher(input as string, init as RequestInit);
     });
     render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
-    fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Abrir rendición de cuentas' }));
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('El servicio no está disponible. No pudimos confirmar la operación.');
     expect(within(alert).getByRole('button', { name: 'Recargar la rendición' })).toBeInTheDocument();
@@ -1800,7 +2144,6 @@ describe('a battery the system did not have (S4, S5)', () => {
       return h.fetcher(input as string, init as RequestInit);
     });
     render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
-    fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: '2' } });
     const count = await sheet();
     fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
       { target: { value: 'NS60' } });

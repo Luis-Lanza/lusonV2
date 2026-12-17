@@ -5,6 +5,7 @@ import {
   canonicalCorrection, canonicalCountPayload, canonicalDrawerPayload, closingAccountLabel,
   closingAcceptedCorrections, closingAddLine, closingBalanceStrip, closingBalancesLabel,
   closingBlockReason, closingBlockers,
+  closingBoardLastActionText, closingBoardPageSizes, closingBoardStatusGroups,
   closingCatalogueEmpty, closingCatalogueHelp, closingCatalogueHeldTag, closingCatalogueListedTag,
   closingCatalogueOptions, closingCatalogueUnavailable,
   closingCorrectedAmounts, closingCorrectedCounts, closingCorrectedMaterials,
@@ -24,7 +25,7 @@ import {
   closingPeriodLabel,
   closingQuantityMessage, closingQuantityText, closingRateText, closingRail,
   closingRemoveLine, closingSearchMessage, closingSheetRows, closingSheetVariantIDs,
-  closingSignedText, closingStatusLabels, closingOutsideSystemHelp, closingOutsideSystemTag,
+  closingSignedText, closingStatuses, closingStatusLabels, closingOutsideSystemHelp, closingOutsideSystemTag,
   closingChangedTag, closingCountDifferenceText, closingCountMatchTag, closingCountReading,
   closingEvidencePath, closingEvidenceText,
   closingExpenseEffect, closingExpenseMotive, closingExpenseNote,
@@ -33,17 +34,20 @@ import {
   closingTabsLabel,
   correctionDraftFrom, drawerDraftFrom,
   drawerView,
-  emptyDrawerDraft, emptyMaterialDraft, emptyPurchaseFundDraft, filterCountLines, filterMaterialRows,
+  emptyDrawerDraft, emptyMaterialDraft, emptyPurchaseFundDraft, filterClosingBoardRows,
+  filterCountLines, filterMaterialRows,
   materialDraftFrom, purchaseFundDraftFrom, purchaseFundView,
-  type Closing, type ClosingCatalogueVariant, type ClosingCountLine, type ClosingMaterialRow,
-  type ClosingMaterialUnit, type ClosingRail, type ClosingTab,
+  type Closing, type ClosingBoardPage, type ClosingBoardRow, type ClosingBoardStatusFilter,
+  type ClosingCatalogueVariant, type ClosingCountLine, type ClosingMaterialRow,
+  type ClosingMaterialUnit, type ClosingRail, type ClosingStatus, type ClosingTab,
   type CorrectionDraft, type CorrectionBody,
   type CountPayloadLine, type DrawerDraft, type DrawerPayload, type MaterialDraft, type PurchaseFundDraft,
 } from './model';
 import {
-  ClosingAPIError, closingErrorMessages, closingHistoryUnavailable, closingRefusalMessage,
+  ClosingAPIError, closingDocumentUnavailable, closingErrorMessages, closingRefusalMessage,
   createClosingAPI, type ClosingRefusal,
 } from './api';
+import Pager from '../../shared/ui/Pager';
 import { subscribeClosingInvalidation } from '../../useInventory';
 import './closings.css';
 
@@ -71,6 +75,34 @@ interface CatalogueState {
 }
 
 const emptyCatalogue: CatalogueState = Object.freeze({ phase: 'idle', variants: [], problem: '' });
+
+/** The bandeja's state: the loaded page, the four state totals and its own read failure (S5). */
+interface BoardState {
+  readonly phase: 'loading' | 'ready' | 'error';
+  readonly page: ClosingBoardPage | null;
+  readonly counts: Readonly<Record<ClosingStatus, number>>;
+  readonly problem: string;
+}
+
+const emptyBoardCounts: Readonly<Record<ClosingStatus, number>> =
+  Object.freeze({ open: 0, proposed: 0, rejected: 0, closed: 0 });
+const closingBoardUnavailable = 'No se pudo consultar la bandeja de rendiciones. Revisá la conexión e intentá de nuevo.';
+
+/** The pill tone of one settlement state in the bandeja (S5, S13). */
+function boardStatusTone(status: ClosingStatus): string {
+  switch (status) {
+    case 'open': return 'live';
+    case 'proposed': return 'warn';
+    case 'rejected': return 'short';
+    case 'closed': return 'ok';
+  }
+}
+
+/** The sign class of one cash difference; an uncounted drawer is neutral. */
+function boardDifferenceTone(cents: bigint | null): string {
+  if (cents === null || cents === 0n) return 'zero';
+  return cents < 0n ? 'neg' : 'pos';
+}
 
 function sameDrawer(left: DrawerDraft, right: DrawerDraft, leftEnvelope: PurchaseFundDraft,
   rightEnvelope: PurchaseFundDraft): boolean {
@@ -119,10 +151,17 @@ function refusalMessage(error: ClosingAPIError): string {
  */
 export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.fetch }: ClosingWorkspaceProps) {
   const api = useMemo(() => createClosingAPI(fetcher), [fetcher]);
-  const [branch, setBranch] = useState(0);
+  const [newBranch, setNewBranch] = useState(0);
   const [revision, setRevision] = useState(0);
+  const [boardRefresh, setBoardRefresh] = useState(0);
+  const [boardPage, setBoardPage] = useState(1);
+  const [boardPageSize, setBoardPageSize] = useState(25);
+  const [boardStatus, setBoardStatus] = useState<ClosingBoardStatusFilter>('all');
+  const [boardSearch, setBoardSearch] = useState('');
+  const [board, setBoard] = useState<BoardState>({ phase: 'loading', page: null,
+    counts: emptyBoardCounts, problem: '' });
+  const [selection, setSelection] = useState<{ id: number; branch: number } | null>(null);
   const [phase, setPhase] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [historyTotal, setHistoryTotal] = useState(0);
   const [resumed, setResumed] = useState<number | null>(null);
   const [closedView, setClosedView] = useState<number | null>(null);
   const [closing, setClosing] = useState<Closing | null>(null);
@@ -158,6 +197,14 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const working = useRef(false);
   // The frame that arrived while this screen was working: it waits here instead of being lost.
   const waiting = useRef(false);
+  // The selection and the revision it was read under, for the handlers that call the API outside
+  // the effects: choosing a row is one operation over this screen's own state (S5).
+  const selectionRef = useRef<{ id: number; branch: number } | null>(null);
+  const revisionRef = useRef(revision);
+  revisionRef.current = revision;
+  // A settlement the server already returned (opening a new one) is on screen already, so the
+  // detail read below skips exactly that one key and never fetches it twice.
+  const skipDetail = useRef<string | null>(null);
   // The roving tab index of the tabs: the tabs are navigation, never two life cycles (S10).
   const tabButtons = useRef<Record<ClosingTab, HTMLButtonElement | null>>(
     { caja: null, chatarra: null, correcciones: null });
@@ -168,12 +215,13 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     return () => { mounted.current = false; flight.abort(); };
   }, []);
 
-  // The sheet the document is read into: the branch and the generation that asked for the read again. The
-  // descriptor is built once per branch and generation -- never once per render -- so the effect below re-runs
-  // on a resumed document or a hint and never on a repaint.
-  const request = useMemo(() => ({ branch, generation: revision }), [branch, revision]);
+  const chooseSelection = useCallback((next: { id: number; branch: number } | null) => {
+    selectionRef.current = next;
+    setSelection(next);
+  }, []);
+
   // Filling the sheet from the document the server answered is one operation over this screen's own state
-  // setters, which never change: it is held once so the read above can name it without restarting, and so
+  // setters, which never change: it is held once so the reads below can name it without restarting, and so
   // every handler that settles a document fills the sheet the same way.
   const apply = useCallback((document: Closing) => {
     setClosing(document);
@@ -188,70 +236,116 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     setPhase('ready');
   }, []);
 
-  // The settlement the branch already holds is resumed instead of opened again, so the admin
-  // never has to guess whether the count sheet is the one on screen.
+  // The bandeja across branches (S5): server-side pagination and state filter, plus the four state
+  // totals the segmented filter prints with its counts. The first row follows the existing resume
+  // rule — the live settlement when there is one, the newest otherwise — and never overrides a row
+  // the admin already chose.
   useEffect(() => {
-    if (request.branch === 0) {
-      setPhase('idle'); setClosing(null); setHistoryTotal(0); setResumed(null); setClosedView(null);
-      setTab('caja');
-      setCounted({}); setDraft(emptyDrawerDraft); setEnvelope(emptyPurchaseFundDraft);
-      setMaterials(emptyMaterialDraft);
-      setCorrection(null); setProblem(''); setStatus('');
-      setAdded([]); setCatalogue(emptyCatalogue); setCatalogueSearch('');
-      return;
-    }
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
-    setPhase('loading'); setProblem(''); setStatus('');
-    setClosing(null); setResumed(null); setClosedView(null); setCorrection(null);
-    // The rows added for another branch are not rows of this one, and the catalogue is not shared.
-    setAdded([]); setCatalogue(emptyCatalogue);
+    setBoard(current => ({ ...current, phase: 'loading', problem: '' }));
     void (async () => {
       try {
-        const page = await api.history(request.branch, 1, 25, controller.signal);
+        const statusFilter = boardStatus === 'all' ? undefined : boardStatus;
+        const page = await api.board(boardPage, boardPageSize, statusFilter, controller.signal);
         if (!alive()) return;
-        setHistoryTotal(page.total_closings);
-        // A branch without a configured commission cannot propose: the rail says so, and the
-        // button waits for the administration panel instead of a refusal.
-        const commission = await api.commission(request.branch, controller.signal).catch(() => 'unknown' as const);
+        const counts: Record<ClosingStatus, number> = { open: 0, proposed: 0, rejected: 0, closed: 0 };
+        await Promise.all(closingStatuses.map(async state => {
+          if (statusFilter === state) { counts[state] = page.total_closings; return; }
+          const answer = await api.board(1, 10, state, controller.signal);
+          if (!alive()) return;
+          counts[state] = answer.total_closings;
+        }));
         if (!alive()) return;
-        setCommissionMissing(commission === null);
-        const live = page.closings.find(row => closingIsLive(row.status));
-        // The live settlement is the work of the warehouse; without one, the last closure is what it
-        // reads, because that is the document a correction is proposed against (S16).
-        const target = live ?? page.closings[0];
-        if (target === undefined) { setPhase('ready'); return; }
-        const document = await api.detail(target.id, controller.signal);
-        if (!alive()) return;
-        apply(document);
-        if (live) {
-          setResumed(document.id);
-        } else {
-          setClosedView(document.id);
+        setBoard({ phase: 'ready', page, counts: Object.freeze(counts), problem: '' });
+        if (selectionRef.current === null) {
+          const live = page.closings.find(row => closingIsLive(row.status));
+          const target = live ?? page.closings[0];
+          if (target !== undefined) {
+            setResumed(live ? target.id : null);
+            setClosedView(live ? null : target.id);
+            chooseSelection({ id: target.id, branch: target.branch_location_id });
+          }
         }
-        setPhase('ready');
+      } catch (failure) {
+        if (!alive()) return;
+        const error = failureOf(failure);
+        setBoard({ phase: 'error', page: null, counts: emptyBoardCounts,
+          problem: error.code === 'invalid_response'
+            ? closingBoardUnavailable : refusalMessage(error) });
+      }
+    })();
+    return () => controller.abort();
+  }, [api, boardPage, boardPageSize, boardStatus, revision, boardRefresh, chooseSelection]);
+
+  const selectedBranch = selection === null ? 0 : selection.branch;
+  // The configured rate of the selected branch, read beside the document and re-read when the
+  // stream announces a change: a branch without one cannot propose and the bar names the fix (S5).
+  useEffect(() => {
+    if (selectedBranch === 0) return;
+    const controller = new AbortController();
+    const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
+    void (async () => {
+      const commission = await api.commission(selectedBranch, controller.signal)
+        .catch(() => 'unknown' as const);
+      if (!alive()) return;
+      setCommissionMissing(commission === null);
+    })();
+    return () => controller.abort();
+  }, [api, selectedBranch, revision]);
+
+  // One selected settlement is one detail read (S5): choosing a row or a stream hint reads it once,
+  // filling the workspace region below the bandeja. A settlement the server already returned when it
+  // opened is on screen already, so that key is skipped exactly once.
+  useEffect(() => {
+    if (selection === null) return;
+    const key = `${selection.id}:${selection.branch}:${revision}`;
+    if (skipDetail.current === key) { skipDetail.current = null; return; }
+    const controller = new AbortController();
+    const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
+    setPhase('loading');
+    setStatus('');
+    setClosing(null);
+    setCorrection(null);
+    // The rows added for another settlement are not rows of this one, and the catalogue is not shared.
+    setAdded([]); setCatalogue(emptyCatalogue); setCatalogueSearch('');
+    void (async () => {
+      try {
+        const document = await api.detail(selection.id, controller.signal);
+        if (!alive()) return;
+        setProblem('');
+        apply(document);
       } catch (failure) {
         if (!alive()) return;
         const error = failureOf(failure);
         setPhase('error');
-        setProblem(error.code === 'invalid_response' ? closingHistoryUnavailable : refusalMessage(error));
+        setProblem(error.code === 'invalid_response'
+          ? closingDocumentUnavailable : refusalMessage(error));
       }
     })();
     return () => controller.abort();
-  }, [api, apply, request]);
+  }, [api, apply, selection, revision]);
 
-  async function openSettlement() {
-    if (branch === 0 || busy || pending.current) return;
+  async function createSettlement(targetBranch: number): Promise<void> {
+    const document = await api.open(targetBranch, csrf, lifetime.current.signal);
+    if (!mounted.current || lifetime.current.signal.aborted) return;
+    const next = { id: document.id, branch: document.branch_location_id };
+    skipDetail.current = `${next.id}:${next.branch}:${revisionRef.current}`;
+    chooseSelection(next);
+    setResumed(null);
+    setClosedView(null);
+    setAdded([]); setCatalogue(emptyCatalogue);
+    apply(document);
+    setStatus(`Rendición #${document.id} abierta: la sucursal queda congelada hasta que la acepte.`);
+    setBoardRefresh(value => value + 1);
+  }
+
+  async function runOpen(task: () => Promise<void>) {
+    if (busy || pending.current) return;
     pending.current = true; setBusy(true); setProblem(''); setStatus('Abriendo la rendición…');
     setAdded([]); setCatalogue(emptyCatalogue);
     try {
-      const document = await api.open(branch, csrf, lifetime.current.signal);
-      if (!mounted.current || lifetime.current.signal.aborted) return;
-      apply(document);
-      setResumed(null);
-      setClosedView(null);
-      setHistoryTotal(total => total + 1);
-      setStatus(`Rendición #${document.id} abierta: la sucursal queda congelada hasta que la acepte.`);
+      await task();
     } catch (failure) {
       if (!mounted.current || lifetime.current.signal.aborted) return;
       const error = failureOf(failure);
@@ -264,6 +358,44 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       pending.current = false;
       if (mounted.current) setBusy(false);
     }
+  }
+
+  // The opening flow the control preserves (S5): resume the live settlement of the branch when it
+  // has one, show its last closure otherwise, and open a new one when the branch has no history.
+  async function openBranch() {
+    const wanted = newBranch;
+    if (wanted === 0) return;
+    await runOpen(async () => {
+      const page = await api.history(wanted, 1, 25, lifetime.current.signal);
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      const live = page.closings.find(row => closingIsLive(row.status));
+      const target = live ?? page.closings[0];
+      if (target === undefined) {
+        await createSettlement(wanted);
+        return;
+      }
+      setResumed(live ? target.id : null);
+      setClosedView(live ? null : target.id);
+      chooseSelection({ id: target.id, branch: wanted });
+      setStatus('');
+    });
+  }
+
+  async function openSettlementFromClosed(targetBranch: number) {
+    await runOpen(() => createSettlement(targetBranch));
+  }
+
+  function selectRow(row: ClosingBoardRow) {
+    const next = { id: row.id, branch: row.branch_location_id };
+    if (selectionRef.current?.id === next.id && selectionRef.current?.branch === next.branch) return;
+    setProblem(''); setStatus('');
+    setResumed(null);
+    setClosedView(row.status === 'closed' ? row.id : null);
+    chooseSelection(next);
+  }
+
+  function clearBoardFilters() {
+    setBoardStatus('all'); setBoardSearch(''); setBoardPage(1);
   }
 
   /**
@@ -573,55 +705,189 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     }
   })();
 
+  const statusGroups = closingBoardStatusGroups(board.counts);
+  const boardSearchValid = validSearch(boardSearch);
+  const pageRows = board.page === null ? [] : board.page.closings;
+  const visibleBoardRows = boardSearchValid ? filterClosingBoardRows(pageRows, boardSearch) : pageRows;
+  const boardTotal = board.page === null ? 0 : board.page.total_closings;
+  const boardPages = Math.max(1, Math.ceil(boardTotal / boardPageSize));
+  const boardFirstRow = boardTotal === 0 ? 0 : (boardPage - 1) * boardPageSize + 1;
+  const boardLastRow = boardTotal === 0 ? 0 : Math.min(boardPage * boardPageSize, boardTotal);
+  const boardNarrowed = boardSearchValid && boardSearch.trim() !== '';
+  const boardFiltered = boardStatus !== 'all' || boardSearch.trim() !== '';
+
   return <section className="closing-workspace closing-workspace-compact" aria-labelledby="closing-title">
-    <header className="closing-heading">
+    <header className="closing-heading closing-bandeja-heading">
       <div>
         <small>ALMACÉN / RENDICIONES</small>
-        <h1 id="closing-title">{closing === null ? 'Rendición de cuentas' : `Rendición de cuentas · ${closing.branch_name}`}</h1>
-        <p>Contá y cargá sin soltar el teclado. Los números del cierre quedan siempre a la vista.</p>
+        <h1 id="closing-title">Bandeja de rendiciones</h1>
+        <p>Todas las sucursales a la vista: estado, período, baterías pendientes y diferencia de caja. Elegí una fila y la rendición se abre en la región de abajo.</p>
       </div>
-      {closing !== null && <span className={`closing-tag ${closingIsLive(closing.status) ? 'live' : 'closed'}`}>
-        {closingStatusLabels[closing.status]}
-      </span>}
+      <div className="closing-headctl" role="group" aria-label="Apertura de rendición">
+        <label htmlFor="closing-branch">Nueva rendición por sucursal
+          <select id="closing-branch" value={newBranch === 0 ? '' : String(newBranch)} disabled={busy}
+            onChange={event => setNewBranch(Number(event.target.value) || 0)}>
+            <option value="">Elegí la sucursal que vas a rendir</option>
+            {branches.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+          </select>
+        </label>
+        <button type="button" className="primary" disabled={busy || newBranch === 0}
+          onClick={() => void openBranch()}>Abrir rendición</button>
+      </div>
     </header>
 
-    <section className="closing-scope" aria-label="Sucursal a rendir">
-      <label htmlFor="closing-branch">Sucursal</label>
-      <select id="closing-branch" value={branch === 0 ? '' : String(branch)} disabled={busy}
-        onChange={event => setBranch(Number(event.target.value) || 0)}>
-        <option value="">Elegí la sucursal que vas a rendir</option>
-        {branches.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-      </select>
-      {closing !== null && period !== null && <>
-        <span className="closing-tag period">{closingPeriodLabel(period)}</span>
-        {closingIsLive(closing.status) && <span className="closing-tag frozen">Sucursal congelada</span>}
-        {period.empty && <small className="closing-muted">Primera rendición: el período arranca y corta en el mismo instante.</small>}
+    <p role="status" className="closing-status">{status}</p>
+
+    <section className="closing-panel closing-bandeja" aria-labelledby="bandeja-title">
+      <header className="closing-panel-head closing-bandeja-head">
+        <div>
+          <h2 id="bandeja-title">Rendiciones por sucursal</h2>
+          <p>Una fila por rendición. Las rendiciones se eligen por sucursal, no por historial: el índice ordena la más reciente primero y filtra por estado.</p>
+        </div>
+        <span className="closing-tag closing-bandeja-total">{board.page === null ? '…'
+          : `${board.page.total_closings} ${board.page.total_closings === 1 ? 'rendición' : 'rendiciones'}`}</span>
+      </header>
+      <div className="closing-bandeja-filters">
+        <div className="closing-seg" role="group" aria-label="Filtrar por estado">
+          {statusGroups.map(group => <button key={group.filter} type="button"
+            aria-pressed={boardStatus === group.filter}
+            onClick={() => { setBoardStatus(group.filter); setBoardPage(1); }}>
+            {group.label} <b>{group.count}</b>
+          </button>)}
+        </div>
+        <div className="closing-bandeja-search">
+          <label htmlFor="closing-board-search">Buscar sucursal</label>
+          <input id="closing-board-search" type="search" autoComplete="off"
+            placeholder="Sopocachi, Miraflores" value={boardSearch}
+            onChange={event => setBoardSearch(event.target.value)} />
+        </div>
+      </div>
+      {board.phase === 'loading' && <p role="status" className="closing-muted closing-bandeja-state">
+        Consultando la bandeja de rendiciones…
+      </p>}
+      {board.phase === 'error' && <div role="alert" className="closing-problem closing-bandeja-state">
+        {board.problem}
+        <button type="button" onClick={() => setBoardRefresh(value => value + 1)}>Reintentar</button>
+      </div>}
+      {board.phase === 'ready' && board.page !== null && <>
+        {!boardSearchValid && <p role="alert" className="closing-problem closing-bandeja-state">
+          {closingSearchMessage}
+        </p>}
+        {boardNarrowed && pageRows.length > 0 && <p role="status"
+          className="closing-muted closing-bandeja-info">
+          La búsqueda de sucursal filtra solo las filas de esta página: mostrando {visibleBoardRows.length} de {pageRows.length} rendiciones.
+        </p>}
+        {pageRows.length === 0 && (boardFiltered
+          ? <div className="closing-bandeja-state closing-bandeja-empty">
+            <p className="closing-muted">Ninguna rendición coincide con el filtro.</p>
+            <button type="button" onClick={clearBoardFilters}>Limpiar filtros</button>
+          </div>
+          : <p className="closing-bandeja-state closing-muted closing-bandeja-empty">
+            No hay rendiciones registradas todavía.
+          </p>)}
+        {pageRows.length > 0 && visibleBoardRows.length === 0 &&
+          <div className="closing-bandeja-state closing-bandeja-empty">
+            <p className="closing-muted">
+              Ninguna rendición de esta página coincide con «{boardSearch.trim()}».
+            </p>
+            <button type="button" onClick={() => setBoardSearch('')}>Limpiar búsqueda</button>
+          </div>}
+        {visibleBoardRows.length > 0 &&
+          <div className="closing-table-wrap closing-bandeja-table-wrap">
+            <table className="closing-table closing-bandeja-table">
+              <caption>
+                {`Rendiciones de todas las sucursales · página ${board.page.page} de ${boardPages} sobre ${boardTotal}; la búsqueda de sucursal filtra solo las filas de esta página.`}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Sucursal</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col">Período</th>
+                  <th scope="col" className="num">Baterías pendientes</th>
+                  <th scope="col" className="num">Diferencia de caja</th>
+                  <th scope="col">Última acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleBoardRows.map(row => {
+                  const chosen = selection?.id === row.id
+                    && selection?.branch === row.branch_location_id;
+                  return <tr key={row.id} data-closing-id={row.id}
+                    className={chosen ? 'selected' : undefined}>
+                    <td>
+                      <button type="button" className="branch-link" aria-pressed={chosen}
+                        aria-label={`Abrir rendición de ${row.branch_name}`}
+                        onClick={() => selectRow(row)}>{row.branch_name}</button>
+                    </td>
+                    <td><span className={`closing-tag closing-status-pill ${boardStatusTone(row.status)}`}>
+                      {closingStatusLabels[row.status]}
+                    </span></td>
+                    <td className="nowrap">
+                      {closingPeriodLabel(closingPeriod(row.period_start, row.cut_at))}
+                    </td>
+                    <td className="num">{row.pending_batteries}</td>
+                    <td className={`num diff ${boardDifferenceTone(row.cash_difference_cents)}`}>
+                      {row.cash_difference_cents === null
+                        ? 'Sin contar' : closingSignedText(row.cash_difference_cents)}
+                    </td>
+                    <td className="muted small">{closingBoardLastActionText(row)}</td>
+                  </tr>;
+                })}
+              </tbody>
+            </table>
+          </div>}
+        <Pager ariaLabel="Paginación de la bandeja" rowsLabel="Rendiciones por página"
+          id="closing-board-size" unit={{ one: 'rendición', many: 'rendiciones' }}
+          ready={board.phase === 'ready'} pageNumber={boardPage} pageSize={boardPageSize}
+          pageSizes={closingBoardPageSizes} total={boardTotal}
+          firstRow={boardFirstRow} lastRow={boardLastRow} busy={false}
+          setPageNumber={setBoardPage} setPageSize={setBoardPageSize} />
+        <p className="closing-help">
+          Filtrar por estado o buscar una sucursal no cambia el orden: la rendición más reciente queda arriba.
+          El filtro de estado y la paginación los resuelve el servidor; la búsqueda de sucursal filtra solo las filas de la página cargada.
+        </p>
       </>}
+    </section>
+
+    <section className="closing-selected" aria-labelledby="closing-selected-title">
+      <header className="closing-selected-head">
+        <div>
+          <small>RENDICIÓN SELECCIONADA</small>
+          <h2 id="closing-selected-title">{closing === null
+            ? 'Rendición de cuentas' : `Rendición de cuentas · ${closing.branch_name}`}</h2>
+        </div>
+        {closing !== null && <div className="closing-selected-tags">
+          <span className={`closing-tag ${closingIsLive(closing.status) ? 'live' : 'closed'}`}>
+            {closingStatusLabels[closing.status]}
+          </span>
+          {period !== null && <span className="closing-tag period">{closingPeriodLabel(period)}</span>}
+          {closingIsLive(closing.status) && <span className="closing-tag frozen">Sucursal congelada</span>}
+        </div>}
+      </header>
+      {closing !== null && period !== null && period.empty
+        && <small className="closing-muted closing-selected-note">
+          Primera rendición: el período arranca y corta en el mismo instante.
+        </small>}
       {resumed !== null && <p role="status" className="closing-note">
         La sucursal ya tenía la rendición #{resumed} abierta: la retomamos con su conteo y su caja.
       </p>}
-      {branch !== 0 && phase === 'ready' && (closing === null || closing.status === 'closed') && <>
+      {closing !== null && closing.status === 'closed' && <div className="closing-selected-closed">
         <p className="closing-note">
-          {closing === null
-            ? <>La sucursal no tiene una rendición abierta.{historyTotal > 0
-              && ` ${historyTotal} ${historyTotal === 1 ? 'rendición anterior' : 'rendiciones anteriores'}.`}</>
-            : <>Mostrando la rendición #{closedView ?? closing.id} cerrada: no se reabre, se corrige con
-              aprobación de la sucursal.</>}
+          Mostrando la rendición #{closedView ?? closing.id} cerrada: no se reabre, se corrige con
+          aprobación de la sucursal.
         </p>
-        <button type="button" className="primary" disabled={busy} onClick={() => void openSettlement()}>
+        <button type="button" className="primary" disabled={busy}
+          onClick={() => void openSettlementFromClosed(closing.branch_location_id)}>
           Abrir rendición de cuentas
         </button>
-      </>}
-      {phase === 'loading' && <p role="status" className="closing-muted">Consultando las rendiciones de la sucursal…</p>}
-    </section>
-
-    <p role="status" className="closing-status">{status}</p>
-    {/* With a settlement on screen the refusal belongs beside the action that caused it: the
-        button lives in the bottom bar, and an alert rendered at the top of a long sheet is a
-        refusal the operator never sees. */}
-    {problem !== '' && closing === null && <p role="alert" className="closing-problem">{problem}
-      {branch !== 0 && <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Recargar la rendición</button>}
-    </p>}
+      </div>}
+      {phase === 'loading' && <p role="status" className="closing-muted">Consultando la rendición…</p>}
+      {problem !== '' && closing === null && <p role="alert" className="closing-problem">{problem}
+        <button type="button" disabled={busy}
+          onClick={() => { setProblem(''); setRevision(value => value + 1); }}>Recargar la rendición</button>
+      </p>}
+      {phase === 'idle' && selection === null
+        && <p className="closing-muted">Elegí una rendición de la bandeja para abrirla en esta región.</p>}
 
     {closing !== null && rail !== null && view !== null && <>
       {/* S13: the three balances above the tabs. Each one names its difference — or says there is
@@ -1328,5 +1594,6 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         </div>
       </section>
     </>}
+    </section>
   </section>;
 }
