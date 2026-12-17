@@ -1275,6 +1275,8 @@ export interface DrawerView {
   readonly expected_cents: bigint;
   readonly difference_cents: bigint | null;
   readonly taken_cents: bigint | null;
+  /** Counted cash plus the contribution, the most the fund may leave; `null` while undeclared. */
+  readonly bound_cents: bigint | null;
   /** The amount the fund exceeds the drawer by, or `null` when the fund fits (S10). */
   readonly excess_cents: bigint | null;
   readonly problem: string;
@@ -1311,7 +1313,8 @@ export function drawerView(rail: ClosingRail, draft: DrawerDraft): DrawerView {
     ? null : bound_cents - fund_cents;
   return Object.freeze({
     counted_cents, contribution_cents, fund_cents,
-    expected_cents: rail.expected_cents, difference_cents, taken_cents, excess_cents, problem,
+    expected_cents: rail.expected_cents, difference_cents, taken_cents, bound_cents,
+    excess_cents, problem,
   });
 }
 

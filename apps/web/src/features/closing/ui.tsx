@@ -752,6 +752,12 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   // what the warehouse takes move with the draft before anything is saved.
   const liveDifference = view === null ? null : view.difference_cents;
   const liveTaken = view === null ? null : view.taken_cents;
+  const liveBound = view === null ? null : view.bound_cents;
+  const liveBoundText = liveBound === null ? 'Hasta Bs —'
+    : view !== null && view.contribution_cents !== null && view.contribution_cents > 0n
+      ? `Hasta ${closingMoneyText(liveBound)} (lo contaste en la caja + aporte del Almacén)`
+      : `Hasta ${closingMoneyText(liveBound)} (lo contaste en la caja)`;
+  const exceedBlocker = blockers.find(blocker => blocker.code === 'fund_exceeds_drawer') ?? null;
   // The corrections of a closed settlement: what the accepted ones already changed and, when there
   // is one, the correction that still waits for the branch. A live settlement has neither, and no
   // correction figure is ever shown for one (S16).
@@ -1235,184 +1241,208 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         className="closing-tabpanel" hidden={activeTab !== 'caja'}>
         <div className="closing-caja-grid">
         <aside className="closing-rail" aria-label="Números de la caja">
-          <section className="closing-panel">
-            <div className="closing-group">
-              <h2>Caja</h2>
-              <dl className="closing-summary">
-                <div><dt>Fondo heredado</dt><dd>{closingMoneyText(rail.opening_cents)}</dd></div>
-                <div><dt>Ventas en efectivo</dt><dd>{closingMoneyText(rail.cash_sales_cents)}</dd></div>
-                <div><dt>Gastos del período</dt>
-                  <dd>{rail.cash_expenses_cents === 0n ? closingMoneyText(0n) : `− ${closingMoneyText(rail.cash_expenses_cents)}`}</dd></div>
-                {/* The rest of the drawer's effect, one line per kind the window moved: the expense above is the
-                    `gasto` kind alone, so a period that received an aporte or paid a recaudación or the return of
-                    a sale states those terms here, each with its own sign. A kind the window never moved prints
-                    no line: an acta never states a zero for a movement nobody made (S17). */}
-                {rail.movement_totals.map(line => <div key={line.kind} data-movement-kind={line.kind}>
-                  <dt>{closingMovementTotalLabel(line.kind)}</dt>
-                  <dd>{closingSignedText(line.effective_cents)}</dd></div>)}
-                <div className="total"><dt>Caja esperada</dt><dd>{closingMoneyText(view.expected_cents)}</dd></div>
-              </dl>
-              {/* The expenses the total above is made of, each one with the motive it was recorded with
-                  and the note beside it: the warehouse reads what it is subtracting, exactly as the
-                  branch reads what it is being charged for (S8, S13). */}
-              {closing.expenses.length > 0 && <fieldset className="closing-expenses"
-                aria-label="Gastos del período">
-                <h3>Gastos del período</h3>
-                <ul>
-                  {closing.expenses.map(expense => <li key={expense.id} data-expense-id={expense.id}>
-                    <span className="closing-expense-motive">{closingExpenseMotive(expense)}</span>
-                    {closingExpenseNote(expense) !== null &&
-                      <small className="closing-expense-note closing-muted">
-                        {closingExpenseNote(expense)}</small>}
-                    {expense.corrects_id !== null && <span className="closing-expense-ref">
-                      {`Corrige el gasto #${expense.corrects_id}`}</span>}
-                    {/* The pay-out that carries a receipt opens the photo itself; a row without one shows
-                        nothing extra, and the acta publishes the metadata alone (S1, S7). */}
-                    {expense.evidence !== null && <a className="closing-expense-evidence"
-                      href={closingEvidencePath(expense.id)} target="_blank" rel="noreferrer"
-                      aria-label={`Ver el comprobante del gasto #${expense.id}`}
-                      title={closingEvidenceText(expense.evidence)}>Ver comprobante</a>}
-                    <strong className={`num ${expense.kind === 'gasto' ? 'neg' : 'pos'}`}>
-                      {closingSignedText(closingExpenseEffect(expense))}</strong>
-                  </li>)}
-                </ul>
-              </fieldset>}
-              <div className="closing-field">
-                <label htmlFor="closing-counted">Caja contada (Bs)</label>
-                {editable
-                  ? <input id="closing-counted" inputMode="decimal" value={draft.counted}
-                    onChange={event => setDraft(current => ({ ...current, counted: event.target.value }))} />
-                  : <strong>{view.counted_cents === null ? 'Sin contar' : closingMoneyText(view.counted_cents)}</strong>}
-                <div className="closing-difference">
-                  <small>Diferencia</small>
-                  <strong className={liveDifference === null || liveDifference === 0n ? 'zero'
-                    : liveDifference < 0n ? 'neg' : 'pos'} aria-live="polite">
-                    <span>{liveDifference === null ? 'Sin contar' : closingSignedText(liveDifference)}</span>
-                    {liveDifference !== null && <span className="closing-difference-name">{closingDifferenceName(liveDifference)}</span>}
-                  </strong>
+          <section className="closing-panel closing-caja-panel" aria-labelledby="closing-caja-title">
+            <header className="closing-caja-head">
+              <div>
+                <h3 className="closing-caja-title" id="closing-caja-title">Caja del período</h3>
+                <p className="closing-caja-sub">{`Caja operativa de ${closing.branch_name}`}</p>
+              </div>
+            </header>
+            <div className="closing-caja-body">
+              <p className="closing-calc-note">Las líneas con <span className="closing-calc">calculado</span> salen del sistema; los campos con borde los escribís vos.</p>
+              <div className="closing-group closing-caja-ledger">
+                <dl className="closing-summary">
+                  <div><dt>Fondo heredado (apertura)</dt><dd>{closingMoneyText(rail.opening_cents)}</dd></div>
+                  <div><dt>Ventas en efectivo</dt><dd>{closingMoneyText(rail.cash_sales_cents)}</dd></div>
+                  <div><dt>Gastos del período<span className="closing-count-note">{` (${closing.expenses.length})`}</span></dt>
+                    <dd>{rail.cash_expenses_cents === 0n ? closingMoneyText(0n) : `− ${closingMoneyText(rail.cash_expenses_cents)}`}</dd></div>
+                  {/* The rest of the drawer's effect, one line per kind the window moved: the expense above is the
+                      `gasto` kind alone, so a period that received an aporte or paid a recaudación or the return of
+                      a sale states those terms here, each with its own sign. A kind the window never moved prints
+                      no line: an acta never states a zero for a movement nobody made (S17). */}
+                  {rail.movement_totals.map(line => <div key={line.kind} data-movement-kind={line.kind}>
+                    <dt>{closingMovementTotalLabel(line.kind)}</dt>
+                    <dd>{closingSignedText(line.effective_cents)}</dd></div>)}
+                  <div className="total"><dt>Caja esperada <span className="closing-calc">calculado</span></dt><dd>{closingMoneyText(view.expected_cents)}</dd></div>
+                </dl>
+                {/* The expenses the total above is made of, each one with the motive it was recorded with
+                    and the note beside it: the warehouse reads what it is subtracting, exactly as the
+                    branch reads what it is being charged for (S8, S13). */}
+                {closing.expenses.length > 0 && <fieldset className="closing-expenses"
+                  aria-label="Gastos del período">
+                  <h3>Gastos del período</h3>
+                  <ul>
+                    {closing.expenses.map(expense => <li key={expense.id} data-expense-id={expense.id}>
+                      <span className="closing-expense-motive">{closingExpenseMotive(expense)}</span>
+                      {closingExpenseNote(expense) !== null &&
+                        <small className="closing-expense-note closing-muted">
+                          {closingExpenseNote(expense)}</small>}
+                      {expense.corrects_id !== null && <span className="closing-expense-ref">
+                        {`Corrige el gasto #${expense.corrects_id}`}</span>}
+                      {/* The pay-out that carries a receipt opens the photo itself; a row without one shows
+                          nothing extra, and the acta publishes the metadata alone (S1, S7). */}
+                      {expense.evidence !== null && <a className="closing-expense-evidence"
+                        href={closingEvidencePath(expense.id)} target="_blank" rel="noreferrer"
+                        aria-label={`Ver el comprobante del gasto #${expense.id}`}
+                        title={closingEvidenceText(expense.evidence)}>Ver comprobante</a>}
+                      <strong className={`num ${expense.kind === 'gasto' ? 'neg' : 'pos'}`}>
+                        {closingSignedText(closingExpenseEffect(expense))}</strong>
+                    </li>)}
+                  </ul>
+                </fieldset>}
+                <div className="closing-field">
+                  <label htmlFor="closing-counted">Lo que contaste en la caja</label>
+                  <div className={`closing-money-input${editable ? '' : ' is-disabled'}`}>
+                    <span aria-hidden="true">Bs</span>
+                    <input id="closing-counted" inputMode="decimal" placeholder="—"
+                      value={draft.counted} disabled={!editable}
+                      onChange={event => setDraft(current => ({ ...current, counted: event.target.value }))} />
+                  </div>
+                </div>
+                <div className={`closing-diffbox ${cashDifferenceTone}`}>
+                  <div>
+                    <small>Diferencia <span className="closing-calc">calculado</span></small>
+                    <strong className={cashDifferenceTone} aria-live="polite">
+                      {liveDifference === null ? 'Sin contar' : closingSignedText(liveDifference)}
+                    </strong>
+                  </div>
+                  {liveDifference !== null && <span className={`closing-tag ${cashDifferenceTone === 'neg' ? 'short' : cashDifferenceTone === 'pos' ? 'ok' : ''}`}>
+                    {cashDifferenceNameText}
+                  </span>}
                 </div>
               </div>
-            </div>
 
-            {/* The electronic collection sits with the drawer it explains, before the commission that
-                is calculated over it: it is the answer to "the sales say 2,500 and the till holds
-                3,000" while the warehouse is counting, not a footnote below the fold. */}
-            <div className="closing-group">
-              <h2>Electrónico · fuera de la caja</h2>
-              <dl className="closing-summary">
-                <div><dt>Tarjeta</dt><dd>{closingMoneyText(rail.card_cents)}</dd></div>
-                <div><dt>Transferencia</dt><dd>{closingMoneyText(rail.transfer_cents)}</dd></div>
-                <div><dt>QR</dt><dd>{closingMoneyText(rail.qr_cents)}</dd></div>
-              </dl>
-              <small className="closing-muted">Ese dinero no está en la caja física: se informa, no se suma a ninguna igualdad de caja y sí cuenta para la comisión.</small>
-            </div>
+              <fieldset className="closing-group closing-caja-fund">
+                <legend className="closing-group-title">Fondo que queda en la caja</legend>
+                <div className="closing-field">
+                  <label htmlFor="closing-fund">Monto que dejás en la caja (Bs)</label>
+                  <div className={`closing-money-input${editable ? '' : ' is-disabled'}`}>
+                    <span aria-hidden="true">Bs</span>
+                    <input id="closing-fund" inputMode="decimal" placeholder="—"
+                      aria-describedby={`closing-fund-note closing-fund-bound${exceedBlocker !== null ? ' closing-fund-excess' : ''}`}
+                      value={draft.fund} disabled={!editable}
+                      onChange={event => setDraft(current => ({ ...current, fund: event.target.value }))} />
+                  </div>
+                  <p className="closing-caja-help" id="closing-fund-note">Ese monto abre la caja del período siguiente.</p>
+                  <p className="closing-caja-help" id="closing-fund-bound">{liveBoundText}</p>
+                </div>
+                {/* Beside the fund and not in a panel of its own: the contribution is the money the
+                    warehouse puts into the till for this settlement, and it lifts the fund bound. */}
+                <div className="closing-field">
+                  <label htmlFor="closing-contribution">Aporte del Almacén (Bs)</label>
+                  <div className={`closing-money-input${editable ? '' : ' is-disabled'}`}>
+                    <span aria-hidden="true">Bs</span>
+                    <input id="closing-contribution" inputMode="decimal" placeholder="—"
+                      aria-describedby="closing-contribution-note"
+                      value={draft.contribution} disabled={!editable}
+                      onChange={event => setDraft(current => ({ ...current, contribution: event.target.value }))} />
+                  </div>
+                  <p className="closing-caja-help" id="closing-contribution-note">Plata que ponés en la caja para esta rendición; suma a la caja y no es venta ni comisión.</p>
+                </div>
+                {exceedBlocker !== null && <p className="closing-notice-warn" id="closing-fund-excess" role="alert">{exceedBlocker.message}</p>}
+                <dl className="closing-summary closing-caja-breakdown">
+                  <div><dt>Caja contada</dt>
+                    <dd>{view.counted_cents === null ? 'Sin contar' : closingMoneyText(view.counted_cents)}</dd></div>
+                  {view.contribution_cents !== null && view.contribution_cents !== 0n && <div>
+                    <dt>Aporte del Almacén</dt><dd>{closingMoneyText(view.contribution_cents)}</dd></div>}
+                  <div><dt>Fondo que queda en la caja</dt>
+                    <dd>{view.fund_cents === null ? 'Sin contar' : `− ${closingMoneyText(view.fund_cents)}`}</dd></div>
+                  <div className="total"><dt>Te llevás al Almacén <span className="closing-calc">calculado</span></dt>
+                    <dd>{liveTaken === null ? 'Sin contar' : closingMoneyText(liveTaken)}</dd></div>
+                </dl>
+              </fieldset>
 
-            <div className="closing-group">
-              <h2>Comisión del período</h2>
-              <dl className="closing-summary">
-                <div><dt>Ventas del período</dt><dd>{closingMoneyText(rail.sales_total_cents)}</dd></div>
-                <div><dt>Baterías del período (base)</dt><dd>{rail.commission_base_cents === null
-                  ? 'Sin base registrada' : closingMoneyText(rail.commission_base_cents)}</dd></div>
-                <div><dt>Porcentaje congelado</dt><dd>{closingRateText(rail.rate_percent)}</dd></div>
-                <div className="total"><dt>Comisión</dt><dd>{closingMoneyText(rail.commission_cents)}</dd></div>
-              </dl>
-              <small className="closing-muted">Sólo las baterías pagan comisión: los demás productos del catálogo no. No depende de cómo se cobró, también lo cobrado por QR, y se informa aparte: no se descuenta de la caja.</small>
-            </div>
-
-            <div className="closing-group">
-              <h2>Fondo que queda</h2>
-              <div className="closing-field">
-                <label htmlFor="closing-fund">Monto que dejás en la caja (Bs)</label>
-                {editable
-                  ? <input id="closing-fund" inputMode="decimal" value={draft.fund}
-                    onChange={event => setDraft(current => ({ ...current, fund: event.target.value }))} />
-                  : <strong>{view.fund_cents === null ? 'Sin contar' : closingMoneyText(view.fund_cents)}</strong>}
-              </div>
-              {/* Beside the fund and not in a panel of its own: the contribution is the money the
-                  warehouse puts into the till for this settlement, and it lifts the fund bound. */}
-              <div className="closing-field closing-contribution">
-                <label htmlFor="closing-contribution">Aporte del Almacén (Bs)</label>
-                {editable
-                  ? <input id="closing-contribution" inputMode="decimal" value={draft.contribution}
-                    onChange={event => setDraft(current => ({ ...current, contribution: event.target.value }))} />
-                  : <strong>{view.contribution_cents === null ? 'Sin declarar'
-                    : closingMoneyText(view.contribution_cents)}</strong>}
-                <small>Plata que ponés en la caja para esta rendición. No es una venta y no entra en la
-                  comisión: sólo sube el tope del fondo que podés dejar.</small>
-              </div>
-              <dl className="closing-summary">
-                <div><dt>Caja contada</dt>
-                  <dd>{view.counted_cents === null ? 'Sin contar' : closingMoneyText(view.counted_cents)}</dd></div>
-                {view.contribution_cents !== null && view.contribution_cents !== 0n && <div>
-                  <dt>Aporte del Almacén</dt><dd>{closingMoneyText(view.contribution_cents)}</dd></div>}
-                <div><dt>Fondo que queda en la caja</dt>
-                  <dd>{view.fund_cents === null ? 'Sin contar' : `− ${closingMoneyText(view.fund_cents)}`}</dd></div>
-                <div className="total"><dt>Te llevás al Almacén</dt>
-                  <dd>{liveTaken === null ? 'Sin contar' : closingMoneyText(liveTaken)}</dd></div>
-              </dl>
-            </div>
-
-            <div className="closing-group">
-              <h2>Observación</h2>
-              {editable
-                ? <div className="closing-field">
+              <div className="closing-group">
+                <div className="closing-field">
                   <label htmlFor="closing-observation">Observación del cierre</label>
-                  <textarea id="closing-observation" rows={3} value={draft.observation}
+                  <textarea id="closing-observation" rows={3} value={draft.observation} disabled={!editable}
                     onChange={event => setDraft(current => ({ ...current, observation: event.target.value }))} />
                 </div>
-                : <p className="closing-muted">{closing.observation === '' ? 'Sin observación.' : closing.observation}</p>}
+              </div>
+
+              <div className="closing-group">
+                <h2>Comisión del período{rail.rate_percent !== null
+                  && <span className="closing-head-rate">{` · ${closingRateText(rail.rate_percent)}`}</span>}<span className="closing-calc">calculado</span></h2>
+                <dl className="closing-summary">
+                  <div><dt>Ventas del período</dt><dd>{closingMoneyText(rail.sales_total_cents)}</dd></div>
+                  <div><dt>Baterías del período (base)</dt><dd>{rail.commission_base_cents === null
+                    ? 'Sin base registrada' : closingMoneyText(rail.commission_base_cents)}</dd></div>
+                  <div><dt>Porcentaje congelado</dt><dd>{closingRateText(rail.rate_percent)}</dd></div>
+                  <div className="total"><dt>Comisión</dt><dd>{closingMoneyText(rail.commission_cents)}</dd></div>
+                </dl>
+                <small className="closing-muted">Sólo las baterías pagan comisión: los demás productos del catálogo no. No depende de cómo se cobró, también lo cobrado por QR, y se informa aparte: no se descuenta de la caja.</small>
+              </div>
+
+              <div className="closing-group">
+                <h2>Electrónico fuera de caja <span className="closing-calc">calculado</span></h2>
+                <dl className="closing-summary">
+                  <div><dt>Tarjeta</dt><dd>{closingMoneyText(rail.card_cents)}</dd></div>
+                  <div><dt>Transferencia</dt><dd>{closingMoneyText(rail.transfer_cents)}</dd></div>
+                  <div><dt>QR</dt><dd>{closingMoneyText(rail.qr_cents)}</dd></div>
+                </dl>
+                <small className="closing-muted">Ese dinero no está en la caja física: se informa, no se suma a ninguna igualdad de caja y sí cuenta para la comisión.</small>
+              </div>
             </div>
           </section>
         </aside>
           <aside className="closing-rail" aria-label="Números del fondo de compras">
-            <section className="closing-panel">
+            <section className="closing-panel closing-caja-panel" aria-labelledby="closing-fondo-title">
               {/* The purchase fund is the branch's second envelope: counted apart from the drawer, fed
                   by no sale and inside no cash identity (S1, S12). Its count and the amount the
                   warehouse leaves are drafted here and travel in the same cash draft (S5, S6). */}
-              {fund !== null && fundView !== null
-                ? <div className="closing-group">
-                  <h2>Fondo de compras</h2>
-                  <dl className="closing-summary">
-                    <div><dt>Saldo heredado</dt><dd>{closingMoneyText(fund.opening_cents)}</dd></div>
-                    <div><dt>Compras del período</dt>
-                      <dd>{closingSignedText(-fund.purchases_cash_cents)}</dd></div>
-                    <div className="total"><dt>Fondo esperado</dt>
-                      <dd>{closingMoneyText(fundView.expected_cents)}</dd></div>
-                  </dl>
-                  <div className="closing-field">
-                    <label htmlFor="closing-purchase-counted">Fondo contado (Bs)</label>
-                    {editable
-                      ? <input id="closing-purchase-counted" inputMode="decimal" value={envelope.counted}
-                        onChange={event => setEnvelope(current => ({ ...current, counted: event.target.value }))} />
-                      : <strong>{fundView.counted_cents === null ? 'Sin contar'
-                        : closingMoneyText(fundView.counted_cents)}</strong>}
-                    <div className="closing-difference">
-                      <small>Diferencia</small>
-                      <strong className={fundView.difference_cents === null
-                        || fundView.difference_cents === 0n ? 'zero'
-                        : fundView.difference_cents < 0n ? 'neg' : 'pos'} aria-live="polite">
-                        <span>{fundView.difference_cents === null ? 'Sin contar'
-                          : closingSignedText(fundView.difference_cents)}</span>
-                        {fundView.difference_cents !== null
-                          && <span className="closing-difference-name">
-                            {closingDifferenceName(fundView.difference_cents)}</span>}
-                      </strong>
-                    </div>
-                    {fundView.problem !== '' && <small className="closing-muted">{fundView.problem}</small>}
-                  </div>
-                  <div className="closing-field">
-                    <label htmlFor="closing-purchase-cash">Monto nuevo que dejás (Bs)</label>
-                    {editable
-                      ? <input id="closing-purchase-cash" inputMode="decimal" value={envelope.cash}
-                        onChange={event => setEnvelope(current => ({ ...current, cash: event.target.value }))} />
-                      : <strong>{fundView.new_cents === null ? 'Sin declarar'
-                        : closingMoneyText(fundView.new_cents)}</strong>}
-                    <small className="closing-muted">{closingEnvelopeNewHelp}</small>
-                  </div>
-                  <small className="closing-muted">{closingEnvelopeApartHelp}</small>
+              <header className="closing-caja-head">
+                <div>
+                  <h3 className="closing-caja-title" id="closing-fondo-title">Fondo de compras</h3>
+                  <p className="closing-caja-sub">Segundo sobre de la sucursal</p>
                 </div>
-                : <div className="closing-group">
-                  <h2>Fondo de compras</h2>
+              </header>
+              {fund !== null && fundView !== null
+                ? <div className="closing-caja-body">
+                  <p className="closing-calc-note">El <b>Fondo esperado</b> lo calcula el sistema; lo contado y lo que dejás los escribís vos.</p>
+                  <div className="closing-group">
+                    <dl className="closing-summary">
+                      <div><dt>Saldo heredado</dt><dd>{closingMoneyText(fund.opening_cents)}</dd></div>
+                      <div><dt>Compras del período</dt>
+                        <dd>{closingSignedText(-fund.purchases_cash_cents)}</dd></div>
+                      <div className="total"><dt>Fondo esperado <span className="closing-calc">calculado</span></dt>
+                        <dd>{closingMoneyText(fundView.expected_cents)}</dd></div>
+                    </dl>
+                    <div className="closing-field">
+                      <label htmlFor="closing-purchase-counted">Lo que contaste en el fondo</label>
+                      <div className={`closing-money-input${editable ? '' : ' is-disabled'}`}>
+                        <span aria-hidden="true">Bs</span>
+                        <input id="closing-purchase-counted" inputMode="decimal" placeholder="—"
+                          value={envelope.counted} disabled={!editable}
+                          onChange={event => setEnvelope(current => ({ ...current, counted: event.target.value }))} />
+                      </div>
+                      <div className="closing-difference">
+                        <small>Diferencia</small>
+                        <strong className={fundView.difference_cents === null
+                          || fundView.difference_cents === 0n ? 'zero'
+                          : fundView.difference_cents < 0n ? 'neg' : 'pos'} aria-live="polite">
+                          <span>{fundView.difference_cents === null ? 'Sin contar'
+                            : closingSignedText(fundView.difference_cents)}</span>
+                          {fundView.difference_cents !== null
+                            && <span className="closing-difference-name">
+                              {closingDifferenceName(fundView.difference_cents)}</span>}
+                        </strong>
+                      </div>
+                      {fundView.problem !== '' && <small className="closing-muted">{fundView.problem}</small>}
+                    </div>
+                    <div className="closing-field">
+                      <label htmlFor="closing-purchase-cash">Lo que dejás en el fondo</label>
+                      <div className={`closing-money-input${editable ? '' : ' is-disabled'}`}>
+                        <span aria-hidden="true">Bs</span>
+                        <input id="closing-purchase-cash" inputMode="decimal" placeholder="—"
+                          value={envelope.cash} disabled={!editable}
+                          onChange={event => setEnvelope(current => ({ ...current, cash: event.target.value }))} />
+                      </div>
+                      <p className="closing-caja-help">{closingEnvelopeNewHelp}</p>
+                    </div>
+                    <p className="closing-caja-help">{closingEnvelopeApartHelp}</p>
+                  </div>
+                </div>
+                : <div className="closing-caja-body">
                   <p className="closing-muted">Esta rendición no publica el sobre del fondo de compras.</p>
                 </div>}
             </section>

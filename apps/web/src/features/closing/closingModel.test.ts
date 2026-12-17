@@ -939,6 +939,18 @@ describe('S10 the fund, the contribution and what the warehouse takes', () => {
     expect(view.excess_cents).toBeNull();
   });
 
+  it('publishes the bound of the fund as counted cash plus the contribution', () => {
+    const rail = closingRail(closing());
+    const view = drawerView(rail, { counted: '6.980,00', contribution: '500,00', fund: '900,00',
+      observation: '' });
+    expect(view.bound_cents).toBe(748000n);
+    const undeclared = drawerView(rail, { counted: '6.980,00', contribution: '', fund: '900,00',
+      observation: '' });
+    expect(undeclared.bound_cents).toBeNull();
+    const empty = drawerView(rail, emptyDrawerDraft);
+    expect(empty.bound_cents).toBeNull();
+  });
+
   it('never guesses the fund bound while the contribution is not declared', () => {
     // Without the contribution the screen cannot tell the bound, so it publishes none: the
     // server's own refusal is then the only one the admin reads.

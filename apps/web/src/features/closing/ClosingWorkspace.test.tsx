@@ -469,7 +469,7 @@ async function openCorrectionsTab() {
 
 /** States the drawer of the artboard; the sheet already coincides with the system (S1). */
 async function completeTheSheet() {
-  fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+  fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
   fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
   fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
   await waitFor(() => expect(proposeButton()).toBeEnabled());
@@ -871,7 +871,7 @@ describe('the count sheet (S4)', () => {
     expect(within(blue).queryByText('Pendiente')).not.toBeInTheDocument();
     expect(within(count).getByText('Conteo coincidente')).toBeInTheDocument();
     // The drawer alone gates the offer: the line that carries no quantity blocks nothing (S1, S3).
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '800,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '800,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(proposeButton()).toBeEnabled());
@@ -886,7 +886,7 @@ describe('the count sheet (S4)', () => {
     fireEvent.change(within(blue).getByLabelText('Contado de Bosch Blue L · 60 Ah'), { target: { value: '0' } });
     expect(within(blue).getByText('−14')).toBeInTheDocument();
     expect(within(count).getByText('1 diferencia contra el sistema')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(h.posts('/api/closings/1/count')).toHaveLength(1));
@@ -961,7 +961,7 @@ describe('proposing (S14)', () => {
   it('enables the proposal without a single quantity written once the drawer is declared (S1, S3)', async () => {
     const h = server();
     await ready(h);
-    fireEvent.change(await screen.findByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(await screen.findByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     // Unsaved work is not an offer: the drawer is saved explicitly first.
     expect(proposeButton()).toBeDisabled();
@@ -1035,10 +1035,10 @@ describe('the numbers rail (S8, S9, S13)', () => {
     const h = server();
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
     expect(within(rail()).getByText('− Bs 5,00')).toBeInTheDocument();
     expect(within(rail()).getByText('Faltante')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '810,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '810,00' } });
     expect(within(rail()).getByText('+ Bs 10,00')).toBeInTheDocument();
     expect(within(rail()).getByText('Sobrante')).toBeInTheDocument();
     expect(within(rail()).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 800,00');
@@ -1063,7 +1063,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
     expect(within(aside).getByText('Devoluciones del período').parentElement)
       .toHaveTextContent('− Bs 25,00');
     // The terms the acta prints produce the drawer it prints: no line is missing and none is counted twice.
-    expect(within(aside).getByText('Fondo heredado').parentElement).toHaveTextContent('Bs 800,00');
+    expect(within(aside).getByText('Fondo heredado (apertura)').parentElement).toHaveTextContent('Bs 800,00');
     expect(within(aside).getByText('Ventas en efectivo').parentElement).toHaveTextContent('Bs 6.430,00');
     expect(within(aside).getByText('Gastos del período').parentElement).toHaveTextContent('− Bs 215,00');
     expect(within(aside).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 7.090,00');
@@ -1130,7 +1130,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
     await ready(h);
     await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
-    expect(within(aside).getByText('Fondo heredado').parentElement).toHaveTextContent('Bs 800,00');
+    expect(within(aside).getByText('Fondo heredado (apertura)').parentElement).toHaveTextContent('Bs 800,00');
     expect(within(aside).getByText('Ventas en efectivo').parentElement).toHaveTextContent('Bs 6.430,00');
     expect(within(aside).getByText('Gastos del período').parentElement).toHaveTextContent('− Bs 215,00');
     // 800 + 6.430 − 215: the commission of Bs 1.461,60 is inside no part of it (S9).
@@ -1165,7 +1165,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
     await ready(h);
     await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
-    const electronic = within(aside).getByText('Electrónico · fuera de la caja').closest('.closing-group')!;
+    const electronic = within(aside).getByText('Electrónico fuera de caja').closest('.closing-group')!;
     expect(within(electronic as HTMLElement).getByText('QR').parentElement).toHaveTextContent('Bs 2.760,00');
     expect(within(electronic as HTMLElement).getByText('Tarjeta').parentElement).toHaveTextContent('Bs 3.240,00');
     expect(within(aside).getByText('Caja esperada').parentElement).not.toHaveTextContent('2.760,00');
@@ -1173,7 +1173,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
     // The block is read with the drawer it explains, before the commission it is calculated over:
     // the warehouse sees the QR amount while it counts, not after scrolling past the fund (S13).
     const commission = within(aside).getByText('Comisión del período').closest('.closing-group')!;
-    expect(electronic.compareDocumentPosition(commission) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(commission.compareDocumentPosition(electronic) & Node.DOCUMENT_POSITION_FOLLOWING)
       .toBeTruthy();
   });
 
@@ -1183,11 +1183,13 @@ describe('the numbers rail (S8, S9, S13)', () => {
     await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     expect(within(aside).getByText('Caja contada').parentElement).toHaveTextContent('Bs 6.980,00');
-    expect(within(aside).getByText('Fondo que queda en la caja').parentElement).toHaveTextContent('− Bs 900,00');
+    const fundRow = within(aside).getAllByText('Fondo que queda en la caja')
+      .find(element => element.closest('.closing-summary'))!;
+    expect(fundRow.parentElement).toHaveTextContent('− Bs 900,00');
     expect(within(aside).getByText('Te llevás al Almacén').parentElement).toHaveTextContent('Bs 6.080,00');
     // The difference of the drawer is not discounted from the fund nor absorbed by anything. The
     // drawer's block is scoped because the envelope below it publishes its own difference (S1, S8).
-    const drawer = within(aside).getByText('Caja').closest('.closing-group') as HTMLElement;
+    const drawer = within(aside).getByText('Diferencia').closest('.closing-diffbox') as HTMLElement;
     expect(within(drawer).getByText('− Bs 35,00')).toBeInTheDocument();
     expect(within(drawer).getByText('Faltante')).toBeInTheDocument();
   });
@@ -1195,10 +1197,9 @@ describe('the numbers rail (S8, S9, S13)', () => {
 
 describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
   // The envelope lives in the scrap tab, beside the material sheet it bought (S10, S13).
-  const envelope = () => within(chatarraRail()).getByText('Fondo de compras')
-    .closest('.closing-group') as HTMLElement;
-  const countedField = () => screen.getByLabelText('Fondo contado (Bs)');
-  const newField = () => screen.getByLabelText('Monto nuevo que dejás (Bs)');
+  const envelope = () => within(chatarraRail()).getByRole('region', { name: 'Fondo de compras' });
+  const countedField = () => screen.getByLabelText('Lo que contaste en el fondo');
+  const newField = () => screen.getByLabelText('Lo que dejás en el fondo');
 
   it('shows the inherited balance, the purchases and the expectation of the envelope', async () => {
     const h = server();
@@ -1214,7 +1215,7 @@ describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
     expect(within(group).getByText('Compras del período').parentElement)
       .toHaveTextContent('− Bs 1.621,00');
     // 2.000,00 inherited − 1.621,00 spent in cash: the envelope's own identity (S3).
-    expect(within(group).getByText('Fondo esperado').parentElement).toHaveTextContent('Bs 379,00');
+    expect(within(group).getAllByText('Fondo esperado').find(el => el.tagName === 'DT')!.parentElement).toHaveTextContent('Bs 379,00');
     // The envelope is settled apart from the till, and it says so where the warehouse reads it.
     expect(group).toHaveTextContent(/sobre aparte/i);
     expect(group).toHaveTextContent(/ninguna venta lo alimenta/i);
@@ -1239,7 +1240,7 @@ describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
     const h = server();
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     openScrapTab();
     fireEvent.change(countedField(), { target: { value: '375,00' } });
@@ -1640,7 +1641,7 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     const h = server();
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
       { target: { value: '900,00' } });
     openScrapTab();
@@ -1694,7 +1695,7 @@ describe('the drawer draft (S10)', () => {
     const h = server();
     const view = await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     fireEvent.change(screen.getByLabelText('Observación del cierre'), { target: { value: 'contado en persona' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
@@ -1706,7 +1707,7 @@ describe('the drawer draft (S10)', () => {
     // A reload: the same admin, the same settlement, and the draft the server already holds.
     await ready(h);
     await screen.findByRole('heading', { name: /^Sopocachi · / });
-    expect(screen.getByLabelText('Caja contada (Bs)')).toHaveValue('6.980,00');
+    expect(screen.getByLabelText('Lo que contaste en la caja')).toHaveValue('6.980,00');
     expect(screen.getByLabelText('Monto que dejás en la caja (Bs)')).toHaveValue('900,00');
     expect(screen.getByLabelText('Observación del cierre')).toHaveValue('contado en persona');
   });
@@ -1715,7 +1716,7 @@ describe('the drawer draft (S10)', () => {
     const h = server();
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     expect(proposeButton()).toBeDisabled();
     expect(proposeButton()).toHaveAccessibleDescription(
@@ -1731,7 +1732,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     await ready(h);
     await sheet();
     expect(contributionField()).toHaveValue('500,00');
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await screen.findByText(/Borrador guardado/);
@@ -1745,7 +1746,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
       const h = server({ bootstrap: true });
       await ready(h);
       await sheet();
-      fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '0,00' } });
+      fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
       fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
       // An empty till bounds the fund at zero, and the screen names the excess before the server.
       expect(proposeButton()).toBeDisabled();
@@ -1768,7 +1769,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     const h = server({ bootstrap: true });
     const view = await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '0,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
     fireEvent.change(contributionField(), { target: { value: '500,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
@@ -1787,7 +1788,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     const h = server({ bootstrap: true });
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '0,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
     fireEvent.change(contributionField(), { target: { value: '300,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     expect(proposeButton()).toBeDisabled();
@@ -1801,7 +1802,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     const h = server({ bootstrap: true });
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '0,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
     fireEvent.change(contributionField(), { target: { value: '500,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     const aside = rail();
@@ -1814,7 +1815,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     // Bs 0,00 counted + Bs 500,00 put in − Bs 500,00 left behind: nothing is taken out.
     expect(within(aside).getByText('Te llevás al Almacén').parentElement).toHaveTextContent('Bs 0,00');
     // The field that declares it says what it is, beside the fund and not among the cash facts.
-    expect(contributionField().closest('.closing-group')).toHaveTextContent(/no entra en la comisión/i);
+    expect(contributionField().closest('.closing-group')).toHaveTextContent(/no es venta ni comisión/i);
   });
 
   it('publishes the server refusal of the fund bound when the screen cannot tell it', async () => {
@@ -2145,7 +2146,7 @@ describe('a battery the system did not have (S4, S5)', () => {
   it('takes the offer back while the added row travels unsaved', async () => {
     const h = server();
     await ready(h);
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '800,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '800,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(proposeButton()).toBeEnabled());
@@ -2182,7 +2183,7 @@ describe('S5 the commission a branch needs to be settled', () => {
     const h = server({ commission: null });
     await ready(h);
     // The drawer is stated and saved; the proposal is what the missing rate holds back.
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(within(actionBar()).getByText(/comisión configurado/)).toBeInTheDocument());
@@ -2388,8 +2389,8 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
     expect(within(workspace).getByText('Sucursal congelada')).toBeInTheDocument();
     expect(within(workspace).queryByRole('tab', { name: /^Correcciones/ })).not.toBeInTheDocument();
     fireEvent.click(workTabs().caja());
-    expect(screen.queryByLabelText('Caja contada (Bs)')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Fondo contado (Bs)')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Lo que contaste en la caja')).toBeDisabled();
+    expect(screen.getByLabelText('Lo que contaste en el fondo')).toBeDisabled();
     expect(within(actionBar()).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
     expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
     cleanupT4();
@@ -2417,7 +2418,7 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
     expect(within(bar).queryByRole('button', { name: 'Proponer a la sucursal' }))
       .not.toBeInTheDocument();
     fireEvent.click(workTabs().caja());
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
       { target: { value: '900,00' } });
     fireEvent.click(within(bar).getByRole('button', { name: 'Guardar borrador' }));
@@ -2432,7 +2433,7 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
     const band = () => within(screen.getByRole('group',
       { name: 'Resumen de la rendición seleccionada' })).getAllByRole('button');
     fireEvent.click(workTabs().caja());
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
       { target: { value: '700,00' } });
     expect(band()[1]).toHaveTextContent('− Bs 5,00');
@@ -2635,4 +2636,174 @@ describe('T5 the count panel of the selected settlement (S7)', () => {
       .toEqual(extra.map(line => line.variant_id));
     expect(bodies.flatMap(body => body.lines).every(line => line.counted_quantity === 7)).toBe(true);
   }, 15000);
+});
+
+// T6 · S8: the Caja y fondo panel adopts the artboard's two side-by-side panels, the visible
+// money inputs with their Bs prefix, the calculated tags and the live difference, bound and
+// amount the warehouse takes.
+describe('T6 the cash and purchase-fund panels (S8)', () => {
+  const openCash = () => fireEvent.click(cashTab());
+  const cajaPanel = () => screen.getByRole('region', { name: 'Caja del período' });
+  const fondoPanel = () => screen.getByRole('region', { name: 'Fondo de compras' });
+  const expense = (id: number, amount: string, description: string) => ({
+    id, branch_location_id: 2, kind: 'gasto', amount, description,
+    occurred_at: '2026-09-12T10:00:00Z', created_by_account_id: 2, corrects_id: null,
+    category_id: 1, category_label: 'Limpieza', evidence: null,
+  });
+
+  it('shows the two panels, their notes, ledger lines, editable fields and calculated marks',
+    async () => {
+      const h = server({ expenses: [expense(7, '100.00', 'Detergente'), expense(8, '20.00', 'Trapos')] });
+      await ready(h);
+      openCash();
+      const caja = cajaPanel();
+      const fondo = fondoPanel();
+      expect(within(caja).getByRole('heading', { name: 'Caja del período' })).toBeInTheDocument();
+      expect(within(caja).getByText('Caja operativa de Sopocachi')).toBeInTheDocument();
+      expect(within(fondo).getByRole('heading', { name: 'Fondo de compras' })).toBeInTheDocument();
+      expect(within(fondo).getByText('Segundo sobre de la sucursal')).toBeInTheDocument();
+      expect(within(caja).getByText(/Las líneas con/)).toHaveTextContent(
+        'Las líneas con calculado salen del sistema; los campos con borde los escribís vos.');
+      expect(within(fondo).getByText(/lo calcula el sistema/)).toHaveTextContent(
+        'El Fondo esperado lo calcula el sistema; lo contado y lo que dejás los escribís vos.');
+      // Ledger lines of the drawer and its expenses count.
+      expect(within(caja).getByText('Fondo heredado (apertura)').parentElement).toHaveTextContent('Bs 800,00');
+      expect(within(caja).getByText('Ventas en efectivo').parentElement).toHaveTextContent('Bs 0,00');
+      const expenseRow = within(caja).getAllByText('Gastos del período')
+        .find(element => element.tagName === 'DT')!;
+      expect(expenseRow).toHaveTextContent('(2)');
+      expect(expenseRow.parentElement).toHaveTextContent('Bs 0,00');
+      expect(within(caja).getByText('Caja esperada').closest('dt')).toHaveTextContent('calculado');
+      expect(within(caja).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 800,00');
+      // Editable money inputs, labels connected, observation and Bs prefix outside the control.
+      const counted = screen.getByLabelText('Lo que contaste en la caja');
+      expect(counted).toHaveAttribute('placeholder', '—');
+      expect(counted.closest('.closing-money-input')).toHaveTextContent('Bs');
+      expect(screen.getByLabelText('Monto que dejás en la caja (Bs)')).toBeInTheDocument();
+      expect(screen.getByLabelText('Aporte del Almacén (Bs)')).toBeInTheDocument();
+      expect(screen.getByLabelText('Observación del cierre')).toBeInTheDocument();
+      expect(screen.getByLabelText('Lo que contaste en el fondo')).toBeInTheDocument();
+      expect(screen.getByLabelText('Lo que dejás en el fondo')).toBeInTheDocument();
+      expect(within(caja).getByText(/Ese monto abre la caja del período siguiente\./))
+        .toBeInTheDocument();
+      expect(within(caja).getByText(/Plata que ponés en la caja/)).toHaveTextContent(
+        /suma a la caja y no es venta ni comisión/);
+      // Every derived figure carries its accessible calculated mark.
+      expect(within(caja).getByText('Diferencia').closest('small')).toHaveTextContent('calculado');
+      expect(within(caja).getByText('Te llevás al Almacén').closest('dt'))
+        .toHaveTextContent('calculado');
+      expect(within(caja).getByText('Comisión del período').closest('dt, h2'))
+        .toHaveTextContent('calculado');
+      expect(within(caja).getByText('Electrónico fuera de caja').closest('h2'))
+        .toHaveTextContent('calculado');
+      expect(within(fondo).getByText('Saldo heredado').parentElement).toHaveTextContent('Bs 2.000,00');
+      expect(within(fondo).getByText('Compras del período').parentElement)
+        .toHaveTextContent('Bs 1.621,00');
+      const expected = within(fondo).getAllByText('Fondo esperado')
+        .find(element => element.tagName === 'DT')!;
+      expect(expected).toHaveTextContent('calculado');
+    });
+
+  it('updates the difference, the amount the warehouse takes and the bound live as values change',
+    async () => {
+      const h = server();
+      await ready(h);
+      openCash();
+      const caja = cajaPanel();
+      const counted = screen.getByLabelText('Lo que contaste en la caja');
+      const contribution = screen.getByLabelText('Aporte del Almacén (Bs)');
+      const leave = screen.getByLabelText('Monto que dejás en la caja (Bs)');
+      fireEvent.change(counted, { target: { value: '795,00' } });
+      expect(within(caja).getByText('− Bs 5,00')).toBeInTheDocument();
+      expect(within(caja).getByText('Faltante')).toBeInTheDocument();
+      expect(within(caja).getByText(/Hasta Bs/)).toHaveTextContent(
+        'Hasta Bs 795,00 (lo contaste en la caja)');
+      fireEvent.change(counted, { target: { value: '6.980,00' } });
+      fireEvent.change(contribution, { target: { value: '500,00' } });
+      expect(within(caja).getByText(/Hasta Bs/)).toHaveTextContent(
+        'Hasta Bs 7.480,00 (lo contaste en la caja + aporte del Almacén)');
+      expect(within(caja).getByText('+ Bs 6.180,00')).toBeInTheDocument();
+      expect(within(caja).getByText('Sobrante')).toBeInTheDocument();
+      fireEvent.change(leave, { target: { value: '1.000,00' } });
+      expect(within(caja).getByText('Te llevás al Almacén').closest('dt')!.parentElement)
+        .toHaveTextContent('Bs 6.480,00');
+      // It is only a live reading: nothing left the screen yet.
+      expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
+    });
+
+  it('shows the exceed error inside the panel and keeps the proposal blocked', async () => {
+    const h = server({ bootstrap: true });
+    await ready(h);
+    openCash();
+    const caja = cajaPanel();
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '500,00' } });
+    expect(within(caja).getByRole('alert')).toHaveTextContent(
+      'El fondo supera la caja contada más el aporte en Bs 500,00.');
+    expect(within(caja).getByText(/Hasta Bs/)).toHaveTextContent(
+      'Hasta Bs 0,00 (lo contaste en la caja)');
+    expect(proposeButton()).toBeDisabled();
+    expect(proposeButton()).toHaveAccessibleDescription(
+      /El fondo supera la caja contada más el aporte en Bs 500,00/);
+  });
+
+  it('updates the purchase-fund difference with its two editable money fields', async () => {
+    const h = server();
+    await ready(h);
+    openCash();
+    const fondo = fondoPanel();
+    const counted = screen.getByLabelText('Lo que contaste en el fondo');
+    const cash = screen.getByLabelText('Lo que dejás en el fondo');
+    fireEvent.change(counted, { target: { value: '375,00' } });
+    expect(within(fondo).getByText('− Bs 4,00')).toBeInTheDocument();
+    expect(within(fondo).getByText('Faltante')).toBeInTheDocument();
+    fireEvent.change(counted, { target: { value: '400,00' } });
+    expect(within(fondo).getByText('+ Bs 21,00')).toBeInTheDocument();
+    expect(within(fondo).getByText('Sobrante')).toBeInTheDocument();
+    fireEvent.change(cash, { target: { value: '1.500,00' } });
+    expect(cash).toHaveValue('1.500,00');
+  });
+
+  it('sends the exact cash payload keys from the visible fields', async () => {
+    const h = server();
+    await ready(h);
+    openCash();
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'),
+      { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '900,00' } });
+    fireEvent.change(screen.getByLabelText('Observación del cierre'),
+      { target: { value: 'cierre sin novedad' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en el fondo'),
+      { target: { value: '375,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que dejás en el fondo'),
+      { target: { value: '1.500,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await screen.findByText(/Borrador guardado/);
+    expect(JSON.parse(String(h.posts('/api/closings/1/cash')[0].init.body))).toEqual({
+      counted_cash: '6980.00', contributed_cash: '0.00', closing_cash: '900.00',
+      observation: 'cierre sin novedad', purchase_fund_counted: '375.00',
+      purchase_fund_cash: '1500.00' });
+  });
+
+  it('renders the read-only states with the money fields disabled', async () => {
+    const h = server({ status: 'proposed' });
+    await ready(h);
+    openCash();
+    for (const [label, value] of [
+      ['Lo que contaste en la caja', '6.980,00'],
+      ['Monto que dejás en la caja (Bs)', '900,00'],
+      ['Aporte del Almacén (Bs)', '0,00'],
+      ['Observación del cierre', ''],
+      ['Lo que contaste en el fondo', '375,00'],
+      ['Lo que dejás en el fondo', '1.500,00'],
+    ] as const) {
+      const field = screen.getByLabelText(label);
+      expect(field).toBeDisabled();
+      expect(field).toHaveValue(value);
+    }
+    expect(proposeButton()).toBeDisabled();
+    expect(proposeButton()).toHaveAccessibleDescription(/decisión de la sucursal/);
+  });
 });
