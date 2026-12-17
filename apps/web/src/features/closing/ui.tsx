@@ -10,6 +10,7 @@ import {
   closingCatalogueOptions, closingCatalogueUnavailable,
   closingCorrectedAmounts, closingCorrectedCounts, closingCorrectedMaterials,
   closingCorrectionDeltaText,
+  closingCorrectionDraftPreview,
   closingCorrectionPreview, closingCorrectionQuantityDeltaText,
   closingCorrectionReasonMessage, closingCorrectionStatusLabels, closingCorrectionValueMessage,
   closingCountChanges, closingDifferenceName, closingEnvelopeApartHelp, closingEnvelopeNewHelp,
@@ -21,7 +22,8 @@ import {
   closingMaterialReading, closingMaterialSeed,
   closingMaterialShelfHelp, closingMaterialSignedText, closingMaterialWireText,
   closingMoneyText, closingMomentText, closingObservationMessage,
-  closingPendingCorrection, closingPendingBatteryCount, closingPendingFirstLines, closingPeriod,
+  closingPendingCorrection, closingPendingCorrectionMarker, closingPendingBatteryCount,
+  closingPendingFirstLines, closingPeriod,
   closingPeriodLabel,
   closingQuantityMessage, closingQuantityText, closingRateText, closingRail,
   closingRemoveLine, closingSearchMessage, closingSheetRows, closingSheetVariantIDs,
@@ -40,6 +42,8 @@ import {
   type ClosingCatalogueVariant, type ClosingCountLine, type ClosingMaterialRow,
   type ClosingMaterialUnit, type ClosingRail, type ClosingStatus,
   type CorrectionDraft, type CorrectionBody,
+  type ClosingCorrectionAmountStep, type ClosingCorrectionCountStep,
+  type ClosingCorrectionMaterialStep,
   type CountPayloadLine, type DrawerDraft, type DrawerPayload, type MaterialDraft, type PurchaseFundDraft,
 } from './model';
 import {
@@ -47,6 +51,7 @@ import {
   createClosingAPI, type ClosingRefusal,
 } from './api';
 import Pager from '../../shared/ui/Pager';
+import Drawer from '../../shared/ui/Drawer';
 import { subscribeClosingInvalidation } from '../../useInventory';
 import './closings.css';
 
@@ -191,6 +196,39 @@ function draftDifference(line: ClosingCountLine, typed: string | undefined): num
   return Number(text) - line.expected_quantity;
 }
 
+/** The review rows shared by the pending correction and the correction form's live preview (T8). */
+function CorrectionPreviewRows({ amounts, counts, materials }: {
+  readonly amounts: readonly ClosingCorrectionAmountStep[];
+  readonly counts: readonly ClosingCorrectionCountStep[];
+  readonly materials: readonly ClosingCorrectionMaterialStep[];
+}) {
+  return <>
+    {amounts.map(step => <tr key={step.kind} data-kind={step.kind}>
+      <td>{step.label}</td>
+      <td className="num">{closingMoneyText(step.current_cents)}</td>
+      <td className="num">{closingMoneyText(step.proposed_cents)}</td>
+      <td className={`num ${step.delta_cents < 0n ? 'neg' : 'pos'}`}>
+        {closingCorrectionDeltaText(step.delta_cents)}</td>
+    </tr>)}
+    {counts.map(step => <tr key={`variant-${step.variant_id}`} data-variant-id={step.variant_id}>
+      <td>{step.label}</td>
+      <td className="num">{step.current_quantity}</td>
+      <td className="num">{step.proposed_quantity}</td>
+      <td className={`num ${step.delta < 0 ? 'neg' : 'pos'}`}>
+        {closingCorrectionQuantityDeltaText(step.delta)}</td>
+    </tr>)}
+    {materials.map(step => <tr key={`material-${step.key}`}
+      data-material-key={step.key}>
+      <td><span>{step.label}</span>{' '}
+        <small className="closing-muted">{step.line}</small></td>
+      <td className="num">{materialQuantityText(step.unit, step.current_milli)}</td>
+      <td className="num">{materialQuantityText(step.unit, step.proposed_milli)}</td>
+      <td className={`num ${step.delta_milli < 0n ? 'neg' : 'pos'}`}>
+        {closingMaterialDifferenceText(step.unit, step.delta_milli)}</td>
+    </tr>)}
+  </>;
+}
+
 function failureOf(error: unknown): ClosingAPIError {
   return error instanceof ClosingAPIError
     ? error : new ClosingAPIError('invalid_response', null);
@@ -233,6 +271,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   // The third account: the counts of the material sheet, saved beside the drawer (S8).
   const [materials, setMaterials] = useState<MaterialDraft>(emptyMaterialDraft);
   const [correction, setCorrection] = useState<CorrectionDraft | null>(null);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
   const [search, setSearch] = useState('');
   // The count sheet filters and pager (S7): brand, pending-only and its own client-side page.
   const [countBrand, setCountBrand] = useState('');
@@ -291,6 +330,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     // the previous branch carries over (S7).
     setSearch(''); setCountBrand(''); setCountPendingOnly(false); setCountPage(1);
     setMaterialSearch(''); setMaterialUsedPage(1); setMaterialScrapPage(1);
+    setCorrectionOpen(false);
   }, []);
 
   // Filling the sheet from the document the server answered is one operation over this screen's own state
@@ -620,6 +660,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       const document = await api.detail(current.id, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       apply(document);
+      setCorrectionOpen(false);
+      setProblem('');
       setStatus('Corrección propuesta a la sucursal: espera su aceptación o su rechazo con motivo.');
     } catch (failure) {
       if (!mounted.current || lifetime.current.signal.aborted) return;
@@ -820,6 +862,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const correctedCounts = closing === null ? [] : closingCorrectedCounts(closing);
   const correctedMaterials = closing === null ? [] : closingCorrectedMaterials(closing);
   const preview = closing === null ? null : closingCorrectionPreview(closing);
+  const draftPreview = closing === null || correction === null
+    ? null : closingCorrectionDraftPreview(closing, correction);
   const correctionIssue: { body: CorrectionBody | null; problem: string } = (() => {
     if (closing === null || correction === null) {
       return { body: null, problem: closingCorrectionValueMessage };
@@ -1648,7 +1692,11 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         <section className="closing-panel closing-corrections"
           aria-labelledby="closing-corrections-title">
         <header className="closing-panel-head">
-          <h2 id="closing-corrections-title">Correcciones del cierre</h2>
+          <div className="closing-corrections-head">
+            <h2 id="closing-corrections-title">Correcciones de la rendición</h2>
+            <p className="closing-corrections-copy">Una corrección queda pendiente hasta que la sucursal la acepta o la rechaza con motivo.</p>
+            <small className="closing-muted">Un cierre no se reabre: se corrige con aprobación de la sucursal.</small>
+          </div>
           {pendingCorrection !== null
             ? <span className="closing-tag warn">{closingCorrectionStatusLabels.proposed}</span>
             : acceptedCorrections.length > 0
@@ -1656,7 +1704,12 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                 {acceptedCorrections.length} {acceptedCorrections.length === 1 ? 'aceptada' : 'aceptadas'}
               </span>
               : <span className="closing-tag">Sin correcciones</span>}
-          <small className="closing-muted">Un cierre no se reabre: se corrige con aprobación de la sucursal.</small>
+          {pendingCorrection === null && correction !== null
+            && <button type="button" className="closing-correction-trigger" aria-haspopup="dialog"
+              disabled={busy}
+              onClick={() => { setProblem(''); setCorrectionOpen(true); }}>
+              Proponer corrección
+            </button>}
         </header>
 
         {acceptedCorrections.length === 0 && pendingCorrection === null
@@ -1709,9 +1762,42 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           </table>
         </div>}
 
-        {acceptedCorrections.length > 0 && <div className="closing-group">
-          <h2>Correcciones aceptadas</h2>
-          <ol className="closing-rounds">{acceptedCorrections.map(entry => <li key={entry.id}>
+        {(pendingCorrection !== null || acceptedCorrections.length > 0)
+          && <ol className="closing-corrections-list" aria-label="Correcciones registradas">
+          {pendingCorrection !== null && preview !== null && <li
+            className="closing-correction-item closing-correction-pending"
+            data-correction-status="proposed">
+            <div className="closing-round-head">
+              <strong>Corrección #{pendingCorrection.id}</strong>
+              <span className="closing-tag warn">{closingPendingCorrectionMarker}</span>
+            </div>
+            <span className="closing-correction-state">Todavía no aplicada</span>
+            <p className="closing-round-motive">{pendingCorrection.reason}</p>
+            <small>Propuesta por {closingAccountLabel(pendingCorrection.proposed_by_account_id)} el
+              {' '}{closingMomentText(pendingCorrection.proposed_at)}</small>
+            <div className="closing-table-wrap">
+              <table className="closing-table closing-correction-preview">
+                <caption className="sr-only">Qué cambiaría la corrección pendiente</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Concepto</th>
+                    <th scope="col" className="num">Ahora</th>
+                    <th scope="col" className="num">Quedaría</th>
+                    <th scope="col" className="num">Diferencia</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <CorrectionPreviewRows amounts={preview.amounts} counts={preview.counts}
+                    materials={preview.materials} />
+                </tbody>
+              </table>
+            </div>
+            <p className="closing-help">Nada de esto está aplicado: se aplica sólo si la sucursal acepta.
+              Mientras espera su decisión no se puede proponer otra corrección.</p>
+          </li>}
+          {acceptedCorrections.map(entry => <li key={entry.id}
+            className="closing-correction-item closing-correction-accepted"
+            data-correction-status="accepted">
             <div className="closing-round-head">
               <strong>Corrección #{entry.id}</strong>
               <span className="closing-tag ok">{closingCorrectionStatusLabels.accepted}</span>
@@ -1720,158 +1806,152 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
             <small>Propuesta por {closingAccountLabel(entry.proposed_by_account_id)} el {closingMomentText(entry.proposed_at)}</small>
             {entry.decided_by_account_id !== null && entry.decided_at !== null
               && <small>Aceptada por {closingAccountLabel(entry.decided_by_account_id)} el {closingMomentText(entry.decided_at)}</small>}
-          </li>)}</ol>
-        </div>}
+          </li>)}
+        </ol>}
 
-        {pendingCorrection !== null && preview !== null && <div className="closing-group">
-          <div className="closing-round-head">
-            <strong>Corrección #{pendingCorrection.id}</strong>
-            <span className="closing-muted">Todavía no aplicada</span>
-          </div>
-          <p className="closing-round-motive">{pendingCorrection.reason}</p>
-          <small>Propuesta por {closingAccountLabel(pendingCorrection.proposed_by_account_id)} el
-            {' '}{closingMomentText(pendingCorrection.proposed_at)}</small>
-          <div className="closing-table-wrap">
-            <table className="closing-table closing-correction-preview">
-              <caption className="sr-only">Qué cambiaría la corrección pendiente</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Concepto</th>
-                  <th scope="col" className="num">Ahora</th>
-                  <th scope="col" className="num">Quedaría</th>
-                  <th scope="col" className="num">Diferencia</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.amounts.map(step => <tr key={step.kind} data-kind={step.kind}>
-                  <td>{step.label}</td>
-                  <td className="num">{closingMoneyText(step.current_cents)}</td>
-                  <td className="num">{closingMoneyText(step.proposed_cents)}</td>
-                  <td className={`num ${step.delta_cents < 0n ? 'neg' : 'pos'}`}>
-                    {closingCorrectionDeltaText(step.delta_cents)}</td>
-                </tr>)}
-                {preview.counts.map(step => <tr key={`variant-${step.variant_id}`} data-variant-id={step.variant_id}>
-                  <td>{step.label}</td>
-                  <td className="num">{step.current_quantity}</td>
-                  <td className="num">{step.proposed_quantity}</td>
-                  <td className={`num ${step.delta < 0 ? 'neg' : 'pos'}`}>
-                    {closingCorrectionQuantityDeltaText(step.delta)}</td>
-                </tr>)}
-                {/* The corrected material lines, under the row label the branch reads them by and
-                    each one in its own unit, never added to a money figure (S2, S3, S6). */}
-                {preview.materials.map(step => <tr key={`material-${step.key}`}
-                  data-material-key={step.key}>
-                  <td><span>{step.label}</span>{' '}
-                    <small className="closing-muted">{step.line}</small></td>
-                  <td className="num">{materialQuantityText(step.unit, step.current_milli)}</td>
-                  <td className="num">{materialQuantityText(step.unit, step.proposed_milli)}</td>
-                  <td className={`num ${step.delta_milli < 0n ? 'neg' : 'pos'}`}>
-                    {closingMaterialDifferenceText(step.unit, step.delta_milli)}</td>
-                </tr>)}
-              </tbody>
-            </table>
-          </div>
-          <p className="closing-help">Nada de esto está aplicado: se aplica sólo si la sucursal acepta.
-            Mientras espera su decisión no se puede proponer otra corrección.</p>
-        </div>}
 
-        {pendingCorrection === null && correction !== null && <div className="closing-group closing-correction-form">
-          <h2>Proponer una corrección</h2>
-          <p className="closing-help">Corregí lo que esté mal, con su motivo. La sucursal la acepta o la
-            rechaza: el cierre no se reabre y los números publicados son los firmados más lo aceptado.</p>
-          <div className="closing-field">
-            <label htmlFor="closing-correction-reason">Motivo de la corrección</label>
-            <textarea id="closing-correction-reason" rows={3} value={correction.reason}
-              onChange={event => setCorrection(current => current === null ? current
-                : { ...current, reason: event.target.value })} />
-          </div>
-          <div className="closing-field">
-            <label htmlFor="closing-correction-cash">Caja contada corregida (Bs)</label>
-            <input id="closing-correction-cash" inputMode="decimal" value={correction.counted_cash}
-              onChange={event => setCorrection(current => current === null ? current
-                : { ...current, counted_cash: event.target.value })} />
-          </div>
-          <div className="closing-field">
-            <label htmlFor="closing-correction-commission">Comisión corregida (Bs)</label>
-            <input id="closing-correction-commission" inputMode="decimal" value={correction.commission}
-              onChange={event => setCorrection(current => current === null ? current
-                : { ...current, commission: event.target.value })} />
-          </div>
-          <div className="closing-field">
-            <label htmlFor="closing-correction-fund">Fondo corregido (Bs)</label>
-            <input id="closing-correction-fund" inputMode="decimal" value={correction.fund}
-              onChange={event => setCorrection(current => current === null ? current
-                : { ...current, fund: event.target.value })} />
-          </div>
-          <div className="closing-table-wrap">
-            <table className="closing-table">
-              <caption className="sr-only">Conteo corregido de {closing.branch_name}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Artículo</th>
-                  <th scope="col" className="num">Sistema</th>
-                  <th scope="col" className="num">Firmado</th>
-                  <th scope="col" className="num">Corregido</th>
-                </tr>
-              </thead>
-              <tbody>{closing.count_lines.map(line => <tr key={line.variant_id}>
-                <td>{closingLineLabel(line)}</td>
-                <td className="num">{line.expected_quantity}</td>
-                <td className="num">{line.counted_quantity ?? '—'}</td>
-                <td className="num">
-                  <input className="count" inputMode="numeric"
-                    aria-label={`Contado corregido de ${closingLineLabel(line)}`}
-                    value={correction.counted[line.variant_id] ?? ''}
-                    onChange={event => {
-                      const value = event.target.value;
-                      if (!/^\d{0,7}$/.test(value)) return;
-                      setCorrection(current => current === null ? current
-                        : { ...current, counted: { ...current.counted, [line.variant_id]: value } });
-                    }} />
-                </td>
-              </tr>)}</tbody>
-            </table>
-          </div>
-          {/* The fifth book the closure signs: the material sheet is corrected from this same panel,
-              with one absolute count per line — what the count should have been — exactly like the
-              stock sheet above it. The signed acta is never rewritten: the correction is a delta the
-              branch approves or rejects (S1, S2, S6). */}
-          {closingMaterialLines(closing).length > 0 && <section className="closing-materials-correction"
-            aria-labelledby="closing-correction-materials-title">
-            <h3 id="closing-correction-materials-title">Corrección de la planilla de materiales</h3>
-            <p className="closing-help">Cada línea arranca con lo que la planilla contó: escribí lo que
-              debió contar. La cantidad es absoluta, como el conteo de stock, y la sucursal la aprueba
-              o la rechaza sin que el acta firmada se reescriba.</p>
-            <div className="closing-material-fields">
-              {closingMaterialLines(closing).map(line => {
-                const key = closingMaterialKey(line);
-                const field = `closing-correction-material-${key.replace(':', '-')}`;
-                return <div className="closing-field" key={key} data-material-key={key}>
-                  <label htmlFor={field}>{closingMaterialLabel(line)}</label>
-                  <input id={field} inputMode={line.unit === 'kg' ? 'decimal' : 'numeric'}
-                    value={correction.materials[key] ?? ''}
-                    onChange={event => {
-                      const value = event.target.value;
-                      if (!typedMaterialCell(line.unit, value)) return;
-                      setCorrection(current => current === null ? current
-                        : { ...current, materials: { ...current.materials, [key]: value } });
-                    }} />
-                </div>;
-              })}
-            </div>
-          </section>}
-          <div className="closing-bar-action closing-correction-submit">
-            <button type="button" className="primary" disabled={busy || correctionIssue.body === null}
-              aria-describedby="closing-correction-issue" onClick={() => void proposeCorrection()}>
-              Proponer corrección
-            </button>
-            <small id="closing-correction-issue">{correctionIssue.problem}</small>
-          </div>
-        </div>}
         </section>
       </div>}
 
         </div>
+
+      {closing !== null && closing.status === 'closed' && correction !== null
+        && <Drawer open={correctionOpen}
+          onClose={() => { if (busy) return; setProblem(''); setCorrectionOpen(false); }}
+          title="Proponer una corrección"
+          subtitle={`${closing.branch_name} · Rendición #${closing.id} · ${closingStatusLabels[closing.status]}`}
+          wide busy={busy} initialFocusSelector="#closing-correction-reason"
+          panelId="closing-correction-drawer" className="closing-correction-drawer"
+          footer={<div className="closing-correction-foot">
+            <p className="closing-reasonline" id="closing-correction-issue">
+              {correctionIssue.problem === ''
+                ? 'El motivo está escrito: la corrección se puede enviar a la sucursal.'
+                : correctionIssue.problem}
+            </p>
+            {problem !== '' && <p role="alert"
+              className="closing-problem closing-correction-problem">{problem}</p>}
+            <div className="closing-correction-actions">
+              <button type="button" disabled={busy}
+                onClick={() => {
+                  if (busy) return;
+                  setProblem(''); setCorrectionOpen(false);
+                }}>Cancelar</button>
+              <button type="button" className="primary"
+                disabled={busy || correctionIssue.body === null}
+                aria-describedby="closing-correction-issue" onClick={() => void proposeCorrection()}>
+                Enviar corrección a la sucursal
+              </button>
+            </div>
+          </div>}>
+          <div className="closing-correction-form">
+            <h3 className="closing-correction-section-title">Formulario de corrección</h3>
+            <div className="closing-correction-grid">
+              <div className="closing-field closing-correction-reason-field">
+                <label htmlFor="closing-correction-reason">Motivo de la corrección</label>
+                <textarea id="closing-correction-reason" rows={3} required value={correction.reason}
+                  aria-invalid={correctionIssue.problem === closingCorrectionReasonMessage}
+                  onChange={event => setCorrection(current => current === null ? current
+                    : { ...current, reason: event.target.value })} />
+              </div>
+              <div className="closing-field">
+                <label htmlFor="closing-correction-cash">Caja contada corregida (Bs)</label>
+                <input id="closing-correction-cash" inputMode="decimal" value={correction.counted_cash}
+                  onChange={event => setCorrection(current => current === null ? current
+                    : { ...current, counted_cash: event.target.value })} />
+              </div>
+              <div className="closing-field">
+                <label htmlFor="closing-correction-commission">Comisión corregida (Bs)</label>
+                <input id="closing-correction-commission" inputMode="decimal" value={correction.commission}
+                  onChange={event => setCorrection(current => current === null ? current
+                    : { ...current, commission: event.target.value })} />
+              </div>
+              <div className="closing-field">
+                <label htmlFor="closing-correction-fund">Fondo que queda corregido (Bs)</label>
+                <input id="closing-correction-fund" inputMode="decimal" value={correction.fund}
+                  onChange={event => setCorrection(current => current === null ? current
+                    : { ...current, fund: event.target.value })} />
+              </div>
+            </div>
+            <div className="closing-table-wrap">
+              <table className="closing-table">
+                <caption className="sr-only">Conteo corregido de {closing.branch_name}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Artículo</th>
+                    <th scope="col" className="num">Sistema</th>
+                    <th scope="col" className="num">Firmado</th>
+                    <th scope="col" className="num">Corregido</th>
+                  </tr>
+                </thead>
+                <tbody>{closing.count_lines.map(line => <tr key={line.variant_id}>
+                  <td>{closingLineLabel(line)}</td>
+                  <td className="num">{line.expected_quantity}</td>
+                  <td className="num">{line.counted_quantity ?? '—'}</td>
+                  <td className="num">
+                    <input className="count" inputMode="numeric"
+                      aria-label={`Contado corregido de ${closingLineLabel(line)}`}
+                      value={correction.counted[line.variant_id] ?? ''}
+                      onChange={event => {
+                        const value = event.target.value;
+                        if (!/^\d{0,7}$/.test(value)) return;
+                        setCorrection(current => current === null ? current
+                          : { ...current, counted: { ...current.counted, [line.variant_id]: value } });
+                      }} />
+                  </td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+            {/* The fifth book the closure signs: the material sheet is corrected from this same panel,
+                with one absolute count per line -- what the count should have been -- exactly like the
+                stock sheet above it. The signed acta is never rewritten: the correction is a delta the
+                branch approves or rejects (S1, S2, S6). */}
+            {closingMaterialLines(closing).length > 0 && <section className="closing-materials-correction"
+              aria-labelledby="closing-correction-materials-title">
+              <h3 id="closing-correction-materials-title">Corrección de la planilla de materiales</h3>
+              <p className="closing-help">Cada línea arranca con lo que la planilla contó: escribí lo que
+                debió contar. La cantidad es absoluta, como el conteo de stock, y la sucursal la aprueba
+                o la rechaza sin que el acta firmada se reescriba.</p>
+              <div className="closing-material-fields">
+                {closingMaterialLines(closing).map(line => {
+                  const key = closingMaterialKey(line);
+                  const field = `closing-correction-material-${key.replace(':', '-')}`;
+                  return <div className="closing-field" key={key} data-material-key={key}>
+                    <label htmlFor={field}>{closingMaterialLabel(line)}</label>
+                    <input id={field} inputMode={line.unit === 'kg' ? 'decimal' : 'numeric'}
+                      value={correction.materials[key] ?? ''}
+                      onChange={event => {
+                        const value = event.target.value;
+                        if (!typedMaterialCell(line.unit, value)) return;
+                        setCorrection(current => current === null ? current
+                          : { ...current, materials: { ...current.materials, [key]: value } });
+                      }} />
+                  </div>;
+                })}
+              </div>
+            </section>}
+            <h3 className="closing-correction-section-title">Revisión antes de enviar</h3>
+            {draftPreview !== null && <div className="closing-table-wrap">
+              <table className="closing-table closing-correction-preview closing-correction-draft-preview">
+                <caption>Qué cambiaría en la rendición #{closing.id} al proponer la corrección</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Concepto</th>
+                    <th scope="col" className="num">Ahora</th>
+                    <th scope="col" className="num">Quedaría</th>
+                    <th scope="col" className="num">Diferencia</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <CorrectionPreviewRows amounts={draftPreview.amounts} counts={draftPreview.counts}
+                    materials={draftPreview.materials} />
+                </tbody>
+              </table>
+            </div>}
+            <p className="closing-correction-note">La sucursal recibe el motivo junto con los valores
+              actuales y corregidos, y decide si acepta o rechaza la corrección. Mientras espera su
+              decisión no se puede proponer otra.</p>
+          </div>
+        </Drawer>}
 
       <section className="closing-bar" aria-label="Acciones de la rendición">
         <div className="closing-bar-state">
@@ -1886,7 +1966,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           {commissionMissing && <a className="closing-block-link" href="#/administracion/sucursales">
             Configurar la comisión de esta sucursal
           </a>}
-          {problem !== '' && <small role="alert" className="closing-bar-problem">{problem}</small>}
+          {problem !== '' && !correctionOpen
+            && <small role="alert" className="closing-bar-problem">{problem}</small>}
         </div>
         <div className="closing-bar-action">
           <button type="button" disabled={busy || !editable} onClick={() => void save()}>Guardar borrador</button>

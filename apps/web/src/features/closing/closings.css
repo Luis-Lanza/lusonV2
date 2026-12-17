@@ -441,6 +441,84 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 .closing-correction-submit small { flex-basis: 100%; color: var(--muted); font-size: 12px; line-height: 16px; }
 .closing-correction .closing-decision-actions { padding: 12px 18px 0; }
 
+/* T8 (S10b): the Correcciones tab is a compact list of the settlement's corrections and its one
+   action; the correction form and its live review live in the shared wide drawer. Every colour and
+   length below is a token of design/system.md. */
+.closing-corrections .closing-panel-head { align-items: flex-start; }
+.closing-corrections .closing-corrections-head { display: grid; gap: 4px; min-width: 0; }
+.closing-corrections .closing-corrections-head h2 { margin: 0; }
+.closing-corrections .closing-corrections-copy { color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-corrections .closing-panel-head .closing-muted { margin-left: 0; font-size: 12px; line-height: 18px; }
+.closing-corrections .closing-correction-trigger { margin-left: auto; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: var(--wine);
+  font-size: 13px; font-weight: 600;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.closing-corrections .closing-correction-trigger:hover:not(:disabled) { background: var(--tint);
+  border-color: var(--wine); }
+.closing-corrections .closing-correction-trigger:active:not(:disabled) { transform: translateY(1px); }
+.closing-corrections .closing-correction-trigger:focus-visible { outline: 2px solid var(--wine);
+  outline-offset: 3px; }
+.closing-corrections-list { list-style: none; margin: 0; padding: 14px 18px; display: grid; gap: 12px; }
+.closing-correction-item { display: grid; gap: 6px; min-width: 0; padding: 12px;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--page); font-size: 13px; }
+.closing-correction-item .closing-round-motive { margin: 0; }
+.closing-correction-item > small { color: var(--muted); font-size: 11px; line-height: 16px; }
+.closing-correction-state { color: var(--wine); font-size: 11px; font-weight: 600; }
+.closing-correction-item .closing-table-wrap { margin-top: 4px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; }
+.closing-correction-item .closing-help { padding: 8px 12px; border-top: 1px solid var(--border);
+  border-radius: 0 0 4px 4px; }
+
+/* The wide correction drawer: its own heading keeps the drawer's scale inside the workspace, and
+   the form reuses the settlement's fields, tables and token pairs. */
+.closing-correction-drawer .ui-drawer-head h2 { margin: 0; color: #242124; font-size: 18px;
+  font-weight: 600; letter-spacing: normal; line-height: 1.35; text-transform: none; overflow-wrap: anywhere; }
+.closing-correction-drawer .ui-drawer-body { gap: 14px; }
+.closing-correction-form { display: grid; gap: 14px; min-width: 0; }
+.closing-correction-section-title { margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--border);
+  color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.closing-correction-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.closing-correction-grid .closing-correction-reason-field { grid-column: 1 / -1; }
+.closing-correction-grid .closing-field { margin-top: 0; }
+.closing-correction-form .closing-field label { color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-correction-form .closing-field input, .closing-correction-form .closing-field textarea { width: 100%; }
+.closing-correction-form .closing-field input { text-align: right; }
+.closing-correction-form .closing-table-wrap { border: 1px solid var(--border); border-radius: 4px; }
+.closing-correction-form .closing-table { margin-top: 0; }
+.closing-correction-form .closing-table caption { padding: 8px 12px; text-align: left; background: var(--page);
+  border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.closing-correction-form .closing-materials-correction { margin-top: 0; }
+.closing-correction-form .closing-materials-correction .closing-help { padding: 0; border: 0;
+  background: transparent; }
+.closing-correction-note { margin: 0; padding: 10px 12px; background: var(--tint);
+  border-left: 2px solid var(--wine); border-radius: 0 4px 4px 0; font-size: 12.5px; line-height: 1.5; }
+.closing-correction-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; width: 100%; min-width: 0; }
+.closing-reasonline { flex: 1 1 240px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.closing-correction-problem { flex-basis: 100%; padding: 8px 12px; }
+.closing-correction-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+.closing-correction-actions button { min-height: 44px; padding: 10px 12px; border: 1px solid var(--muted);
+  border-radius: 4px; background: #FFFFFF; color: #242124; font-size: 13px; }
+.closing-correction-actions button:hover:not(:disabled) { background: var(--tint); }
+.closing-correction-actions button.primary { background: var(--wine); border-color: var(--wine);
+  color: #FFFFFF; font-weight: 600; }
+.closing-correction-actions button.primary:hover:not(:disabled) { background: var(--hover); }
+.closing-correction-actions button:disabled { opacity: .72; cursor: not-allowed; }
+@media (max-width: 767px) {
+  .closing-corrections .closing-panel-head .closing-correction-trigger { margin-left: 0; width: 100%; }
+  .closing-corrections-list { padding: 12px; }
+  .closing-correction-grid { grid-template-columns: minmax(0, 1fr); }
+  .closing-correction-grid .closing-correction-reason-field { grid-column: auto; }
+  .closing-correction-actions { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%;
+    margin-left: 0; }
+  .closing-correction-actions button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-corrections .closing-correction-trigger { transition: none; }
+  .closing-corrections .closing-correction-trigger:active:not(:disabled) { transform: none; }
+}
+
 /* A refusal belongs where the action is: the button lives in the bottom bar, so the bar states
    why the server refused instead of leaving the alert at the top of a long sheet. */
 .closing-bar-problem {

@@ -2448,16 +2448,21 @@ export interface ClosingCorrectionPreview {
   readonly commission_cents: bigint;
 }
 
-/**
- * The reading of the correction that waits for the branch, or `null` when nothing waits. A document
- * whose pending correction belongs to another settlement is refused instead of described: the branch
- * never decides a correction it cannot see whole (S16).
- */
-export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPreview | null {
-  if (closing.status !== 'closed') return null;
-  const correction = closingPendingCorrection(closing);
-  if (correction === null) return null;
-  if (correction.closing_id !== closing.id) throw new Error(closingAcceptanceMismatchMessage);
+/** What the correction form would change, read over its draft before anything is sent (T8, S10b). */
+export type ClosingCorrectionDraftPreview = Omit<ClosingCorrectionPreview, 'correction'>;
+
+/** The payload-like facts one preview reads, from either a pending correction or a live draft. */
+interface CorrectionPreviewInput {
+  readonly counted_cash_cents: bigint | null;
+  readonly commission_amount_cents: bigint | null;
+  readonly closing_cash_cents: bigint | null;
+  readonly counted_quantities: readonly ClosingCorrectionQuantity[];
+  readonly material_quantities: readonly MaterialCountedInput[];
+}
+
+/** One reading shared by the pending correction and the form's live review (S10, S16, T8). */
+function correctionPreviewReading(closing: Closing,
+  input: CorrectionPreviewInput): ClosingCorrectionDraftPreview {
   const expected_cents = closingRail(closing).expected_cents;
   const currentCounts = new Map(closingCorrectedCounts(closing)
     .map(count => [count.variant_id, count.corrected_quantity]));
@@ -2471,13 +2476,13 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
     return proposed;
   };
   const counted_cents = step('counted_cash', closingCorrectionKindLabels.counted_cash,
-    closing.counted_cash_cents, correction.payload.counted_cash_cents);
+    closing.counted_cash_cents, input.counted_cash_cents);
   const commission_cents = step('commission', closingCorrectionKindLabels.commission,
-    closingCorrectedCommission(closing), correction.payload.commission_amount_cents);
+    closingCorrectedCommission(closing), input.commission_amount_cents);
   const fund_cents = step('fund', closingCorrectionKindLabels.fund,
-    closing.closing_cash_cents, correction.payload.closing_cash_cents);
+    closing.closing_cash_cents, input.closing_cash_cents);
   const counts: ClosingCorrectionCountStep[] = [];
-  for (const quantity of correction.payload.counted_quantities) {
+  for (const quantity of input.counted_quantities) {
     const line = sheet.get(quantity.variant_id);
     const current = currentCounts.get(quantity.variant_id) ?? line?.counted_quantity ?? null;
     if (current === null) continue;
@@ -2499,7 +2504,7 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
   const materialSheet = new Map(closingMaterialLines(closing)
     .map(line => [closingMaterialKey(line), line]));
   const materials: ClosingCorrectionMaterialStep[] = [];
-  for (const quantity of correction.payload.material_quantities) {
+  for (const quantity of input.material_quantities) {
     const key = closingMaterialKey(quantity);
     const sheetLine = materialSheet.get(key);
     const unit = sheetLine?.unit ?? closingMaterialUnitOf(quantity.kind);
@@ -2512,7 +2517,6 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
       unit, current_milli: current, proposed_milli: proposed, delta_milli: proposed - current }));
   }
   return Object.freeze({
-    correction,
     amounts: Object.freeze(amounts),
     counts: Object.freeze(counts),
     materials: Object.freeze(materials),
@@ -2524,6 +2528,20 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
     taken_cents,
     commission_cents: commission_cents ?? closing.commission_amount_cents,
   });
+}
+
+/**
+ * The pending correction as the branch reads it before deciding: what it states, what it would
+ * change, and the drawer it would leave. The expected cash is untouched by a correction -- it is the
+ * inherited fund plus the cash facts of the period -- so the difference and what the warehouse takes
+ * are derived again over the corrected drawer instead of being restated (S8, S10, S16).
+ */
+export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPreview | null {
+  if (closing.status !== 'closed') return null;
+  const correction = closingPendingCorrection(closing);
+  if (correction === null) return null;
+  if (correction.closing_id !== closing.id) throw new Error(closingAcceptanceMismatchMessage);
+  return Object.freeze({ correction, ...correctionPreviewReading(closing, correction.payload) });
 }
 
 // ---------------------------------------------------------------------------------
@@ -2591,13 +2609,66 @@ export function correctionDraftFrom(closing: Closing): CorrectionDraft {
   });
 }
 
-/**
- * One line of the `material_quantities` list, in the exact shape the material sheet already posts:
+/** One line of the `material_quantities` list, in the exact shape the material sheet already posts:
  * the one key the kind names and the absolute count of its unit, never a difference (S2).
  */
 export type CorrectionMaterialLine =
   | { readonly kind: 'used'; readonly model: string; readonly counted_quantity: string }
   | { readonly kind: 'scrap'; readonly material_id: number; readonly counted_quantity: string };
+
+/**
+ * The review of the correction the warehouse is typing, live over its draft and before sending:
+ * only what the draft changes against the settlement's current values, in the same steps the
+ * pending preview uses, so the branch and the warehouse never read two different tables (T8).
+ * Values that are not complete or not valid yet state no change instead of refusing the form.
+ */
+export function closingCorrectionDraftPreview(closing: Closing,
+  draft: CorrectionDraft): ClosingCorrectionDraftPreview {
+  const amountProposal = (typed: string, current: bigint | null): bigint | null => {
+    const raw = typeof typed === 'string' ? typed.trim() : '';
+    if (raw === '' || current === null) return null;
+    let cents: bigint;
+    try { cents = parseTypedMoney(raw); } catch { return null; }
+    return cents === current ? null : cents;
+  };
+  const currentCounts = new Map(closingCorrectedCounts(closing)
+    .map(count => [count.variant_id, count.corrected_quantity]));
+  const quantities: ClosingCorrectionQuantity[] = [];
+  for (const line of closing.count_lines) {
+    const current = currentCounts.get(line.variant_id) ?? line.counted_quantity;
+    if (current === null) continue;
+    const raw = typeof draft.counted[line.variant_id] === 'string'
+      ? draft.counted[line.variant_id].trim() : '';
+    if (raw === '') continue;
+    if (!/^(0|[1-9]\d{0,6})$/.test(raw) || Number(raw) > closingMaxCounted) continue;
+    if (Number(raw) === current) continue;
+    quantities.push(Object.freeze({ variant_id: line.variant_id, counted_quantity: Number(raw) }));
+  }
+  const currentMaterials = materialCurrents(closing);
+  const materialLines: MaterialCountedInput[] = [];
+  for (const line of closingMaterialLines(closing)) {
+    const key = closingMaterialKey(line);
+    const raw = typeof draft.materials?.[key] === 'string' ? draft.materials[key].trim() : '';
+    if (raw === '') continue;
+    let milli: bigint | null;
+    try { milli = closingMaterialTypedMilli(line.unit, raw); } catch { continue; }
+    if (milli === null) continue;
+    const current = currentMaterials.get(key)
+      ?? (line.counted_quantity === null ? null
+        : closingMaterialMilli(line.unit, line.counted_quantity));
+    if (current !== null && milli === current) continue;
+    materialLines.push(Object.freeze({ kind: line.kind, model: line.model,
+      material_id: line.material_id,
+      counted_quantity: closingMaterialWireText(line.unit, milli) }));
+  }
+  return correctionPreviewReading(closing, {
+    counted_cash_cents: amountProposal(draft.counted_cash, closing.counted_cash_cents),
+    commission_amount_cents: amountProposal(draft.commission, closingCorrectedCommission(closing)),
+    closing_cash_cents: amountProposal(draft.fund, closing.closing_cash_cents),
+    counted_quantities: Object.freeze(quantities),
+    material_quantities: Object.freeze(materialLines),
+  });
+}
 
 /** The body of `POST /api/closings/{id}/corrections`: the reason and the values it corrects. */
 export interface CorrectionBody {

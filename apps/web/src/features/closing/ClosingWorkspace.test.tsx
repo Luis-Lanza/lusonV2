@@ -209,7 +209,9 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   // The documents the detail route answers for rows other than the branch's own.
   documents?: Readonly<Record<number, unknown>>,
   // Extra lines of the count sheet: a sheet longer than one page or than one saved batch (S7).
-  extraCountLines?: readonly Record<string, unknown>[] } = {}) {
+  extraCountLines?: readonly Record<string, unknown>[],
+  // A refusal the correction route answers: the drawer must keep it on screen (T8).
+  refuseCorrection?: unknown } = {}) {
   const seeded: readonly (readonly [number, number])[] = options.product
     ? [[1, 12], [2, 9], [3, 14], [40, 5]] : [[1, 12], [2, 9], [3, 14]];
   const extraLines = (options.extraCountLines ?? []).map(overrides => countedLine(overrides));
@@ -434,6 +436,7 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       return json(document());
     }
     if (url === '/api/closings/1/corrections' && init.method === 'POST') {
+      if (options.refuseCorrection) return json(options.refuseCorrection, 409);
       const body = JSON.parse(String(init.body)) as
         { reason: string; payload: Record<string, unknown> };
       const correction = { id: state.corrections.length + 1, closing_id: 1, status: 'proposed',
@@ -1380,7 +1383,7 @@ describe('the four workspace tabs and the band (S6, S10, S13, S16)', () => {
     // corrections panel is in the document: the panels keep the room it used to take.
     expect(within(tabList()).getAllByRole('tab')).toHaveLength(3);
     expect(within(tabList()).queryByRole('tab', { name: /^Correcciones/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Correcciones de la rendición' })).not.toBeInTheDocument();
     expect(document.getElementById('closing-panel-correcciones')).toBeNull();
     // The arrows never select a tab the settlement does not offer.
     openCashTab();
@@ -1390,7 +1393,7 @@ describe('the four workspace tabs and the band (S6, S10, S13, S16)', () => {
       .toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement)
       .toBe(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }));
-    expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Correcciones de la rendición' })).not.toBeInTheDocument();
   });
 
   it('keeps the corrections of a closed settlement behind their own tab (S16)', async () => {
@@ -1402,13 +1405,16 @@ describe('the four workspace tabs and the band (S6, S10, S13, S16)', () => {
     expect(correctionsTab()).toHaveAttribute('tabindex', '-1');
     expect(correctionsTab()).toHaveAttribute('aria-controls', 'closing-panel-correcciones');
     // The panel is behind the tab: on any other tab it is not in the document at all.
-    expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Correcciones de la rendición' })).not.toBeInTheDocument();
     await openCorrectionsTab();
     expect(correctionsTab()).toHaveAttribute('aria-selected', 'true');
     expect(correctionsTab()).toHaveAttribute('tabindex', '0');
-    const panel = screen.getByRole('region', { name: 'Correcciones del cierre' });
+    const panel = screen.getByRole('region', { name: 'Correcciones de la rendición' });
     expect(within(panel).getByText(/El cierre no tiene correcciones/)).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Proponer corrección' })).toBeDisabled();
+    // The trigger opens the wide drawer: the tab itself carries no inline form (T8).
+    expect(within(panel).getByRole('button', { name: 'Proponer corrección' })).toBeEnabled();
+    expect(within(panel).queryByLabelText('Motivo de la corrección')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('textbox')).not.toBeInTheDocument();
     // One document, one closure: opening the tab writes nothing.
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
     // The arrows walk the four tabs and wrap around, taking the focus with them.
@@ -1959,10 +1965,20 @@ describe('the contribution the Admin declares (S10, S11)', () => {
   });
 });
 
-describe('corrections of a closed settlement (S16)', () => {
-  const corrections = () => screen.getByRole('region', { name: 'Correcciones del cierre' });
+describe('corrections of a closed settlement (S16, T8)', () => {
+  const corrections = () => screen.getByRole('region', { name: 'Correcciones de la rendición' });
   const proposeCorrection = () => within(corrections()).getByRole('button', { name: 'Proponer corrección' });
-  const reason = () => within(corrections()).getByLabelText('Motivo de la corrección');
+  const drawer = () => screen.getByRole('dialog', { name: 'Proponer una corrección' });
+  const reason = () => within(drawer()).getByLabelText('Motivo de la corrección');
+  const confirmCorrection = () => within(drawer())
+    .getByRole('button', { name: 'Enviar corrección a la sucursal' });
+  const cancelCorrection = () => within(drawer()).getByRole('button', { name: 'Cancelar' });
+  async function openCorrectionDrawer() {
+    const trigger = proposeCorrection();
+    trigger.focus();
+    fireEvent.click(trigger);
+    return screen.findByRole('dialog', { name: 'Proponer una corrección' });
+  }
 
   /** One accepted correction of the drawer: the warehouse counted Bs 6.950,00 and not Bs 6.980,00. */
   const acceptedDrawer = () => ({
@@ -1982,14 +1998,25 @@ describe('corrections of a closed settlement (S16)', () => {
     decided_by_account_id: null, decided_at: null, decision_reason: '', effects: [],
   });
 
-  it('offers nothing invented on a settlement with no correction', async () => {
+  it('shows the compact corrections panel with its empty text and no inline form', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     // The drawer of the closed settlement is the signed one, on the tab it always was.
     expect(within(rail()).getByText('Caja contada').parentElement).toHaveTextContent('Bs 6.980,00');
     await openCorrectionsTab();
-    const panel = await screen.findByRole('region', { name: 'Correcciones del cierre' });
+    const panel = await screen.findByRole('region', { name: 'Correcciones de la rendición' });
+    expect(within(panel).getByRole('heading', { name: 'Correcciones de la rendición' }))
+      .toBeInTheDocument();
+    expect(within(panel).getByText(/Una corrección queda pendiente hasta que la sucursal/))
+      .toBeInTheDocument();
     expect(within(panel).getByText(/El cierre no tiene correcciones/)).toBeInTheDocument();
+    // The trigger is the only entry to the form; the inline form is no longer in the tab.
+    const trigger = within(panel).getByRole('button', { name: 'Proponer corrección' });
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(within(panel).queryByLabelText('Motivo de la corrección')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
     // No corrected figure is published when nothing was corrected: the numbers are the signed ones.
     expect(within(panel).queryByRole('table', { name: 'Números corregidos del cierre' }))
       .not.toBeInTheDocument();
@@ -2000,8 +2027,8 @@ describe('corrections of a closed settlement (S16)', () => {
     const h = server({ status: 'closed', countedCash: '6950.00', corrections: [acceptedDrawer()] });
     await ready(h);
     await openCorrectionsTab();
-    const panel = await screen.findByRole('region', { name: 'Correcciones del cierre' });
-    // The corrected figures are the table of the panel, inside the tab that carries them.
+    const panel = await screen.findByRole('region', { name: 'Correcciones de la rendición' });
+    // The corrected figures are the effects table of the panel, kept as it was.
     expect(within(panel).getByRole('table', { name: 'Números corregidos del cierre' }))
       .toBeInTheDocument();
     const row = within(panel).getByText('Caja contada').closest('.closing-correction-value')!;
@@ -2010,8 +2037,11 @@ describe('corrections of a closed settlement (S16)', () => {
     expect(within(row as HTMLElement).getByText('Bs 6.980,00')).toBeInTheDocument();
     expect(within(row as HTMLElement).getByText('Bs 6.950,00')).toBeInTheDocument();
     expect(within(row as HTMLElement).getByText('− Bs 30,00')).toBeInTheDocument();
-    // The correction that produced it is legible beside it, with its reason.
+    // The accepted correction is legible beside it, with the model's status label and its accounts.
     expect(within(panel).getByText('conté mal el cajón, faltaba plata')).toBeInTheDocument();
+    expect(within(panel).getByText('Aceptada')).toBeInTheDocument();
+    expect(within(panel).getByText(/Propuesta por/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Aceptada por/)).toBeInTheDocument();
     // The rail keeps the identities over the corrected drawer, never over the signed one: it lives
     // on the cash tab, so the drawer is read there, one panel at a time.
     openCashTab();
@@ -2020,39 +2050,122 @@ describe('corrections of a closed settlement (S16)', () => {
     expect(within(rail()).getByText('Te llevás al Almacén').parentElement).toHaveTextContent('Bs 6.050,00');
   });
 
-  it('will not propose a correction without a reason', async () => {
+  it('opens the wide drawer with every field, focus inside, and closes without writing', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
-    fireEvent.change(await within(corrections()).findByLabelText('Caja contada corregida (Bs)'),
-      { target: { value: '6.900,00' } });
-    expect(proposeCorrection()).toBeDisabled();
-    expect(proposeCorrection()).toHaveAccessibleDescription(/sin motivo no se puede proponer/);
+    const dialog = await openCorrectionDrawer();
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByRole('heading', { name: 'Proponer una corrección' })).toBeInTheDocument();
+    // The drawer takes the focus: the reason is the first field the operator writes.
+    expect(document.activeElement).toBe(within(dialog).getByLabelText('Motivo de la corrección'));
+    expect(within(dialog).getByLabelText('Motivo de la corrección')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Caja contada corregida (Bs)')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Comisión corregida (Bs)')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Fondo que queda corregido (Bs)')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Contado corregido de Bosch Power R · 110 Ah')).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Corrección de la planilla de materiales' }))
+      .toBeInTheDocument();
+    // Cancel closes without sending and returns focus to the trigger.
+    fireEvent.click(cancelCorrection());
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(proposeCorrection());
+    expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
+    // Escape closes the drawer exactly like the shared primitive does.
+    await openCorrectionDrawer();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(proposeCorrection());
+    // Backdrop click closes too, and never writes.
+    await openCorrectionDrawer();
+    fireEvent.click(drawer().parentElement!);
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(proposeCorrection());
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 
-  it('will not propose a correction that changes no value', async () => {
+  it('updates the review tables live as the correction fields change', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
-    fireEvent.change(await within(corrections()).findByLabelText('Motivo de la corrección'),
-      { target: { value: 'revisé todo y estaba bien' } });
-    expect(proposeCorrection()).toBeDisabled();
-    expect(proposeCorrection()).toHaveAccessibleDescription(/al menos un valor/);
+    const dialog = await openCorrectionDrawer();
+    const review = () => within(dialog)
+      .getByRole('table', { name: 'Qué cambiaría en la rendición #1 al proponer la corrección' });
+    // The seeded values are the settlement's own: nothing would change yet.
+    expect(review().querySelectorAll('tbody tr')).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.900,00' } });
+    const cashRow = review().querySelector('tbody tr[data-kind="counted_cash"]')!;
+    expect(cashRow).toHaveTextContent('Bs 6.980,00');
+    expect(cashRow).toHaveTextContent('Bs 6.900,00');
+    expect(cashRow).toHaveTextContent('− Bs 80,00');
+    fireEvent.change(within(dialog).getByLabelText('Comisión corregida (Bs)'),
+      { target: { value: '1.500,00' } });
+    expect(review().querySelector('tbody tr[data-kind="commission"]'))
+      .toHaveTextContent('Bs 1.500,00');
+    fireEvent.change(within(dialog).getByLabelText('Fondo que queda corregido (Bs)'),
+      { target: { value: '950,00' } });
+    expect(review().querySelector('tbody tr[data-kind="fund"]'))
+      .toHaveTextContent('+ Bs 50,00');
+    fireEvent.change(within(dialog).getByLabelText('Contado corregido de Bosch Power R · 110 Ah'),
+      { target: { value: '8' } });
+    const countRow = review().querySelector('tbody tr[data-variant-id="2"]')!;
+    expect(countRow).toHaveTextContent('9');
+    expect(countRow).toHaveTextContent('8');
+    expect(countRow).toHaveTextContent('−1');
+    fireEvent.change(within(dialog).getByLabelText('Plomo'), { target: { value: '82,5' } });
+    const materialRow = review().querySelector('tbody tr[data-material-key="scrap:3"]')!;
+    expect(materialRow).toHaveTextContent('80,200 kg');
+    expect(materialRow).toHaveTextContent('82,500 kg');
+    expect(materialRow).toHaveTextContent('+ 2,300 kg');
+    // Typing a value back to the signed one removes its row live.
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.980,00' } });
+    expect(review().querySelector('tbody tr[data-kind="counted_cash"]')).toBeNull();
+  });
+
+  it('will not propose a correction without a reason, and says so inside the drawer', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    await openCorrectionsTab();
+    const dialog = await openCorrectionDrawer();
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.900,00' } });
+    expect(confirmCorrection()).toBeDisabled();
+    expect(confirmCorrection()).toHaveAccessibleDescription(/sin motivo no se puede proponer/);
+    expect(within(dialog).getByText(/sin motivo no se puede proponer/)).toBeInTheDocument();
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 
-  it('proposes the correction with its reason and only the values that changed', async () => {
+  it('will not propose a correction that changes no value, and says so inside the drawer', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
-    fireEvent.change(await within(corrections()).findByLabelText('Caja contada corregida (Bs)'),
+    const dialog = await openCorrectionDrawer();
+    fireEvent.change(reason(), { target: { value: 'revisé todo y estaba bien' } });
+    expect(confirmCorrection()).toBeDisabled();
+    expect(confirmCorrection()).toHaveAccessibleDescription(/al menos un valor/);
+    expect(within(dialog).getByText(/al menos un valor/)).toBeInTheDocument();
+    expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
+  });
+
+  it('proposes the correction with its reason and only the values that changed, once', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    await openCorrectionsTab();
+    const dialog = await openCorrectionDrawer();
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
       { target: { value: '6.900,00' } });
-    fireEvent.change(within(corrections()).getByLabelText('Contado corregido de Bosch Power R · 110 Ah'),
+    fireEvent.change(within(dialog).getByLabelText('Contado corregido de Bosch Power R · 110 Ah'),
       { target: { value: '8' } });
     fireEvent.change(reason(), { target: { value: '  conté mal la caja y una batería  ' } });
-    expect(proposeCorrection()).toBeEnabled();
-    fireEvent.click(proposeCorrection());
+    expect(confirmCorrection()).toBeEnabled();
+    // The review before sending states the exact change the branch will see.
+    const review = within(dialog)
+      .getByRole('table', { name: 'Qué cambiaría en la rendición #1 al proponer la corrección' });
+    expect(review.querySelector('tbody tr[data-kind="counted_cash"]')!).toHaveTextContent('Bs 6.900,00');
+    fireEvent.click(confirmCorrection());
+    fireEvent.click(confirmCorrection());
     await waitFor(() => expect(h.posts('/api/closings/1/corrections')).toHaveLength(1));
     // The untouched values are absent, never restated: the fund and the commission are not sent.
     expect(JSON.parse(String(h.posts('/api/closings/1/corrections')[0].init.body))).toEqual({
@@ -2060,10 +2173,35 @@ describe('corrections of a closed settlement (S16)', () => {
       payload: { counted_quantities: [{ variant_id: 2, counted_quantity: 8 }],
         counted_cash: '6900.00' },
     });
-    // The correction leaves and the settlement is read again, so the screen publishes what waits.
+    // The drawer closes only after the server accepts, and the panel publishes what waits.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' }))
+      .not.toBeInTheDocument());
     expect(await screen.findByText(/Corrección propuesta a la sucursal/)).toBeInTheDocument();
-    expect(within(corrections()).getByText('conté mal la caja y una batería')).toBeInTheDocument();
-    expect(within(corrections()).getByText('Espera la decisión de la sucursal')).toBeInTheDocument();
+    const panel = corrections();
+    expect(within(panel).getByText('conté mal la caja y una batería')).toBeInTheDocument();
+    expect(within(panel).getByText('Corrección pendiente')).toBeInTheDocument();
+    expect(within(panel).getByText('Todavía no aplicada')).toBeInTheDocument();
+    expect(within(panel).getByText('Espera la decisión de la sucursal')).toBeInTheDocument();
+  });
+
+  it('keeps a server refusal inside the open drawer and leaves the typed values', async () => {
+    const h = server({ status: 'closed', refuseCorrection: { error: 'correction_pending' } });
+    await ready(h);
+    await openCorrectionsTab();
+    const dialog = await openCorrectionDrawer();
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.900,00' } });
+    fireEvent.change(reason(), { target: { value: 'corregir la caja' } });
+    fireEvent.click(confirmCorrection());
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'La rendición ya tiene una corrección esperando la decisión de la sucursal.');
+    expect(screen.getByRole('dialog', { name: 'Proponer una corrección' })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Caja contada corregida (Bs)')).toHaveValue('6.900,00');
+    expect(within(dialog).getByLabelText('Motivo de la corrección')).toHaveValue('corregir la caja');
+    // Cancel closes without trying again.
+    fireEvent.click(cancelCorrection());
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/corrections')).toHaveLength(1);
   });
 
   it('shows the correction that waits for the branch and refuses a second one', async () => {
@@ -2072,15 +2210,24 @@ describe('corrections of a closed settlement (S16)', () => {
     // The tab says a correction waits before it is opened, so nothing is hidden behind it (S16).
     expect(await screen.findByRole('tab', { name: /^Correcciones/ }))
       .toHaveTextContent('Corrección pendiente');
-    expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Correcciones de la rendición' })).not.toBeInTheDocument();
     await openCorrectionsTab();
-    const panel = await screen.findByRole('region', { name: 'Correcciones del cierre' });
+    const panel = await screen.findByRole('region', { name: 'Correcciones de la rendición' });
     expect(within(panel).getByText('Espera la decisión de la sucursal')).toBeInTheDocument();
+    expect(within(panel).getByText('Corrección pendiente')).toBeInTheDocument();
+    expect(within(panel).getByText('Todavía no aplicada')).toBeInTheDocument();
     expect(within(panel).getByText('la caja estaba mal contada')).toBeInTheDocument();
     // What it would change is stated before the branch answers, and nothing is applied yet.
+    const pendingPreview = within(panel)
+      .getByRole('table', { name: 'Qué cambiaría la corrección pendiente' });
+    const pendingCash = pendingPreview.querySelector('tbody tr[data-kind="counted_cash"]')!;
+    expect(pendingCash).toHaveTextContent('Bs 6.980,00');
+    expect(pendingCash).toHaveTextContent('Bs 6.900,00');
+    expect(pendingCash).toHaveTextContent('− Bs 80,00');
     expect(within(panel).getByText('Bs 6.900,00')).toBeInTheDocument();
     // One correction waits at a time: there is no second proposal to make.
     expect(within(panel).queryByRole('button', { name: 'Proponer corrección' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
     // The drawer still reads the signed amount: it is the cash tab that carries the rail.
     openCashTab();
     expect(within(rail()).getByText('Caja contada').parentElement).toHaveTextContent('Bs 6.980,00');
@@ -2090,18 +2237,26 @@ describe('corrections of a closed settlement (S16)', () => {
 
 // The fifth book the closure signs: the material sheet is corrected from the Almacén screen's own
 // corrections panel, with one absolute count per line, exactly like the stock sheet (S2, S6).
-describe('the material correction of a closed settlement (S2, S6)', () => {
-  const corrections = () => screen.getByRole('region', { name: 'Correcciones del cierre' });
-  const materialForm = () => within(corrections())
+describe('the material correction of a closed settlement (S2, S6, T8)', () => {
+  const corrections = () => screen.getByRole('region', { name: 'Correcciones de la rendición' });
+  const drawer = () => screen.getByRole('dialog', { name: 'Proponer una corrección' });
+  const materialForm = () => within(drawer())
     .getByRole('region', { name: 'Corrección de la planilla de materiales' });
-  const proposeCorrection = () => within(corrections())
-    .getByRole('button', { name: 'Proponer corrección' });
-  const reason = () => within(corrections()).getByLabelText('Motivo de la corrección');
+  const confirmCorrection = () => within(drawer())
+    .getByRole('button', { name: 'Enviar corrección a la sucursal' });
+  const reason = () => within(drawer()).getByLabelText('Motivo de la corrección');
+  async function openCorrectionDrawer() {
+    const trigger = within(corrections()).getByRole('button', { name: 'Proponer corrección' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    return screen.findByRole('dialog', { name: 'Proponer una corrección' });
+  }
 
   it('writes one input per line, labelled with the line and seeded with its count (S6)', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
+    await openCorrectionDrawer();
     const form = materialForm();
     expect(within(form).getByRole('heading',
       { name: 'Corrección de la planilla de materiales' })).toBeInTheDocument();
@@ -2112,7 +2267,7 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     expect(within(form).getByLabelText('Plomo')).toHaveValue('80,200');
     expect(within(form).getAllByRole('textbox')).toHaveLength(7);
     // Nothing was typed, so there is no correction to propose yet.
-    expect(proposeCorrection()).toBeDisabled();
+    expect(confirmCorrection()).toBeDisabled();
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 
@@ -2120,15 +2275,16 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
+    await openCorrectionDrawer();
     fireEvent.change(within(materialForm()).getByLabelText('31-100'),
       { target: { value: '7' } });
     fireEvent.change(within(materialForm()).getByLabelText('Plomo'),
       { target: { value: '82,5' } });
-    fireEvent.change(within(corrections()).getByLabelText('Caja contada corregida (Bs)'),
+    fireEvent.change(within(drawer()).getByLabelText('Caja contada corregida (Bs)'),
       { target: { value: '6.900,00' } });
     fireEvent.change(reason(), { target: { value: '  se pesó mal la chatarra  ' } });
-    expect(proposeCorrection()).toBeEnabled();
-    fireEvent.click(proposeCorrection());
+    expect(confirmCorrection()).toBeEnabled();
+    fireEvent.click(confirmCorrection());
     await waitFor(() => expect(h.posts('/api/closings/1/corrections')).toHaveLength(1));
     // The two material lines in the sheet's own shape and order, canonical for their unit, beside the
     // drawer value that changed; the commission and the fund are absent because nobody touched them.
@@ -2140,6 +2296,8 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     });
     // The settlement is read again, so the panel publishes the correction the server holds: the
     // corrected line under its own row label with the delta it would apply (S3, S6).
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' }))
+      .not.toBeInTheDocument());
     expect(await screen.findByText(/Corrección propuesta a la sucursal/)).toBeInTheDocument();
     // One row per corrected line, all of them under the row label the branch reads them by (S6).
     expect(within(corrections()).getAllByText('Materiales')).toHaveLength(2);
@@ -2151,6 +2309,7 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
+    await openCorrectionDrawer();
     const form = materialForm();
     // A battery is not divisible: the cell refuses the keystroke instead of rounding the count.
     fireEvent.change(within(form).getByLabelText('31-100'), { target: { value: '7,5' } });
@@ -2159,8 +2318,8 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     // a value either: the button of the screen waits for a real change (S2).
     fireEvent.change(within(form).getByLabelText('Plomo'), { target: { value: '80,2' } });
     fireEvent.change(reason(), { target: { value: 'revisé la planilla y estaba bien' } });
-    expect(proposeCorrection()).toBeDisabled();
-    expect(proposeCorrection()).toHaveAccessibleDescription(/al menos un valor/);
+    expect(confirmCorrection()).toBeDisabled();
+    expect(confirmCorrection()).toHaveAccessibleDescription(/al menos un valor/);
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 });
@@ -2533,7 +2692,7 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
     expect(within(closedWorkspace).getByRole('button', { name: 'Abrir rendición de cuentas' }))
       .toBeInTheDocument();
     fireEvent.click(workTabs().correcciones());
-    expect(await screen.findByRole('region', { name: 'Correcciones del cierre' }))
+    expect(await screen.findByRole('region', { name: 'Correcciones de la rendición' }))
       .toBeInTheDocument();
     expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
   });
