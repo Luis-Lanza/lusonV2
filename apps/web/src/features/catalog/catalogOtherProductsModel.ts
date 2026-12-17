@@ -1,5 +1,5 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { catalogPricesMaxPage, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
+import { catalogPricesMaxPage } from '../../domains/catalogPricesModel';
 
 // The other products of the warehouse catalogue: a free-form name and the custom
 // fields the operator assigns to that product, one product per record. The kind
@@ -62,6 +62,9 @@ export type CatalogOtherProductsErrorCode = 'invalid_request' | 'unauthenticated
   | 'invalid_response' | 'network' | 'aborted';
 
 export const catalogOtherProductsMaxID = 2_147_483_647;
+/** The listing's page sizes and default, kept at the current server cap of 100. */
+export const catalogOtherProductsDefaultPageSize = 10;
+export const catalogOtherProductsPageSizes: readonly number[] = [10, 25, 50, 100];
 /** At most twenty custom fields per product, as the server enforces. */
 export const catalogOtherProductsMaxFields = 20;
 /** A product name is 3-64 bytes of trimmed UTF-8, unique among the active products. */
@@ -300,8 +303,8 @@ export function parseCatalogOtherProduct(raw: string): CatalogOtherProductRecord
 export function parseCatalogOtherProductPage(raw: string): CatalogOtherProductPage {
   const record = response(decode(raw), ['products', 'page', 'page_size', 'total_products']);
   const page = integer(record.page, 1, catalogPricesMaxPage);
-  const page_size = integer(record.page_size, 10, 50);
-  if (!catalogPricesPageSizes.includes(page_size)) return invalidResponse();
+  const page_size = integer(record.page_size, 10, 100);
+  if (!catalogOtherProductsPageSizes.includes(page_size)) return invalidResponse();
   const total_products = integer(record.total_products, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.products) || record.products.length > page_size) return invalidResponse();
   if (record.products.length > 0 && (page - 1) * page_size + record.products.length > total_products) {
@@ -322,7 +325,7 @@ export function validCatalogOtherProductsQuery(query: CatalogOtherProductsQuery)
   if (typeof query.search !== 'string' || !query.search.isWellFormed() || query.search.includes('\0')) return false;
   if ([...query.search].length > catalogOtherProductsMaxSearchRunes) return false;
   return Number.isInteger(query.page) && query.page >= 1 && query.page <= catalogPricesMaxPage
-    && Number.isInteger(query.page_size) && catalogPricesPageSizes.includes(query.page_size);
+    && Number.isInteger(query.page_size) && catalogOtherProductsPageSizes.includes(query.page_size);
 }
 
 /**

@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cat logo modales · Luson</title>
+<style>
+
+
+
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:15px;font-weight:600}
+p{line-height:1.6}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:8px;font-size:12px;color:var(--muted);min-width:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px 0 16px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 24px 40px;max-width:1600px}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:8px 0 16px;flex-wrap:wrap}
+.heading h1{margin-top:4px}
+.heading p{color:var(--muted);font-size:13px;max-width:74ch;margin-top:4px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:0 12px;min-height:44px;white-space:nowrap;font-size:13px}
+.tabs button[aria-selected="true"]{border-bottom-color:var(--wine);color:var(--wine);font-weight:600}
+.tabs button:hover{background:var(--tint)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:24px;box-shadow:0 1px 2px #2421240D;display:grid;gap:16px;min-width:0}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px;min-width:0}
+.panel-head h2{font-size:18px;font-weight:600}
+.panel-head p{color:var(--muted);font-size:12px;margin-top:4px}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.chip{display:inline-block;padding:3px 8px;border:1px solid var(--border);border-radius:3px;background:var(--page);color:var(--muted);font-size:11px;white-space:nowrap}
+.chip.ok{background:var(--tint);border-color:var(--border);color:var(--wine);font-weight:600}
+.chip.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink);border-style:dashed}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.filters{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+caption{text-align:left;color:var(--muted);font-size:12px;padding-bottom:8px}
+th{text-align:left;background:var(--page);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle;text-align:left}
+tbody tr:hover{background:var(--page)}
+td strong{display:block;font-size:13px}
+td small{display:block;margin-top:3px;color:var(--muted);font-size:12px}
+.row-actions{display:flex;gap:8px;flex-wrap:wrap}
+.row-action{color:var(--wine);font-weight:600;border:1px solid var(--border);background:var(--surface);min-height:44px;padding:8px 12px;font-size:12px;white-space:nowrap}
+.row-action:hover{background:var(--tint);border-color:var(--wine)}
+.row-action.retire{color:var(--short-ink);border-color:var(--border)}
+.row-action.retire:hover{background:var(--short-bg);border-color:var(--short-border)}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.pager-info{font-size:12px;color:var(--muted)}
+.pager-info b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pager-controls label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.pager-controls select{width:auto;min-width:92px;padding:8px 10px}
+.pager-controls button{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+.pager-controls button:hover{background:var(--tint);color:var(--wine)}
+.pager-controls button[aria-current="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600}
+.empty{display:grid;gap:8px;justify-items:start;padding:20px;border:1px dashed var(--border);border-radius:4px;background:var(--page)}
+.empty p{color:var(--muted);font-size:13px;max-width:64ch}
+footer{color:var(--muted);font-size:12px;padding:16px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1023px){
+  .filters{grid-template-columns:1fr 1fr}
+  .filters label:first-child{grid-column:1/-1}
+}
+
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-size:12px;color:var(--muted);margin-bottom:8px}
+.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.specimen{display:grid;grid-template-columns:minmax(0,260px) minmax(0,620px);gap:24px;align-items:start;padding:24px;margin-top:24px;background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D}
+.specimen-note h2{font-size:18px}
+.specimen-note p{color:var(--muted);font-size:13px;margin-top:8px}
+.specimen-note ul{display:grid;gap:8px;margin-top:12px}
+.specimen-note li{font-size:12px;color:var(--muted);padding-left:12px;border-left:2px solid var(--border);line-height:1.5}
+.specimen-note li b{color:var(--ink);font-weight:600}
+.drawer{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 20px 50px #24212433;overflow:hidden}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid var(--border)}
+.drawer-head h2{font-size:18px;font-weight:600}
+.drawer-head p{color:var(--muted);font-size:12px;margin-top:4px}
+.drawer-close{border:1px solid var(--border);color:var(--muted);min-width:44px;min-height:44px;padding:0 10px;font-size:16px;line-height:1}
+.drawer-body{padding:24px;display:grid;gap:16px}
+.drawer-foot{display:flex;justify-content:flex-end;gap:12px;padding:16px 24px;border-top:1px solid var(--border);background:var(--page)}
+.fields{display:grid;gap:12px}
+.field-row{border:1px solid var(--border);border-radius:4px;padding:12px;display:grid;grid-template-columns:1.4fr .8fr .7fr 1fr auto;gap:8px;align-items:end}
+.field-row.two{grid-template-columns:1.4fr .8fr 1fr auto}
+.field-row label{font-size:11px}
+.field-row input,.field-row select{min-height:44px;padding:8px 10px;font-size:12px}
+@media(max-width:1023px){.specimen{grid-template-columns:1fr}.field-row,.field-row.two{grid-template-columns:1fr 1fr}}
+/*ENDCSS*/
+.offer-sections{display:grid;gap:16px;min-width:0}
+.offer-section{display:grid;gap:8px;min-width:0}
+.offer-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.offer-section-head h3{font-size:15px;font-weight:600}
+.offer-filters{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr);gap:12px;min-width:0}
+.offer-list{display:grid;gap:8px;min-width:0}
+.offer-row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;border:1px solid var(--border);border-radius:4px;padding:10px 12px;background:var(--surface);min-height:44px}
+.offer-row input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--wine)}
+.offer-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.offer-row strong{font-size:13px;font-weight:600}
+.offer-row small{color:var(--muted);font-size:12px}
+
+.overlay-board{max-width:1400px;margin:0 auto;padding:32px 24px 40px;display:grid;gap:24px}
+.board-heading h1{font-size:22px;font-weight:600;letter-spacing:-.015em}
+.board-heading p{color:var(--muted);font-size:13px;max-width:74ch;margin-top:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+.overlay-card{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D;padding:16px;display:grid;gap:8px}
+.overlay-card h2{font-size:16px;font-weight:600}
+.overlay-card .cap{color:var(--muted);font-size:12px}
+.stage{position:relative;height:860px;background:var(--page);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.ghost{position:absolute;inset:0;padding:16px;display:grid;gap:10px;align-content:start}
+.ghost i{display:block;height:36px;background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.scrim{position:absolute;inset:0;background:rgb(36 33 36 / 45%)}
+.modal{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(400px,calc(100% - 32px));background:var(--surface);border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);padding:24px;display:grid;gap:16px}
+.modal h2{font-size:18px;font-weight:600}
+.modal p{color:var(--muted);font-size:13px}
+.note{margin:0;padding:12px;background:var(--tint);border-left:2px solid var(--wine);font-size:13px;line-height:1.6;color:var(--ink)}
+.modal-actions{display:flex;justify-content:flex-end;gap:12px}
+.danger{border-color:var(--short-ink);color:var(--short-ink);font-weight:600}
+.danger:hover{background:var(--short-bg)}
+.drawer.overlay{position:absolute;top:0;right:0;bottom:0;width:min(440px,100%);border-radius:0;border:0;border-left:1px solid var(--border);box-shadow:0 20px 50px #24212433;z-index:2;display:flex;flex-direction:column}
+.drawer.overlay .drawer-body{flex:1;min-height:0;overflow:auto;align-content:start}
+.pager.pager-compact{display:grid;gap:10px}
+.pager-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pager-row label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.pager-row select{width:auto;min-width:88px;padding:8px 10px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.branch{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid var(--border);border-radius:4px;padding:10px 12px;background:var(--surface);margin-bottom:8px}
+.branch input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--wine)}
+.branch strong{font-size:13px;display:block}
+.branch small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
+.branch-vals{font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;line-height:1.5}
+.field-inline{display:grid;gap:8px;font-size:12px;color:var(--muted)}
+@media(max-width:1100px){.grid2{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/*EX4*/
+</style>
+</head>
+<body>
+<div class="overlay-board">
+  <div class="board-heading">
+    <h1>Estados superpuestos del catálogo</h1>
+    <p>Modales y drawers que no se ven en las pantallas base. La pantalla de fondo queda atenuada, el foco queda atrapado dentro del panel y Escape lo cierra.</p>
+  </div>
+  <div class="grid2">
+    <section class="overlay-card" aria-labelledby="ov-retiro">
+      <h2 id="ov-retiro">Modal · confirmar retiro</h2>
+      <p class="cap">Retiro de una batería desde Baterías. Confirmación de un paso.</p>
+      <div class="stage">
+        <div class="ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="retiro-title">
+          <h2 id="retiro-title">Retirar CAR NS40ZL</h2>
+          <p>La batería sale del catálogo y deja de ofrecerse en el punto de venta.</p>
+          <p class="note">Las ventas, los ingresos y los movimientos que ya nombran esta batería se conservan: retirar no borra el historial.</p>
+          <div class="modal-actions">
+            <button type="button" class="quiet" data-demo>Cancelar</button>
+            <button type="button" class="danger" data-demo>Retirar batería</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="overlay-card" aria-labelledby="ov-precio">
+      <h2 id="ov-precio">Drawer · editar precios</h2>
+      <p class="cap">Edición de precios mínimos y sugeridos por sucursal sin abandonar la lista.</p>
+      <div class="stage">
+        <div class="ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="drawer overlay" role="dialog" aria-modal="true" aria-labelledby="precio-title">
+          <div class="drawer-head">
+            <div>
+              <h2 id="precio-title">Precios de CAR NS40ZL</h2>
+              <p>35 Ah · Polaridad L · 6 meses de garantía</p>
+            </div>
+            <button type="button" class="drawer-close" aria-label="Cerrar">×</button>
+          </div>
+          <div class="drawer-body">
+            <div class="pair">
+              <label>Precio mínimo de venta<input type="text" inputmode="decimal" value="85000"></label>
+              <label>Precio sugerido de venta<input type="text" inputmode="decimal" value="96000"></label>
+            </div>
+            <label>Precio mayorista<input type="text" inputmode="decimal" placeholder="—"></label>
+            <fieldset>
+              <legend>Destinos a los que se aplica este precio</legend>
+              <label class="branch">
+                <input type="checkbox" checked aria-label="Aplicar a Sucursal A">
+                <span><strong>Sucursal A</strong><small>Activa</small></span>
+                <span class="branch-vals">mín $ 85.000 · sug $ 96.000</span>
+              </label>
+              <label class="branch">
+                <input type="checkbox" checked aria-label="Aplicar a Sucursal B">
+                <span><strong>Sucursal B</strong><small>Activa</small></span>
+                <span class="branch-vals">mín $ 88.000 · sug $ 99.000</span>
+              </label>
+              <label class="branch">
+                <input type="checkbox" aria-label="Aplicar a Sucursal C">
+                <span><strong>Sucursal C</strong><small>Sin precio</small></span>
+                <span class="branch-vals">—</span>
+              </label>
+            </fieldset>
+            <p class="note">Se van a reemplazar 2 precios existentes. Sucursal B hoy vende a $ 99.000 y quedará en $ 96.000. Las sucursales sin tildar no se tocan.</p>
+          </div>
+          <div class="drawer-foot">
+            <button type="button" class="quiet" data-demo>Cancelar</button>
+            <button type="button" class="primary" data-demo>Aplicar a 2 sucursales</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="overlay-card" aria-labelledby="ov-offer">
+      <h2 id="ov-offer">Drawer · OfferEditor del proveedor</h2>
+      <p class="cap">Asignados primero, luego el catálogo disponible con búsqueda por tipo y páginas de 10 a 100.</p>
+      <div class="stage">
+        <div class="ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="drawer overlay" role="dialog" aria-modal="true" aria-labelledby="offer-ov-title">
+          <div class="drawer-head">
+            <div>
+              <h2 id="offer-ov-title">Productos que ofrece Willard</h2>
+              <p>Proveedor activo · María Gómez</p>
+            </div>
+            <button type="button" class="drawer-close" aria-label="Cerrar">×</button>
+          </div>
+          <div class="drawer-body">
+            <p class="hint">Guardar reemplaza el conjunto completo. Quitar un producto no borra los ingresos ya registrados.</p>
+            <div class="offer-sections">
+              <div class="offer-section" aria-labelledby="offer-assigned-title">
+                <div class="offer-section-head">
+                  <h3 id="offer-assigned-title">Asignados</h3>
+                  <span class="tag">3 productos</span>
+                </div>
+                <div class="offer-list" role="group" aria-label="Productos asignados">
+                  <label class="offer-row"><input type="checkbox" checked aria-label="Ofrecer Willard NS40ZL"><span class="offer-name"><strong>Willard NS40ZL</strong><small>35 Ah · Izquierda [L]</small></span></label>
+                  <label class="offer-row"><input type="checkbox" checked aria-label="Ofrecer Willard 12N24"><span class="offer-name"><strong>Willard 12N24</strong><small>45 Ah · Derecha [R]</small></span></label>
+                  <label class="offer-row"><input type="checkbox" checked aria-label="Ofrecer Agua acidulada"><span class="offer-name"><strong>Agua acidulada</strong><small>Otro producto</small></span></label>
+                </div>
+              </div>
+              <div class="offer-section" aria-labelledby="offer-available-title">
+                <div class="offer-section-head">
+                  <h3 id="offer-available-title">Catálogo disponible</h3>
+                  <span class="tag">24 entradas</span>
+                </div>
+                <div class="offer-filters">
+                  <label>Buscar en el catálogo<input type="search" placeholder="Willard 12N24"></label>
+                  <label>Tipo<select><option selected>Todos</option><option>Baterías</option><option>Otros productos</option></select></label>
+                </div>
+                <div class="offer-list" role="group" aria-label="Productos disponibles para asignar">
+                  <label class="offer-row"><input type="checkbox" aria-label="Ofrecer Willard 55D23L"><span class="offer-name"><strong>Willard 55D23L</strong><small>45 Ah · Izquierda [L]</small></span></label>
+                  <label class="offer-row"><input type="checkbox" aria-label="Ofrecer Electrolito preparado"><span class="offer-name"><strong>Electrolito preparado</strong><small>Otro producto</small></span></label>
+                  <label class="offer-row"><input type="checkbox" aria-label="Ofrecer Willard 65D26L"><span class="offer-name"><strong>Willard 65D26L</strong><small>65 Ah · Izquierda [L]</small></span></label>
+                </div>
+                <div class="pager pager-compact" aria-label="Paginación del catálogo del proveedor">
+                  <div class="pager-row">
+                    <p class="pager-info">Mostrando <b>1–10</b> de <b>24</b> entradas</p>
+                    <label>Por página
+                      <select aria-label="Resultados por página"><option selected>10</option><option>25</option><option>50</option><option>100</option></select>
+                    </label>
+                  </div>
+                  <div class="pager-controls">
+                    <button type="button" data-demo>Anterior</button>
+                    <button type="button" aria-current="true">1</button>
+                    <button type="button" data-demo>2</button>
+                    <button type="button" data-demo>3</button>
+                    <button type="button" data-demo>Siguiente</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button type="button" class="quiet" data-demo>Cancelar</button>
+            <button type="button" class="primary" data-demo>Guardar asignación</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="overlay-card" aria-labelledby="ov-umbrales">
+      <h2 id="ov-umbrales">Drawer · umbrales de stock bajo</h2>
+      <p class="cap">Par global para todas las sucursales; se abre desde el botón Umbrales de stock en Precios.</p>
+      <div class="stage">
+        <div class="ghost" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="drawer overlay" role="dialog" aria-modal="true" aria-labelledby="umbrales-title">
+          <div class="drawer-head">
+            <div>
+              <h2 id="umbrales-title">Umbrales de stock bajo</h2>
+              <p>Almacén · valores globales</p>
+            </div>
+            <button type="button" class="drawer-close" aria-label="Cerrar">×</button>
+          </div>
+          <div class="drawer-body">
+            <p class="hint">Por debajo de estos valores, la sucursal marca el producto como stock bajo.</p>
+            <label>Baterías (unidades)<input type="text" inputmode="numeric" value="4"></label>
+            <label>Otros productos (unidades)<input type="text" inputmode="numeric" value="6"></label>
+            <p class="note">Valores guardados: 4 unidades en baterías y 6 en otros productos.</p>
+          </div>
+          <div class="drawer-foot">
+            <button type="button" class="quiet" data-demo>Cancelar</button>
+            <button type="button" class="primary" data-demo>Guardar umbrales</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <footer>Los drawers ocupan el lateral derecho con 440 px y fondo atenuado; los modales se centran con 400 px.</footer>
+</div>
+</body>
+</html>

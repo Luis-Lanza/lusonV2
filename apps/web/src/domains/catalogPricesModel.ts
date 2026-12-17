@@ -122,7 +122,7 @@ export const catalogKindLabels: Record<CatalogKind, string> = { battery: 'Bater√
 /** The first column of the matrix: the identity the row of that kind carries. */
 export const catalogKindColumns: Record<CatalogKind, string> = { battery: 'Bater√≠a', other: 'Producto' };
 
-export const catalogPricesPageSizes: readonly number[] = [10, 25, 50];
+export const catalogPricesPageSizes: readonly number[] = [10, 25, 50, 100];
 export const catalogPricesDefaultPageSize = 10;
 export const catalogPricesMaxPage = 1_000_000;
 export const catalogPricesMaxBranches = 50;
@@ -431,7 +431,7 @@ function productRow(value: unknown, branchIDs: ReadonlySet<number>, branchCount:
 export function parseCatalogPrices(raw: string): CatalogPricesPage {
   const record = fields(decode(raw), ['branches', 'rows', 'page', 'page_size', 'total']);
   const page = integer(record.page, 1, catalogPricesMaxPage);
-  const page_size = integer(record.page_size, 10, 50);
+  const page_size = integer(record.page_size, 10, 100);
   if (!catalogPricesPageSizes.includes(page_size)) return invalidResponse();
   const total = integer(record.total, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.branches)) return invalidResponse();
@@ -493,7 +493,7 @@ function wholesaleRow(value: unknown): WholesalePriceRow {
 export function parseWholesalePrices(raw: string): WholesalePricesPage {
   const record = fields(decode(raw), ['rows', 'page', 'page_size', 'total']);
   const page = integer(record.page, 1, catalogPricesMaxPage);
-  const page_size = integer(record.page_size, 10, 50);
+  const page_size = integer(record.page_size, 10, 100);
   if (!catalogPricesPageSizes.includes(page_size)) return invalidResponse();
   const total = integer(record.total, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.rows) || record.rows.length > page_size) return invalidResponse();

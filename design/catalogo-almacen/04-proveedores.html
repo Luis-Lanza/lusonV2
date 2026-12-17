@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Catálogo del almacén, Proveedores: tabla ordenada con contacto, productos que ofrece y acciones; alta y edición en drawer, asignación en el OfferEditor de 05.">
+<title>Catálogo · Proveedores · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:15px;font-weight:600}
+p{line-height:1.6}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:8px;font-size:12px;color:var(--muted);min-width:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px 0 16px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 24px 40px;max-width:1600px}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:8px 0 16px;flex-wrap:wrap}
+.heading h1{margin-top:4px}
+.heading p{color:var(--muted);font-size:13px;max-width:74ch;margin-top:4px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:0 12px;min-height:44px;white-space:nowrap;font-size:13px}
+.tabs button[aria-selected="true"]{border-bottom-color:var(--wine);color:var(--wine);font-weight:600}
+.tabs button:hover{background:var(--tint)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:24px;box-shadow:0 1px 2px #2421240D;display:grid;gap:16px;min-width:0}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:16px;min-width:0}
+.panel-head h2{font-size:18px;font-weight:600}
+.panel-head p{color:var(--muted);font-size:12px;margin-top:4px}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.chip{display:inline-block;padding:3px 8px;border:1px solid var(--border);border-radius:3px;background:var(--page);color:var(--muted);font-size:11px;white-space:nowrap}
+.chip.ok{background:var(--tint);border-color:var(--border);color:var(--wine);font-weight:600}
+.chip.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink);border-style:dashed}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.filters{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr);gap:12px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+caption{text-align:left;color:var(--muted);font-size:12px;padding-bottom:8px}
+th{text-align:left;background:var(--page);color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle;text-align:left}
+tbody tr:hover{background:var(--page)}
+td strong{display:block;font-size:13px}
+td small{display:block;margin-top:3px;color:var(--muted);font-size:12px}
+col.w-supplier{width:38%}
+col.w-offers{width:30%}
+col.w-actions{width:32%}
+.name-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.row-actions{display:flex;gap:8px;flex-wrap:wrap}
+.row-action{color:var(--wine);font-weight:600;border:1px solid var(--border);background:var(--surface);min-height:44px;padding:8px 12px;font-size:12px;white-space:nowrap}
+.row-action:hover{background:var(--tint);border-color:var(--wine)}
+.row-action.retire{color:var(--short-ink);border-color:var(--border)}
+.row-action.retire:hover{background:var(--short-bg);border-color:var(--short-border)}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.pager-info{font-size:12px;color:var(--muted)}
+.pager-info b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pager-controls label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+.pager-controls select{width:auto;min-width:92px;padding:8px 10px}
+.pager-controls button{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+.pager-controls button:hover{background:var(--tint);color:var(--wine)}
+.pager-controls button[aria-current="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600}
+.empty{display:grid;gap:8px;justify-items:start;padding:20px;border:1px dashed var(--border);border-radius:4px;background:var(--page)}
+.empty p{color:var(--muted);font-size:13px;max-width:64ch}
+footer{color:var(--muted);font-size:12px;padding:16px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:1023px){
+  .filters{grid-template-columns:1fr 1fr}
+  .filters label:first-child{grid-column:1/-1}
+}
+
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-size:12px;color:var(--muted);margin-bottom:8px}
+.hint{color:var(--muted);font-size:12px;line-height:1.6}
+.specimen{display:grid;grid-template-columns:minmax(0,260px) minmax(0,620px);gap:24px;align-items:start;padding:24px;margin-top:24px;background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D}
+.specimen-note h2{font-size:18px}
+.specimen-note p{color:var(--muted);font-size:13px;margin-top:8px}
+.specimen-note ul{display:grid;gap:8px;margin-top:12px}
+.specimen-note li{font-size:12px;color:var(--muted);padding-left:12px;border-left:2px solid var(--border);line-height:1.5}
+.specimen-note li b{color:var(--ink);font-weight:600}
+.drawer{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 20px 50px #24212433;overflow:hidden}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid var(--border)}
+.drawer-head h2{font-size:18px;font-weight:600}
+.drawer-head p{color:var(--muted);font-size:12px;margin-top:4px}
+.drawer-close{border:1px solid var(--border);color:var(--muted);min-width:44px;min-height:44px;padding:0 10px;font-size:16px;line-height:1}
+.drawer-body{padding:24px;display:grid;gap:16px}
+.drawer-foot{display:flex;justify-content:flex-end;gap:12px;padding:16px 24px;border-top:1px solid var(--border);background:var(--page)}
+@media(max-width:1023px){.specimen{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>Inventario</button>
+      <button type="button" data-demo>Transferencias</button>
+      <button type="button" data-demo>Ingresos</button>
+      <button type="button" data-demo>Ajustes</button>
+      <button type="button" class="active" aria-current="page">Catálogo</button>
+      <button type="button" data-demo>Administración</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacén</strong><small>Almacén · Administrador</small></div>
+</aside>
+<header class="top"><strong>Catálogo de proveedores</strong><span>Almacén / Proveedores</span></header>
+<main id="main">
+  <div class="crumb">Catálogo / Proveedores</div>
+  <div class="heading">
+    <div>
+      <h1>Proveedores del almacén</h1>
+      <p>El Almacén crea, edita y retira sus proveedores y les asigna los productos del catálogo que ofrecen. Un proveedor retirado deja de estar disponible en Ingresos y sus documentos ya registrados se siguen leyendo.</p>
+    </div>
+    <button type="button" class="primary" data-demo>Nuevo proveedor</button>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Secciones del catálogo">
+    <button type="button" role="tab" aria-selected="false">Precios</button>
+    <button type="button" role="tab" aria-selected="false">Baterías</button>
+    <button type="button" role="tab" aria-selected="false">Otros productos</button>
+    <button type="button" role="tab" aria-selected="true">Proveedores</button>
+    <button type="button" role="tab" aria-selected="false">Motivos de caja</button>
+  </div>
+  <section class="panel" aria-labelledby="prov-listado">
+    <div class="panel-head">
+      <div>
+        <h2 id="prov-listado">Proveedores</h2>
+        <p>Activos primero y retirados al final. Cada fila reúne el contacto, los productos que ofrece y sus acciones.</p>
+      </div>
+      <span class="tag">6 proveedores</span>
+    </div>
+    <div class="filters">
+      <label>Buscar proveedor<input type="search" placeholder="Willard, María Gómez"></label>
+      <label>Estado<select><option selected>Todos</option><option>Activos</option><option>Retirados</option></select></label>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <caption class="muted">Proveedores del almacén con los productos que ofrece cada uno. Retirar es de una sola vía.</caption>
+        <colgroup><col class="w-supplier"><col class="w-offers"><col class="w-actions"></colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Proveedor</th>
+            <th scope="col">Productos que ofrece</th>
+            <th scope="col">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <div class="name-line"><strong>Willard</strong><span class="chip ok">Activo</span></div>
+              <small>María Gómez</small>
+            </td>
+            <td>
+              <strong>3 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span><span class="chip">Otros productos</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <div class="name-line"><strong>TOYO</strong><span class="chip ok">Activo</span></div>
+              <small>Jorge Ruiz</small>
+            </td>
+            <td>
+              <strong>12 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <div class="name-line"><strong>CAR</strong><span class="chip ok">Activo</span></div>
+              <small>Lucía Pérez</small>
+            </td>
+            <td>
+              <strong>8 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <div class="name-line"><strong>HYBRID</strong><span class="chip ok">Activo</span></div>
+              <small>Sin contacto</small>
+            </td>
+            <td>
+              <div class="chips"><span class="chip short">Sin productos asignados</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <div class="name-line"><strong>VOLTA</strong><span class="chip ok">Activo</span></div>
+              <small>Carlos Díaz</small>
+            </td>
+            <td>
+              <strong>4 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span></div>
+            </td>
+            <td>
+              <div class="row-actions"><button type="button" class="row-action" data-demo>Asignar productos</button><button type="button" class="row-action" data-demo>Editar</button><button type="button" class="row-action retire" data-demo>Retirar</button></div>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <div class="name-line"><strong>DUNCAN</strong><span class="chip short">Retirado</span></div>
+              <small>Sin contacto</small>
+            </td>
+            <td>
+              <strong>2 productos</strong>
+              <div class="chips"><span class="chip">Baterías</span></div>
+            </td>
+            <td>
+              <div class="chips"><span class="chip short">Solo lectura</span></div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager" aria-label="Paginación de proveedores">
+      <p class="pager-info">Mostrando <b>1–6</b> de <b>6</b> proveedores</p>
+      <div class="pager-controls">
+        <label>Por página
+          <select aria-label="Resultados por página"><option selected>10</option><option>25</option><option>50</option><option>100</option></select>
+        </label>
+        <button type="button" disabled>Anterior</button>
+        <button type="button" aria-current="true">1</button>
+        <button type="button" disabled>Siguiente</button>
+      </div>
+    </div>
+  </section>
+  <section class="specimen" aria-labelledby="prov-drawer-title">
+    <div class="specimen-note">
+      <h2 id="prov-drawer-title">Alta y edición en drawer</h2>
+      <p>«Nuevo proveedor» y «Editar» comparten el mismo panel lateral: nombre y contacto, con el listado visible detrás.</p>
+      <ul>
+        <li><b>Nombre:</b> obligatorio, entre 3 y 64 caracteres y único entre los proveedores activos.</li>
+        <li><b>Contacto:</b> opcional, hasta 200 caracteres; si queda vacío la tabla muestra «Sin contacto».</li>
+        <li><b>Productos:</b> se asignan aparte con «Asignar productos»; el OfferEditor es el drawer del tablero de modales.</li>
+        <li><b>Retirar:</b> se confirma antes de ejecutarse; es de una sola vía y los documentos que nombran al proveedor se siguen leyendo.</li>
+      </ul>
+    </div>
+    <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="prov-edit-title">
+      <div class="drawer-head">
+        <div>
+          <h2 id="prov-edit-title">Editar Willard</h2>
+          <p>Proveedor activo · 3 productos asignados</p>
+        </div>
+        <button type="button" class="drawer-close" aria-label="Cerrar">×</button>
+      </div>
+      <div class="drawer-body">
+        <label>Nombre<input type="text" value="Willard"></label>
+        <label>Contacto<input type="text" value="María Gómez" placeholder="Sin contacto"></label>
+        <p class="hint">El nombre es único entre los proveedores activos. Los productos que ofrece se conservan y se asignan aparte.</p>
+      </div>
+      <div class="drawer-foot">
+        <button type="button" class="quiet" data-demo>Cancelar</button>
+        <button type="button" class="primary" data-demo>Guardar cambios</button>
+      </div>
+    </div>
+  </section>
+  <footer>Retirar es de una sola vía: un proveedor retirado no se reactiva, deja de poder recibir productos nuevos y sus documentos pasados lo siguen nombrando.</footer>
+</main>
+</body>
+</html>

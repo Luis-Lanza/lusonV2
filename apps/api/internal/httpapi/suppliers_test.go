@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -550,8 +551,11 @@ func TestSuppliersFraming(t *testing.T) {
 		{name: "offers_duplicate_key", r: f.request(1, http.MethodPut, "/api/suppliers/1/offers", `{"catalog_entry_ids":[],"catalog_entry_ids":[]}`), status: 400, code: "invalid_request"},
 		{name: "offers_too_many", r: f.request(1, http.MethodPut, "/api/suppliers/1/offers",
 			`{"catalog_entry_ids":[`+strings.Repeat("1,", supplierMaxOffers)+`1]}`), status: 400, code: "invalid_request"},
-		{name: "query_unknown_key", r: f.request(1, http.MethodGet, "/api/suppliers?search=Norte", ""), status: 400, code: "invalid_request"},
+		{name: "query_unknown_key", r: f.request(1, http.MethodGet, "/api/suppliers?brand=Norte", ""), status: 400, code: "invalid_request"},
 		{name: "query_duplicate_key", r: f.request(1, http.MethodGet, "/api/suppliers?page=1&page=2", ""), status: 400, code: "invalid_request"},
+		{name: "query_status_unknown", r: f.request(1, http.MethodGet, "/api/suppliers?status=activos", ""), status: 400, code: "invalid_request"},
+		{name: "query_search_long", r: f.request(1, http.MethodGet, "/api/suppliers?search="+long, ""), status: 400, code: "invalid_request"},
+		{name: "query_page_size_bound", r: f.request(1, http.MethodGet, "/api/suppliers?page_size=101", ""), status: 400, code: "invalid_request"},
 		{name: "query_empty_value", r: f.request(1, http.MethodGet, "/api/suppliers?page=", ""), status: 400, code: "invalid_request"},
 		{name: "query_zero_page", r: f.request(1, http.MethodGet, "/api/suppliers?page=0", ""), status: 400, code: "invalid_request"},
 		{name: "query_padded_page", r: f.request(1, http.MethodGet, "/api/suppliers?page=01", ""), status: 400, code: "invalid_request"},
@@ -559,7 +563,13 @@ func TestSuppliersFraming(t *testing.T) {
 		{name: "catalog_all_kind", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?kind=all", ""), status: 400, code: "invalid_request"},
 		{name: "catalog_unknown_kind", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?kind=Battery", ""), status: 400, code: "invalid_request"},
 		{name: "catalog_long_search", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?search="+long, ""), status: 400, code: "invalid_request"},
-		{name: "catalog_page", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?page=2", ""), status: 400, code: "invalid_request"},
+		{name: "catalog_zero_page", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?page=0", ""), status: 400, code: "invalid_request"},
+		{name: "catalog_padded_page", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?page=01", ""), status: 400, code: "invalid_request"},
+		{name: "catalog_page_size_bound", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?page_size=101", ""), status: 400, code: "invalid_request"},
+		{name: "catalog_supplier_zero", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?supplier_id=0", ""), status: 400, code: "invalid_request"},
+		{name: "catalog_supplier_padded", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?supplier_id=01", ""), status: 400, code: "invalid_request"},
+		{name: "catalog_supplier_text", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?supplier_id=willard", ""), status: 400, code: "invalid_request"},
+		{name: "catalog_supplier_duplicate", r: f.request(1, http.MethodGet, "/api/suppliers/catalog?supplier_id=1&supplier_id=1", ""), status: 400, code: "invalid_request"},
 		{name: "offered_all_kind", r: f.request(1, http.MethodGet, "/api/suppliers/1/catalog?kind=all", ""), status: 400, code: "invalid_request"},
 		{name: "offered_page_size", r: f.request(1, http.MethodGet, "/api/suppliers/1/catalog?page_size=10", ""), status: 400, code: "invalid_request"},
 		{name: "zero_id", r: f.request(1, http.MethodGet, "/api/suppliers/0", ""), status: 400, code: "invalid_request"},
@@ -861,4 +871,220 @@ func TestSuppliersListOrdering(t *testing.T) {
 	if page.Suppliers[1].ID != alfa || !page.Suppliers[1].Retired || page.Suppliers[1].Offers != 0 {
 		t.Fatalf("second row = %+v", page.Suppliers[1])
 	}
+}
+
+// The supplier list admits optional literal search and state filters on top of the
+// frozen page contract: absent filters keep the full active-first listing, and both
+// filters narrow the total and the page together.
+func TestSuppliersListFiltersAndHundred(t *testing.T) {
+	f := suppliersFixture(t)
+	willard := f.created(t, 1, "Willard", "María Gómez")
+	f.created(t, 1, "TOYO", "Jorge Ruiz")
+	car := f.created(t, 1, "CAR", "María Gómez")
+	duncan := f.created(t, 1, "DUNCAN", "")
+	for i := 0; i < 8; i++ {
+		f.created(t, 1, fmt.Sprintf("A%02d", i+1), "")
+	}
+	if w := f.serve(t, f.request(1, http.MethodDelete, fmt.Sprintf("/api/suppliers/%d", duncan), "")); w.Code != http.StatusNoContent {
+		t.Fatalf("retire answered %d", w.Code)
+	}
+	type listPage struct {
+		Suppliers []struct {
+			ID      int64  `json:"id"`
+			Name    string `json:"name"`
+			Retired bool   `json:"retired"`
+		} `json:"suppliers"`
+		Page           int   `json:"page"`
+		PageSize       int   `json:"page_size"`
+		TotalSuppliers int64 `json:"total_suppliers"`
+	}
+	read := func(target string) listPage {
+		t.Helper()
+		w := f.serve(t, f.request(1, http.MethodGet, target, ""))
+		var page listPage
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("%s answered %d %s", target, w.Code, w.Body.String())
+		}
+		return page
+	}
+
+	// Search reads both the name and the contact, case-insensitively and literally.
+	contact := read("/api/suppliers?search=" + url.QueryEscape("Gómez") + "&page=1&page_size=100")
+	if contact.Page != 1 || contact.PageSize != 100 || contact.TotalSuppliers != 2 || len(contact.Suppliers) != 2 ||
+		contact.Suppliers[0].ID != car || contact.Suppliers[1].ID != willard ||
+		contact.Suppliers[0].Retired || contact.Suppliers[1].Retired {
+		t.Fatalf("contact search = %+v", contact)
+	}
+	named := read("/api/suppliers?search=will")
+	if named.TotalSuppliers != 1 || len(named.Suppliers) != 1 || named.Suppliers[0].ID != willard {
+		t.Fatalf("name search = %+v", named)
+	}
+	literal := read("/api/suppliers?search=%25")
+	if literal.TotalSuppliers != 0 || len(literal.Suppliers) != 0 {
+		t.Fatalf("a literal percent search widened the listing: %+v", literal)
+	}
+
+	active := read("/api/suppliers?status=active&page=1&page_size=100")
+	if active.TotalSuppliers != 11 || len(active.Suppliers) != 11 {
+		t.Fatalf("active filter = %+v", active)
+	}
+	for _, row := range active.Suppliers {
+		if row.Retired {
+			t.Fatalf("active filter published a retired row: %+v", row)
+		}
+	}
+	retired := read("/api/suppliers?status=retired&page=1&page_size=100")
+	if retired.TotalSuppliers != 1 || len(retired.Suppliers) != 1 || retired.Suppliers[0].ID != duncan || !retired.Suppliers[0].Retired {
+		t.Fatalf("retired filter = %+v", retired)
+	}
+	all := read("/api/suppliers?status=all&page=1&page_size=100")
+	if all.TotalSuppliers != 12 || len(all.Suppliers) != 12 || !all.Suppliers[11].Retired || all.Suppliers[11].ID != duncan {
+		t.Fatalf("all filter = %+v", all)
+	}
+	combined := read("/api/suppliers?status=active&search=" + url.QueryEscape("Gómez") + "&page=1&page_size=100")
+	if combined.TotalSuppliers != 2 || len(combined.Suppliers) != 2 {
+		t.Fatalf("combined filters = %+v", combined)
+	}
+	second := read("/api/suppliers?status=active&page=2&page_size=10")
+	if second.Page != 2 || second.PageSize != 10 || second.TotalSuppliers != 11 || len(second.Suppliers) != 1 ||
+		second.Suppliers[0].Name != "Willard" || second.Suppliers[0].Retired {
+		t.Fatalf("filtered second page = %+v", second)
+	}
+}
+
+// The assignable catalogue admits the page and an optional supplier ordering hint:
+// the entries assigned to that supplier come first, then the rest in ascending entry
+// id order, while kind, literal search and total_entries keep answering the same set.
+func TestSuppliersCatalogPagingAndOrdering(t *testing.T) {
+	f := suppliersFixture(t)
+	supplier := f.created(t, 1, "Willard", "")
+	w := f.serve(t, f.request(1, http.MethodPut, fmt.Sprintf("/api/suppliers/%d/offers", supplier),
+		fmt.Sprintf(`{"catalog_entry_ids":[80,%d]}`, f.product)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("assign offers answered %d %s", w.Code, w.Body.String())
+	}
+
+	// The default page size stays the historical 50 and the legacy framing carries no
+	// page echo when the request did not supply one.
+	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/catalog?kind=other&search=acidulada", ""))
+	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+		`"page_size":50,"total_entries":1}`+"\n", f.product))
+
+	type catalogPage struct {
+		Entries []struct {
+			CatalogEntryID int64  `json:"catalog_entry_id"`
+			Kind           string `json:"kind"`
+		} `json:"entries"`
+		Page         int   `json:"page"`
+		PageSize     int   `json:"page_size"`
+		TotalEntries int64 `json:"total_entries"`
+	}
+	read := func(target string) catalogPage {
+		t.Helper()
+		w := f.serve(t, f.request(1, http.MethodGet, target, ""))
+		var page catalogPage
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("%s answered %d %s", target, w.Code, w.Body.String())
+		}
+		return page
+	}
+	ids := func(page catalogPage) []int64 {
+		out := make([]int64, 0, len(page.Entries))
+		for _, entry := range page.Entries {
+			out = append(out, entry.CatalogEntryID)
+		}
+		return out
+	}
+	equal := func(got, want []int64) bool {
+		if len(got) != len(want) {
+			return false
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				return false
+			}
+		}
+		return true
+	}
+
+	assigned := fmt.Sprintf("/api/suppliers/catalog?supplier_id=%d", supplier)
+	first := read(assigned + "&page=1&page_size=10")
+	if first.Page != 1 || first.PageSize != 10 || first.TotalEntries != 97 || len(first.Entries) != 10 ||
+		!equal(ids(first), []int64{80, f.product, 1, 2, 3, 4, 5, 6, 7, 8}) {
+		t.Fatalf("assigned-first first page = %+v ids %v", first, ids(first))
+	}
+	second := read(assigned + "&page=2&page_size=10")
+	if second.Page != 2 || second.PageSize != 10 || second.TotalEntries != 97 || len(second.Entries) != 10 ||
+		!equal(ids(second), []int64{9, 10, 11, 12, 13, 14, 15, 16, 17, 18}) {
+		t.Fatalf("assigned-first second page = %+v ids %v", second, ids(second))
+	}
+	if overlap := func() bool {
+		seen := map[int64]bool{}
+		for _, id := range append(ids(first), ids(second)...) {
+			if seen[id] {
+				return true
+			}
+			seen[id] = true
+		}
+		return false
+	}(); overlap {
+		t.Fatal("pages with assigned-first ordering repeated an entry")
+	}
+	base := read("/api/suppliers/catalog?page=1&page_size=10")
+	if base.Page != 1 || base.PageSize != 10 || base.TotalEntries != 97 ||
+		!equal(ids(base), []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
+		t.Fatalf("unordered first page changed = %+v ids %v", base, ids(base))
+	}
+	full := read(assigned + "&page=1&page_size=100")
+	if full.Page != 1 || full.PageSize != 100 || full.TotalEntries != 97 || len(full.Entries) != 97 ||
+		full.Entries[0].CatalogEntryID != 80 || full.Entries[1].CatalogEntryID != f.product ||
+		full.Entries[2].CatalogEntryID != 1 {
+		t.Fatalf("hundred-entry page = %+v first %v", full, ids(full)[:3])
+	}
+	products := read(fmt.Sprintf("/api/suppliers/catalog?kind=other&search=Agua&supplier_id=%d&page=1&page_size=10", supplier))
+	if products.TotalEntries != 1 || !equal(ids(products), []int64{f.product}) {
+		t.Fatalf("kind and search with ordering = %+v ids %v", products, ids(products))
+	}
+	filtered := read(fmt.Sprintf("/api/suppliers/catalog?kind=battery&search=%s&supplier_id=%d&page=1&page_size=10",
+		url.QueryEscape("NS40ZL HTTP"), supplier))
+	if filtered.TotalEntries != 1 || !equal(ids(filtered), []int64{f.battery}) {
+		t.Fatalf("unassigned matching filter = %+v ids %v", filtered, ids(filtered))
+	}
+	unknown := read(fmt.Sprintf("/api/suppliers/catalog?supplier_id=%d&page=1&page_size=10", supplier+1000))
+	if unknown.TotalEntries != 97 || !equal(ids(unknown), []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
+		t.Fatalf("unknown supplier ordering hint = %+v ids %v", unknown, ids(unknown))
+	}
+	beyond := read(assigned + "&page=100&page_size=10")
+	if beyond.Page != 100 || beyond.PageSize != 10 || beyond.TotalEntries != 97 || len(beyond.Entries) != 0 {
+		t.Fatalf("page beyond the last one = %+v", beyond)
+	}
+}
+
+// The assignable catalogue keeps the legacy response framing exactly when the request
+// omits the page parameter, so the shipped strict web parser keeps decoding it; the
+// page echo appears only when the caller actually supplied a page.
+func TestSuppliersCatalogLegacyAndPageFraming(t *testing.T) {
+	f := suppliersFixture(t)
+	legacy := f.serve(t, f.request(1, http.MethodGet,
+		"/api/suppliers/catalog?kind=other&search=acidulada&page_size=10", ""))
+	f.expect(t, legacy, http.StatusOK, fmt.Sprintf(
+		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page_size":10,"total_entries":1}`+"\n", f.product))
+
+	legacyHundred := f.serve(t, f.request(1, http.MethodGet,
+		"/api/suppliers/catalog?kind=other&search=acidulada&page_size=100", ""))
+	f.expect(t, legacyHundred, http.StatusOK, fmt.Sprintf(
+		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page_size":100,"total_entries":1}`+"\n", f.product))
+
+	paged := f.serve(t, f.request(1, http.MethodGet,
+		"/api/suppliers/catalog?kind=other&search=acidulada&page=1&page_size=10", ""))
+	f.expect(t, paged, http.StatusOK, fmt.Sprintf(
+		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page":1,"page_size":10,"total_entries":1}`+"\n", f.product))
+
+	beyond := f.serve(t, f.request(1, http.MethodGet,
+		"/api/suppliers/catalog?kind=other&search=acidulada&page=2&page_size=10", ""))
+	f.expect(t, beyond, http.StatusOK,
+		`{"entries":[],"page":2,"page_size":10,"total_entries":1}`+"\n")
 }

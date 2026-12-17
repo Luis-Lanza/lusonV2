@@ -1,5 +1,5 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { catalogPricesMaxPage, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
+import { catalogPricesMaxPage } from '../../domains/catalogPricesModel';
 import { entryMoneyCents, formatPriceMoney } from '../../shared/money';
 
 // The warehouse's customer book: the businesses the warehouse sells to wholesale. A record
@@ -48,7 +48,7 @@ export type WholesaleBusinessesErrorCode = 'invalid_request' | 'outstanding_bala
 
 export const wholesaleBusinessesMaxID = Number.MAX_SAFE_INTEGER;
 export const wholesaleBusinessesDefaultPageSize = 10;
-export const wholesaleBusinessesPageSizes: readonly number[] = catalogPricesPageSizes;
+export const wholesaleBusinessesPageSizes: readonly number[] = [10, 25, 50];
 /** The search bound is counted in characters, which is the bound the server applies. */
 export const wholesaleBusinessesMaxSearch = 128;
 /** The bounds of the record are the columns' own, restated so a draft never reaches the API. */

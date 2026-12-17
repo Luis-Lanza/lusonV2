@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "chosen": "01-precios.html",
+  "handoffs": {
+    "01-precios.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-16T20:15:42.097Z",
+      "startedAt": "2026-12-16T20:15:50.232Z",
+      "implementedAt": "2026-12-17T14:54:18.569Z",
+      "feature": "odd/tasks/catalogo-almacen-redisenio-visual.md",
+      "note": "Preview local activo en http://127.0.0.1:8080/ con la rama actual.",
+      "previewUrl": "http://127.0.0.1:8080/"
+    }
+  }
+}

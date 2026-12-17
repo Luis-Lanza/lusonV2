@@ -3,8 +3,9 @@ import {
   canonicalCatalogOtherNumber, catalogOtherFieldLabel, catalogOtherFieldsCountLabel,
   catalogOtherProductDraftOf, catalogOtherProductDuplicateFieldMessage, catalogOtherProductFieldNameMessage,
   catalogOtherProductFieldsMessage, catalogOtherProductNameMessage, catalogOtherProductNumberMessage,
-  catalogOtherProductTextMessage, catalogOtherProductUnitMessage, catalogOtherProductsErrorMessages,
-  catalogOtherProductsListUnavailable, catalogOtherProductsPath, matchesCatalogOtherProduct,
+  catalogOtherProductTextMessage, catalogOtherProductUnitMessage, catalogOtherProductsDefaultPageSize,
+  catalogOtherProductsErrorMessages, catalogOtherProductsListUnavailable, catalogOtherProductsPageSizes,
+  catalogOtherProductsPath, matchesCatalogOtherProduct,
   parseCatalogOtherProduct, parseCatalogOtherProductPage, parseCatalogOtherProductsError,
   validCatalogOtherProductsQuery, validateCatalogOtherProductDraft,
   type CatalogOtherProductDraft,
@@ -117,6 +118,17 @@ describe('one created or edited other product', () => {
 });
 
 describe('one page of the other products catalogue', () => {
+  it('offers page sizes 10, 25, 50 and 100 with a default of 10', () => {
+    expect(catalogOtherProductsPageSizes).toEqual([10, 25, 50, 100]);
+    expect(catalogOtherProductsDefaultPageSize).toBe(10);
+    for (const pageSize of [10, 25, 50, 100]) {
+      expect(validCatalogOtherProductsQuery({ ...query, page_size: pageSize })).toBe(true);
+      expect(() => parseCatalogOtherProductPage(JSON.stringify({
+        products: [], page: 1, page_size: pageSize, total_products: 0,
+      }))).not.toThrow();
+    }
+  });
+
   it('admits a page and freezes it', () => {
     const parsed = parseCatalogOtherProductPage(page());
     expect(parsed.page).toBe(1);
@@ -132,11 +144,18 @@ describe('one page of the other products catalogue', () => {
       .toMatchObject({ rows: [], page: 2, page_size: 10, total_products: 10 });
   });
 
+  it('admits the widest page of 100 products', () => {
+    expect(parseCatalogOtherProductPage(JSON.stringify({ products: [], page: 1, page_size: 100, total_products: 100 })))
+      .toMatchObject({ rows: [], page: 1, page_size: 100, total_products: 100 });
+  });
+
   it.each([
     ['an unknown key', page({ page_total: 1 })],
     ['a missing products list', JSON.stringify({ page: 1, page_size: 10, total_products: 0 })],
     ['a products list that is not a list', page({ products: {} })],
     ['a page size outside the contract', page({ page_size: 7 })],
+    ['a page size of 15 outside the contract', page({ page_size: 15 })],
+    ['a page size past the cap of 100', page({ page_size: 101 })],
     ['a page below one', page({ page: 0 })],
     ['more rows than the page holds', page({ products: [JSON.parse(record()), JSON.parse(record({ id: 114 }))] })],
     ['rows past the announced total', page({ total_products: 0 })],
@@ -152,12 +171,16 @@ describe('the frozen listing path', () => {
     expect(catalogOtherProductsPath(query)).toBe('/api/catalog/other-products?page=1&page_size=10');
     expect(catalogOtherProductsPath({ ...query, search: 'Agua acidulada', page: 3, page_size: 25 }))
       .toBe('/api/catalog/other-products?search=Agua+acidulada&page=3&page_size=25');
+    expect(catalogOtherProductsPath({ ...query, page_size: 100 }))
+      .toBe('/api/catalog/other-products?page=1&page_size=100');
   });
 
   it('refuses a query outside the contract', () => {
     expect(validCatalogOtherProductsQuery(query)).toBe(true);
-    for (const broken of [{ ...query, page: 0 }, { ...query, page_size: 7 },
-      { ...query, page: 1_000_001 }, { ...query, search: 'a\0b' }, { ...query, search: 'á'.repeat(129) }]) {
+    expect(validCatalogOtherProductsQuery({ ...query, page_size: 100 })).toBe(true);
+    for (const broken of [{ ...query, page: 0 }, { ...query, page_size: 7 }, { ...query, page_size: 15 },
+      { ...query, page_size: 101 }, { ...query, page: 1_000_001 },
+      { ...query, search: 'a\0b' }, { ...query, search: 'á'.repeat(129) }]) {
       expect(validCatalogOtherProductsQuery(broken)).toBe(false);
       expect(() => catalogOtherProductsPath(broken)).toThrow();
     }

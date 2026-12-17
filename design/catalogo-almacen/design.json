@@ -1,0 +1,49 @@
+{
+  "title": "Catálogo del almacén: rediseño visual para 50–100+ baterías",
+  "brief": "Rediseño visual de las cuatro pantallas de Catálogo del almacén (Precios, Baterías, Otros productos y Proveedores) con la familia visual de Luson: tablas densas, filtros de marca y capacidad, paginación hasta 100, total visible y edicion en drawers y modales.",
+  "feature": "odd/tasks/catalogo-almacen-redisenio-visual.md",
+  "artboards": [
+    {
+      "file": "01-precios.html",
+      "title": "Precios · tabla densa por producto",
+      "tradeoff": "La lista manda: una fila por producto con sucursales con precio y acción para abrir la edición de precios en un drawer lateral. El costo: editar exige abrir el panel y ya no se comparan dos productos a la vez.",
+      "width": 1440,
+      "height": 1080
+    },
+    {
+      "file": "02-baterias.html",
+      "title": "Baterías · escala 50–100 con filtros y páginas de 100",
+      "tradeoff": "Tabla densa con filtros por marca y capacidad, selector de página de 10 a 100 y estado vacío explícito; alta, edición y retiro viven en drawer y modal. El costo: dos pasos para retirar y más controles que una lista simple.",
+      "width": 1440,
+      "height": 1180
+    },
+    {
+      "file": "03-otros-productos.html",
+      "title": "Otros productos · tabla y drawer con campos dinámicos",
+      "tradeoff": "Los campos personalizados se editan en un drawer con filas que se agregan o quitan según el tipo (número con unidad opcional o texto); la tabla muestra los campos como chips. El costo: el alta pide más pasos que un nombre suelto.",
+      "width": 1440,
+      "height": 1480
+    },
+    {
+      "file": "04-proveedores.html",
+      "title": "Proveedores · tabla ordenada, alta y edición en drawer",
+      "tradeoff": "Una tabla manda: proveedor con estado y contacto, productos que ofrece y tres acciones por fila; el alta y la edición comparten drawer con nombre y contacto. El costo: asignar productos sale a otro panel y retirar exige confirmar.",
+      "width": 1440,
+      "height": 1640
+    },
+    {
+      "file": "05-modales-y-drawers.html",
+      "title": "Estados superpuestos: modal, drawer de precios, OfferEditor y umbrales",
+      "tradeoff": "Un solo tablero reúne los cuatro estados que no se ven en las pantallas base, con foco atrapado y fondo atenuado. El OfferEditor separa asignados primero del catálogo disponible con búsqueda por tipo, páginas de 10 a 100 y un solo botón primario. El costo: es una referencia de componentes, no un flujo completo en uso.",
+      "width": 1440,
+      "height": 2160
+    },
+    {
+      "file": "06-angosto-390.html",
+      "title": "Baterías a 390 px",
+      "tradeoff": "Las filas de la tabla pasan a tarjetas apiladas con acciones de 44 px, los filtros se apilan y la paginación se mantiene visible sobre la navegación inferior. El costo: con 100 baterías la página exige más desplazamiento vertical.",
+      "width": 390,
+      "height": 1250
+    }
+  ]
+}

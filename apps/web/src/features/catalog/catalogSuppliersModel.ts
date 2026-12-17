@@ -1,5 +1,5 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { catalogPricesMaxPage, catalogPricesPageSizes } from '../../domains/catalogPricesModel';
+import { catalogPricesMaxPage } from '../../domains/catalogPricesModel';
 
 // The suppliers of the warehouse: who brings the products the catalogue holds.
 // A supplier never offers stock variants: it offers catalogue ENTRIES, so a
@@ -42,16 +42,24 @@ export interface SupplierDetail {
 export interface SupplierCatalogPage {
   readonly entries: readonly SupplierCatalogEntry[];
   readonly page_size: number; readonly total_entries: number;
+  /** The echoed page, present only when the request supplied an explicit page. */
+  readonly page?: number;
 }
 /** The draft the form holds: both boxes are strings and both travel. */
 export interface SupplierDraft { readonly name: string; readonly contact: string }
 /** The exact body of a `POST` and of a `PATCH`: the trimmed name and the typed contact. */
 export interface SupplierInput { readonly name: string; readonly contact: string }
+/** The retirement-state filter of the listing: absent and `all` both list every supplier. */
+export type SupplierStatusFilter = '' | 'all' | 'active' | 'retired';
 /** The frozen listing query: the page and the page size always travel. */
-export interface SupplierListQuery { readonly page: number; readonly page_size: number }
-/** The frozen offer-catalogue query: the kind and the search are optional. */
+export interface SupplierListQuery {
+  readonly page: number; readonly page_size: number;
+  readonly search?: string; readonly status?: SupplierStatusFilter;
+}
+/** The frozen offer-catalogue query: kind, search, page and the ordering hint are optional. */
 export interface SupplierCatalogQuery {
-  readonly kind: '' | SupplierKind; readonly search: string; readonly page_size: number;
+  readonly kind: '' | SupplierKind; readonly search: string;
+  readonly page?: number; readonly page_size: number; readonly supplier_id?: number;
 }
 export type SupplierValidation<T> =
   | { readonly valid: true; readonly input: T }
@@ -62,6 +70,9 @@ export type SuppliersErrorCode = 'invalid_request' | 'unauthenticated' | 'forbid
   | 'conflict' | 'service_unavailable' | 'invalid_response' | 'network' | 'aborted';
 
 export const suppliersMaxID = 2_147_483_647;
+/** The supplier listings' page sizes and default, kept at the server cap of 100. */
+export const suppliersDefaultPageSize = 10;
+export const suppliersPageSizes: readonly number[] = [10, 25, 50, 100];
 /** A supplier name is 3-64 bytes of trimmed UTF-8, unique among the active suppliers. */
 export const suppliersMinNameBytes = 3;
 export const suppliersMaxNameBytes = 64;
@@ -157,6 +168,11 @@ function integer(value: unknown, min: number, max: number): number {
 const encoder = new TextEncoder();
 function characters(value: string): number { return [...value].length; }
 function bytes(value: string): number { return encoder.encode(value).length; }
+/** The server's own search bound: valid UTF-8, no NUL and at most 128 runes. */
+function validSearchText(value: unknown): value is string {
+  return typeof value === 'string' && value.isWellFormed() && !value.includes('\0')
+    && characters(value) <= suppliersMaxSearchRunes;
+}
 
 // The server trims the name before it persists it, so the canonical form is the
 // trimmed one: a padded name is admitted, never stored. Its bound is measured in
@@ -285,8 +301,8 @@ export function parseSupplierRecord(raw: string): SupplierRecord {
 export function parseSupplierListPage(raw: string): SupplierListPage {
   const record = response(decode(raw), ['suppliers', 'page', 'page_size', 'total_suppliers']);
   const page = integer(record.page, 1, catalogPricesMaxPage);
-  const page_size = integer(record.page_size, 10, 50);
-  if (!catalogPricesPageSizes.includes(page_size)) return invalidResponse();
+  const page_size = integer(record.page_size, 10, 100);
+  if (!suppliersPageSizes.includes(page_size)) return invalidResponse();
   const total_suppliers = integer(record.total_suppliers, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.suppliers) || record.suppliers.length > page_size) return invalidResponse();
   if (record.suppliers.length > 0 && (page - 1) * page_size + record.suppliers.length > total_suppliers) {
@@ -323,16 +339,29 @@ export function parseSupplierDetail(raw: string): SupplierDetail {
 
 /**
  * One page of assignable entries strictly: exact keys, an admitted page size and
- * the announced total. The listing has no page number, so it never returns more
- * entries than its own page size.
+ * the announced total. The legacy framing has no `page` key; a request that supplied
+ * a page must have it echoed exactly, and the loaded rows must fit its window.
  */
-export function parseSupplierCatalogPage(raw: string): SupplierCatalogPage {
-  const record = response(decode(raw), ['entries', 'page_size', 'total_entries']);
-  const page_size = integer(record.page_size, 10, 50);
-  if (!catalogPricesPageSizes.includes(page_size)) return invalidResponse();
+export function parseSupplierCatalogPage(raw: string, expectedPage?: number): SupplierCatalogPage {
+  if (expectedPage !== undefined && (!Number.isInteger(expectedPage) || expectedPage < 1
+    || expectedPage > catalogPricesMaxPage)) return invalidResponse();
+  const record = response(decode(raw), ['entries', 'page_size', 'total_entries'], ['page']);
+  let page: number | undefined;
+  if (Object.hasOwn(record, 'page')) {
+    // The legacy framing is exact: a page key belongs only to a request that sent one.
+    if (expectedPage === undefined) return invalidResponse();
+    page = integer(record.page, 1, catalogPricesMaxPage);
+    if (page !== expectedPage) return invalidResponse();
+  } else if (expectedPage !== undefined) {
+    return invalidResponse();
+  }
+  const page_size = integer(record.page_size, 10, 100);
+  if (!suppliersPageSizes.includes(page_size)) return invalidResponse();
   const total_entries = integer(record.total_entries, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.entries) || record.entries.length > page_size) return invalidResponse();
-  if (record.entries.length > total_entries) return invalidResponse();
+  // The loaded rows must fit the announced total inside the page window they came from.
+  if (record.entries.length > 0
+    && ((page ?? 1) - 1) * page_size + record.entries.length > total_entries) return invalidResponse();
   const ids = new Set<number>();
   const entries = record.entries.map(value => {
     const entry = decodeEntry(value);
@@ -340,21 +369,28 @@ export function parseSupplierCatalogPage(raw: string): SupplierCatalogPage {
     ids.add(entry.catalog_entry_id);
     return entry;
   });
-  return Object.freeze({ entries: Object.freeze(entries), page_size, total_entries });
+  return Object.freeze(page === undefined
+    ? { entries: Object.freeze(entries), page_size, total_entries }
+    : { entries: Object.freeze(entries), page, page_size, total_entries });
 }
 
 export function validSupplierListQuery(query: SupplierListQuery): boolean {
+  if (query.search !== undefined && !validSearchText(query.search)) return false;
+  if (query.status !== undefined && query.status !== '' && query.status !== 'all'
+    && query.status !== 'active' && query.status !== 'retired') return false;
   return Number.isInteger(query.page) && query.page >= 1 && query.page <= catalogPricesMaxPage
-    && Number.isInteger(query.page_size) && catalogPricesPageSizes.includes(query.page_size);
+    && Number.isInteger(query.page_size) && suppliersPageSizes.includes(query.page_size);
 }
 
 /**
- * The frozen listing path: the page and the page size always travel. The supplier
- * listing has no search of its own; what is searched is the assignable catalogue.
+ * The frozen listing path: the page and the page size always travel, and a search or
+ * a status the operator left empty is absent from the query instead of sent empty.
  */
 export function supplierListPath(query: SupplierListQuery): string {
   if (!validSupplierListQuery(query)) return invalidResponse();
   const params = new URLSearchParams();
+  if (query.search !== undefined && query.search !== '') params.set('search', query.search);
+  if (query.status !== undefined && query.status !== '') params.set('status', query.status);
   params.set('page', String(query.page));
   params.set('page_size', String(query.page_size));
   return '/api/suppliers?' + params.toString();
@@ -373,22 +409,26 @@ export function supplierOffersPath(id: number): string {
 
 export function validSupplierCatalogQuery(query: SupplierCatalogQuery): boolean {
   if (query.kind !== '' && query.kind !== 'battery' && query.kind !== 'other') return false;
-  // The search bound is the server's own: valid UTF-8, no NUL and at most 128 runes.
-  if (typeof query.search !== 'string' || !query.search.isWellFormed() || query.search.includes('\0')) return false;
-  if (characters(query.search) > suppliersMaxSearchRunes) return false;
-  return Number.isInteger(query.page_size) && catalogPricesPageSizes.includes(query.page_size);
+  if (!validSearchText(query.search)) return false;
+  if (query.page !== undefined && (!Number.isInteger(query.page) || query.page < 1
+    || query.page > catalogPricesMaxPage)) return false;
+  if (query.supplier_id !== undefined && !validSupplierID(query.supplier_id)) return false;
+  return Number.isInteger(query.page_size) && suppliersPageSizes.includes(query.page_size);
 }
 
 /**
- * The frozen assignable-catalogue path: the kind and the search are absent when
- * the operator left them empty, and the page size always travels.
+ * The frozen assignable-catalogue path: the kind, the search, the page and the
+ * supplier ordering hint are absent when the caller left them empty, and the page
+ * size always travels.
  */
 export function supplierCatalogPath(query: SupplierCatalogQuery): string {
   if (!validSupplierCatalogQuery(query)) return invalidResponse();
   const params = new URLSearchParams();
   if (query.kind !== '') params.set('kind', query.kind);
   if (query.search !== '') params.set('search', query.search);
+  if (query.page !== undefined) params.set('page', String(query.page));
   params.set('page_size', String(query.page_size));
+  if (query.supplier_id !== undefined) params.set('supplier_id', String(query.supplier_id));
   return '/api/suppliers/catalog?' + params.toString();
 }
 

@@ -53,10 +53,20 @@ describe('the other products listing read', () => {
     expect(parsed.total_products).toBe(1);
   });
 
+  it('reads the widest page of 100 products', async () => {
+    const h = harness(() => json(page({ page_size: 100, total_products: 0, products: [] })));
+    const parsed = await h.api.list({ ...query, page_size: 100 });
+    expect(h.calls[0].url).toBe('/api/catalog/other-products?page=1&page_size=100');
+    expect(parsed.page_size).toBe(100);
+    expect(parsed.rows).toEqual([]);
+  });
+
   it('never sends an inadmissible query', async () => {
     const h = harness(() => json(page()));
     expect(await codeOf(h.api.list({ ...query, page: 0 }))).toBe('invalid_request');
     expect(await codeOf(h.api.list({ ...query, page_size: 7 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.list({ ...query, page_size: 15 }))).toBe('invalid_request');
+    expect(await codeOf(h.api.list({ ...query, page_size: 101 }))).toBe('invalid_request');
     expect(h.calls).toHaveLength(0);
   });
 
@@ -64,6 +74,7 @@ describe('the other products listing read', () => {
     ['a row that grew a field', page({ products: [{ ...JSON.parse(record()), priced: true }] })],
     ['a duplicated key', '{"products":[],"products":[{"id":113,"name":"Agua acidulada","fields":[]}],"page":1,"page_size":10,"total_products":1}'],
     ['a page that does not answer the query', page({ page: 2 })],
+    ['a page of 100 answered for a query of 10', page({ page_size: 100 })],
   ])('refuses %s as evidence about the catalogue', async (_name, body) => {
     const h = harness(() => json(body));
     expect(await codeOf(h.api.list(query))).toBe('invalid_response');

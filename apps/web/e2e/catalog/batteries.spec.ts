@@ -30,7 +30,9 @@ test('el Almacén crea una batería con sus dos variantes y queda sin precio', a
   await expect(page.getByRole('button', { name: 'Baterías', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(new URL(page.url()).hash).toBe('#/catalogo/baterias');
 
-  const create = page.getByRole('region', { name: 'Nueva batería' });
+  await page.getByRole('button', { name: 'Nueva batería' }).click();
+  const create = page.getByRole('dialog', { name: 'Nueva batería' });
+  await expect(create).toBeVisible();
   await create.getByLabel('Marca', { exact: true }).fill(brand);
   await create.getByLabel('Modelo', { exact: true }).fill(model);
   // La capacidad se guarda normalizada: lo tipeado con ceros y ceros finales vuelve canónico.
@@ -52,16 +54,15 @@ test('el Almacén crea una batería con sus dos variantes y queda sin precio', a
     + ` · #[1-9][0-9]* R\\. Todavía no es vendible: sin precio en ninguna sucursal\\.`
     + ' Cargá su precio en el catálogo de precios para poder venderla\\.$'));
 
-  // El formulario vuelve vacío y la lista publica la batería con la capacidad ya normalizada.
-  await expect(create.getByLabel('Marca', { exact: true })).toHaveValue('');
-  await expect(create.getByLabel('Modelo', { exact: true })).toHaveValue('');
+  // El drawer se cierra y la lista publica la batería con la capacidad ya normalizada.
+  await expect(create).toHaveCount(0);
   await page.getByLabel('Buscar marca o modelo').fill(model);
   const row = page.locator(`tr[data-battery-id="${created}"]`);
   await expect(row).toBeVisible();
   await expect(row.locator('td[data-label="Batería"] strong')).toHaveText(`${brand} ${model}`);
-  await expect(row.locator('td[data-label="Batería"] small')).toHaveText('45.5 Ah');
-  await expect(row.locator('td[data-label="Variantes"] .catalog-chip')).toHaveText(['L', 'R']);
-  await expect(row.locator('td[data-label="Venta"]')).toContainText('No vendible · sin precio');
+  await expect(row.locator('td[data-label="Capacidad"]')).toHaveText('45.5 Ah');
+  await expect(row.locator('td[data-label="Polaridades"] .catalog-chip')).toHaveText(['L', 'R']);
+  await expect(row.locator('td[data-label="Precio en sucursales"]')).toContainText('No vendible · sin precio');
   await expect(row.getByRole('button', { name: `Editar ${brand} ${model}` })).toBeVisible();
 
   // Lo persistido, leído por la página de la matriz: la identidad, sus polaridades y ningún precio.
@@ -86,12 +87,12 @@ test('el Almacén edita la identidad de una batería y sus variantes no cambian'
   await openCatalogBatteries(page);
   await page.getByLabel('Buscar marca o modelo').fill(model);
   const row = page.locator(`tr[data-battery-id="${battery.id}"]`);
-  await expect(row.locator('td[data-label="Batería"] small')).toHaveText('45 Ah');
+  await expect(row.locator('td[data-label="Capacidad"]')).toHaveText('45 Ah');
 
   await row.getByRole('button', { name: `Editar ${brand} ${model}` }).click();
-  const editor = page.getByRole('form', { name: `Editar ${brand} ${model}` });
+  const editor = page.getByRole('dialog', { name: `Editar ${brand} ${model}` });
   await expect(editor).toBeVisible();
-  await expect(editor.getByText('Variantes: L · R · no cambian al editar la identidad')).toBeVisible();
+  await expect(editor).toContainText('Variantes: L · R · no cambian al editar la identidad');
 
   await editor.getByLabel('Nueva capacidad (Ah)').fill('60.25');
   await editor.getByRole('button', { name: 'Guardar cambios' }).click();
@@ -101,8 +102,8 @@ test('el Almacén edita la identidad de una batería y sus variantes no cambian'
   await expect(notice).toHaveText(`Batería #${battery.id} actualizada: ${brand} ${model} · 60.25 Ah.`
     + ' Sigue sin precio en ninguna sucursal: no es vendible.');
   await expect(editor).toHaveCount(0);
-  await expect(row.locator('td[data-label="Batería"] small')).toHaveText('60.25 Ah');
-  await expect(row.locator('td[data-label="Variantes"] .catalog-chip')).toHaveText(['L', 'R']);
+  await expect(row.locator('td[data-label="Capacidad"]')).toHaveText('60.25 Ah');
+  await expect(row.locator('td[data-label="Polaridades"] .catalog-chip')).toHaveText(['L', 'R']);
 
   // Lo persistido: la capacidad nueva sobre la misma entrada, con las mismas dos polaridades.
   const persisted = await priceRow(warehouse, 'battery', model, battery.id);
@@ -128,21 +129,23 @@ test('el Almacén archiva una batería y el catálogo deja de ofrecer el modelo'
   const row = page.locator(`tr[data-battery-id="${battery.id}"]`);
   await expect(row.locator('td[data-label="Batería"] strong')).toHaveText(`${brand} ${model}`);
 
-  await row.getByRole('button', { name: `Archivar ${brand} ${model}` }).click();
+  await row.getByRole('button', { name: `Retirar ${brand} ${model}` }).click();
 
   // La confirmación es la que la pantalla publica: qué sale del catálogo y con qué condición, para siempre.
-  const confirmation = page.getByRole('group', { name: `Archivar ${brand} ${model}` });
+  const confirmation = page.getByRole('dialog', { name: `Retirar ${brand} ${model}` });
   await expect(confirmation).toBeVisible();
+  await expect(confirmation).toContainText('La batería sale del catálogo y deja de ofrecerse en el punto de venta.');
   await expect(confirmation).toContainText('la saca del catálogo para siempre: no se puede volver a activar');
   await expect(confirmation).toContainText('Sus existencias deben estar en cero y no puede tener transferencias pendientes.');
-  await confirmation.getByRole('button', { name: 'Confirmar archivado' }).click();
+  await expect(confirmation).toContainText('retirar no borra el historial');
+  await confirmation.getByRole('button', { name: 'Retirar batería' }).click();
 
   // La confirmación del acto nombra la batería archivada, y la fila sale de la lista editable en el acto.
   const notice = page.getByRole('status').filter({ hasText: 'archivada' });
   await expect(notice).toHaveText(
     `Batería #${battery.id} archivada. No se puede volver a activar y deja de aparecer en el catálogo.`);
   await expect(row).toHaveCount(0);
-  await expect(page.getByText('Sin baterías para esta consulta.')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Estado sin resultados' })).toBeVisible();
 
   // Y el modelo deja de ofrecerse: la página de la matriz ya no lo publica.
   expect(await findPriceRow(warehouse, 'battery', model, battery.id)).toBeNull();

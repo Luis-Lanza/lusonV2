@@ -56,15 +56,20 @@ export function createSuppliersAPI(fetch: typeof globalThis.fetch = globalThis.f
     return read(path, signal, parseSupplierDetail);
   }
 
-  /** One page of the assignable catalogue entries, filtered by kind and search. */
+  /** One page of the assignable catalogue entries, filtered by kind, search and page. */
   async function catalog(query: SupplierCatalogQuery, signal?: AbortSignal): Promise<SupplierCatalogPage> {
     let path: string;
     try {
       if (!validSupplierCatalogQuery(query)) throw new Error('Invalid query');
       path = supplierCatalogPath(query);
     } catch { throw new SuppliersAPIError('invalid_request', null); }
-    const page = await read(path, signal, parseSupplierCatalogPage);
+    const page = await read(path, signal, raw => parseSupplierCatalogPage(raw, query.page));
     if (page.page_size !== query.page_size) throw new SuppliersAPIError('invalid_response', null);
+    // A response that sent a page must have already echoed it through the parser;
+    // the legacy response stays without a page key.
+    if (query.page !== undefined && page.page !== query.page) {
+      throw new SuppliersAPIError('invalid_response', null);
+    }
     return page;
   }
 

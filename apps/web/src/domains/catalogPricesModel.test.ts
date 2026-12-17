@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   branchTag, canonicalWholesalePriceInput, catalogAmountCents, catalogAmountEntry, catalogKindColumns, catalogKindLabels,
   catalogKinds, catalogPriceAmountMessage, catalogPriceBatteryMessage, catalogPriceBranchMessage,
-  catalogPriceDestinationMessage, catalogPriceOrderMessage, catalogPriceWholesaleMessage, catalogPricesPath,
+  catalogPriceDestinationMessage, catalogPriceOrderMessage, catalogPriceWholesaleMessage,
+  catalogPricesDefaultPageSize, catalogPricesPageSizes, catalogPricesPath,
   formatCatalogMoney, matchesCatalogPriceInput, matchesWholesalePriceInput, parseCatalogPriceResult, parseCatalogPrices,
   parseCatalogPricesError, parseCatalogPricesWriteError, parseWholesalePriceResult, parseWholesalePrices,
   parseWholesalePricesError, polaritiesLabel, sharedPriceLabel, validCatalogPricesQuery, validWholesalePricesQuery,
@@ -78,6 +79,19 @@ describe('catalog prices read path', () => {
     expect(validCatalogPricesQuery({ kind: 'battery', search: 'NS40ZL', brand: 'CAR', capacity: '35', page: 1, page_size: 10 })).toBe(true);
     expect(validCatalogPricesQuery({ kind: 'battery', search: '', brand: '', capacity: '', page: 1, page_size: 50 })).toBe(true);
     expect(validCatalogPricesQuery({ kind: 'other', search: 'Agua acidulada', brand: '', capacity: '', page: 1, page_size: 25 })).toBe(true);
+  });
+
+  it('extends the page sizes up to 100 while keeping 10, 25 and 50 and the default of 10', () => {
+    expect(catalogPricesPageSizes).toEqual([10, 25, 50, 100]);
+    expect(catalogPricesDefaultPageSize).toBe(10);
+    expect(validCatalogPricesQuery({ kind: 'battery', search: '', brand: '', capacity: '', page: 2, page_size: 100 })).toBe(true);
+    expect(catalogPricesPath({ kind: 'battery', search: '', brand: '', capacity: '', page: 2, page_size: 100 }))
+      .toBe('/api/catalog/prices?kind=battery&page=2&page_size=100');
+  });
+
+  it.each([101, 51, 15])('refuses the page size %s beyond the admitted options', page_size => {
+    expect(validCatalogPricesQuery({ kind: 'battery', search: '', brand: '', capacity: '', page: 1, page_size } as never))
+      .toBe(false);
   });
 });
 
@@ -174,6 +188,7 @@ describe('catalog prices read mapping', () => {
     ['a product row without a detail', page({ rows: [product({ detail: '' })] })],
     ['a product detail with NUL', page({ rows: [product({ detail: 'volumen\0 5 L' })] })],
     ['a page size outside the matrix', page({ page_size: 15 })],
+    ['a page size beyond the extended matrix', page({ page_size: 101 })],
     ['more rows than the announced page', page({ page_size: 10, rows: Array.from({ length: 11 }, (_, index) => battery({ catalog_entry_id: index + 1 })), total: 95 })],
     ['a page past the announced total', page({ page: 2, rows: [battery({ catalog_entry_id: 95 })], total: 1 })],
     ['an empty polarity list', page({ rows: [battery({ polarities: [] })] })],
@@ -201,6 +216,13 @@ describe('catalog prices read mapping', () => {
   it('admits a suggested price equal to the minimum', () => {
     const parsed = parseCatalogPrices(page({ rows: [battery({ prices: [price({ suggested_price: '85000.00' })] })] }));
     expect(parsed.rows[0].prices[0].suggested_price).toBe('85000.00');
+  });
+
+  it('admits an announced page of 100 rows', () => {
+    const rows = Array.from({ length: 100 }, (_, index) => battery({ catalog_entry_id: index + 1, prices: [] }));
+    const parsed = parseCatalogPrices(page({ rows, page_size: 100, total: 250 }));
+    expect(parsed.page_size).toBe(100);
+    expect(parsed.rows).toHaveLength(100);
   });
 });
 
@@ -425,6 +447,7 @@ describe('wholesale price read path', () => {
     ['a page below one', { page: 0 }],
     ['a page above the limit', { page: 1_000_001 }],
     ['a page size outside the contract', { page_size: 15 }],
+    ['a page size beyond the extended contract', { page_size: 101 }],
     ['an oversized search', { search: 'x'.repeat(129) }],
     ['a capacity that is not a catalogue decimal', { capacity: '35 Ah' }],
     ['a brand with NUL', { brand: 'C\0R' }],
@@ -437,6 +460,13 @@ describe('wholesale price read path', () => {
     expect(validWholesalePricesQuery(query)).toBe(true);
     expect(validWholesalePricesQuery({ search: 'NS40', brand: 'CAR', capacity: '6.5', page: 3, page_size: 50 }))
       .toBe(true);
+    expect(validWholesalePricesQuery({ ...query, page: 2, page_size: 100 })).toBe(true);
+    expect(wholesalePricesPath({ ...query, page: 2, page_size: 100 }))
+      .toBe('/api/catalog/wholesale-prices?page=2&page_size=100');
+  });
+
+  it.each([101, 15])('refuses the page size %s', page_size => {
+    expect(validWholesalePricesQuery({ ...query, page_size } as never)).toBe(false);
   });
 });
 
@@ -471,6 +501,13 @@ describe('wholesale price read mapping', () => {
     expect(parsed.rows[0].wholesale_price?.updated_by_display_name).toBe('');
   });
 
+  it('admits an announced wholesale page of 100 rows', () => {
+    const rows = Array.from({ length: 100 }, (_, index) => row({ catalog_entry_id: index + 1 }));
+    const parsed = parseWholesalePrices(JSON.stringify({ rows, page: 1, page_size: 100, total: 250 }));
+    expect(parsed.page_size).toBe(100);
+    expect(parsed.rows).toHaveLength(100);
+  });
+
   it.each([
     ['a zero amount', () => row({ wholesale_price: amount({ price: '0.00' }) })],
     ['an unpadded amount', () => row({ wholesale_price: amount({ price: '84000' }) })],
@@ -495,6 +532,7 @@ describe('wholesale price read mapping', () => {
     ['a duplicated battery', { rows: [row(), row()] }],
     ['more rows than the page size', { rows: Array.from({ length: 11 }, (_, index) => row({ catalog_entry_id: index + 1 })) }],
     ['a page size outside the contract', { page_size: 15 }],
+    ['a page size beyond the extended contract', { page_size: 101 }],
     ['a branches list it never had', { branches: [] }],
     ['more rows than the total', { total: 0 }],
     ['a missing amount key', { rows: [{ kind: 'battery', catalog_entry_id: 1, brand: 'CAR', model: 'NS40ZL',

@@ -33,27 +33,30 @@ test('el Almacén registra un proveedor y la lista lo publica como activo', asyn
   await expect(page.getByRole('button', { name: 'Proveedores', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(new URL(page.url()).hash).toBe('#/catalogo/proveedores');
 
-  const create = page.getByRole('region', { name: 'Nuevo proveedor' });
+  await page.getByRole('button', { name: 'Nuevo proveedor' }).click();
+  const create = page.getByRole('dialog', { name: 'Nuevo proveedor' });
+  await expect(create).toBeVisible();
+  await expect(create).toHaveAttribute('aria-modal', 'true');
   await create.getByLabel('Nombre', { exact: true }).fill(name);
   await create.getByLabel('Contacto', { exact: true }).fill(contact);
   await create.getByRole('button', { name: 'Crear proveedor' }).click();
 
-  // La confirmación nombra el proveedor y el identificador que asignó el servidor.
+  // La confirmación nombra al proveedor y el identificador que asignó el servidor; el drawer se cierra.
   const notice = page.getByRole('status').filter({ hasText: 'creado' });
   await expect(notice).toHaveCount(1);
   const said = (await notice.textContent()) ?? '';
   const created = /Proveedor #([1-9][0-9]*) creado/.exec(said)?.[1];
   if (created === undefined) throw new Error('la confirmación del proveedor no nombra el identificador');
   await expect(notice).toHaveText(`Proveedor #${created} creado: ${name}.`);
-  await expect(create.getByLabel('Nombre', { exact: true })).toHaveValue('');
+  await expect(create).toHaveCount(0);
 
   // La fila publica el contacto, el estado y que todavía no ofrece ningún producto.
   const row = await showSupplierRow(page, Number(created));
   await expect(row.locator('td[data-label="Proveedor"] strong')).toHaveText(name);
   await expect(row.locator('td[data-label="Proveedor"] small')).toHaveText(contact);
   await expect(row.locator('td[data-label="Proveedor"] .catalog-chip')).toHaveText('Activo');
-  await expect(row.locator('td[data-label="Productos"] strong')).toHaveText('sin productos');
-  await expect(row.locator('td[data-label="Productos"] .catalog-chip')).toHaveText('Sin productos asignados');
+  await expect(row.locator('td[data-label="Productos que ofrece"] strong')).toHaveText('sin productos');
+  await expect(row.locator('td[data-label="Productos que ofrece"] .catalog-chip')).toHaveText('Sin productos asignados');
   await expect(row.getByRole('button', { name: `Asignar productos a ${name}` })).toBeVisible();
 
   // Lo persistido, leído por el detalle del contrato: activo, con su contacto y sin ofertas.
@@ -77,18 +80,19 @@ test('el Almacén edita el nombre y el contacto de un proveedor', async ({ page,
   await openCatalogSuppliers(page);
   const row = await showSupplierRow(page, supplier.id);
   await row.getByRole('button', { name: `Editar ${original}` }).click();
-  const editor = page.getByRole('form', { name: `Editar ${original}` });
-  await expect(editor).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: `Editar ${original}` });
+  await expect(dialog).toBeVisible();
+  const editor = dialog.getByRole('form', { name: `Editar ${original}` });
   await expect(editor.getByText('La edición cambia el nombre y el contacto del proveedor.'
     + ' Los productos que ofrece se conservan y se editan aparte.')).toBeVisible();
 
   await editor.getByLabel('Nuevo nombre').fill(renamed);
   await editor.getByLabel('Contacto', { exact: true }).fill(corrected);
-  await editor.getByRole('button', { name: 'Guardar cambios' }).click();
+  await dialog.getByRole('button', { name: 'Guardar cambios' }).click();
 
   const notice = page.getByRole('status').filter({ hasText: 'actualizado' });
   await expect(notice).toHaveText(`Proveedor #${supplier.id} actualizado: ${renamed}.`);
-  await expect(editor).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
 
   // La lista vuelve a leer el proveedor: la fila muestra el nombre y el contacto nuevos.
   const updated = await showSupplierRow(page, supplier.id);
@@ -115,8 +119,9 @@ test('el Almacén asigna a un proveedor la batería del catálogo que ofrece', a
   const row = await showSupplierRow(page, supplier.id);
   await row.getByRole('button', { name: `Asignar productos a ${supplier.name}` }).click();
 
-  const editor = page.getByRole('form', { name: `Productos que ofrece ${supplier.name}` });
-  await expect(editor).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: `Productos que ofrece ${supplier.name}` });
+  await expect(dialog).toBeVisible();
+  const editor = dialog.getByRole('form', { name: `Productos que ofrece ${supplier.name}` });
   await expect(editor.getByText('Guardar reemplaza el conjunto completo de productos que ofrece el'
     + ' proveedor.')).toBeVisible();
   const assigned = editor.getByRole('status').filter({ hasText: 'Productos asignados' });
@@ -129,7 +134,7 @@ test('el Almacén asigna a un proveedor la batería del catálogo que ofrece', a
   await offer.check();
   await expect(assigned).toHaveText('Productos asignados: 1');
 
-  await editor.getByRole('button', { name: 'Guardar asignación' }).click();
+  await dialog.getByRole('button', { name: 'Guardar asignación' }).click();
 
   // La confirmación cuenta lo que el proveedor ofrece después de guardar.
   const notice = page.getByRole('status').filter({ hasText: 'actualizado' });
@@ -163,8 +168,9 @@ test('el Almacén asigna un producto del catálogo y el catálogo del proveedor 
   const row = await showSupplierRow(page, supplier.id);
   await row.getByRole('button', { name: `Asignar productos a ${supplier.name}` }).click();
 
-  const editor = page.getByRole('form', { name: `Productos que ofrece ${supplier.name}` });
-  await expect(editor).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: `Productos que ofrece ${supplier.name}` });
+  await expect(dialog).toBeVisible();
+  const editor = dialog.getByRole('form', { name: `Productos que ofrece ${supplier.name}` });
   // El catálogo asignable se filtra por tipo y por nombre, como lo haría el operador.
   await editor.getByLabel('Tipo de producto').selectOption({ label: 'Otros productos' });
   await editor.getByLabel('Buscar en el catálogo').fill(product.name);
@@ -174,7 +180,7 @@ test('el Almacén asigna un producto del catálogo y el catálogo del proveedor 
   await expect(editor.getByRole('status').filter({ hasText: 'Productos asignados' }))
     .toHaveText('Productos asignados: 1');
 
-  await editor.getByRole('button', { name: 'Guardar asignación' }).click();
+  await dialog.getByRole('button', { name: 'Guardar asignación' }).click();
   const notice = page.getByRole('status').filter({ hasText: 'actualizado' });
   await expect(notice).toHaveText(`Proveedor #${supplier.id} actualizado: ofrece 1 producto.`);
 
@@ -202,7 +208,7 @@ test('el Almacén retira un proveedor y deja de estar disponible', async ({ page
   await row.getByRole('button', { name: `Retirar ${supplier.name}` }).click();
 
   // La confirmación es la que la pantalla publica: el retiro es de una sola vía y no toca lo ya registrado.
-  const confirmation = page.getByRole('group', { name: `Retirar ${supplier.name}` });
+  const confirmation = page.getByRole('dialog', { name: `Retirar ${supplier.name}` });
   await expect(confirmation).toBeVisible();
   await expect(confirmation).toContainText('es de una sola vía');
   await expect(confirmation).toContainText('deja de estar disponible para elegir en Ingresos');

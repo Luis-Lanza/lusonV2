@@ -90,6 +90,14 @@
 .catalog-panel .page-controls { flex-wrap: wrap; }
 .catalog-panel .page-controls :is(button, select) { min-height: 44px; }
 .catalog-prices :is(button, input, select):focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+/* The phone shell's icon pager shrinks every page-control button to 28 px; the battery
+   catalogue's text pager keeps its labels legible and its 44px touch target instead. */
+@media (max-width: 767px) {
+  .catalog-battery-panel .pager .page-controls button {
+    width: auto; height: auto; min-width: 44px; min-height: 44px;
+    padding: 8px 12px; font-size: 12px; line-height: 1.4; white-space: nowrap;
+  }
+}
 
 @media (max-width: 1050px) {
   .catalog-form { grid-template-columns: minmax(0, 1fr); }
@@ -118,4 +126,200 @@
     color: var(--muted); font-size: 11px; letter-spacing: .03em; text-transform: uppercase; }
   .catalog-branch { grid-template-columns: auto minmax(0, 1fr); }
   .catalog-branch-values { grid-column: 1 / -1; text-align: left; }
+}
+
+/* Precios redraw: the heading action, the dense row action and the lateral drawer body.
+   Additive rules only; every selector the wholesale and cash screens use stays intact. */
+.catalog-heading.catalog-prices-heading { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; }
+.catalog-prices-heading-copy { display: grid; gap: 8px; min-width: 0; }
+.catalog-heading-action { flex-shrink: 0; min-height: 44px; padding: 8px 12px; border-color: var(--border);
+  color: var(--muted); font-size: 12px; }
+.catalog-heading-action:hover { background: var(--tint); color: var(--wine); }
+.catalog-price-table .catalog-row { cursor: default; }
+.catalog-row-action { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px;
+  background: #fff; color: var(--wine); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.catalog-row-action:hover:not(:disabled) { background: var(--tint); border-color: var(--wine); }
+.catalog-price-drawer .catalog-form { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+/* The battery drawer's three amounts share their label and input rows through subgrid: a label
+   that wraps leaves every input on the same top edge and the warehouse mark under its own
+   input. Scoped to the three-column battery row; the two-column pair of other forms is intact. */
+.catalog-pair.catalog-pair-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto auto;
+  column-gap: 12px; row-gap: 8px;
+}
+.catalog-pair.catalog-pair-three > label,
+.catalog-pair.catalog-pair-three > .catalog-amount {
+  grid-row: 1 / span 3; grid-template-rows: subgrid; row-gap: 8px;
+}
+.catalog-pair.catalog-pair-three > .catalog-amount > label { display: block; }
+@media (max-width: 767px) {
+  .catalog-pair.catalog-pair-three {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: 12px;
+  }
+  .catalog-pair.catalog-pair-three > label,
+  .catalog-pair.catalog-pair-three > .catalog-amount {
+    grid-row: auto; grid-template-rows: none; row-gap: 8px;
+  }
+}
+.catalog-price-drawer .catalog-shared { margin: 0; color: var(--wine); font-size: 13px; font-weight: 600;
+  line-height: 1.6; }
+.catalog-price-drawer .catalog-note { margin-top: 16px; }
+.catalog-thresholds-drawer .catalog-thresholds-body { display: grid; gap: 16px; min-width: 0; }
+.catalog-thresholds-drawer form { display: grid; gap: 16px; }
+.ui-drawer-foot .catalog-cancel { border-color: var(--border); color: var(--muted); }
+.ui-drawer-foot .catalog-cancel:hover:not(:disabled) { background: var(--tint); color: var(--wine); }
+@media (max-width: 767px) {
+  .catalog-heading.catalog-prices-heading { align-items: stretch; }
+  .catalog-heading-action { width: 100%; }
+}
+
+/* Baterías redraw: dense table, drawer bodies, retire action and empty state.
+   Additive rules only; every selector the wholesale, cash and prices screens use stays intact. */
+.catalog-battery-table .catalog-battery-row { cursor: default; }
+.catalog-battery-table .catalog-battery-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end;
+  gap: 8px; }
+.catalog-battery-table .catalog-row-action-retire { color: #991515; }
+.catalog-battery-table .catalog-row-action-retire:hover:not(:disabled) { background: #FFF0F0; border-color: #991515; }
+.catalog-battery-drawer form { display: grid; gap: 16px; min-width: 0; }
+.catalog-battery-drawer .catalog-hint { margin-top: 0; }
+.catalog-battery-create { flex-shrink: 0; min-height: 44px; }
+.catalog-modal-note { margin: 0; padding: 12px; background: var(--tint); border-left: 2px solid var(--wine);
+  border-radius: 4px; color: #242124; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.catalog-empty { display: grid; gap: 8px; justify-items: start; padding: 20px;
+  border: 1px dashed var(--border); border-radius: 4px; background: var(--page); }
+.catalog-empty h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.catalog-empty p { margin: 0; max-width: 64ch; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.catalog-clear-filters { min-height: 44px; padding: 8px 12px; border-color: var(--border);
+  background: #fff; color: var(--muted); font-size: 12px; }
+.catalog-clear-filters:hover:not(:disabled) { background: var(--tint); color: var(--wine); }
+@media (max-width: 767px) {
+  .catalog-battery-heading { align-items: stretch; }
+  .catalog-battery-create { width: 100%; }
+}
+@media (max-width: 600px) {
+  .catalog-battery-table tr.catalog-battery-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px; margin-bottom: 8px; }
+  .catalog-battery-table td[data-label="Batería"],
+  .catalog-battery-table td[data-label="Precio en sucursales"],
+  .catalog-battery-table td[data-label="Acciones"] { grid-column: 1 / -1; }
+  .catalog-battery-table .catalog-battery-row-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .catalog-battery-table .catalog-row-action { width: 100%; }
+}
+
+/* Otros productos redraw: dense table, dynamic field rows in the drawer and retire action.
+   Additive rules only; every selector the subsidy, cash, prices and batteries screens use stays intact. */
+.catalog-other-products-table .catalog-other-products-row { cursor: default; }
+.catalog-other-products-table .catalog-other-products-row-actions { display: flex; flex-wrap: wrap;
+  justify-content: flex-end; gap: 8px; }
+.catalog-other-products-table .catalog-row-action-retire { color: #991515; }
+.catalog-other-products-table .catalog-row-action-retire:hover:not(:disabled) { background: #FFF0F0;
+  border-color: #991515; }
+.catalog-other-products-create { flex-shrink: 0; min-height: 44px; }
+.catalog-other-products-drawer form { display: grid; gap: 16px; min-width: 0; }
+.catalog-other-products-drawer .catalog-hint { margin-top: 0; }
+/* The name is a single full-width field in both drawers; the edit form writes its label
+   directly, so both the paired create label and the direct edit label share this shape. */
+.catalog-other-products-drawer .catalog-pair { grid-template-columns: minmax(0, 1fr); }
+.catalog-other-products-drawer form > label { display: grid; gap: 8px; min-width: 0; color: var(--muted);
+  font-size: 12px; }
+.catalog-other-products-drawer .catalog-pair input,
+.catalog-other-products-drawer form > label input { width: 100%; min-height: 44px; padding: 10px 12px;
+  border-color: var(--muted); color: #242124; font-size: 13px; }
+.catalog-field-rows { display: grid; gap: 12px; min-width: 0; }
+/* Every field keeps a workable minimum, so «Unidad (opcional)» and «Valor» never collide
+   and the Tipo select renders «Número» and «Texto» whole. The row's own padding leaves
+   these minimums room inside the 700px drawer without horizontal overflow. */
+.catalog-field-row { display: grid;
+  grid-template-columns: minmax(140px, 1.6fr) minmax(96px, .8fr) minmax(120px, .8fr) minmax(100px, 1fr) auto;
+  gap: 8px; align-items: end; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 4px; }
+.catalog-field-row.catalog-field-row-text {
+  grid-template-columns: minmax(140px, 1.6fr) minmax(96px, .8fr) minmax(100px, 1fr) auto; }
+.catalog-field-row label { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 11px;
+  line-height: 1.4; overflow-wrap: break-word; }
+.catalog-field-row :is(input, select) { width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px;
+  border-color: var(--muted); color: #242124; font-size: 12px; }
+.catalog-field-row-remove { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px;
+  background: #fff; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.catalog-field-row-remove:hover:not(:disabled) { background: var(--tint); border-color: var(--wine); color: var(--wine); }
+.catalog-field-add { display: flex; justify-content: flex-start; }
+.catalog-field-add .catalog-clear-filters { min-height: 44px; }
+@media (max-width: 1023px) {
+  .catalog-field-row, .catalog-field-row.catalog-field-row-text { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .catalog-field-row-remove { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 767px) {
+  .catalog-other-products-heading { align-items: stretch; }
+  .catalog-other-products-create { width: 100%; }
+  .catalog-field-row, .catalog-field-row.catalog-field-row-text { grid-template-columns: minmax(0, 1fr); }
+  .catalog-field-row-remove, .catalog-field-add .catalog-clear-filters { width: 100%; }
+  .catalog-field-row-remove { justify-self: stretch; }
+}
+@media (max-width: 600px) {
+  .catalog-other-products-table tr.catalog-other-products-row { grid-template-columns: minmax(0, 1fr); gap: 8px;
+    margin-bottom: 8px; }
+  .catalog-other-products-table td[data-label="Acciones"] { grid-column: 1 / -1; }
+  .catalog-other-products-table .catalog-other-products-row-actions { display: grid;
+    grid-template-columns: 1fr 1fr; gap: 8px; }
+  .catalog-other-products-table .catalog-row-action { width: 100%; }
+}
+
+/* Proveedores redraw: filterable table, dense row actions, header create and drawers.
+   Additive rules only; every selector the wholesale, cash, prices, batteries and
+   other-products screens use stays intact. */
+.catalog-suppliers-heading { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap; }
+.catalog-suppliers-create { flex-shrink: 0; min-height: 44px; }
+.catalog-suppliers-filters { grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr); }
+.catalog-suppliers-table { cursor: default; }
+.catalog-suppliers-table .catalog-suppliers-row { cursor: default; }
+.catalog-suppliers-table caption { padding-bottom: 8px; color: var(--muted); font-size: 12px; }
+.catalog-suppliers-name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.catalog-suppliers-name strong { min-width: 0; overflow-wrap: anywhere; }
+.catalog-suppliers-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.catalog-suppliers-table .catalog-row-action-retire { color: #991515; }
+.catalog-suppliers-table .catalog-row-action-retire:hover:not(:disabled) { background: #FFF0F0;
+  border-color: #991515; }
+.catalog-suppliers-drawer form { display: grid; gap: 16px; min-width: 0; }
+.catalog-suppliers-drawer .catalog-hint { margin-top: 0; }
+.catalog-offer-sections { display: grid; gap: 16px; min-width: 0; }
+.catalog-offer-section { display: grid; gap: 8px; min-width: 0; }
+.catalog-offer-section-head { display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; }
+.catalog-offer-section-head h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.catalog-offer-list { display: grid; gap: 8px; min-width: 0; }
+.catalog-offer-group { margin: 0; padding: 0; border: 0; }
+.catalog-offer-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px;
+  align-items: center; min-width: 0; margin: 0; padding: 10px 12px; min-height: 44px;
+  background: #fff; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.catalog-offer-row input[type="checkbox"] { width: 18px; height: 18px; min-height: 0; margin: 0;
+  accent-color: var(--wine); }
+.catalog-offer-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.catalog-offer-name strong { font-size: 13px; font-weight: 600; }
+.catalog-offer-name small { color: var(--muted); font-size: 12px; }
+.catalog-filters.catalog-offer-filters { grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr); }
+.catalog-offer-drawer .catalog-filters label { gap: 8px; }
+@media (max-width: 1023px) {
+  .catalog-suppliers-filters, .catalog-filters.catalog-offer-filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .catalog-suppliers-filters label:first-child, .catalog-offer-filters label:first-child {
+    grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .catalog-suppliers-heading { align-items: stretch; }
+  .catalog-suppliers-create { width: 100%; }
+  .catalog-suppliers-filters, .catalog-filters.catalog-offer-filters {
+    grid-template-columns: minmax(0, 1fr); }
+  .catalog-suppliers-filters label:first-child, .catalog-offer-filters label:first-child {
+    grid-column: auto; }
+}
+@media (max-width: 600px) {
+  .catalog-suppliers-table tr.catalog-suppliers-row { grid-template-columns: minmax(0, 1fr); gap: 8px;
+    margin-bottom: 8px; }
+  .catalog-suppliers-table td[data-label="Acciones"] { grid-column: 1 / -1; }
+  .catalog-suppliers-table .catalog-suppliers-row-actions { display: grid;
+    grid-template-columns: 1fr 1fr; gap: 8px; }
+  .catalog-suppliers-table .catalog-row-action { width: 100%; }
+  .catalog-offer-row { grid-template-columns: auto minmax(0, 1fr); }
 }
