@@ -1,0 +1,1232 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Dirección A, Mesa de conteo: historial de la sucursal, planilla de 84 baterías con búsqueda y páginas de 50 o 100, y riel con Caja del período y Fondo de compras separados.">
+<title>Rendiciones · Mesa de conteo · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,system-ui,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul,ol,figure{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600;line-height:1.35}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background .15s ease,transform .15s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+textarea{min-height:64px;resize:vertical}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+[hidden]{display:none!important}
+kbd{font-family:inherit;font-size:11px;background:var(--surface);border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;padding:2px 6px;color:var(--muted)}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:20}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav.links{display:grid;gap:4px;margin-top:12px}
+nav.links button{text-align:left;border:0;padding:12px;font-size:12px;min-height:44px;font-weight:500;background:transparent;border-radius:0}
+nav.links .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:15}
+.top strong{font-size:18px;font-weight:600}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 120px 40px;max-width:1600px;min-width:0}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:8px 0 16px;flex-wrap:wrap}
+.heading h1{margin-top:4px}
+.heading p{color:var(--muted);font-size:13px;max-width:78ch;margin-top:4px}
+.headctl{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.headctl label{width:220px}
+.tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.tag.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.frozen{background:var(--tint);color:var(--wine);border-color:var(--wine)}
+.layout{display:grid;grid-template-columns:216px minmax(0,1fr) 340px;gap:16px;align-items:start}
+.col{min-width:0;display:grid;gap:16px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px 20px;box-shadow:0 1px 2px #2421240D;min-width:0;display:grid;gap:12px}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 12px}
+.panel-head p{color:var(--muted);font-size:12px;margin-top:3px}
+.history h2{font-size:14px;font-weight:600}
+.history-list{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.history-item{border:1px solid var(--border);border-radius:4px;padding:8px 10px;display:grid;gap:3px;background:var(--surface);min-width:0}
+.history-item.current{background:var(--tint);border-color:var(--wine);box-shadow:inset 3px 0 0 var(--wine)}
+.history-item strong{font-size:12.5px;display:block}
+.history-item span{font-size:11.5px;color:var(--muted);display:block}
+.history-item .row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.history-item .row b{font-size:11.5px;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--page);border:1px solid var(--border);border-radius:4px;font-size:12px;color:var(--muted)}
+.pager b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pager-controls button{border-color:var(--border);color:var(--muted);padding:6px 10px;font-size:12px;min-height:36px;border-radius:4px}
+.pager-controls button:hover{background:var(--tint);color:var(--wine)}
+.pager-controls button[aria-current="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600}
+.pager-controls label{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--muted)}
+.pager-controls select{width:auto;min-height:36px;padding:5px 8px;font-size:12px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);overflow-x:auto}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--muted);padding:0 12px;min-height:44px;white-space:nowrap;font-size:13px}
+.tabs button[aria-selected="true"]{border-bottom-color:var(--wine);color:var(--wine);font-weight:600}
+.tabs button:hover{background:var(--tint)}
+.tabs .n{display:inline-block;margin-left:6px;font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--warn-border)}
+.band{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.band div{background:var(--surface);padding:10px 12px;min-width:0}
+.band dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.band dd{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;margin-top:2px}
+.band dd.neg{color:var(--short-ink)}
+.band dd.warn{color:var(--warn-ink)}
+.filters{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,.8fr) auto auto;gap:10px;align-items:end}
+.filters .check{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--ink);min-height:44px;white-space:nowrap}
+.filters .check input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--wine)}
+.filters .tool{display:flex;gap:8px;align-items:center}
+.filters .tool button{white-space:nowrap}
+.legendline{display:flex;gap:10px;flex-wrap:wrap;align-items:center;color:var(--muted);font-size:12px}
+.table-wrap{overflow-x:auto;border-top:1px solid var(--border)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+caption{text-align:left;color:var(--muted);font-size:12px;padding:8px 0}
+th{text-align:left;background:var(--page);color:var(--muted);font-size:11px;letter-spacing:.03em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;font-weight:600}
+td{padding:6px 10px;border-bottom:1px solid var(--border);vertical-align:middle;height:44px}
+tbody tr:hover td{background:var(--page)}
+td strong{font-size:13px;font-weight:600}
+td small{display:inline;color:var(--muted);font-size:12px}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.diff{font-weight:600}
+.diff.zero{color:var(--muted);font-weight:400}
+.diff.neg{color:var(--short-ink)}
+.diff.pos{color:var(--ok-ink)}
+.count{width:78px;min-height:36px;padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums;border-color:var(--border)}
+.count:focus{border-color:var(--wine)}
+tr[data-state="pending"] td{background:var(--warn-bg)}
+tr[data-state="diff"] td:first-child{box-shadow:inset 3px 0 0 #E8CF86}
+.state{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid var(--border);white-space:nowrap}
+.state.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.state.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.state.pending{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border);border-style:dashed}
+.help{font-size:12px;color:var(--muted);line-height:1.5}
+.help b{color:var(--ink);font-weight:600}
+.rail{position:sticky;top:72px}
+.rail .panel{padding:0;gap:0;overflow:hidden}
+.block-head{padding:14px 16px 10px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;border-bottom:1px solid var(--border)}
+.block-head h2{font-size:15px}
+.block-head p{color:var(--muted);font-size:11.5px;margin-top:3px}
+.block{padding:12px 16px;display:grid;gap:10px;border-bottom:1px solid var(--border)}
+.block:last-child{border-bottom:0}
+.block h3{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.summary{display:grid;gap:0}
+.summary div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px dashed var(--border);font-size:13px}
+.summary div:last-child{border-bottom:0}
+.summary dt{color:var(--muted)}
+.summary dd{font-variant-numeric:tabular-nums;font-weight:600;text-align:right;white-space:nowrap}
+.summary .total dt,.summary .total dd{font-size:15px;font-weight:700;color:var(--ink);padding-top:2px}
+.summary dd.neg{color:var(--short-ink)}
+.summary dd.pos{color:var(--ok-ink)}
+.field{display:grid;gap:6px}
+.field small{line-height:1.45}
+.diffbox{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--short-border);background:var(--short-bg);border-radius:4px}
+.diffbox small{display:block;color:var(--short-ink);font-size:11px;letter-spacing:.04em;text-transform:uppercase;font-weight:600}
+.diffbox strong{font-size:20px;font-weight:700;letter-spacing:-.02em;color:var(--short-ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.diffbox.ok{border-color:var(--ok-border);background:var(--ok-bg)}
+.diffbox.ok small,.diffbox.ok strong{color:var(--ok-ink)}
+.metaline{color:var(--muted);font-size:11.5px;line-height:1.45}
+.empty{display:grid;gap:8px;justify-items:start;padding:16px;border:1px dashed var(--border);border-radius:4px;background:var(--page)}
+.empty p{color:var(--muted);font-size:13px;max-width:64ch}
+.bar{position:fixed;left:240px;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:16px;box-shadow:0 -2px 10px #2421240D;z-index:18;flex-wrap:wrap}
+.bar .state{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bar .action{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar small{max-width:64ch;line-height:1.4}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media(max-width:1300px){
+  .layout{grid-template-columns:minmax(0,1fr) 340px}
+  .history{grid-column:1/-1}
+  .history-list{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+  .rail{top:72px}
+}
+@media(max-width:1100px){
+  .layout{grid-template-columns:1fr}
+  .rail{position:static}
+  .history{grid-column:auto}
+}
+@media(max-width:1023px){
+  .filters{grid-template-columns:1fr 1fr}
+  .filters label:first-child{grid-column:1/-1}
+  .filters .check{min-height:44px}
+  .filters .tool{grid-column:1/-1}
+}
+@media(max-width:767px){
+  aside.nav{display:none}
+  .top{left:0;padding:0 16px}
+  main{margin-left:0;padding:72px 16px 150px}
+  .layout{grid-template-columns:1fr}
+  .rail{position:static}
+  .band{grid-template-columns:1fr 1fr}
+  .filters{grid-template-columns:1fr}
+  .bar{left:0;padding:12px 16px}
+  .pager-controls button,.pager-controls select,.count{min-height:44px}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo">L</span><div><strong>Luson</strong><small>Almacén</small></div></div>
+    <nav class="links" aria-label="Navegación principal">
+      <button type="button">Inventario</button>
+      <button type="button">Transferencias</button>
+      <button type="button">Ingresos</button>
+      <button type="button">Compras</button>
+      <button type="button">Catálogo</button>
+      <button type="button" class="active" aria-current="page">Rendiciones</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacén</strong><small>Almacén · Administrador</small></div>
+</aside>
+<header class="top"><strong>Rendiciones</strong><span>Almacén / Sopocachi</span></header>
+<main id="main">
+  <p class="crumb">Rendiciones / Mesa de conteo</p>
+  <div class="heading">
+    <div>
+      <h1>Rendición de cuentas · Sopocachi</h1>
+      <p>Mesa de conteo para 84 variantes: planilla paginada por 50 o 100, búsqueda única y la caja separada del fondo de compras en el riel.</p>
+      <div class="tags" style="margin-top:8px"><span class="tag frozen">Sucursal congelada</span><span class="tag">Borrador</span><span class="tag">Período 12 ago → 12 sep 2026</span></div>
+    </div>
+    <div class="headctl">
+      <label for="branch">Sucursal
+        <select id="branch"><option selected>Sopocachi</option><option>Miraflores</option><option>Sucursal Centro</option><option>Sucursal Norte</option><option>San Pedro</option></select>
+      </label>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="history panel col" aria-label="Historial de rendiciones de la sucursal" style="padding:14px 16px;gap:10px">
+      <div>
+        <h2>Historial de Sopocachi</h2>
+        <p class="muted" style="margin-top:3px">Rendiciones anteriores, de la más reciente a la más vieja.</p>
+      </div>
+      <div class="tags"><span class="tag">7 en total</span></div>
+      <ul class="history-list" id="history-list">
+        <li class="history-item current" data-hist><div class="row"><strong>#42</strong><b>Bs 6.980,00</b></div><span>12 ago → 12 sep 2026</span><span>Borrador · hoy 09:12</span></li>
+        <li class="history-item" data-hist><div class="row"><strong>#41</strong><b>Bs 7.120,00</b></div><span>12 jul → 12 ago 2026</span><span>Aceptada · 13 ago</span></li>
+        <li class="history-item" data-hist><div class="row"><strong>#40</strong><b>Bs 6.840,00</b></div><span>12 jun → 12 jul 2026</span><span>Aceptada · 12 jul</span></li>
+        <li class="history-item" data-hist hidden><div class="row"><strong>#39</strong><b>Bs 6.305,00</b></div><span>12 may → 12 jun 2026</span><span>Rechazada · sin comprobante</span></li>
+        <li class="history-item" data-hist hidden><div class="row"><strong>#38</strong><b>Bs 6.910,00</b></div><span>12 abr → 12 may 2026</span><span>Aceptada · 13 may</span></li>
+        <li class="history-item" data-hist hidden><div class="row"><strong>#37</strong><b>Bs 5.780,00</b></div><span>12 mar → 12 abr 2026</span><span>Aceptada · 12 abr</span></li>
+        <li class="history-item" data-hist hidden><div class="row"><strong>#36</strong><b>Bs 5.640,00</b></div><span>12 feb → 12 mar 2026</span><span>Aceptada · 12 mar</span></li>
+      </ul>
+      <div class="pager" aria-label="Paginación del historial">
+        <span id="hist-info">Mostrando <b>1–3</b> de <b>7</b></span>
+        <div class="pager-controls">
+          <button type="button" id="hist-prev" disabled>Anterior</button>
+          <button type="button" id="hist-next">Siguiente</button>
+        </div>
+      </div>
+    </aside>
+
+    <section class="col" aria-label="Mesa de conteo de Sopocachi">
+      <div class="panel">
+        <div class="tabs" role="tablist" aria-label="Secciones de la rendición">
+          <button type="button" role="tab" id="tab-conteo" aria-selected="true" aria-controls="panel-conteo" tabindex="0">Conteo<span class="n">6</span></button>
+          <button type="button" role="tab" id="tab-caja" aria-selected="false" aria-controls="panel-caja" tabindex="-1">Caja</button>
+          <button type="button" role="tab" id="tab-chatarra" aria-selected="false" aria-controls="panel-chatarra" tabindex="-1">Chatarra</button>
+          <button type="button" role="tab" id="tab-correcciones" aria-selected="false" aria-controls="panel-correcciones" tabindex="-1">Correcciones</button>
+        </div>
+
+        <div id="panel-conteo" role="tabpanel" aria-labelledby="tab-conteo" style="display:grid;gap:12px;min-width:0">
+          <div class="panel-head">
+            <div>
+              <h2>Conteo de baterías</h2>
+              <p>Escribí sólo las variantes que no coinciden con el sistema; al cerrar, cada variante contada queda con su existencia exactamente igual a lo contado.</p>
+            </div>
+            <div class="tags"><span class="tag">84 variantes</span><span class="tag warn" id="tag-pending">6 pendientes</span></div>
+          </div>
+          <dl class="band" id="band">
+            <div><dt>Totales</dt><dd id="b-total">84</dd></div>
+            <div><dt>Contadas</dt><dd id="b-counted">78</dd></div>
+            <div><dt>Faltan</dt><dd id="b-missing" class="warn">6</dd></div>
+            <div><dt>Con diferencia</dt><dd id="b-diff" class="neg">11</dd></div>
+          </dl>
+          <div class="filters">
+            <label for="q">Buscar en la planilla
+              <input id="q" type="search" placeholder="Marca, modelo o capacidad" autocomplete="off">
+            </label>
+            <label for="f-brand">Marca
+              <select id="f-brand"><option value="">Todas</option><option>CAR</option><option>TOYO</option><option>Willard</option><option>HYBRID</option><option>VOLTA</option><option>Bosch</option><option>Varta</option><option>Moura</option><option>Record</option></select>
+            </label>
+            <label for="f-cap">Capacidad
+              <select id="f-cap"><option value="">Todas</option><option>35</option><option>45</option><option>54</option><option>60</option><option>65</option><option>70</option><option>75</option><option>80</option><option>90</option><option>95</option><option>100</option><option>110</option><option>120</option><option>150</option></select>
+            </label>
+            <label class="check" for="f-pending"><input id="f-pending" type="checkbox"> Sólo pendientes</label>
+            <div class="tool"><button type="button" class="primary" aria-haspopup="dialog">Agregar batería</button></div>
+          </div>
+          <div class="legendline"><span><kbd>Tab</kbd> avanza</span><span><kbd>Enter</kbd> confirma y pasa a la siguiente</span><span><kbd>↑</kbd><kbd>↓</kbd> mueven</span></div>
+          <div class="table-wrap">
+            <table id="count-table">
+              <caption>Planilla de conteo de Sopocachi · 84 variantes en total. La página muestra 50; el selector llega a 100.</caption>
+              <thead>
+                <tr><th scope="col">Batería</th><th scope="col" class="num">Sistema</th><th scope="col" class="num">Contado</th><th scope="col" class="num">Diferencia</th><th scope="col">Estado</th></tr>
+              </thead>
+              <tbody>
+          <tr data-search="car ns40zl 35 l ah 35ah" data-brand="CAR" data-cap="35" data-state="ok" data-sys="7">
+            <td><strong>CAR</strong> <small>NS40ZL · 35 Ah · L</small></td>
+            <td class="num">7</td>
+            <td class="num"><input class="count" inputmode="numeric" value="7" placeholder="—" aria-label="Contado de CAR NS40ZL 35 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="car ns40zl 35 r ah 35ah" data-brand="CAR" data-cap="35" data-state="diff" data-sys="14">
+            <td><strong>CAR</strong> <small>NS40ZL · 35 Ah · R</small></td>
+            <td class="num">14</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de CAR NS40ZL 35 Ah R"></td>
+            <td class="num diff neg">−1</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr data-search="car 55d23l 45 l ah 45ah" data-brand="CAR" data-cap="45" data-state="ok" data-sys="10">
+            <td><strong>CAR</strong> <small>55D23L · 45 Ah · L</small></td>
+            <td class="num">10</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de CAR 55D23L 45 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="car 55d23l 45 r ah 45ah" data-brand="CAR" data-cap="45" data-state="ok" data-sys="6">
+            <td><strong>CAR</strong> <small>55D23L · 45 Ah · R</small></td>
+            <td class="num">6</td>
+            <td class="num"><input class="count" inputmode="numeric" value="6" placeholder="—" aria-label="Contado de CAR 55D23L 45 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="car 60d26l 60 l ah 60ah" data-brand="CAR" data-cap="60" data-state="pending" data-sys="13">
+            <td><strong>CAR</strong> <small>60D26L · 60 Ah · L</small></td>
+            <td class="num">13</td>
+            <td class="num"><input class="count" inputmode="numeric" value="" placeholder="—" aria-label="Contado de CAR 60D26L 60 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state pending">Pendiente</span></td>
+          </tr>
+          <tr data-search="car 60d26l 60 r ah 60ah" data-brand="CAR" data-cap="60" data-state="ok" data-sys="9">
+            <td><strong>CAR</strong> <small>60D26L · 60 Ah · R</small></td>
+            <td class="num">9</td>
+            <td class="num"><input class="count" inputmode="numeric" value="9" placeholder="—" aria-label="Contado de CAR 60D26L 60 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="car 75d23l 70 l ah 70ah" data-brand="CAR" data-cap="70" data-state="ok" data-sys="5">
+            <td><strong>CAR</strong> <small>75D23L · 70 Ah · L</small></td>
+            <td class="num">5</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de CAR 75D23L 70 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="car 75d23l 70 r ah 70ah" data-brand="CAR" data-cap="70" data-state="ok" data-sys="12">
+            <td><strong>CAR</strong> <small>75D23L · 70 Ah · R</small></td>
+            <td class="num">12</td>
+            <td class="num"><input class="count" inputmode="numeric" value="12" placeholder="—" aria-label="Contado de CAR 75D23L 70 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="car 95d31l 95 l ah 95ah" data-brand="CAR" data-cap="95" data-state="diff" data-sys="8">
+            <td><strong>CAR</strong> <small>95D31L · 95 Ah · L</small></td>
+            <td class="num">8</td>
+            <td class="num"><input class="count" inputmode="numeric" value="6" placeholder="—" aria-label="Contado de CAR 95D31L 95 Ah L"></td>
+            <td class="num diff neg">−2</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr data-search="car 95d31l 95 r ah 95ah" data-brand="CAR" data-cap="95" data-state="ok" data-sys="4">
+            <td><strong>CAR</strong> <small>95D31L · 95 Ah · R</small></td>
+            <td class="num">4</td>
+            <td class="num"><input class="count" inputmode="numeric" value="4" placeholder="—" aria-label="Contado de CAR 95D31L 95 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="car 150 ah 150 l ah 150ah" data-brand="CAR" data-cap="150" data-state="ok" data-sys="11">
+            <td><strong>CAR</strong> <small>150 Ah · 150 Ah · L</small></td>
+            <td class="num">11</td>
+            <td class="num"><input class="count" inputmode="numeric" value="11" placeholder="—" aria-label="Contado de CAR 150 Ah 150 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="car 150 ah 150 r ah 150ah" data-brand="CAR" data-cap="150" data-state="diff" data-sys="7">
+            <td><strong>CAR</strong> <small>150 Ah · 150 Ah · R</small></td>
+            <td class="num">7</td>
+            <td class="num"><input class="count" inputmode="numeric" value="8" placeholder="—" aria-label="Contado de CAR 150 Ah 150 Ah R"></td>
+            <td class="num diff pos">+1</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr data-search="toyo ns40zl 35 l ah 35ah" data-brand="TOYO" data-cap="35" data-state="ok" data-sys="14">
+            <td><strong>TOYO</strong> <small>NS40ZL · 35 Ah · L</small></td>
+            <td class="num">14</td>
+            <td class="num"><input class="count" inputmode="numeric" value="14" placeholder="—" aria-label="Contado de TOYO NS40ZL 35 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo ns40zl 35 r ah 35ah" data-brand="TOYO" data-cap="35" data-state="ok" data-sys="10">
+            <td><strong>TOYO</strong> <small>NS40ZL · 35 Ah · R</small></td>
+            <td class="num">10</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de TOYO NS40ZL 35 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 55d23l 45 l ah 45ah" data-brand="TOYO" data-cap="45" data-state="ok" data-sys="6">
+            <td><strong>TOYO</strong> <small>55D23L · 45 Ah · L</small></td>
+            <td class="num">6</td>
+            <td class="num"><input class="count" inputmode="numeric" value="6" placeholder="—" aria-label="Contado de TOYO 55D23L 45 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 55d23l 45 r ah 45ah" data-brand="TOYO" data-cap="45" data-state="ok" data-sys="13">
+            <td><strong>TOYO</strong> <small>55D23L · 45 Ah · R</small></td>
+            <td class="num">13</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de TOYO 55D23L 45 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 65d26l 65 l ah 65ah" data-brand="TOYO" data-cap="65" data-state="ok" data-sys="9">
+            <td><strong>TOYO</strong> <small>65D26L · 65 Ah · L</small></td>
+            <td class="num">9</td>
+            <td class="num"><input class="count" inputmode="numeric" value="9" placeholder="—" aria-label="Contado de TOYO 65D26L 65 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 65d26l 65 r ah 65ah" data-brand="TOYO" data-cap="65" data-state="pending" data-sys="5">
+            <td><strong>TOYO</strong> <small>65D26L · 65 Ah · R</small></td>
+            <td class="num">5</td>
+            <td class="num"><input class="count" inputmode="numeric" value="" placeholder="—" aria-label="Contado de TOYO 65D26L 65 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state pending">Pendiente</span></td>
+          </tr>
+          <tr data-search="toyo 75d26r 75 l ah 75ah" data-brand="TOYO" data-cap="75" data-state="ok" data-sys="12">
+            <td><strong>TOYO</strong> <small>75D26R · 75 Ah · L</small></td>
+            <td class="num">12</td>
+            <td class="num"><input class="count" inputmode="numeric" value="12" placeholder="—" aria-label="Contado de TOYO 75D26R 75 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 75d26r 75 r ah 75ah" data-brand="TOYO" data-cap="75" data-state="ok" data-sys="8">
+            <td><strong>TOYO</strong> <small>75D26R · 75 Ah · R</small></td>
+            <td class="num">8</td>
+            <td class="num"><input class="count" inputmode="numeric" value="8" placeholder="—" aria-label="Contado de TOYO 75D26R 75 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 95d31l 95 l ah 95ah" data-brand="TOYO" data-cap="95" data-state="ok" data-sys="4">
+            <td><strong>TOYO</strong> <small>95D31L · 95 Ah · L</small></td>
+            <td class="num">4</td>
+            <td class="num"><input class="count" inputmode="numeric" value="4" placeholder="—" aria-label="Contado de TOYO 95D31L 95 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 95d31l 95 r ah 95ah" data-brand="TOYO" data-cap="95" data-state="ok" data-sys="11">
+            <td><strong>TOYO</strong> <small>95D31L · 95 Ah · R</small></td>
+            <td class="num">11</td>
+            <td class="num"><input class="count" inputmode="numeric" value="11" placeholder="—" aria-label="Contado de TOYO 95D31L 95 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 120 ah 120 l ah 120ah" data-brand="TOYO" data-cap="120" data-state="ok" data-sys="7">
+            <td><strong>TOYO</strong> <small>120 Ah · 120 Ah · L</small></td>
+            <td class="num">7</td>
+            <td class="num"><input class="count" inputmode="numeric" value="7" placeholder="—" aria-label="Contado de TOYO 120 Ah 120 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 120 ah 120 r ah 120ah" data-brand="TOYO" data-cap="120" data-state="diff" data-sys="14">
+            <td><strong>TOYO</strong> <small>120 Ah · 120 Ah · R</small></td>
+            <td class="num">14</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de TOYO 120 Ah 120 Ah R"></td>
+            <td class="num diff neg">−1</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr data-search="toyo 80d26l 80 l ah 80ah" data-brand="TOYO" data-cap="80" data-state="ok" data-sys="10">
+            <td><strong>TOYO</strong> <small>80D26L · 80 Ah · L</small></td>
+            <td class="num">10</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de TOYO 80D26L 80 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="toyo 80d26l 80 r ah 80ah" data-brand="TOYO" data-cap="80" data-state="ok" data-sys="6">
+            <td><strong>TOYO</strong> <small>80D26L · 80 Ah · R</small></td>
+            <td class="num">6</td>
+            <td class="num"><input class="count" inputmode="numeric" value="6" placeholder="—" aria-label="Contado de TOYO 80D26L 80 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard 12n24 45 l ah 45ah" data-brand="Willard" data-cap="45" data-state="ok" data-sys="13">
+            <td><strong>Willard</strong> <small>12N24 · 45 Ah · L</small></td>
+            <td class="num">13</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de Willard 12N24 45 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard 12n24 45 r ah 45ah" data-brand="Willard" data-cap="45" data-state="ok" data-sys="9">
+            <td><strong>Willard</strong> <small>12N24 · 45 Ah · R</small></td>
+            <td class="num">9</td>
+            <td class="num"><input class="count" inputmode="numeric" value="9" placeholder="—" aria-label="Contado de Willard 12N24 45 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard max 90 ah 90 l ah 90ah" data-brand="Willard" data-cap="90" data-state="ok" data-sys="5">
+            <td><strong>Willard</strong> <small>Max 90 Ah · 90 Ah · L</small></td>
+            <td class="num">5</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de Willard Max 90 Ah 90 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard max 90 ah 90 r ah 90ah" data-brand="Willard" data-cap="90" data-state="pending" data-sys="12">
+            <td><strong>Willard</strong> <small>Max 90 Ah · 90 Ah · R</small></td>
+            <td class="num">12</td>
+            <td class="num"><input class="count" inputmode="numeric" value="" placeholder="—" aria-label="Contado de Willard Max 90 Ah 90 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state pending">Pendiente</span></td>
+          </tr>
+          <tr data-search="willard 55d23l 45 l ah 45ah" data-brand="Willard" data-cap="45" data-state="ok" data-sys="8">
+            <td><strong>Willard</strong> <small>55D23L · 45 Ah · L</small></td>
+            <td class="num">8</td>
+            <td class="num"><input class="count" inputmode="numeric" value="8" placeholder="—" aria-label="Contado de Willard 55D23L 45 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard 55d23l 45 r ah 45ah" data-brand="Willard" data-cap="45" data-state="ok" data-sys="4">
+            <td><strong>Willard</strong> <small>55D23L · 45 Ah · R</small></td>
+            <td class="num">4</td>
+            <td class="num"><input class="count" inputmode="numeric" value="4" placeholder="—" aria-label="Contado de Willard 55D23L 45 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard 75d26l 75 l ah 75ah" data-brand="Willard" data-cap="75" data-state="ok" data-sys="11">
+            <td><strong>Willard</strong> <small>75D26L · 75 Ah · L</small></td>
+            <td class="num">11</td>
+            <td class="num"><input class="count" inputmode="numeric" value="11" placeholder="—" aria-label="Contado de Willard 75D26L 75 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard 75d26l 75 r ah 75ah" data-brand="Willard" data-cap="75" data-state="diff" data-sys="7">
+            <td><strong>Willard</strong> <small>75D26L · 75 Ah · R</small></td>
+            <td class="num">7</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de Willard 75D26L 75 Ah R"></td>
+            <td class="num diff neg">−2</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr data-search="willard 100 ah 100 l ah 100ah" data-brand="Willard" data-cap="100" data-state="ok" data-sys="14">
+            <td><strong>Willard</strong> <small>100 Ah · 100 Ah · L</small></td>
+            <td class="num">14</td>
+            <td class="num"><input class="count" inputmode="numeric" value="14" placeholder="—" aria-label="Contado de Willard 100 Ah 100 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard 100 ah 100 r ah 100ah" data-brand="Willard" data-cap="100" data-state="ok" data-sys="10">
+            <td><strong>Willard</strong> <small>100 Ah · 100 Ah · R</small></td>
+            <td class="num">10</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de Willard 100 Ah 100 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard max 75 ah 75 l ah 75ah" data-brand="Willard" data-cap="75" data-state="ok" data-sys="6">
+            <td><strong>Willard</strong> <small>Max 75 Ah · 75 Ah · L</small></td>
+            <td class="num">6</td>
+            <td class="num"><input class="count" inputmode="numeric" value="6" placeholder="—" aria-label="Contado de Willard Max 75 Ah 75 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="willard max 75 ah 75 r ah 75ah" data-brand="Willard" data-cap="75" data-state="ok" data-sys="13">
+            <td><strong>Willard</strong> <small>Max 75 Ah · 75 Ah · R</small></td>
+            <td class="num">13</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de Willard Max 75 Ah 75 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="hybrid 75d26r 75 l ah 75ah" data-brand="HYBRID" data-cap="75" data-state="ok" data-sys="9">
+            <td><strong>HYBRID</strong> <small>75D26R · 75 Ah · L</small></td>
+            <td class="num">9</td>
+            <td class="num"><input class="count" inputmode="numeric" value="9" placeholder="—" aria-label="Contado de HYBRID 75D26R 75 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="hybrid 75d26r 75 r ah 75ah" data-brand="HYBRID" data-cap="75" data-state="ok" data-sys="5">
+            <td><strong>HYBRID</strong> <small>75D26R · 75 Ah · R</small></td>
+            <td class="num">5</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de HYBRID 75D26R 75 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="hybrid ns60 45 l ah 45ah" data-brand="HYBRID" data-cap="45" data-state="diff" data-sys="12">
+            <td><strong>HYBRID</strong> <small>NS60 · 45 Ah · L</small></td>
+            <td class="num">12</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de HYBRID NS60 45 Ah L"></td>
+            <td class="num diff pos">+1</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr data-search="hybrid ns60 45 r ah 45ah" data-brand="HYBRID" data-cap="45" data-state="ok" data-sys="8">
+            <td><strong>HYBRID</strong> <small>NS60 · 45 Ah · R</small></td>
+            <td class="num">8</td>
+            <td class="num"><input class="count" inputmode="numeric" value="8" placeholder="—" aria-label="Contado de HYBRID NS60 45 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="hybrid 65d26l 65 l ah 65ah" data-brand="HYBRID" data-cap="65" data-state="ok" data-sys="4">
+            <td><strong>HYBRID</strong> <small>65D26L · 65 Ah · L</small></td>
+            <td class="num">4</td>
+            <td class="num"><input class="count" inputmode="numeric" value="4" placeholder="—" aria-label="Contado de HYBRID 65D26L 65 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="hybrid 65d26l 65 r ah 65ah" data-brand="HYBRID" data-cap="65" data-state="ok" data-sys="11">
+            <td><strong>HYBRID</strong> <small>65D26L · 65 Ah · R</small></td>
+            <td class="num">11</td>
+            <td class="num"><input class="count" inputmode="numeric" value="11" placeholder="—" aria-label="Contado de HYBRID 65D26L 65 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="hybrid 95d23l 95 l ah 95ah" data-brand="HYBRID" data-cap="95" data-state="pending" data-sys="7">
+            <td><strong>HYBRID</strong> <small>95D23L · 95 Ah · L</small></td>
+            <td class="num">7</td>
+            <td class="num"><input class="count" inputmode="numeric" value="" placeholder="—" aria-label="Contado de HYBRID 95D23L 95 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state pending">Pendiente</span></td>
+          </tr>
+          <tr data-search="hybrid 95d23l 95 r ah 95ah" data-brand="HYBRID" data-cap="95" data-state="ok" data-sys="14">
+            <td><strong>HYBRID</strong> <small>95D23L · 95 Ah · R</small></td>
+            <td class="num">14</td>
+            <td class="num"><input class="count" inputmode="numeric" value="14" placeholder="—" aria-label="Contado de HYBRID 95D23L 95 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="volta 35 ah 35 l ah 35ah" data-brand="VOLTA" data-cap="35" data-state="ok" data-sys="10">
+            <td><strong>VOLTA</strong> <small>35 Ah · 35 Ah · L</small></td>
+            <td class="num">10</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de VOLTA 35 Ah 35 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="volta 35 ah 35 r ah 35ah" data-brand="VOLTA" data-cap="35" data-state="ok" data-sys="6">
+            <td><strong>VOLTA</strong> <small>35 Ah · 35 Ah · R</small></td>
+            <td class="num">6</td>
+            <td class="num"><input class="count" inputmode="numeric" value="6" placeholder="—" aria-label="Contado de VOLTA 35 Ah 35 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr data-search="volta 45 ah 45 l ah 45ah" data-brand="VOLTA" data-cap="45" data-state="diff" data-sys="13">
+            <td><strong>VOLTA</strong> <small>45 Ah · 45 Ah · L</small></td>
+            <td class="num">13</td>
+            <td class="num"><input class="count" inputmode="numeric" value="12" placeholder="—" aria-label="Contado de VOLTA 45 Ah 45 Ah L"></td>
+            <td class="num diff neg">−1</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr data-search="volta 45 ah 45 r ah 45ah" data-brand="VOLTA" data-cap="45" data-state="ok" data-sys="9">
+            <td><strong>VOLTA</strong> <small>45 Ah · 45 Ah · R</small></td>
+            <td class="num">9</td>
+            <td class="num"><input class="count" inputmode="numeric" value="9" placeholder="—" aria-label="Contado de VOLTA 45 Ah 45 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="volta 54 ah 54 l ah 54ah" data-brand="VOLTA" data-cap="54" data-state="ok" data-sys="5">
+            <td><strong>VOLTA</strong> <small>54 Ah · 54 Ah · L</small></td>
+            <td class="num">5</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de VOLTA 54 Ah 54 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="volta 54 ah 54 r ah 54ah" data-brand="VOLTA" data-cap="54" data-state="ok" data-sys="12">
+            <td><strong>VOLTA</strong> <small>54 Ah · 54 Ah · R</small></td>
+            <td class="num">12</td>
+            <td class="num"><input class="count" inputmode="numeric" value="12" placeholder="—" aria-label="Contado de VOLTA 54 Ah 54 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="volta 75 ah 75 l ah 75ah" data-brand="VOLTA" data-cap="75" data-state="ok" data-sys="8">
+            <td><strong>VOLTA</strong> <small>75 Ah · 75 Ah · L</small></td>
+            <td class="num">8</td>
+            <td class="num"><input class="count" inputmode="numeric" value="8" placeholder="—" aria-label="Contado de VOLTA 75 Ah 75 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="volta 75 ah 75 r ah 75ah" data-brand="VOLTA" data-cap="75" data-state="ok" data-sys="4">
+            <td><strong>VOLTA</strong> <small>75 Ah · 75 Ah · R</small></td>
+            <td class="num">4</td>
+            <td class="num"><input class="count" inputmode="numeric" value="4" placeholder="—" aria-label="Contado de VOLTA 75 Ah 75 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="volta 95 ah 95 l ah 95ah" data-brand="VOLTA" data-cap="95" data-state="ok" data-sys="11">
+            <td><strong>VOLTA</strong> <small>95 Ah · 95 Ah · L</small></td>
+            <td class="num">11</td>
+            <td class="num"><input class="count" inputmode="numeric" value="11" placeholder="—" aria-label="Contado de VOLTA 95 Ah 95 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="volta 95 ah 95 r ah 95ah" data-brand="VOLTA" data-cap="95" data-state="diff" data-sys="7">
+            <td><strong>VOLTA</strong> <small>95 Ah · 95 Ah · R</small></td>
+            <td class="num">7</td>
+            <td class="num"><input class="count" inputmode="numeric" value="4" placeholder="—" aria-label="Contado de VOLTA 95 Ah 95 Ah R"></td>
+            <td class="num diff neg">−3</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr hidden data-search="volta 150 ah 150 l ah 150ah" data-brand="VOLTA" data-cap="150" data-state="ok" data-sys="14">
+            <td><strong>VOLTA</strong> <small>150 Ah · 150 Ah · L</small></td>
+            <td class="num">14</td>
+            <td class="num"><input class="count" inputmode="numeric" value="14" placeholder="—" aria-label="Contado de VOLTA 150 Ah 150 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="volta 150 ah 150 r ah 150ah" data-brand="VOLTA" data-cap="150" data-state="ok" data-sys="10">
+            <td><strong>VOLTA</strong> <small>150 Ah · 150 Ah · R</small></td>
+            <td class="num">10</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de VOLTA 150 Ah 150 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="volta 60 ah 60 l ah 60ah" data-brand="VOLTA" data-cap="60" data-state="pending" data-sys="6">
+            <td><strong>VOLTA</strong> <small>60 Ah · 60 Ah · L</small></td>
+            <td class="num">6</td>
+            <td class="num"><input class="count" inputmode="numeric" value="" placeholder="—" aria-label="Contado de VOLTA 60 Ah 60 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state pending">Pendiente</span></td>
+          </tr>
+          <tr hidden data-search="volta 60 ah 60 r ah 60ah" data-brand="VOLTA" data-cap="60" data-state="ok" data-sys="13">
+            <td><strong>VOLTA</strong> <small>60 Ah · 60 Ah · R</small></td>
+            <td class="num">13</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de VOLTA 60 Ah 60 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="bosch s4 45ah 45 l ah 45ah" data-brand="Bosch" data-cap="45" data-state="ok" data-sys="9">
+            <td><strong>Bosch</strong> <small>S4 45Ah · 45 Ah · L</small></td>
+            <td class="num">9</td>
+            <td class="num"><input class="count" inputmode="numeric" value="9" placeholder="—" aria-label="Contado de Bosch S4 45Ah 45 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="bosch s4 45ah 45 r ah 45ah" data-brand="Bosch" data-cap="45" data-state="ok" data-sys="5">
+            <td><strong>Bosch</strong> <small>S4 45Ah · 45 Ah · R</small></td>
+            <td class="num">5</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de Bosch S4 45Ah 45 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="bosch s5 60ah 60 l ah 60ah" data-brand="Bosch" data-cap="60" data-state="ok" data-sys="12">
+            <td><strong>Bosch</strong> <small>S5 60Ah · 60 Ah · L</small></td>
+            <td class="num">12</td>
+            <td class="num"><input class="count" inputmode="numeric" value="12" placeholder="—" aria-label="Contado de Bosch S5 60Ah 60 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="bosch s5 60ah 60 r ah 60ah" data-brand="Bosch" data-cap="60" data-state="diff" data-sys="8">
+            <td><strong>Bosch</strong> <small>S5 60Ah · 60 Ah · R</small></td>
+            <td class="num">8</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de Bosch S5 60Ah 60 Ah R"></td>
+            <td class="num diff pos">+2</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr hidden data-search="bosch s5 100ah 100 l ah 100ah" data-brand="Bosch" data-cap="100" data-state="ok" data-sys="4">
+            <td><strong>Bosch</strong> <small>S5 100Ah · 100 Ah · L</small></td>
+            <td class="num">4</td>
+            <td class="num"><input class="count" inputmode="numeric" value="4" placeholder="—" aria-label="Contado de Bosch S5 100Ah 100 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="bosch s5 100ah 100 r ah 100ah" data-brand="Bosch" data-cap="100" data-state="ok" data-sys="11">
+            <td><strong>Bosch</strong> <small>S5 100Ah · 100 Ah · R</small></td>
+            <td class="num">11</td>
+            <td class="num"><input class="count" inputmode="numeric" value="11" placeholder="—" aria-label="Contado de Bosch S5 100Ah 100 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="varta blue 60ah 60 l ah 60ah" data-brand="Varta" data-cap="60" data-state="ok" data-sys="7">
+            <td><strong>Varta</strong> <small>Blue 60Ah · 60 Ah · L</small></td>
+            <td class="num">7</td>
+            <td class="num"><input class="count" inputmode="numeric" value="7" placeholder="—" aria-label="Contado de Varta Blue 60Ah 60 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="varta blue 60ah 60 r ah 60ah" data-brand="Varta" data-cap="60" data-state="ok" data-sys="14">
+            <td><strong>Varta</strong> <small>Blue 60Ah · 60 Ah · R</small></td>
+            <td class="num">14</td>
+            <td class="num"><input class="count" inputmode="numeric" value="14" placeholder="—" aria-label="Contado de Varta Blue 60Ah 60 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="varta blue 75ah 75 l ah 75ah" data-brand="Varta" data-cap="75" data-state="ok" data-sys="10">
+            <td><strong>Varta</strong> <small>Blue 75Ah · 75 Ah · L</small></td>
+            <td class="num">10</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de Varta Blue 75Ah 75 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="varta blue 75ah 75 r ah 75ah" data-brand="Varta" data-cap="75" data-state="ok" data-sys="6">
+            <td><strong>Varta</strong> <small>Blue 75Ah · 75 Ah · R</small></td>
+            <td class="num">6</td>
+            <td class="num"><input class="count" inputmode="numeric" value="6" placeholder="—" aria-label="Contado de Varta Blue 75Ah 75 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="varta silver 95ah 95 l ah 95ah" data-brand="Varta" data-cap="95" data-state="ok" data-sys="13">
+            <td><strong>Varta</strong> <small>Silver 95Ah · 95 Ah · L</small></td>
+            <td class="num">13</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de Varta Silver 95Ah 95 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="varta silver 95ah 95 r ah 95ah" data-brand="Varta" data-cap="95" data-state="pending" data-sys="9">
+            <td><strong>Varta</strong> <small>Silver 95Ah · 95 Ah · R</small></td>
+            <td class="num">9</td>
+            <td class="num"><input class="count" inputmode="numeric" value="" placeholder="—" aria-label="Contado de Varta Silver 95Ah 95 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state pending">Pendiente</span></td>
+          </tr>
+          <tr hidden data-search="moura clean 75ah 75 l ah 75ah" data-brand="Moura" data-cap="75" data-state="ok" data-sys="5">
+            <td><strong>Moura</strong> <small>Clean 75Ah · 75 Ah · L</small></td>
+            <td class="num">5</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de Moura Clean 75Ah 75 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="moura clean 75ah 75 r ah 75ah" data-brand="Moura" data-cap="75" data-state="ok" data-sys="12">
+            <td><strong>Moura</strong> <small>Clean 75Ah · 75 Ah · R</small></td>
+            <td class="num">12</td>
+            <td class="num"><input class="count" inputmode="numeric" value="12" placeholder="—" aria-label="Contado de Moura Clean 75Ah 75 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="moura clean 60ah 60 l ah 60ah" data-brand="Moura" data-cap="60" data-state="ok" data-sys="8">
+            <td><strong>Moura</strong> <small>Clean 60Ah · 60 Ah · L</small></td>
+            <td class="num">8</td>
+            <td class="num"><input class="count" inputmode="numeric" value="8" placeholder="—" aria-label="Contado de Moura Clean 60Ah 60 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="moura clean 60ah 60 r ah 60ah" data-brand="Moura" data-cap="60" data-state="ok" data-sys="4">
+            <td><strong>Moura</strong> <small>Clean 60Ah · 60 Ah · R</small></td>
+            <td class="num">4</td>
+            <td class="num"><input class="count" inputmode="numeric" value="4" placeholder="—" aria-label="Contado de Moura Clean 60Ah 60 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="moura 45 ah 45 l ah 45ah" data-brand="Moura" data-cap="45" data-state="diff" data-sys="11">
+            <td><strong>Moura</strong> <small>45 Ah · 45 Ah · L</small></td>
+            <td class="num">11</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de Moura 45 Ah 45 Ah L"></td>
+            <td class="num diff neg">−1</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr hidden data-search="moura 45 ah 45 r ah 45ah" data-brand="Moura" data-cap="45" data-state="ok" data-sys="7">
+            <td><strong>Moura</strong> <small>45 Ah · 45 Ah · R</small></td>
+            <td class="num">7</td>
+            <td class="num"><input class="count" inputmode="numeric" value="7" placeholder="—" aria-label="Contado de Moura 45 Ah 45 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="record power 110ah 110 l ah 110ah" data-brand="Record" data-cap="110" data-state="ok" data-sys="14">
+            <td><strong>Record</strong> <small>Power 110Ah · 110 Ah · L</small></td>
+            <td class="num">14</td>
+            <td class="num"><input class="count" inputmode="numeric" value="14" placeholder="—" aria-label="Contado de Record Power 110Ah 110 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="record power 110ah 110 r ah 110ah" data-brand="Record" data-cap="110" data-state="ok" data-sys="10">
+            <td><strong>Record</strong> <small>Power 110Ah · 110 Ah · R</small></td>
+            <td class="num">10</td>
+            <td class="num"><input class="count" inputmode="numeric" value="10" placeholder="—" aria-label="Contado de Record Power 110Ah 110 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="record power 75ah 75 l ah 75ah" data-brand="Record" data-cap="75" data-state="diff" data-sys="6">
+            <td><strong>Record</strong> <small>Power 75Ah · 75 Ah · L</small></td>
+            <td class="num">6</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de Record Power 75Ah 75 Ah L"></td>
+            <td class="num diff neg">−1</td>
+            <td><span class="state warn">Diferencia</span></td>
+          </tr>
+          <tr hidden data-search="record power 75ah 75 r ah 75ah" data-brand="Record" data-cap="75" data-state="ok" data-sys="13">
+            <td><strong>Record</strong> <small>Power 75Ah · 75 Ah · R</small></td>
+            <td class="num">13</td>
+            <td class="num"><input class="count" inputmode="numeric" value="13" placeholder="—" aria-label="Contado de Record Power 75Ah 75 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="record 60 ah 60 l ah 60ah" data-brand="Record" data-cap="60" data-state="ok" data-sys="9">
+            <td><strong>Record</strong> <small>60 Ah · 60 Ah · L</small></td>
+            <td class="num">9</td>
+            <td class="num"><input class="count" inputmode="numeric" value="9" placeholder="—" aria-label="Contado de Record 60 Ah 60 Ah L"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+          <tr hidden data-search="record 60 ah 60 r ah 60ah" data-brand="Record" data-cap="60" data-state="ok" data-sys="5">
+            <td><strong>Record</strong> <small>60 Ah · 60 Ah · R</small></td>
+            <td class="num">5</td>
+            <td class="num"><input class="count" inputmode="numeric" value="5" placeholder="—" aria-label="Contado de Record 60 Ah 60 Ah R"></td>
+            <td class="num diff zero">—</td>
+            <td><span class="state ok">Contada</span></td>
+          </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="pager" aria-label="Paginación de la planilla">
+            <span id="count-info">Mostrando <b>1–50</b> de <b>84</b> baterías</span>
+            <div class="pager-controls">
+              <label>Por página
+                <select id="page-size" aria-label="Baterías por página"><option value="50" selected>50</option><option value="100">100</option></select>
+              </label>
+              <button type="button" id="pg-prev">Anterior</button>
+              <span id="pg-pages" style="display:flex;gap:6px"></span>
+              <button type="button" id="pg-next">Siguiente</button>
+            </div>
+          </div>
+          <p class="help">La planilla arranca <b>coincidiendo con el sistema</b>: una fila en amarillo todavía no tiene conteo y la rendición no se puede proponer hasta contar todas las variantes con existencia.</p>
+        </div>
+
+        <div id="panel-caja" role="tabpanel" aria-labelledby="tab-caja" hidden style="display:grid;gap:12px;min-width:0">
+          <div class="panel-head">
+            <div><h2>Caja del período</h2><p>Resumen de la caja operativa; el detalle de movimientos vive en el riel derecho y en el libro de caja.</p></div>
+            <div class="tags"><span class="tag short">Diferencia − Bs 35,00</span></div>
+          </div>
+          <dl class="summary">
+            <div><dt>Fondo heredado</dt><dd>Bs 800,00</dd></div>
+            <div><dt>Ventas en efectivo</dt><dd>Bs 6.430,00</dd></div>
+            <div><dt>Gastos del período (3)</dt><dd class="neg">− Bs 215,00</dd></div>
+            <div><dt>Movimientos (2)</dt><dd>Sin efecto en caja</dd></div>
+            <div class="total"><dt>Caja esperada</dt><dd>Bs 7.015,00</dd></div>
+            <div><dt>Caja contada</dt><dd>Bs 6.980,00</dd></div>
+            <div><dt>Diferencia</dt><dd class="neg">− Bs 35,00</dd></div>
+          </dl>
+          <div class="field"><label for="obs-caja">Observación del cierre</label><textarea id="obs-caja" rows="3">Quedan 6 variantes sin contar; el faltante de Bs 35,00 se revisó con el vuelto del día.</textarea></div>
+          <p class="help">Los gastos del período son movilidad por Bs 120,00, insumos de limpieza por Bs 60,00 y fotocopias por Bs 35,00.</p>
+        </div>
+
+        <div id="panel-chatarra" role="tabpanel" aria-labelledby="tab-chatarra" hidden style="display:grid;gap:12px;min-width:0">
+          <div class="panel-head">
+            <div><h2>Materiales rendidos</h2><p>Comprado en el período contra lo que hay en la estantería.</p></div>
+            <div class="tags"><span class="tag warn">−1 usada · −4,300 kg</span></div>
+          </div>
+          <label for="q-mat">Buscar modelo o material<input id="q-mat" type="search" placeholder="Modelo o material" autocomplete="off"></label>
+          <div class="table-wrap">
+            <table id="mat-table">
+              <caption>Baterías usadas · unidades por modelo</caption>
+              <thead><tr><th scope="col">Modelo</th><th scope="col" class="num">Compradas</th><th scope="col" class="num">Contadas</th><th scope="col" class="num">Dif.</th></tr></thead>
+              <tbody>
+                <tr data-mat="27-60"><td>27-60</td><td class="num">12</td><td class="num"><input class="count" inputmode="numeric" value="12" aria-label="Contadas modelo 27-60"></td><td class="num diff zero">—</td></tr>
+                <tr data-mat="31-100"><td>31-100</td><td class="num">9</td><td class="num"><input class="count" inputmode="numeric" value="8" aria-label="Contadas modelo 31-100"></td><td class="num diff neg">−1</td></tr>
+                <tr data-mat="24f-45"><td>24F-45</td><td class="num">6</td><td class="num"><input class="count" inputmode="numeric" value="6" aria-label="Contadas modelo 24F-45"></td><td class="num diff zero">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <caption>Chatarra · kilogramos por material</caption>
+              <thead><tr><th scope="col">Material</th><th scope="col" class="num">Comprados</th><th scope="col" class="num">Contados</th><th scope="col" class="num">Dif.</th></tr></thead>
+              <tbody>
+                <tr data-mat="cobre"><td>Cobre</td><td class="num">12,400 kg</td><td class="num"><input class="count" inputmode="decimal" value="12,400" aria-label="Contados kg de cobre"></td><td class="num diff zero">—</td></tr>
+                <tr data-mat="aluminio"><td>Aluminio</td><td class="num">8,750 kg</td><td class="num"><input class="count" inputmode="decimal" value="8,750" aria-label="Contados kg de aluminio"></td><td class="num diff zero">—</td></tr>
+                <tr data-mat="plomo"><td>Plomo</td><td class="num">84,500 kg</td><td class="num"><input class="count" inputmode="decimal" value="80,200" aria-label="Contados kg de plomo"></td><td class="num diff neg">−4,300</td></tr>
+                <tr data-mat="bronce"><td>Bronce</td><td class="num">3,100 kg</td><td class="num"><input class="count" inputmode="decimal" value="3,100" aria-label="Contados kg de bronce"></td><td class="num diff zero">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="help">Se lleva <b>todo lo contado</b>: 26 usadas y 104,450 kg. El contador de la sucursal vuelve a cero y la próxima rendición arranca limpia.</p>
+        </div>
+
+        <div id="panel-correcciones" role="tabpanel" aria-labelledby="tab-correcciones" hidden style="display:grid;gap:12px;min-width:0">
+          <div class="panel-head">
+            <div><h2>Correcciones</h2><p>La sucursal todavía no aceptó ni rechazó esta rendición: no hay correcciones en curso.</p></div>
+            <span class="tag">Sin correcciones</span>
+          </div>
+          <div class="empty">
+            <p>Una corrección se propone cuando la rendición ya está cerrada y una cifra necesita ajustarse con motivo y revisión antes de enviarla a la sucursal.</p>
+            <button type="button">Proponer una corrección</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="rail col" aria-label="Caja del período y fondo de compras">
+      <section class="panel" aria-labelledby="rail-caja">
+        <div class="block-head">
+          <div><h2 id="rail-caja">Caja del período</h2><p>Caja operativa de Sopocachi</p></div>
+          <span class="tag short">− Bs 35,00</span>
+        </div>
+        <div class="block">
+          <dl class="summary">
+            <div><dt>Fondo heredado (apertura)</dt><dd>Bs 800,00</dd></div>
+            <div><dt>Ventas en efectivo</dt><dd>Bs 6.430,00</dd></div>
+            <div><dt>Gastos (3)</dt><dd class="neg">− Bs 215,00</dd></div>
+            <div><dt>Movimientos (2)</dt><dd style="font-weight:400;color:var(--muted)">sin efecto</dd></div>
+            <div class="total"><dt>Caja esperada</dt><dd>Bs 7.015,00</dd></div>
+          </dl>
+          <p class="metaline">Movimientos: aporte del Almacén y recaudación del período, ambos en cero. Gastos: movilidad Bs 120,00 · limpieza Bs 60,00 · fotocopias Bs 35,00.</p>
+        </div>
+        <div class="block">
+          <div class="field">
+            <label for="caja-contada">Caja contada (Bs)</label>
+            <input id="caja-contada" inputmode="decimal" value="6.980,00" aria-describedby="caja-dif-note">
+          </div>
+          <div class="diffbox" role="status">
+            <div><small>Diferencia</small><strong>− Bs 35,00</strong></div>
+            <span class="tag short" id="caja-dif-note">Faltante</span>
+          </div>
+        </div>
+        <div class="block">
+          <h3>Comisión del período</h3>
+          <dl class="summary">
+            <div><dt>Ventas del período</dt><dd>Bs 32.480,00</dd></div>
+            <div><dt>Base baterías · 4,5 %</dt><dd>Bs 32.480,00</dd></div>
+            <div class="total"><dt>Comisión</dt><dd>Bs 1.461,60</dd></div>
+          </dl>
+        </div>
+        <div class="block">
+          <h3>Electrónico · fuera de la caja</h3>
+          <dl class="summary">
+            <div><dt>Tarjeta</dt><dd>Bs 3.240,00</dd></div>
+            <div><dt>Transferencia</dt><dd>Bs 1.180,00</dd></div>
+            <div><dt>QR</dt><dd>Bs 2.760,00</dd></div>
+          </dl>
+          <p class="metaline">No está en la caja física: se informa y cuenta para la comisión.</p>
+        </div>
+        <div class="block">
+          <div class="field"><label for="aporte">Aporte del Almacén (Bs)</label><input id="aporte" inputmode="decimal" value="0,00"></div>
+          <p class="metaline">Plata que ponés en la caja para esta rendición; no es una venta y no entra en la comisión.</p>
+        </div>
+        <div class="block">
+          <div class="field"><label for="obs">Observación del cierre</label><textarea id="obs" rows="2">Quedan 6 variantes sin contar; el faltante de Bs 35,00 se revisó con el vuelto del día.</textarea></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="rail-fondo">
+        <div class="block-head">
+          <div><h2 id="rail-fondo">Fondo de compras</h2><p>Segundo sobre, fuera de la caja operativa</p></div>
+          <span class="tag short">− Bs 4,00</span>
+        </div>
+        <div class="block">
+          <dl class="summary">
+            <div><dt>Saldo heredado</dt><dd>Bs 2.000,00</dd></div>
+            <div><dt>Compras del período (7)</dt><dd class="neg">− Bs 1.621,00</dd></div>
+            <div class="total"><dt>Fondo esperado</dt><dd>Bs 379,00</dd></div>
+          </dl>
+        </div>
+        <div class="block">
+          <div class="field">
+            <label for="fondo-contado">Fondo contado (Bs)</label>
+            <input id="fondo-contado" inputmode="decimal" value="375,00">
+          </div>
+          <div class="diffbox">
+            <div><small>Diferencia</small><strong>− Bs 4,00</strong></div>
+            <span class="tag short">Faltante</span>
+          </div>
+          <div class="field">
+            <label for="fondo-nuevo">Monto nuevo que dejás (Bs)</label>
+            <input id="fondo-nuevo" inputmode="decimal" value="380,00">
+          </div>
+          <p class="metaline">Al aceptar, este monto abre el período siguiente. Ninguna venta alimenta el sobre y no entra en la comisión ni en la caja.</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<div class="bar" role="region" aria-label="Acciones de la rendición">
+  <div class="state">
+    <span class="tag warn" id="bar-pending">Faltan 6 variantes por contar</span>
+    <span class="tag short">Diferencia de caja − Bs 35,00</span>
+    <small id="bar-reason">La rendición se puede proponer cuando el conteo cubre todas las variantes con existencia.</small>
+  </div>
+  <div class="action">
+    <button type="button">Guardar borrador</button>
+    <button type="button" class="primary" id="btn-propose" disabled aria-describedby="bar-reason">Proponer rendición</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  var tbody = document.querySelector('#count-table tbody');
+  var allRows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
+  var q = document.getElementById('q');
+  var brand = document.getElementById('f-brand');
+  var cap = document.getElementById('f-cap');
+  var onlyPending = document.getElementById('f-pending');
+  var pageSizeSel = document.getElementById('page-size');
+  var info = document.getElementById('count-info');
+  var pagesWrap = document.getElementById('pg-pages');
+  var prev = document.getElementById('pg-prev');
+  var next = document.getElementById('pg-next');
+  var state = { page: 1, size: 50 };
+
+  function matches(row){
+    var term = q.value.trim().toLowerCase();
+    if (term && row.getAttribute('data-search').indexOf(term) === -1) return false;
+    if (brand.value && row.getAttribute('data-brand') !== brand.value) return false;
+    if (cap.value && row.getAttribute('data-cap') !== cap.value) return false;
+    if (onlyPending.checked && row.getAttribute('data-state') !== 'pending') return false;
+    return true;
+  }
+
+  function formatDiff(delta){
+    if (delta === null || delta === 0) return '—';
+    return (delta > 0 ? '+' : '−') + Math.abs(delta);
+  }
+
+  function refreshRow(row){
+    var input = row.querySelector('.count');
+    var sys = Number(row.getAttribute('data-sys'));
+    var raw = input.value.trim();
+    var diffCell = row.querySelector('.diff');
+    var stateCell = row.querySelector('.state');
+    if (raw === '' || isNaN(Number(raw))){
+      row.setAttribute('data-state','pending');
+      diffCell.textContent = '—';
+      diffCell.className = 'num diff zero';
+      stateCell.textContent = 'Pendiente';
+      stateCell.className = 'state pending';
+      return;
+    }
+    var delta = Number(raw) - sys;
+    row.setAttribute('data-state', delta === 0 ? 'ok' : 'diff');
+    diffCell.textContent = formatDiff(delta);
+    diffCell.className = 'num diff ' + (delta === 0 ? 'zero' : (delta < 0 ? 'neg' : 'pos'));
+    stateCell.textContent = delta === 0 ? 'Contada' : 'Diferencia';
+    stateCell.className = 'state ' + (delta === 0 ? 'ok' : 'warn');
+  }
+
+  function updateSummary(){
+    var pending = 0, differing = 0;
+    for (var i = 0; i < allRows.length; i++){
+      var st = allRows[i].getAttribute('data-state');
+      if (st === 'pending') pending++;
+      if (st === 'diff') differing++;
+    }
+    document.getElementById('b-total').textContent = allRows.length;
+    document.getElementById('b-counted').textContent = allRows.length - pending;
+    document.getElementById('b-missing').textContent = pending;
+    document.getElementById('b-diff').textContent = differing;
+    document.getElementById('tag-pending').textContent = pending === 0 ? 'Sin pendientes' : pending + ' pendientes';
+    document.getElementById('bar-pending').textContent = pending === 0 ? 'Conteo completo' : 'Faltan ' + pending + ' variantes por contar';
+    document.getElementById('bar-pending').className = 'tag ' + (pending === 0 ? 'ok' : 'warn');
+    document.getElementById('bar-reason').textContent = pending === 0
+      ? 'Todas las variantes con existencia están contadas: la rendición se puede proponer a la sucursal.'
+      : 'La rendición se puede proponer cuando el conteo cubre todas las variantes con existencia.';
+    document.getElementById('btn-propose').disabled = pending !== 0;
+  }
+
+  function render(){
+    var matched = allRows.filter(matches);
+    var totalPages = Math.max(1, Math.ceil(matched.length / state.size));
+    if (state.page > totalPages) state.page = totalPages;
+    var start = (state.page - 1) * state.size;
+    var end = Math.min(matched.length, start + state.size);
+    for (var i = 0; i < allRows.length; i++) allRows[i].hidden = true;
+    for (var j = start; j < end; j++) matched[j].hidden = false;
+    info.innerHTML = matched.length === 0
+      ? 'Sin resultados para los filtros actuales'
+      : 'Mostrando <b>' + (start + 1) + '–' + end + '</b> de <b>' + matched.length + '</b> baterías';
+    pagesWrap.innerHTML = '';
+    for (var p = 1; p <= totalPages; p++){
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = String(p);
+      if (p === state.page) b.setAttribute('aria-current','true');
+      b.addEventListener('click', (function(page){
+        return function(){ state.page = page; render(); };
+      })(p));
+      pagesWrap.appendChild(b);
+    }
+    prev.disabled = state.page <= 1;
+    next.disabled = state.page >= totalPages;
+    updateSummary();
+  }
+
+  q.addEventListener('input', function(){ state.page = 1; render(); });
+  brand.addEventListener('change', function(){ state.page = 1; render(); });
+  cap.addEventListener('change', function(){ state.page = 1; render(); });
+  onlyPending.addEventListener('change', function(){ state.page = 1; render(); });
+  pageSizeSel.addEventListener('change', function(){ state.size = Number(pageSizeSel.value); state.page = 1; render(); });
+  prev.addEventListener('click', function(){ if (state.page > 1){ state.page--; render(); } });
+  next.addEventListener('click', function(){ state.page++; render(); });
+
+  tbody.addEventListener('input', function(event){
+    if (!event.target.classList.contains('count')) return;
+    refreshRow(event.target.closest('tr'));
+    updateSummary();
+  });
+  tbody.addEventListener('keydown', function(event){
+    if (event.key !== 'Enter' || !event.target.classList.contains('count')) return;
+    event.preventDefault();
+    refreshRow(event.target.closest('tr'));
+    updateSummary();
+    var inputs = Array.prototype.slice.call(tbody.querySelectorAll('tr:not([hidden]) .count'));
+    var idx = inputs.indexOf(event.target);
+    if (idx !== -1 && idx + 1 < inputs.length) inputs[idx + 1].focus();
+  });
+
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs [role="tab"]'));
+  function selectTab(tab){
+    tabs.forEach(function(t){
+      var selected = t === tab;
+      t.setAttribute('aria-selected', selected ? 'true' : 'false');
+      t.tabIndex = selected ? 0 : -1;
+      document.getElementById(t.getAttribute('aria-controls')).hidden = !selected;
+    });
+  }
+  tabs.forEach(function(t){
+    t.addEventListener('click', function(){ selectTab(t); });
+    t.addEventListener('keydown', function(event){
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+      event.preventDefault();
+      var idx = tabs.indexOf(t);
+      var nextIdx = event.key === 'ArrowRight' ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+      tabs[nextIdx].focus();
+      selectTab(tabs[nextIdx]);
+    });
+  });
+
+  var matSearch = document.getElementById('q-mat');
+  if (matSearch){
+    matSearch.addEventListener('input', function(){
+      var term = matSearch.value.trim().toLowerCase();
+      var matRows = document.querySelectorAll('#panel-chatarra tr[data-mat]');
+      Array.prototype.forEach.call(matRows, function(r){
+        r.hidden = term !== '' && r.getAttribute('data-mat').indexOf(term) === -1;
+      });
+    });
+  }
+
+  var histItems = Array.prototype.slice.call(document.querySelectorAll('#history-list [data-hist]'));
+  var histPage = 1, histSize = 3;
+  var histInfo = document.getElementById('hist-info');
+  var histPrev = document.getElementById('hist-prev');
+  var histNext = document.getElementById('hist-next');
+  function renderHistory(){
+    var totalPages = Math.max(1, Math.ceil(histItems.length / histSize));
+    if (histPage > totalPages) histPage = totalPages;
+    var start = (histPage - 1) * histSize;
+    var end = Math.min(histItems.length, start + histSize);
+    histItems.forEach(function(item, idx){ item.hidden = idx < start || idx >= end; });
+    histInfo.innerHTML = 'Mostrando <b>' + (start + 1) + '–' + end + '</b> de <b>' + histItems.length + '</b>';
+    histPrev.disabled = histPage <= 1;
+    histNext.disabled = histPage >= totalPages;
+  }
+  histPrev.addEventListener('click', function(){ if (histPage > 1){ histPage--; renderHistory(); } });
+  histNext.addEventListener('click', function(){ histPage++; renderHistory(); });
+  renderHistory();
+  render();
+})();
+</script>
+</body>
+</html>

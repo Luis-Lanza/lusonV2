@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "03-bandeja-de-rendiciones.html",
+  "handoffs": {
+    "03-bandeja-de-rendiciones.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-17T19:57:06.294Z",
+      "startedAt": "2026-12-17T20:03:47.011Z",
+      "implementedAt": null,
+      "note": "Implementando la dirección C: bandeja entre sucursales + región con solapas Conteo / Caja y fondo / Materiales / Correcciones. T1 en curso: endpoint de lectura para la bandeja."
+    }
+  }
+}

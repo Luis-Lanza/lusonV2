@@ -1,0 +1,41 @@
+{
+  "title": "Rendiciones del almacén: mesa de conteo para 50–100+ baterías y cajas separadas",
+  "brief": "Rediseño de la pantalla de Rendiciones del almacén (#/rendiciones): conteo de 80+ baterías por sucursal con búsqueda única y páginas de 50 o 100, caja operativa separada del fondo de compras, materiales, correcciones y propuesta, en tres direcciones estructurales más estados superpuestos y la vista angosta de 390 px.",
+  "artboards": [
+    {
+      "file": "01-mesa-de-conteo.html",
+      "title": "Dirección A · Mesa de conteo",
+      "tradeoff": "Tres columnas en la misma pantalla: historial paginado de la sucursal a la izquierda, planilla de 84 baterías con búsqueda única y páginas de 50/100 al centro, y riel con Caja del período y Fondo de compras separados a la derecha. El costo: el historial y el riel dejan la planilla más angosta, y la caja siempre visible compite por espacio con el conteo.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "02-documento-por-etapas.html",
+      "title": "Dirección B · Documento por etapas",
+      "tradeoff": "Una rendición por sucursal como documento con cabecera y franja de etapas Conteo → Caja → Materiales → Correcciones → Propuesta; cada etapa trae su resumen, la caja se lee como estado tipo libro con la diferencia destacada y las tablas se paginan. El costo: la caja y los materiales quedan a varios desplazamientos del conteo, así que revisar todo exige recorrer el documento de arriba abajo.",
+      "width": 1440,
+      "height": 1000
+    },
+    {
+      "file": "03-bandeja-de-rendiciones.html",
+      "title": "Dirección C · Bandeja de rendiciones",
+      "tradeoff": "Primero el índice denso de todas las sucursales con estado, período, baterías pendientes, diferencia y última acción, filtrado por estado y paginado; al elegir una fila la rendición se abre en una región dedicada debajo con una banda de cuatro cifras clicables y pestañas para Conteo de baterías, Caja y fondo, Materiales y Correcciones. En Conteo los 6 pendientes van primero y lo contado se escribe en celdas editables marcadas; en Caja y fondo lo contado, el monto que dejás en la caja para el período siguiente y el aporte del Almacén son campos visibles, y «Te llevás al Almacén» se marca como calculado; en Materiales lo recibido también se escribe en la tabla. El costo: la caja y los materiales exigen cambiar de pestaña en vez de leerse junto al conteo, el conteo queda en segundo plano, no se ve el historial de rendiciones anteriores de la sucursal y las rendiciones no borrador sólo muestran un resumen.",
+      "width": 1440,
+      "height": 1400
+    },
+    {
+      "file": "04-estados-superpuestos.html",
+      "title": "Estados superpuestos: drawer de batería, panel de corrección y modales",
+      "tradeoff": "Un tablero reúne las tres piezas que no se ven en la mesa: drawer lateral de catálogo con total encontrado visible y Enter para agregar, panel ancho de corrección con formulario y revisión antes de enviar, y modales de confirmación para proponer y descartar. El costo: es una referencia de estados con datos fijos, no un flujo completo en uso.",
+      "width": 1440,
+      "height": 1080
+    },
+    {
+      "file": "05-angosto-390.html",
+      "title": "Dirección A a 390 px",
+      "tradeoff": "La mesa de conteo apilada: cabecera fija con pestañas, progreso en tres cifras, filtros apilados, tarjetas de 44 px, caja y fondo de compras debajo y barra inferior fija de acciones. El costo: con 84 variantes exige bastante desplazamiento vertical y el historial de la sucursal queda fuera de la vista angosta.",
+      "width": 390,
+      "height": 1400
+    }
+  ]
+}
