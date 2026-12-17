@@ -1305,7 +1305,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         <section className="closing-panel closing-count-panel" aria-labelledby="closing-count-title">
           <header className="closing-panel-head">
             <div>
-              <h2 id="closing-count-title">Conteo de baterías</h2>
+              <h3 id="closing-count-title">Conteo de baterías</h3>
               <small className="closing-muted">
                 {`${closing.branch_name} · ${countOrdered.length} ${countOrdered.length === 1 ? 'variante' : 'variantes'} en la planilla de la sucursal; los pendientes primero y página de ${countPageSize}.`}
               </small>
@@ -1468,7 +1468,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                     branch reads what it is being charged for (S8, S13). */}
                 {closing.expenses.length > 0 && <fieldset className="closing-expenses"
                   aria-label="Gastos del período">
-                  <h3>Gastos del período</h3>
+                  <h4>Gastos del período</h4>
                   <ul>
                     {closing.expenses.map(expense => <li key={expense.id} data-expense-id={expense.id}>
                       <span className="closing-expense-motive">{closingExpenseMotive(expense)}</span>
@@ -1559,8 +1559,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
               </div>
 
               <div className="closing-group">
-                <h2>Comisión del período{rail.rate_percent !== null
-                  && <span className="closing-head-rate">{` · ${closingRateText(rail.rate_percent)}`}</span>}<span className="closing-calc">calculado</span></h2>
+                <h4>Comisión del período{rail.rate_percent !== null
+                  && <span className="closing-head-rate">{` · ${closingRateText(rail.rate_percent)}`}</span>}<span className="closing-calc">calculado</span></h4>
                 <dl className="closing-summary">
                   <div><dt>Ventas del período</dt><dd>{closingMoneyText(rail.sales_total_cents)}</dd></div>
                   <div><dt>Baterías del período (base)</dt><dd>{rail.commission_base_cents === null
@@ -1572,7 +1572,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
               </div>
 
               <div className="closing-group">
-                <h2>Electrónico fuera de caja <span className="closing-calc">calculado</span></h2>
+                <h4>Electrónico fuera de caja <span className="closing-calc">calculado</span></h4>
                 <dl className="closing-summary">
                   <div><dt>Tarjeta</dt><dd>{closingMoneyText(rail.card_cents)}</dd></div>
                   <div><dt>Transferencia</dt><dd>{closingMoneyText(rail.transfer_cents)}</dd></div>
@@ -1614,7 +1614,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                           onChange={event => setEnvelope(current => ({ ...current, counted: event.target.value }))} />
                       </div>
                       <div className="closing-difference">
-                        <small>Diferencia</small>
+                        <small>Diferencia <span className="closing-calc">calculado</span></small>
                         <strong className={fundView.difference_cents === null
                           || fundView.difference_cents === 0n ? 'zero'
                           : fundView.difference_cents < 0n ? 'neg' : 'pos'} aria-live="polite">
@@ -1657,7 +1657,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           <section className="closing-panel closing-materials-panel" aria-labelledby="closing-materials-title">
             <header className="closing-panel-head closing-materials-head">
               <div>
-                <h2 id="closing-materials-title">{`Materiales rendidos · ${closing.branch_name}`}</h2>
+                <h3 id="closing-materials-title">{`Materiales rendidos · ${closing.branch_name}`}</h3>
                 <small className="closing-muted">
                   Las compradas vienen de la rendición de la sucursal; acá sólo se escriben las cantidades contadas.
                 </small>
@@ -1720,7 +1720,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                     aria-labelledby={titleID}>
                     <header className="closing-materials-group-head">
                       <div>
-                        <h3 id={titleID}>{title}</h3>
+                        <h4 id={titleID}>{title}</h4>
                         <p>{scrap
                           ? 'Kilogramos con tres decimales por material que la sucursal rindió en el período.'
                           : 'Unidades por modelo que la sucursal rindió en el período.'}</p>
@@ -1816,7 +1816,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           aria-labelledby="closing-corrections-title">
         <header className="closing-panel-head">
           <div className="closing-corrections-head">
-            <h2 id="closing-corrections-title">Correcciones de la rendición</h2>
+            <h3 id="closing-corrections-title">Correcciones de la rendición</h3>
             <p className="closing-corrections-copy">Una corrección queda pendiente hasta que la sucursal la acepta o la rechaza con motivo.</p>
             <small className="closing-muted">Un cierre no se reabre: se corrige con aprobación de la sucursal.</small>
           </div>

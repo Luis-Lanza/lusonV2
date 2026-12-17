@@ -1226,8 +1226,8 @@ describe('the numbers rail (S8, S9, S13)', () => {
     expect(within(electronic as HTMLElement).getByText('Tarjeta').parentElement).toHaveTextContent('Bs 3.240,00');
     expect(within(aside).getByText('Caja esperada').parentElement).not.toHaveTextContent('2.760,00');
     expect(within(aside).getByText('Caja contada').parentElement).not.toHaveTextContent('2.760,00');
-    // The block is read with the drawer it explains, before the commission it is calculated over:
-    // the warehouse sees the QR amount while it counts, not after scrolling past the fund (S13).
+    // The commission block is read before the electronic collection it is calculated over: the
+    // warehouse sees the rate first and the QR amount right after, neither below the fund (S13).
     const commission = within(aside).getByText('Comisión del período').closest('.closing-group')!;
     expect(commission.compareDocumentPosition(electronic) & Node.DOCUMENT_POSITION_FOLLOWING)
       .toBeTruthy();
@@ -3208,9 +3208,9 @@ describe('T6 the cash and purchase-fund panels (S8)', () => {
       expect(within(caja).getByText('Diferencia').closest('small')).toHaveTextContent('calculado');
       expect(within(caja).getByText('Te llevás al Almacén').closest('dt'))
         .toHaveTextContent('calculado');
-      expect(within(caja).getByText('Comisión del período').closest('dt, h2'))
+      expect(within(caja).getByText('Comisión del período').closest('dt, h2, h4'))
         .toHaveTextContent('calculado');
-      expect(within(caja).getByText('Electrónico fuera de caja').closest('h2'))
+      expect(within(caja).getByText('Electrónico fuera de caja').closest('h4'))
         .toHaveTextContent('calculado');
       expect(within(fondo).getByText('Saldo heredado').parentElement).toHaveTextContent('Bs 2.000,00');
       expect(within(fondo).getByText('Compras del período').parentElement)
@@ -3617,5 +3617,109 @@ describe('T10 confirmation modals and read-only states (S10, S6)', () => {
     expect(screen.getByRole('button', { name: 'Proponer corrección' })).toBeInTheDocument();
     expect(within(actionBar()).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
     expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
+  });
+});
+
+// T11 · S11: the narrow screen and the accessibility audit: one coherent heading outline across
+// every tab, derived marks, the tablist's roving tabindex and the table semantics the narrow
+// card layout keeps. jsdom cannot run the media query; T12 proves the 390px geometry in a browser.
+describe('T11 narrow layout and accessibility (S11)', () => {
+  const headingSequence = () => {
+    const headings = screen.getAllByRole('heading');
+    return headings.map(heading => ({ heading, level: Number(heading.tagName.slice(1)) }));
+  };
+
+  const expectCoherentOutline = () => {
+    const headings = headingSequence();
+    expect(headings[0].level).toBe(1);
+    expect(headings.filter(entry => entry.level === 1)).toHaveLength(1);
+    // Only the page itself and the two top-level sections sit at h2; panels and subsections use
+    // h3/h4 so an h3 panel can never wrap an h2 group heading.
+    expect(headings.filter(entry => entry.level === 2)
+      .map(entry => entry.heading.textContent?.trim()))
+      .toEqual(['Rendiciones por sucursal', 'Sopocachi · Cerrada']);
+    expect(headings.every(entry => entry.level >= 3 || entry.heading.tagName === 'H1'
+      || entry.heading.tagName === 'H2')).toBe(true);
+    for (let index = 1; index < headings.length; index++) {
+      expect(headings[index].level, headings[index].heading.textContent ?? '')
+        .toBeLessThanOrEqual(headings[index - 1].level + 1);
+    }
+    return headings.map(entry => entry.level);
+  };
+
+  it('keeps one coherent heading outline with no skipped level across every offered tab', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    const tabOrder = [
+      { name: 'Conteo de baterías', tab: () => within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }) },
+      { name: 'Caja y fondo', tab: cashTab },
+      { name: 'Materiales', tab: materialsTab },
+      { name: 'Correcciones', tab: correctionsTab },
+    ];
+    for (const entry of tabOrder) {
+      fireEvent.click(entry.tab());
+      const levels = expectCoherentOutline();
+      // Every offered panel has a heading of its own at h3 and no heading skips from h1.
+      expect(levels, entry.name).toContain(3);
+      expect(Math.max(...levels), entry.name).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('marks the purchase-fund difference as calculated', async () => {
+    const h = server();
+    await ready(h);
+    openCashTab();
+    const fondo = screen.getByRole('complementary', { name: 'Números del fondo de compras' });
+    const difference = within(fondo).getByText('Diferencia').closest('small') as HTMLElement;
+    expect(difference).toHaveTextContent('calculado');
+    expect(within(difference).getByText('calculado')).toHaveClass('closing-calc');
+  });
+
+  it('preserves the tablist roving tabindex, aria-controls and arrow focus', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    const list = screen.getByRole('tablist', { name: 'Rendición' });
+    const tabs = within(list).getAllByRole('tab');
+    expect(tabs).toHaveLength(4);
+    expect(tabs.filter(tab => tab.tabIndex === 0)).toHaveLength(1);
+    expect(tabs.filter(tab => tab.tabIndex === -1)).toHaveLength(3);
+    for (const tab of tabs) {
+      const controls = tab.getAttribute('aria-controls');
+      expect(controls).not.toBeNull();
+      expect(document.getElementById(controls!)).not.toBeNull();
+    }
+    tabs[0].focus();
+    expect(document.activeElement).toBe(tabs[0]);
+    fireEvent.keyDown(list, { key: 'ArrowRight' });
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
+    expect(tabs[0]).toHaveAttribute('tabindex', '-1');
+    expect(tabs[1]).toHaveAttribute('tabindex', '0');
+    expect(document.activeElement).toBe(tabs[1]);
+    fireEvent.keyDown(list, { key: 'End' });
+    expect(tabs[3]).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(tabs[3]);
+  });
+
+  it('keeps the table roles and labels that the narrow card layout depends on', async () => {
+    const h = server();
+    await ready(h);
+    const count = await sheet();
+    const countTable = within(count).getByRole('table',
+      { name: 'Conteo de baterías de Sopocachi' });
+    expect(within(countTable).getAllByRole('columnheader').map(header => header.textContent))
+      .toEqual(['Batería', 'Sistema', 'Contado (escribí acá)', 'Diferencia', 'Estado']);
+    expect(within(countTable).getAllByRole('row')).toHaveLength(4);
+    expect(within(countTable).getAllByRole('cell')).toHaveLength(15);
+    fireEvent.click(materialsTab());
+    const panel = await materials();
+    const used = within(panel).getByRole('table', { name: 'Baterías usadas rendidas' });
+    expect(within(used).getAllByRole('columnheader').map(header => header.textContent))
+      .toEqual(['Variante', 'Compradas', 'Contadas (escribí acá)', 'Diferencia', 'Estado']);
+    expect(within(used).getAllByRole('cell')).toHaveLength(20);
+    const scrap = within(panel).getByRole('table', { name: 'Chatarra rendida' });
+    expect(within(scrap).getAllByRole('columnheader').map(header => header.textContent))
+      .toEqual(['Material', 'Compradas (kg)', 'Contadas (escribí acá)', 'Diferencia', 'Estado']);
+    expect(within(scrap).getAllByRole('cell').length).toBeGreaterThanOrEqual(20);
   });
 });
