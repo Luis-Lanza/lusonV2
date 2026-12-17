@@ -377,6 +377,31 @@ export interface ClosingPage {
 }
 
 /**
+ * One row of the warehouse board across branches (S5, S12): the identity, branch and period of one
+ * settlement, the rows of its count sheet still without a counted quantity and the signed cash
+ * difference its document reports. The difference is `null` while the drawer is uncounted.
+ */
+export interface ClosingBoardRow {
+  readonly id: number;
+  readonly branch_location_id: number;
+  readonly branch_name: string;
+  readonly status: ClosingStatus;
+  readonly period_start: string;
+  readonly cut_at: string;
+  readonly closed_at: string | null;
+  readonly pending_batteries: number;
+  readonly cash_difference_cents: bigint | null;
+}
+
+/** One newest-first page of the warehouse board plus the total of every settlement it lists. */
+export interface ClosingBoardPage {
+  readonly page: number;
+  readonly page_size: number;
+  readonly total_closings: number;
+  readonly closings: readonly ClosingBoardRow[];
+}
+
+/**
  * The kinds of movement the acta prints beside its net expense (S17): the contribution the branch received,
  * the collection it gave up and the return of a sale. The `gasto` kind is not one of them — the net expense
  * of the window is the `cash_expenses` the document already states — and a correction is never one either:
@@ -1424,6 +1449,30 @@ export function filterCountLines(lines: readonly ClosingCountLine[], search: str
   });
 }
 
+/**
+ * The count sheet in display order (S7): every line still without a counted quantity first, and
+ * both groups in the order the sheet already holds. It is a display view of the same rows, so the
+ * document, the draft and the request remain ordered by variant.
+ */
+export function closingPendingFirstLines(
+  lines: readonly ClosingCountLine[]): readonly ClosingCountLine[] {
+  const pending: ClosingCountLine[] = [];
+  const counted: ClosingCountLine[] = [];
+  for (const line of lines) {
+    if (line.counted_quantity === null) pending.push(line);
+    else counted.push(line);
+  }
+  return Object.freeze([...pending, ...counted]);
+}
+
+/** How many lines of a count sheet are still pending: the `counted_quantity === null` criterion (S5, S7). */
+export function closingPendingBatteryCount(
+  lines: readonly { readonly counted_quantity: number | null }[]): number {
+  let pending = 0;
+  for (const line of lines) if (line.counted_quantity === null) pending += 1;
+  return pending;
+}
+
 /** One counted line the warehouse is about to save. */
 export interface CountedLineInput {
   readonly variant_id: number;
@@ -1480,6 +1529,8 @@ export function closingCountBatches(
  * and the closure honours it as stock the system did not have (S5, L38).
  */
 export const closingCataloguePageSize = 50;
+/** The two page sizes the catalogue drawer offers (S10); a paged read requires one of them. */
+export const closingCataloguePageSizes: readonly number[] = [25, 50];
 export const closingCatalogueUnavailable =
   'No se pudo consultar el catálogo de la sucursal. Revisá la conexión e intentá de nuevo.';
 export const closingCatalogueHelp =
@@ -1504,6 +1555,49 @@ export type ClosingCatalogueVariant = ClosingLineKey &
     /** What the branch holds: only a variant it holds none of is an addition (S5). */
     readonly existing: bigint;
   };
+
+/** One server-paged read of the branch catalogue (S10): the requested page plus the whole total. */
+export interface ClosingCataloguePage {
+  readonly page: number;
+  readonly page_size: number;
+  readonly total_variants: number;
+  readonly variants: readonly ClosingCatalogueVariant[];
+}
+
+/** A validated page of the catalogue drawer: the request's page and its 25/50 size. */
+export interface ClosingCataloguePageParams {
+  readonly page: number;
+  readonly page_size: number;
+}
+
+const closingCataloguePageMessage = 'La página del catálogo no es válida.';
+
+/** The page count of a catalogue search over 25/50, with one page for an empty result. */
+export function closingCataloguePageCount(total_variants: number, pageSize: number): number {
+  if (!Number.isInteger(total_variants) || total_variants < 0 || total_variants > closingMaxID
+    || !closingCataloguePageSizes.includes(pageSize)) {
+    throw new Error(closingCataloguePageMessage);
+  }
+  return Math.max(1, Math.ceil(total_variants / pageSize));
+}
+
+/** Validates the page and 25/50 size the catalogue drawer asks the server for (S10). */
+export function closingCataloguePageParams(page: number, pageSize: number): ClosingCataloguePageParams {
+  if (!Number.isInteger(page) || page < 1 || page > closingMaxPage
+    || !closingCataloguePageSizes.includes(pageSize)) {
+    throw new Error(closingCataloguePageMessage);
+  }
+  return Object.freeze({ page, page_size: pageSize });
+}
+
+/** The slice of a local catalogue list one page holds, over the drawer's 25/50 sizes. */
+export function closingCatalogueSlice<T>(items: readonly T[], page: number, pageSize: number):
+  readonly T[] {
+  if (!Array.isArray(items)) throw new Error(closingCataloguePageMessage);
+  const params = closingCataloguePageParams(page, pageSize);
+  const start = (params.page - 1) * params.page_size;
+  return Object.freeze(items.slice(start, start + params.page_size));
+}
 
 /** What the catalogue search offers for one variant of the branch. */
 export type ClosingCatalogueState = 'addable' | 'listed' | 'held';
@@ -1952,6 +2046,72 @@ const momentFormat = new Intl.DateTimeFormat('es-BO', {
 export function closingMomentText(value: string): string {
   if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) return 'Fecha no disponible';
   return momentFormat.format(new Date(value));
+}
+
+// ---------------------------------------------------------------------------------
+// The warehouse board across branches (S5)
+// ---------------------------------------------------------------------------------
+
+/** The bandeja page sizes are the frozen history page sizes: 10, 25 and 50 (S5). */
+export const closingBoardPageSizes: readonly number[] = closingPageSizes;
+/** The label of the no-filter option of the bandeja's status group. */
+export const closingBoardAllStatusesLabel = 'Todas';
+
+/** One status option of the bandeja: every settlement or one of the four states. */
+export type ClosingBoardStatusFilter = 'all' | ClosingStatus;
+
+/** One status filter with its label and count, the shape the bandeja's filter group renders. */
+export interface ClosingBoardStatusGroup {
+  readonly filter: ClosingBoardStatusFilter;
+  readonly label: string;
+  readonly count: number;
+}
+
+/**
+ * The five status filters of the bandeja with their counts (S5): Todas plus the four states with
+ * the labels of the document (`closingStatusLabels`). The total is the sum of the four counts.
+ */
+export function closingBoardStatusGroups(
+  counts: Readonly<Record<ClosingStatus, number>>): readonly ClosingBoardStatusGroup[] {
+  if (!counts || typeof counts !== 'object'
+    || closingStatuses.some(status => !Number.isInteger(counts[status]) || counts[status] < 0)) {
+    throw new Error('Los conteos por estado no son válidos.');
+  }
+  const total = closingStatuses.reduce((sum, status) => sum + counts[status], 0);
+  const groups: ClosingBoardStatusGroup[] = [
+    { filter: 'all', label: closingBoardAllStatusesLabel, count: total },
+    ...closingStatuses.map(status => ({ filter: status,
+      label: closingStatusLabels[status], count: counts[status] })),
+  ];
+  return Object.freeze(groups.map(group => Object.freeze(group)));
+}
+
+/** The search key shared by every branch filter: Unicode-folded, lowercase and single-spaced. */
+function closingBoardSearchText(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('es').replace(/\s+/g, ' ').trim();
+}
+
+/** Whether a branch name matches a term, ignoring case, accents and surrounding whitespace. */
+export function closingBranchMatches(branchName: string, search: string): boolean {
+  if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
+  const needle = closingBoardSearchText(search);
+  if (needle === '') return true;
+  return closingBoardSearchText(branchName).includes(needle);
+}
+
+/** The bandeja rows whose branch matches the term, keeping the board's order (S5). */
+export function filterClosingBoardRows(rows: readonly ClosingBoardRow[], search: string):
+  readonly ClosingBoardRow[] {
+  if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
+  const needle = closingBoardSearchText(search);
+  if (needle === '') return rows;
+  return rows.filter(row => closingBoardSearchText(row.branch_name).includes(needle));
+}
+
+/** The "Última acción" text (S5): the closure instant when it exists, the cut instant otherwise. */
+export function closingBoardLastActionText(row: Pick<ClosingBoardRow, 'closed_at' | 'cut_at'>): string {
+  return closingMomentText(row.closed_at ?? row.cut_at);
 }
 
 /** The answer of a round in the branch's words; `''` is the offer still on the table. */

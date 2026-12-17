@@ -1,5 +1,6 @@
 {
   "title": "Rendiciones del almacén: mesa de conteo para 50–100+ baterías y cajas separadas",
+  "feature": "odd/tasks/rendiciones-almacen-redisenio-visual.md",
   "brief": "Rediseño de la pantalla de Rendiciones del almacén (#/rendiciones): conteo de 80+ baterías por sucursal con búsqueda única y páginas de 50 o 100, caja operativa separada del fondo de compras, materiales, correcciones y propuesta, en tres direcciones estructurales más estados superpuestos y la vista angosta de 390 px.",
   "artboards": [
     {
