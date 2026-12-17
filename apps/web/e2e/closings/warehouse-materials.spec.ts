@@ -7,8 +7,8 @@ import {
 /**
  * S2 · el conteo de materiales rendidos: la estantería de usadas y chatarra.
  *
- * El período entrega al Almacén lo que la sucursal compró y no rindió todavía, y la pestaña
- * «Chatarra» publica esa estantería frente a lo que hay: lo comprado, lo contado y la diferencia. La
+ * El período entrega al Almacén lo que la sucursal compró y no rindió todavía, y la solapa
+ * «Materiales» publica esa estantería frente a lo que hay: lo comprado, lo contado y la diferencia. La
  * prueba compra una batería usada de un modelo propio de esta corrida, cuenta la línea desde la
  * pantalla, guarda el borrador y contrasta el conteo con el que el documento publica. Al cerrar, la
  * rendición se lleva exactamente lo contado y la estantería de la sucursal arranca limpia (S8, S9).
@@ -35,12 +35,16 @@ test('el Almacén cuenta la estantería de materiales rendidos y el cierre se ll
     expect(line.counted_quantity).toBeNull();
 
     await openWarehouseSettlement(page);
-    // La estantería vive en la segunda pestaña del mismo documento, no en otra pantalla.
-    await page.getByRole('tab', { name: 'Chatarra' }).click();
+    // La estantería vive en su propia solapa del mismo documento, no en otra pantalla (S9).
+    await page.getByRole('tab', { name: /^Materiales/ }).click();
     await expect(materialsPanel(page)).toBeVisible();
-    await expect(materialsPanel(page).getByText('Baterías usadas · unidades por modelo')).toBeVisible();
+    await expect(materialsPanel(page).getByRole('heading', { name: 'Baterías usadas rendidas' }))
+      .toBeVisible();
+    // Las tablas se paginan y los pendientes van primero: la búsqueda trae la usada de esta corrida.
+    await page.locator('#closing-material-search').fill(model);
 
     const row = materialRow(page, model);
+    await expect(row).toBeVisible();
     await expect(row.locator('td').nth(0)).toHaveText(model);
     await expect(row.locator('td').nth(1)).toHaveText('1');
 

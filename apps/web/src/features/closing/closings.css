@@ -5,6 +5,13 @@
    left and the settlement numbers stay fixed on the right, so the admin never scrolls between
    them. */
 
+/* The skip link stays out of the way until it takes keyboard focus (design/rendiciones-almacen/
+   05-angosto-390.html, S11). */
+.closing-skip { position: fixed; top: -100px; left: 12px; z-index: 100; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 4px; background: #FFFFFF; color: var(--wine);
+  font-size: 12px; font-weight: 600; text-decoration: none; }
+.closing-skip:focus { top: 8px; }
+
 .closing-workspace { display: flex; flex-direction: column; gap: 16px; min-width: 0;
   /* The two bands the action bar needs, stated once for the whole screen: the sticky top the rail
      already keeps below the shell's header, and the room the bar reserves at the bottom of the
@@ -1214,5 +1221,28 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   .closing-materials-table tfoot tr > td { background: transparent; font-weight: 700; }
   .closing-materials-table tfoot tr > td:first-child {
     color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+}
+
+/* T12 (S11), verified in the real browser at 390 and 320: the warehouse shell's bottom bar grows to
+   one row per group of its many destinations (`stock-entry.css` sets height:auto), so on this screen
+   it became taller than the 64px the action bar reserves and covered the page and its controls. Scoped
+   to #/rendiciones, the bar keeps the artboard's single 64px strip and scrolls its destinations
+   horizontally, so the sticking action bar sits exactly above it and the screen keeps its content. */
+@media (max-width: 767px) {
+  .warehouse:has(.closing-workspace) .bottom-nav {
+    display: flex; flex-wrap: nowrap; grid-template-columns: none;
+    height: 64px; min-height: 64px; overflow-x: auto; overflow-y: hidden;
+    justify-content: flex-start; overscroll-behavior-x: contain;
+    scrollbar-width: thin; scrollbar-color: var(--muted) var(--page);
+  }
+  .warehouse:has(.closing-workspace) .bottom-nav > a,
+  .warehouse:has(.closing-workspace) .bottom-nav > button {
+    flex: 0 0 auto; min-width: 96px; min-height: 64px; height: 64px;
+    padding: 6px 8px; white-space: nowrap;
+  }
+  .warehouse:has(.closing-workspace) .bottom-nav > a > span:not(.transfer-action-badge),
+  .warehouse:has(.closing-workspace) .bottom-nav > button > span:not(.transfer-action-badge) {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   }
 }

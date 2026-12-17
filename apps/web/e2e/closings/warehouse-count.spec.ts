@@ -57,7 +57,13 @@ test('el Almacén cuenta una variante, la planilla muestra la diferencia y el bo
     expect(before).toBe(line.expected_quantity);
 
     await openWarehouseSettlement(page);
+    // La planilla se pagina de a 25 filas y los pendientes van primero: la búsqueda única trae la
+    // variante que la prueba cuenta a la página visible (S7).
+    const identity = [line.brand, line.model, line.capacity_ah, line.polarity]
+      .filter(value => value !== undefined && value !== '').join(' ');
+    await page.locator('#closing-count-search').fill(identity);
     const row = countRow(page, line.variant_id);
+    await expect(row).toBeVisible();
     await expect(row).toContainText(line.model ?? '');
     await expect(row.locator('td').nth(1)).toHaveText(String(line.expected_quantity));
 

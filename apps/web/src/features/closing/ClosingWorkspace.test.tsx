@@ -3665,6 +3665,18 @@ describe('T11 narrow layout and accessibility (S11)', () => {
     }
   });
 
+  it('offers a skip link that moves the focus to the selected rendition', async () => {
+    const h = server();
+    await ready(h);
+    const skip = screen.getByRole('link', { name: 'Ir al contenido' });
+    expect(skip).toHaveAttribute('href', '#closing-selected-title');
+    expect(skip).toHaveClass('closing-skip');
+    fireEvent.click(skip);
+    const target = document.getElementById('closing-selected-title');
+    expect(target).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(target);
+  });
+
   it('marks the purchase-fund difference as calculated', async () => {
     const h = server();
     await ready(h);

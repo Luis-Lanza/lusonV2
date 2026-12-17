@@ -1048,6 +1048,15 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const boardFiltered = boardStatus !== 'all' || boardSearch.trim() !== '';
 
   return <section className="closing-workspace closing-workspace-compact" aria-labelledby="closing-title">
+    {/* The skip link of the artboard: it moves the keyboard past the bandeja to the selected
+        rendition, and never changes the hash the router reads (S11, T12). The router owns every
+        hash, so the anchor prevents the default jump and moves the focus itself. */}
+    {/* biome-ignore lint/a11y/useValidAnchor: the hash router owns the location, so the skip link focuses the target instead of navigating */}
+    <a className="closing-skip" href="#closing-selected-title"
+      onClick={event => {
+        event.preventDefault();
+        document.getElementById('closing-selected-title')?.focus();
+      }}>Ir al contenido</a>
     <header className="closing-heading closing-bandeja-heading">
       <div>
         <small>ALMACÉN / RENDICIONES</small>
@@ -1184,7 +1193,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       <header className="closing-selected-head">
         <div>
           <small>RENDICIÓN SELECCIONADA</small>
-          <h2 id="closing-selected-title">{closing === null
+          <h2 id="closing-selected-title" tabIndex={-1}>{closing === null
             ? 'Rendición de cuentas'
             : `${closing.branch_name} · ${closingStatusLabels[closing.status]}`}</h2>
           {closing !== null && period !== null && <p className="closing-selected-meta">
