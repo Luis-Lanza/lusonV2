@@ -7,7 +7,8 @@ import {
   closingBlockReason, closingBlockers,
   closingBoardLastActionText, closingBoardPageSizes, closingBoardStatusGroups,
   closingCatalogueEmpty, closingCatalogueHelp, closingCatalogueHeldTag, closingCatalogueListedTag,
-  closingCatalogueOptions, closingCatalogueUnavailable,
+  closingCatalogueOptions, closingCataloguePageCount, closingCataloguePageSizes,
+  closingCatalogueUnavailable,
   closingCorrectedAmounts, closingCorrectedCounts, closingCorrectedMaterials,
   closingCorrectionDeltaText,
   closingCorrectionDraftPreview,
@@ -39,7 +40,8 @@ import {
   filterCountLines, filterMaterialRows,
   materialDraftFrom, purchaseFundDraftFrom, purchaseFundView,
   type Closing, type ClosingBoardPage, type ClosingBoardRow, type ClosingBoardStatusFilter,
-  type ClosingCatalogueVariant, type ClosingCountLine, type ClosingMaterialRow,
+  type ClosingCataloguePage, type ClosingCatalogueVariant, type ClosingCountLine,
+  type ClosingMaterialRow,
   type ClosingMaterialUnit, type ClosingRail, type ClosingStatus,
   type CorrectionDraft, type CorrectionBody,
   type ClosingCorrectionAmountStep, type ClosingCorrectionCountStep,
@@ -71,14 +73,29 @@ function countDraftFrom(closing: Closing): Record<number, string> {
   return draft;
 }
 
-/** The catalogue search of the sheet: what it read, what it is doing and why it failed. */
+/** The paged catalogue search of the drawer: what it read, what it is doing and why it failed (T9). */
 interface CatalogueState {
   readonly phase: 'idle' | 'loading' | 'ready' | 'error';
-  readonly variants: readonly ClosingCatalogueVariant[];
+  readonly page: ClosingCataloguePage | null;
   readonly problem: string;
 }
 
-const emptyCatalogue: CatalogueState = Object.freeze({ phase: 'idle', variants: [], problem: '' });
+const emptyCatalogue: CatalogueState = Object.freeze({ phase: 'idle', page: null, problem: '' });
+
+/** The catalogue drawer's page size (S10): the two pages the paged read accepts. */
+const catalogueDefaultPageSize = 50;
+
+/** The row label of one branch catalogue variant, using the existing line helpers. */
+function catalogueOptionLabel(variant: ClosingCatalogueVariant): string {
+  return closingLineLabel(closingIsBatteryLine(variant)
+    ? { variant_id: variant.variant_id, catalog_entry_id: variant.catalog_entry_id,
+      brand: variant.brand, model: variant.model, capacity_ah: variant.capacity_ah,
+      polarity: variant.polarity, expected_quantity: 0, counted_quantity: null,
+      held_in_case_quantity: 0 }
+    : { variant_id: variant.variant_id, catalog_entry_id: variant.catalog_entry_id,
+      name: variant.name, detail: variant.detail, expected_quantity: 0,
+      counted_quantity: null, held_in_case_quantity: 0 });
+}
 
 /** The bandeja's state: the loaded page, the four state totals and its own read failure (S5). */
 interface BoardState {
@@ -290,7 +307,12 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const [materialScrapPageSize, setMaterialScrapPageSize] = useState(25);
   // The battery the admin counted and the cut did not know: a row the closure honours upward (S5).
   const [added, setAdded] = useState<readonly ClosingCatalogueVariant[]>([]);
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [catalogueSearch, setCatalogueSearch] = useState('');
+  const [cataloguePage, setCataloguePage] = useState(1);
+  const [cataloguePageSize, setCataloguePageSize] = useState(catalogueDefaultPageSize);
+  const [catalogueRefresh, setCatalogueRefresh] = useState(0);
+  const [catalogueStatus, setCatalogueStatus] = useState('');
   const [catalogue, setCatalogue] = useState<CatalogueState>(emptyCatalogue);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -316,6 +338,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   // The roving tab index of the tabs: the tabs are navigation, never two life cycles (S10).
   const tabButtons = useRef<Record<WorkspaceTab, HTMLButtonElement | null>>(
     { conteo: null, caja: null, materiales: null, correcciones: null });
+  const catalogueBranch = closing === null ? 0 : closing.branch_location_id;
 
   useEffect(() => {
     const flight = lifetime.current;
@@ -331,6 +354,9 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     setSearch(''); setCountBrand(''); setCountPendingOnly(false); setCountPage(1);
     setMaterialSearch(''); setMaterialUsedPage(1); setMaterialScrapPage(1);
     setCorrectionOpen(false);
+    // The catalogue drawer belongs to one settlement too: a new selection opens it fresh (T9).
+    setCatalogueOpen(false); setCatalogueStatus(''); setCatalogueSearch(''); setCataloguePage(1);
+    setCataloguePageSize(catalogueDefaultPageSize);
   }, []);
 
   // Filling the sheet from the document the server answered is one operation over this screen's own state
@@ -422,6 +448,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     setCorrection(null);
     // The rows added for another settlement are not rows of this one, and the catalogue is not shared.
     setAdded([]); setCatalogue(emptyCatalogue); setCatalogueSearch('');
+    setCatalogueOpen(false); setCatalogueStatus(''); setCataloguePage(1);
     void (async () => {
       try {
         const document = await api.detail(selection.id, controller.signal);
@@ -439,6 +466,40 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     return () => controller.abort();
   }, [api, apply, selection, revision]);
 
+  // The catalogue drawer (T9, S10): every search, page and page size reads the branch catalogue from
+  // the server, so 100+ variants are paged instead of truncated, and the total always stays visible.
+  // A stale answer is never admitted: its controller is aborted when the request changes.
+  useEffect(() => {
+    // Reading the retry counter keeps it in the dependency list: pressing Reintentar reads again.
+    void catalogueRefresh;
+    if (!catalogueOpen || catalogueBranch === 0) return;
+    if (!validSearch(catalogueSearch)) {
+      setCatalogue({ phase: 'error', page: null, problem: closingSearchMessage });
+      return;
+    }
+    const controller = new AbortController();
+    const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
+    setCatalogue({ phase: 'loading', page: null, problem: '' });
+    void (async () => {
+      try {
+        const page = await api.catalogue(catalogueBranch, catalogueSearch.trim(), cataloguePage,
+          cataloguePageSize, controller.signal);
+        if (!alive()) return;
+        setCatalogue({ phase: 'ready', page, problem: '' });
+      } catch (failure) {
+        if (!alive()) return;
+        // The refusal of this read is about the catalogue, never about the settlement: a failure
+        // of the settlement's own vocabulary would name the wrong document.
+        const error = failureOf(failure);
+        setCatalogue({ phase: 'error', page: null,
+          problem: error.code === 'unauthenticated'
+            ? closingErrorMessages.unauthenticated : closingCatalogueUnavailable });
+      }
+    })();
+    return () => controller.abort();
+  }, [api, catalogueOpen, catalogueBranch, catalogueSearch, cataloguePage, cataloguePageSize,
+    catalogueRefresh]);
+
   async function createSettlement(targetBranch: number): Promise<void> {
     const document = await api.open(targetBranch, csrf, lifetime.current.signal);
     if (!mounted.current || lifetime.current.signal.aborted) return;
@@ -447,7 +508,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     chooseSelection(next);
     setResumed(null);
     setClosedView(null);
-    setAdded([]); setCatalogue(emptyCatalogue);
+    setAdded([]); setCatalogue(emptyCatalogue); setCatalogueOpen(false); setCatalogueStatus('');
     apply(document);
     setStatus(`Rendición #${document.id} abierta: la sucursal queda congelada hasta que la acepte.`);
     setBoardRefresh(value => value + 1);
@@ -456,7 +517,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   async function runOpen(task: () => Promise<void>) {
     if (busy || pending.current) return;
     pending.current = true; setBusy(true); setProblem(''); setStatus('Abriendo la rendición…');
-    setAdded([]); setCatalogue(emptyCatalogue);
+    setAdded([]); setCatalogue(emptyCatalogue); setCatalogueOpen(false); setCatalogueStatus('');
     try {
       await task();
     } catch (failure) {
@@ -525,35 +586,6 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     setCountPage(1);
     focusPending.current = true;
     setCountJump(value => value + 1);
-  }
-
-  /**
-   * Searches the branch's own catalogue for a variant the count sheet does not have: the sheet is the
-   * snapshot of the cut, so a battery or a product the branch counted without having it in the system
-   * has no row to type into until the admin adds one (S4, S5).
-   */
-  async function searchCatalogue() {
-    const current = closing;
-    if (current === null || busy || pending.current) return;
-    if (!validSearch(catalogueSearch)) {
-      setCatalogue({ phase: 'error', variants: [], problem: closingSearchMessage });
-      return;
-    }
-    setCatalogue(state => ({ ...state, phase: 'loading', problem: '' }));
-    try {
-      const variants = await api.catalogue(current.branch_location_id, catalogueSearch.trim(),
-        lifetime.current.signal);
-      if (!mounted.current || lifetime.current.signal.aborted) return;
-      setCatalogue({ phase: 'ready', variants, problem: '' });
-    } catch (failure) {
-      if (!mounted.current || lifetime.current.signal.aborted) return;
-      // The refusal of this read is about the catalogue, never about the settlement: a failure of
-      // the settlement's own vocabulary would name the wrong document.
-      const error = failureOf(failure);
-      setCatalogue({ phase: 'error', variants: [],
-        problem: error.code === 'unauthenticated'
-          ? closingErrorMessages.unauthenticated : closingCatalogueUnavailable });
-    }
   }
 
   async function save() {
@@ -736,17 +768,51 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   // The sheet the admin works on: the snapshot of the cut plus the rows added by hand (S5).
   const rows = closing === null ? [] : closingSheetRows(closing, added);
   const takenIds = closing === null ? new Set<number>() : closingSheetVariantIDs(closing, added);
-  const options = closingCatalogueOptions(catalogue.variants, takenIds);
+  const catalogueVariants = catalogue.page === null ? [] : catalogue.page.variants;
+  const options = closingCatalogueOptions(catalogueVariants, takenIds);
   const addableCount = options.filter(option => option.state === 'addable').length;
+  const catalogueTotal = catalogue.page === null ? 0 : catalogue.page.total_variants;
+  const cataloguePages = closingCataloguePageCount(catalogueTotal, cataloguePageSize);
+  const safeCataloguePage = Math.min(Math.max(1, cataloguePage), cataloguePages);
+  const catalogueFirstRow = catalogueTotal === 0 ? 0
+    : (safeCataloguePage - 1) * cataloguePageSize + 1;
+  const catalogueLastRow = catalogueTotal === 0 ? 0
+    : Math.min(safeCataloguePage * cataloguePageSize, catalogueTotal);
 
   /** Adds one variant of the branch catalogue as a row with no expected quantity at all. */
-  function addLine(variant: ClosingCatalogueVariant) {
-    try { setAdded(current => closingAddLine(current, variant, takenIds)); }
-    catch (failure) {
+  function addLine(variant: ClosingCatalogueVariant): boolean {
+    if (takenIds.has(variant.variant_id)) return false;
+    try {
+      setAdded(current => closingAddLine(current, variant, takenIds));
+      setProblem('');
+      return true;
+    } catch (failure) {
       setStatus('');
       setProblem(failure instanceof Error && failure.message ? failure.message
         : closingCatalogueEmpty);
+      return false;
     }
+  }
+
+  function addFromCatalogue(variant: ClosingCatalogueVariant) {
+    const label = catalogueOptionLabel(variant);
+    if (addLine(variant)) setCatalogueStatus(`Agregada: ${label}`);
+  }
+
+  function openCatalogue() {
+    setProblem('');
+    setCatalogueSearch('');
+    setCataloguePage(1);
+    setCataloguePageSize(catalogueDefaultPageSize);
+    setCatalogueStatus('');
+    setCatalogueOpen(true);
+  }
+
+  function closeCatalogue() {
+    if (busy) return;
+    setProblem('');
+    setCatalogueStatus('');
+    setCatalogueOpen(false);
   }
 
   const changed = closing === null ? [] : closingCountChanges(rows, counted);
@@ -1177,54 +1243,11 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
             </span>}
           </div>
           {!searchValid && <p role="alert" className="closing-problem">{closingSearchMessage}</p>}
-          {editable && <section className="closing-catalogue" aria-labelledby="closing-catalogue-title">
-            <h3 id="closing-catalogue-title">Agregar una batería o un producto que el sistema no tiene</h3>
+          {editable && <div className="closing-catalogue-trigger">
             <p className="closing-muted">{closingCatalogueHelp}</p>
-            <div className="closing-catalogue-search">
-              <input type="search" aria-label="Buscar en el catálogo de la sucursal"
-                placeholder="Marca, modelo, nombre o detalle" value={catalogueSearch}
-                onChange={event => setCatalogueSearch(event.target.value)}
-                onKeyDown={event => {
-                  if (event.key !== 'Enter') return;
-                  event.preventDefault();
-                  void searchCatalogue();
-                }} />
-              <button type="button" disabled={busy || catalogue.phase === 'loading'}
-                onClick={() => void searchCatalogue()}>Buscar en el catálogo</button>
-            </div>
-            {catalogue.phase === 'loading' && <p role="status" className="closing-muted">
-              Consultando el catálogo de la sucursal…</p>}
-            {catalogue.phase === 'error' && <p role="alert" className="closing-problem">
-              {catalogue.problem}</p>}
-            {catalogue.phase === 'ready' && addableCount === 0
-              && <p className="closing-muted">{closingCatalogueEmpty}</p>}
-            {catalogue.phase === 'ready' && options.length > 0
-              && <ul className="closing-catalogue-list" aria-label="Variantes del catálogo para agregar">
-                {options.map(option => {
-                  // The row of the catalogue is labelled with the identity of its kind: the battery
-                  // attributes of a battery and the name and detail of a product (S3).
-                  const chosen = option.variant;
-                  const label = closingLineLabel(closingIsBatteryLine(chosen)
-                    ? { variant_id: chosen.variant_id, catalog_entry_id: chosen.catalog_entry_id,
-                      brand: chosen.brand, model: chosen.model, capacity_ah: chosen.capacity_ah,
-                      polarity: chosen.polarity, expected_quantity: 0, counted_quantity: null,
-                      held_in_case_quantity: 0 }
-                    : { variant_id: chosen.variant_id, catalog_entry_id: chosen.catalog_entry_id,
-                      name: chosen.name, detail: chosen.detail, expected_quantity: 0,
-                      counted_quantity: null, held_in_case_quantity: 0 });
-                  return <li key={option.variant.variant_id} data-variant-id={option.variant.variant_id}
-                    data-state={option.state}>
-                    <span>{label}</span>
-                    {option.state === 'addable' && <button type="button" disabled={busy}
-                      onClick={() => addLine(option.variant)}>{`Agregar ${label}`}</button>}
-                    {option.state === 'listed' && <span className="closing-tag">
-                      {closingCatalogueListedTag}</span>}
-                    {option.state === 'held' && <span className="closing-tag warn">
-                      {closingCatalogueHeldTag}</span>}
-                  </li>;
-                })}
-              </ul>}
-          </section>}
+            <button type="button" className="closing-catalogue-open" aria-haspopup="dialog"
+              disabled={busy} onClick={openCatalogue}>Agregar batería</button>
+          </div>}
           {countFiltered.length === 0
             ? <div className="closing-count-empty">
               <p className="closing-muted">{countNarrowed
@@ -1953,6 +1976,89 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           </div>
         </Drawer>}
 
+      {/* T9 · S10: the catalogue the count sheet completes itself from lives in a lateral drawer,
+          searched and paged on the server with its total always visible; Enter adds the first
+          addable match and a click adds any other, keeping the drawer open. */}
+      {closing !== null && editable && <Drawer open={catalogueOpen}
+        onClose={closeCatalogue}
+        title="Agregar batería"
+        subtitle={`${closing.branch_name} · catálogo de la sucursal`}
+        busy={busy} initialFocusSelector="#closing-catalogue-search"
+        panelId="closing-catalogue-drawer" className="closing-catalogue-drawer"
+        closeLabel="Cerrar el panel"
+        footer={<>
+          <span className="closing-catalogue-foot-hint">
+            {`Se agrega a la planilla de ${closing.branch_name} como fila fuera del sistema.`}
+          </span>
+          <button type="button" className="primary" disabled={busy}
+            onClick={closeCatalogue}>Cerrar</button>
+        </>}>
+        <div className="closing-catalogue-field">
+          <label htmlFor="closing-catalogue-search">Buscar batería o producto</label>
+          <input id="closing-catalogue-search" type="search" autoComplete="off"
+            placeholder="Marca, modelo o capacidad" value={catalogueSearch}
+            onChange={event => {
+              setCatalogueSearch(event.target.value);
+              setCataloguePage(1);
+              setCatalogueStatus('');
+            }}
+            onKeyDown={event => {
+              if (event.key !== 'Enter') return;
+              event.preventDefault();
+              if (busy || catalogue.phase !== 'ready') return;
+              const first = options.find(option => option.state === 'addable');
+              if (first !== undefined) addFromCatalogue(first.variant);
+              else setCatalogueStatus(
+                'Ninguna coincidencia disponible para agregar; probá con otra marca o capacidad.');
+            }} />
+        </div>
+        <p className="closing-catalogue-hint">Se busca en todo el catálogo de la sucursal, no sólo en la página visible. <b>Enter</b> agrega la primera coincidencia disponible.</p>
+        {catalogue.phase === 'ready' && catalogue.page !== null
+          && <p className="closing-catalogue-resultline">{catalogueTotal === 0
+            ? `Sin coincidencias para «${catalogueSearch.trim()}».`
+            : `Mostrando ${catalogueFirstRow}–${catalogueLastRow} coincidencias de ${catalogueTotal} en el catálogo · ${addableCount} disponibles para agregar`}</p>}
+        {catalogue.phase === 'loading' && <p role="status" className="closing-muted">
+          Consultando el catálogo de la sucursal…</p>}
+        {catalogue.phase === 'error'
+          && <div role="alert" className="closing-problem closing-catalogue-problem">
+            {catalogue.problem}
+            <button type="button" disabled={busy}
+              onClick={() => setCatalogueRefresh(value => value + 1)}>Reintentar</button>
+          </div>}
+        {catalogue.phase === 'ready' && catalogue.page !== null && catalogueTotal === 0
+          && <p className="closing-muted">{closingCatalogueEmpty}</p>}
+        {catalogue.phase === 'ready' && options.length > 0
+          && <ul className="closing-catalogue-list" aria-label="Variantes del catálogo para agregar">
+            {options.map(option => {
+              const label = catalogueOptionLabel(option.variant);
+              return <li key={option.variant.variant_id} data-variant-id={option.variant.variant_id}
+                data-state={option.state}>
+                <span>{label}</span>
+                {option.state === 'addable' && <button type="button" disabled={busy}
+                  aria-label={`Agregar ${label}`}
+                  onClick={() => addFromCatalogue(option.variant)}>Agregar</button>}
+                {option.state === 'listed' && <span className="closing-tag">
+                  {closingCatalogueListedTag}</span>}
+                {option.state === 'held' && <span className="closing-tag warn">
+                  {closingCatalogueHeldTag}</span>}
+              </li>;
+            })}
+          </ul>}
+        {problem !== '' && <p role="alert" className="closing-problem closing-catalogue-problem">
+          {problem}</p>}
+        <p className="closing-catalogue-status" role="status" aria-live="polite">
+          {catalogueStatus === '' ? 'Sin agregadas en esta sesión.' : catalogueStatus}
+        </p>
+        <Pager ariaLabel="Paginación del catálogo de la sucursal" rowsLabel="Resultados por página"
+          id="closing-catalogue-size" unit={{ one: 'resultado', many: 'resultados' }}
+          ready={catalogue.phase === 'ready'} pageNumber={safeCataloguePage}
+          pageSize={cataloguePageSize} pageSizes={closingCataloguePageSizes} total={catalogueTotal}
+          firstRow={catalogueFirstRow} lastRow={catalogueLastRow}
+          busy={busy || catalogue.phase === 'loading'}
+          setPageNumber={setCataloguePage} setPageSize={setCataloguePageSize} />
+        <p className="closing-catalogue-hint">La lista del catálogo se carga por páginas; la última página queda con el remanente exacto y nunca esconde resultados.</p>
+      </Drawer>}
+
       <section className="closing-bar" aria-label="Acciones de la rendición">
         <div className="closing-bar-state">
           <span className={`closing-tag ${countReading.differing === 0 ? 'ok' : 'warn'}`}>
@@ -1966,7 +2072,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           {commissionMissing && <a className="closing-block-link" href="#/administracion/sucursales">
             Configurar la comisión de esta sucursal
           </a>}
-          {problem !== '' && !correctionOpen
+          {problem !== '' && !correctionOpen && !catalogueOpen
             && <small role="alert" className="closing-bar-problem">{problem}</small>}
         </div>
         <div className="closing-bar-action">

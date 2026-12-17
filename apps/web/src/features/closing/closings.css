@@ -106,20 +106,21 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 
 /* The sheet grows upward (S5): a battery the branch counted and the system did not have is added
    from the branch's own catalogue, and the row it creates says at a glance that it is not a row of
-   the cut — no expected quantity, its own tag and its own left rule. */
-.closing-catalogue { display: grid; gap: 8px; padding: 12px 20px 14px; border-bottom: 1px solid var(--border);
+   the cut — no expected quantity, its own tag and its own left rule. T9 (S10) moves the search into
+   a lateral drawer: the Conteo tab keeps only the trigger and its hint line. */
+.closing-catalogue-trigger { display: flex; align-items: center; justify-content: space-between;
+  gap: 10px 16px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border);
   background: var(--tint); }
-.closing-catalogue h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em;
-  text-transform: uppercase; color: var(--wine); }
-.closing-catalogue p { color: var(--muted); font-size: 12px; line-height: 18px; }
-.closing-catalogue-search { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.closing-catalogue-search input { width: min(320px, 100%); min-height: 44px; }
-.closing-catalogue-search button { min-height: 44px; }
-.closing-catalogue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.closing-catalogue-list li { display: flex; align-items: center; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px;
-  background: white; font-size: 13px; }
-.closing-catalogue-list button { min-height: 44px; }
+.closing-catalogue-trigger p { flex: 1 1 320px; color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-catalogue-open { min-height: 44px; padding: 8px 12px; border: 1px solid var(--muted);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 13px; font-weight: 600;
+  white-space: nowrap; transition: background-color .15s ease, color .15s ease, border-color .15s ease,
+  transform .15s ease; }
+.closing-catalogue-open:hover:not(:disabled) { background: var(--tint); border-color: var(--wine); }
+.closing-catalogue-open:active:not(:disabled) { transform: translateY(1px); }
+.closing-catalogue-open:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-catalogue-open:disabled { background: var(--page); border-color: var(--border); color: var(--muted);
+  cursor: not-allowed; }
 .closing-table tr.outside td { background: #F5F1F3; }
 .closing-table tr.outside td:first-child { box-shadow: inset 3px 0 0 var(--wine); }
 .closing-table tr.outside .count { border-color: var(--wine); }
@@ -188,9 +189,8 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   .closing-panel-head .closing-muted { margin-left: 0; flex-basis: 100%; }
   .closing-search { padding: 12px; }
   .closing-search input { width: 100%; }
-  .closing-catalogue { padding: 12px; }
-  .closing-catalogue-search input { width: 100%; }
-  .closing-catalogue-list li { align-items: stretch; }
+  .closing-catalogue-trigger { padding: 12px; }
+  .closing-catalogue-open { width: 100%; min-height: 44px; }
   .closing-table td, .closing-table th { padding: 8px; }
   .closing-group { padding: 12px; }
   .closing-bar { flex-direction: column; align-items: stretch; }
@@ -517,6 +517,71 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 @media (prefers-reduced-motion: reduce) {
   .closing-corrections .closing-correction-trigger { transition: none; }
   .closing-corrections .closing-correction-trigger:active:not(:disabled) { transform: none; }
+}
+
+/* T9 (S10a): the lateral «Agregar batería» drawer searches and pages the branch catalogue on the
+   server with the total always visible; rows are dense on desktop and keep 44px targets at 767px.
+   Every colour and length below is a token of design/system.md. */
+.closing-catalogue-drawer .ui-drawer-head h2 { margin: 0; color: #242124; font-size: 18px;
+  font-weight: 600; letter-spacing: normal; line-height: 1.35; text-transform: none;
+  overflow-wrap: anywhere; }
+.closing-catalogue-drawer .ui-drawer-body { gap: 12px; }
+.closing-catalogue-drawer .ui-drawer-foot { align-items: center; justify-content: space-between; gap: 12px; }
+.closing-catalogue-foot-hint { flex: 1 1 220px; color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-catalogue-field { display: grid; gap: 6px; min-width: 0; }
+.closing-catalogue-field label { color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-catalogue-field input { width: 100%; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
+  font-size: 13px; text-transform: none; letter-spacing: 0; }
+.closing-catalogue-field input:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-catalogue-hint { color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-catalogue-hint b { color: #242124; }
+.closing-catalogue-resultline { color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-catalogue-resultline b { color: #242124; font-variant-numeric: tabular-nums; }
+.closing-catalogue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.closing-catalogue-list li { display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; min-height: 52px; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; font-size: 13px; }
+.closing-catalogue-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.closing-catalogue-list button { min-height: 36px; padding: 6px 10px; border: 1px solid var(--muted);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 12px; font-weight: 600;
+  white-space: nowrap; transition: background-color .15s ease, color .15s ease, border-color .15s ease,
+  transform .15s ease; }
+.closing-catalogue-list button:hover:not(:disabled) { background: var(--tint); border-color: var(--wine); }
+.closing-catalogue-list button:active:not(:disabled) { transform: translateY(1px); }
+.closing-catalogue-list button:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-catalogue-list .closing-tag { white-space: nowrap; }
+.closing-catalogue-status { min-height: 18px; color: var(--wine); font-size: 12px; font-weight: 600;
+  line-height: 18px; }
+.closing-catalogue-problem { padding: 8px 10px; }
+.closing-catalogue-problem button { min-height: 36px; }
+.closing-catalogue-drawer .pager { display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--page); color: var(--muted); font-size: 12px; }
+.closing-catalogue-drawer .range b { color: #242124; font-variant-numeric: tabular-nums; }
+.closing-catalogue-drawer .page-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.closing-catalogue-drawer .page-controls button, .closing-catalogue-drawer .page-controls select {
+  min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;
+  background: #FFFFFF; color: var(--muted); font-size: 12px; }
+.closing-catalogue-drawer .page-controls button:hover:not(:disabled) { background: var(--tint);
+  border-color: var(--wine); color: var(--wine); }
+.closing-catalogue-drawer .page-controls button:disabled { color: var(--muted); opacity: .55; }
+.closing-catalogue-drawer .current-page { padding: 6px 10px; border-radius: 4px; background: var(--tint);
+  border: 1px solid var(--wine); color: var(--wine); font-weight: 600; font-variant-numeric: tabular-nums; }
+.closing-catalogue-drawer :is(button, input, select):focus-visible { outline: 2px solid var(--wine);
+  outline-offset: 3px; }
+@media (max-width: 767px) {
+  .closing-catalogue-list li { align-items: stretch; }
+  .closing-catalogue-list button, .closing-catalogue-problem button,
+  .closing-catalogue-drawer .page-controls button, .closing-catalogue-drawer .page-controls select {
+    min-height: 44px; }
+  .closing-catalogue-drawer .ui-drawer-foot { align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-catalogue-open, .closing-catalogue-list button { transition: none; }
+  .closing-catalogue-open:active:not(:disabled), .closing-catalogue-list button:active:not(:disabled) {
+    transform: none; }
 }
 
 /* A refusal belongs where the action is: the button lives in the bottom bar, so the bar states

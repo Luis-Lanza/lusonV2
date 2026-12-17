@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ClosingWorkspace from './ui';
-import { closingMaterialShelfHelp, closingStatusLabels } from './model';
+import {
+  closingCatalogueEmpty, closingCatalogueHelp, closingMaterialShelfHelp, closingStatusLabels,
+} from './model';
 import { notifyClosingInvalidation } from '../../useInventory';
 
 const csrf = 'c'.repeat(43);
@@ -155,18 +157,30 @@ function boardServer(rows: readonly Record<string, unknown>[],
  * the cut already holds, the battery the branch counted and the system had none of (variant 20) and
  * a sibling variant the branch does hold (21), so an addition is never offered for it.
  */
-const cataloguePage = (search: string) => {
-  const items = [catalogueItem(),
+const cataloguePage = (search: string, page: number, pageSize: number, extra = 0) => {
+  const generated = Array.from({ length: extra }, (_, index) => catalogueItem({
+    variant_id: 1000 + index, catalog_entry_id: 1000 + index, brand: 'Willard',
+    model: `M${String(index + 1).padStart(3, '0')}`, capacity_ah: '75',
+    polarity: index % 2 === 0 ? 'L' : 'R', existing: 0, available: 0,
+  }));
+  const all = [catalogueItem(),
     catalogueItem({ variant_id: 2, polarity: 'R', model: 'Power', capacity_ah: '110', existing: 9, available: 9 }),
     catalogueItem({ variant_id: 3, model: 'Blue', capacity_ah: '60', existing: 14, available: 14 }),
     catalogueItem({ variant_id: 20, catalog_entry_id: 11, brand: 'Toyo', model: 'NS60',
       capacity_ah: '65', polarity: 'R', existing: 0, available: 0 }),
     catalogueItem({ variant_id: 21, catalog_entry_id: 11, brand: 'Toyo', model: 'NS60',
       capacity_ah: '65', polarity: 'L', existing: 4, available: 4 }),
-    productCatalogueItem()].filter(item =>
-    search === '' || `${item.name} ${item.detail}`.toLowerCase().includes(search.toLowerCase()));
-  return { location: { id: 2, name: 'Sopocachi' }, page: 1, page_size: 50,
-    total_variants: items.length, items };
+    productCatalogueItem(), ...generated].filter(item => {
+    if (search === '') return true;
+    const battery = item.battery as { brand: string; model: string; capacity_ah: string;
+      polarity: string } | null;
+    const label = battery === null ? `${item.name} ${item.detail}`
+      : `${battery.brand} ${battery.model} ${battery.capacity_ah} Ah ${battery.polarity}`;
+    return label.toLowerCase().includes(search.toLowerCase());
+  });
+  const start = (page - 1) * pageSize;
+  return { location: { id: 2, name: 'Sopocachi' }, page, page_size: pageSize,
+    total_variants: all.length, items: all.slice(start, start + pageSize) };
 };
 
 /**
@@ -211,7 +225,9 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   // Extra lines of the count sheet: a sheet longer than one page or than one saved batch (S7).
   extraCountLines?: readonly Record<string, unknown>[],
   // A refusal the correction route answers: the drawer must keep it on screen (T8).
-  refuseCorrection?: unknown } = {}) {
+  refuseCorrection?: unknown,
+  // Extra catalogue entries, to read the total and paginate over 100+ variants (T9).
+  catalogueExtra?: number } = {}) {
   const seeded: readonly (readonly [number, number])[] = options.product
     ? [[1, 12], [2, 9], [3, 14], [40, 5]] : [[1, 12], [2, 9], [3, 14]];
   const extraLines = (options.extraCountLines ?? []).map(overrides => countedLine(overrides));
@@ -389,8 +405,11 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       return json(document());
     }
     if (url.startsWith('/api/inventory?')) {
-      const search = new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('search') ?? '';
-      return json(cataloguePage(search));
+      const query = new URL(url, 'http://localhost').searchParams;
+      const search = query.get('search') ?? '';
+      const page = Number(query.get('page') ?? '1');
+      const pageSize = Number(query.get('page_size') ?? '50');
+      return json(cataloguePage(search, page, pageSize, options.catalogueExtra ?? 0));
     }
     if (url === '/api/closings/1/materials' && init.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { lines: { kind: string; model?: string;
@@ -2326,30 +2345,176 @@ describe('the material correction of a closed settlement (S2, S6, T8)', () => {
 
 // The upward half of S5: the sheet only lists what the cut knew, so the admin has to be able to
 // count a battery that exists physically and the system does not have (L38).
-describe('a battery the system did not have (S4, S5)', () => {
-  const catalogueSearch = async () => {
+describe('a battery the system did not have (S4, S5, T9)', () => {
+  const catalogueTrigger = (count: HTMLElement) => within(count)
+    .getByRole('button', { name: 'Agregar batería' });
+  const catalogueSearchInput = (dialog: HTMLElement) => within(dialog)
+    .getByLabelText('Buscar batería o producto');
+  const catalogueResults = (dialog: HTMLElement) => within(dialog)
+    .getByRole('list', { name: 'Variantes del catálogo para agregar' });
+  const cataloguePager = (dialog: HTMLElement) => within(dialog)
+    .getByRole('navigation', { name: 'Paginación del catálogo de la sucursal' });
+  const closeCatalogue = (dialog: HTMLElement) =>
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+  const openCatalogue = async () => {
     const count = await sheet();
-    fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
-      { target: { value: 'NS60' } });
-    fireEvent.click(within(count).getByRole('button', { name: 'Buscar en el catálogo' }));
-    await within(count).findByRole('list', { name: 'Variantes del catálogo para agregar' });
-    return count;
+    const trigger = catalogueTrigger(count);
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Agregar batería' });
+    return { count, dialog, trigger };
   };
+  const searchCatalogue = async (dialog: HTMLElement, term: string, expectedRows: number) => {
+    fireEvent.change(catalogueSearchInput(dialog), { target: { value: term } });
+    await waitFor(() => expect(within(dialog).getAllByRole('listitem'))
+      .toHaveLength(expectedRows));
+    return catalogueResults(dialog);
+  };
+  const inventoryRequest = (h: ReturnType<typeof server>, page: number, pageSize: number,
+    search?: string) => h.calls.some(call => {
+    if (!call.url.startsWith('/api/inventory?')) return false;
+    const query = new URL(call.url, 'http://localhost').searchParams;
+    return query.get('location_id') === '2' && query.get('page') === String(page)
+      && query.get('page_size') === String(pageSize)
+      && (search === undefined ? query.get('search') === null : query.get('search') === search);
+  });
+
+  it('replaces the always-open catalogue block with a trigger that opens the drawer (S10)', async () => {
+    const h = server();
+    await ready(h);
+    const count = await sheet();
+    // No inline search or catalogue block remains in the Conteo tab: only the trigger and the hint.
+    expect(within(count).queryByLabelText('Buscar en el catálogo de la sucursal'))
+      .not.toBeInTheDocument();
+    expect(within(count).queryByLabelText('Buscar batería o producto')).not.toBeInTheDocument();
+    expect(within(count).queryByRole('list', { name: 'Variantes del catálogo para agregar' }))
+      .not.toBeInTheDocument();
+    expect(within(count).getByText(closingCatalogueHelp)).toBeInTheDocument();
+    const { dialog, trigger } = await openCatalogue();
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByRole('heading', { name: 'Agregar batería' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Sopocachi · catálogo de la sucursal')).toBeInTheDocument();
+    // The search is the initial focus and the first read asks for page 1 of the 50-row page.
+    expect(catalogueSearchInput(dialog)).toHaveFocus();
+    await catalogueResults(dialog);
+    expect(inventoryRequest(h, 1, 50)).toBe(true);
+    // The total found is visible, both in the result line and in the shared pager.
+    expect(within(dialog).getByText(/Mostrando 1–6 coincidencias de 6 en el catálogo/))
+      .toBeInTheDocument();
+    expect(within(cataloguePager(dialog)).getByText('Mostrando 1–6 de 6 resultados'))
+      .toBeInTheDocument();
+    // Escape closes the shared drawer and gives focus back to the trigger.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Agregar batería' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+    // The backdrop closes too, and still never writes.
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole('dialog', { name: 'Agregar batería' });
+    fireEvent.click(reopened.parentElement!);
+    expect(screen.queryByRole('dialog', { name: 'Agregar batería' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('sends page, page_size and the search term to the paged catalogue and shows the total', async () => {
+    const h = server({ catalogueExtra: 120 });
+    await ready(h);
+    const { dialog } = await openCatalogue();
+    const pager = () => cataloguePager(dialog);
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 1–50 coincidencias de 126 en el catálogo/)).toBeInTheDocument());
+    expect(within(pager()).getByText('Mostrando 1–50 de 126 resultados')).toBeInTheDocument();
+    expect(within(dialog).getByText(/46 disponibles para agregar/)).toBeInTheDocument();
+    const size = within(pager()).getByLabelText('Resultados por página');
+    expect(within(size).getAllByRole('option').map(option => option.getAttribute('value')))
+      .toEqual(['25', '50']);
+    expect(size).toHaveValue('50');
+    // Page two asks the server for page 2, not another 50 of a truncated list.
+    fireEvent.click(within(pager()).getByRole('button', { name: 'Siguiente página' }));
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 51–100 coincidencias de 126 en el catálogo/)).toBeInTheDocument());
+    expect(inventoryRequest(h, 2, 50)).toBe(true);
+    // Changing the page size resets to page 1 and asks for the chosen 25.
+    fireEvent.change(size, { target: { value: '25' } });
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 1–25 coincidencias de 126 en el catálogo/)).toBeInTheDocument());
+    expect(inventoryRequest(h, 1, 25)).toBe(true);
+    // Moving to page 2 and then typing resets to page 1 with the search term on the request.
+    fireEvent.click(within(pager()).getByRole('button', { name: 'Siguiente página' }));
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 26–50 coincidencias de 126/)).toBeInTheDocument());
+    fireEvent.change(catalogueSearchInput(dialog), { target: { value: 'Willard' } });
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 1–25 coincidencias de 120 en el catálogo/)).toBeInTheDocument());
+    expect(inventoryRequest(h, 1, 25, 'Willard')).toBe(true);
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('adds the first addable option with Enter, keeps the drawer open and flips its state', async () => {
+    const h = server();
+    await ready(h);
+    const { dialog } = await openCatalogue();
+    const input = catalogueSearchInput(dialog);
+    const results = await searchCatalogue(dialog, 'NS60', 2);
+    // The sibling the branch holds is never offered, and the only addition is the other one.
+    expect(within(results).getByText('La sucursal ya tiene stock')).toBeInTheDocument();
+    expect(within(results).queryByRole('button', { name: 'Agregar Toyo NS60 L · 65 Ah' }))
+      .not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(within(dialog).getByText('Agregada: Toyo NS60 R · 65 Ah'))
+      .toBeInTheDocument());
+    // The drawer stays open, the row flips to on the sheet in place and the line appears in Conteo.
+    expect(screen.getByRole('dialog', { name: 'Agregar batería' })).toBeInTheDocument();
+    const updated = catalogueResults(dialog);
+    const addedRow = within(updated).getByText('Toyo NS60 R · 65 Ah').closest('li')!;
+    expect(within(addedRow).getByText('Ya está en la planilla')).toBeInTheDocument();
+    expect(within(addedRow).queryByRole('button')).not.toBeInTheDocument();
+    const count = await sheet();
+    const countRow = within(count).getByLabelText('Contado de Toyo NS60 R · 65 Ah').closest('tr')!;
+    expect(within(countRow).getByText('Fuera del sistema')).toBeInTheDocument();
+    expect(within(countRow).getAllByRole('cell')[1]).toHaveTextContent('—');
+    // A second Enter with no addable match says so honestly instead of duplicating.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(within(dialog).getByText(
+      'Ninguna coincidencia disponible para agregar; probá con otra marca o capacidad.'))
+      .toBeInTheDocument();
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('adds several lines by click and closes with Cerrar, keeping the sheet state in place', async () => {
+    const h = server();
+    await ready(h);
+    const { count, dialog, trigger } = await openCatalogue();
+    await catalogueResults(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    await waitFor(() => expect(within(dialog).getByText('Agregada: Toyo NS60 R · 65 Ah'))
+      .toBeInTheDocument());
+    const toyRow = within(catalogueResults(dialog)).getByText('Toyo NS60 R · 65 Ah').closest('li')!;
+    expect(within(toyRow).getByText('Ya está en la planilla')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Agregar batería' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Agregar Agua acidulada · 1 L' }));
+    await waitFor(() => expect(within(dialog).getByText('Agregada: Agua acidulada · 1 L'))
+      .toBeInTheDocument());
+    const waterRow = within(catalogueResults(dialog)).getByText('Agua acidulada · 1 L').closest('li')!;
+    expect(within(waterRow).getByText('Ya está en la planilla')).toBeInTheDocument();
+    for (const label of ['Toyo NS60 R · 65 Ah', 'Agua acidulada · 1 L']) {
+      const row = within(count).getByLabelText(`Contado de ${label}`).closest('tr')!;
+      expect(within(row).getByText('Fuera del sistema')).toBeInTheDocument();
+    }
+    closeCatalogue(dialog);
+    expect(screen.queryByRole('dialog', { name: 'Agregar batería' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
 
   it('adds it as a row with no expected quantity and sends only what was counted', async () => {
     const h = server();
     const view = await ready(h);
-    const count = await catalogueSearch();
-    const results = within(count).getByRole('list', { name: 'Variantes del catálogo para agregar' });
-    // The battery the branch holds none of is the only addition its sibling does not allow.
-    expect(within(results).getByText('La sucursal ya tiene stock')).toBeInTheDocument();
-    expect(within(results).queryByRole('button', { name: 'Agregar Toyo NS60 L · 65 Ah' }))
-      .not.toBeInTheDocument();
+    const { count, dialog } = await openCatalogue();
+    const results = await searchCatalogue(dialog, 'NS60', 2);
     fireEvent.click(within(results).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
-    // The same variant cannot be added twice: it is listed as on the sheet from now on.
-    expect(within(await within(count).findByRole('list',
-      { name: 'Variantes del catálogo para agregar' })).getByText('Ya está en la planilla'))
-      .toBeInTheDocument();
+    closeCatalogue(dialog);
     const row = within(count).getByLabelText('Contado de Toyo NS60 R · 65 Ah').closest('tr')!;
     // It carries no expected quantity at all, and says why it is different from a sheet row.
     expect(within(row).getAllByRole('cell')[1]).toHaveTextContent('—');
@@ -2378,14 +2543,11 @@ describe('a battery the system did not have (S4, S5)', () => {
   it('offers a product of the branch and adds it with its own identity (S3, S4)', async () => {
     const h = server();
     await ready(h);
-    const count = await sheet();
-    fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
-      { target: { value: 'agua' } });
-    fireEvent.click(within(count).getByRole('button', { name: 'Buscar en el catálogo' }));
-    const results = await within(count).findByRole('list',
-      { name: 'Variantes del catálogo para agregar' });
+    const { count, dialog } = await openCatalogue();
+    const results = await searchCatalogue(dialog, 'agua', 1);
     // The catalogue read offers the second kind with the identity the sheet will publish of it.
     fireEvent.click(within(results).getByRole('button', { name: 'Agregar Agua acidulada · 1 L' }));
+    closeCatalogue(dialog);
     fireEvent.change(within(count).getByLabelText('Contado de Agua acidulada · 1 L'),
       { target: { value: '4' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
@@ -2399,38 +2561,81 @@ describe('a battery the system did not have (S4, S5)', () => {
     expect(within(reloaded).getByText('Fuera del sistema')).toBeInTheDocument();
   });
 
-  it('never offers a variant the sheet already lists', async () => {
+  it('never offers a variant the sheet already lists, nor a held one', async () => {
     const h = server();
     await ready(h);
-    const count = await sheet();
-    fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
-      { target: { value: 'Bosch' } });
-    fireEvent.click(within(count).getByRole('button', { name: 'Buscar en el catálogo' }));
-    const results = await within(count).findByRole('list',
-      { name: 'Variantes del catálogo para agregar' });
-    expect(within(results).getAllByText('Ya está en la planilla')).toHaveLength(3);
-    expect(within(results).queryAllByRole('button')).toHaveLength(0);
+    const { dialog } = await openCatalogue();
+    const listed = await searchCatalogue(dialog, 'Bosch', 3);
+    expect(within(listed).getAllByText('Ya está en la planilla')).toHaveLength(3);
+    expect(within(listed).queryAllByRole('button')).toHaveLength(0);
+    const held = await searchCatalogue(dialog, 'NS60', 2);
+    expect(within(held).getByText('La sucursal ya tiene stock')).toBeInTheDocument();
+    expect(within(held).queryByRole('button', { name: 'Agregar Toyo NS60 L · 65 Ah' }))
+      .not.toBeInTheDocument();
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
   });
 
-  it('says why the catalogue could not be read instead of naming the settlement', async () => {
+  it('shows the loading and empty states of the catalogue', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const h = server();
+    const gated = vi.fn<typeof fetch>(async (input, init = {}) => {
+      if (String(input).startsWith('/api/inventory?')) await gate;
+      return h.fetcher(input as string, init as RequestInit);
+    });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={gated} />);
+    await screen.findByRole('heading', { name: /Sopocachi · / });
+    const count = await sheet();
+    fireEvent.click(catalogueTrigger(count));
+    const dialog = await screen.findByRole('dialog', { name: 'Agregar batería' });
+    expect(within(dialog).getByText('Consultando el catálogo de la sucursal…')).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(catalogueResults(dialog)).toBeInTheDocument());
+    fireEvent.change(catalogueSearchInput(dialog), { target: { value: 'zzz' } });
+    expect(await within(dialog).findByText(closingCatalogueEmpty)).toBeInTheDocument();
+    expect(within(dialog).getByText('Sin coincidencias para «zzz».')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('list', { name: 'Variantes del catálogo para agregar' }))
+      .not.toBeInTheDocument();
+    expect(within(cataloguePager(dialog)).getByText('Mostrando 0–0 de 0 resultados'))
+      .toBeInTheDocument();
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('says why the catalogue could not be read and retries in place', async () => {
+    let fail = true;
     const h = server();
     const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
       const url = String(input);
-      if (url.startsWith('/api/inventory?')) return json({ error: 'service_unavailable' }, 503);
+      if (url.startsWith('/api/inventory?') && fail) {
+        return json({ error: 'service_unavailable' }, 503);
+      }
       return h.fetcher(input as string, init as RequestInit);
     });
     render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
+    await screen.findByRole('heading', { name: /Sopocachi · / });
     const count = await sheet();
-    fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
-      { target: { value: 'NS60' } });
-    fireEvent.click(within(count).getByRole('button', { name: 'Buscar en el catálogo' }));
-    expect(await within(count).findByRole('alert')).toHaveTextContent(
+    fireEvent.click(catalogueTrigger(count));
+    const dialog = await screen.findByRole('dialog', { name: 'Agregar batería' });
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(
       'No se pudo consultar el catálogo de la sucursal. Revisá la conexión e intentá de nuevo.');
     // A failed read offers nothing to add, and it never touches the count of the cut.
-    expect(within(count).queryByRole('list', { name: 'Variantes del catálogo para agregar' }))
+    expect(within(dialog).queryByRole('list', { name: 'Variantes del catálogo para agregar' }))
       .not.toBeInTheDocument();
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+    fail = false;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(catalogueResults(dialog)).toBeInTheDocument());
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('offers the trigger only while the settlement is editable', async () => {
+    const h = server({ status: 'proposed' });
+    await ready(h);
+    const count = await sheet();
+    expect(within(count).queryByRole('button', { name: 'Agregar batería' }))
+      .not.toBeInTheDocument();
   });
 
   it('takes the offer back while the added row travels unsaved', async () => {
@@ -2440,8 +2645,10 @@ describe('a battery the system did not have (S4, S5)', () => {
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(proposeButton()).toBeEnabled());
-    const count = await catalogueSearch();
-    fireEvent.click(within(count).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    const { dialog } = await openCatalogue();
+    const results = await searchCatalogue(dialog, 'NS60', 2);
+    fireEvent.click(within(results).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    closeCatalogue(dialog);
     // The added row is not of the cut, so it is no variant to count: it is an unsaved change.
     expect(proposeButton()).toBeDisabled();
     expect(proposeButton()).toHaveAccessibleDescription(/cambios sin guardar/);
@@ -2457,8 +2664,10 @@ describe('a battery the system did not have (S4, S5)', () => {
   it('drops a row that is not saved yet and never one of the cut', async () => {
     const h = server();
     await ready(h);
-    const count = await catalogueSearch();
-    fireEvent.click(within(count).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    const { count, dialog } = await openCatalogue();
+    const results = await searchCatalogue(dialog, 'NS60', 2);
+    fireEvent.click(within(results).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    closeCatalogue(dialog);
     // A line of the cut is never removable: it is the snapshot the closure has to settle.
     const bosch = within(count).getByLabelText('Contado de Bosch Power R · 110 Ah').closest('tr')!;
     expect(within(bosch).queryAllByRole('button')).toHaveLength(0);
