@@ -54,6 +54,7 @@ import {
 } from './api';
 import Pager from '../../shared/ui/Pager';
 import Drawer from '../../shared/ui/Drawer';
+import ConfirmModal from '../../shared/ui/ConfirmModal';
 import { subscribeClosingInvalidation } from '../../useInventory';
 import './closings.css';
 
@@ -191,6 +192,27 @@ function sameDrawer(left: DrawerDraft, right: DrawerDraft, leftEnvelope: Purchas
     && leftEnvelope.cash === rightEnvelope.cash;
 }
 
+/** Whether the correction draft still matches what the closed settlement publishes (T10, S10). */
+function sameCorrectionDraft(left: CorrectionDraft, right: CorrectionDraft): boolean {
+  if (left.reason !== right.reason || left.counted_cash !== right.counted_cash
+    || left.commission !== right.commission || left.fund !== right.fund) return false;
+  const countedKeys = new Set([...Object.keys(left.counted), ...Object.keys(right.counted)]);
+  for (const key of countedKeys) {
+    if ((left.counted[Number(key)] ?? '') !== (right.counted[Number(key)] ?? '')) return false;
+  }
+  const materialKeys = new Set([...Object.keys(left.materials), ...Object.keys(right.materials)]);
+  for (const key of materialKeys) {
+    if ((left.materials[key] ?? '') !== (right.materials[key] ?? '')) return false;
+  }
+  return true;
+}
+
+/** The navigation a dirty settlement is waiting to continue to (T10, S10). */
+type PendingSwitch =
+  | { readonly kind: 'row'; readonly row: ClosingBoardRow }
+  | { readonly kind: 'open'; readonly branch: number }
+  | { readonly kind: 'closed'; readonly branch: number };
+
 /**
  * The characters one material cell admits: whole units or kilograms with up to three decimals, with
  * the comma of the screen. The sheet of the closure and the correction of the closed settlement read
@@ -315,6 +337,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const [catalogueStatus, setCatalogueStatus] = useState('');
   const [catalogue, setCatalogue] = useState<CatalogueState>(emptyCatalogue);
   const [busy, setBusy] = useState(false);
+  const [proposeOpen, setProposeOpen] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null);
   const [status, setStatus] = useState('');
   const [problem, setProblem] = useState('');
   const mounted = useRef(true);
@@ -357,6 +381,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     // The catalogue drawer belongs to one settlement too: a new selection opens it fresh (T9).
     setCatalogueOpen(false); setCatalogueStatus(''); setCatalogueSearch(''); setCataloguePage(1);
     setCataloguePageSize(catalogueDefaultPageSize);
+    setProposeOpen(false);
   }, []);
 
   // Filling the sheet from the document the server answered is one operation over this screen's own state
@@ -448,7 +473,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     setCorrection(null);
     // The rows added for another settlement are not rows of this one, and the catalogue is not shared.
     setAdded([]); setCatalogue(emptyCatalogue); setCatalogueSearch('');
-    setCatalogueOpen(false); setCatalogueStatus(''); setCataloguePage(1);
+    setCatalogueOpen(false); setCatalogueStatus(''); setCataloguePage(1); setProposeOpen(false);
     void (async () => {
       try {
         const document = await api.detail(selection.id, controller.signal);
@@ -536,9 +561,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
 
   // The opening flow the control preserves (S5): resume the live settlement of the branch when it
   // has one, show its last closure otherwise, and open a new one when the branch has no history.
-  async function openBranch() {
-    const wanted = newBranch;
-    if (wanted === 0) return;
+  async function performOpenBranch(wanted: number) {
     await runOpen(async () => {
       const page = await api.history(wanted, 1, 25, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
@@ -555,17 +578,66 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     });
   }
 
-  async function openSettlementFromClosed(targetBranch: number) {
+  async function openBranch() {
+    const wanted = newBranch;
+    if (wanted === 0) return;
+    if (hasUnsavedChanges) { setPendingSwitch({ kind: 'open', branch: wanted }); return; }
+    await performOpenBranch(wanted);
+  }
+
+  async function performOpenSettlementFromClosed(targetBranch: number) {
     await runOpen(() => createSettlement(targetBranch));
+  }
+
+  function openSettlementFromClosed(targetBranch: number) {
+    if (hasUnsavedChanges) { setPendingSwitch({ kind: 'closed', branch: targetBranch }); return; }
+    void performOpenSettlementFromClosed(targetBranch);
+  }
+
+  function performSelectRow(row: ClosingBoardRow) {
+    const next = { id: row.id, branch: row.branch_location_id };
+    setProblem(''); setStatus('');
+    setResumed(null);
+    setClosedView(row.status === 'closed' ? row.id : null);
+    chooseSelection(next);
   }
 
   function selectRow(row: ClosingBoardRow) {
     const next = { id: row.id, branch: row.branch_location_id };
     if (selectionRef.current?.id === next.id && selectionRef.current?.branch === next.branch) return;
-    setProblem(''); setStatus('');
-    setResumed(null);
-    setClosedView(row.status === 'closed' ? row.id : null);
-    chooseSelection(next);
+    if (hasUnsavedChanges) { setPendingSwitch({ kind: 'row', row }); return; }
+    performSelectRow(row);
+  }
+
+  /** Clears every draft that was not saved so the discarded work never survives a switch (T10). */
+  function discardDraftEdits() {
+    if (closing !== null) {
+      setCounted(countDraftFrom(closing));
+      setDraft(drawerDraftFrom(closing));
+      setEnvelope(purchaseFundDraftFrom(closing));
+      setMaterials(materialDraftFrom(closing));
+      setCorrection(closing.status === 'closed' ? correctionDraftFrom(closing) : null);
+    }
+    setAdded([]);
+    setProblem('');
+    setStatus('');
+    setCatalogueOpen(false);
+    setCatalogueStatus('');
+  }
+
+  function keepEditing() {
+    if (busy) return;
+    setPendingSwitch(null);
+  }
+
+  function confirmDiscard() {
+    if (busy || pendingSwitch === null) return;
+    const target = pendingSwitch;
+    setPendingSwitch(null);
+    discardDraftEdits();
+    if (target.kind === 'row') performSelectRow(target.row);
+    else if (target.kind === 'open') void performOpenBranch(target.branch);
+    else void performOpenSettlementFromClosed(target.branch);
   }
 
   function clearBoardFilters() {
@@ -647,6 +719,18 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     }
   }
 
+  function openPropose() {
+    if (closing === null || busy || blocked || !editable) return;
+    setProblem('');
+    setProposeOpen(true);
+  }
+
+  function closePropose() {
+    if (busy) return;
+    setProblem('');
+    setProposeOpen(false);
+  }
+
   async function propose() {
     const current = closing;
     if (!current || busy || pending.current) return;
@@ -655,6 +739,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       const document = await api.propose(current.id, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       apply(document);
+      setProposeOpen(false);
       setStatus('Rendición propuesta a la sucursal: ahora espera su aceptación o su rechazo con motivo.');
     } catch (failure) {
       if (!mounted.current || lifetime.current.signal.aborted) return;
@@ -662,6 +747,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       setStatus('');
       // The refusal is the server's, named with the fact it is about: the sheet on screen may be
       // older than the settlement the server holds, and only the server knows which one counts.
+      // The confirmation stays open so the refusal is read next to the action that caused it.
       setProblem(refusalMessage(error));
     } finally {
       pending.current = false;
@@ -823,6 +909,11 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const unsaved = closing !== null
     && (changed.length > 0 || added.length > 0 || materialReading.unsaved
       || !sameDrawer(draft, drawerDraftFrom(closing), envelope, purchaseFundDraftFrom(closing)));
+  // The correction draft of a closed settlement is unsaved work too, so leaving the row asks first
+  // (T10), while the offer's own blockers keep the exact facts they always read (unsaved).
+  const correctionDirty = closing !== null && closing.status === 'closed' && correction !== null
+    && !sameCorrectionDraft(correction, correctionDraftFrom(closing));
+  const hasUnsavedChanges = unsaved || correctionDirty;
   // Whether this screen is working on the document right now, as one scalar of this render: the effect that
   // applies a remembered hint re-runs when this term changes and on nothing else, while the subscription
   // above reads the same value through the ref at call time.
@@ -924,6 +1015,10 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const fundNewText = fundView === null ? 'Sin sobre'
     : fundView.new_cents === null ? 'Sin declarar' : closingMoneyText(fundView.new_cents);
   const fundExpectedText = fundView === null ? 'Sin sobre' : closingMoneyText(fundView.expected_cents);
+  const fundDifference = fundView === null ? null : fundView.difference_cents;
+  const fundDifferenceSummary = fundDifference === null ? 'Sin contar'
+    : fundDifference === 0n ? closingDifferenceName(fundDifference)
+    : `${closingDifferenceName(fundDifference)} · ${closingSignedText(fundDifference)}`;
   const correctedAmounts = closing === null ? [] : closingCorrectedAmounts(closing);
   const correctedCounts = closing === null ? [] : closingCorrectedCounts(closing);
   const correctedMaterials = closing === null ? [] : closingCorrectedMaterials(closing);
@@ -1112,8 +1207,13 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       {resumed !== null && <p role="status" className="closing-note">
         La sucursal ya tenía la rendición #{resumed} abierta: la retomamos con su conteo y su caja.
       </p>}
+      {closing !== null && closing.status === 'proposed'
+        && <p className="closing-note closing-readonly-notice">
+          Esta rendición ya fue propuesta a la sucursal: no admite edición desde el Almacén.
+          La sucursal decide si la acepta o la rechaza con motivo.
+        </p>}
       {closing !== null && closing.status === 'closed' && <div className="closing-selected-closed">
-        <p className="closing-note">
+        <p className="closing-note closing-readonly-notice">
           Mostrando la rendición #{closedView ?? closing.id} cerrada: no se reabre, se corrige con
           aprobación de la sucursal.
         </p>
@@ -2059,6 +2159,86 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         <p className="closing-catalogue-hint">La lista del catálogo se carga por páginas; la última página queda con el remanente exacto y nunca esconde resultados.</p>
       </Drawer>}
 
+      {/* T10 · S10(c): the proposal is confirmed in the shared modal with the honest summary of
+          what the branch will receive; the refusal of the server stays inside it. */}
+      <ConfirmModal open={proposeOpen} onClose={closePropose} busy={busy}
+        title="Proponer rendición"
+        actions={<>
+          <button type="button" disabled={busy} onClick={closePropose}>Cancelar</button>
+          <button type="button" className="primary" disabled={busy}
+            onClick={() => void propose()}>Proponer rendición</button>
+        </>}>
+        <div className="closing-confirm-summary">
+          <section className="closing-confirm-group">
+            <h3>Rendición</h3>
+            <dl className="closing-confirm-list">
+              <div><dt>Sucursal</dt><dd>{closing.branch_name}</dd></div>
+              <div><dt>Período</dt><dd>{period === null ? 'Sin período'
+                : closingPeriodLabel(period)}</dd></div>
+            </dl>
+          </section>
+          <section className="closing-confirm-group">
+            <h3>Caja declarada</h3>
+            <dl className="closing-confirm-list">
+              <div><dt>Contada</dt><dd>{view.counted_cents === null ? 'Sin contar'
+                : closingMoneyText(view.counted_cents)}</dd></div>
+              <div><dt>Diferencia</dt><dd>{liveDifference === null ? 'Sin contar'
+                : liveDifference === 0n ? closingDifferenceName(liveDifference)
+                : `${cashDifferenceNameText} · ${closingSignedText(liveDifference)}`}</dd></div>
+              <div><dt>Lo que dejás en la caja</dt><dd>{view.fund_cents === null ? 'Sin contar'
+                : closingMoneyText(view.fund_cents)}</dd></div>
+              <div><dt>Aporte del Almacén</dt><dd>{view.contribution_cents === null ? 'Sin contar'
+                : closingMoneyText(view.contribution_cents)}</dd></div>
+              <div><dt>Te llevás al Almacén</dt><dd>{liveTaken === null ? 'Sin contar'
+                : closingMoneyText(liveTaken)}</dd></div>
+            </dl>
+          </section>
+          <section className="closing-confirm-group">
+            <h3>Conteo</h3>
+            <dl className="closing-confirm-list">
+              <div><dt>Pendientes</dt><dd>{pendingText}</dd></div>
+              <div><dt>Diferencias</dt><dd>{closingCountDifferenceText(countReading.differing)}</dd></div>
+            </dl>
+          </section>
+          {fund !== null && fundView !== null && fundDifference !== null
+            && fundDifference !== 0n && <section className="closing-confirm-group">
+            <h3>Fondo de compras</h3>
+            <dl className="closing-confirm-list">
+              <div><dt>Diferencia del fondo</dt><dd>{fundDifferenceSummary}</dd></div>
+              <div><dt>Lo que contaste en el fondo</dt><dd>{fundView.counted_cents === null
+                ? 'Sin contar' : closingMoneyText(fundView.counted_cents)}</dd></div>
+              <div><dt>Lo que dejás en el fondo</dt><dd>{fundView.new_cents === null
+                ? 'Sin contar' : closingMoneyText(fundView.new_cents)}</dd></div>
+            </dl>
+          </section>}
+          {materialReading.differing > 0 && <section className="closing-confirm-group">
+            <h3>Materiales</h3>
+            <dl className="closing-confirm-list">
+              <div><dt>Diferencia de materiales</dt><dd>{materialReading.value}</dd></div>
+              <div><dt>Se lleva</dt><dd>{materialReading.delivery}</dd></div>
+            </dl>
+          </section>}
+        </div>
+        <p className="closing-confirm-note">Con el borrador guardado, el conteo y la caja no se
+          editan desde el Almacén mientras la sucursal decide.</p>
+        {problem !== '' && <p role="alert"
+          className="closing-problem closing-confirm-problem">{problem}</p>}
+      </ConfirmModal>
+
+      {/* T10 · S10(d): a dirty settlement asks before leaving for another row or rendition; the
+          clean switch keeps its immediate path. */}
+      <ConfirmModal open={pendingSwitch !== null} onClose={keepEditing} busy={busy}
+        title="Descartar cambios"
+        actions={<>
+          <button type="button" disabled={busy} onClick={keepEditing}>Seguir editando</button>
+          <button type="button" className="ui-modal-danger" disabled={busy}
+            onClick={confirmDiscard}>Descartar cambios</button>
+        </>}>
+        <p>{`Hay cambios sin guardar en la rendición de ${closing.branch_name}. Si descartás se`}
+          {' '}pierden el conteo, la caja, el fondo, los materiales y la corrección que no guardaste;
+          {' '}la rendición anterior de la sucursal no cambia.</p>
+      </ConfirmModal>
+
       <section className="closing-bar" aria-label="Acciones de la rendición">
         <div className="closing-bar-state">
           <span className={`closing-tag ${countReading.differing === 0 ? 'ok' : 'warn'}`}>
@@ -2072,13 +2252,13 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           {commissionMissing && <a className="closing-block-link" href="#/administracion/sucursales">
             Configurar la comisión de esta sucursal
           </a>}
-          {problem !== '' && !correctionOpen && !catalogueOpen
+          {problem !== '' && !correctionOpen && !catalogueOpen && !proposeOpen
             && <small role="alert" className="closing-bar-problem">{problem}</small>}
         </div>
         <div className="closing-bar-action">
           <button type="button" disabled={busy || !editable} onClick={() => void save()}>Guardar borrador</button>
           <button type="button" className="primary" disabled={busy || blocked} aria-describedby={reasonID}
-            onClick={() => void propose()}>Proponer rendición</button>
+            onClick={openPropose}>Proponer rendición</button>
         </div>
       </section>
       </div>

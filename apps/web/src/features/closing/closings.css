@@ -965,3 +965,35 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 @media (prefers-reduced-motion: reduce) {
   .closing-money-input { transition: none; }
 }
+
+/* T10 (S10(c)(d), S6): the two confirmation modals and the read-only summary notice. Every colour
+   and length below is a token of design/system.md: the shared modal keeps its own frame and the
+   summary blocks only use the page, border, tint, wine, muted and ink values already declared. */
+.closing-readonly-notice { padding: 10px 12px; background: var(--tint);
+  border-left: 2px solid var(--wine); border-radius: 0 4px 4px 0; color: #242124;
+  font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.closing-selected > .closing-readonly-notice { margin: 8px 20px 0; padding: 10px 12px; }
+.closing-selected-closed .closing-readonly-notice { margin: 0; }
+
+.closing-confirm-summary { display: grid; gap: 12px; min-width: 0; }
+.closing-confirm-group { display: grid; gap: 6px; min-width: 0; }
+.closing-confirm-group h3 { margin: 0; color: var(--wine); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-confirm-list { margin: 0; display: grid; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--page); overflow: hidden; min-width: 0; }
+.closing-confirm-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline; gap: 12px; padding: 8px 10px; border-bottom: 1px dashed var(--border); }
+.closing-confirm-list > div:last-child { border-bottom: 0; }
+.closing-confirm-list dt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.closing-confirm-list dd { margin: 0; color: #242124; font-size: 12.5px; font-weight: 600;
+  text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.closing-confirm-note { margin: 0; padding: 10px 12px; background: var(--tint);
+  border-left: 2px solid var(--wine); border-radius: 0 4px 4px 0; color: #242124;
+  font-size: 12.5px; line-height: 1.5; }
+.closing-confirm-problem { margin: 0; }
+
+@media (max-width: 767px) {
+  .closing-selected > .closing-readonly-notice { margin: 8px 14px 0; padding: 10px 12px; }
+  .closing-confirm-list > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .closing-confirm-list dd { text-align: left; }
+}

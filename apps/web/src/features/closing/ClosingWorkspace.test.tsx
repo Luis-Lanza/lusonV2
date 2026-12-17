@@ -492,6 +492,18 @@ const chatarraRail = () => {
 };
 const actionBar = () => screen.getByRole('region', { name: 'Acciones de la rendición' });
 const proposeButton = () => within(actionBar()).getByRole('button', { name: 'Proponer rendición' });
+const proposeDialog = () => screen.getByRole('dialog', { name: 'Proponer rendición' });
+/** Opens the proposal confirmation the way the action bar does; the modal is the one that writes. */
+async function openProposeDialog() {
+  fireEvent.click(proposeButton());
+  return screen.findByRole('dialog', { name: 'Proponer rendición' });
+}
+/** Confirms the proposal from inside the shared modal (T10, S10). */
+async function confirmPropose() {
+  const dialog = await openProposeDialog();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Proponer rendición' }));
+  return dialog;
+}
 const tabList = () => screen.getByRole('tablist', { name: 'Rendición' });
 const cashTab = () => within(tabList()).getByRole('tab', { name: /^Caja y fondo/ });
 const materialsTab = () => within(tabList()).getByRole('tab', { name: /^Materiales/ });
@@ -1012,10 +1024,12 @@ describe('proposing (S14)', () => {
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
     expect(JSON.parse(String(h.posts('/api/closings/1/cash')[0].init.body))).toEqual({
       counted_cash: '6980.00', contributed_cash: '0.00', closing_cash: '900.00', observation: '' });
-    fireEvent.click(proposeButton());
+    const dialog = await confirmPropose();
+    expect(dialog).toBeVisible();
     await waitFor(() => expect(h.posts('/api/closings/1/propose')).toHaveLength(1));
     expect(h.posts('/api/closings/1/propose')[0].init.body).toBeUndefined();
     expect(await screen.findByText(/espera su aceptación o su rechazo/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
   });
 
   it('publishes the refusal of the server by the fact it names, even when the sheet looks complete', async () => {
@@ -1023,28 +1037,30 @@ describe('proposing (S14)', () => {
     const h = server({ refuse: { error: 'count_pending', variant_id: 9 } });
     await ready(h);
     await completeTheSheet();
-    fireEvent.click(proposeButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const dialog = await confirmPropose();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Falta contar la variante 9 del conteo: sin el conteo completo no se puede proponer.');
+    expect(proposeDialog()).toBeVisible();
   });
 
   it('shows the refusal of the server, named, when the proposal is rejected', async () => {
     const h = server({ refuse: { error: 'commission_rate_missing' } });
     await ready(h);
     await completeTheSheet();
-    fireEvent.click(proposeButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const dialog = await confirmPropose();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'La sucursal no tiene porcentaje de comisión configurado: sin eso no se puede proponer.');
+    expect(proposeDialog()).toBeVisible();
   });
 
-  it('states the refusal beside the button that caused it, not at the top of the sheet', async () => {
+  it('states the refusal inside the confirmation modal that caused it, not at the top of the sheet', async () => {
     const h = server({ refuse: { error: 'commission_rate_missing' } });
     await ready(h);
     await completeTheSheet();
-    fireEvent.click(proposeButton());
-    // The button lives in the bottom bar and the sheet is long: a refusal rendered at the top of it
-    // is a refusal the operator never reads.
-    expect(await within(actionBar()).findByRole('alert')).toHaveTextContent(
+    const dialog = await confirmPropose();
+    // The confirmation lives over the sheet: the refusal is read where the action was confirmed,
+    // and the action bar does not repeat it underneath.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'La sucursal no tiene porcentaje de comisión configurado: sin eso no se puede proponer.');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
@@ -1838,7 +1854,7 @@ describe('the material sheet of the Materials tab (S9)', () => {
     expect(proposeButton()).toBeEnabled();
     expect(proposeButton()).toHaveAccessibleDescription(
       'La rendición se puede proponer: la caja está declarada.');
-    fireEvent.click(proposeButton());
+    await confirmPropose();
     await waitFor(() => expect(h.posts('/api/closings/1/propose')).toHaveLength(1));
     expect(await screen.findByText(/espera su aceptación o su rechazo/)).toBeInTheDocument();
     // The difference stays published after the offer: it is recorded, not corrected away.
@@ -1916,7 +1932,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
       await waitFor(() => expect(proposeButton()).toBeEnabled());
       expect(JSON.parse(String(h.posts('/api/closings/1/cash')[0].init.body))).toEqual({
         counted_cash: '0.00', contributed_cash: '500.00', closing_cash: '500.00', observation: '' });
-      fireEvent.click(proposeButton());
+      await confirmPropose();
       await waitFor(() => expect(h.posts('/api/closings/1/propose')).toHaveLength(1));
       expect(await screen.findByText(/espera su aceptación o su rechazo/)).toBeInTheDocument();
     });
@@ -1978,9 +1994,10 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     const h = server({ refuse: { error: 'fund_exceeds_drawer', excess: '50.00' } });
     await ready(h);
     await completeTheSheet();
-    fireEvent.click(proposeButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const dialog = await confirmPropose();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'El fondo supera la caja contada más el aporte en Bs 50,00: corregí el fondo.');
+    expect(proposeDialog()).toBeVisible();
   });
 });
 
@@ -3304,5 +3321,301 @@ describe('T6 the cash and purchase-fund panels (S8)', () => {
     }
     expect(proposeButton()).toBeDisabled();
     expect(proposeButton()).toHaveAccessibleDescription(/decisión de la sucursal/);
+  });
+});
+
+// T10 · S10(c)(d), S6: the two confirmation modals (propose and discard unsaved work) and the
+// read-only summary notice of the proposed and closed views. All assertions go through the screen.
+describe('T10 confirmation modals and read-only states (S10, S6)', () => {
+  const secondOpenRow = () => boardRowFixture({
+    id: 2, branch_location_id: 3, branch_name: 'Miraflores', status: 'open',
+    period_start: '2026-07-12T18:00:00Z', cut_at: '2026-08-12T18:30:00Z',
+  });
+  const secondOpenDocument = () => closingDocument({
+    id: 2, branch_location_id: 3, branch_name: 'Miraflores', status: 'open',
+    period_start: '2026-07-12T18:00:00Z', cut_at: '2026-08-12T18:30:00Z',
+  });
+  const openBoardRows = () => [
+    boardRowFixture({ id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status: 'open' }),
+    secondOpenRow(),
+  ];
+
+  it('opens the proposal modal with the honest summary of what will be proposed', async () => {
+    const h = server({ purchaseCounted: '375.00', purchaseCash: '1500.00' });
+    await ready(h);
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '700,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en el fondo'),
+      { target: { value: '375,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que dejás en el fondo'),
+      { target: { value: '1.500,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(proposeButton()).toBeEnabled());
+    const dialog = await openProposeDialog();
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByText('Sucursal').parentElement).toHaveTextContent('Sopocachi');
+    expect(within(dialog).getByText('Período').parentElement)
+      .toHaveTextContent('12 ago 2026 → 12 sept 2026');
+    expect(within(dialog).getByText('Contada').parentElement).toHaveTextContent('Bs 795,00');
+    expect(within(dialog).getByText('Diferencia').parentElement)
+      .toHaveTextContent(/Faltante/);
+    expect(within(dialog).getByText('Diferencia').parentElement)
+      .toHaveTextContent('− Bs 5,00');
+    expect(within(dialog).getByText('Lo que dejás en la caja').parentElement)
+      .toHaveTextContent('Bs 700,00');
+    expect(within(dialog).getByText('Aporte del Almacén').parentElement)
+      .toHaveTextContent('Bs 0,00');
+    expect(within(dialog).getByText('Te llevás al Almacén').parentElement)
+      .toHaveTextContent('Bs 95,00');
+    expect(within(dialog).getByText('Pendientes').parentElement).toHaveTextContent('0 pendientes');
+    expect(within(dialog).getByText('Diferencias').parentElement)
+      .toHaveTextContent('0 diferencias');
+    // The two secondary accounts only appear when they carry a difference to report.
+    expect(within(dialog).getByRole('heading', { name: 'Fondo de compras' })).toBeInTheDocument();
+    expect(within(dialog).getByText(/− Bs 4,00/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'Materiales' })).toBeInTheDocument();
+    expect(within(dialog).getByText(/2 cuentas con diferencia/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/26 usadas y 104,450 kg/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/no se editan desde el Almacén mientras la sucursal decide/))
+      .toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+  });
+
+  it('omits fund and material sections from the proposal modal when they have no difference', async () => {
+    const h = server({ materials: 'empty' });
+    await ready(h);
+    await completeTheSheet();
+    const dialog = await openProposeDialog();
+    expect(within(dialog).queryByRole('heading', { name: 'Fondo de compras' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('heading', { name: 'Materiales' })).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/0 diferencias/)).toBeInTheDocument();
+  });
+
+  it('closes the proposal modal with Cancelar or Esc without calling and returns focus', async () => {
+    const h = server();
+    await ready(h);
+    await completeTheSheet();
+    const trigger = proposeButton();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Proponer rendición' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+    expect(document.activeElement).toBe(trigger);
+    await openProposeDialog();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('sends exactly one propose request with an empty body on confirm and closes the modal', async () => {
+    const h = server();
+    await ready(h);
+    await completeTheSheet();
+    await openProposeDialog();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+    fireEvent.click(within(proposeDialog()).getByRole('button', { name: 'Proponer rendición' }));
+    await waitFor(() => expect(h.posts('/api/closings/1/propose')).toHaveLength(1));
+    expect(h.posts('/api/closings/1/propose')[0].init.body).toBeUndefined();
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    expect(await screen.findByText(/espera su aceptación o su rechazo/)).toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(1);
+  });
+
+  it('never opens the proposal modal when the button is blocked by the existing gate', async () => {
+    const h = server();
+    await ready(h);
+    const trigger = proposeButton();
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAccessibleDescription(/Falta la caja contada/);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAccessibleDescription(/cambios sin guardar/);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+  });
+
+  it('asks before switching rows with unsaved count work; Seguir editando and Esc keep the draft', async () => {
+    const h = server({ boardRows: openBoardRows(), documents: { 2: secondOpenDocument() } });
+    await ready(h);
+    const blue = within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah');
+    fireEvent.change(blue, { target: { value: '13' } });
+    const miraflores = screen.getByRole('button', { name: 'Abrir rendición de Miraflores' });
+    miraflores.focus();
+    fireEvent.click(miraflores);
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    expect(dialog).toHaveTextContent(/cambios sin guardar/i);
+    expect(dialog).toHaveTextContent(/Sopocachi/);
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(miraflores);
+    expect(screen.getByRole('heading', { name: 'Sopocachi · Abierta' })).toBeInTheDocument();
+    expect(within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveValue('13');
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(0);
+    // Escape closes the prompt the same way and never discards the typed count.
+    fireEvent.click(miraflores);
+    await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    expect(within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveValue('13');
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(0);
+    // Discarding drops the dirty draft and continues to the chosen row.
+    fireEvent.click(miraflores);
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(1);
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    expect(proposeButton()).toHaveAccessibleDescription(/Falta la caja contada/);
+    expect(proposeButton()).not.toHaveAccessibleDescription(/cambios sin guardar/);
+  });
+
+  it('asks before switching when the cash draft is dirty, and switches clean without a prompt', async () => {
+    const h = server({ boardRows: openBoardRows(), documents: { 2: secondOpenDocument() } });
+    await ready(h);
+    const miraflores = screen.getByRole('button', { name: 'Abrir rendición de Miraflores' });
+    // A clean settlement switches immediately, as it always did.
+    fireEvent.click(miraflores);
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    // Return to Sopocachi and dirty its cash draft: now the switch waits for confirmation.
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Sopocachi' }));
+    await screen.findByRole('heading', { name: 'Sopocachi · Abierta' });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
+    fireEvent.click(miraflores);
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Lo que contaste en la caja')).toHaveValue('795,00');
+    expect(screen.getByRole('heading', { name: 'Sopocachi · Abierta' })).toBeInTheDocument();
+    fireEvent.click(miraflores);
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+  });
+
+  it('asks before switching when only the purchase-fund draft is dirty', async () => {
+    const h = server({ boardRows: openBoardRows(), documents: { 2: secondOpenDocument() } });
+    await ready(h);
+    openCashTab();
+    fireEvent.change(screen.getByLabelText('Lo que dejás en el fondo'),
+      { target: { value: '100,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Miraflores' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Lo que dejás en el fondo')).toHaveValue('100,00');
+    expect(screen.getByRole('heading', { name: 'Sopocachi · Abierta' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Miraflores' }));
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+  });
+
+  it('asks before switching when only the material draft is dirty', async () => {
+    const h = server({ boardRows: openBoardRows(), documents: { 2: secondOpenDocument() } });
+    await ready(h);
+    openScrapTab();
+    const used = screen.getByLabelText('Contadas de 31-100');
+    fireEvent.change(used, { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Miraflores' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Contadas de 31-100')).toHaveValue('7');
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Miraflores' }));
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+  });
+
+  it('asks before switching when only the closed correction draft is dirty, then closes its drawer', async () => {
+    const rows = [
+      boardRowFixture({ id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status: 'closed',
+        closed_at: '2026-09-12T18:31:00Z' }),
+      boardRowFixture({ id: 2, branch_location_id: 3, branch_name: 'Miraflores', status: 'closed',
+        cut_at: '2026-09-11T18:30:00Z', closed_at: '2026-09-11T18:31:00Z' }),
+    ];
+    const h = server({ status: 'closed', boardRows: rows,
+      documents: { 2: documentForBoardRow(rows[1]) } });
+    await ready(h);
+    await openCorrectionsTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Proponer corrección' }));
+    fireEvent.change(await screen.findByLabelText('Motivo de la corrección'),
+      { target: { value: 'ajuste de prueba' } });
+    const miraflores = screen.getByRole('button', { name: 'Abrir rendición de Miraflores' });
+    fireEvent.click(miraflores);
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Motivo de la corrección')).toHaveValue('ajuste de prueba');
+    expect(screen.getByRole('heading', { name: 'Sopocachi · Cerrada' })).toBeInTheDocument();
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(0);
+    fireEvent.click(miraflores);
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Cerrada' });
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(1);
+  });
+
+  it('asks before opening another rendition from the branch control', async () => {
+    const h = server();
+    await ready(h);
+    fireEvent.change(within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah'),
+      { target: { value: '13' } });
+    const historyCalls = () => h.calls.filter(call => call.url.startsWith('/api/closings?'));
+    const before = historyCalls().length;
+    fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    expect(historyCalls()).toHaveLength(before);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveValue('13');
+    expect(historyCalls()).toHaveLength(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await waitFor(() => expect(historyCalls().length).toBeGreaterThan(before));
+  });
+
+  it('keeps proposed and closed views read-only with a clear notice, their offered tabs and no dead end', async () => {
+    const proposed = server({ status: 'proposed' });
+    await ready(proposed);
+    const proposedWorkspace = screen.getByRole('region', { name: 'Sopocachi · Propuesta a la sucursal' });
+    expect(within(proposedWorkspace).getByText(/no admite edición desde el Almacén/i))
+      .toBeInTheDocument();
+    expect(within(proposedWorkspace).getByText(/La sucursal decide si la acepta o la rechaza con motivo/))
+      .toBeInTheDocument();
+    expect(within(tabList()).queryByRole('tab', { name: /^Correcciones/ })).not.toBeInTheDocument();
+    expect(within(proposedWorkspace).getByRole('group',
+      { name: 'Resumen de la rendición seleccionada' })).toBeInTheDocument();
+    fireEvent.click(within(tabList()).getByRole('tab', { name: /^Caja y fondo/ }));
+    expect(screen.getByLabelText('Lo que contaste en la caja')).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
+    cleanupT4();
+
+    const closed = server({ status: 'closed' });
+    await ready(closed);
+    const closedWorkspace = screen.getByRole('region', { name: 'Sopocachi · Cerrada' });
+    expect(within(closedWorkspace).getByText(/Mostrando la rendición #1 cerrada/))
+      .toBeInTheDocument();
+    expect(within(closedWorkspace).getByText(/no se reabre, se corrige con aprobación/))
+      .toBeInTheDocument();
+    expect(within(closedWorkspace).getByRole('button', { name: 'Abrir rendición de cuentas' }))
+      .toBeInTheDocument();
+    expect(within(tabList()).getByRole('tab', { name: /^Correcciones/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Ver el acta/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ver el acta/i })).not.toBeInTheDocument();
+    fireEvent.click(within(tabList()).getByRole('tab', { name: /^Correcciones/ }));
+    expect(await screen.findByRole('region', { name: 'Correcciones de la rendición' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Proponer corrección' })).toBeInTheDocument();
+    expect(within(actionBar()).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
   });
 });
