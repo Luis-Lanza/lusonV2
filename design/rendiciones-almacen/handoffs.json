@@ -3,12 +3,12 @@
   "chosen": "03-bandeja-de-rendiciones.html",
   "handoffs": {
     "03-bandeja-de-rendiciones.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-17T19:57:06.294Z",
       "startedAt": "2026-12-17T20:03:47.011Z",
-      "implementedAt": null,
-      "note": "Implementando la dirección C: bandeja entre sucursales + región con solapas Conteo / Caja y fondo / Materiales / Correcciones. T1 en curso: endpoint de lectura para la bandeja."
+      "implementedAt": "2026-12-17T23:25:57.760Z",
+      "note": "Dirección C implementada: bandeja entre sucursales, solapas Conteo / Caja y fondo / Materiales / Correcciones, drawers de agregar batería y corrección, modales de confirmación, angosto 390 con tarjetas. Verificado con e2e de rendiciones 19/19 en navegador real (1440 y 390/320) y suite unitaria 6170 pruebas; sin previewUrl porque no había app corriendo al cerrar."
     }
   }
 }
