@@ -595,3 +595,98 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   .closing-band-cell, .closing-tabs button { transition: none; }
   .closing-band-cell:active, .closing-tabs button:active { transform: none; }
 }
+
+/* T5 (S7): the count panel of the selected settlement adopts the artboard's dense sheet: a single
+   search, the brand and pending filters, the inline start hint, the five columns with the editable
+   counted cell and its state pill, the client-side pager and the artboard help line. Every colour
+   and length below is a token of design/system.md. */
+.closing-count-panel .closing-panel-head { align-items: flex-start; }
+.closing-count-panel .closing-panel-head > div { display: grid; gap: 4px; min-width: 0; }
+.closing-count-panel .closing-panel-head h2 { margin: 0; }
+.closing-count-panel .closing-panel-head .closing-muted { margin-left: 0; font-size: 12px; line-height: 18px; }
+.closing-count-panel .closing-panel-head .closing-tag { margin-left: auto; }
+.closing-count-filters { display: grid; grid-template-columns: minmax(0, 1.4fr) auto auto auto;
+  gap: 10px; align-items: end; padding: 12px 20px; background: var(--page);
+  border-bottom: 1px solid var(--border); }
+.closing-count-filters > label { display: grid; gap: 6px; min-width: 0; color: var(--muted);
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.closing-count-filters input[type="search"], .closing-count-filters select { width: 100%; min-height: 44px;
+  padding: 10px 12px; border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF;
+  color: #242124; font-size: 13px; }
+.closing-count-filters .check { display: flex; align-items: center; gap: 8px; min-height: 44px;
+  color: #242124; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none;
+  white-space: nowrap; }
+.closing-count-filters .check input { width: 18px; height: 18px; min-height: 0; margin: 0;
+  accent-color: var(--wine); }
+.closing-count-filters button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; color: var(--muted); font-size: 12px;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.closing-count-filters button:hover { background: var(--tint); color: var(--wine);
+  border-color: var(--wine); }
+.closing-count-filters button:active { transform: translateY(1px); }
+.closing-count-filters :is(input, select, button):focus-visible { outline: 2px solid var(--wine);
+  outline-offset: 3px; }
+.closing-legendline { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 10px 20px;
+  color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-start-hint { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
+  border: 1px solid var(--wine); border-radius: 4px; background: var(--tint); color: var(--wine);
+  font-size: 12px; font-weight: 600; line-height: 1.4; }
+.closing-caret { font-size: 12px; line-height: 1; }
+.closing-count-empty { display: grid; gap: 10px; justify-items: start; margin: 12px 20px; padding: 16px;
+  border: 1px dashed var(--border); border-radius: 4px; background: var(--page); }
+.closing-count-empty button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 12px; font-weight: 600; }
+.closing-count-wrap { border-top: 1px solid var(--border); }
+.closing-count-table { min-width: 680px; }
+.closing-count-table th { background: var(--page); padding: 8px 10px; }
+.closing-count-table td { padding: 6px 10px; height: 44px; }
+.closing-count-table td.diff { font-weight: 600; }
+.closing-count-table td.diff.zero { color: var(--muted); font-weight: 400; }
+.closing-count-table td.diff.neg { color: #991515; }
+.closing-count-table td.diff.pos { color: #047857; }
+.closing-count-table .count { width: 88px; min-height: 36px; padding: 6px 8px; text-align: right;
+  font-variant-numeric: tabular-nums; border: 1px solid var(--muted); border-radius: 4px;
+  background: #FFFFFF; color: #242124; transition: border-color .15s ease, background-color .15s ease; }
+.closing-count-table .count::placeholder { color: var(--muted); opacity: 1; }
+.closing-count-table .count:hover { border-color: var(--wine); }
+.closing-count-table .count:focus, .closing-count-table .count:focus-visible {
+  border-color: var(--wine); outline: 2px solid var(--wine); outline-offset: 2px; }
+.closing-count-table tr[data-state="pending"] td { background: #FFFBEF; }
+.closing-count-table tr[data-state="pending"] .count { border-style: dashed; border-color: #805400;
+  background: #FFFFFF; }
+.closing-count-table tr[data-state="pending"] .count.is-next,
+.closing-count-table tr[data-state="pending"] .count:focus { border-style: solid;
+  border-color: var(--wine); box-shadow: inset 0 0 0 2px var(--wine); }
+.closing-count-table tr[data-state="ok"] .count { background: #ECFDF5; border-color: #047857; }
+.closing-count-table tr[data-state="diff"] .count { background: #FFFBEF; border-color: #805400; }
+.closing-count-table tr[data-state="diff"] td:first-child { box-shadow: inset 3px 0 0 var(--wine); }
+.closing-count-table .count:placeholder-shown { background: #FFFFFF; border-style: dashed; }
+.closing-count-table .count:placeholder-shown:focus { border-style: solid; }
+.closing-table .closing-state { display: inline-block; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.closing-state.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+.closing-state.warn { background: #FFFBEF; border-color: #E8CF86; color: #805400; }
+.closing-state.pending { background: #FFFBEF; border-color: #E8CF86; color: #805400;
+  border-style: dashed; }
+.closing-count-panel .pager { padding: 8px 10px; border-top: 1px solid var(--border);
+  background: var(--page); flex-wrap: wrap; gap: 8px; }
+.closing-count-panel .page-controls { flex-wrap: wrap; gap: 6px; }
+.closing-count-panel .page-controls button, .closing-count-panel .page-controls select {
+  min-height: 36px; }
+@media (max-width: 1023px) {
+  .closing-count-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .closing-count-filters > label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .closing-count-filters { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .closing-count-filters > label:first-child { grid-column: auto; }
+  .closing-legendline { padding: 10px 12px; }
+  .closing-count-empty { margin: 12px; }
+  .closing-count-table .count, .closing-count-panel .page-controls button,
+  .closing-count-panel .page-controls select { min-height: 44px; }
+  .closing-count-panel .pager { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-count-filters button, .closing-count-table .count { transition: none; }
+  .closing-count-filters button:active { transform: none; }
+}

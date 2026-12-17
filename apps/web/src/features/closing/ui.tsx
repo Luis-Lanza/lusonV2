@@ -21,7 +21,7 @@ import {
   closingMaterialReading, closingMaterialSeed,
   closingMaterialShelfHelp, closingMaterialSignedText, closingMaterialWireText,
   closingMoneyText, closingMomentText, closingObservationMessage,
-  closingPendingCorrection, closingPendingBatteryCount, closingPeriod,
+  closingPendingCorrection, closingPendingBatteryCount, closingPendingFirstLines, closingPeriod,
   closingPeriodLabel,
   closingQuantityMessage, closingQuantityText, closingRateText, closingRail,
   closingRemoveLine, closingSearchMessage, closingSheetRows, closingSheetVariantIDs,
@@ -86,6 +86,9 @@ interface BoardState {
 const emptyBoardCounts: Readonly<Record<ClosingStatus, number>> =
   Object.freeze({ open: 0, proposed: 0, rejected: 0, closed: 0 });
 const closingBoardUnavailable = 'No se pudo consultar la bandeja de rendiciones. Revisá la conexión e intentá de nuevo.';
+
+/** The pages of the count sheet, client-side over the filtered rows (S7). */
+const countPageSizes: readonly number[] = Object.freeze([25, 50, 100]);
 
 /** The pill tone of one settlement state in the bandeja (S5, S13). */
 function boardStatusTone(status: ClosingStatus): string {
@@ -202,6 +205,14 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const [materials, setMaterials] = useState<MaterialDraft>(emptyMaterialDraft);
   const [correction, setCorrection] = useState<CorrectionDraft | null>(null);
   const [search, setSearch] = useState('');
+  // The count sheet filters and pager (S7): brand, pending-only and its own client-side page.
+  const [countBrand, setCountBrand] = useState('');
+  const [countPendingOnly, setCountPendingOnly] = useState(false);
+  const [countPage, setCountPage] = useState(1);
+  const [countPageSize, setCountPageSize] = useState(25);
+  const countInputs = useRef(new Map<number, HTMLInputElement>());
+  const focusPending = useRef(false);
+  const [countJump, setCountJump] = useState(0);
   // The search of the material sheet: its own field, because it narrows its own sheet and the two
   // sheets never filter each other.
   const [materialSearch, setMaterialSearch] = useState('');
@@ -243,6 +254,9 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const chooseSelection = useCallback((next: { id: number; branch: number } | null) => {
     selectionRef.current = next;
     setSelection(next);
+    // A settlement of its own starts with its count sheet unfolded: no filter, search or page of
+    // the previous branch carries over (S7).
+    setSearch(''); setCountBrand(''); setCountPendingOnly(false); setCountPage(1);
   }, []);
 
   // Filling the sheet from the document the server answered is one operation over this screen's own state
@@ -421,6 +435,22 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
 
   function clearBoardFilters() {
     setBoardStatus('all'); setBoardSearch(''); setBoardPage(1);
+  }
+
+  /** Clears the count filters and returns to the first page, keeping the chosen page size (S7). */
+  function clearCountFilters() {
+    setSearch(''); setCountBrand(''); setCountPendingOnly(false); setCountPage(1);
+  }
+
+  /**
+   * The explicit jump to the pending rows: turns the pending filter on, returns to the first page
+   * because pending rows sort first, and focuses the first pending counted cell when one is there.
+   */
+  function goToPending() {
+    setCountPendingOnly(true);
+    setCountPage(1);
+    focusPending.current = true;
+    setCountJump(value => value + 1);
   }
 
   /**
@@ -676,8 +706,37 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   }, [workingNow]);
   const blockers = closing === null || view === null ? [] : closingBlockers(closing, view, unsaved, commissionMissing);
   const blocked = blockers.length > 0;
+  // The count sheet in display order (S7): the pending rows first, stable otherwise, then the
+  // search, the brand and the pending check narrow it without leaving the client.
+  const countOrdered = closingPendingFirstLines(rows);
   const searchValid = validSearch(search);
-  const visibleRows = searchValid ? filterCountLines(rows, search) : rows;
+  const countSearched = searchValid ? filterCountLines(countOrdered, search) : countOrdered;
+  const countBranded = countBrand === ''
+    ? countSearched
+    : countSearched.filter(line => closingIsBatteryLine(line) && line.brand === countBrand);
+  const countFiltered = countPendingOnly
+    ? countBranded.filter(line => line.counted_quantity === null) : countBranded;
+  const countBrands = closing === null ? [] : Array.from(new Set(closing.count_lines.flatMap(
+    line => closingIsBatteryLine(line) ? [line.brand] : [])))
+    .sort((left, right) => left.localeCompare(right, 'es'));
+  const countTotal = countFiltered.length;
+  const countPages = Math.max(1, Math.ceil(countTotal / countPageSize));
+  const safeCountPage = Math.min(Math.max(1, countPage), countPages);
+  const countFirstRow = countTotal === 0 ? 0 : (safeCountPage - 1) * countPageSize + 1;
+  const countLastRow = countTotal === 0 ? 0 : Math.min(safeCountPage * countPageSize, countTotal);
+  const countPageRows = countFiltered.slice((safeCountPage - 1) * countPageSize,
+    safeCountPage * countPageSize);
+  const firstPendingID = countFiltered.find(line => line.counted_quantity === null)?.variant_id ?? null;
+  const countHasPending = closingPendingBatteryCount(countOrdered) > 0;
+  const countNarrowed = search.trim() !== '' || countBrand !== '' || countPendingOnly;
+  // The explicit "Ir a los pendientes" is the only thing that moves the focus into the sheet: it
+  // activates the pending filter and lands on the first pending cell once that row is on screen.
+  useEffect(() => {
+    if (!focusPending.current || countJump === 0) return;
+    focusPending.current = false;
+    if (firstPendingID === null) return;
+    countInputs.current.get(firstPendingID)?.focus();
+  }, [countJump, firstPendingID]);
   const materialSearchValid = validSearch(materialSearch);
   // Whether the term narrows the sheet at all: whitespace is not a search, and a term the sheet
   // refuses leaves it whole, so neither of them counts as a narrowing (S8).
@@ -996,27 +1055,47 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
 
       <div id="closing-panel-conteo" role="tabpanel" aria-labelledby="closing-tab-conteo"
         className="closing-tabpanel" hidden={activeTab !== 'conteo'}>
-        <section className="closing-panel" aria-labelledby="closing-count-title">
+        <section className="closing-panel closing-count-panel" aria-labelledby="closing-count-title">
           <header className="closing-panel-head">
-            <h2 id="closing-count-title">Conteo de baterías</h2>
+            <div>
+              <h2 id="closing-count-title">Conteo de baterías</h2>
+              <small className="closing-muted">
+                {`${closing.branch_name} · ${countOrdered.length} ${countOrdered.length === 1 ? 'variante' : 'variantes'} en la planilla de la sucursal; los pendientes primero y página de ${countPageSize}.`}
+              </small>
+            </div>
             <span className={`closing-tag ${countReading.differing === 0 ? 'ok' : 'warn'}`}>
               {countTag}
             </span>
-            <small className="closing-muted">
-              {countReading.differing === 0
-                ? 'La planilla arranca coincidiendo con el sistema: escribí sólo las variantes que no coincidan'
-                : 'Las filas marcadas mueven la existencia al cerrar: el resto queda como el sistema lo tiene'}
-            </small>
           </header>
-          <div className="closing-search">
-            <input type="search" aria-label="Buscar en la planilla"
-              placeholder="Buscar marca, modelo, nombre o detalle"
-              value={search} onChange={event => setSearch(event.target.value)} />
-            <small><kbd>Tab</kbd> avanza · <kbd>Enter</kbd> confirma · <kbd>↑</kbd><kbd>↓</kbd> mueven</small>
+          <div className="closing-count-filters">
+            <label htmlFor="closing-count-search">Buscar en la planilla
+              <input id="closing-count-search" type="search" autoComplete="off"
+                placeholder="Marca, modelo o capacidad" value={search}
+                onChange={event => { setSearch(event.target.value); setCountPage(1); }} />
+            </label>
+            <label className="check" htmlFor="closing-count-pending">
+              <input id="closing-count-pending" type="checkbox" checked={countPendingOnly}
+                onChange={event => { setCountPendingOnly(event.target.checked); setCountPage(1); }} />
+              {' '}Sólo pendientes
+            </label>
+            <button type="button" className="quiet" id="closing-count-go-pending"
+              onClick={goToPending}>Ir a los pendientes</button>
+            <label htmlFor="closing-count-brand">Marca
+              <select id="closing-count-brand" value={countBrand}
+                onChange={event => { setCountBrand(event.target.value); setCountPage(1); }}>
+                <option value="">Todas</option>
+                {countBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="closing-legendline">
+            <span>Escribí sólo lo que no coincide con el sistema; Enter confirma y pasa a la fila siguiente.</span>
+            {countHasPending && <span className="closing-start-hint">
+              <span className="closing-caret" aria-hidden="true">▾</span>
+              <span>Empezá acá: escribí la cantidad y Enter pasa a la siguiente</span>
+            </span>}
           </div>
           {!searchValid && <p role="alert" className="closing-problem">{closingSearchMessage}</p>}
-          {/* The sheet is the snapshot of the cut, so a variant the system did not have -- a battery or a
-              product -- is only countable once the admin adds it from the branch's own catalogue (S4, S5). */}
           {editable && <section className="closing-catalogue" aria-labelledby="closing-catalogue-title">
             <h3 id="closing-catalogue-title">Agregar una batería o un producto que el sistema no tiene</h3>
             <p className="closing-muted">{closingCatalogueHelp}</p>
@@ -1065,68 +1144,90 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                 })}
               </ul>}
           </section>}
-          <div className="closing-table-wrap">
-            <table className="closing-table">
-              <caption className="sr-only">Conteo de baterías de {closing.branch_name}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Artículo</th>
-                  <th scope="col" className="num">Sistema</th>
-                  <th scope="col" className="num">Contado</th>
-                  <th scope="col" className="num">Dif.</th>
-                </tr>
-              </thead>
-              <tbody onKeyDown={moveFocus}>{visibleRows.map(line => {
-                const typed = counted[line.variant_id];
-                const difference = draftDifference(line, typed);
-                const changedRow = changedIDs.has(line.variant_id);
-                // A row added by hand is not a row of the cut: the system had none of it, so it
-                // carries no expected quantity and says so at a glance.
-                const outside = closingLineIsOutsideSystem(line);
-                const removal = added.some(entry => entry.variant_id === line.variant_id);
-                const differenceClass = difference === null || difference === 0 ? 'zero'
-                  : difference < 0 ? 'neg' : 'pos';
-                return <tr key={line.variant_id} data-variant-id={line.variant_id}
-                  data-outside={outside ? 'true' : undefined}
-                  data-changed={changedRow ? 'true' : undefined}
-                  className={[changedRow ? 'changed' : '', outside ? 'outside' : '']
-                    .filter(name => name !== '').join(' ') || undefined}>
-                  <td>
-                    {closingIsBatteryLine(line)
-                      ? <>{line.brand}{' '}
-                        <small>{line.model} · {line.capacity_ah} Ah · {line.polarity}</small></>
-                      : <>{line.name}{' '}
-                        <small>{line.detail}</small></>}
-                    {outside && <span className="closing-outside" title={closingOutsideSystemHelp}>
-                      {closingOutsideSystemTag}</span>}
-                    {changedRow && <span className="closing-changed">{closingChangedTag}</span>}
-                    {editable && removal && <button type="button" className="closing-unadd" disabled={busy}
-                      aria-label={`Quitar ${closingLineLabel(line)} del borrador`}
-                      onClick={() => setAdded(current => closingRemoveLine(current, line.variant_id))}>
-                      Quitar
-                    </button>}
-                  </td>
-                  <td className="num">{outside ? '—' : line.expected_quantity}
-                    {!outside && (line.held_in_case_quantity ?? 0) > 0
-                      && <small className="closing-muted held-in-case">
-                        {` · ${line.held_in_case_quantity} en garantía`}
-                      </small>}</td>
-                  <td className="num">{editable
-                    ? <input className="count" inputMode="numeric" placeholder="—"
-                      aria-label={`Contado de ${closingLineLabel(line)}`} value={typed ?? ''}
-                      onChange={event => setCountedValue(line, event.target.value)} />
-                    : <span>{line.counted_quantity ?? '—'}</span>}</td>
-                  <td className={`num ${differenceClass}`}>{closingQuantityText(difference)}</td>
-                </tr>;
-              })}</tbody>
-            </table>
-          </div>
-          <p className="closing-help">
-            La planilla arranca <b>coincidiendo con el sistema</b>: escribí sólo las variantes que contaste
-            distintas y la fila queda marcada como diferencia. Al cerrar, cada variante contada queda con su
-            existencia <b>exactamente igual a lo contado</b>. Una fila agregada por vos queda
-            <b>fuera del sistema</b>: no lleva cantidad esperada porque la sucursal no la tenía.
-          </p>
+          {countFiltered.length === 0
+            ? <div className="closing-count-empty">
+              <p className="closing-muted">{countNarrowed
+                ? 'Ninguna batería coincide con el filtro.'
+                : 'La planilla no tiene baterías para contar.'}</p>
+              {countNarrowed && <button type="button" onClick={clearCountFilters}>Limpiar filtros</button>}
+            </div>
+            : <div className="closing-table-wrap closing-count-wrap">
+              <table className="closing-table closing-count-table">
+                <caption className="sr-only">Conteo de baterías de {closing.branch_name}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Batería</th>
+                    <th scope="col" className="num">Sistema</th>
+                    <th scope="col" className="num">Contado (escribí acá)</th>
+                    <th scope="col" className="num">Diferencia</th>
+                    <th scope="col">Estado</th>
+                  </tr>
+                </thead>
+                <tbody onKeyDown={moveFocus}>{countPageRows.map(line => {
+                  const typed = counted[line.variant_id];
+                  const difference = draftDifference(line, typed);
+                  const changedRow = changedIDs.has(line.variant_id);
+                  // A row added by hand is not a row of the cut: the system had none of it, so it
+                  // carries no expected quantity and says so at a glance.
+                  const outside = closingLineIsOutsideSystem(line);
+                  const removal = added.some(entry => entry.variant_id === line.variant_id);
+                  const differenceClass = difference === null || difference === 0 ? 'zero'
+                    : difference < 0 ? 'neg' : 'pos';
+                  const rowState = line.counted_quantity === null ? 'pending'
+                    : difference !== null && difference !== 0 ? 'diff' : 'ok';
+                  const rowStateText = rowState === 'pending' ? 'Sin contar'
+                    : rowState === 'diff' ? 'Diferencia' : 'Contada';
+                  const rowStateTone = rowState === 'pending' ? 'pending'
+                    : rowState === 'diff' ? 'warn' : 'ok';
+                  return <tr key={line.variant_id} data-variant-id={line.variant_id}
+                    data-state={rowState}
+                    data-outside={outside ? 'true' : undefined}
+                    data-changed={changedRow ? 'true' : undefined}
+                    className={[changedRow ? 'changed' : '', outside ? 'outside' : '']
+                      .filter(name => name !== '').join(' ') || undefined}>
+                    <td>
+                      {closingIsBatteryLine(line)
+                        ? <><strong>{line.brand}</strong>{' '}
+                          <small>{line.model} · {line.capacity_ah} Ah · {line.polarity}</small></>
+                        : <><strong>{line.name}</strong>{' '}
+                          <small>{line.detail}</small></>}
+                      {outside && <span className="closing-outside" title={closingOutsideSystemHelp}>
+                        {closingOutsideSystemTag}</span>}
+                      {changedRow && <span className="closing-changed">{closingChangedTag}</span>}
+                      {editable && removal && <button type="button" className="closing-unadd" disabled={busy}
+                        aria-label={`Quitar ${closingLineLabel(line)} del borrador`}
+                        onClick={() => setAdded(current => closingRemoveLine(current, line.variant_id))}>
+                        Quitar
+                      </button>}
+                    </td>
+                    <td className="num">{outside ? '—' : line.expected_quantity}
+                      {!outside && (line.held_in_case_quantity ?? 0) > 0
+                        && <small className="closing-muted held-in-case">
+                          {` · ${line.held_in_case_quantity} en garantía`}
+                        </small>}</td>
+                    <td className="num">{editable
+                      ? <input className={`count${line.variant_id === firstPendingID ? ' is-next' : ''}`}
+                        inputMode="numeric" placeholder="—"
+                        aria-label={`Contado de ${closingLineLabel(line)}`} value={typed ?? ''}
+                        ref={element => {
+                          if (element) countInputs.current.set(line.variant_id, element);
+                          else countInputs.current.delete(line.variant_id);
+                        }}
+                        onChange={event => setCountedValue(line, event.target.value)} />
+                      : <span>{line.counted_quantity ?? '—'}</span>}</td>
+                    <td className={`num diff ${differenceClass}`}>{closingQuantityText(difference)}</td>
+                    <td><span className={`closing-state ${rowStateTone}`}>{rowStateText}</span></td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>}
+          <Pager ariaLabel="Paginación del conteo" rowsLabel="Baterías por página"
+            id="closing-count-size" unit={{ one: 'batería', many: 'baterías' }}
+            ready={true} pageNumber={safeCountPage} pageSize={countPageSize}
+            pageSizes={countPageSizes} total={countTotal}
+            firstRow={countFirstRow} lastRow={countLastRow} busy={false}
+            setPageNumber={setCountPage} setPageSize={setCountPageSize} />
+          <p className="closing-help">Escribí sólo las variantes que no coinciden con el sistema: la fila queda marcada como diferencia y al cerrar la existencia queda exactamente igual a lo contado.</p>
         </section>
       </div>
 

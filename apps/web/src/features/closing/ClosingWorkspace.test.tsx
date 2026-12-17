@@ -196,16 +196,24 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   // Extra rows the bandeja lists across branches in place of the branch's own settlement.
   boardRows?: readonly Record<string, unknown>[],
   // The documents the detail route answers for rows other than the branch's own.
-  documents?: Readonly<Record<number, unknown>> } = {}) {
+  documents?: Readonly<Record<number, unknown>>,
+  // Extra lines of the count sheet: a sheet longer than one page or than one saved batch (S7).
+  extraCountLines?: readonly Record<string, unknown>[] } = {}) {
   const seeded: readonly (readonly [number, number])[] = options.product
     ? [[1, 12], [2, 9], [3, 14], [40, 5]] : [[1, 12], [2, 9], [3, 14]];
+  const extraLines = (options.extraCountLines ?? []).map(overrides => countedLine(overrides));
+  const extraIDs = new Set(extraLines.map(line => line.variant_id as number));
   const state = {
     opened: options.opened ?? true,
     status: options.status ?? 'open',
     bootstrap: options.bootstrap ?? false,
     // The seed of the count sheet: every line carries the quantity the system expected (S1).
-    counted: new Map<number, number | null>(seeded.map(([id, value]) =>
-      [id, id === options.uncounted ? null : value])),
+    counted: new Map<number, number | null>([
+      ...seeded.map(([id, value]): readonly [number, number | null] =>
+        [id, id === options.uncounted ? null : value]),
+      ...extraLines.map((line): readonly [number, number | null] =>
+        [line.variant_id as number, line.counted_quantity as number | null]),
+    ]),
     // A settlement that was already proposed states its drawer; an open one does not.
     countedCash: options.countedCash
       ?? ((options.status ?? 'open') === 'open' ? null : '6980.00'),
@@ -243,7 +251,9 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
         countedLine({ variant_id: id, catalog_entry_id: 11, brand: 'Toyo', model: 'NS60',
           capacity_ah: '65', polarity: 'R', expected_quantity: 0, counted_quantity: counted })),
       ...(state.added.has(40) ? [productCountedLine({ expected_quantity: 0,
-        counted_quantity: state.added.get(40)! })] : [])];
+        counted_quantity: state.added.get(40)! })] : []),
+      ...extraLines.map(line => ({ ...line,
+        counted_quantity: state.counted.get(line.variant_id as number) ?? null }))];
     const opened = state.status !== 'open';
     const bootstrap = state.bootstrap;
     // An open settlement publishes the period's totals as zero: they are recorded at the proposal.
@@ -352,8 +362,9 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       const body = JSON.parse(String(init.body)) as { lines: { variant_id: number; counted_quantity: number }[] };
       for (const line of body.lines) {
         // A variant the cut did not know is added to the sheet with no expected quantity at all.
-        if (line.variant_id > 3) state.added.set(line.variant_id, line.counted_quantity);
-        else state.counted.set(line.variant_id, line.counted_quantity);
+        if (line.variant_id > 3 && !extraIDs.has(line.variant_id)) {
+          state.added.set(line.variant_id, line.counted_quantity);
+        } else state.counted.set(line.variant_id, line.counted_quantity);
       }
       return json(document());
     }
@@ -919,7 +930,7 @@ describe('the count sheet (S4)', () => {
     await ready(h);
     const count = await sheet();
     // The column of the sheet no longer names only batteries: it counts the whole catalogue.
-    expect(within(count).getByRole('columnheader', { name: 'Artículo' })).toBeInTheDocument();
+    expect(within(count).getByRole('columnheader', { name: 'Batería' })).toBeInTheDocument();
     // The product row says its own identity, and the local search reaches it by its name.
     fireEvent.change(within(count).getByLabelText('Buscar en la planilla'), { target: { value: 'agua' } });
     const product = within(count).getByLabelText('Contado de Agua acidulada · 1 L').closest('tr')!;
@@ -2435,4 +2446,193 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
     await waitFor(() => expect(band()[0]).toHaveTextContent('0'));
     expect(workTabs().conteo()).toHaveTextContent('0 pendientes');
   });
+});
+
+describe('T5 the count panel of the selected settlement (S7)', () => {
+  const countSearch = (count: HTMLElement) => within(count).getByLabelText('Buscar en la planilla');
+  const countBrand = (count: HTMLElement) => within(count).getByLabelText('Marca');
+  const countPending = (count: HTMLElement) => within(count).getByLabelText('Sólo pendientes');
+  const countPager = () => screen.getByRole('navigation', { name: 'Paginación del conteo' });
+  const extraLine = (variant_id: number, brand: string, model: string, capacity_ah: string,
+    polarity: string, expected_quantity = 5, counted_quantity: number | null = expected_quantity) => ({
+    variant_id, catalog_entry_id: variant_id, brand, model, capacity_ah, polarity,
+    expected_quantity, counted_quantity, held_in_case_quantity: 0,
+  });
+
+  it('orders pending rows first and shows the five columns, the states, the hint and the help',
+    async () => {
+      const h = server({ uncounted: 3 });
+      await ready(h);
+      const count = await sheet();
+      expect(within(count).getAllByRole('columnheader').map(header => header.textContent))
+        .toEqual(['Batería', 'Sistema', 'Contado (escribí acá)', 'Diferencia', 'Estado']);
+      const inputs = within(count).getAllByLabelText(/^Contado de /);
+      expect(inputs.map(input => input.getAttribute('aria-label'))).toEqual([
+        'Contado de Bosch Blue L · 60 Ah',
+        'Contado de Bosch S4 L · 45 Ah',
+        'Contado de Bosch Power R · 110 Ah',
+      ]);
+      const pendingRow = inputs[0].closest('tr')!;
+      expect(pendingRow).toHaveAttribute('data-state', 'pending');
+      expect(within(pendingRow).getByText('Sin contar')).toBeInTheDocument();
+      expect(within(count).getByText('Empezá acá: escribí la cantidad y Enter pasa a la siguiente'))
+        .toBeInTheDocument();
+      expect(within(count).getByText(
+        'Escribí sólo las variantes que no coinciden con el sistema: la fila queda marcada como diferencia y al cerrar la existencia queda exactamente igual a lo contado.',
+      )).toBeInTheDocument();
+      expect(inputs[0]).toHaveAttribute('placeholder', '—');
+      expect(inputs[0]).toHaveAttribute('inputmode', 'numeric');
+      // No auto-focus steal: the first pending cell waits until the operator goes there.
+      expect(inputs[0]).not.toHaveFocus();
+      const countedRow = inputs[1].closest('tr')!;
+      expect(countedRow).toHaveAttribute('data-state', 'ok');
+      expect(within(countedRow).getByText('Contada')).toBeInTheDocument();
+      fireEvent.change(inputs[1], { target: { value: '11' } });
+      expect(countedRow).toHaveAttribute('data-state', 'diff');
+      expect(within(countedRow).getByText('Diferencia')).toBeInTheDocument();
+      expect(within(countedRow).getByText('−1')).toBeInTheDocument();
+    });
+
+  it('filters by search ignoring case and accents, by brand and by pending', async () => {
+    const h = server({ uncounted: 2, extraCountLines: [
+      extraLine(101, 'Baterías Ávila', 'Acción 60', '60', 'L', 4, 4),
+      extraLine(102, 'TOYO', 'Power 90', '90', 'R', 6, 6),
+    ] });
+    await ready(h);
+    const count = await sheet();
+    const search = countSearch(count);
+    const brand = countBrand(count);
+    expect(within(brand).getAllByRole('option').map(option => option.textContent))
+      .toEqual(expect.arrayContaining(['Todas', 'Baterías Ávila', 'Bosch', 'TOYO']));
+    expect(within(brand).getAllByRole('option')).toHaveLength(4);
+    expect(brand).toHaveValue('');
+    const labels = () => within(count).getAllByLabelText(/^Contado de /)
+      .map(input => input.getAttribute('aria-label'));
+    // Brand select narrows the sheet to the lines of that brand.
+    fireEvent.change(brand, { target: { value: 'TOYO' } });
+    expect(labels()).toEqual(['Contado de TOYO Power 90 R · 90 Ah']);
+    fireEvent.change(brand, { target: { value: '' } });
+    // Search matches the brand, model and capacity ignoring case and accents.
+    fireEvent.change(search, { target: { value: 'AVILA' } });
+    expect(labels()).toEqual(['Contado de Baterías Ávila Acción 60 L · 60 Ah']);
+    fireEvent.change(search, { target: { value: 'accion' } });
+    expect(labels()).toEqual(['Contado de Baterías Ávila Acción 60 L · 60 Ah']);
+    fireEvent.change(search, { target: { value: '110' } });
+    expect(labels()).toEqual(['Contado de Bosch Power R · 110 Ah']);
+    fireEvent.change(search, { target: { value: '' } });
+    // The pending checkbox keeps only the rows whose document count is still null.
+    fireEvent.click(countPending(count));
+    expect(countPending(count)).toBeChecked();
+    expect(labels()).toEqual(['Contado de Bosch Power R · 110 Ah']);
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('Ir a los pendientes activates the pending filter and focuses the first pending cell', async () => {
+    const h = server({ uncounted: 3 });
+    await ready(h);
+    const count = await sheet();
+    expect(countPending(count)).not.toBeChecked();
+    expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')).not.toHaveFocus();
+    fireEvent.click(within(count).getByRole('button', { name: 'Ir a los pendientes' }));
+    expect(countPending(count)).toBeChecked();
+    expect(within(count).getAllByLabelText(/^Contado de /)).toHaveLength(1);
+    expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveFocus();
+  });
+
+  it('shows an honest empty state with Limpiar filtros when nothing matches', async () => {
+    const h = server();
+    await ready(h);
+    const count = await sheet();
+    fireEvent.change(countSearch(count), { target: { value: 'zzz' } });
+    expect(within(count).getByText('Ninguna batería coincide con el filtro.')).toBeInTheDocument();
+    expect(within(count).queryByLabelText(/^Contado de /)).not.toBeInTheDocument();
+    fireEvent.click(within(count).getByRole('button', { name: 'Limpiar filtros' }));
+    expect(countSearch(count)).toHaveValue('');
+    expect(within(count).getAllByLabelText(/^Contado de /)).toHaveLength(3);
+  });
+
+  it('paginates 25/50/100 over the filtered rows, resets to page one and reports the range',
+    async () => {
+      const h = server({ extraCountLines: Array.from({ length: 197 }, (_, index) =>
+        extraLine(100 + index, 'Willard', `M${100 + index}`, '45', index % 2 === 0 ? 'L' : 'R')) });
+      await ready(h);
+      const count = await sheet();
+      const pager = countPager();
+      const rows = () => within(count).getAllByLabelText(/^Contado de /);
+      expect(within(pager).getByText('Mostrando 1–25 de 200 baterías')).toBeInTheDocument();
+      const size = within(pager).getByLabelText('Baterías por página');
+      expect(within(size).getAllByRole('option').map(option => option.getAttribute('value')))
+        .toEqual(['25', '50', '100']);
+      expect(rows()).toHaveLength(25);
+      fireEvent.change(size, { target: { value: '50' } });
+      expect(within(pager).getByText('Mostrando 1–50 de 200 baterías')).toBeInTheDocument();
+      expect(rows()).toHaveLength(50);
+      fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+      expect(within(pager).getByText('Mostrando 51–100 de 200 baterías')).toBeInTheDocument();
+      expect(within(pager).getByText('2', { selector: '.current-page' })).toBeInTheDocument();
+      fireEvent.change(size, { target: { value: '100' } });
+      expect(within(pager).getByText('Mostrando 1–100 de 200 baterías')).toBeInTheDocument();
+      expect(rows()).toHaveLength(100);
+      fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+      expect(within(pager).getByText('Mostrando 101–200 de 200 baterías')).toBeInTheDocument();
+      fireEvent.change(countSearch(count), { target: { value: 'Willard' } });
+      expect(within(pager).getByText('Mostrando 1–100 de 197 baterías')).toBeInTheDocument();
+      fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+      expect(within(pager).getByText('Mostrando 101–197 de 197 baterías')).toBeInTheDocument();
+      fireEvent.change(countBrand(count), { target: { value: 'Willard' } });
+      expect(within(pager).getByText('Mostrando 1–100 de 197 baterías')).toBeInTheDocument();
+      fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+      expect(within(pager).getByText('Mostrando 101–197 de 197 baterías')).toBeInTheDocument();
+      fireEvent.click(countPending(count));
+      expect(within(count).getByText('Ninguna batería coincide con el filtro.')).toBeInTheDocument();
+      expect(within(pager).getByText('Mostrando 0–0 de 0 baterías')).toBeInTheDocument();
+      fireEvent.click(within(count).getByRole('button', { name: 'Limpiar filtros' }));
+      expect(countSearch(count)).toHaveValue('');
+      expect(countBrand(count)).toHaveValue('');
+      expect(countPending(count)).not.toBeChecked();
+      expect(within(pager).getByText('Mostrando 1–100 de 200 baterías')).toBeInTheDocument();
+    });
+
+  it('Enter moves to the next row and Tab is left to the browser', async () => {
+    const h = server({ uncounted: 3 });
+    await ready(h);
+    const count = await sheet();
+    const inputs = within(count).getAllByLabelText(/^Contado de /);
+    inputs[0].focus();
+    expect(fireEvent.keyDown(inputs[0], { key: 'Tab' })).toBe(true);
+    expect(inputs[0]).toHaveFocus();
+    expect(fireEvent.keyDown(inputs[0], { key: 'Enter' })).toBe(false);
+    expect(inputs[1]).toHaveFocus();
+    fireEvent.keyDown(inputs[1], { key: 'ArrowDown' });
+    expect(inputs[2]).toHaveFocus();
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('saves a sheet larger than one request in batches of 190 lines per POST /count', async () => {
+    const extra = Array.from({ length: 192 }, (_, index) =>
+      extraLine(100 + index, 'Willard', `M${100 + index}`, '45', index % 2 === 0 ? 'L' : 'R'));
+    const h = server({ extraCountLines: extra });
+    await ready(h);
+    const count = await sheet();
+    const pager = countPager();
+    fireEvent.change(within(pager).getByLabelText('Baterías por página'), { target: { value: '100' } });
+    const editPage = () => {
+      for (const input of within(count).getAllByLabelText(/^Contado de Willard /)) {
+        fireEvent.change(input, { target: { value: '7' } });
+      }
+    };
+    editPage();
+    expect(within(count).getAllByLabelText(/^Contado de Willard /)).toHaveLength(97);
+    fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+    expect(within(count).getAllByLabelText(/^Contado de Willard /)).toHaveLength(95);
+    editPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(h.posts('/api/closings/1/count')).toHaveLength(2));
+    const bodies = h.posts('/api/closings/1/count').map(call =>
+      JSON.parse(String(call.init.body)) as { lines: { variant_id: number; counted_quantity: number }[] });
+    expect(bodies.map(body => body.lines.length)).toEqual([190, 2]);
+    expect(bodies.flatMap(body => body.lines).map(line => line.variant_id))
+      .toEqual(extra.map(line => line.variant_id));
+    expect(bodies.flatMap(body => body.lines).every(line => line.counted_quantity === 7)).toBe(true);
+  }, 15000);
 });

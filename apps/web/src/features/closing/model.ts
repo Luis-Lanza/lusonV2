@@ -1439,13 +1439,13 @@ export function closingCountDifferenceText(differing: number): string {
  *  a product -- because a term a row shows must answer that row (S3, S4). */
 export function filterCountLines(lines: readonly ClosingCountLine[], search: string): readonly ClosingCountLine[] {
   if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
-  const needle = search.trim().toLocaleLowerCase('es');
+  const needle = closingSearchText(search);
   if (needle === '') return lines;
   return lines.filter(line => {
     const identity = closingIsBatteryLine(line)
       ? `${line.brand} ${line.model} ${line.capacity_ah} ${line.polarity}`
       : `${line.name} ${line.detail}`;
-    return `${identity} ${line.variant_id}`.toLocaleLowerCase('es').includes(needle);
+    return closingSearchText(`${identity} ${line.variant_id}`).includes(needle);
   });
 }
 
@@ -2086,8 +2086,9 @@ export function closingBoardStatusGroups(
   return Object.freeze(groups.map(group => Object.freeze(group)));
 }
 
-/** The search key shared by every branch filter: Unicode-folded, lowercase and single-spaced. */
-function closingBoardSearchText(value: string): string {
+/** The search key shared by the sheet and branch filters: Unicode-folded, lowercase and
+ *  single-spaced, so a term answers a row ignoring case, accents and surrounding whitespace (S7). */
+export function closingSearchText(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLocaleLowerCase('es').replace(/\s+/g, ' ').trim();
 }
@@ -2095,18 +2096,18 @@ function closingBoardSearchText(value: string): string {
 /** Whether a branch name matches a term, ignoring case, accents and surrounding whitespace. */
 export function closingBranchMatches(branchName: string, search: string): boolean {
   if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
-  const needle = closingBoardSearchText(search);
+  const needle = closingSearchText(search);
   if (needle === '') return true;
-  return closingBoardSearchText(branchName).includes(needle);
+  return closingSearchText(branchName).includes(needle);
 }
 
 /** The bandeja rows whose branch matches the term, keeping the board's order (S5). */
 export function filterClosingBoardRows(rows: readonly ClosingBoardRow[], search: string):
   readonly ClosingBoardRow[] {
   if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
-  const needle = closingBoardSearchText(search);
+  const needle = closingSearchText(search);
   if (needle === '') return rows;
-  return rows.filter(row => closingBoardSearchText(row.branch_name).includes(needle));
+  return rows.filter(row => closingSearchText(row.branch_name).includes(needle));
 }
 
 /** The "Última acción" text (S5): the closure instant when it exists, the cut instant otherwise. */
