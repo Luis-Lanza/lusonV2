@@ -44,7 +44,7 @@ S13. Sistema visual y convivencia: sólo tokens de `design/system.md`, sin asset
 - T10 · S10, S6 · Modales de confirmación (proponer, descartar cambios), estados no editables, pruebas — done · route: gentle-ai-worker — commit: 10aedb1 — Risk: none
 - T11 · S11 · Angosto 390 + accesibilidad (foco, 44px, teclado de solapas, reduced motion), CSS + pruebas — done · route: gentle-ai-worker — commit: 23f1e1d — Risk: none
 - T12 · S1–S13 · Cierre de verificación: e2e de rendiciones actualizados, suite unitaria, typecheck, lint, build, verificación visual 1440/390 con la app corriendo, `design/system.md` sincronizado si hay CSS nuevo — done · route: gentle-ai-worker — commit: ae3d1f8 — Risk: none
-- T13 · S1–S13 · Cierre de ODD: handoff `implemented` con preview y reporte final — done · route: parent — commit: pendiente — Risk: none
+- T13 · S1–S13 · Cierre de ODD: handoff `implemented` con preview y reporte final — done · route: parent — commit: a54fac9 — Risk: none
 
 ## Log
 
