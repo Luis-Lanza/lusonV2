@@ -89,6 +89,35 @@ const closingBoardUnavailable = 'No se pudo consultar la bandeja de rendiciones.
 
 /** The pages of the count sheet, client-side over the filtered rows (S7). */
 const countPageSizes: readonly number[] = Object.freeze([25, 50, 100]);
+/** The page sizes of each material table, the same three the count sheet offers (S9). */
+const materialPageSizes: readonly number[] = Object.freeze([25, 50, 100]);
+
+/** The material sheet in display order (S9): uncounted lines first, stable within each group. */
+function materialPendingFirst(rows: readonly ClosingMaterialRow[]): readonly ClosingMaterialRow[] {
+  return Object.freeze([
+    ...rows.filter(row => row.line.counted_quantity === null),
+    ...rows.filter(row => row.line.counted_quantity !== null),
+  ]);
+}
+
+/** The totals of one material table over the rows it currently shows (S9). */
+function materialTotals(rows: readonly ClosingMaterialRow[]): {
+  readonly expected_milli: bigint; readonly counted_milli: bigint | null;
+  readonly difference_milli: bigint; readonly complete: boolean;
+} {
+  let expected_milli = 0n;
+  let counted_milli = 0n;
+  let difference_milli = 0n;
+  let complete = rows.length > 0;
+  for (const row of rows) {
+    expected_milli += row.expected_milli;
+    if (row.counted_milli === null) { complete = false; continue; }
+    counted_milli += row.counted_milli;
+    difference_milli += row.difference_milli ?? 0n;
+  }
+  return { expected_milli, counted_milli: complete ? counted_milli : null,
+    difference_milli, complete };
+}
 
 /** The pill tone of one settlement state in the bandeja (S5, S13). */
 function boardStatusTone(status: ClosingStatus): string {
@@ -214,8 +243,12 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const focusPending = useRef(false);
   const [countJump, setCountJump] = useState(0);
   // The search of the material sheet: its own field, because it narrows its own sheet and the two
-  // sheets never filter each other.
+  // sheets never filter each other (S9).
   const [materialSearch, setMaterialSearch] = useState('');
+  const [materialUsedPage, setMaterialUsedPage] = useState(1);
+  const [materialUsedPageSize, setMaterialUsedPageSize] = useState(25);
+  const [materialScrapPage, setMaterialScrapPage] = useState(1);
+  const [materialScrapPageSize, setMaterialScrapPageSize] = useState(25);
   // The battery the admin counted and the cut did not know: a row the closure honours upward (S5).
   const [added, setAdded] = useState<readonly ClosingCatalogueVariant[]>([]);
   const [catalogueSearch, setCatalogueSearch] = useState('');
@@ -257,6 +290,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     // A settlement of its own starts with its count sheet unfolded: no filter, search or page of
     // the previous branch carries over (S7).
     setSearch(''); setCountBrand(''); setCountPendingOnly(false); setCountPage(1);
+    setMaterialSearch(''); setMaterialUsedPage(1); setMaterialScrapPage(1);
   }, []);
 
   // Filling the sheet from the document the server answered is one operation over this screen's own state
@@ -738,9 +772,6 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     countInputs.current.get(firstPendingID)?.focus();
   }, [countJump, firstPendingID]);
   const materialSearchValid = validSearch(materialSearch);
-  // Whether the term narrows the sheet at all: whitespace is not a search, and a term the sheet
-  // refuses leaves it whole, so neither of them counts as a narrowing (S8).
-  const materialNarrowed = materialSearchValid && materialSearch.trim() !== '';
   // The count of the draft against the system: purely local, it is neither sent nor stored (S2).
   const countReading = closingCountReading(rows, counted);
   const changedIDs = new Set(countReading.differences.map(entry => entry.variant_id));
@@ -1451,94 +1482,157 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       </div>
 
       {/* The materials of the period against what the shelf holds (S7, S8, S9): the third account
-          lives in its own panel now, beside the fund that bought it but never inside it. */}
+          lives in its own panel now, beside the fund that bought it but never inside it. Two real
+          tables answer to the model's own kinds: used batteries by the unit and scrap by the kg
+          with three decimals; the counted cell is what the warehouse writes here (S9). */}
       <div id="closing-panel-materiales" role="tabpanel" aria-labelledby="closing-tab-materiales"
         className="closing-tabpanel" hidden={activeTab !== 'materiales'}>
           <section className="closing-panel closing-materials-panel" aria-labelledby="closing-materials-title">
-            <header className="closing-panel-head">
-              <h2 id="closing-materials-title">Materiales rendidos</h2>
+            <header className="closing-panel-head closing-materials-head">
+              <div>
+                <h2 id="closing-materials-title">{`Materiales rendidos · ${closing.branch_name}`}</h2>
+                <small className="closing-muted">
+                  Las compradas vienen de la rendición de la sucursal; acá sólo se escriben las cantidades contadas.
+                </small>
+              </div>
               <span className={`closing-tag ${materialReading.differing === 0 ? 'ok' : 'warn'}`}>
                 {materialReading.empty ? 'Sin materiales'
                   : materialReading.differing === 0 ? 'Sin diferencia'
                     : `${materialReading.differing} ${materialReading.differing === 1
                       ? 'diferencia' : 'diferencias'}`}
               </span>
-              <small className="closing-muted">Comprado en el período contra lo que hay en la estantería</small>
             </header>
             {materialReading.empty
               ? <p className="closing-help">{closingMaterialEmptySheet}</p>
               : <>
-                <div className="closing-search">
-                  <input type="search" aria-label="Buscar en la planilla de materiales"
-                    placeholder="Buscar modelo o material"
-                    value={materialSearch} onChange={event => setMaterialSearch(event.target.value)} />
+                <div className="closing-materials-help">
+                  <p className="closing-help">
+                    La chatarra se pesa acá; lo comprado sale del fondo de compras, no de la caja del período. La sucursal rinde lo comprado y el almacén escribe acá las cantidades contadas.
+                  </p>
+                  <button type="button" className="quiet"
+                    onClick={() => setTab('caja')}>Ver Caja y fondo</button>
+                </div>
+                <div className="closing-materials-toolbar">
+                  <label htmlFor="closing-material-search">Buscar variante o material
+                    <input id="closing-material-search" type="search" autoComplete="off"
+                      placeholder="TOYO, 75 Ah, plomo, ácido" value={materialSearch}
+                      onChange={event => {
+                        setMaterialSearch(event.target.value);
+                        setMaterialUsedPage(1); setMaterialScrapPage(1);
+                      }} />
+                  </label>
                   <small><kbd>Tab</kbd> avanza · <kbd>Enter</kbd> confirma · <kbd>↑</kbd><kbd>↓</kbd> mueven</small>
                 </div>
                 {!materialSearchValid
                   && <p role="alert" className="closing-problem">{closingSearchMessage}</p>}
-                {/* The sheet has no line bound of its own, so a long one scrolls inside its own
-                    region, in the same wrapper the count sheet uses (S7, S8). */}
                 {materialReading.groups.map(group => {
-                  // The search narrows the rows the table shows and never its totals: a kind keeps
-                  // the total of its whole sheet outside a search, and under one it states none at
-                  // all, because 300 over six rows would read as the sum of those six (S8).
+                  const scrap = group.kind === 'scrap';
+                  const title = scrap ? 'Chatarra rendida' : 'Baterías usadas rendidas';
+                  const titleID = scrap ? 'closing-material-scrap-title' : 'closing-material-used-title';
+                  const ordered = materialPendingFirst(group.lines);
                   const visible = materialSearchValid
-                    ? filterMaterialRows(group.lines, materialSearch) : group.lines;
-                  return <div className="closing-materials closing-table-wrap closing-materials-wrap"
-                    key={group.kind}>
-                    <table className="closing-table closing-materials-table">
-                      <caption>{group.unit === 'kg'
-                        ? `${group.label} · kilogramos por material`
-                        : `${group.label} · unidades por modelo`}</caption>
-                      <thead>
-                        <tr>
-                          <th scope="col">{group.unit === 'kg' ? 'Material' : 'Modelo'}</th>
-                          <th scope="col" className="num">{group.unit === 'kg' ? 'Comprados' : 'Compradas'}</th>
-                          <th scope="col" className="num">{group.unit === 'kg' ? 'Contados' : 'Contadas'}</th>
-                          <th scope="col" className="num">Dif.</th>
-                        </tr>
-                      </thead>
-                      <tbody onKeyDown={moveFocus}>{visible.map(row => {
-                        const differenceClass = row.difference_milli === null || row.difference_milli === 0n
-                          ? 'zero' : row.difference_milli < 0n ? 'neg' : 'pos';
-                        return <tr key={row.key} data-material-key={row.key}>
-                          <td>{row.label}</td>
-                          <td className="num">
-                            {closingMaterialQuantityLabel(row.unit, row.line.expected_quantity)}</td>
-                          <td className="num">{editable
-                            ? <input className="count"
-                              inputMode={row.unit === 'kg' ? 'decimal' : 'numeric'} placeholder="—"
-                              aria-label={row.unit === 'kg'
-                                ? `Contados kg de ${row.label}` : `Contadas modelo ${row.label}`}
-                              value={materials[row.key] ?? ''}
-                              onChange={event => setMaterialValue(row, event.target.value)} />
-                            : <span>{row.counted_milli === null ? 'Sin contar'
-                              : closingMaterialQuantityLabel(row.unit,
-                                closingMaterialWireText(row.unit, row.counted_milli))}</span>}</td>
-                          <td className={`num ${differenceClass}`}>
-                            {closingMaterialSignedText(row.unit, row.difference_milli ?? 0n)}</td>
-                        </tr>;
-                      })}</tbody>
-                      {group.lines.length > 1 && !materialNarrowed && <tfoot>
-                        <tr>
-                          <td>Total</td>
-                          <td className="num">{closingMaterialQuantityLabel(group.unit,
-                            closingMaterialWireText(group.unit, group.expected_milli))}</td>
-                          <td className="num">{group.counted_milli === null ? 'Sin contar'
-                            : closingMaterialQuantityLabel(group.unit,
-                              closingMaterialWireText(group.unit, group.counted_milli))}</td>
-                          <td className={`num ${group.difference_milli === 0n ? 'zero'
-                            : group.difference_milli < 0n ? 'neg' : 'pos'}`}>
-                            {group.complete
-                              ? closingMaterialSignedText(group.unit, group.difference_milli) : '—'}</td>
-                        </tr>
-                      </tfoot>}
-                    </table>
-                  </div>;
+                    ? filterMaterialRows(ordered, materialSearch) : ordered;
+                  const page = scrap ? materialScrapPage : materialUsedPage;
+                  const pageSize = scrap ? materialScrapPageSize : materialUsedPageSize;
+                  const setPage = scrap ? setMaterialScrapPage : setMaterialUsedPage;
+                  const setPageSize = scrap ? setMaterialScrapPageSize : setMaterialUsedPageSize;
+                  const pages = Math.max(1, Math.ceil(visible.length / pageSize));
+                  const safePage = Math.min(Math.max(1, page), pages);
+                  const firstRow = visible.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+                  const lastRow = visible.length === 0 ? 0
+                    : Math.min(safePage * pageSize, visible.length);
+                  const pageRows = visible.slice((safePage - 1) * pageSize,
+                    safePage * pageSize);
+                  const totals = materialTotals(visible);
+                  const totalsClass = totals.difference_milli === 0n ? 'zero'
+                    : totals.difference_milli < 0n ? 'neg' : 'pos';
+                  const totalsState = !totals.complete ? { tone: 'pending', text: 'Sin contar' }
+                    : totals.difference_milli === 0n ? { tone: 'ok', text: 'Contada' }
+                      : { tone: 'warn', text: 'Diferencia' };
+                  return <section className="closing-materials-group" key={group.kind}
+                    aria-labelledby={titleID}>
+                    <header className="closing-materials-group-head">
+                      <div>
+                        <h3 id={titleID}>{title}</h3>
+                        <p>{scrap
+                          ? 'Kilogramos con tres decimales por material que la sucursal rindió en el período.'
+                          : 'Unidades por modelo que la sucursal rindió en el período.'}</p>
+                      </div>
+                      <span className="closing-tag">{`${group.lines.length} ${scrap
+                        ? group.lines.length === 1 ? 'material' : 'materiales'
+                        : group.lines.length === 1 ? 'variante' : 'variantes'}`}</span>
+                    </header>
+                    <div className="closing-materials closing-table-wrap closing-materials-wrap">
+                      <table className="closing-table closing-materials-table">
+                        <caption className="sr-only">{title}</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">{scrap ? 'Material' : 'Variante'}</th>
+                            <th scope="col" className="num">{scrap ? 'Compradas (kg)' : 'Compradas'}</th>
+                            <th scope="col" className="num">Contadas (escribí acá)</th>
+                            <th scope="col" className="num">Diferencia</th>
+                            <th scope="col">Estado</th>
+                          </tr>
+                        </thead>
+                        <tbody onKeyDown={moveFocus}>{pageRows.length === 0
+                          ? <tr><td colSpan={5} className="closing-muted">
+                            Ninguna fila coincide con la búsqueda.
+                          </td></tr>
+                          : pageRows.map(row => {
+                            const differenceClass = row.difference_milli === null || row.difference_milli === 0n
+                              ? 'zero' : row.difference_milli < 0n ? 'neg' : 'pos';
+                            const rowState = row.counted_milli === null ? 'pending'
+                              : row.difference_milli !== null && row.difference_milli !== 0n ? 'diff' : 'ok';
+                            const rowStateText = rowState === 'pending' ? 'Sin contar'
+                              : rowState === 'diff' ? 'Diferencia' : 'Contada';
+                            const rowStateTone = rowState === 'pending' ? 'pending'
+                              : rowState === 'diff' ? 'warn' : 'ok';
+                            return <tr key={row.key} data-material-key={row.key}
+                              data-state={rowState}>
+                              <td>{row.label}</td>
+                              <td className="num">
+                                {closingMaterialQuantityLabel(row.unit, row.line.expected_quantity)}</td>
+                              <td className="num"><input className="count"
+                                inputMode={row.unit === 'kg' ? 'decimal' : 'numeric'} placeholder="—"
+                                aria-label={scrap
+                                  ? `Contadas kg de ${row.label}` : `Contadas de ${row.label}`}
+                                value={materials[row.key] ?? ''} disabled={!editable}
+                                onChange={event => setMaterialValue(row, event.target.value)} /></td>
+                              <td className={`num diff ${differenceClass}`}>
+                                {closingMaterialSignedText(row.unit, row.difference_milli ?? 0n)}</td>
+                              <td><span className={`closing-state ${rowStateTone}`}>{rowStateText}</span></td>
+                            </tr>;
+                          })}</tbody>
+                        {visible.length > 0 && <tfoot>
+                          <tr>
+                            <td>Total</td>
+                            <td className="num">{closingMaterialQuantityLabel(group.unit,
+                              closingMaterialWireText(group.unit, totals.expected_milli))}</td>
+                            <td className="num">{totals.counted_milli === null ? 'Sin contar'
+                              : closingMaterialQuantityLabel(group.unit,
+                                closingMaterialWireText(group.unit, totals.counted_milli))}</td>
+                            <td className={`num ${totalsClass}`}>{totals.complete
+                              ? closingMaterialSignedText(group.unit, totals.difference_milli) : '—'}</td>
+                            <td><span className={`closing-state ${totalsState.tone}`}>
+                              {totalsState.text}</span></td>
+                          </tr>
+                        </tfoot>}
+                      </table>
+                    </div>
+                    <Pager ariaLabel={scrap
+                      ? 'Paginación de chatarra rendida' : 'Paginación de baterías usadas rendidas'}
+                      rowsLabel={scrap ? 'Materiales por página' : 'Baterías usadas por página'}
+                      id={scrap ? 'closing-material-scrap-size' : 'closing-material-used-size'}
+                      unit={scrap ? { one: 'material', many: 'materiales' }
+                        : { one: 'batería usada', many: 'baterías usadas' }}
+                      ready={true} pageNumber={safePage} pageSize={pageSize}
+                      pageSizes={materialPageSizes} total={visible.length}
+                      firstRow={firstRow} lastRow={lastRow} busy={false}
+                      setPageNumber={setPage} setPageSize={setPageSize} />
+                  </section>;
                 })}
-                {/* The baseline the sheet is read against sits under the region, not above it: the
-                    paragraph is the same block and the same words, and above the region it took the
-                    rows the region needed to show a sheet of 300 lines. */}
+                {/* The baseline the sheet is read against sits under the regions, not above them:
+                    the same block and the same words, below every table it explains (S7, S9). */}
                 <p className="closing-help">{closingMaterialShelfHelp}</p>
                 <p className="closing-help">{materialReading.delivery} {closingMaterialDeliveryHelp}</p>
               </>}

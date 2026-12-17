@@ -1074,9 +1074,9 @@ export function closingMaterialReading(lines: readonly ClosingMaterialLine[],
 export function filterMaterialRows(rows: readonly ClosingMaterialRow[],
   search: string): readonly ClosingMaterialRow[] {
   if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
-  const needle = search.trim().toLocaleLowerCase('es');
+  const needle = closingSearchText(search);
   if (needle === '') return rows;
-  return rows.filter(row => row.label.toLocaleLowerCase('es').includes(needle));
+  return rows.filter(row => closingSearchText(row.label).includes(needle));
 }
 
 // ---------------------------------------------------------------------------------

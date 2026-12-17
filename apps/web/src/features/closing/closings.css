@@ -241,7 +241,6 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 .closing-workspace-compact .closing-heading h1 { font-size: 20px; }
 .closing-workspace-compact .closing-heading p { font-size: 12px; line-height: 16px; }
 .closing-workspace-compact .closing-scope { padding: 8px 16px; }
-.closing-workspace-compact .closing-materials-panel .closing-panel-head { padding: 10px 20px; }
 
 .closing-tabs { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--border); }
 .closing-tabs button { appearance: none; min-height: 44px; padding: 12px 14px; border: 0;
@@ -254,39 +253,102 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   background: #FFF0F0; border: 1px solid #FFDAD6; color: #991515; font-size: 11px; font-weight: 700;
   font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* The material sheet: the two kinds of the third account, each with its total row when it has more
-   than one line, and the delivery reading under them (S7, S8, S9). The sheet has no line bound of
-   its own, so each table sits in the wrapper the count sheet uses, bounded in height: a long kind
-   scrolls inside its own region, header stuck to its top, instead of pushing the page down.
-   The workspace's sticky action bar is the same bar for the whole screen and keeps the bottom band
-   of the viewport, so the panel ends above it: the panel is bounded by the room the viewport leaves
-   between that sticky top and the bar's own room, and each region takes what the panel has left. */
-.closing-materials-panel { display: flex; flex-direction: column;
-  max-height: calc(100dvh - var(--closing-sticky-top) - var(--closing-bar-room)); }
-/* Everything the sheet states above and below its regions keeps its own height; only the regions
-   give way, so their end is always reachable without being left under the bar (S7, S8). */
-.closing-materials-panel > :not(.closing-materials-wrap) { flex: none; }
-/* The height bound, the vertical scrolling and the scrollbar are no longer stated here: this
-   wrapper is also a `.closing-table-wrap` and takes them from that one rule, so there is a single
-   height in the file. What is left is the part only the material sheet needs — it is a child of a
-   flex column, and it is the one child that gives way (the initial `flex`, against the `flex: none`
-   of its siblings) so the panel's own maximum cuts the region instead of being fought by a second
-   bound. `min-height: 0` is restated for the same reason: nothing of the region may keep it open. */
-.closing-materials-wrap { flex: 0 1 auto; min-height: 0; }
+/* T7 (S9): the material sheet of the selected settlement — two real tables per kind, used batteries
+   by the unit and scrap by the kilogram with three decimals, each with its own search, page sizes
+   and totals. Pending rows come first and are styled amber; the counted cell keeps the visible
+   editable look of the count and cash sheets. Every colour and length is a token of design/system.md. */
+.closing-materials-panel { display: block; }
+.closing-materials-head { align-items: flex-start; }
+.closing-materials-head > div { display: grid; gap: 4px; min-width: 0; }
+.closing-materials-head h2 { margin: 0; color: #242124; font-size: 16px; font-weight: 600;
+  letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.closing-materials-head .closing-muted { margin-left: 0; font-size: 12px; line-height: 18px; }
+.closing-materials-head .closing-tag { margin-left: auto; }
+.closing-materials-help { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--page); }
+.closing-materials-help .closing-help { flex: 1 1 320px; margin: 0; padding: 0; border: 0;
+  background: transparent; }
+.closing-materials-help button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 12px; font-weight: 600;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.closing-materials-help button:hover { background: var(--tint); border-color: var(--wine); }
+.closing-materials-help button:active { transform: translateY(1px); }
+.closing-materials-help button:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-materials-toolbar { display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 10px 16px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border);
+  background: var(--page); }
+.closing-materials-toolbar > label { display: grid; gap: 6px; flex: 1 1 260px; max-width: 360px;
+  min-width: 0; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; }
+.closing-materials-toolbar input { width: 100%; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
+  font-size: 13px; text-transform: none; letter-spacing: 0; }
+.closing-materials-toolbar input:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-materials-toolbar small { color: var(--muted); font-size: 12px; }
+.closing-materials-group + .closing-materials-group { border-top: 1px solid var(--border); }
+.closing-materials-group-head { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 8px 12px; flex-wrap: wrap; padding: 12px 20px; }
+.closing-materials-group-head > div { display: grid; gap: 2px; min-width: 0; }
+.closing-materials-group-head h3 { margin: 0; color: #242124; font-size: 14px; font-weight: 600; }
+.closing-materials-group-head p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 16px; }
+.closing-materials-group-head .closing-tag { margin-left: auto; }
+.closing-materials-wrap { min-height: 0; }
 .closing-materials + .closing-materials { border-top: 1px solid var(--border); }
-/* The material sheet of the compacted screen takes the row pitch back from the padding around its
-   rows, never from the control: the counted input keeps its 44px touch minimum and the row around
-   it keeps a single pixel, so each line of a long sheet costs 47px instead of 55. The caption that
-   names each kind loses the same slack, and the two paragraphs that read the sheet under the region
-   are one block: the same band, the same words, one rule between them instead of two. */
-.closing-workspace-compact .closing-materials-table caption { padding: 8px 12px 2px; }
-.closing-workspace-compact .closing-materials-table td { height: 44px; padding: 1px 12px; }
-.closing-workspace-compact .closing-materials-table .count { min-height: 44px; }
-.closing-workspace-compact .closing-materials-panel > .closing-help + .closing-help
-  { border-top: 0; padding-top: 6px; }
-.closing-materials-table caption { padding: 12px 12px 4px; color: var(--muted); font-size: 11px;
-  font-weight: 600; letter-spacing: .04em; text-align: left; text-transform: uppercase; }
-.closing-materials-table tfoot td { border-bottom: 0; font-weight: 700; }
+.closing-materials-table th { background: var(--page); padding: 8px 10px; }
+.closing-materials-table td { padding: 6px 10px; height: 44px; }
+.closing-materials-table td.diff { font-weight: 600; }
+.closing-materials-table td.diff.zero { color: var(--muted); font-weight: 400; }
+.closing-materials-table td.diff.neg { color: #991515; }
+.closing-materials-table td.diff.pos { color: #047857; }
+.closing-materials-table .count { width: 88px; min-height: 36px; padding: 6px 8px; text-align: right;
+  font-variant-numeric: tabular-nums; border: 1px solid var(--muted); border-radius: 4px;
+  background: #FFFFFF; color: #242124; transition: border-color .15s ease, background-color .15s ease; }
+.closing-materials-table .count::placeholder { color: var(--muted); opacity: 1; }
+.closing-materials-table .count:hover { border-color: var(--wine); }
+.closing-materials-table .count:focus, .closing-materials-table .count:focus-visible {
+  border-color: var(--wine); outline: 2px solid var(--wine); outline-offset: 2px; }
+.closing-materials-table .count:disabled { cursor: default; }
+.closing-materials-table tr[data-state="pending"] td { background: #FFFBEF; }
+.closing-materials-table tr[data-state="pending"] .count { border-style: dashed; border-color: #805400;
+  background: #FFFFFF; }
+.closing-materials-table tr[data-state="pending"] .count:focus { border-style: solid;
+  border-color: var(--wine); box-shadow: inset 0 0 0 2px var(--wine); }
+.closing-materials-table tr[data-state="ok"] .count { background: #ECFDF5; border-color: #047857; }
+.closing-materials-table tr[data-state="diff"] .count { background: #FFFBEF; border-color: #805400; }
+.closing-materials-table tr[data-state="diff"] td:first-child { box-shadow: inset 3px 0 0 #E8CF86; }
+.closing-materials-table .closing-state { display: inline-block; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.closing-materials-table .closing-state.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+.closing-materials-table .closing-state.warn { background: #FFFBEF; border-color: #E8CF86; color: #805400; }
+.closing-materials-table .closing-state.pending { background: #FFFBEF; border-color: #E8CF86;
+  color: #805400; border-style: dashed; }
+.closing-materials-table tfoot td { border-bottom: 0; background: var(--page); font-weight: 700; }
+.closing-materials-table tfoot td:first-child { color: var(--muted); font-size: 12px; font-weight: 600; }
+.closing-materials-group .pager { padding: 8px 10px; border-top: 1px solid var(--border);
+  background: var(--page); flex-wrap: wrap; gap: 8px; }
+.closing-materials-group .page-controls { flex-wrap: wrap; gap: 6px; }
+.closing-materials-group .page-controls button, .closing-materials-group .page-controls select {
+  min-height: 36px; }
+.closing-materials-panel > .closing-help { border-top: 1px solid var(--border); background: var(--page); }
+.closing-materials-panel > .closing-help + .closing-help { border-top: 0;
+  padding-top: 0; }
+@media (max-width: 1023px) {
+  .closing-materials-head, .closing-materials-help, .closing-materials-toolbar,
+  .closing-materials-group-head { padding: 12px 16px; }
+  .closing-materials-table { min-width: 560px; }
+}
+@media (max-width: 767px) {
+  .closing-materials-head, .closing-materials-help, .closing-materials-toolbar,
+  .closing-materials-group-head { padding: 12px; }
+  .closing-materials-toolbar > label { max-width: none; flex-basis: 100%; }
+  .closing-materials-table .count, .closing-materials-group .page-controls button,
+  .closing-materials-group .page-controls select { min-height: 44px; }
+  .closing-materials-group .pager { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-materials-help button, .closing-materials-table .count { transition: none; }
+  .closing-materials-help button:active { transform: none; }
+}
 
 /* The expenses the settlement's total is made of: the motive each one was recorded with, its note
    and the signed amount it charged. The branch reads the reason the drawer moved, not only the

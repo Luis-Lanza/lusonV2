@@ -54,12 +54,17 @@ const scrapMaterial = (material_id: number, material: string, expected: string,
   delivered_quantity: counted });
 
 /** The sheet of the artboard: one battery of the 31-100 and 4,300 kg of lead are missing (S8). */
-const materialSheet = (counts: ReadonlyMap<string, string | null>) => [
+const materialSheet = (counts: ReadonlyMap<string, string | null>,
+  options: { accented?: boolean; extraUsed?: number } = {}) => [
   usedMaterial('24F-45', '6', counts.get('used:24F-45') ?? null),
   usedMaterial('27-60', '12', counts.get('used:27-60') ?? null),
   usedMaterial('31-100', '9', counts.get('used:31-100') ?? null),
-  scrapMaterial(1, 'Cobre', '12.400', counts.get('scrap:1') ?? null),
-  scrapMaterial(2, 'Aluminio', '8.750', counts.get('scrap:2') ?? null),
+  ...Array.from({ length: options.extraUsed ?? 0 }, (_, index) => {
+    const model = `EXTRA-${String(index + 1).padStart(2, '0')}`;
+    return usedMaterial(model, '1', counts.get(`used:${model}`) ?? null);
+  }),
+  scrapMaterial(1, options.accented ? 'Ácido' : 'Cobre', '12.400', counts.get('scrap:1') ?? null),
+  scrapMaterial(2, options.accented ? 'Plástico' : 'Aluminio', '8.750', counts.get('scrap:2') ?? null),
   scrapMaterial(3, 'Plomo', '84.500', counts.get('scrap:3') ?? null),
   scrapMaterial(4, 'Bronce', '3.100', counts.get('scrap:4') ?? null),
 ];
@@ -177,6 +182,12 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   contributed?: string, countedCash?: string, fund?: string, uncounted?: number,
   purchaseCounted?: string | null, purchaseCash?: string | null,
   materials?: 'sheet' | 'empty',
+  // Some lines of the material sheet still uncounted, to read the pending-first order (S9).
+  pendingMaterials?: boolean,
+  // Accented names of the scrap materials, to exercise the accent-insensitive search (S9).
+  accentedMaterials?: boolean,
+  // Extra used lines, to exercise the per-table page size of a long material sheet (S9).
+  extraUsedMaterials?: number,
   // The cash purchases of the period: a branch with an empty envelope can still spend of it, and
   // its expectation is then negative — the envelope carries its sign (S3, S11).
   purchases?: string,
@@ -232,8 +243,14 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
     // The third account: what the warehouse typed into the material sheet (S7, S8, S9).
     materialCounts: options.materials === 'empty' ? null
       : new Map<string, string | null>([
-        ['used:24F-45', '6'], ['used:27-60', '12'], ['used:31-100', '8'],
-        ['scrap:1', '12.400'], ['scrap:2', '8.750'], ['scrap:3', '80.200'], ['scrap:4', '3.100'],
+        ['used:24F-45', '6'],
+        ['used:27-60', options.pendingMaterials ? null : '12'],
+        ['used:31-100', '8'],
+        ['scrap:1', '12.400'], ['scrap:2', '8.750'], ['scrap:3', '80.200'],
+        ['scrap:4', options.pendingMaterials ? null : '3.100'],
+        ...Array.from({ length: options.extraUsedMaterials ?? 0 },
+          (_, index): readonly [string, string | null] =>
+            [`used:EXTRA-${String(index + 1).padStart(2, '0')}`, '1']),
       ]),
     // The rows the admin added by hand: a variant the cut did not know, so no expected quantity.
     added: new Map<number, number>(),
@@ -311,7 +328,8 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       purchase_fund_expected: purchaseExpected, purchase_fund_counted: purchaseCounted,
       purchase_fund_difference: purchaseDifference, purchase_fund_cash: state.purchaseCash,
       count_lines: lines,
-      material_lines: state.materialCounts === null ? [] : materialSheet(state.materialCounts),
+      material_lines: state.materialCounts === null ? [] : materialSheet(state.materialCounts,
+        { accented: options.accentedMaterials, extraUsed: options.extraUsedMaterials }),
       rounds: state.rounds, expenses: options.expenses ?? [], corrections: state.corrections,
     };
   };
@@ -458,7 +476,7 @@ const materialsTab = () => within(tabList()).getByRole('tab', { name: /^Material
 const correctionsTab = () => within(tabList()).getByRole('tab', { name: /^Correcciones/ });
 const balanceStrip = () => screen.getByRole('group', {
   name: 'Resumen de la rendición seleccionada' });
-const materials = () => screen.findByRole('region', { name: 'Materiales rendidos' });
+const materials = () => screen.findByRole('region', { name: /^Materiales rendidos/ });
 /** The materials panel and the purchase-fund envelope now live in their own tabs (T4, S6). */
 function openScrapTab() { fireEvent.click(materialsTab()); }
 function openCashTab() { fireEvent.click(cashTab()); }
@@ -1311,7 +1329,7 @@ describe('the four workspace tabs and the band (S6, S10, S13, S16)', () => {
     expect(within(tabList()).getByRole('tab', { name: /^Materiales/ }))
       .toHaveAttribute('aria-controls', 'closing-panel-materiales');
     expect(screen.getByRole('tabpanel', { name: /^Conteo de baterías/ })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Materiales rendidos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^Materiales rendidos/ })).not.toBeInTheDocument();
     openCashTab();
     expect(cashTab()).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('complementary', { name: 'Números de la caja' })).toBeInTheDocument();
@@ -1409,17 +1427,124 @@ describe('the four workspace tabs and the band (S6, S10, S13, S16)', () => {
   });
 });
 
-describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
+describe('the material sheet of the Materials tab (S9)', () => {
   const table = async (name: string) => within(await materials()).getByRole('table', { name });
   const materialSearch = async () => within(await materials())
-    .getByLabelText('Buscar en la planilla de materiales');
+    .getByLabelText('Buscar variante o material');
+  const usedInput = (used: HTMLElement, model: string) =>
+    within(used).getByLabelText(`Contadas de ${model}`);
+  const scrapInput = (scrap: HTMLElement, material: string) =>
+    within(scrap).getByLabelText(`Contadas kg de ${material}`);
 
-  // The sheet starts as high as the screen allows, so the paragraph that reads the shelf's baseline
-  // sits under the region instead of above it: it costs the rows the region needs. It is the same
-  // block and the same words — a paragraph of the panel, never a tooltip and never a caption folded
-  // away — and the region does not move it out of the panel. (Where it lands on the screen, and the
-  // height it leaves the region, only a browser states.)
-  it('keeps the shelf baseline readable inside the panel, under the region (S7)', async () => {
+  it('states the branch heading and the honest subtitle over the two real tables (S9)', async () => {
+    const h = server();
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const panel = await materials();
+    expect(within(panel).getByRole('heading', { name: 'Materiales rendidos · Sopocachi' }))
+      .toBeInTheDocument();
+    expect(within(panel).getByText(
+      'Las compradas vienen de la rendición de la sucursal; acá sólo se escriben las cantidades contadas.'))
+      .toBeInTheDocument();
+    // S9 deviation: the model has no received quantities, so the screen never invents them.
+    expect(document.body).not.toHaveTextContent(/recibidas/i);
+    expect(document.body).not.toHaveTextContent(/sin recibir/i);
+    expect(within(panel).getByRole('heading', { name: 'Baterías usadas rendidas' }))
+      .toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: 'Chatarra rendida' })).toBeInTheDocument();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    expect(used.querySelector('caption')).toHaveTextContent('Baterías usadas rendidas');
+    expect(scrap.querySelector('caption')).toHaveTextContent('Chatarra rendida');
+    for (const heading of ['Variante', 'Compradas', 'Contadas (escribí acá)', 'Diferencia', 'Estado']) {
+      expect(within(used).getByRole('columnheader', { name: heading })).toBeInTheDocument();
+    }
+    for (const heading of ['Material', 'Compradas (kg)', 'Contadas (escribí acá)', 'Diferencia', 'Estado']) {
+      expect(within(scrap).getByRole('columnheader', { name: heading })).toBeInTheDocument();
+    }
+    const missing = usedInput(used, '31-100').closest('tr')!;
+    expect(within(missing).getByText('Diferencia')).toBeInTheDocument();
+    const matching = usedInput(used, '24F-45').closest('tr')!;
+    expect(within(matching).getByText('Contada')).toBeInTheDocument();
+    expect(missing).toHaveAttribute('data-state', 'diff');
+    expect(matching).toHaveAttribute('data-state', 'ok');
+  });
+
+  it('searches both tables with case-insensitive text and narrows each total to the visible rows (S9)', async () => {
+    const h = server();
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    const reads = h.calls.length;
+    fireEvent.change(await materialSearch(), { target: { value: '31' } });
+    expect(usedInput(used, '31-100')).toBeInTheDocument();
+    expect(within(used).queryByLabelText('Contadas de 24F-45')).not.toBeInTheDocument();
+    expect(within(scrap).queryByLabelText('Contadas kg de Cobre')).not.toBeInTheDocument();
+    expect(used.querySelector('tbody tr')).toHaveTextContent('31-100');
+    // The total row is the total of the rows that remain visible, never the whole sheet under one row.
+    const usedTotal = used.querySelector('tfoot')!;
+    expect(usedTotal).toHaveTextContent('9');
+    expect(usedTotal).toHaveTextContent('8');
+    expect(usedTotal).toHaveTextContent('−1');
+    expect(scrap.querySelector('tfoot')).toBeNull();
+    // A scrap row answers to its material in any case the operator writes it.
+    fireEvent.change(await materialSearch(), { target: { value: 'PLOMO' } });
+    expect(scrapInput(scrap, 'Plomo')).toBeInTheDocument();
+    expect(within(scrap).queryByLabelText('Contadas kg de Cobre')).not.toBeInTheDocument();
+    expect(within(used).queryByLabelText('Contadas de 31-100')).not.toBeInTheDocument();
+    const scrapTotal = scrap.querySelector('tfoot')!;
+    expect(scrapTotal).toHaveTextContent('84,500 kg');
+    expect(scrapTotal).toHaveTextContent('80,200 kg');
+    expect(scrapTotal).toHaveTextContent('−4,300');
+    expect(used.querySelector('tfoot')).toBeNull();
+    // The filter is local: the sheet is already here, so nothing is read from the server again.
+    expect(h.calls).toHaveLength(reads);
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+    // An empty search brings the whole sheet back, its totals with the numbers they always had.
+    fireEvent.change(await materialSearch(), { target: { value: '' } });
+    expect(usedInput(used, '24F-45')).toBeInTheDocument();
+    expect(scrapInput(scrap, 'Cobre')).toBeInTheDocument();
+    const restoredUsed = used.querySelector('tfoot')!;
+    expect(restoredUsed).toHaveTextContent('27');
+    expect(restoredUsed).toHaveTextContent('26');
+    expect(restoredUsed).toHaveTextContent('−1');
+    const restoredScrap = scrap.querySelector('tfoot')!;
+    expect(restoredScrap).toHaveTextContent('108,750 kg');
+    expect(restoredScrap).toHaveTextContent('104,450 kg');
+  });
+
+  it('folds accents in the search while keeping whitespace and an invalid term harmless (S9)', async () => {
+    const h = server({ accentedMaterials: true });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    fireEvent.change(await materialSearch(), { target: { value: 'acido' } });
+    expect(scrapInput(scrap, 'Ácido')).toBeInTheDocument();
+    expect(within(scrap).queryByLabelText('Contadas kg de Plástico')).not.toBeInTheDocument();
+    expect(within(used).queryByLabelText('Contadas de 24F-45')).not.toBeInTheDocument();
+    fireEvent.change(await materialSearch(), { target: { value: 'PLASTICO' } });
+    expect(scrapInput(scrap, 'Plástico')).toBeInTheDocument();
+    expect(within(scrap).queryByLabelText('Contadas kg de Ácido')).not.toBeInTheDocument();
+    // Whitespace is not a search: the sheet is whole and so are its totals.
+    fireEvent.change(await materialSearch(), { target: { value: '   ' } });
+    expect(usedInput(used, '24F-45')).toBeInTheDocument();
+    expect(used.querySelector('tfoot')).toHaveTextContent('27');
+    expect(scrap.querySelector('tfoot')).toHaveTextContent('108,750 kg');
+    // A term the sheet refuses leaves the sheet and its totals as they are.
+    fireEvent.change(await materialSearch(), { target: { value: 'x'.repeat(129) } });
+    expect(within(await materials()).getByRole('alert'))
+      .toHaveTextContent('La búsqueda admite hasta 128 bytes UTF-8');
+    expect(used.querySelector('tfoot')).toHaveTextContent('27');
+    expect(scrap.querySelector('tfoot')).toHaveTextContent('108,750 kg');
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+  });
+
+  it('keeps the shelf baseline readable inside the panel, under the regions (S7, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
@@ -1427,115 +1552,50 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     const panel = await materials();
     const help = within(panel).getByText(closingMaterialShelfHelp);
     expect(help.tagName).toBe('P');
-    const region = within(panel).getByRole('table', { name: 'Baterías usadas · unidades por modelo' });
+    const region = within(panel).getByRole('table', { name: 'Baterías usadas rendidas' });
     expect(region.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('searches the sheet by the model or the material of each row, without touching its totals (S7, S8)', async () => {
+  it('shows the artboard help with the button that switches to Caja y fondo (S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    const scrap = await table('Chatarra · kilogramos por material');
-    const reads = h.calls.length;
-    // A used row answers to its model: the term narrows what the table shows and nothing else.
-    fireEvent.change(await materialSearch(), { target: { value: '31' } });
-    expect(within(used).getByLabelText('Contadas modelo 31-100')).toBeInTheDocument();
-    expect(within(used).queryByLabelText('Contadas modelo 24F-45')).not.toBeInTheDocument();
-    expect(within(scrap).queryByLabelText('Contados kg de Cobre')).not.toBeInTheDocument();
-    // A scrap row answers to the name of its material, in any case the operator writes it.
-    fireEvent.change(await materialSearch(), { target: { value: 'plomo' } });
-    expect(within(scrap).getByLabelText('Contados kg de Plomo')).toBeInTheDocument();
-    expect(within(scrap).queryByLabelText('Contados kg de Cobre')).not.toBeInTheDocument();
-    expect(within(used).queryByLabelText('Contadas modelo 31-100')).not.toBeInTheDocument();
-    // A kind's total is the reading of the whole sheet and never of the rows the search left, so
-    // under a narrowed sheet it is not rendered at all: it would read as the sum of those rows (S8).
-    expect(used.querySelector('tfoot')).toBeNull();
-    expect(scrap.querySelector('tfoot')).toBeNull();
-    // The filter is local: the sheet is already here, so nothing is read from the server again (S8).
-    expect(h.calls).toHaveLength(reads);
+    const panel = await materials();
+    const help = within(panel).getByText(
+      'La chatarra se pesa acá; lo comprado sale del fondo de compras, no de la caja del período. La sucursal rinde lo comprado y el almacén escribe acá las cantidades contadas.');
+    expect(help.tagName).toBe('P');
+    const button = within(panel).getByRole('button', { name: 'Ver Caja y fondo' });
+    fireEvent.click(button);
+    expect(cashTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tabpanel', { name: /^Caja y fondo/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^Materiales rendidos/ })).not.toBeInTheDocument();
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
-    // An empty search brings the whole sheet back, its totals with the numbers they always had.
-    fireEvent.change(await materialSearch(), { target: { value: '' } });
-    expect(within(used).getByLabelText('Contadas modelo 24F-45')).toBeInTheDocument();
-    expect(within(scrap).getByLabelText('Contados kg de Cobre')).toBeInTheDocument();
-    const usedTotal = used.querySelector('tfoot')!;
-    expect(usedTotal).toHaveTextContent('27');
-    expect(usedTotal).toHaveTextContent('26');
-    const scrapTotal = scrap.querySelector('tfoot')!;
-    expect(scrapTotal).toHaveTextContent('108,750 kg');
-    expect(scrapTotal).toHaveTextContent('104,450 kg');
+    expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
   });
 
-  it('renders no total row while the search narrows the sheet and the same ones when it clears (S8)', async () => {
+  it('scrolls inside its own region and walks its counted cells with the arrows (S7, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    const scrap = await table('Chatarra · kilogramos por material');
-    const usedTotal = () => used.querySelector('tfoot');
-    const scrapTotal = () => scrap.querySelector('tfoot');
-    // Before any search each kind states the total of its whole sheet.
-    expect(usedTotal()).toHaveTextContent('27');
-    expect(usedTotal()).toHaveTextContent('26');
-    expect(scrapTotal()).toHaveTextContent('108,750 kg');
-    expect(scrapTotal()).toHaveTextContent('104,450 kg');
-    // A term that leaves one row out of the used kind takes the totals out with it: six rows under
-    // a row that reads 300 would say those six sum 300.
-    fireEvent.change(await materialSearch(), { target: { value: '31' } });
-    expect(within(used).getByLabelText('Contadas modelo 31-100')).toBeInTheDocument();
-    expect(usedTotal()).toBeNull();
-    expect(scrapTotal()).toBeNull();
-    // Whitespace is not a search: the sheet is whole and so are its totals.
-    fireEvent.change(await materialSearch(), { target: { value: '   ' } });
-    expect(within(used).getByLabelText('Contadas modelo 24F-45')).toBeInTheDocument();
-    expect(usedTotal()).toHaveTextContent('27');
-    expect(scrapTotal()).toHaveTextContent('108,750 kg');
-    // An empty search brings the very same numbers back, never a total recomputed over the rows it
-    // shows, and a search the sheet refuses leaves the sheet and its totals as they are.
-    fireEvent.change(await materialSearch(), { target: { value: '' } });
-    expect(usedTotal()).toHaveTextContent('27');
-    expect(usedTotal()).toHaveTextContent('26');
-    expect(scrapTotal()).toHaveTextContent('108,750 kg');
-    expect(scrapTotal()).toHaveTextContent('104,450 kg');
-    fireEvent.change(await materialSearch(), { target: { value: 'x'.repeat(129) } });
-    expect(within(await materials()).getByRole('alert'))
-      .toHaveTextContent('La búsqueda admite hasta 128 bytes UTF-8');
-    expect(usedTotal()).toHaveTextContent('27');
-    expect(scrapTotal()).toHaveTextContent('108,750 kg');
-    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
-  });
-
-  it('scrolls inside its own region and walks its counted cells with the arrows (S7, S8)', async () => {
-    const h = server();
-    await ready(h);
-    await sheet();
-    openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    const scrap = await table('Chatarra · kilogramos por material');
-    // The sheet has no line bound of its own, so a long one scrolls inside its own region instead
-    // of pushing the page down: the same wrapper the count sheet already uses, plus the material
-    // class the region's own scrollbar and height are stated on (S7, S8).
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
     expect(used.closest('.closing-table-wrap')).not.toBeNull();
     expect(scrap.closest('.closing-table-wrap')).not.toBeNull();
-    // What jsdom can honestly assert here is the hook the stylesheet rides on, never a layout: the
-    // region's visible scrollbar and the room the action bar needs are verified in a real browser.
     expect(used.closest('.closing-table-wrap.closing-materials-wrap')).not.toBeNull();
     expect(scrap.closest('.closing-table-wrap.closing-materials-wrap')).not.toBeNull();
     expect((await materials()).closest('.closing-panel')?.className)
       .toBe('closing-panel closing-materials-panel');
-    // The arrows walk the counted cells of a kind in the order its table shows them.
-    const first = within(used).getByLabelText('Contadas modelo 24F-45');
-    const second = within(used).getByLabelText('Contadas modelo 27-60');
-    const third = within(used).getByLabelText('Contadas modelo 31-100');
+    const first = usedInput(used, '24F-45');
+    const second = usedInput(used, '27-60');
+    const third = usedInput(used, '31-100');
     first.focus();
     fireEvent.keyDown(first, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(second);
     fireEvent.keyDown(second, { key: 'Enter' });
     expect(document.activeElement).toBe(third);
-    // The last cell of a kind and the first one do not wrap around: moving never jumps rows.
     fireEvent.keyDown(third, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(third);
     fireEvent.keyDown(third, { key: 'ArrowUp' });
@@ -1544,9 +1604,8 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(first);
-    // The scrap table walks its own cells the same way, in the unit it counts.
-    const cobre = within(scrap).getByLabelText('Contados kg de Cobre');
-    const aluminio = within(scrap).getByLabelText('Contados kg de Aluminio');
+    const cobre = scrapInput(scrap, 'Cobre');
+    const aluminio = scrapInput(scrap, 'Aluminio');
     cobre.focus();
     fireEvent.keyDown(cobre, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(aluminio);
@@ -1555,89 +1614,136 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
-  it('renders both tables with their totals and the sign of every difference (S8)', async () => {
+  it('orders pending rows first in both tables, states them Sin contar and counts them when typed (S9)', async () => {
+    const h = server({ pendingMaterials: true });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    const usedRows = Array.from(used.querySelectorAll('tbody tr'));
+    expect(usedRows.map(row => row.getAttribute('data-material-key')))
+      .toEqual(['used:27-60', 'used:24F-45', 'used:31-100']);
+    const scrapRows = Array.from(scrap.querySelectorAll('tbody tr'));
+    expect(scrapRows.map(row => row.getAttribute('data-material-key')))
+      .toEqual(['scrap:4', 'scrap:1', 'scrap:2', 'scrap:3']);
+    // Every pending row is amber, empty and says Sin contar; the counted rows state their result.
+    expect(usedRows[0]).toHaveAttribute('data-state', 'pending');
+    expect(usedRows[0]).toHaveTextContent('Sin contar');
+    expect(usedInput(used, '27-60')).toHaveValue('');
+    expect(scrapRows[0]).toHaveAttribute('data-state', 'pending');
+    expect(scrapRows[0]).toHaveTextContent('Sin contar');
+    expect(scrapInput(scrap, 'Bronce')).toHaveValue('');
+    expect(used.querySelector('tfoot')).toHaveTextContent('Sin contar');
+    expect(scrap.querySelector('tfoot')).toHaveTextContent('Sin contar');
+    // Typing the pending row counts it without moving it out of the pending-first order.
+    fireEvent.change(usedInput(used, '27-60'), { target: { value: '12' } });
+    const typedRow = usedInput(used, '27-60').closest('tr')!;
+    expect(typedRow).toHaveAttribute('data-state', 'ok');
+    expect(within(typedRow).getByText('Contada')).toBeInTheDocument();
+    expect(usedRows[0]).toBe(typedRow);
+    expect(used.querySelector('tfoot')).toHaveTextContent('26');
+    expect(used.querySelector('tfoot')).toHaveTextContent('−1');
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+  });
+
+  it('renders both tables with their totals and the sign of every difference (S8, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    expect(within(used).getByText('Modelo')).toBeInTheDocument();
-    expect(within(used).getByText('Compradas')).toBeInTheDocument();
-    expect(within(used).getByText('Contadas')).toBeInTheDocument();
-    const missing = within(used).getByLabelText('Contadas modelo 31-100').closest('tr')!;
+    const used = await table('Baterías usadas rendidas');
+    const missing = usedInput(used, '31-100').closest('tr')!;
     expect(within(missing).getByText('9')).toBeInTheDocument();
-    expect(within(missing).getByLabelText('Contadas modelo 31-100')).toHaveValue('8');
+    expect(usedInput(used, '31-100')).toHaveValue('8');
     expect(within(missing).getByText('−1')).toBeInTheDocument();
-    // The total row of a kind sums its own kind only, and only when it has more than one line.
+    expect(within(missing).getByText('Diferencia')).toBeInTheDocument();
     const usedTotal = used.querySelector('tfoot')!;
     expect(usedTotal).toHaveTextContent('27');
     expect(usedTotal).toHaveTextContent('26');
     expect(usedTotal).toHaveTextContent('−1');
     expect(usedTotal).not.toHaveTextContent('kg');
-    const scrap = await table('Chatarra · kilogramos por material');
-    const plomo = within(scrap).getByLabelText('Contados kg de Plomo').closest('tr')!;
+    const scrap = await table('Chatarra rendida');
+    const plomo = scrapInput(scrap, 'Plomo').closest('tr')!;
     expect(within(plomo).getByText('84,500 kg')).toBeInTheDocument();
-    expect(within(plomo).getByLabelText('Contados kg de Plomo')).toHaveValue('80,200');
+    expect(scrapInput(scrap, 'Plomo')).toHaveValue('80,200');
     expect(within(plomo).getByText('−4,300')).toBeInTheDocument();
+    expect(within(plomo).getByText('Diferencia')).toBeInTheDocument();
     // A line that coincides shows a dash, never a zero dressed as a difference.
-    expect(within(scrap).getByLabelText('Contados kg de Cobre').closest('tr')).toHaveTextContent('—');
+    expect(scrapInput(scrap, 'Cobre').closest('tr')).toHaveTextContent('—');
+    expect(within(scrapInput(scrap, 'Cobre').closest('tr')!).getByText('Contada'))
+      .toBeInTheDocument();
     const scrapTotal = scrap.querySelector('tfoot')!;
     expect(scrapTotal).toHaveTextContent('108,750 kg');
     expect(scrapTotal).toHaveTextContent('104,450 kg');
     expect(scrapTotal).toHaveTextContent('−4,300');
-    // A kilogram and a unit are never added together: each total row stays in its own kind.
     expect(scrapTotal).not.toHaveTextContent('26');
     expect(usedTotal).not.toHaveTextContent('108,750');
-    // What was counted goes to the warehouse and the branch starts the next period at zero (S9).
     expect(await materials()).toHaveTextContent(
       'Se lleva todo lo contado: 26 usadas y 104,450 kg de chatarra.');
     expect(await materials()).toHaveTextContent(/la sucursal queda en cero/);
   });
 
-  it('reads the typed counts and the difference they leave, in the unit of the line (S8)', async () => {
+  it('reads the typed counts and the difference they leave, in the unit of the line (S8, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    fireEvent.change(within(used).getByLabelText('Contadas modelo 31-100'),
-      { target: { value: '11' } });
-    const row = within(used).getByLabelText('Contadas modelo 31-100').closest('tr')!;
+    const used = await table('Baterías usadas rendidas');
+    fireEvent.change(usedInput(used, '31-100'), { target: { value: '11' } });
+    const row = usedInput(used, '31-100').closest('tr')!;
     expect(within(row).getByText('+2')).toBeInTheDocument();
+    expect(within(row).getByText('Diferencia')).toBeInTheDocument();
     expect(used.querySelector('tfoot')).toHaveTextContent('+2');
     // A fraction of a battery is not a count and is never typed into the cell.
-    fireEvent.change(within(used).getByLabelText('Contadas modelo 31-100'),
-      { target: { value: '7,5' } });
-    expect(within(used).getByLabelText('Contadas modelo 31-100')).toHaveValue('11');
-    const scrap = await table('Chatarra · kilogramos por material');
+    fireEvent.change(usedInput(used, '31-100'), { target: { value: '7,5' } });
+    expect(usedInput(used, '31-100')).toHaveValue('11');
+    const scrap = await table('Chatarra rendida');
     // A weight is typed with the decimal comma of the screen; the dot is not a separator here.
-    fireEvent.change(within(scrap).getByLabelText('Contados kg de Plomo'),
-      { target: { value: '84.5' } });
-    expect(within(scrap).getByLabelText('Contados kg de Plomo')).toHaveValue('80,200');
-    fireEvent.change(within(scrap).getByLabelText('Contados kg de Plomo'),
-      { target: { value: '84,5' } });
-    expect(within(scrap).getByLabelText('Contados kg de Plomo')).toHaveValue('84,5');
-    expect(within(scrap).getByLabelText('Contados kg de Plomo').closest('tr'))
-      .toHaveTextContent('—');
-    // Nothing of the draft left the screen.
+    fireEvent.change(scrapInput(scrap, 'Plomo'), { target: { value: '84.5' } });
+    expect(scrapInput(scrap, 'Plomo')).toHaveValue('80,200');
+    fireEvent.change(scrapInput(scrap, 'Plomo'), { target: { value: '84,5' } });
+    expect(scrapInput(scrap, 'Plomo')).toHaveValue('84,5');
+    expect(scrapInput(scrap, 'Plomo').closest('tr')).toHaveTextContent('—');
+    expect(within(scrapInput(scrap, 'Plomo').closest('tr')!).getByText('Contada'))
+      .toBeInTheDocument();
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
-  it('says plainly that the period bought no materials, instead of an empty table (S7)', async () => {
+  it('shows the counted cells disabled with their saved values on a read-only settlement (S6, S9)', async () => {
+    const h = server({ status: 'proposed' });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    expect(usedInput(used, '31-100')).toBeDisabled();
+    expect(usedInput(used, '31-100')).toHaveValue('8');
+    expect(scrapInput(scrap, 'Plomo')).toBeDisabled();
+    expect(scrapInput(scrap, 'Plomo')).toHaveValue('80,200');
+    for (const input of within(used).getAllByRole('textbox')) expect(input).toBeDisabled();
+    for (const input of within(scrap).getAllByRole('textbox')) expect(input).toBeDisabled();
+    expect(within(usedInput(used, '31-100').closest('tr')!).getByText('Diferencia'))
+      .toBeInTheDocument();
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+  });
+
+  it('says plainly that the period bought no materials, instead of an empty table (S9)', async () => {
     const h = server({ materials: 'empty' });
     await ready(h);
     await sheet();
     openScrapTab();
     const panel = await materials();
+    expect(within(panel).getByRole('heading', { name: 'Materiales rendidos · Sopocachi' }))
+      .toBeInTheDocument();
     expect(within(panel).getByText(/El período no compró materiales/)).toBeInTheDocument();
     expect(within(panel).queryByRole('table')).not.toBeInTheDocument();
-    // The balance and the tab say the same, and no marker is invented for a sheet that is empty.
     expect(within(balanceStrip()).getAllByRole('button')[2]).toHaveTextContent('Sin materiales');
     expect(materialsTab()).not.toHaveTextContent('con diferencia');
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
-  it('posts the material counts beside the drawer, in the shape each kind takes (S8, S10)', async () => {
+  it('posts the material counts beside the drawer, in the shape each kind takes (S8, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
@@ -1645,12 +1751,11 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
       { target: { value: '900,00' } });
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    fireEvent.change(within(used).getByLabelText('Contadas modelo 31-100'),
-      { target: { value: '7' } });
-    fireEvent.change(screen.getByLabelText('Contados kg de Plomo'), { target: { value: '80,1' } });
+    const used = await table('Baterías usadas rendidas');
+    fireEvent.change(usedInput(used, '31-100'), { target: { value: '7' } });
+    fireEvent.change(scrapInput(await table('Chatarra rendida'), 'Plomo'), { target: { value: '80,1' } });
     // The counts of the third account are unsaved work exactly like the drawer's, and the offer
-    // waits for them: one draft, one save, both sheets (S10).
+    // waits for them: one draft, one save, both sheets (S9, S10).
     expect(proposeButton()).toBeDisabled();
     expect(proposeButton()).toHaveAccessibleDescription(/cambios sin guardar/);
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
@@ -1664,10 +1769,36 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
       ] });
     // The drawer travelled in the same save, and the sheet on screen is now the server's own.
     expect(h.posts('/api/closings/1/cash')).toHaveLength(1);
-    const plomo = (await table('Chatarra · kilogramos por material'))
+    const plomo = (await table('Chatarra rendida'))
       .querySelector('[data-material-key="scrap:3"]')!;
     expect(within(plomo as HTMLElement).getByText('−4,400')).toBeInTheDocument();
     await waitFor(() => expect(proposeButton()).toBeEnabled());
+  });
+
+  it('paginates long material groups with the count sheet page sizes (S9)', async () => {
+    const h = server({ extraUsedMaterials: 30 });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const panel = await materials();
+    const used = await table('Baterías usadas rendidas');
+    expect(used.querySelectorAll('tbody tr')).toHaveLength(25);
+    const usedPager = within(panel)
+      .getByRole('navigation', { name: 'Paginación de baterías usadas rendidas' });
+    expect(within(usedPager).getByText('Mostrando 1–25 de 33 baterías usadas')).toBeInTheDocument();
+    const usedSize = within(usedPager).getByLabelText('Baterías usadas por página');
+    expect(Array.from(usedSize.querySelectorAll('option')).map(option => option.value))
+      .toEqual(['25', '50', '100']);
+    fireEvent.click(within(usedPager).getByRole('button', { name: 'Siguiente página' }));
+    expect(used.querySelectorAll('tbody tr')).toHaveLength(8);
+    expect(within(usedPager).getByText('Mostrando 26–33 de 33 baterías usadas')).toBeInTheDocument();
+    const scrapPager = within(panel)
+      .getByRole('navigation', { name: 'Paginación de chatarra rendida' });
+    expect(within(scrapPager).getByText('Mostrando 1–4 de 4 materiales')).toBeInTheDocument();
+    const scrapSize = within(scrapPager).getByLabelText('Materiales por página');
+    expect(Array.from(scrapSize.querySelectorAll('option')).map(option => option.value))
+      .toEqual(['25', '50', '100']);
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
   it('never blocks the proposal for a material difference (S8)', async () => {
@@ -2292,7 +2423,7 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
     expect(caja()).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(cells[2]);
     expect(materiales()).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('region', { name: 'Materiales rendidos' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /^Materiales rendidos/ })).toBeInTheDocument();
     expect(cells[2]).toHaveAttribute('aria-pressed', 'true');
     // Changing tabs writes nothing: the band is navigation over one document.
     expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
@@ -2318,7 +2449,7 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
     expect(screen.getByRole('tabpanel', { name: /^Conteo de baterías/ }))
       .toHaveAttribute('id', 'closing-panel-conteo');
     expect(screen.queryByRole('tabpanel', { name: /^Caja y fondo/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Materiales rendidos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^Materiales rendidos/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Números de la caja' })).not.toBeInTheDocument();
     // Caja y fondo brings the cash rail and the purchase-fund envelope side by side in one panel.
     fireEvent.click(caja());
@@ -2334,7 +2465,7 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
     fireEvent.click(materiales());
     expect(screen.getByRole('tabpanel', { name: /^Materiales/ }))
       .toHaveAttribute('id', 'closing-panel-materiales');
-    expect(screen.getByRole('region', { name: 'Materiales rendidos' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /^Materiales rendidos/ })).toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Números de la caja' }))
       .not.toBeInTheDocument();
   });
