@@ -2260,6 +2260,282 @@ func closingPageWire(t *testing.T, w *httptest.ResponseRecorder, status int) str
 	return page
 }
 
+// TestClosingsBoard pins S12 over HTTP: the warehouse board lists the settlements of every
+// branch newest first, with the pending battery count of each count sheet, the cash difference
+// its document reports, the optional status filter and the frozen page contract; only the
+// warehouse reads it, invalid framing is refused like the existing history, and the existing
+// branch history stays its own contract.
+func TestClosingsBoard(t *testing.T) {
+	f := closingFixture(t)
+
+	// Branch 2 closes its bootstrap period with a counted cash above the empty expectation and the
+	// warehouse corrects it, so the closed row's cash difference is the corrected one its document
+	// publishes, not the signed column alone.
+	closed2 := f.closeSettlement(t, 2,
+		`{"counted_cash":"5.00","contributed_cash":"0.00","closing_cash":"0.00","observation":"primer cierre"}`)
+	correction := closingCorrectionWire(t, f.serve(t, f.request(1, "POST",
+		fmt.Sprintf("/api/closings/%d/corrections", closed2.ID),
+		`{"reason":"conté mal la caja","payload":{"counted_cash":"7.00"}}`)), 201)
+	closingCorrectionWire(t, f.serve(t, f.request(2, "POST",
+		fmt.Sprintf("/api/closings/corrections/%d/decision", correction.ID),
+		`{"decision":"accepted"}`)), 200)
+
+	// Branch 2 then holds a live settlement with two count lines still pending and a drafted drawer
+	// whose difference is positive.
+	open2 := f.open(t, 2)
+	f.countAll(t, open2)
+	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/cash", open2),
+		`{"counted_cash":"12.34","contributed_cash":"0.00","closing_cash":"0.00","observation":"contada"}`)); w.Code != 200 {
+		t.Fatalf("the open drawer must be drafted: %d %s", w.Code, w.Body.String())
+	}
+	var countLines int64
+	if err := f.p.QueryRow(f.ctx, `SELECT count(*) FROM closing_count_lines WHERE closing_id=$1`, open2).Scan(&countLines); err != nil || countLines < 2 {
+		t.Fatalf("the count sheet needs two lines to leave pending: %d %v", countLines, err)
+	}
+	if _, err := f.p.Exec(f.ctx, `UPDATE closing_count_lines SET counted_quantity=NULL
+ WHERE closing_id=$1 AND variant_id IN (SELECT variant_id FROM closing_count_lines
+ WHERE closing_id=$1 ORDER BY variant_id LIMIT 2)`, open2); err != nil {
+		t.Fatalf("two count lines could not be left pending: %v", err)
+	}
+
+	// Branch 3 closes its bootstrap period with a clean drawer and then holds a proposed settlement
+	// whose counted cash is below the inherited fund, so its difference is negative.
+	closed3 := f.closeSettlement(t, 3,
+		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"arranque"}`)
+	open3 := f.open(t, 3)
+	f.countAll(t, open3)
+	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/cash", open3),
+		`{"counted_cash":"40.00","contributed_cash":"0.00","closing_cash":"0.00","observation":"propuesta"}`)); w.Code != 200 {
+		t.Fatalf("the proposed drawer must be drafted: %d %s", w.Code, w.Body.String())
+	}
+	closingWire(t, f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/propose", open3), "")), 200)
+
+	// The whole board has one newest-first page across branches and the total independent of the
+	// page. The rows are the ones the four settlements were created in: branch 3 proposed, branch 3
+	// closed, branch 2 open, branch 2 closed.
+	page := closingBoardWire(t, f.serve(t, f.request(1, "GET", "/api/closings/board", "")), 200)
+	if page.Page != 1 || page.PageSize != 25 || page.TotalClosings != 4 || len(page.Closings) != 4 {
+		t.Fatalf("the board is not the default page of every settlement: %+v", page)
+	}
+	wantOrder := []int64{open3, closed3.ID, open2, closed2.ID}
+	for i, id := range wantOrder {
+		if page.Closings[i].ID != id {
+			t.Fatalf("the board must be ordered by cut and id newest first: got %+v want %v", page.Closings, wantOrder)
+		}
+	}
+	// Every row publishes the same identity, period and cash difference its document publishes, so
+	// the lightweight read can never disagree with the settlement it summarises.
+	documents := map[int64]closingWireRecord{}
+	for _, row := range page.Closings {
+		document := closingWire(t, f.serve(t, f.request(1, "GET", fmt.Sprintf("/api/closings/%d", row.ID), "")), 200)
+		documents[row.ID] = document
+		if row.BranchLocationID != document.BranchLocationID || row.BranchName != document.BranchName ||
+			row.Status != document.Status || row.PeriodStart != document.PeriodStart ||
+			row.CutAt != document.CutAt || (row.ClosedAt == nil) != (document.ClosedAt == nil) ||
+			(row.ClosedAt != nil && document.ClosedAt != nil && *row.ClosedAt != *document.ClosedAt) ||
+			(row.CashDifference == nil) != (document.CashDifference == nil) ||
+			(row.CashDifference != nil && document.CashDifference != nil &&
+				*row.CashDifference != *document.CashDifference) {
+			t.Fatalf("the board row must match its document: %+v %+v", row, document)
+		}
+		if row.BranchName == "" {
+			t.Fatalf("the board row must carry the branch name: %+v", row)
+		}
+	}
+	if documents[closed2.ID].CashDifference == nil || *documents[closed2.ID].CashDifference != "7.00" ||
+		documents[open2].CashDifference == nil || *documents[open2].CashDifference != "12.34" ||
+		documents[open3].CashDifference == nil || *documents[open3].CashDifference != "-60.00" ||
+		documents[closed3.ID].CashDifference == nil || *documents[closed3.ID].CashDifference != "0.00" {
+		t.Fatalf("the fixture must publish the differences the board is compared against: %+v", documents)
+	}
+	pending := map[int64]int64{}
+	for _, row := range page.Closings {
+		pending[row.ID] = row.PendingBatteries
+	}
+	if pending[open2] != 2 || pending[open3] != 0 || pending[closed2.ID] != 0 || pending[closed3.ID] != 0 {
+		t.Fatalf("pending batteries must count only null-counted lines: %+v", pending)
+	}
+	if page.Closings[0].Status != "proposed" || page.Closings[0].ClosedAt != nil ||
+		page.Closings[1].Status != "closed" || page.Closings[1].ClosedAt == nil ||
+		page.Closings[2].Status != "open" || page.Closings[2].ClosedAt != nil ||
+		page.Closings[3].Status != "closed" || page.Closings[3].ClosedAt == nil {
+		t.Fatalf("every row must publish its state and its closure: %+v", page.Closings)
+	}
+
+	// The page contract echoes the asked page and size, and a page beyond the last one is an empty
+	// array of the whole total instead of an error.
+	first := closingBoardWire(t, f.serve(t, f.request(1, "GET",
+		"/api/closings/board?page=1&page_size=10", "")), 200)
+	if first.Page != 1 || first.PageSize != 10 || first.TotalClosings != 4 || len(first.Closings) != 4 {
+		t.Fatalf("the first page of the board is not the asked page: %+v", first)
+	}
+	beyondResponse := f.serve(t, f.request(1, "GET", "/api/closings/board?page=2&page_size=10", ""))
+	if !strings.Contains(beyondResponse.Body.String(), `"closings":[]`) {
+		t.Fatalf("an empty board page must publish an empty array: %s", beyondResponse.Body.String())
+	}
+	beyond := closingBoardWire(t, beyondResponse, 200)
+	if beyond.Page != 2 || beyond.PageSize != 10 || beyond.TotalClosings != 4 || len(beyond.Closings) != 0 {
+		t.Fatalf("a page beyond the last one must be empty: %+v", beyond)
+	}
+
+	// The optional status filter narrows the same board and keeps the same total of that status.
+	for _, tc := range []struct {
+		status string
+		total  int64
+		ids    []int64
+	}{
+		{"open", 1, []int64{open2}},
+		{"proposed", 1, []int64{open3}},
+		{"closed", 2, []int64{closed3.ID, closed2.ID}},
+	} {
+		filtered := closingBoardWire(t, f.serve(t, f.request(1, "GET",
+			"/api/closings/board?status="+tc.status, "")), 200)
+		if filtered.TotalClosings != tc.total || len(filtered.Closings) != len(tc.ids) {
+			t.Fatalf("the board filtered by %s is not the asked page: %+v", tc.status, filtered)
+		}
+		for i, id := range tc.ids {
+			if filtered.Closings[i].ID != id || filtered.Closings[i].Status != tc.status {
+				t.Fatalf("the %s filter must keep only its rows in order: %+v", tc.status, filtered.Closings)
+			}
+		}
+	}
+
+	// A rejection moves the proposed settlement to rejected and the filter follows it.
+	closingWire(t, f.serve(t, f.request(3, "POST", fmt.Sprintf("/api/closings/%d/decision", open3),
+		`{"decision":"rejected","reason":"faltó contar la bodega"}`)), 200)
+	rejected := closingBoardWire(t, f.serve(t, f.request(1, "GET",
+		"/api/closings/board?status=rejected", "")), 200)
+	if rejected.TotalClosings != 1 || len(rejected.Closings) != 1 ||
+		rejected.Closings[0].ID != open3 || rejected.Closings[0].Status != "rejected" ||
+		rejected.Closings[0].CashDifference == nil || *rejected.Closings[0].CashDifference != "-60.00" {
+		t.Fatalf("the rejected filter must know the rejected settlement: %+v", rejected)
+	}
+	emptyProposed := closingBoardWire(t, f.serve(t, f.request(1, "GET",
+		"/api/closings/board?status=proposed", "")), 200)
+	if emptyProposed.TotalClosings != 0 || len(emptyProposed.Closings) != 0 {
+		t.Fatalf("no settlement remains proposed: %+v", emptyProposed)
+	}
+
+	// Only the warehouse reads the board: a branch account is refused and nothing is written.
+	f.refused(t, f.request(2, "GET", "/api/closings/board", ""), 403, `{"error":"forbidden"}`)
+	f.refused(t, f.request(3, "GET", "/api/closings/board?status=closed", ""), 403, `{"error":"forbidden"}`)
+	closingFailureBody(t, f.serve(t, f.request(0, "GET", "/api/closings/board", "")), 401,
+		`{"error":"unauthenticated"}`)
+	// The route is GET only, and every invalid query it shares with the history is refused without
+	// defaulting a missing value or ignoring an unknown key.
+	for _, method := range []string{"POST", "PUT", "DELETE"} {
+		w := f.serve(t, f.request(1, method, "/api/closings/board", ""))
+		closingFailureBody(t, w, 405, `{"error":"method_not_allowed"}`)
+		if w.Header().Get("Allow") != "GET" {
+			t.Fatalf("%s on the board must advertise GET, got %q", method, w.Header().Get("Allow"))
+		}
+	}
+	for _, query := range []string{
+		"/api/closings/board?",
+		"/api/closings/board?page=0",
+		"/api/closings/board?page=-1",
+		"/api/closings/board?page=abc",
+		"/api/closings/board?page=01",
+		"/api/closings/board?page=%31",
+		"/api/closings/board?page=1000001",
+		"/api/closings/board?page_size=0",
+		"/api/closings/board?page_size=15",
+		"/api/closings/board?page_size=100",
+		"/api/closings/board?page_size=05",
+		"/api/closings/board?status=",
+		"/api/closings/board?status=pending",
+		"/api/closings/board?status=OPEN",
+		"/api/closings/board?status=%6fpen",
+		"/api/closings/board?branch_location_id=2",
+		"/api/closings/board?pageSize=10",
+		"/api/closings/board?page=1&page=2",
+		"/api/closings/board?status=open&status=closed",
+		"/api/closings/board?page=1&",
+		"/api/closings/board?page",
+		"/api/closings/board?page=",
+	} {
+		f.refused(t, f.request(1, "GET", query, ""), 400, `{"error":"invalid_request"}`)
+	}
+
+	// The existing branch history keeps its own shape and scope: the board is additive and does
+	// not leak into it.
+	history := closingPageWire(t, f.serve(t, f.request(1, "GET",
+		"/api/closings?branch_location_id=2", "")), 200)
+	if history.TotalClosings != 2 || len(history.Closings) != 2 ||
+		history.Closings[0].ID != open2 || history.Closings[1].ID != closed2.ID {
+		t.Fatalf("the branch history must keep only its own settlements: %+v", history)
+	}
+	if w := f.serve(t, f.request(1, "GET", "/api/closings/board/", "")); w.Code != 404 ||
+		w.Body.String() != `{"error":"not_found"}`+"\n" {
+		t.Fatalf("a trailing slash on the board is not the board: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// closingBoardRowWire is one row of the warehouse board exactly as S12 publishes it.
+type closingBoardRowWire struct {
+	ID               int64   `json:"id"`
+	BranchLocationID int64   `json:"branch_location_id"`
+	BranchName       string  `json:"branch_name"`
+	Status           string  `json:"status"`
+	PeriodStart      string  `json:"period_start"`
+	CutAt            string  `json:"cut_at"`
+	ClosedAt         *string `json:"closed_at"`
+	PendingBatteries int64   `json:"pending_batteries"`
+	CashDifference   *string `json:"cash_difference"`
+}
+
+// closingBoardRowKeys is the frozen key set of one board row.
+var closingBoardRowKeys = []string{"id", "branch_location_id", "branch_name", "status",
+	"period_start", "cut_at", "closed_at", "pending_batteries", "cash_difference"}
+
+// closingBoardWire admits only the frozen board shape: four page keys and rows with exactly the
+// ten keys of S12.
+func closingBoardWire(t *testing.T, w *httptest.ResponseRecorder, status int) struct {
+	Page          int                   `json:"page"`
+	PageSize      int                   `json:"page_size"`
+	TotalClosings int64                 `json:"total_closings"`
+	Closings      []closingBoardRowWire `json:"closings"`
+} {
+	t.Helper()
+	var page struct {
+		Page          int                   `json:"page"`
+		PageSize      int                   `json:"page_size"`
+		TotalClosings int64                 `json:"total_closings"`
+		Closings      []closingBoardRowWire `json:"closings"`
+	}
+	var value map[string]json.RawMessage
+	if w.Code != status || w.Header().Get("Content-Type") != "application/json" ||
+		json.Unmarshal(w.Body.Bytes(), &value) != nil {
+		t.Fatalf("board response mismatch: status=%d want=%d body=%s", w.Code, status, w.Body.String())
+	}
+	if len(value) != 4 {
+		t.Fatalf("board whitelist changed: %s", w.Body.String())
+	}
+	for _, key := range []string{"page", "page_size", "total_closings", "closings"} {
+		if _, ok := value[key]; !ok {
+			t.Fatalf("board key %q missing: %s", key, w.Body.String())
+		}
+	}
+	var rows []map[string]json.RawMessage
+	if json.Unmarshal(value["closings"], &rows) != nil {
+		t.Fatalf("board closings are not an array: %s", w.Body.String())
+	}
+	for _, row := range rows {
+		if len(row) != len(closingBoardRowKeys) {
+			t.Fatalf("board row whitelist changed: %s", w.Body.String())
+		}
+		for _, key := range closingBoardRowKeys {
+			if _, ok := row[key]; !ok {
+				t.Fatalf("board row key %q missing: %s", key, w.Body.String())
+			}
+		}
+	}
+	if json.Unmarshal(w.Body.Bytes(), &page) != nil {
+		t.Fatalf("board is not decodable: %s", w.Body.String())
+	}
+	return page
+}
+
 // TestClosingsCommissionConfiguration pins S6 over HTTP: the percentage is per branch, the
 // warehouse writes it, and the value it writes is the canonical one it reads back.
 func TestClosingsCommissionConfiguration(t *testing.T) {

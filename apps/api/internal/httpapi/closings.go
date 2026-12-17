@@ -50,6 +50,10 @@ const (
 	// closingsCollectionPath is the one literal path of this contract; every settlement
 	// route hangs from it and the commission configuration of a branch lives below it.
 	closingsCollectionPath = "/api/closings"
+	// closingsBoardPath is the warehouse board across branches (S12): the lightweight index of
+	// every settlement with its pending batteries and cash difference. It is a literal path
+	// beside {id}, so it is never read as a settlement id and never captured by its detail route.
+	closingsBoardPath = closingsCollectionPath + "/board"
 	// closingsCommissionPath is the commission rate of one branch. Its path is longer than a
 	// settlement id, so it can never be read as one nor collide with the literal suffix of a
 	// settlement operation.
@@ -199,6 +203,7 @@ func closingPath(r *http.Request) bool {
 func (a *API) closingRoutes(store *closings.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(closingsCollectionPath, a.closingCollection(store))
+	mux.HandleFunc(closingsBoardPath, a.closingBoard(store))
 	mux.HandleFunc(closingsCommissionPath, a.closingSettings(store))
 	mux.HandleFunc(closingsCommissionsPath, a.closingCommissions(store))
 	mux.HandleFunc(closingsExpensesPath, a.closingExpenses(store))
@@ -2988,6 +2993,40 @@ type closingPageDTO struct {
 	Closings      []closingDTO `json:"closings"`
 }
 
+// closingBoardRowDTO is one row of the warehouse board (S12): the identity, branch and period of
+// one settlement, its pending batteries and the cash difference its document reports. The fields
+// keep the exact shapes and serialization of closingDTO -- the instants as RFC3339 text at the
+// precision the column holds, closed_at null until the closure and cash_difference null while
+// the drawer is uncounted.
+type closingBoardRowDTO struct {
+	ID               int64   `json:"id"`
+	BranchLocationID int64   `json:"branch_location_id"`
+	BranchName       string  `json:"branch_name"`
+	Status           string  `json:"status"`
+	PeriodStart      string  `json:"period_start"`
+	CutAt            string  `json:"cut_at"`
+	ClosedAt         *string `json:"closed_at"`
+	PendingBatteries int64   `json:"pending_batteries"`
+	CashDifference   *string `json:"cash_difference"`
+}
+
+// closingBoardDTO is one newest-first page of the warehouse board plus the total of every
+// settlement it lists, independent of the requested page.
+type closingBoardDTO struct {
+	Page          int                  `json:"page"`
+	PageSize      int                  `json:"page_size"`
+	TotalClosings int64                `json:"total_closings"`
+	Closings      []closingBoardRowDTO `json:"closings"`
+}
+
+// closingBoardQuery is the warehouse board query: the page contract of every history plus the
+// optional status filter.
+type closingBoardQuery struct {
+	Page     int
+	PageSize int
+	Status   *closings.Status
+}
+
 // closingHistoryQuery is the history query: the branch to read plus the page contract of every
 // history of this installation.
 type closingHistoryQuery struct {
@@ -3041,6 +3080,111 @@ func closingListQueryValues(raw string) (map[string]string, error) {
 // closingListQuery reads the history query: the branch, the page and the page size, each exactly
 // once and each in its canonical spelling. Order is irrelevant; duplicates, empty values,
 // unknown keys, a bare separator and encoding aliases are rejections, never defaults.
+// closingBoardQueryOf reads the warehouse board query: the page and the page size are each
+// optional, each at most once and each in its canonical spelling, and status is optional and one
+// of the four states of the vertical. Unknown keys, duplicates, empty values, malformed escapes,
+// encoding aliases and values outside the contract are rejections, never defaults.
+func closingBoardQueryOf(raw string) (closingBoardQuery, error) {
+	query := closingBoardQuery{Page: 1, PageSize: closingDefaultPageSize}
+	values, err := closingListQueryValues(raw)
+	if err != nil {
+		return query, closings.ErrInvalid
+	}
+	for key, value := range values {
+		switch key {
+		case "page":
+			page, err := closingPathID(value, closingMaxPage)
+			if err != nil {
+				return query, closings.ErrInvalid
+			}
+			query.Page = int(page)
+		case "page_size":
+			size, err := closingPathID(value, 50)
+			if err != nil || !closingListPageSize(size) {
+				return query, closings.ErrInvalid
+			}
+			query.PageSize = int(size)
+		case "status":
+			status := closings.Status(value)
+			if !status.Valid() {
+				return query, closings.ErrInvalid
+			}
+			query.Status = &status
+		default:
+			return query, closings.ErrInvalid
+		}
+	}
+	if query.Page < 1 || query.Page > closingMaxPage {
+		return closingBoardQuery{}, closings.ErrInvalid
+	}
+	return query, nil
+}
+
+// closingBoardPageRecord admits only a complete board page: the frozen page contract, the total
+// shapes of its rows and the newest-first order the store promises. The row validations are the
+// document's own for the fields both publish, so a board row and its settlement cannot disagree.
+func closingBoardPageRecord(page closings.BoardPage) (closingBoardDTO, error) {
+	unavailable := func() (closingBoardDTO, error) { return closingBoardDTO{}, closings.ErrUnavailable }
+	if page.Page < 1 || page.Page > closingMaxPage || page.TotalClosings < 0 ||
+		!closingListPageSize(int64(page.PageSize)) || len(page.Closings) > page.PageSize ||
+		(len(page.Closings) > 0 &&
+			int64(page.Page-1)*int64(page.PageSize)+int64(len(page.Closings)) > page.TotalClosings) {
+		return unavailable()
+	}
+	rows := make([]closingBoardRowDTO, 0, len(page.Closings))
+	for index, row := range page.Closings {
+		if row.ID < 1 || row.BranchID < closingsFirstBranch || row.BranchID > closings.MaxBranchID ||
+			row.BranchName == "" || !closingText(row.BranchName) || !row.Status.Valid() ||
+			row.PendingBatteries < 0 {
+			return unavailable()
+		}
+		periodStart, ok := closingMoment(row.PeriodStart)
+		if !ok {
+			return unavailable()
+		}
+		cutAt, ok := closingMoment(row.CutAt)
+		if !ok || row.CutAt.Before(row.PeriodStart) {
+			return unavailable()
+		}
+		var closedAt *string
+		if row.Status == closings.StatusClosed {
+			if row.ClosedAt == nil {
+				return unavailable()
+			}
+			moment, ok := closingMoment(*row.ClosedAt)
+			if !ok {
+				return unavailable()
+			}
+			closedAt = &moment
+		} else if row.ClosedAt != nil {
+			return unavailable()
+		}
+		var difference *string
+		if row.CashDifference != nil {
+			text, ok := closingSignedText(*row.CashDifference)
+			if !ok {
+				return unavailable()
+			}
+			difference = &text
+		} else if row.Status == closings.StatusClosed {
+			return unavailable()
+		}
+		if index > 0 {
+			previous := page.Closings[index-1]
+			if previous.CutAt.Before(row.CutAt) ||
+				(previous.CutAt.Equal(row.CutAt) && previous.ID <= row.ID) {
+				return unavailable()
+			}
+		}
+		rows = append(rows, closingBoardRowDTO{ID: row.ID, BranchLocationID: row.BranchID,
+			BranchName: row.BranchName, Status: string(row.Status), PeriodStart: periodStart,
+			CutAt: cutAt, ClosedAt: closedAt, PendingBatteries: row.PendingBatteries,
+			CashDifference: difference})
+	}
+	return closingBoardDTO{Page: page.Page, PageSize: page.PageSize,
+		TotalClosings: page.TotalClosings, Closings: rows}, nil
+}
+
 func closingHistoryQueryOf(raw string) (closingHistoryQuery, error) {
 	query := closingHistoryQuery{Page: 1, PageSize: closingDefaultPageSize}
 	values, err := closingListQueryValues(raw)
@@ -3110,6 +3254,41 @@ func closingPageRecord(page closings.Page) (closingPageDTO, error) {
 	}
 	return closingPageDTO{Page: page.Page, PageSize: page.PageSize,
 		TotalClosings: page.TotalClosings, Closings: rows}, nil
+}
+
+// closingBoard serves the warehouse board across branches (S12): a read-only GET with the page
+// and optional status filter of the existing history. It carries the same identity and refusal
+// framing as the rest of the contract, and the store's warehouse admission decides the scope.
+func (a *API) closingBoard(store *closings.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !method(w, r, http.MethodGet) {
+			return
+		}
+		actor, ok := a.inventoryIdentity(w, r)
+		if !ok {
+			return
+		}
+		if r.URL.RawQuery == "" && r.URL.ForceQuery {
+			failure(w, 400, "invalid_request")
+			return
+		}
+		query, err := closingBoardQueryOf(r.URL.RawQuery)
+		if err != nil {
+			closingFailure(w, err)
+			return
+		}
+		page, err := store.Board(r.Context(), actor, query.Status, query.Page, query.PageSize)
+		if err != nil {
+			closingFailure(w, err)
+			return
+		}
+		record, err := closingBoardPageRecord(page)
+		if err != nil {
+			closingFailure(w, err)
+			return
+		}
+		respond(w, 200, record)
+	}
 }
 
 // closingCollection serves the collection: the history of one branch (GET) and the opening of a
