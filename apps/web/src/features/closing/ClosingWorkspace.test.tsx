@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ClosingWorkspace from './ui';
-import { closingMaterialShelfHelp } from './model';
+import { closingMaterialShelfHelp, closingStatusLabels } from './model';
 import { notifyClosingInvalidation } from '../../useInventory';
 
 const csrf = 'c'.repeat(43);
+const cleanupT4 = () => cleanup();
 const branches = [{ id: 2, name: 'Sopocachi' }, { id: 3, name: 'Miraflores' }];
 const json = (body: unknown, status = 200) => new Response(
   typeof body === 'string' ? body : JSON.stringify(body),
@@ -421,22 +422,34 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
 
 async function ready(h: ReturnType<typeof server>) {
   const view = render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
-  await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+  const document = h.document();
+  const status = document.status as keyof typeof closingStatusLabels;
+  await screen.findByRole('heading', {
+    name: `${document.branch_name} · ${closingStatusLabels[status]}` });
   return view;
 }
-const sheet = () => screen.findByRole('region', { name: 'Conteo de stock' });
-const rail = () => screen.getByRole('complementary', { name: 'Números de la caja' });
-const chatarraRail = () => screen.getByRole('complementary', { name: 'Números del fondo de compras' });
+const sheet = () => screen.findByRole('region', { name: 'Conteo de baterías' });
+const rail = () => {
+  if (screen.queryByRole('complementary', { name: 'Números de la caja' }) === null) openCashTab();
+  return screen.getByRole('complementary', { name: 'Números de la caja' });
+};
+const chatarraRail = () => {
+  if (screen.queryByRole('complementary', { name: 'Números del fondo de compras' }) === null) {
+    openCashTab();
+  }
+  return screen.getByRole('complementary', { name: 'Números del fondo de compras' });
+};
 const actionBar = () => screen.getByRole('region', { name: 'Acciones de la rendición' });
-const proposeButton = () => within(actionBar()).getByRole('button', { name: 'Proponer a la sucursal' });
+const proposeButton = () => within(actionBar()).getByRole('button', { name: 'Proponer rendición' });
 const tabList = () => screen.getByRole('tablist', { name: 'Rendición' });
-const cashTab = () => within(tabList()).getByRole('tab', { name: /^Caja/ });
-const scrapTab = () => within(tabList()).getByRole('tab', { name: /^Chatarra/ });
+const cashTab = () => within(tabList()).getByRole('tab', { name: /^Caja y fondo/ });
+const materialsTab = () => within(tabList()).getByRole('tab', { name: /^Materiales/ });
 const correctionsTab = () => within(tabList()).getByRole('tab', { name: /^Correcciones/ });
-const balanceStrip = () => screen.getByRole('group', { name: 'Saldos de la rendición' });
+const balanceStrip = () => screen.getByRole('group', {
+  name: 'Resumen de la rendición seleccionada' });
 const materials = () => screen.findByRole('region', { name: 'Materiales rendidos' });
-/** The scrap tab of the settlement: the envelope and the material sheet live there (S10, S13). */
-function openScrapTab() { fireEvent.click(scrapTab()); }
+/** The materials panel and the purchase-fund envelope now live in their own tabs (T4, S6). */
+function openScrapTab() { fireEvent.click(materialsTab()); }
 function openCashTab() { fireEvent.click(cashTab()); }
 /** The corrections of a closed settlement live behind their own tab, not below the sheets (S16). */
 async function openCorrectionsTab() {
@@ -565,17 +578,17 @@ describe('S5 the renditions board (bandeja de rendiciones)', () => {
     async () => {
       const h = boardServer(rows());
       render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
-      await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+      await screen.findByRole('heading', { name: /^Sopocachi · / });
       const sopo = screen.getByRole('button', { name: 'Abrir rendición de Sopocachi' });
       expect(sopo).toHaveAttribute('aria-pressed', 'true');
       expect(h.calls.filter(call => call.url === '/api/closings/12')).toHaveLength(1);
       const centro = screen.getByRole('button', { name: 'Abrir rendición de Sucursal Centro' });
       fireEvent.click(centro);
-      await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal Centro' });
+      await screen.findByRole('heading', { name: /^Sucursal Centro · / });
       expect(centro).toHaveAttribute('aria-pressed', 'true');
       expect(sopo).toHaveAttribute('aria-pressed', 'false');
       expect(h.calls.filter(call => call.url === '/api/closings/9')).toHaveLength(1);
-      const selected = screen.getByRole('region', { name: 'Rendición de cuentas · Sucursal Centro' });
+      const selected = screen.getByRole('region', { name: /^Sucursal Centro · / });
       expect(within(selected).getByText('Cerrada')).toBeInTheDocument();
       expect(within(selected).getByText(/Mostrando la rendición #9 cerrada/)).toBeInTheDocument();
     });
@@ -612,12 +625,12 @@ describe('S5 the renditions board (bandeja de rendiciones)', () => {
       return base.fetcher(input as string, init as RequestInit);
     });
     render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Sucursal Centro' }));
     expect(await screen.findByText('Consultando la rendición…')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Rendición de cuentas' })).toBeInTheDocument();
     release();
-    expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal Centro' }))
+    expect(await screen.findByRole('heading', { name: /^Sucursal Centro · / }))
       .toBeInTheDocument();
   });
 
@@ -662,7 +675,7 @@ describe('S5 the renditions board (bandeja de rendiciones)', () => {
       'El servicio no está disponible. No pudimos confirmar la operación.');
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Recargar la rendición' }));
-    expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' }))
+    expect(await screen.findByRole('heading', { name: /^Sopocachi · / }))
       .toBeInTheDocument();
   });
 
@@ -676,7 +689,7 @@ describe('S5 the renditions board (bandeja de rendiciones)', () => {
       await waitFor(() => expect(h.calls.some(call => call.url.startsWith('/api/closings?')))
         .toBe(true));
       expect(h.posts('/api/closings')).toHaveLength(0);
-      expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' }))
+      expect(await screen.findByRole('heading', { name: /^Sopocachi · / }))
         .toBeInTheDocument();
       expect(screen.getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
     });
@@ -692,9 +705,9 @@ describe('the settlement arrives on the branch stream (S10)', () => {
     // for a reload.
     h.state.opened = true;
     act(() => notifyClosingInvalidation());
-    expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' }))
+    expect(await screen.findByRole('heading', { name: /^Sopocachi · / }))
       .toBeInTheDocument();
-    const scope = screen.getByRole('region', { name: 'Rendición de cuentas · Sopocachi' });
+    const scope = screen.getByRole('region', { name: /^Sopocachi · / });
     expect(within(scope).getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
     // And the sheet it resumes is the one the server holds, not a blank copy of it.
     expect(within(await sheet()).getByLabelText('Contado de Bosch Power R · 110 Ah')).toHaveValue('9');
@@ -746,7 +759,7 @@ describe('opening and resuming a settlement', () => {
     expect(h.posts('/api/closings')).toHaveLength(0);
     fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     expect(h.posts('/api/closings')).toHaveLength(1);
     expect(h.posts('/api/closings')[0].init.body).toBe('{"branch_location_id":2}');
     expect(new Headers(h.posts('/api/closings')[0].init.headers).get('X-CSRF-Token')).toBe(csrf);
@@ -758,8 +771,8 @@ describe('opening and resuming a settlement', () => {
   it('resumes the live settlement of a branch and says it holds the branch', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
-    const scope = screen.getByRole('region', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
+    const scope = screen.getByRole('region', { name: /^Sopocachi · / });
     expect(within(scope).getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
     expect(within(scope).getByText('Sucursal congelada')).toBeInTheDocument();
     expect(within(scope).getByText('12 ago 2026 → 12 sept 2026')).toBeInTheDocument();
@@ -787,7 +800,7 @@ describe('opening and resuming a settlement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/la rendición #1 abierta/);
     // The refusal sends the operator to the document that holds the branch.
-    expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Sopocachi · / })).toBeInTheDocument();
   });
 });
 
@@ -1030,7 +1043,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
       { kind: 'devolucion', effective: '-25.00' },
     ] });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     // One line per kind present, each with the label it is written with and its own sign.
     expect(within(aside).getByText('Aportes del período').parentElement).toHaveTextContent('+ Bs 200,00');
@@ -1050,7 +1063,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
     // movement nobody made.
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     expect(within(aside).queryByText('Aportes del período')).not.toBeInTheDocument();
     expect(within(aside).queryByText('Recaudaciones del período')).not.toBeInTheDocument();
@@ -1073,7 +1086,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
         evidence: null },
     ] });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const list = within(rail()).getByRole('group', { name: 'Gastos del período' });
     // The motive is the reason the row states and the note is read under it (S3, S8).
     expect(within(list).getByText('Limpieza')).toBeInTheDocument();
@@ -1104,7 +1117,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
   it('derives the expected drawer from the facts and never from the commission', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     expect(within(aside).getByText('Fondo heredado').parentElement).toHaveTextContent('Bs 800,00');
     expect(within(aside).getByText('Ventas en efectivo').parentElement).toHaveTextContent('Bs 6.430,00');
@@ -1123,7 +1136,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
   it('states that only the batteries of the period pay the commission', async () => {
     const h = server({ status: 'proposed', product: true });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const commission = within(rail()).getByText('Comisión del período').closest('.closing-group')!;
     // The commission is paid on the battery lines of the settled window, so the acta states that base
     // on a line of its own and the note never claims the whole sale pays again (S1, S5).
@@ -1139,7 +1152,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
   it('reports QR as money collected outside the drawer and never adds it to the till', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     const electronic = within(aside).getByText('Electrónico · fuera de la caja').closest('.closing-group')!;
     expect(within(electronic as HTMLElement).getByText('QR').parentElement).toHaveTextContent('Bs 2.760,00');
@@ -1156,7 +1169,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
   it('takes the fund out of the counted drawer and leaves the difference alone', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     expect(within(aside).getByText('Caja contada').parentElement).toHaveTextContent('Bs 6.980,00');
     expect(within(aside).getByText('Fondo que queda en la caja').parentElement).toHaveTextContent('− Bs 900,00');
@@ -1270,83 +1283,63 @@ describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
   });
 });
 
-describe('the two tabs and the three balances (S10, S13)', () => {
-  it('opens on the cash tab and switches with the mouse, one panel at a time', async () => {
+describe('the four workspace tabs and the band (S6, S10, S13, S16)', () => {
+  it('opens on the count panel and switches panels with the mouse, one at a time', async () => {
     const h = server();
     await ready(h);
     await sheet();
-    expect(cashTab()).toHaveAttribute('aria-selected', 'true');
-    expect(cashTab()).toHaveAttribute('tabindex', '0');
-    expect(cashTab()).toHaveAttribute('aria-controls', 'closing-panel-caja');
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'false');
-    expect(scrapTab()).toHaveAttribute('tabindex', '-1');
-    expect(scrapTab()).toHaveAttribute('aria-controls', 'closing-panel-chatarra');
-    expect(screen.getByRole('tabpanel', { name: 'Caja' })).toBeInTheDocument();
+    const tabs = within(tabList()).getAllByRole('tab');
+    expect(tabs).toHaveLength(3);
+    expect(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('aria-controls', 'closing-panel-conteo');
+    expect(within(tabList()).getByRole('tab', { name: /^Caja y fondo/ }))
+      .toHaveAttribute('aria-controls', 'closing-panel-caja');
+    expect(within(tabList()).getByRole('tab', { name: /^Materiales/ }))
+      .toHaveAttribute('aria-controls', 'closing-panel-materiales');
+    expect(screen.getByRole('tabpanel', { name: /^Conteo de baterías/ })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Materiales rendidos' })).not.toBeInTheDocument();
+    openCashTab();
+    expect(cashTab()).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('complementary', { name: 'Números de la caja' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Números del fondo de compras' }))
+      .toBeInTheDocument();
     openScrapTab();
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
     expect(cashTab()).toHaveAttribute('aria-selected', 'false');
     expect(await materials()).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Conteo de stock' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Conteo de baterías' })).not.toBeInTheDocument();
     // One document, one closure, one acceptance: the tabs are navigation, never two life cycles
     // (S10), so switching between them writes nothing at all.
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+    expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
-    openCashTab();
-    expect(await sheet()).toBeInTheDocument();
   });
 
-  it('moves between the tabs with the arrows and takes the focus with it', async () => {
+  it('moves between the offered tabs with the arrows and keeps Home and End in bounds (S6)', async () => {
     const h = server();
     await ready(h);
     await sheet();
-    cashTab().focus();
+    const begun = within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ });
+    begun.focus();
     fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(scrapTab());
-    fireEvent.keyDown(tabList(), { key: 'ArrowLeft' });
     expect(cashTab()).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(cashTab());
-    // The arrows wrap around the two tabs, and nothing else moves the selection.
+    fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(materialsTab());
+    fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
+    expect(begun).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tabList(), { key: 'ArrowLeft' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tabList(), { key: 'Home' });
+    expect(begun).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tabList(), { key: 'End' });
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tabList(), { key: 'Enter' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
-  });
-
-  it('states the three balances above the tabs and takes each one to its own tab', async () => {
-    const h = server();
-    await ready(h);
-    await sheet();
-    const balances = () => within(balanceStrip()).getAllByRole('button');
-    expect(balances().map(button => button.textContent)).toEqual([
-      expect.stringContaining('Caja operativa'), expect.stringContaining('Fondo de compras'),
-      expect.stringContaining('Materiales')]);
-    // An amount nobody counted says so instead of showing a zero.
-    expect(balances()[0]).toHaveTextContent('Sin contar');
-    expect(balances()[1]).toHaveTextContent('Sin contar');
-    // The materials are named in their own unit and never summed with the money (S13).
-    expect(balances()[2]).toHaveTextContent('2 cuentas con diferencia');
-    expect(balances()[0]).toHaveAttribute('aria-pressed', 'true');
-    expect(balances()[1]).toHaveAttribute('aria-pressed', 'false');
-    // A difference of the drawer is stated in the strip and marked on its tab, in words (S13).
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '795,00' } });
-    expect(balances()[0]).toHaveTextContent('− Bs 5,00');
-    expect(balances()[0]).toHaveTextContent('contada 795,00 · esperada 800,00');
-    expect(cashTab()).toHaveTextContent('− Bs 5,00');
-    expect(scrapTab()).toHaveTextContent('2 cuentas con diferencia');
-    // Every balance selects the tab it belongs to, and both accounts of the scrap tab agree on it.
-    fireEvent.click(balances()[1]);
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
-    expect(balances()[1]).toHaveAttribute('aria-pressed', 'true');
-    expect(balances()[2]).toHaveAttribute('aria-pressed', 'true');
-    expect(balances()[0]).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(balances()[0]);
-    expect(cashTab()).toHaveAttribute('aria-selected', 'true');
-    expect(balances()[0]).toHaveAttribute('aria-pressed', 'true');
-    expect(balances()[1]).toHaveAttribute('aria-pressed', 'false');
-    expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
   });
 
   it('offers the corrections tab only on a closed settlement (S16)', async () => {
@@ -1354,16 +1347,19 @@ describe('the two tabs and the three balances (S10, S13)', () => {
     await ready(h);
     await sheet();
     // A live settlement has no corrections at all, so the tab is not offered and nothing of the
-    // corrections panel is in the document: the sheets keep the room it used to take.
-    expect(within(tabList()).getAllByRole('tab')).toHaveLength(2);
+    // corrections panel is in the document: the panels keep the room it used to take.
+    expect(within(tabList()).getAllByRole('tab')).toHaveLength(3);
     expect(within(tabList()).queryByRole('tab', { name: /^Correcciones/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
     expect(document.getElementById('closing-panel-correcciones')).toBeNull();
     // The arrows never select a tab the settlement does not offer.
+    openCashTab();
     cashTab().focus();
     fireEvent.keyDown(tabList(), { key: 'ArrowLeft' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(scrapTab());
+    expect(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement)
+      .toBe(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }));
     expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
   });
 
@@ -1371,7 +1367,7 @@ describe('the two tabs and the three balances (S10, S13)', () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await sheet();
-    expect(within(tabList()).getAllByRole('tab')).toHaveLength(3);
+    expect(within(tabList()).getAllByRole('tab')).toHaveLength(4);
     expect(correctionsTab()).toHaveAttribute('aria-selected', 'false');
     expect(correctionsTab()).toHaveAttribute('tabindex', '-1');
     expect(correctionsTab()).toHaveAttribute('aria-controls', 'closing-panel-correcciones');
@@ -1385,40 +1381,19 @@ describe('the two tabs and the three balances (S10, S13)', () => {
     expect(within(panel).getByRole('button', { name: 'Proponer corrección' })).toBeDisabled();
     // One document, one closure: opening the tab writes nothing.
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
-    // The arrows walk the three tabs and wrap around, taking the focus with them.
+    // The arrows walk the four tabs and wrap around, taking the focus with them.
     openCashTab();
     cashTab().focus();
     fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
     expect(correctionsTab()).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(correctionsTab());
     fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
-    expect(cashTab()).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(cashTab());
-  });
-
-  // The strip is the promise the heading makes — "los números del cierre quedan siempre a la
-  // vista" — so the row that compacts it keeps all three parts of every account: what the account
-  // is, what it reads today and what that reading is made of. The one part of this that a browser
-  // alone can state is the layout: jsdom lays nothing out, so the height of the row and the room it
-  // leaves to the material sheet below are not asserted here.
-  it('states the title, the reading and the detail of each balance in its own card', async () => {
-    const h = server();
-    await ready(h);
-    await sheet();
-    const cards = within(balanceStrip()).getAllByRole('button');
-    expect(cards).toHaveLength(3);
-    const parts = (card: HTMLElement) => [...card.children]
-      .map(part => `${part.tagName} ${part.textContent}`);
-    expect(parts(cards[0])).toEqual([
-      'SMALL Caja operativa', 'STRONG Sin contar', 'EM esperada 800,00']);
-    expect(parts(cards[1])).toEqual([
-      'SMALL Fondo de compras', 'STRONG Sin contar', 'EM esperado 379,00']);
-    // The third account is read in its own unit and names what each kind of its sheet reads.
-    expect(parts(cards[2])).toEqual([
-      'SMALL Materiales', 'STRONG 2 cuentas con diferencia',
-      'EM baterías usadas − 1 unidad · chatarra − 4,300 kg']);
+    expect(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement)
+      .toBe(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }));
   });
 });
 
@@ -1646,7 +1621,7 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     expect(within(panel).queryByRole('table')).not.toBeInTheDocument();
     // The balance and the tab say the same, and no marker is invented for a sheet that is empty.
     expect(within(balanceStrip()).getAllByRole('button')[2]).toHaveTextContent('Sin materiales');
-    expect(scrapTab()).not.toHaveTextContent('con diferencia');
+    expect(materialsTab()).not.toHaveTextContent('con diferencia');
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
@@ -1719,7 +1694,7 @@ describe('the drawer draft (S10)', () => {
     view.unmount();
     // A reload: the same admin, the same settlement, and the draft the server already holds.
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     expect(screen.getByLabelText('Caja contada (Bs)')).toHaveValue('6.980,00');
     expect(screen.getByLabelText('Monto que dejás en la caja (Bs)')).toHaveValue('900,00');
     expect(screen.getByLabelText('Observación del cierre')).toHaveValue('contado en persona');
@@ -1789,7 +1764,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     await screen.findByText(/Borrador guardado/);
     view.unmount();
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     // Reopening a saved draft does not silently zero the money the warehouse put in.
     expect(contributionField()).toHaveValue('500,00');
     expect(screen.getByLabelText('Monto que dejás en la caja (Bs)')).toHaveValue('500,00');
@@ -2233,7 +2208,7 @@ describe('S5 the commission a branch needs to be settled', () => {
     // The document of the live settlement is on screen: the sheet is the one the cut snapshot.
     expect(await sheet()).toBeInTheDocument();
     // A signed expectation is shown with its sign in the head of the balance it belongs to.
-    expect(within(balanceStrip()).getByText('esperado − 120,50')).toBeInTheDocument();
+    expect(within(balanceStrip()).getByText(/esperado − Bs 120,50/)).toBeInTheDocument();
     // The absence of the rate is named, and the action that needs it is refused with the reason at
     // hand instead of a refusal the warehouse reads after pressing the button.
     expect(within(actionBar()).getByText(
@@ -2243,5 +2218,221 @@ describe('S5 the commission a branch needs to be settled', () => {
     expect(proposeButton()).toHaveAccessibleDescription(/porcentaje de comisión configurado/);
     expect(within(actionBar()).getByRole('link', { name: 'Configurar la comisión de esta sucursal' }))
       .toHaveAttribute('href', '#/administracion/sucursales');
+  });
+});
+
+// T4 · S6, S11: the selected settlement's workspace region is the artboard's band, tablist and
+// four panels, with the header, badges, keyboard and read-only states the spec names.
+describe('T4 the settlement workspace structure (S6, S11)', () => {
+  const renderWorkspace = async (h: ReturnType<typeof server>) => {
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    await screen.findByRole('heading', { name: /Sopocachi · / });
+  };
+  const workTabs = () => {
+    const list = screen.getByRole('tablist');
+    return {
+      list,
+      tabs: within(list).getAllByRole('tab'),
+      conteo: () => within(list).getByRole('tab', { name: /^Conteo de baterías/ }),
+      caja: () => within(list).getByRole('tab', { name: /^Caja y fondo/ }),
+      materiales: () => within(list).getByRole('tab', { name: /^Materiales/ }),
+      correcciones: () => within(list).getByRole('tab', { name: /^Correcciones/ }),
+    };
+  };
+
+  it('renders the selected header with branch, state, period, last action and honest tags', async () => {
+    const h = server({ uncounted: 1 });
+    await renderWorkspace(h);
+    const workspace = screen.getByRole('region', { name: 'Sopocachi · Abierta' });
+    expect(within(workspace).getByText(/Período/)).toHaveTextContent('12 ago 2026 → 12 sept 2026');
+    expect(within(workspace).getByText(/última acción/)).toHaveTextContent(/12 sept 2026/);
+    expect(within(workspace).getByText('Sucursal congelada')).toBeInTheDocument();
+    expect(within(workspace).getByText('Abierta')).toBeInTheDocument();
+    expect(within(workspace).getAllByText('1 pendiente').length).toBeGreaterThan(0);
+  });
+
+  it('offers four clickable band cells that activate their tabs and mark the active one pressed', async () => {
+    const h = server({ uncounted: 1 });
+    await renderWorkspace(h);
+    const band = screen.getByRole('group', { name: 'Resumen de la rendición seleccionada' });
+    const cells = within(band).getAllByRole('button');
+    expect(cells).toHaveLength(4);
+    expect(cells[0]).toHaveAccessibleName(/Baterías pendientes/);
+    expect(cells[0]).toHaveTextContent('1');
+    expect(cells[1]).toHaveAccessibleName(/Diferencia de caja/);
+    expect(cells[1]).toHaveTextContent('Sin contar');
+    expect(cells[2]).toHaveAccessibleName(/Materiales/);
+    expect(cells[2]).toHaveTextContent('2 cuentas con diferencia');
+    expect(cells[3]).toHaveAccessibleName(/Fondo de compras/);
+    expect(cells[3]).toHaveTextContent(/esperado/i);
+    expect(cells[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(cells[1]).toHaveAttribute('aria-pressed', 'false');
+    const { caja, materiales, conteo } = workTabs();
+    // Difference of cash and purchase fund both open the Caja y fondo tab.
+    fireEvent.click(cells[1]);
+    expect(caja()).toHaveAttribute('aria-selected', 'true');
+    expect(cells[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(cells[3]).toHaveAttribute('aria-pressed', 'true');
+    expect(cells[0]).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(cells[0]);
+    expect(conteo()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(cells[3]);
+    expect(caja()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(cells[2]);
+    expect(materiales()).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: 'Materiales rendidos' })).toBeInTheDocument();
+    expect(cells[2]).toHaveAttribute('aria-pressed', 'true');
+    // Changing tabs writes nothing: the band is navigation over one document.
+    expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+  });
+
+  it('renders a four-tab ARIA tablist with badges and only the selected panel visible', async () => {
+    const h = server({ status: 'closed', uncounted: 1 });
+    await renderWorkspace(h);
+    const { tabs, conteo, caja, materiales, correcciones } = workTabs();
+    expect(tabs).toHaveLength(4);
+    expect(tabs.map(tab => tab.getAttribute('aria-controls'))).toEqual([
+      'closing-panel-conteo', 'closing-panel-caja', 'closing-panel-materiales',
+      'closing-panel-correcciones']);
+    expect(conteo()).toHaveAttribute('aria-selected', 'true');
+    expect(conteo()).toHaveAttribute('tabindex', '0');
+    expect(conteo()).toHaveTextContent('1 pendiente');
+    expect(caja()).toHaveTextContent(/−|Sin contar/);
+    expect(materiales()).toHaveTextContent('2 cuentas con diferencia');
+    expect(correcciones()).toBeInTheDocument();
+    expect(caja()).toHaveAttribute('aria-selected', 'false');
+    expect(caja()).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('id', 'closing-panel-conteo');
+    expect(screen.queryByRole('tabpanel', { name: /^Caja y fondo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Materiales rendidos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Números de la caja' })).not.toBeInTheDocument();
+    // Caja y fondo brings the cash rail and the purchase-fund envelope side by side in one panel.
+    fireEvent.click(caja());
+    expect(caja()).toHaveAttribute('aria-selected', 'true');
+    expect(caja()).toHaveAttribute('tabindex', '0');
+    expect(conteo()).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: /^Caja y fondo/ }))
+      .toHaveAttribute('id', 'closing-panel-caja');
+    expect(screen.getByRole('complementary', { name: 'Números de la caja' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Números del fondo de compras' }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole('tabpanel', { name: /^Conteo de baterías/ })).not.toBeInTheDocument();
+    fireEvent.click(materiales());
+    expect(screen.getByRole('tabpanel', { name: /^Materiales/ }))
+      .toHaveAttribute('id', 'closing-panel-materiales');
+    expect(screen.getByRole('region', { name: 'Materiales rendidos' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Números de la caja' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('moves tab selection and focus with click, Left/Right/Home/End and wraps only offered tabs', async () => {
+    const live = server();
+    await renderWorkspace(live);
+    const liveTabs = workTabs();
+    expect(liveTabs.tabs).toHaveLength(3);
+    expect(within(liveTabs.list).queryByRole('tab', { name: /^Correcciones/ }))
+      .not.toBeInTheDocument();
+    liveTabs.conteo().focus();
+    fireEvent.keyDown(liveTabs.list, { key: 'ArrowRight' });
+    expect(liveTabs.caja()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(liveTabs.caja());
+    fireEvent.keyDown(liveTabs.list, { key: 'ArrowRight' });
+    expect(liveTabs.materiales()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(liveTabs.list, { key: 'ArrowRight' });
+    expect(liveTabs.conteo()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(liveTabs.list, { key: 'ArrowLeft' });
+    expect(liveTabs.materiales()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(liveTabs.materiales());
+    fireEvent.keyDown(liveTabs.list, { key: 'Home' });
+    expect(liveTabs.conteo()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(liveTabs.conteo());
+    fireEvent.keyDown(liveTabs.list, { key: 'End' });
+    expect(liveTabs.materiales()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(liveTabs.materiales());
+    fireEvent.keyDown(liveTabs.list, { key: 'Enter' });
+    expect(liveTabs.materiales()).toHaveAttribute('aria-selected', 'true');
+    // A closed settlement offers Correcciones as the fourth tab and the arrows walk it.
+    cleanupT4();
+    const closed = server({ status: 'closed' });
+    await renderWorkspace(closed);
+    const closedTabs = workTabs();
+    expect(closedTabs.tabs).toHaveLength(4);
+    closedTabs.conteo().focus();
+    fireEvent.keyDown(closedTabs.list, { key: 'End' });
+    expect(closedTabs.correcciones()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(closedTabs.correcciones());
+    fireEvent.keyDown(closedTabs.list, { key: 'ArrowRight' });
+    expect(closedTabs.conteo()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(closedTabs.list, { key: 'ArrowLeft' });
+    expect(closedTabs.correcciones()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(closedTabs.correcciones());
+  });
+
+  it('keeps non-editable settlements read-only with their open notice and offered tabs', async () => {
+    const proposed = server({ status: 'proposed' });
+    await renderWorkspace(proposed);
+    const workspace = screen.getByRole('region', { name: 'Sopocachi · Propuesta a la sucursal' });
+    expect(within(workspace).getByText('Sucursal congelada')).toBeInTheDocument();
+    expect(within(workspace).queryByRole('tab', { name: /^Correcciones/ })).not.toBeInTheDocument();
+    fireEvent.click(workTabs().caja());
+    expect(screen.queryByLabelText('Caja contada (Bs)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Fondo contado (Bs)')).not.toBeInTheDocument();
+    expect(within(actionBar()).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
+    cleanupT4();
+    const closed = server({ status: 'closed' });
+    await renderWorkspace(closed);
+    const closedWorkspace = screen.getByRole('region', { name: 'Sopocachi · Cerrada' });
+    expect(within(closedWorkspace)
+      .getByText(/Mostrando la rendición #1 cerrada/)).toBeInTheDocument();
+    expect(within(closedWorkspace).getByRole('button', { name: 'Abrir rendición de cuentas' }))
+      .toBeInTheDocument();
+    fireEvent.click(workTabs().correcciones());
+    expect(await screen.findByRole('region', { name: 'Correcciones del cierre' }))
+      .toBeInTheDocument();
+    expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
+  });
+
+  it('keeps the sticky action bar with the renamed proposal and the same blocker logic', async () => {
+    const h = server();
+    await renderWorkspace(h);
+    const bar = screen.getByRole('region', { name: 'Acciones de la rendición' });
+    expect(within(bar).getByRole('button', { name: 'Guardar borrador' })).toBeInTheDocument();
+    const propose = within(bar).getByRole('button', { name: 'Proponer rendición' });
+    expect(propose).toBeDisabled();
+    expect(propose).toHaveAccessibleDescription(/Falta la caja contada/);
+    expect(within(bar).queryByRole('button', { name: 'Proponer a la sucursal' }))
+      .not.toBeInTheDocument();
+    fireEvent.click(workTabs().caja());
+    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '900,00' } });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(propose).toBeEnabled());
+    expect(propose).toHaveAccessibleDescription(
+      'La rendición se puede proponer: la caja está declarada.');
+  });
+
+  it('keeps band and tab badges honest with the live draft and the pending count', async () => {
+    const h = server({ uncounted: 1 });
+    await renderWorkspace(h);
+    const band = () => within(screen.getByRole('group',
+      { name: 'Resumen de la rendición seleccionada' })).getAllByRole('button');
+    fireEvent.click(workTabs().caja());
+    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '700,00' } });
+    expect(band()[1]).toHaveTextContent('− Bs 5,00');
+    expect(workTabs().caja()).toHaveTextContent('− Bs 5,00');
+    // Counting the only pending line makes the pending badge fall once the draft is saved.
+    fireEvent.click(workTabs().conteo());
+    fireEvent.change(screen.getByLabelText('Contado de Bosch S4 L · 45 Ah'),
+      { target: { value: '11' } });
+    fireEvent.click(within(actionBar()).getByRole('button', { name: 'Guardar borrador' }));
+    await screen.findByText(/Borrador guardado/);
+    await waitFor(() => expect(band()[0]).toHaveTextContent('0'));
+    expect(workTabs().conteo()).toHaveTextContent('0 pendientes');
   });
 });

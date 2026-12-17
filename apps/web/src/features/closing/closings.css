@@ -508,3 +508,90 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   .closing-headctl :is(button, select), .closing-seg button { transition: none; }
   .closing-headctl button:active, .closing-seg button:active { transform: none; }
 }
+
+/* T4 (S6, S11): the selected settlement's workspace adopts the artboard's structure: a header
+   over the branch's state and facts, a seam band of four pressable figures, an ARIA tablist with
+   four panels, and the sticky action bar at the bottom. Every length and colour below is a token
+   of design/system.md. */
+.closing-selected { gap: 0; background: #FFFFFF; border: 1px solid var(--border); border-radius: 4px;
+  box-shadow: 0 1px 2px #2421240D; }
+.closing-selected-head { padding: 16px 20px; background: var(--page); border: 0;
+  border-bottom: 1px solid var(--border); border-radius: 4px 4px 0 0; }
+.closing-selected-meta { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-selected > .closing-selected-note,
+.closing-selected > .closing-note { padding: 8px 20px 0; }
+.closing-selected-closed { padding: 12px 20px 0; }
+.closing-workspace-body { display: grid; gap: 0; min-width: 0; }
+.closing-workspace-main { display: grid; gap: 14px; min-width: 0; padding: 16px 20px 0; }
+.closing-tabpanel { display: grid; gap: 14px; min-width: 0; }
+.closing-tabpanel[hidden] { display: none; }
+
+.closing-band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
+  background: var(--border); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.closing-band-cell { display: grid; gap: 2px; align-content: center; min-width: 0; min-height: 44px;
+  padding: 10px 12px; border: 0; border-radius: 0; background: #FFFFFF; text-align: left;
+  font-weight: 400; transition: background-color .15s ease, transform .15s ease; }
+.closing-band-cell:hover { background: var(--page); }
+.closing-band-cell:active { transform: translateY(1px); }
+.closing-band-cell[aria-pressed="true"] { background: var(--tint);
+  box-shadow: inset 0 0 0 2px var(--wine); }
+.closing-band-cell:focus-visible { outline: 2px solid var(--wine); outline-offset: -4px; }
+.closing-band-label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; }
+.closing-band-value { color: var(--ink); font-size: 20px; font-weight: 700; line-height: 1.2;
+  letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.closing-band-value.neg { color: #991515; }
+.closing-band-value.pos { color: #047857; }
+.closing-band-value.warn, .closing-band-value.mixed { color: #805400; }
+.closing-band-value.zero { color: var(--muted); }
+.closing-band-sub { color: var(--muted); font-size: 11px; line-height: 14px;
+  font-variant-numeric: tabular-nums; }
+
+.closing-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border); }
+.closing-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 10px 12px; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease, transform .15s ease; }
+.closing-tabs button:hover { background: var(--tint); color: var(--wine); }
+.closing-tabs button:active { transform: none; }
+.closing-tabs button[aria-selected="true"] { background: var(--tint); color: var(--wine);
+  font-weight: 600; border-bottom-color: var(--wine); }
+.closing-tabs button:focus-visible { outline: 2px solid var(--wine); outline-offset: -3px; }
+.closing-tabs .closing-tag { margin-left: 8px; }
+
+/* Caja y fondo: the cash rail and the purchase-fund envelope sit side by side from 1200px up and
+   stack under it. */
+.closing-caja-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
+  align-items: start; min-width: 0; }
+.closing-caja-grid .closing-rail { position: static; }
+.closing-caja-grid .closing-rail > .closing-panel { height: 100%; }
+
+.closing-bar { padding: 12px 20px; border: 0; border-top: 1px solid var(--border);
+  border-radius: 0 0 4px 4px; }
+
+@media (max-width: 1200px) {
+  .closing-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1199px) {
+  .closing-caja-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1023px) {
+  .closing-workspace-main { padding: 14px 16px 0; }
+  .closing-band-value { font-size: 18px; }
+}
+@media (max-width: 767px) {
+  .closing-selected-head { padding: 12px 14px; }
+  .closing-selected > .closing-selected-note,
+  .closing-selected > .closing-note { padding: 8px 14px 0; }
+  .closing-selected-closed { padding: 12px 14px 0; }
+  .closing-workspace-main { padding: 12px 14px 0; gap: 12px; }
+  .closing-band-cell { padding: 10px; }
+  .closing-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin;
+    scrollbar-color: var(--muted) var(--page); }
+  .closing-tabs button { flex: 0 0 auto; }
+  .closing-bar { padding: 12px 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-band-cell, .closing-tabs button { transition: none; }
+  .closing-band-cell:active, .closing-tabs button:active { transform: none; }
+}

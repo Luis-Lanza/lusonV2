@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { validSearch, type Location } from '../../domains/model';
 import {
   canonicalCorrection, canonicalCountPayload, canonicalDrawerPayload, closingAccountLabel,
-  closingAcceptedCorrections, closingAddLine, closingBalanceStrip, closingBalancesLabel,
+  closingAcceptedCorrections, closingAddLine,
   closingBlockReason, closingBlockers,
   closingBoardLastActionText, closingBoardPageSizes, closingBoardStatusGroups,
   closingCatalogueEmpty, closingCatalogueHelp, closingCatalogueHeldTag, closingCatalogueListedTag,
@@ -21,7 +21,7 @@ import {
   closingMaterialReading, closingMaterialSeed,
   closingMaterialShelfHelp, closingMaterialSignedText, closingMaterialWireText,
   closingMoneyText, closingMomentText, closingObservationMessage,
-  closingPendingCorrection, closingPeriod,
+  closingPendingCorrection, closingPendingBatteryCount, closingPeriod,
   closingPeriodLabel,
   closingQuantityMessage, closingQuantityText, closingRateText, closingRail,
   closingRemoveLine, closingSearchMessage, closingSheetRows, closingSheetVariantIDs,
@@ -30,8 +30,7 @@ import {
   closingEvidencePath, closingEvidenceText,
   closingExpenseEffect, closingExpenseMotive, closingExpenseNote,
   closingMovementTotalLabel,
-  closingSeedQuantity, closingOfferedTabs, closingTabAfter, closingTabLabels, closingTabMarker,
-  closingTabsLabel,
+  closingSeedQuantity, closingTabsLabel,
   correctionDraftFrom, drawerDraftFrom,
   drawerView,
   emptyDrawerDraft, emptyMaterialDraft, emptyPurchaseFundDraft, filterClosingBoardRows,
@@ -39,7 +38,7 @@ import {
   materialDraftFrom, purchaseFundDraftFrom, purchaseFundView,
   type Closing, type ClosingBoardPage, type ClosingBoardRow, type ClosingBoardStatusFilter,
   type ClosingCatalogueVariant, type ClosingCountLine, type ClosingMaterialRow,
-  type ClosingMaterialUnit, type ClosingRail, type ClosingStatus, type ClosingTab,
+  type ClosingMaterialUnit, type ClosingRail, type ClosingStatus,
   type CorrectionDraft, type CorrectionBody,
   type CountPayloadLine, type DrawerDraft, type DrawerPayload, type MaterialDraft, type PurchaseFundDraft,
 } from './model';
@@ -104,6 +103,32 @@ function boardDifferenceTone(cents: bigint | null): string {
   return cents < 0n ? 'neg' : 'pos';
 }
 
+/** The four panels of the selected settlement (T4, S6): count, cash-and-fund, materials, corrections. */
+type WorkspaceTab = 'conteo' | 'caja' | 'materiales' | 'correcciones';
+const workspaceTabOrder: readonly WorkspaceTab[] = Object.freeze([
+  'conteo', 'caja', 'materiales', 'correcciones']);
+const workspaceTabLabels: Readonly<Record<WorkspaceTab, string>> = Object.freeze({
+  conteo: 'Conteo de baterías', caja: 'Caja y fondo', materiales: 'Materiales',
+  correcciones: 'Correcciones',
+});
+
+/** The workspace offers Correcciones only for a closed settlement, as it always did. */
+function workspaceOfferedTabs(closed: boolean): readonly WorkspaceTab[] {
+  return closed ? workspaceTabOrder : workspaceTabOrder.filter(key => key !== 'correcciones');
+}
+
+/** Arrow keys wrap around the offered panels; Home and End jump to the first and last. */
+function workspaceTabAfter(tab: WorkspaceTab, key: string,
+  offered: readonly WorkspaceTab[]): WorkspaceTab | null {
+  if (offered.length === 0) return null;
+  if (key === 'Home') return offered[0];
+  if (key === 'End') return offered[offered.length - 1];
+  if (key !== 'ArrowRight' && key !== 'ArrowLeft') return null;
+  const index = offered.indexOf(tab);
+  if (index < 0) return null;
+  return offered[(index + (key === 'ArrowRight' ? 1 : offered.length - 1)) % offered.length];
+}
+
 function sameDrawer(left: DrawerDraft, right: DrawerDraft, leftEnvelope: PurchaseFundDraft,
   rightEnvelope: PurchaseFundDraft): boolean {
   return left.counted === right.counted && left.contribution === right.contribution
@@ -165,7 +190,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const [resumed, setResumed] = useState<number | null>(null);
   const [closedView, setClosedView] = useState<number | null>(null);
   const [closing, setClosing] = useState<Closing | null>(null);
-  const [tab, setTab] = useState<ClosingTab>('caja');
+  const [tab, setTab] = useState<WorkspaceTab>('conteo');
   // Whether the branch has a commission the warehouse fixed: read beside the document because
   // the document carries the rate it froze, not the one configured for the next proposal (S5).
   const [commissionMissing, setCommissionMissing] = useState(false);
@@ -206,8 +231,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   // detail read below skips exactly that one key and never fetches it twice.
   const skipDetail = useRef<string | null>(null);
   // The roving tab index of the tabs: the tabs are navigation, never two life cycles (S10).
-  const tabButtons = useRef<Record<ClosingTab, HTMLButtonElement | null>>(
-    { caja: null, chatarra: null, correcciones: null });
+  const tabButtons = useRef<Record<WorkspaceTab, HTMLButtonElement | null>>(
+    { conteo: null, caja: null, materiales: null, correcciones: null });
 
   useEffect(() => {
     const flight = lifetime.current;
@@ -574,7 +599,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
    * model the screens share with the purchases tabs: the focus follows the tab the arrow selects.
    */
   function moveTab(event: KeyboardEvent<HTMLDivElement>) {
-    const next = closingTabAfter(activeTab, event.key, offeredTabs);
+    const next = workspaceTabAfter(activeTab, event.key, offeredTabs);
     if (next === null) return;
     event.preventDefault();
     setTab(next);
@@ -623,17 +648,6 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   // that are about to travel with the drawer (S7, S8, S9).
   const materialReading = closingMaterialReading(closing === null ? [] : closingMaterialLines(closing),
     materials);
-  // The three balances above the tabs: the drawer, the envelope and the materials, live over the
-  // draft and never summed into one another (S13).
-  const balances = closingBalanceStrip({
-    cash_counted_cents: view === null ? null : view.counted_cents,
-    cash_expected_cents: view === null ? 0n : view.expected_cents,
-    cash_difference_cents: view === null ? null : view.difference_cents,
-    fund_counted_cents: fundView === null ? null : fundView.counted_cents,
-    fund_expected_cents: fundView === null ? null : fundView.expected_cents,
-    fund_difference_cents: fundView === null ? null : fundView.difference_cents,
-    materials: materialReading,
-  });
   const unsaved = closing !== null
     && (changed.length > 0 || added.length > 0 || materialReading.unsaved
       || !sameDrawer(draft, drawerDraftFrom(closing), envelope, purchaseFundDraftFrom(closing)));
@@ -686,10 +700,26 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const pendingCorrection = closing === null ? null : closingPendingCorrection(closing);
   // The corrections are a fact of a settlement that is `closed`, so a live one does not offer that
   // tab at all and the sheets keep the room the panel used to take below them (S16).
-  const offeredTabs = closingOfferedTabs(closing !== null && closing.status === 'closed');
-  // A selection left on a tab this settlement does not offer falls back to the drawer, so one panel
-  // is always the one the operator is reading.
-  const activeTab: ClosingTab = offeredTabs.includes(tab) ? tab : 'caja';
+  const offeredTabs = workspaceOfferedTabs(closing !== null && closing.status === 'closed');
+  // A selection left on a tab this settlement does not offer falls back to the count sheet, so one
+  // panel is always the one the operator is reading.
+  const activeTab: WorkspaceTab = offeredTabs.includes(tab) ? tab : 'conteo';
+  const pendingCount = closing === null ? 0 : closingPendingBatteryCount(closing.count_lines);
+  const pendingText = `${pendingCount} ${pendingCount === 1 ? 'pendiente' : 'pendientes'}`;
+  const cashDifferenceText = liveDifference === null ? 'Sin contar'
+    : liveDifference === 0n ? closingDifferenceName(liveDifference) : closingSignedText(liveDifference);
+  const cashDifferenceNameText = liveDifference === null ? 'Sin contar'
+    : closingDifferenceName(liveDifference);
+  const cashDifferenceTone = liveDifference === null || liveDifference === 0n ? 'zero'
+    : liveDifference < 0n ? 'neg' : 'pos';
+  const cashBadgeTone = liveDifference === null || liveDifference === 0n ? ''
+    : liveDifference < 0n ? 'short' : 'ok';
+  const materialsBadgeTone = materialReading.difference
+    ? materialReading.tone === 'neg' ? 'short' : materialReading.tone === 'pos' ? 'ok' : 'warn'
+    : '';
+  const fundNewText = fundView === null ? 'Sin sobre'
+    : fundView.new_cents === null ? 'Sin declarar' : closingMoneyText(fundView.new_cents);
+  const fundExpectedText = fundView === null ? 'Sin sobre' : closingMoneyText(fundView.expected_cents);
   const correctedAmounts = closing === null ? [] : closingCorrectedAmounts(closing);
   const correctedCounts = closing === null ? [] : closingCorrectedCounts(closing);
   const correctedMaterials = closing === null ? [] : closingCorrectedMaterials(closing);
@@ -854,14 +884,19 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         <div>
           <small>RENDICIÓN SELECCIONADA</small>
           <h2 id="closing-selected-title">{closing === null
-            ? 'Rendición de cuentas' : `Rendición de cuentas · ${closing.branch_name}`}</h2>
+            ? 'Rendición de cuentas'
+            : `${closing.branch_name} · ${closingStatusLabels[closing.status]}`}</h2>
+          {closing !== null && period !== null && <p className="closing-selected-meta">
+            Período <span>{closingPeriodLabel(period)}</span>
+            {' · '}última acción <span>{closingBoardLastActionText(closing)}</span>
+          </p>}
         </div>
         {closing !== null && <div className="closing-selected-tags">
+          {closingIsLive(closing.status) && <span className="closing-tag frozen">Sucursal congelada</span>}
           <span className={`closing-tag ${closingIsLive(closing.status) ? 'live' : 'closed'}`}>
             {closingStatusLabels[closing.status]}
           </span>
-          {period !== null && <span className="closing-tag period">{closingPeriodLabel(period)}</span>}
-          {closingIsLive(closing.status) && <span className="closing-tag frozen">Sucursal congelada</span>}
+          <span className={`closing-tag ${pendingCount > 0 ? 'warn' : ''}`}>{pendingText}</span>
         </div>}
       </header>
       {closing !== null && period !== null && period.empty
@@ -890,42 +925,80 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         && <p className="closing-muted">Elegí una rendición de la bandeja para abrirla en esta región.</p>}
 
     {closing !== null && rail !== null && view !== null && <>
-      {/* S13: the three balances above the tabs. Each one names its difference — or says there is
-          none — in its own unit, and each one selects the tab it belongs to, so the warehouse
-          verifies without changing tabs. A kilogram is never added to a peso or to a unit. */}
-      <fieldset className="closing-balances" aria-label={closingBalancesLabel}>
-        {balances.map(balance => <button key={balance.key} type="button"
-          className={`closing-balance ${balance.tone}`} aria-pressed={activeTab === balance.tab}
-          onClick={() => setTab(balance.tab)}>
-          <small>{balance.label}</small>
-          <strong className={balance.tone}>{balance.value}</strong>
-          <em>{balance.detail}</em>
-        </button>)}
-      </fieldset>
+      <div className="closing-workspace-body">
+        <div className="closing-workspace-main">
+      {/* The four measurable facts of the selected settlement (S6): each one is a button that
+          selects the panel it belongs to, with its true reading in words and in its own unit. */}
+      <div className="closing-band" role="group" aria-label="Resumen de la rendición seleccionada">
+        <button type="button" className="closing-band-cell"
+          aria-pressed={activeTab === 'conteo'} aria-controls="closing-panel-conteo"
+          aria-label={`Baterías pendientes: ${pendingText}`}
+          onClick={() => setTab('conteo')}>
+          <span className="closing-band-label">Baterías pendientes</span>
+          <strong className={`closing-band-value ${pendingCount > 0 ? 'warn' : 'zero'}`}>
+            {pendingCount}
+          </strong>
+        </button>
+        <button type="button" className="closing-band-cell"
+          aria-pressed={activeTab === 'caja'} aria-controls="closing-panel-caja"
+          aria-label={`Diferencia de caja: ${cashDifferenceText}${liveDifference !== null
+            && liveDifference !== 0n ? `, ${cashDifferenceNameText}` : ''}`}
+          onClick={() => setTab('caja')}>
+          <span className="closing-band-label">Diferencia de caja</span>
+          <strong className={`closing-band-value ${cashDifferenceTone}`}>
+            {cashDifferenceText}
+          </strong>
+        </button>
+        <button type="button" className="closing-band-cell"
+          aria-pressed={activeTab === 'materiales'} aria-controls="closing-panel-materiales"
+          aria-label={`Materiales: ${materialReading.value}`}
+          onClick={() => setTab('materiales')}>
+          <span className="closing-band-label">Materiales</span>
+          <strong className={`closing-band-value ${materialReading.tone}`}>
+            {materialReading.value}
+          </strong>
+        </button>
+        <button type="button" className="closing-band-cell"
+          aria-pressed={activeTab === 'caja'} aria-controls="closing-panel-caja"
+          aria-label={fundView === null ? `Fondo de compras: ${fundNewText}`
+            : `Fondo de compras: ${fundNewText}, esperado ${fundExpectedText}`}
+          onClick={() => setTab('caja')}>
+          <span className="closing-band-label">Fondo de compras</span>
+          <strong className="closing-band-value">{fundNewText}</strong>
+          {fundView !== null && <span className="closing-band-sub">
+            {`esperado ${fundExpectedText}`}
+          </span>}
+        </button>
+      </div>
 
-      {/* One settlement, one closure, one acceptance: the tabs are navigation (S10). The marker
-          of a tab is the difference of its accounts in words, never a bare dot (S13), and the
-          corrections tab states the correction that waits for the branch (S16). */}
+      {/* One settlement, one closure, one acceptance: the tabs are navigation over the same
+          document (S10). Each tab carries the difference or the pending fact of its account in
+          words, never a bare dot, and only the selected panel is visible (S6, S13). */}
       <div className="closing-tabs" role="tablist" aria-label={closingTabsLabel} onKeyDown={moveTab}>
         {offeredTabs.map(key => {
-          const marker = closingTabMarker(balances, key, pendingCorrection);
+          const badge = key === 'conteo' ? { text: pendingText, tone: pendingCount > 0 ? 'warn' : '' }
+            : key === 'caja' ? { text: cashDifferenceText, tone: cashBadgeTone }
+            : key === 'materiales'
+              ? { text: materialReading.value, tone: materialsBadgeTone }
+              : pendingCorrection !== null
+                ? { text: 'Corrección pendiente', tone: 'warn' }
+                : null;
           return <button key={key} type="button" role="tab" id={`closing-tab-${key}`}
             aria-selected={activeTab === key} aria-controls={`closing-panel-${key}`}
             tabIndex={activeTab === key ? 0 : -1}
             ref={element => { tabButtons.current[key] = element; }}
             onClick={() => setTab(key)}>
-            {closingTabLabels[key]}
-            {marker !== null && <span className="closing-tab-marker">{marker}</span>}
+            {workspaceTabLabels[key]}
+            {badge !== null && <span className={`closing-tag ${badge.tone}`}>{badge.text}</span>}
           </button>;
         })}
       </div>
 
-      <div id="closing-panel-caja" role="tabpanel" aria-labelledby="closing-tab-caja"
-        hidden={activeTab !== 'caja'}>
-      <div className="closing-layout">
+      <div id="closing-panel-conteo" role="tabpanel" aria-labelledby="closing-tab-conteo"
+        className="closing-tabpanel" hidden={activeTab !== 'conteo'}>
         <section className="closing-panel" aria-labelledby="closing-count-title">
           <header className="closing-panel-head">
-            <h2 id="closing-count-title">Conteo de stock</h2>
+            <h2 id="closing-count-title">Conteo de baterías</h2>
             <span className={`closing-tag ${countReading.differing === 0 ? 'ok' : 'warn'}`}>
               {countTag}
             </span>
@@ -994,7 +1067,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           </section>}
           <div className="closing-table-wrap">
             <table className="closing-table">
-              <caption className="sr-only">Conteo de stock de {closing.branch_name}</caption>
+              <caption className="sr-only">Conteo de baterías de {closing.branch_name}</caption>
               <thead>
                 <tr>
                   <th scope="col">Artículo</th>
@@ -1055,7 +1128,11 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
             <b>fuera del sistema</b>: no lleva cantidad esperada porque la sucursal no la tenía.
           </p>
         </section>
+      </div>
 
+      <div id="closing-panel-caja" role="tabpanel" aria-labelledby="closing-tab-caja"
+        className="closing-tabpanel" hidden={activeTab !== 'caja'}>
+        <div className="closing-caja-grid">
         <aside className="closing-rail" aria-label="Números de la caja">
           <section className="closing-panel">
             <div className="closing-group">
@@ -1186,15 +1263,66 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
             </div>
           </section>
         </aside>
-      </div>
+          <aside className="closing-rail" aria-label="Números del fondo de compras">
+            <section className="closing-panel">
+              {/* The purchase fund is the branch's second envelope: counted apart from the drawer, fed
+                  by no sale and inside no cash identity (S1, S12). Its count and the amount the
+                  warehouse leaves are drafted here and travel in the same cash draft (S5, S6). */}
+              {fund !== null && fundView !== null
+                ? <div className="closing-group">
+                  <h2>Fondo de compras</h2>
+                  <dl className="closing-summary">
+                    <div><dt>Saldo heredado</dt><dd>{closingMoneyText(fund.opening_cents)}</dd></div>
+                    <div><dt>Compras del período</dt>
+                      <dd>{closingSignedText(-fund.purchases_cash_cents)}</dd></div>
+                    <div className="total"><dt>Fondo esperado</dt>
+                      <dd>{closingMoneyText(fundView.expected_cents)}</dd></div>
+                  </dl>
+                  <div className="closing-field">
+                    <label htmlFor="closing-purchase-counted">Fondo contado (Bs)</label>
+                    {editable
+                      ? <input id="closing-purchase-counted" inputMode="decimal" value={envelope.counted}
+                        onChange={event => setEnvelope(current => ({ ...current, counted: event.target.value }))} />
+                      : <strong>{fundView.counted_cents === null ? 'Sin contar'
+                        : closingMoneyText(fundView.counted_cents)}</strong>}
+                    <div className="closing-difference">
+                      <small>Diferencia</small>
+                      <strong className={fundView.difference_cents === null
+                        || fundView.difference_cents === 0n ? 'zero'
+                        : fundView.difference_cents < 0n ? 'neg' : 'pos'} aria-live="polite">
+                        <span>{fundView.difference_cents === null ? 'Sin contar'
+                          : closingSignedText(fundView.difference_cents)}</span>
+                        {fundView.difference_cents !== null
+                          && <span className="closing-difference-name">
+                            {closingDifferenceName(fundView.difference_cents)}</span>}
+                      </strong>
+                    </div>
+                    {fundView.problem !== '' && <small className="closing-muted">{fundView.problem}</small>}
+                  </div>
+                  <div className="closing-field">
+                    <label htmlFor="closing-purchase-cash">Monto nuevo que dejás (Bs)</label>
+                    {editable
+                      ? <input id="closing-purchase-cash" inputMode="decimal" value={envelope.cash}
+                        onChange={event => setEnvelope(current => ({ ...current, cash: event.target.value }))} />
+                      : <strong>{fundView.new_cents === null ? 'Sin declarar'
+                        : closingMoneyText(fundView.new_cents)}</strong>}
+                    <small className="closing-muted">{closingEnvelopeNewHelp}</small>
+                  </div>
+                  <small className="closing-muted">{closingEnvelopeApartHelp}</small>
+                </div>
+                : <div className="closing-group">
+                  <h2>Fondo de compras</h2>
+                  <p className="closing-muted">Esta rendición no publica el sobre del fondo de compras.</p>
+                </div>}
+            </section>
+          </aside>
+        </div>
       </div>
 
-      {/* The third account, read beside the envelope that bought it: the materials of the period
-          against what the shelf holds, and the fund the warehouse counted and leaves behind. Both
-          are one account of the same settlement, never a second life cycle (S10, S14). */}
-      <div id="closing-panel-chatarra" role="tabpanel" aria-labelledby="closing-tab-chatarra"
-        hidden={activeTab !== 'chatarra'}>
-        <div className="closing-layout">
+      {/* The materials of the period against what the shelf holds (S7, S8, S9): the third account
+          lives in its own panel now, beside the fund that bought it but never inside it. */}
+      <div id="closing-panel-materiales" role="tabpanel" aria-labelledby="closing-tab-materiales"
+        className="closing-tabpanel" hidden={activeTab !== 'materiales'}>
           <section className="closing-panel closing-materials-panel" aria-labelledby="closing-materials-title">
             <header className="closing-panel-head">
               <h2 id="closing-materials-title">Materiales rendidos</h2>
@@ -1284,68 +1412,14 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                 <p className="closing-help">{materialReading.delivery} {closingMaterialDeliveryHelp}</p>
               </>}
           </section>
-
-          <aside className="closing-rail" aria-label="Números del fondo de compras">
-            <section className="closing-panel">
-              {/* The purchase fund is the branch's second envelope: counted apart from the drawer, fed
-                  by no sale and inside no cash identity (S1, S12). Its count and the amount the
-                  warehouse leaves are drafted here and travel in the same cash draft (S5, S6). */}
-              {fund !== null && fundView !== null
-                ? <div className="closing-group">
-                  <h2>Fondo de compras</h2>
-                  <dl className="closing-summary">
-                    <div><dt>Saldo heredado</dt><dd>{closingMoneyText(fund.opening_cents)}</dd></div>
-                    <div><dt>Compras del período</dt>
-                      <dd>{closingSignedText(-fund.purchases_cash_cents)}</dd></div>
-                    <div className="total"><dt>Fondo esperado</dt>
-                      <dd>{closingMoneyText(fundView.expected_cents)}</dd></div>
-                  </dl>
-                  <div className="closing-field">
-                    <label htmlFor="closing-purchase-counted">Fondo contado (Bs)</label>
-                    {editable
-                      ? <input id="closing-purchase-counted" inputMode="decimal" value={envelope.counted}
-                        onChange={event => setEnvelope(current => ({ ...current, counted: event.target.value }))} />
-                      : <strong>{fundView.counted_cents === null ? 'Sin contar'
-                        : closingMoneyText(fundView.counted_cents)}</strong>}
-                    <div className="closing-difference">
-                      <small>Diferencia</small>
-                      <strong className={fundView.difference_cents === null
-                        || fundView.difference_cents === 0n ? 'zero'
-                        : fundView.difference_cents < 0n ? 'neg' : 'pos'} aria-live="polite">
-                        <span>{fundView.difference_cents === null ? 'Sin contar'
-                          : closingSignedText(fundView.difference_cents)}</span>
-                        {fundView.difference_cents !== null
-                          && <span className="closing-difference-name">
-                            {closingDifferenceName(fundView.difference_cents)}</span>}
-                      </strong>
-                    </div>
-                    {fundView.problem !== '' && <small className="closing-muted">{fundView.problem}</small>}
-                  </div>
-                  <div className="closing-field">
-                    <label htmlFor="closing-purchase-cash">Monto nuevo que dejás (Bs)</label>
-                    {editable
-                      ? <input id="closing-purchase-cash" inputMode="decimal" value={envelope.cash}
-                        onChange={event => setEnvelope(current => ({ ...current, cash: event.target.value }))} />
-                      : <strong>{fundView.new_cents === null ? 'Sin declarar'
-                        : closingMoneyText(fundView.new_cents)}</strong>}
-                    <small className="closing-muted">{closingEnvelopeNewHelp}</small>
-                  </div>
-                  <small className="closing-muted">{closingEnvelopeApartHelp}</small>
-                </div>
-                : <div className="closing-group">
-                  <h2>Fondo de compras</h2>
-                  <p className="closing-muted">Esta rendición no publica el sobre del fondo de compras.</p>
-                </div>}
-            </section>
-          </aside>
-        </div>
       </div>
 
       {/* The corrections of a closed settlement: their own tab, so the two sheets keep the room
           they need while the warehouse counts. The panel is exactly the one that used to sit below
           them, and the tab that carries it says so while a correction waits (S16). */}
       {closing.status === 'closed' && <div id="closing-panel-correcciones" role="tabpanel"
-        aria-labelledby="closing-tab-correcciones" hidden={activeTab !== 'correcciones'}>
+        aria-labelledby="closing-tab-correcciones" className="closing-tabpanel"
+        hidden={activeTab !== 'correcciones'}>
         <section className="closing-panel closing-corrections"
           aria-labelledby="closing-corrections-title">
         <header className="closing-panel-head">
@@ -1572,6 +1646,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         </section>
       </div>}
 
+        </div>
+
       <section className="closing-bar" aria-label="Acciones de la rendición">
         <div className="closing-bar-state">
           <span className={`closing-tag ${countReading.differing === 0 ? 'ok' : 'warn'}`}>
@@ -1590,9 +1666,10 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
         <div className="closing-bar-action">
           <button type="button" disabled={busy || !editable} onClick={() => void save()}>Guardar borrador</button>
           <button type="button" className="primary" disabled={busy || blocked} aria-describedby={reasonID}
-            onClick={() => void propose()}>Proponer a la sucursal</button>
+            onClick={() => void propose()}>Proponer rendición</button>
         </div>
       </section>
+      </div>
     </>}
     </section>
   </section>;
