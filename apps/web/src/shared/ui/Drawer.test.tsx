@@ -38,10 +38,17 @@ describe('shared Drawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Abrir panel' }));
     const dialog = screen.getByRole('dialog', { name: 'Editar precios' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).not.toHaveClass('ui-drawer-wide');
     expect(dialog).toHaveTextContent('Sucursal A');
     expect(screen.getByText('Contenido del panel')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Guardar' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Cerrar' })).toBeVisible();
+  });
+
+  it('marks only the wide variant with its own class, leaving the default drawer unchanged', () => {
+    render(<Drawer open onClose={() => {}} wide title="Nuevo producto"><p>Campos</p></Drawer>);
+    const dialog = screen.getByRole('dialog', { name: 'Nuevo producto' });
+    expect(dialog).toHaveClass('ui-drawer', 'ui-drawer-wide');
   });
 
   it('moves focus inside, traps Tab and Shift+Tab, and restores it to the trigger on close', () => {

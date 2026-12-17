@@ -378,24 +378,27 @@ export default function CatalogPrices({ csrf, brands = [], fetcher = globalThis.
       <div className="catalog-form">
         <div>
           <div className={current.kind === 'battery' ? 'catalog-pair catalog-pair-three' : 'catalog-pair'}>
-            <label htmlFor={`catalog-min-${current.catalog_entry_id}`}>Precio mínimo de venta
+            <label htmlFor={`catalog-min-${current.catalog_entry_id}`}>
+              <span className="catalog-field-label">Precio mínimo de venta</span>
               <input id={`catalog-min-${current.catalog_entry_id}`} inputMode="decimal" value={open.draft.min}
                 aria-describedby={`catalog-amounts-${current.catalog_entry_id}`} disabled={busy}
                 onChange={event => edit({ min: event.target.value })} />
             </label>
-            <label htmlFor={`catalog-suggested-${current.catalog_entry_id}`}>Precio sugerido de venta
+            <label htmlFor={`catalog-suggested-${current.catalog_entry_id}`}>
+              <span className="catalog-field-label">Precio sugerido de venta</span>
               <input id={`catalog-suggested-${current.catalog_entry_id}`} inputMode="decimal" value={open.draft.suggested}
                 aria-describedby={`catalog-amounts-${current.catalog_entry_id}`} disabled={busy}
                 onChange={event => edit({ suggested: event.target.value })} />
             </label>
             {/* The third amount is the warehouse's own: a battery is the unit, not a branch. */}
             {current.kind === 'battery' && <div className="catalog-amount">
-              <label htmlFor={`catalog-wholesale-${current.catalog_entry_id}`}>Precio mayorista
-                <input id={`catalog-wholesale-${current.catalog_entry_id}`} inputMode="decimal" placeholder="—"
-                  value={open.draft.wholesale} disabled={busy}
-                  aria-describedby={`catalog-wholesale-hint-${current.catalog_entry_id}`}
-                  onChange={event => edit({ wholesale: event.target.value })} />
+              <label htmlFor={`catalog-wholesale-${current.catalog_entry_id}`}>
+                <span className="catalog-field-label">Precio mayorista</span>
               </label>
+              <input id={`catalog-wholesale-${current.catalog_entry_id}`} inputMode="decimal" placeholder="—"
+                value={open.draft.wholesale} disabled={busy}
+                aria-describedby={`catalog-wholesale-hint-${current.catalog_entry_id}`}
+                onChange={event => edit({ wholesale: event.target.value })} />
               <span className="catalog-field-mark">Sólo el Almacén</span>
             </div>}
           </div>

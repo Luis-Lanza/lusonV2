@@ -319,7 +319,7 @@ export default function CatalogOtherProducts({ csrf, fetcher = globalThis.fetch 
     </section>
     {createOpen && <Drawer open onClose={closeCreate} title="Nuevo producto"
       subtitle="Nombre del producto y sus campos. El identificador lo asigna el servidor; el nombre es único entre los productos activos."
-      busy={busy} panelId="catalog-other-products-create-drawer" className="catalog-other-products-drawer"
+      busy={busy} wide panelId="catalog-other-products-create-drawer" className="catalog-other-products-drawer"
       initialFocusSelector="#catalog-other-products-name"
       footer={<>
         <button type="button" className="catalog-cancel" disabled={busy} onClick={closeCreate}>Cancelar</button>
@@ -343,7 +343,7 @@ export default function CatalogOtherProducts({ csrf, fetcher = globalThis.fetch 
     </Drawer>}
     {edit !== null && <Drawer key={edit.id} open onClose={closeEditor} title={`Editar ${editLabel}`}
       subtitle={<>Otros productos · {editingRow === null ? '' : catalogOtherFieldsCountLabel(editingRow.fields)}</>}
-      busy={busy} panelId={`catalog-other-products-edit-drawer-${edit.id}`} className="catalog-other-products-drawer"
+      busy={busy} wide panelId={`catalog-other-products-edit-drawer-${edit.id}`} className="catalog-other-products-drawer"
       initialFocusSelector={`#catalog-other-products-new-name-${edit.id}`}
       footer={<>
         <button type="button" className="catalog-cancel" disabled={busy} onClick={closeEditor}>Cancelar</button>

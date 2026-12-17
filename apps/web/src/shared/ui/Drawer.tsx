@@ -16,16 +16,19 @@ export interface DrawerProps {
   closeLabel?: string;
   panelId?: string;
   className?: string;
+  /** Wider panel for forms with multi-column rows; the default stays at 440px. */
+  wide?: boolean;
   footer?: ReactNode;
   children: ReactNode;
 }
 
 /**
- * The lateral drawer shared by the catalogue: 440px on the right, dimmed backdrop,
- * trapped focus, Escape/backdrop close and focus return to the trigger.
+ * The lateral drawer shared by the catalogue: 440px on the right (or the wide
+ * variant for multi-column forms), dimmed backdrop, trapped focus,
+ * Escape/backdrop close and focus return to the trigger.
  */
 export default function Drawer({ open, onClose, title, subtitle, busy = false, initialFocusSelector,
-  closeLabel = 'Cerrar', panelId, className, footer, children }: DrawerProps) {
+  closeLabel = 'Cerrar', panelId, className, wide = false, footer, children }: DrawerProps) {
   const panelRef = useRef<HTMLElement>(null);
   const titleId = useId();
   useDialogFocus(open, panelRef, busy, onClose, initialFocusSelector);
@@ -34,7 +37,7 @@ export default function Drawer({ open, onClose, title, subtitle, busy = false, i
     onClick={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <section ref={panelRef} id={panelId} tabIndex={-1} role="dialog" aria-modal="true"
       aria-labelledby={titleId} aria-busy={busy}
-      className={'ui-drawer' + (className === undefined ? '' : ` ${className}`)}>
+      className={'ui-drawer' + (wide ? ' ui-drawer-wide' : '') + (className === undefined ? '' : ` ${className}`)}>
       <header className="ui-drawer-head">
         <div>
           <h2 id={titleId}>{title}</h2>

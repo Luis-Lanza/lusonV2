@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import {
   createOtherProduct, expect, findOtherProduct, openCatalogOtherProducts, otherProductByName, test, uniqueTag,
   warehouseRole, warehouseSessionState,
@@ -126,6 +127,119 @@ test('el Almacén edita un producto y la edición reemplaza sus campos', async (
   expect(persisted.id).toBe(product.id);
   expect(persisted.fields).toEqual([{ name: 'volumen en L', kind: 'number', number: '7.5', unit: 'L' }]);
 });
+
+const intersects = (a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number }) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+const horizontalOverflow = async (locator: Locator) => locator.evaluate(element => ({
+  clientWidth: element.clientWidth,
+  scrollWidth: element.scrollWidth,
+}));
+
+const tipoSelectMetrics = async (select: Locator) => select.evaluate(element => {
+  const style = getComputedStyle(element);
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d')!;
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const optionText = Math.max(...[...(element as HTMLSelectElement).options]
+    .map(option => context.measureText(option.text).width));
+  const horizontalChrome = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+    + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth) + 24;
+  return {
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+    width: element.getBoundingClientRect().width,
+    needed: optionText + horizontalChrome,
+  };
+});
+
+test('el drawer de «Nuevo producto» es ancho en escritorio, no solapa sus campos y apila en 390px',
+  async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await openCatalogOtherProducts(page);
+    await page.getByRole('button', { name: 'Nuevo producto' }).click();
+    const create = page.getByRole('dialog', { name: 'Nuevo producto' });
+    await expect(create).toBeVisible();
+
+    // En escritorio el drawer de otros productos es más ancho que el estándar de 440 px.
+    const dialogBox = await create.boundingBox();
+    expect(dialogBox).not.toBeNull();
+    expect(dialogBox!.width).toBeGreaterThanOrEqual(600);
+    expect(dialogBox!.width).toBeLessThanOrEqual(760);
+
+    const first = create.getByRole('group', { name: 'Campo 1' });
+    const fields = create.locator('fieldset.catalog-field-rows');
+    const row = first;
+    for (const surface of [create, fields, row]) {
+      const overflow = await horizontalOverflow(surface);
+      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+    }
+
+    // Las etiquetas y los campos de Unidad y Valor no se solapan ni se recortan.
+    const unitLabel = first.locator('label').filter({ hasText: 'Unidad (opcional)' });
+    const valueLabel = first.locator('label').filter({ hasText: 'Valor' });
+    const unitField = first.getByLabel('Unidad (opcional)');
+    const valueField = first.getByLabel('Valor');
+    const [unitLabelBox, valueLabelBox, unitFieldBox, valueFieldBox] = await Promise.all([
+      unitLabel.boundingBox(), valueLabel.boundingBox(), unitField.boundingBox(), valueField.boundingBox(),
+    ]);
+    expect(unitLabelBox).not.toBeNull();
+    expect(valueLabelBox).not.toBeNull();
+    expect(unitFieldBox).not.toBeNull();
+    expect(valueFieldBox).not.toBeNull();
+    expect(intersects(unitLabelBox!, valueLabelBox!)).toBe(false);
+    expect(intersects(unitFieldBox!, valueFieldBox!)).toBe(false);
+    for (const label of [unitLabel, valueLabel, first.locator('label').filter({ hasText: 'Nombre del campo' }),
+      first.locator('label').filter({ hasText: 'Tipo' })]) {
+      const overflow = await horizontalOverflow(label);
+      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+    }
+
+    // El select Tipo muestra «Número» y «Texto» completos, sin recortar.
+    const kind = first.getByLabel('Tipo');
+    const metrics = await tipoSelectMetrics(kind);
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+    expect(metrics.width).toBeGreaterThanOrEqual(metrics.needed);
+    await expect(kind).toHaveValue('number');
+
+    // En 390 px el drawer ocupa el ancho, no desborda y los campos se apilan en vertical.
+    await page.keyboard.press('Escape');
+    await expect(create).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Nuevo producto' }).click();
+    const narrow = page.getByRole('dialog', { name: 'Nuevo producto' });
+    await expect(narrow).toBeVisible();
+    const narrowBox = await narrow.boundingBox();
+    expect(narrowBox).not.toBeNull();
+    expect(narrowBox!.x).toBe(0);
+    expect(narrowBox!.width).toBeCloseTo(390, 0);
+    const pageOverflow = await page.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(pageOverflow.scrollWidth).toBeLessThanOrEqual(pageOverflow.clientWidth);
+    const narrowRow = narrow.getByRole('group', { name: 'Campo 1' });
+    for (const surface of [narrow, narrow.locator('fieldset.catalog-field-rows'), narrowRow]) {
+      const overflow = await horizontalOverflow(surface);
+      expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth);
+    }
+    const stackedFields = await Promise.all([
+      narrowRow.getByLabel('Nombre del campo').boundingBox(),
+      narrowRow.getByLabel('Tipo').boundingBox(),
+      narrowRow.getByLabel('Unidad (opcional)').boundingBox(),
+      narrowRow.getByLabel('Valor').boundingBox(),
+      narrowRow.getByRole('button', { name: 'Quitar campo 1' }).boundingBox(),
+    ]);
+    stackedFields.forEach(box => expect(box).not.toBeNull());
+    for (let index = 1; index < stackedFields.length; index += 1) {
+      expect(stackedFields[index]!.y).toBeGreaterThanOrEqual(stackedFields[index - 1]!.y + stackedFields[index - 1]!.height);
+    }
+    const narrowUnitLabel = narrowRow.locator('label').filter({ hasText: 'Unidad (opcional)' });
+    const narrowValueLabel = narrowRow.locator('label').filter({ hasText: 'Valor' });
+    expect(intersects((await narrowUnitLabel.boundingBox())!, (await narrowValueLabel.boundingBox())!)).toBe(false);
+  });
 
 test('el Almacén retira un producto y el catálogo deja de publicarlo', async ({ page, api }) => {
   const warehouse = await api.as(warehouseRole);
