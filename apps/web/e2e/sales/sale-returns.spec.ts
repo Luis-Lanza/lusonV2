@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import {
-  addBattery, addUnit, arrangeCustomer, arrangeSellableBattery, branchA, chargeButton, counterCart,
+  addBattery, addUnit, arrangeCustomer, arrangeSellableBattery, branchA, chargeButton, confirmCharge, counterCart,
   counterProblem, expect, fillCustomer, historyRow, issuedPanel, lineTotal, money, openCounter, openHistory,
   openReturn, payCash, returnButton, returnChoice, returnConfirm, returnMoney, returnMotive,
   returnNotice, returnQuantity, saleDetail, salesSearch, test, uniqueSerial, warehouseRole, writeSerial,
@@ -112,6 +112,7 @@ async function sellOne(page: Page, battery: CounterBattery, serial: string,
   await fillCustomer(page, customer);
   await expect(chargeButton(page)).toBeEnabled();
   await chargeButton(page).click();
+  await confirmCharge(page);
   await expect(issuedPanel(page)).toBeVisible();
   await expect(counterProblem(page)).toHaveCount(0);
 }
@@ -229,6 +230,7 @@ test('la devolución parcial devuelve una unidad por vez con la plata de lo devu
     await expect(counterCart(page).getByText('Unidad 3')).toBeVisible();
     await expect(chargeButton(page)).toBeEnabled();
     await chargeButton(page).click();
+    await confirmCharge(page);
     await expect(issuedPanel(page)).toBeVisible();
     const sale = await justSold(branch, customer);
     expect(sale.total).toBe(saleTotal);

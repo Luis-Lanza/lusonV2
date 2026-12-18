@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { join } from 'node:path';
 import {
-  addBattery, addUnit, arrangeCustomer, arrangeSellableBattery, branchA, chargeButton, counterCart,
+  addBattery, addUnit, arrangeCustomer, arrangeSellableBattery, branchA, chargeButton, confirmCharge, counterCart,
   counterProblem, expect, fillCustomer, historyRow, issuedPanel, lineTotal, money, openCounter,
   openHistory, openReturn, payCash, returnButton, returnChoice, returnConfirm, returnMoney, returnMotive,
   returnNotice, returnQuantity, salesSearch, test, uniqueSerial, warehouseRole, writeSerial,
@@ -95,6 +95,7 @@ async function sellOne(page: Page, battery: CounterBattery, serial: string,
   await fillCustomer(page, customer);
   await expect(chargeButton(page)).toBeEnabled();
   await chargeButton(page).click();
+  await confirmCharge(page);
   await expect(issuedPanel(page)).toBeVisible();
   await expect(counterProblem(page)).toHaveCount(0);
 }
@@ -188,6 +189,7 @@ test('la devolución parcial: vuelve una unidad de dos, con la plata de esa unid
     await fillCustomer(page, customer);
     await expect(counterCart(page).getByLabel(`Cantidad de ${battery.label}`)).toHaveValue('2');
     await chargeButton(page).click();
+    await confirmCharge(page);
     await expect(issuedPanel(page)).toBeVisible();
     await shot(page, '10-dos-unidades-vendidas');
 

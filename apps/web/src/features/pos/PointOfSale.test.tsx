@@ -152,6 +152,13 @@ function completeClient() {
   fireEvent.change(screen.getByLabelText('Documento'), { target: { value: '27.884.310' } });
 }
 const charge = () => screen.getByRole('button', { name: 'Cobrar y emitir garantía' });
+const chargeDialog = () => screen.getByRole('dialog', { name: 'Confirmar el cobro' });
+/** Presses the rail action and clicks the confirm action of the opened modal. */
+function submitCharge() {
+  fireEvent.click(charge());
+  const dialog = chargeDialog();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cobrar y emitir garantía' }));
+}
 
 describe('the counter catalogue', () => {
   it('shows every variant with its price and availability, and blocks the unpriced one', async () => {
@@ -380,7 +387,7 @@ describe('the counter cart', () => {
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).lines).toEqual([
       { variant_id: 1, quantity: 1, unit_price: '96000.00',
@@ -404,7 +411,7 @@ describe('the counter cart', () => {
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).lines).toEqual([
       { variant_id: 1, quantity: 2, unit_price: '96000.00', units: [
@@ -505,7 +512,7 @@ describe('the counter units', () => {
     fireEvent.change(address, { target: { value: 'Av. América 123' } });
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).customer).toEqual({
       name: 'Marta Giménez', phone: '381 555 0198', document: '27.884.310', address: 'Av. América 123',
@@ -524,7 +531,7 @@ describe('the counter units', () => {
     fireEvent.change(screen.getByLabelText('Dirección o barrio'), { target: { value: 'Av. América 123  ' } });
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).customer.address).toBe('Av. América 123');
   });
@@ -546,11 +553,27 @@ describe('the counter settlement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
     expect(screen.getByLabelText('Transferencia')).toHaveValue('46.000,00');
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
+    expect(screen.getByText('Mixto', { exact: true })).toBeInTheDocument();
     expect(charge()).toBeEnabled();
 
     fireEvent.click(charge());
+    const confirm = chargeDialog();
+    expect(confirm).toHaveAttribute('aria-modal', 'true');
+    expect(confirm.contains(document.activeElement)).toBe(true);
+    expect(within(confirm).getByRole('heading', { name: 'Confirmar el cobro' })).toBeInTheDocument();
+    expect(within(confirm).getByText(/Total Bs 96\.000,00 · 1 línea · 1 unidad · Cliente Marta Giménez/))
+      .toBeInTheDocument();
+    expect(within(confirm).getByText('Mixto: Bs 50.000,00 efectivo + Bs 46.000,00 transferencia'))
+      .toBeInTheDocument();
+    expect(within(confirm).getByText('Al confirmar se descuenta el stock de Sucursal A y se emite la garantía.'))
+      .toBeInTheDocument();
+    // Opening the confirmation writes nothing: the POST leaves only when the seller confirms.
+    expect(h.writes()).toHaveLength(0);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cobrar y emitir garantía' }));
+
     const issued = await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(issued).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Venta emitida' })).toBeInTheDocument();
     expect(h.writes()).toHaveLength(1);
     expect(h.writes()[0].init).toMatchObject({ method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } });
@@ -561,10 +584,81 @@ describe('the counter settlement', () => {
         units: [{ serial_number: 'ABC123', warranty_months: 12 }] }],
     });
     // The issued sale carries its warranty number and its stable PDF download.
-    expect(screen.getByRole('link', { name: 'Descargar PDF' })).toHaveAttribute('href', '/api/sales/7/warranty.pdf');
+    const issuedRegion = screen.getByRole('region', { name: 'Venta emitida' });
+    expect(within(issuedRegion).getByRole('link', { name: 'Descargar PDF' }))
+      .toHaveAttribute('href', '/api/sales/7/warranty.pdf');
     expect(screen.getByText(/Mixto: Bs 50.000,00 efectivo \+ Bs 46.000,00 transferencia/)).toBeInTheDocument();
     // A new sale starts from an empty cart.
     expect(screen.getByText(posEmptyCartMessage)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva venta' }));
+    expect(screen.queryByRole('region', { name: 'Venta emitida' })).not.toBeInTheDocument();
+  });
+
+  it('returns to the rail when the charge confirmation is cancelled, without writing the sale', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    typeSerial();
+    closeLine();
+    completeClient();
+    fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
+    const trigger = charge();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = chargeDialog();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(h.writes()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+  });
+
+  it('closes the charge confirmation with Escape, traps Tab and returns focus to the rail action', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    typeSerial();
+    closeLine();
+    completeClient();
+    fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
+    const trigger = charge();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = chargeDialog();
+    const cancel = within(dialog).getByRole('button', { name: 'Cancelar' });
+    const confirm = within(dialog).getByRole('button', { name: 'Cobrar y emitir garantía' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    cancel.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(confirm).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(cancel).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(h.writes()).toHaveLength(0);
+  });
+
+  it('keeps the validation in the cart and opens no confirmation while the sale is not chargeable', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    typeSerial();
+    closeLine();
+    fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
+    expect(charge()).toBeDisabled();
+    expect(screen.getByText('Escribí el nombre del cliente: la garantía lo exige.')).toBeInTheDocument();
+    fireEvent.click(charge());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+    nameClient();
+    completeClient();
+    expect(charge()).toBeEnabled();
+    fireEvent.click(charge());
+    expect(chargeDialog()).toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
   });
 
   // S13: the counter collects by QR, alone or mixed with the other methods, and the charge
@@ -586,7 +680,7 @@ describe('the counter settlement', () => {
     fireEvent.change(screen.getByLabelText('QR'), { target: { value: '96.000,00' } });
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([{ method: 'qr', amount: '96000.00' }]);
     expect(screen.getByText(/QR: Bs 96\.000,00/)).toBeInTheDocument();
@@ -606,7 +700,7 @@ describe('the counter settlement', () => {
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.change(screen.getByLabelText('QR'), { target: { value: '46.000,00' } });
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     // The settlement travels in the frozen order cash, card, transfer, QR.
     expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([
@@ -623,7 +717,7 @@ describe('the counter settlement', () => {
     closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     expect(await screen.findByRole('alert')).toHaveTextContent(posMissingMessage(1_500_000n));
     // Nothing is lost: the line, its serial and the settlement stay as the seller wrote them.
     expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
@@ -642,7 +736,7 @@ describe('the counter settlement', () => {
     closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     // D8: the refusal says which battery, and it never reaches the screen as invalid.
     expect(await screen.findByRole('alert')).toHaveTextContent('El número de serie ABC123 ya se vendió: '
       + 'lo lleva la unidad 1 de CAR NS40ZL L. Corregí ese serial antes de cobrar. No se registró nada.');
@@ -663,7 +757,7 @@ describe('the counter settlement', () => {
     closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     expect(await screen.findByRole('alert')).toHaveTextContent(salesErrorMessages.branch_frozen);
     expect(screen.queryByText(salesErrorMessages.service_unavailable)).not.toBeInTheDocument();
     // Nada se pierde: la venta queda en la mano del que la estaba cobrando.
@@ -764,7 +858,7 @@ describe('the counter sells both catalogue kinds', () => {
     nameClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '5.700,00' } });
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #127 · Garantía 2-000127');
     // The product travels as quantity plus the empty units array: no serial and no term.
     expect(JSON.parse(String(h.writes()[0].init.body))).toEqual({
@@ -800,7 +894,7 @@ describe('the counter sells both catalogue kinds', () => {
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '99.800,00' } });
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #128 · Garantía 2-000128');
     expect(JSON.parse(String(h.writes()[0].init.body)).lines).toEqual([
       { variant_id: 1, quantity: 1, unit_price: '96000.00',
@@ -839,7 +933,7 @@ describe('the client belongs to the warranty', () => {
     expect(screen.getByText(posNoCustomerMessage)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '1.900,00' } });
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #127 · Garantía 2-000127');
     // The four keys are written empty: never omitted, never invented.
     expect(sentCustomer(h)).toEqual({ name: '', phone: '', document: '', address: '' });
@@ -869,7 +963,7 @@ describe('the client belongs to the warranty', () => {
     expect(screen.getByText(posCustomerDocumentMessage)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Documento'), { target: { value: '27.884.310' } });
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #128 · Garantía 2-000128');
     expect(sentCustomer(h)).toEqual({
       name: 'Marta Giménez', phone: '381 555 0198', document: '27.884.310', address: '',
@@ -885,7 +979,7 @@ describe('the client belongs to the warranty', () => {
     closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     expect(await screen.findByRole('alert'))
       .toHaveTextContent(`${posCustomerPhoneMessage} No se registró nada.`);
     // Nothing is lost: the sale stays in hand with its battery and its client.
@@ -906,7 +1000,7 @@ describe('the client belongs to the warranty', () => {
     closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     expect(await screen.findByRole('alert')).toHaveTextContent('La garantía exige el cliente completo: '
       + 'faltan el teléfono y el documento. No se registró nada.');
     expect(h.writes()).toHaveLength(1);

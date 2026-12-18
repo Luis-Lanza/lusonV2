@@ -2,7 +2,8 @@
    spacing, focus ring and 44px touch targets reuse the tokens and values already
    declared in style.css, so no new colour value enters the application. */
 .point-of-sale { display: grid; gap: 16px; min-width: 0; max-width: 1700px; width: 100%; }
-.pos-heading { display: grid; gap: 8px; }
+.pos-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.pos-heading-text { display: grid; gap: 8px; flex: 1 1 360px; min-width: 0; }
 .pos-heading small { color: var(--muted); font-size: 11px; letter-spacing: .04em; }
 .pos-heading h1 { margin: 0; }
 .pos-heading p { color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 78ch; }
@@ -16,6 +17,8 @@
   border: 1px solid var(--border); border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .pos-tag.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
 .pos-tag.short { background: #FFF0F0; border-color: #FFDAD6; color: #991515; }
+.pos-chip { display: inline-block; flex-shrink: 0; padding: 3px 10px; background: var(--tint); border-radius: 999px;
+  color: var(--wine); font-size: 11.5px; font-weight: 600; }
 .pos-hint { color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 /* Direction B · search first: dominant search band, quick kind toggle and compact rows. */
 .pos-search-band { display: grid; gap: 10px; min-width: 0; padding: 14px 16px; background: #FFFFFF;
@@ -162,29 +165,45 @@
   font-variant-numeric: tabular-nums; }
 .pos-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
 .pos-grand { font-size: 20px; font-weight: 700; color: var(--wine); }
-.pos-payments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
-  border: 0; padding: 0; margin: 0; min-width: 0; }
-.pos-payments legend { padding: 0; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
-.pos-payments label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
-.pos-payments input { width: 100%; min-height: 40px; padding: 8px; border-color: var(--muted); color: #242124;
-  text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* Payment, customer and charge blocks of the artboard's rail: three methods,
+   a two-column client and the confirmation summary. */
+.pos-rail-body { display: grid; gap: 12px; min-width: 0; }
+.pos-rail-foot { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); min-width: 0; }
+.pos-payments { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.pos-payments legend { padding: 0; margin-bottom: 2px; color: var(--muted); font-size: 12px; }
+.pos-payment-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.pos-payment-methods label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.pos-payment-methods input { width: 100%; min-height: 44px; padding: 6px 8px; border-color: var(--muted);
+  color: #242124; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
 .pos-pay-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.pos-rest { min-height: 34px; padding: 4px 10px; border-color: var(--border); color: var(--muted); font-size: 12px; }
-.pos-customer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.pos-customer label:first-child, .pos-customer .pos-address { grid-column: 1 / -1; }
-.pos-customer label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
-.pos-customer input { width: 100%; min-height: 40px; padding: 8px 12px; border-color: var(--muted);
-  color: #242124; font-size: 13px; }
+.pos-pay-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.pos-rest { min-height: 44px; padding: 0 10px; border-color: var(--border); color: var(--muted); font-size: 12px; }
+.pos-customer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.pos-customer .pos-hint { grid-column: 1 / -1; }
+.pos-customer label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.pos-customer input { width: 100%; min-height: 44px; padding: 8px 10px; border-color: var(--muted);
+  color: #242124; font-size: 12.5px; }
 .pos-charge { width: 100%; min-height: 44px; }
 .pos-status { min-height: 20px; color: var(--wine); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-.pos-issued { display: grid; gap: 8px; padding: 14px; background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 4px; }
-.pos-issued h3 { color: #047857; font-size: 14px; }
-.pos-issued-number { color: #047857; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.pos-issued small { color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.pos-issued-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.pos-confirm-summary { display: grid; gap: 8px; }
+.pos-confirm-total { color: #242124; font-size: 13px; font-weight: 600; line-height: 1.5; }
+.pos-confirm-pay { color: #242124; font-size: 12.5px; line-height: 1.5; }
+.pos-confirm-effect { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.pos-issued { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center;
+  max-width: 440px; padding: 12px 14px; background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 4px; }
+.pos-issued-summary { display: grid; gap: 4px; min-width: 0; }
+.pos-issued h3 { color: #047857; font-size: 12.5px; font-weight: 600; }
+.pos-issued-number { color: #047857; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px; font-weight: 600; }
+.pos-issued small { color: var(--muted); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.pos-issued-pay { color: var(--muted); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.pos-issued-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pos-issued-actions button { min-height: 44px; }
 .pos-pdf { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
   padding: 8px 12px; border: 1px solid var(--wine); border-radius: 4px; background: var(--wine);
-  color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; }
+  color: #fff; font-size: 12.5px; font-weight: 600; text-decoration: none; }
 .pos-pdf:not(:disabled):hover { background: var(--hover); }
 /* History table: the row's own actions, and its document unfolded underneath. */
 .pos-table-wrap { overflow-x: auto; }
@@ -251,6 +270,8 @@
   .pos-line-bulk { grid-template-columns: minmax(0, 1fr); }
   .sales-detail-inner { padding: 16px; }
   .pos-charge { width: 100%; }
+  .pos-issued { grid-template-columns: minmax(0, 1fr); }
+  .pos-issued-actions button { flex: 1 1 auto; }
 }
 
 /* The return of one sale: the choice, the lines that come back and the money of those lines.

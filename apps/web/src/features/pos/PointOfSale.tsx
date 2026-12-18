@@ -1,12 +1,14 @@
 import { Component, Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import TransferDate from '../../shared/TransferDate';
+import ConfirmModal from '../../shared/ui/ConfirmModal';
 import Drawer from '../../shared/ui/Drawer';
 import {
-  addToCart, cartTotal, changeQuantity, counterPaymentMethods, customerProblem, emptyCustomer, emptyPayments,
+  addToCart, cartCount, cartTotal, changeQuantity, counterPaymentMethods, customerLabel, customerProblem,
+  emptyCustomer, emptyPayments,
   fillRemaining, issuesWarranty,
   lineBattery, lineIdentity, lineKind,
   maxCustomerAddress, maxSerialLength, maxWarrantyMonths, minWarrantyMonths, moneySumMessage,
-  paymentAmount, paymentBreakdown, posEmptyCartMessage, posNoCustomerMessage, posNotSellableReason, posQuantityMessage,
+  paymentAmount, paymentBreakdown, paymentsWire, posEmptyCartMessage, posNoCustomerMessage, posNotSellableReason, posQuantityMessage,
   posWarrantyMessage, prepareSale, removeFromCart, serialSoldProblem, setPayment, setQuantity, setUnitPrice,
   setUnitSerial,
   setUnitWarranty, setWarranty, settlement, unitsProblem, variantLabel, warrantyCustomerRefusal,
@@ -140,6 +142,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
   const [payDrafts, setPayDrafts] = useState<PaymentDrafts>(noPayments);
   const [problem, setProblem] = useState('');
   const [issued, setIssued] = useState<SaleDocument | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const lifetime = useRef(new AbortController());
   const mounted = useRef(true);
@@ -208,6 +211,8 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
     return present.sort((left, right) => Number(left) - Number(right));
   }, [items, capacity, kind]);
   const saleTotal = cartTotal(cart);
+  const paidMethods = paymentsWire(split);
+  const unitsInSale = cartCount(cart);
   const editingLine = editing === null ? null : cart.find(line => line.variant_id === editing) ?? null;
   const editingProduct = editingLine !== null && lineKind(editingLine) === 'other';
   const open = settlement(saleTotal, split);
@@ -350,6 +355,20 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
       transfer: entryOf(paymentAmount(filled, 'transfer')), qr: entryOf(paymentAmount(filled, 'qr')) });
   }
 
+  function openConfirmation() {
+    if (busy || !canCharge) return;
+    const prepared = prepareSale(cart, split, customer);
+    if (!prepared.ok) { setProblem(prepared.message); return; }
+    setProblem('');
+    setConfirming(true);
+  }
+
+  async function confirmCharge() {
+    if (busy || pending.current) return;
+    setConfirming(false);
+    await charge();
+  }
+
   async function charge() {
     if (busy || pending.current) return;
     const prepared = prepareSale(cart, split, customer);
@@ -402,11 +421,27 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
 
   return <section className="point-of-sale" aria-labelledby="point-of-sale-title">
     <header className="pos-heading">
-      <small>SUCURSAL / PUNTO DE VENTA</small>
-      <h1 id="point-of-sale-title">Nueva venta</h1>
-      <p>{kind === 'other'
-        ? `Sólo los productos con precio cargado en ${branch} se pueden vender. Se cobran por cantidad y no llevan serie ni plazo de garantía. El precio mínimo es un piso: por debajo de él la venta se rechaza.`
-        : `Sólo las baterías con precio cargado en ${branch} se pueden vender. Cada batería lleva el número de serie que leés en el momento y su plazo de garantía, o su ausencia. El precio mínimo es un piso: por debajo de él la venta se rechaza.`}</p>
+      <div className="pos-heading-text">
+        <small>SUCURSAL / PUNTO DE VENTA</small>
+        <h1 id="point-of-sale-title">Nueva venta</h1>
+        <p>{kind === 'other'
+          ? `Sólo los productos con precio cargado en ${branch} se pueden vender. Se cobran por cantidad y no llevan serie ni plazo de garantía. El precio mínimo es un piso: por debajo de él la venta se rechaza.`
+          : `Sólo las baterías con precio cargado en ${branch} se pueden vender. Cada batería lleva el número de serie que leés en el momento y su plazo de garantía, o su ausencia. El precio mínimo es un piso: por debajo de él la venta se rechaza.`}</p>
+      </div>
+      {issued !== null && <section className="pos-issued" aria-labelledby="pos-issued-title">
+        <div className="pos-issued-summary">
+          <h3 id="pos-issued-title">Venta emitida</h3>
+          <p className="pos-issued-number">{`Venta #${issued.branch_sequence} · Garantía ${issued.warranty_number}`}</p>
+          <small><TransferDate value={issued.created_at} />
+            {` · ${issued.lines.length} ${issued.lines.length === 1 ? 'línea' : 'líneas'} · ${formatMoney(moneyCents(issued.total))}`}
+          </small>
+          <p className="pos-issued-pay">{paymentBreakdown(issued.payments)}</p>
+        </div>
+        <div className="pos-issued-actions">
+          <a className="primary pos-pdf" href={warrantyPath(issued.id)} download>Descargar PDF</a>
+          <button type="button" className="quiet" onClick={() => setIssued(null)}>Nueva venta</button>
+        </div>
+      </section>}
     </header>
     <section className="pos-search-band" aria-label="Buscar en el catálogo vendible">
       <div className="pos-band-top">
@@ -530,6 +565,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
       <aside className="pos-cart" aria-labelledby="pos-cart-title">
         <section className="pos-panel">
           <h2 id="pos-cart-title">Venta en curso <span className="pos-tag">{`${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'}`}</span></h2>
+          <div className="pos-rail-body">
           <div className="pos-lines">{cart.map(line => {
             const label = variantLabel(line);
             const identity = lineIdentity(line);
@@ -584,17 +620,22 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
           </div>
           <fieldset className="pos-payments">
             <legend>{`Formas de pago · total ${formatMoney(saleTotal)}`}</legend>
-            {counterPaymentMethods.map(method => <label key={method} htmlFor={`pos-payment-${method}`}>
-              {paymentFields[method]}
-              <input id={`pos-payment-${method}`} inputMode="decimal" value={payDrafts[method]} disabled={busy}
-                onChange={event => typePayment(method, event.target.value)} />
-            </label>)}
+            <div className="pos-payment-methods">
+              {counterPaymentMethods.map(method => <label key={method} htmlFor={`pos-payment-${method}`}>
+                {paymentFields[method]}
+                <input id={`pos-payment-${method}`} inputMode="decimal" value={payDrafts[method]} disabled={busy}
+                  onChange={event => typePayment(method, event.target.value)} />
+              </label>)}
+            </div>
+            <div className="pos-pay-sum">
+              <span className="pos-pay-tags">
+                <span className={open.status === 'exact' ? 'pos-tag ok' : 'pos-tag short'}>{moneySumMessage(saleTotal, split)}</span>
+                {paidMethods.length > 1 && <span className="pos-chip">Mixto</span>}
+              </span>
+              <button type="button" className="pos-rest" disabled={busy || fillRemaining(split, saleTotal) === null}
+                onClick={rest}>Resto</button>
+            </div>
           </fieldset>
-          <div className="pos-pay-sum">
-            <span className={open.status === 'exact' ? 'pos-tag ok' : 'pos-tag short'}>{moneySumMessage(saleTotal, split)}</span>
-            <button type="button" className="pos-rest" disabled={busy || fillRemaining(split, saleTotal) === null}
-              onClick={rest}>Resto</button>
-          </div>
           <p className="pos-hint">Un solo monto es una venta normal; más de uno queda como Mixto. El QR es dinero electrónico: no es efectivo y no entra en la caja. Si la suma no es exactamente el total, el cobro queda deshabilitado.</p>
           <div className="pos-customer">
             {cart.length > 0 && !warrantySale && <p className="pos-hint">{posNoCustomerMessage}</p>}
@@ -616,9 +657,12 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
                 onChange={event => setCustomer({ ...customer, address: event.target.value })} />
             </label>
           </div>
-          <button type="button" className="primary pos-charge" disabled={!canCharge} onClick={() => void charge()}>Cobrar y emitir garantía</button>
-          {editingLine === null && problem !== '' && <p className="pos-status" role="alert">{problem}</p>}
-          {hint !== '' && <p className="pos-hint" role="status">{hint}</p>}
+          </div>
+          <div className="pos-rail-foot">
+            <button type="button" className="primary pos-charge" disabled={!canCharge} onClick={openConfirmation}>Cobrar y emitir garantía</button>
+            {editingLine === null && problem !== '' && <p className="pos-status" role="alert">{problem}</p>}
+            {hint !== '' && <p className="pos-hint" role="status">{hint}</p>}
+          </div>
         </section>
 
         <Drawer open={editingLine !== null} onClose={closeUnits} busy={busy}
@@ -700,18 +744,20 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
           })()}
         </Drawer>
 
-        {issued !== null && <section className="pos-issued" aria-labelledby="pos-issued-title">
-          <h3 id="pos-issued-title">Venta emitida</h3>
-          <span className="pos-issued-number">{`Venta #${issued.branch_sequence} · Garantía ${issued.warranty_number}`}</span>
-          <small><TransferDate value={issued.created_at} />
-            {` · ${issued.lines.length} ${issued.lines.length === 1 ? 'línea' : 'líneas'} · ${formatMoney(moneyCents(issued.total))}`}
-          </small>
-          <small>{paymentBreakdown(issued.payments)}</small>
-          <div className="pos-issued-actions">
-            <a className="primary pos-pdf" href={warrantyPath(issued.id)} download>Descargar PDF</a>
-          </div>
-        </section>}
       </aside>
     </div>
+
+    <ConfirmModal open={confirming} onClose={() => setConfirming(false)} title="Confirmar el cobro"
+      busy={busy} className="pos-confirm"
+      actions={<>
+        <button type="button" onClick={() => setConfirming(false)}>Cancelar</button>
+        <button type="button" className="primary" onClick={() => void confirmCharge()}>Cobrar y emitir garantía</button>
+      </>}>
+      <div className="pos-confirm-summary">
+        <p className="pos-confirm-total">{`Total ${formatMoney(saleTotal)} · ${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'} · ${unitCountText(unitsInSale)} · Cliente ${customerLabel(customer.name)}`}</p>
+        <p className="pos-confirm-pay">{paymentBreakdown(paidMethods)}</p>
+        <p className="pos-confirm-effect">{`Al confirmar se descuenta el stock de ${branch} y se emite la garantía.`}</p>
+      </div>
+    </ConfirmModal>
   </section>;
 }

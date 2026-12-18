@@ -351,6 +351,19 @@ export function chargeButton(page: Page): Locator {
   return counterCart(page).getByRole('button', { name: 'Cobrar y emitir garantía' });
 }
 
+/** El modal de confirmación que abre «Cobrar y emitir garantía» antes de mandar la venta. */
+export function chargeDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Confirmar el cobro' });
+}
+
+/** El acto de confirmar el cobro en el modal: la venta sale recién con esta acción. */
+export async function confirmCharge(page: Page): Promise<void> {
+  const dialog = chargeDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cobrar y emitir garantía' }).click();
+  await expect(dialog).toBeHidden();
+}
+
 /** Lo que el mostrador está viendo del cobro: el mensaje del acto, no un botón deshabilitado a secas. */
 export function counterNotice(page: Page): Locator {
   return counterCart(page).getByRole('status');
