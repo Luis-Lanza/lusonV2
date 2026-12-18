@@ -1115,11 +1115,11 @@ export function parseClosingPage(raw: string): ClosingPage {
 }
 
 const boardRowKeys = ['id', 'branch_location_id', 'branch_name', 'status', 'period_start',
-  'cut_at', 'closed_at', 'pending_batteries', 'cash_difference'] as const;
+  'cut_at', 'closed_at', 'count_differences', 'cash_difference'] as const;
 
 /**
  * One row of the warehouse board (S12): the same identity, branch, state and instants the
- * settlement document publishes, the pending lines of its count sheet and the signed cash
+ * settlement document publishes, the count differences of its count sheet and the signed cash
  * difference its document reports. A closed row states its closure instant and its difference;
  * an open one states neither.
  */
@@ -1134,12 +1134,12 @@ function boardRow(value: unknown): ClosingBoardRow {
   if (Date.parse(cut_at) < Date.parse(period_start)) return invalidResponse();
   const closed_at = optionalTimestamp(record.closed_at);
   if ((state === 'closed') !== (closed_at !== null)) return invalidResponse();
-  const pending_batteries = integer(record.pending_batteries, 0, Number.MAX_SAFE_INTEGER);
+  const count_differences = integer(record.count_differences, 0, Number.MAX_SAFE_INTEGER);
   const cash_difference_cents = record.cash_difference === null
     ? null : signedAmount(record.cash_difference);
   if (state === 'closed' && cash_difference_cents === null) return invalidResponse();
   return Object.freeze({ id, branch_location_id, branch_name, status: state, period_start,
-    cut_at, closed_at, pending_batteries, cash_difference_cents });
+    cut_at, closed_at, count_differences, cash_difference_cents });
 }
 
 /**

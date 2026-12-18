@@ -378,8 +378,9 @@ export interface ClosingPage {
 
 /**
  * One row of the warehouse board across branches (S5, S12): the identity, branch and period of one
- * settlement, the rows of its count sheet still without a counted quantity and the signed cash
- * difference its document reports. The difference is `null` while the drawer is uncounted.
+ * settlement, the count lines of its sheet whose effective count differs from the expected one and
+ * the signed cash difference its document reports. The difference is `null` while the drawer is
+ * uncounted.
  */
 export interface ClosingBoardRow {
   readonly id: number;
@@ -389,7 +390,7 @@ export interface ClosingBoardRow {
   readonly period_start: string;
   readonly cut_at: string;
   readonly closed_at: string | null;
-  readonly pending_batteries: number;
+  readonly count_differences: number;
   readonly cash_difference_cents: bigint | null;
 }
 
@@ -1453,27 +1454,34 @@ export function filterCountLines(lines: readonly ClosingCountLine[], search: str
 }
 
 /**
- * The count sheet in display order (S7): every line still without a counted quantity first, and
- * both groups in the order the sheet already holds. It is a display view of the same rows, so the
- * document, the draft and the request remain ordered by variant.
+ * The count sheet in display order (S7): every line whose effective counted quantity differs from
+ * the expected one first, and both groups in the order the sheet already holds. It is a display
+ * view of the same rows, so the document, the draft and the request remain ordered by variant.
  */
-export function closingPendingFirstLines(
+export function closingDifferenceFirstLines(
   lines: readonly ClosingCountLine[]): readonly ClosingCountLine[] {
-  const pending: ClosingCountLine[] = [];
-  const counted: ClosingCountLine[] = [];
+  const differing: ClosingCountLine[] = [];
+  const matching: ClosingCountLine[] = [];
   for (const line of lines) {
-    if (line.counted_quantity === null) pending.push(line);
-    else counted.push(line);
+    if (closingLineDifference(line) !== 0) differing.push(line);
+    else matching.push(line);
   }
-  return Object.freeze([...pending, ...counted]);
+  return Object.freeze([...differing, ...matching]);
 }
 
-/** How many lines of a count sheet are still pending: the `counted_quantity === null` criterion (S5, S7). */
-export function closingPendingBatteryCount(
-  lines: readonly { readonly counted_quantity: number | null }[]): number {
-  let pending = 0;
-  for (const line of lines) if (line.counted_quantity === null) pending += 1;
-  return pending;
+/**
+ * How many lines of a count sheet differ from the system: the same effective quantity criterion as
+ * the sheet itself, where a line without a count is assumed to equal the expected one (S5, S7).
+ */
+export function closingDifferenceBatteryCount(lines: readonly ClosingCountLine[]): number {
+  let differing = 0;
+  for (const line of lines) if (closingLineDifference(line) !== 0) differing += 1;
+  return differing;
+}
+
+/** `0 diferencias` / `1 diferencia` / `N diferencias`, for the Conteo badge and the summary. */
+export function closingDifferenceCountText(differing: number): string {
+  return `${differing} ${differing === 1 ? 'diferencia' : 'diferencias'}`;
 }
 
 /** One counted line the warehouse is about to save. */
