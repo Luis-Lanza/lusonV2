@@ -1349,7 +1349,7 @@ are.
 ## Warehouse board
 
 The warehouse board is the lightweight index across every branch that the warehouse screen reads
-(S12): one newest-first page of settlements with the branch name, the pending batteries of each
+(S12): one newest-first page of settlements with the branch name, the count differences of each
 count sheet and the cash difference each settlement document reports. It is additive: the existing
 branch history (`GET /api/closings`) keeps its own query, scope, shape and behavior unchanged.
 
@@ -1361,10 +1361,10 @@ GET /api/closings/board?page=1&page_size=25&status=open
 {"page":1,"page_size":25,"total_closings":2,"closings":[
  {"id":2,"branch_location_id":2,"branch_name":"Sucursal A","status":"open",
   "period_start":"2026-03-23T18:30:00Z","cut_at":"2026-04-23T18:30:00Z","closed_at":null,
-  "pending_batteries":2,"cash_difference":"12.34"},
+  "count_differences":2,"cash_difference":"12.34"},
  {"id":1,"branch_location_id":3,"branch_name":"Sucursal B","status":"closed",
   "period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z",
-  "closed_at":"2026-03-23T18:31:10Z","pending_batteries":0,"cash_difference":"-150.00"}]}
+  "closed_at":"2026-03-23T18:31:10Z","count_differences":0,"cash_difference":"-150.00"}]}
 ```
 
 * The board is the **warehouse's alone**: a branch session is `403 forbidden`, an anonymous caller is
@@ -1383,14 +1383,19 @@ GET /api/closings/board?page=1&page_size=25&status=open
   of the requested page, which makes a page beyond the last one an empty `closings` array (`[]`)
   rather than an error.
 * Each row publishes exactly `id`, `branch_location_id`, `branch_name`, `status`, `period_start`,
-  `cut_at`, `closed_at`, `pending_batteries` and `cash_difference`. The identity, branch, state and
+  `cut_at`, `closed_at`, `count_differences` and `cash_difference`. The identity, branch, state and
   instants keep the exact shapes and serialization of the settlement document: `closed_at` is an RFC
   3339 instant in UTC only once the settlement is `closed` and `null` before, and `period_start` and
   `cut_at` keep the column's precision. The row is read straight from the settlement headers, the
   branch name and the count lines, never from a full settlement document.
-* `pending_batteries` is a JSON integer: the number of `closing_count_lines` of that settlement
-  whose `counted_quantity` is `null` (the same criterion the count sheet uses). It is `0` for a
-  completely counted sheet.
+* `count_differences` is a JSON integer greater than or equal to zero: the number of
+  `closing_count_lines` of that settlement whose counted quantity differs from the expected one (a
+  line with `counted_quantity` not null and `counted_quantity <> expected_quantity`). A line whose
+  `counted_quantity` is `null` is assumed equal to the expectation and does not count, so a sheet
+  the operator never touched reads `0`; a zero expectation counted as three counts as one difference,
+  while a zero expectation counted as zero does not. It is the same count the settlement document's
+  own `count_lines` yields, and it is computed by the same board query as a lightweight aggregation,
+  never by loading the whole document.
 * `cash_difference` is the same canonical signed two-decimal text the settlement document reports as
   `cash_difference` (`counted_cash - expected_cash`, including the accepted corrections of the
   counted cash), and `null` while the drawer is uncounted. It is money text, never a JSON number.

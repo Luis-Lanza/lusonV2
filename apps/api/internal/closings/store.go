@@ -50,7 +50,7 @@ type Page struct {
 }
 
 // BoardRow is one row of the warehouse board: the settlement identity and period, the branch it
-// settles, the pending batteries of its count sheet and the cash difference its document reports.
+// settles, the count differences of its count sheet and the cash difference its document reports.
 // It is the lightweight cross-branch read S12 asks for, never the whole settlement document.
 type BoardRow struct {
 	ID               int64
@@ -60,7 +60,7 @@ type BoardRow struct {
 	PeriodStart      time.Time
 	CutAt            time.Time
 	ClosedAt         *time.Time
-	PendingBatteries int64
+	CountDifferences int64
 	CashDifference   *Signed
 }
 
@@ -427,14 +427,16 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, branchID int64, p
 }
 
 // closingBoardColumns is the lightweight projection of the warehouse board. It joins the branch
-// name and the pending count of the sheet instead of loading any settlement document, and it
-// derives the cash difference with the same terms the document publishes: the counted cash plus
+// name and the count differences of the sheet -- counted lines whose counted quantity is not the
+// expected quantity, with an uncounted line counting as expected -- instead of loading any
+// settlement document, and it derives the cash difference with the same terms the document
+// publishes: the counted cash plus
 // the accepted corrections of its kind, against the inherited fund plus the cash sales of the
 // window (derived from the sales ledger while the settlement is open, frozen from the proposal on)
 // plus the signed effect of the branch movements of that window. No material sheet, count sheet or
 // proposal round is unfolded by a board row.
 const closingBoardColumns = `c.id,c.branch_location_id,l.name,c.status,c.period_start,c.cut_at,c.closed_at,
-  pending.pending::bigint,
+  differences.count_differences::bigint,
   CASE WHEN c.counted_cash IS NULL THEN NULL ELSE (
     c.counted_cash
     + coalesce((SELECT sum(effect.amount_delta) FROM closing_correction_effects effect
@@ -453,8 +455,8 @@ const closingBoardColumns = `c.id,c.branch_location_id,l.name,c.status,c.period_
 // (S12). Only the warehouse reads it: the board is a cross-branch read and never a branch's own
 // list, which stays GET /api/closings with its branch scope. The status filter is optional and
 // admits exactly the four states of the settlement vertical; the page contract is the one of the
-// other histories. The page is read straight from the headers, the branch names and the pending
-// count of each count sheet, so a page never drags a whole settlement document.
+// other histories. The page is read straight from the headers, the branch names and the count
+// differences of each count sheet, so a page never drags a whole settlement document.
 func (s *Store) Board(ctx context.Context, actor auth.Identity, status *Status, page, pageSize int) (BoardPage, error) {
 	if ctx == nil || s == nil || s.pool == nil {
 		return BoardPage{}, ErrUnavailable
@@ -485,9 +487,10 @@ func (s *Store) Board(ctx context.Context, actor auth.Identity, status *Status, 
  FROM branch_closings c
  JOIN locations l ON l.id=c.branch_location_id
  LEFT JOIN LATERAL (
-   SELECT count(*) AS pending FROM closing_count_lines line
-   WHERE line.closing_id=c.id AND line.counted_quantity IS NULL
- ) pending ON true
+   SELECT count(*) AS count_differences FROM closing_count_lines line
+   WHERE line.closing_id=c.id AND line.counted_quantity IS NOT NULL
+     AND line.counted_quantity <> line.expected_quantity
+ ) differences ON true
  WHERE ($1::text IS NULL OR c.status=$1)
  ORDER BY c.cut_at DESC, c.id DESC LIMIT $2 OFFSET $3`,
 		filter, pageSize, int64(page-1)*int64(pageSize))
@@ -500,12 +503,12 @@ func (s *Store) Board(ctx context.Context, actor auth.Identity, status *Status, 
 		var statusText string
 		var difference *string
 		if err := rows.Scan(&row.ID, &row.BranchID, &row.BranchName, &statusText,
-			&row.PeriodStart, &row.CutAt, &row.ClosedAt, &row.PendingBatteries, &difference); err != nil {
+			&row.PeriodStart, &row.CutAt, &row.ClosedAt, &row.CountDifferences, &difference); err != nil {
 			return BoardPage{}, fail(ctx)
 		}
 		row.Status = Status(statusText)
 		if row.ID < 1 || row.BranchID < firstBranchID || row.BranchID > MaxBranchID ||
-			row.BranchName == "" || !row.Status.Valid() || row.PendingBatteries < 0 ||
+			row.BranchName == "" || !row.Status.Valid() || row.CountDifferences < 0 ||
 			row.PeriodStart.IsZero() || row.CutAt.IsZero() || row.CutAt.Before(row.PeriodStart) {
 			return BoardPage{}, ErrUnavailable
 		}

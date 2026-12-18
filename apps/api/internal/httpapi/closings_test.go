@@ -2261,10 +2261,10 @@ func closingPageWire(t *testing.T, w *httptest.ResponseRecorder, status int) str
 }
 
 // TestClosingsBoard pins S12 over HTTP: the warehouse board lists the settlements of every
-// branch newest first, with the pending battery count of each count sheet, the cash difference
-// its document reports, the optional status filter and the frozen page contract; only the
-// warehouse reads it, invalid framing is refused like the existing history, and the existing
-// branch history stays its own contract.
+// branch newest first, with the count differences of each count sheet, the cash difference its
+// document reports, the optional status filter and the frozen page contract; only the warehouse
+// reads it, invalid framing is refused like the existing history, and the existing branch
+// history stays its own contract.
 func TestClosingsBoard(t *testing.T) {
 	f := closingFixture(t)
 
@@ -2280,22 +2280,52 @@ func TestClosingsBoard(t *testing.T) {
 		fmt.Sprintf("/api/closings/corrections/%d/decision", correction.ID),
 		`{"decision":"accepted"}`)), 200)
 
-	// Branch 2 then holds a live settlement with two count lines still pending and a drafted drawer
-	// whose difference is positive.
+	// Branch 2 then holds a live settlement whose count sheet states every difference case: one
+	// line counted above and one below the expectation, a pending line with a positive expectation
+	// (a legacy row no writer leaves any more), an added zero-expectation line counted zero, and a
+	// drafted drawer whose difference is positive. Only the above and below lines count.
 	open2 := f.open(t, 2)
-	f.countAll(t, open2)
+	var above, below, aboveQuantity, belowQuantity int64
+	for _, line := range f.sheet(t, open2) {
+		if line.Quantity < 1 {
+			continue
+		}
+		if above == 0 {
+			above, aboveQuantity = line.VariantID, line.Quantity
+			continue
+		}
+		below, belowQuantity = line.VariantID, line.Quantity
+		break
+	}
+	if above == 0 || below == 0 {
+		t.Fatalf("the count sheet needs two lines with a positive expectation")
+	}
+	var zero2 int64
+	if err := f.p.QueryRow(f.ctx, `SELECT balance.variant_id FROM inventory_balances balance
+ WHERE balance.location_id=2 AND balance.existing=0
+   AND NOT EXISTS (SELECT 1 FROM closing_count_lines line
+     WHERE line.closing_id=$1 AND line.variant_id=balance.variant_id)
+ ORDER BY balance.variant_id LIMIT 1`, open2).Scan(&zero2); err != nil {
+		t.Fatalf("the fixture needs an empty variant for the zero expectation line: %v", err)
+	}
+	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/count", open2),
+		fmt.Sprintf(`{"lines":[{"variant_id":%d,"counted_quantity":%d},{"variant_id":%d,"counted_quantity":%d},{"variant_id":%d,"counted_quantity":0}]}`,
+			above, aboveQuantity+1, below, belowQuantity-1, zero2))); w.Code != 200 {
+		t.Fatalf("the differences of the count sheet must be recorded: %d %s", w.Code, w.Body.String())
+	}
+	var pendingVariant int64
+	if err := f.p.QueryRow(f.ctx, `SELECT variant_id FROM closing_count_lines
+ WHERE closing_id=$1 AND variant_id NOT IN ($2,$3,$4) AND expected_quantity > 0
+ ORDER BY variant_id LIMIT 1`, open2, above, below, zero2).Scan(&pendingVariant); err != nil {
+		t.Fatalf("the fixture needs a third positive line to leave pending: %v", err)
+	}
+	if _, err := f.p.Exec(f.ctx, `UPDATE closing_count_lines SET counted_quantity=NULL
+ WHERE closing_id=$1 AND variant_id=$2`, open2, pendingVariant); err != nil {
+		t.Fatalf("the pending count line could not be written: %v", err)
+	}
 	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/cash", open2),
 		`{"counted_cash":"12.34","contributed_cash":"0.00","closing_cash":"0.00","observation":"contada"}`)); w.Code != 200 {
 		t.Fatalf("the open drawer must be drafted: %d %s", w.Code, w.Body.String())
-	}
-	var countLines int64
-	if err := f.p.QueryRow(f.ctx, `SELECT count(*) FROM closing_count_lines WHERE closing_id=$1`, open2).Scan(&countLines); err != nil || countLines < 2 {
-		t.Fatalf("the count sheet needs two lines to leave pending: %d %v", countLines, err)
-	}
-	if _, err := f.p.Exec(f.ctx, `UPDATE closing_count_lines SET counted_quantity=NULL
- WHERE closing_id=$1 AND variant_id IN (SELECT variant_id FROM closing_count_lines
- WHERE closing_id=$1 ORDER BY variant_id LIMIT 2)`, open2); err != nil {
-		t.Fatalf("two count lines could not be left pending: %v", err)
 	}
 
 	// Branch 3 closes its bootstrap period with a clean drawer and then holds a proposed settlement
@@ -2304,6 +2334,18 @@ func TestClosingsBoard(t *testing.T) {
 		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"arranque"}`)
 	open3 := f.open(t, 3)
 	f.countAll(t, open3)
+	var zero3 int64
+	if err := f.p.QueryRow(f.ctx, `SELECT balance.variant_id FROM inventory_balances balance
+ WHERE balance.location_id=3 AND balance.existing=0
+   AND NOT EXISTS (SELECT 1 FROM closing_count_lines line
+     WHERE line.closing_id=$1 AND line.variant_id=balance.variant_id)
+ ORDER BY balance.variant_id LIMIT 1`, open3).Scan(&zero3); err != nil {
+		t.Fatalf("the fixture needs an empty variant for the zero expectation line: %v", err)
+	}
+	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/count", open3),
+		fmt.Sprintf(`{"lines":[{"variant_id":%d,"counted_quantity":3}]}`, zero3))); w.Code != 200 {
+		t.Fatalf("the zero expectation difference must be recorded: %d %s", w.Code, w.Body.String())
+	}
 	if w := f.serve(t, f.request(1, "POST", fmt.Sprintf("/api/closings/%d/cash", open3),
 		`{"counted_cash":"40.00","contributed_cash":"0.00","closing_cash":"0.00","observation":"propuesta"}`)); w.Code != 200 {
 		t.Fatalf("the proposed drawer must be drafted: %d %s", w.Code, w.Body.String())
@@ -2329,10 +2371,17 @@ func TestClosingsBoard(t *testing.T) {
 	for _, row := range page.Closings {
 		document := closingWire(t, f.serve(t, f.request(1, "GET", fmt.Sprintf("/api/closings/%d", row.ID), "")), 200)
 		documents[row.ID] = document
+		var documentDifferences int64
+		for _, line := range document.CountLines {
+			if line.CountedQuantity != nil && *line.CountedQuantity != line.ExpectedQuantity {
+				documentDifferences++
+			}
+		}
 		if row.BranchLocationID != document.BranchLocationID || row.BranchName != document.BranchName ||
 			row.Status != document.Status || row.PeriodStart != document.PeriodStart ||
 			row.CutAt != document.CutAt || (row.ClosedAt == nil) != (document.ClosedAt == nil) ||
 			(row.ClosedAt != nil && document.ClosedAt != nil && *row.ClosedAt != *document.ClosedAt) ||
+			row.CountDifferences != documentDifferences ||
 			(row.CashDifference == nil) != (document.CashDifference == nil) ||
 			(row.CashDifference != nil && document.CashDifference != nil &&
 				*row.CashDifference != *document.CashDifference) {
@@ -2348,12 +2397,65 @@ func TestClosingsBoard(t *testing.T) {
 		documents[closed3.ID].CashDifference == nil || *documents[closed3.ID].CashDifference != "0.00" {
 		t.Fatalf("the fixture must publish the differences the board is compared against: %+v", documents)
 	}
-	pending := map[int64]int64{}
-	for _, row := range page.Closings {
-		pending[row.ID] = row.PendingBatteries
+	// The fixture really holds every case the difference criterion distinguishes: above, below,
+	// pending with a positive expectation, zero expectation counted zero and zero expectation
+	// counted three.
+	var aboveCounted, belowCounted, pendingPositive, zeroZero, zeroThree int
+	for _, line := range documents[open2].CountLines {
+		switch {
+		case line.CountedQuantity == nil && line.ExpectedQuantity > 0:
+			pendingPositive++
+		case line.CountedQuantity == nil:
+			t.Fatalf("the open settlement must not leave a zero-expectation line pending: %+v", line)
+		case line.CountedQuantity != nil && line.ExpectedQuantity == 0 && *line.CountedQuantity == 0:
+			zeroZero++
+		case line.CountedQuantity != nil && *line.CountedQuantity > line.ExpectedQuantity:
+			aboveCounted++
+		case line.CountedQuantity != nil && *line.CountedQuantity < line.ExpectedQuantity:
+			belowCounted++
+		}
 	}
-	if pending[open2] != 2 || pending[open3] != 0 || pending[closed2.ID] != 0 || pending[closed3.ID] != 0 {
-		t.Fatalf("pending batteries must count only null-counted lines: %+v", pending)
+	for _, line := range documents[open3].CountLines {
+		if line.CountedQuantity != nil && line.ExpectedQuantity == 0 && *line.CountedQuantity == 3 {
+			zeroThree++
+		}
+	}
+	if aboveCounted != 1 || belowCounted != 1 || pendingPositive != 1 || zeroZero != 1 || zeroThree != 1 {
+		t.Fatalf("the fixture must hold each difference case: above=%d below=%d pending=%d zeroZero=%d zeroThree=%d",
+			aboveCounted, belowCounted, pendingPositive, zeroZero, zeroThree)
+	}
+	differences := map[int64]int64{}
+	for _, row := range page.Closings {
+		differences[row.ID] = row.CountDifferences
+	}
+	if differences[open2] != 2 || differences[open3] != 1 ||
+		differences[closed2.ID] != 0 || differences[closed3.ID] != 0 {
+		t.Fatalf("count differences must count only counted lines that differ from the expectation: %+v", differences)
+	}
+	// The read validation refuses a negative difference count, and the row field is a JSON integer:
+	// a string, a fraction or a boolean is not a board row this contract admits.
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	validBoard := closings.BoardPage{Page: 1, PageSize: 10, TotalClosings: 1,
+		Closings: []closings.BoardRow{{ID: 1, BranchID: 2, BranchName: "Sucursal A",
+			Status: closings.StatusOpen, PeriodStart: start, CutAt: start.Add(time.Hour)}}}
+	if _, err := closingBoardPageRecord(validBoard); err != nil {
+		t.Fatalf("a complete board page must be described: %v", err)
+	}
+	negative := validBoard
+	negative.Closings = []closings.BoardRow{validBoard.Closings[0]}
+	negative.Closings[0].CountDifferences = -1
+	if _, err := closingBoardPageRecord(negative); !errors.Is(err, closings.ErrUnavailable) {
+		t.Fatalf("a negative count of differences must fail closed: %v", err)
+	}
+	for _, raw := range []string{
+		`{"id":1,"count_differences":"2"}`,
+		`{"id":1,"count_differences":1.5}`,
+		`{"id":1,"count_differences":true}`,
+	} {
+		var row closingBoardRowDTO
+		if json.Unmarshal([]byte(raw), &row) == nil {
+			t.Fatalf("a board row must not admit a non-integer count of differences: %s", raw)
+		}
 	}
 	if page.Closings[0].Status != "proposed" || page.Closings[0].ClosedAt != nil ||
 		page.Closings[1].Status != "closed" || page.Closings[1].ClosedAt == nil ||
@@ -2480,13 +2582,13 @@ type closingBoardRowWire struct {
 	PeriodStart      string  `json:"period_start"`
 	CutAt            string  `json:"cut_at"`
 	ClosedAt         *string `json:"closed_at"`
-	PendingBatteries int64   `json:"pending_batteries"`
+	CountDifferences int64   `json:"count_differences"`
 	CashDifference   *string `json:"cash_difference"`
 }
 
 // closingBoardRowKeys is the frozen key set of one board row.
 var closingBoardRowKeys = []string{"id", "branch_location_id", "branch_name", "status",
-	"period_start", "cut_at", "closed_at", "pending_batteries", "cash_difference"}
+	"period_start", "cut_at", "closed_at", "count_differences", "cash_difference"}
 
 // closingBoardWire admits only the frozen board shape: four page keys and rows with exactly the
 // ten keys of S12.
