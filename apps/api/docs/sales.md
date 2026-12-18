@@ -267,7 +267,7 @@ GET /api/sales?search=&payment_method=&page=&page_size=
 * `payment_method` filters by a label the document can carry: one of `cash`, `card`,
   `transfer` or the derived `mixed`. An unknown or empty label is `400 invalid_request`.
 * `page` is a canonical integer from 1 to 1000000 and defaults to 1.
-* `page_size` is one of `10`, `25`, `50` and defaults to 25.
+* `page_size` is one of `10`, `25`, `50` or `100` and defaults to 25.
 * The query is token-exact: repeated parameters, unknown keys, empty values, a bare
   `?` and non-canonical integers (`01`, `+1`, `1e3`, `1.0`, `%31`) are all
   `400 invalid_request`. Parameter order is irrelevant.
@@ -525,7 +525,7 @@ GET /api/sales/sellable?search=&brand=&capacity=&polarity=&page=&page_size=&kind
 * `capacity` is an exact catalogue capacity (`"35"`, `"6.5"`), validated as a
   catalogue decimal.
 * `polarity` is `L` or `R`.
-* `page` and `page_size` are the history read's (`10`, `25`, `50`; default 25).
+* `page` and `page_size` are the history read's (`10`, `25`, `50`, `100`; default 25).
 * The term is not a filter here: `warranty_months` is an unknown key and is refused.
 
 ```json
