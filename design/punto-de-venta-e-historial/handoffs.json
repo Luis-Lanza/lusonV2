@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "02-busqueda-primero.html",
+  "handoffs": {
+    "02-busqueda-primero.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-18T22:41:28.405Z",
+      "startedAt": "2026-12-18T22:41:37.658Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/punto-de-venta-e-historial-redisenio-visual.md"
+    }
+  }
+}
