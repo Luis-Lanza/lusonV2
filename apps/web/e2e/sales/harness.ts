@@ -379,10 +379,39 @@ export async function findBattery(page: Page, battery: CounterBattery): Promise<
   return card;
 }
 
-/** Agrega la batería a la venta en curso: la línea nace con una unidad y el plazo por defecto. */
+/** El drawer de edición de una línea del carrito, abierto desde la fila de resumen del rail. */
+function unitDialog(page: Page): Locator {
+  return counterCart(page).getByRole('dialog');
+}
+
+/** Abre el drawer de unidades de la línea si todavía no está abierto y lo devuelve. */
+export async function openUnitEditor(page: Page, battery: CounterBattery): Promise<Locator> {
+  const dialog = unitDialog(page);
+  if (await dialog.isVisible()) {
+    const subtitle = await dialog.locator('.ui-drawer-head p').textContent();
+    if (subtitle?.startsWith(battery.label)) return dialog;
+    await closeUnitEditor(page);
+  }
+  await counterCart(page).getByRole('button', { name: `Editar la línea ${battery.label}` }).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Cierra el drawer de unidades por su botón de cierre y espera a que vuelva el rail. */
+export async function closeUnitEditor(page: Page): Promise<void> {
+  const dialog = unitDialog(page);
+  if (await dialog.isVisible()) {
+    await dialog.getByRole('button', { name: /^Cerrar la edición de la/ }).click();
+    await expect(dialog).toBeHidden();
+  }
+}
+
+/** Agrega la batería a la venta en curso: la línea nace con una unidad y abre su edición. */
 export async function addBattery(page: Page, battery: CounterBattery): Promise<void> {
+  await closeUnitEditor(page);
   const card = await findBattery(page, battery);
   await card.getByRole('button', { name: 'Agregar a la venta' }).click();
+  await openUnitEditor(page, battery);
   await expect(unitField(page, battery, 'Número de serie', 1)).toBeVisible();
 }
 
@@ -413,27 +442,32 @@ export function cartTotal(page: Page): Locator {
 /** El mostrador lee de la batería su número de serie y lo anota en la unidad. */
 export async function writeSerial(page: Page, battery: CounterBattery, serial: string,
   unit = 1): Promise<void> {
+  await openUnitEditor(page, battery);
   await unitField(page, battery, 'Número de serie', unit).fill(serial);
 }
 
 /** El plazo que la venta promete por esa batería, en meses; el campo vacío es su ausencia explícita. */
 export async function writeWarranty(page: Page, battery: CounterBattery, months: number | '',
   unit = 1): Promise<void> {
+  await openUnitEditor(page, battery);
   await unitField(page, battery, 'Garantía en meses', unit).fill(String(months));
 }
 
-/** Suma una unidad más a la línea, con el paso que ofrece el carrito. */
+/** Suma una unidad más a la línea, con el paso que ofrece el drawer de unidades. */
 export async function addUnit(page: Page, battery: CounterBattery): Promise<void> {
+  await openUnitEditor(page, battery);
   await counterCart(page).getByRole('button', { name: `Sumar una unidad de ${battery.label}` }).click();
 }
 
-/** El monto con el que el cliente paga en efectivo. */
+/** El monto con el que el cliente paga en efectivo, con el rail libre del drawer. */
 export async function payCash(page: Page, amount: string): Promise<void> {
+  await closeUnitEditor(page);
   await counterCart(page).getByLabel('Efectivo').fill(typed(amount));
 }
 
 /** Los datos con los que la garantía nombra al cliente y la dirección que el papel no imprime. */
 export async function fillCustomer(page: Page, customer: CounterCustomer): Promise<void> {
+  await closeUnitEditor(page);
   const cart = counterCart(page);
   await cart.getByLabel('Cliente').fill(customer.name);
   await cart.getByLabel('Teléfono').fill(customer.phone);

@@ -1,8 +1,8 @@
 import {
   addBattery, addUnit, amountOf, arrangeCustomer, arrangeSale, arrangeSellableBattery, branchA, cartHeading,
   cartTotal, cents, chargeButton, counterCart, counterNotice, counterProblem, counterShelf, expect, fillCustomer,
-  issuedPanel, lineTotal, money, openCounter, payCash, priceField, saleDetail, salesSearch, serialField, test,
-  typed, uniqueSerial, warehouseRole, warrantyField, writeSerial, writeWarranty,
+  issuedPanel, lineTotal, money, openCounter, openUnitEditor, payCash, priceField, saleDetail, salesSearch,
+  serialField, test, typed, uniqueSerial, warehouseRole, warrantyField, writeSerial, writeWarranty,
 } from './harness';
 
 /**
@@ -250,6 +250,7 @@ test('rechaza una serie que ya se vendió, la nombra y no registra nada', async 
     `El número de serie ${sold.serial} ya se vendió: lo lleva la unidad 1 de ${battery.label}.`
     + ' Corregí ese serial antes de cobrar. No se registró nada.');
   // El mostrador conserva la venta armada para corregir la serie, y nada quedó registrado.
+  await openUnitEditor(page, battery);
   await expect(serialField(page, battery)).toHaveValue(sold.serial);
   expect((await salesSearch(branch, customer.name)).total_sales).toBe(0);
   // La venta que ya tenía esa serie sigue siendo la única: la serie se vendió una sola vez.
