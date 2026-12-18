@@ -172,6 +172,80 @@ describe('the counter catalogue', () => {
     await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales/sellable?search=NS40&polarity=R&page=1&page_size=10'));
   });
 
+  it('opens with the search-first shell, the quick kind toggle and compact result rows', async () => {
+    const h = harness();
+    await ready(h);
+    const search = screen.getByLabelText('Buscar batería');
+    expect(search).toHaveAttribute('type', 'search');
+    expect(screen.getByText(/agrega la primera coincidencia/))
+      .toHaveTextContent('/ enfoca ↵ agrega la primera coincidencia');
+    const kind = screen.getByRole('group', { name: 'Tipo de producto' });
+    expect(within(kind).getByRole('button', { name: 'Batería' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(kind).getByRole('button', { name: 'Otro producto' })).toHaveAttribute('aria-pressed', 'false');
+    const results = screen.getByRole('list', { name: 'Baterías que coinciden con la búsqueda' });
+    const rows = within(results).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAttribute('data-variant-id', '1');
+    expect(within(rows[0]).getByText('35 Ah')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('L')).toBeInTheDocument();
+  });
+
+  it('focuses the search field with / unless a field already holds the focus', async () => {
+    const h = harness();
+    await ready(h);
+    const search = screen.getByLabelText('Buscar batería');
+    const other = screen.getByRole('button', { name: 'Otro producto' });
+    other.focus();
+    fireEvent.keyDown(other, { key: '/' });
+    expect(search).toHaveFocus();
+
+    const brand = screen.getByLabelText('Marca');
+    brand.focus();
+    fireEvent.keyDown(brand, { key: '/' });
+    expect(brand).toHaveFocus();
+    expect(search).not.toHaveFocus();
+
+    const client = screen.getByLabelText('Cliente');
+    client.focus();
+    fireEvent.keyDown(client, { key: '/' });
+    expect(client).toHaveFocus();
+    expect(search).not.toHaveFocus();
+  });
+
+  it('adds the first sellable result when Enter is pressed in the search field', async () => {
+    const blockedFirst = { ...unpriced, variant_id: 1, catalog_entry_id: 4 };
+    const h = harness({ page: () => json(sellableBody([blockedFirst, item({ variant_id: 2, catalog_entry_id: 2 })])) });
+    await ready(h);
+    const search = screen.getByLabelText('Buscar batería');
+    search.focus();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+  });
+
+  it('keeps today behaviour when Enter in the search finds nothing sellable', async () => {
+    const h = harness({ page: () => json(sellableBody([unpriced])) });
+    render(<PointOfSale csrf={csrf} branch="Sucursal A" fetcher={h.fetcher} />);
+    await screen.findByRole('heading', { name: 'HYBRID BT54L' });
+    const search = screen.getByLabelText('Buscar batería');
+    search.focus();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getByText(posEmptyCartMessage)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Cantidad de HYBRID BT54L L')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+  });
+
+  it('offers 100 per page in the pager while keeping the default of 10', async () => {
+    const h = harness();
+    await ready(h);
+    const size = screen.getByLabelText('Baterías por página');
+    expect(Array.from(size.querySelectorAll('option')).map(option => option.textContent))
+      .toEqual(['10', '25', '50', '100']);
+    expect(size).toHaveValue('10');
+    fireEvent.change(size, { target: { value: '100' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales/sellable?page=1&page_size=100'));
+  });
+
   it('states what could not be loaded when the catalogue read fails, and retries', async () => {
     let failing = true;
     const h = harness({ page: () => failing ? json('{"error":"service_unavailable"}', 503) : json(sellableBody()) });
@@ -557,7 +631,7 @@ describe('the counter sells both catalogue kinds', () => {
   const batteryPage = () => json(sellableBody([item()]));
   const kinds = (url: string) => url.includes('kind=other') ? json(productBody()) : batteryPage();
   const chooseKind = (kind: 'battery' | 'other') =>
-    fireEvent.change(screen.getByLabelText('Tipo de producto'), { target: { value: kind } });
+    fireEvent.click(screen.getByRole('button', { name: kind === 'other' ? 'Otro producto' : 'Batería' }));
 
   it('offers the product kind and sends a product line with the mandatory empty units array', async () => {
     const h = harness({ page: kinds, sale: () => soldProductBody(3) });
@@ -651,7 +725,7 @@ describe('the client belongs to the warranty', () => {
   const batteryPage = () => json(sellableBody([item()]));
   const kinds = (url: string) => url.includes('kind=other') ? json(productBody()) : batteryPage();
   const chooseKind = (kind: 'battery' | 'other') =>
-    fireEvent.change(screen.getByLabelText('Tipo de producto'), { target: { value: kind } });
+    fireEvent.click(screen.getByRole('button', { name: kind === 'other' ? 'Otro producto' : 'Batería' }));
   const nobody = { name: '', phone: '', document: '', address: '' };
   const sentCustomer = (h: ReturnType<typeof harness>) =>
     JSON.parse(String(h.writes()[0].init.body)).customer as Record<string, string>;

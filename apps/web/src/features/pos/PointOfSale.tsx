@@ -129,12 +129,29 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
   const lifetime = useRef(new AbortController());
   const mounted = useRef(true);
   const pending = useRef(false);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     mounted.current = true;
     const flight = new AbortController();
     lifetime.current = flight;
     return () => { mounted.current = false; flight.abort(); };
+  }, []);
+
+  // `/` jumps to the catalogue search unless the reader is already typing in a field.
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      }
+      event.preventDefault();
+      searchInput.current?.focus();
+    }
+    document.addEventListener('keydown', focusSearch);
+    return () => document.removeEventListener('keydown', focusSearch);
   }, []);
 
   // The page this till reads: the query of the sellable catalogue and the generation that asked for it again.
@@ -221,6 +238,12 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
     if (!edit.ok) { setProblem(edit.message); return false; }
     setProblem(''); setCart(edit.cart);
     return true;
+  }
+  function chooseKind(next: 'battery' | 'other') {
+    setPageNumber(1); setKind(next);
+    // The brand, the capacity and the polarity are the battery's: a product
+    // listing starts without them instead of carrying a stale filter.
+    if (next === 'other') { setBrand(''); setCapacity(''); setPolarity(''); }
   }
 
   function add(variant: SellableVariant) {
@@ -358,6 +381,63 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
         ? `Sólo los productos con precio cargado en ${branch} se pueden vender. Se cobran por cantidad y no llevan serie ni plazo de garantía. El precio mínimo es un piso: por debajo de él la venta se rechaza.`
         : `Sólo las baterías con precio cargado en ${branch} se pueden vender. Cada batería lleva el número de serie que leés en el momento y su plazo de garantía, o su ausencia. El precio mínimo es un piso: por debajo de él la venta se rechaza.`}</p>
     </header>
+    <section className="pos-search-band" aria-label="Buscar en el catálogo vendible">
+      <div className="pos-band-top">
+        <div className="pos-search-field">
+          <label htmlFor="pos-search">{kind === 'other' ? 'Buscar producto' : 'Buscar batería'}</label>
+          <span className="pos-search-wrap">
+            <span className="pos-search-icon" aria-hidden="true">⌕</span>
+            <input ref={searchInput} id="pos-search" type="search" value={search}
+              placeholder={kind === 'other' ? 'Nombre o detalle' : 'Marca o modelo'} disabled={busy}
+              onChange={event => { setPageNumber(1); setSearch(event.target.value); }}
+              onKeyDown={event => {
+                if (event.key !== 'Enter') return;
+                const first = items.find(entry => entry.sellable);
+                if (first === undefined) return;
+                event.preventDefault();
+                add(first);
+              }} />
+          </span>
+        </div>
+        <p className="pos-band-kbd"><kbd>/</kbd> enfoca <kbd>↵</kbd> agrega la primera coincidencia</p>
+      </div>
+      <div className="pos-band-filters">
+        <fieldset className="pos-kind-toggle">
+          <legend>Tipo de producto</legend>
+          <div className="pos-toggle">
+            <button type="button" aria-pressed={kind === 'battery'} disabled={busy}
+              onClick={() => chooseKind('battery')}>Batería</button>
+            <button type="button" aria-pressed={kind === 'other'} disabled={busy}
+              onClick={() => chooseKind('other')}>Otro producto</button>
+          </div>
+        </fieldset>
+        {kind !== 'other' && <>
+          <label htmlFor="pos-brand">Marca
+            <select id="pos-brand" value={brand} disabled={busy}
+              onChange={event => { setPageNumber(1); setBrand(event.target.value); }}>
+              <option value="">Todas</option>
+              {brands.map(value => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+          <label htmlFor="pos-capacity">Capacidad
+            <select id="pos-capacity" value={capacity} disabled={busy}
+              onChange={event => { setPageNumber(1); setCapacity(event.target.value); }}>
+              <option value="">Todas</option>
+              {capacities.map(value => <option key={value} value={value}>{value} Ah</option>)}
+            </select>
+          </label>
+          <label htmlFor="pos-polarity">Polaridad
+            <select id="pos-polarity" value={polarity} disabled={busy}
+              onChange={event => { setPageNumber(1); setPolarity(event.target.value as '' | 'L' | 'R'); }}>
+              <option value="">Todas</option>
+              <option value="L">Izquierda [L]</option>
+              <option value="R">Derecha [R]</option>
+            </select>
+          </label>
+        </>}
+        <span className="pos-tag">{`${pageSize} por página · búsqueda en el servidor`}</span>
+      </div>
+    </section>
     <div className="pos-layout">
       <section className="pos-panel pos-catalogue" aria-labelledby="pos-catalogue-title" aria-busy={state.phase === 'loading'}>
         <div className="pos-panel-head">
@@ -367,76 +447,34 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
           </div>
           <span className="pos-tag">{state.phase === 'ready' ? `${items.length} en esta página` : 'Sucursal'}</span>
         </div>
-        <div className="pos-filters">
-          <label htmlFor="pos-kind">Tipo de producto
-            <select id="pos-kind" value={kind} disabled={busy}
-              onChange={event => {
-                const next = event.target.value === 'other' ? 'other' : 'battery';
-                setPageNumber(1); setKind(next);
-                // The brand, the capacity and the polarity are the battery's: a product
-                // listing starts without them instead of carrying a stale filter.
-                if (next === 'other') { setBrand(''); setCapacity(''); setPolarity(''); }
-              }}>
-              <option value="battery">Baterías</option>
-              <option value="other">Productos</option>
-            </select>
-          </label>
-          <label htmlFor="pos-search">{kind === 'other' ? 'Buscar producto' : 'Buscar batería'}
-            <input id="pos-search" type="search" value={search}
-              placeholder={kind === 'other' ? 'Nombre o detalle' : 'Marca o modelo'} disabled={busy}
-              onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
-          </label>
-          {kind !== 'other' && <>
-            <label htmlFor="pos-brand">Marca
-              <select id="pos-brand" value={brand} disabled={busy}
-                onChange={event => { setPageNumber(1); setBrand(event.target.value); }}>
-                <option value="">Todas</option>
-                {brands.map(value => <option key={value} value={value}>{value}</option>)}
-              </select>
-            </label>
-            <label htmlFor="pos-capacity">Capacidad
-              <select id="pos-capacity" value={capacity} disabled={busy}
-                onChange={event => { setPageNumber(1); setCapacity(event.target.value); }}>
-                <option value="">Todas</option>
-                {capacities.map(value => <option key={value} value={value}>{value} Ah</option>)}
-              </select>
-            </label>
-            <label htmlFor="pos-polarity">Polaridad
-              <select id="pos-polarity" value={polarity} disabled={busy}
-                onChange={event => { setPageNumber(1); setPolarity(event.target.value as '' | 'L' | 'R'); }}>
-                <option value="">Todas</option>
-                <option value="L">Izquierda [L]</option>
-                <option value="R">Derecha [R]</option>
-              </select>
-            </label>
-          </>}
-        </div>
-        {items.length > 0 && <div className="pos-cards">{items.map(item => {
+        {items.length > 0 && <ul className="pos-result-list"
+          aria-label={kind === 'other' ? 'Productos que coinciden con la búsqueda' : 'Baterías que coinciden con la búsqueda'}>{items.map(item => {
           const reasonID = blockedReason(item.variant_id);
           const identity = item.identity;
           const battery = identity?.battery ?? null;
           const product = identity?.kind === 'other';
-          return <article className={'pos-card' + (item.sellable ? '' : ' blocked')} key={item.variant_id}
-            data-variant-id={item.variant_id}>
-            <h3>{product && identity ? identity.name : `${battery?.brand ?? item.brand} ${battery?.model ?? item.model}`}</h3>
-            {product && identity
-              ? <p className="pos-detail">{identity.detail}</p>
-              : <div className="pos-meta">
-                <span className="pos-tag">{`${battery?.capacity_ah ?? item.capacity_ah} Ah`}</span>
-                <span className="pos-tag">{battery?.polarity ?? item.polarity}</span>
-              </div>}
-            <div className="pos-figures">
+          return <li className="pos-result-item" key={item.variant_id} data-variant-id={item.variant_id}>
+            <article className={'pos-result-row' + (item.sellable ? '' : ' blocked')}>
+              <div className="pos-result-main">
+                <h3>{product && identity ? identity.name : `${battery?.brand ?? item.brand} ${battery?.model ?? item.model}`}</h3>
+                {product && identity
+                  ? <p className="pos-detail">{identity.detail}</p>
+                  : <div className="pos-meta">
+                    <span className="pos-tag">{`${battery?.capacity_ah ?? item.capacity_ah} Ah`}</span>
+                    <span className="pos-tag">{battery?.polarity ?? item.polarity}</span>
+                  </div>}
+                {!item.sellable && <p className="pos-row-blocked" id={reasonID}>{posNotSellableReason}</p>}
+                {!item.sellable && <small className="pos-row-blocked-label">No vendible</small>}
+              </div>
+              <span className="pos-stock">{`${item.available.toString()} disp.`}</span>
               <span className="pos-price">{item.sellable && item.suggested_price !== null
                 ? formatMoney(moneyCents(item.suggested_price)) : 'Bs —'}</span>
-              <span className="pos-stock">{`${item.available.toString()} disp.`}</span>
-            </div>
-            {!item.sellable && <p className="pos-banner" id={reasonID}>{posNotSellableReason}</p>}
-            <button type="button" className="primary" disabled={!item.sellable || busy}
-              aria-describedby={item.sellable ? undefined : reasonID}
-              onClick={() => add(item)}>Agregar a la venta</button>
-            {!item.sellable && <small>No vendible</small>}
-          </article>;
-        })}</div>}
+              <button type="button" className="pos-add" disabled={!item.sellable || busy}
+                aria-describedby={item.sellable ? undefined : reasonID}
+                onClick={() => add(item)}>Agregar a la venta</button>
+            </article>
+          </li>;
+        })}</ul>}
         {state.phase === 'loading' && <p className="pos-message" role="status">Consultando el catálogo vendible…</p>}
         {state.phase === 'error' && <p className="pos-message" role="alert">{state.problem}
           <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo vendible</button>
