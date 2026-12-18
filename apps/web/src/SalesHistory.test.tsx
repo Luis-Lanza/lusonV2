@@ -766,6 +766,74 @@ describe('the return of a sale', () => {
   });
 });
 
+// T7/S2, S3: the return dialog belongs to the same overlay family as the charge confirmation
+// and the shared drawers: the shared modal primitive, a labelled dialog, trapped focus and
+// Escape closing with focus back on the button of the row.
+describe('the return dialog in the overlay family', () => {
+  const returnButton = () => screen.getByRole('button', { name: 'Devolver la venta 126' });
+  const dialog = () => screen.findByRole('dialog', { name: 'Devolver la venta #126' });
+
+  it('mounts the shared confirmation modal with the pinned labels and its footer actions', async () => {
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    expect(modal).toHaveClass('ui-modal', 'sales-return-modal');
+    expect(modal.parentElement).toHaveClass('ui-overlay-backdrop', 'ui-modal-backdrop');
+    expect(modal).toHaveAttribute('aria-modal', 'true');
+    expect(within(modal).getByRole('heading', { level: 2 })).toHaveTextContent('Devolver la venta #126');
+    expect(within(modal).getByText('2-000126 · Marta Giménez')).toBeInTheDocument();
+    const choice = await within(modal).findByRole('group', { name: 'Qué vuelve' });
+    expect(within(choice).getByRole('radio', { name: 'Devolución total (cancelación)' })).toBeChecked();
+    expect(within(choice).getByRole('radio', { name: 'Devolución parcial' })).not.toBeChecked();
+    expect(modal.querySelector('dl.sales-return-money')).not.toBeNull();
+    expect(within(modal).getByLabelText('Motivo de la devolución').tagName).toBe('TEXTAREA');
+    const actions = modal.querySelector('.ui-modal-actions');
+    expect(actions).not.toBeNull();
+    expect(within(actions as HTMLElement).getByRole('button', { name: 'Cancelar' })).toBeVisible();
+    expect(within(actions as HTMLElement).getByRole('button', { name: 'Devolver la venta entera' })).toBeVisible();
+  });
+
+  it('moves focus inside, traps Tab, closes with Escape and restores focus to the row button', async () => {
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    await ready(h);
+    const trigger = returnButton();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const modal = await dialog();
+    const cancelKind = await within(modal).findByRole('radio', { name: 'Devolución total (cancelación)' });
+    const submit = within(modal).getByRole('button', { name: 'Devolver la venta entera' });
+    expect(modal.contains(document.activeElement)).toBe(true);
+    submit.focus();
+    fireEvent.keyDown(submit, { key: 'Tab' });
+    expect(cancelKind).toHaveFocus();
+    fireEvent.keyDown(cancelKind, { key: 'Tab', shiftKey: true });
+    expect(submit).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes from Cancelar and from the backdrop without posting anything', async () => {
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    await ready(h);
+    const trigger = returnButton();
+    fireEvent.click(trigger);
+    const modal = await dialog();
+    await within(modal).findByRole('radio', { name: 'Devolución parcial' });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    const reopened = await dialog();
+    await within(reopened).findByRole('radio', { name: 'Devolución parcial' });
+    fireEvent.click(reopened.parentElement!);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(h.posts()).toHaveLength(0);
+    expect(trigger).toHaveFocus();
+  });
+});
+
 // D1 and D2: the row of a sale reads itself from the page the history is built from, so leaving the
 // section and coming back does not resurrect «Devolver» on a sale that came back whole, and the PDF
 // of a warranty that no longer exists is not offered either. Nothing of a row lives in the screen.

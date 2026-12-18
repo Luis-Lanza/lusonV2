@@ -285,30 +285,40 @@
   .pos-issued-actions button { flex: 1 1 auto; }
 }
 
-/* The return of one sale: the choice, the lines that come back and the money of those lines.
-   Only layout: the colours, the borders and the 44px touch targets are the tokens above. */
-.sales-return-modal { width: min(640px, 100%); }
+/* The return of one sale in the shared modal primitive (T7): the choice as pressed cards,
+   the lines that come back, the money of those lines and the motive. Only layout and the
+   tokens already declared in style.css and design/system.md. */
+.sales-return-modal .ui-modal-body { gap: 10px; }
+.sales-return-subtitle { color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .sales-return-choice { display: grid; gap: 4px; border: 0; padding: 0; margin: 0; min-width: 0; }
-.sales-return-choice legend { padding: 0; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
-.sales-return-choice label { display: flex; align-items: center; gap: 8px; min-height: 44px;
-  color: #242124; font-size: 13px; }
-.sales-return-choice input { width: 18px; height: 18px; min-height: 0; margin: 0; }
-.sales-return-lines { display: grid; gap: 10px; }
-.sales-return-line { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 8px; align-items: center;
-  padding: 10px 12px; background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
-.sales-return-line strong { font-size: 13px; overflow-wrap: anywhere; }
+.sales-return-choice legend { padding: 0; margin-bottom: 4px; color: var(--muted); font-size: 11px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.sales-return-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.sales-return-choice label { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 8px;
+  background: #FFFFFF; border: 1px solid var(--border); border-radius: 4px; color: #242124;
+  font-size: 11.5px; font-weight: 600; line-height: 1.35; cursor: pointer; }
+.sales-return-choice label.checked { border-color: var(--wine); box-shadow: inset 0 0 0 1px var(--wine);
+  color: var(--wine); }
+.sales-return-choice input { width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0;
+  accent-color: var(--wine); flex: 0 0 auto; }
+.sales-return-lines { display: grid; gap: 4px; }
+.sales-return-line { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 8px; align-items: center;
+  min-height: 44px; padding: 4px 8px; background: #FFFFFF; border: 1px solid var(--border); border-radius: 4px; }
+.sales-return-line strong { font-size: 12px; overflow-wrap: anywhere; }
 .sales-return-line small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
-.sales-return-line input { width: 100%; min-height: 44px; padding: 8px; border-color: var(--muted);
-  color: #242124; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
-.sales-return-line input:disabled { color: var(--muted); }
-.sales-return-money { display: grid; gap: 6px; padding: 12px; background: var(--page);
+.sales-return-line input { width: 100%; min-height: 44px; padding: 4px 8px; border-color: var(--muted);
+  color: #242124; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.sales-return-line input:disabled { color: #595459; background: #EFEDEF; border-color: #AAA5AA; }
+.sales-return-money { display: grid; gap: 4px; padding: 12px; background: var(--page);
   border: 1px solid var(--border); border-radius: 4px; font-variant-numeric: tabular-nums; }
-.sales-return-money div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.sales-return-money div { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
 .sales-return-money dt { color: var(--muted); }
-.sales-return-money dd { font-weight: 700; }
-.sales-return-reason { display: grid; gap: 8px; color: var(--muted); font-size: 12px; }
-.sales-return-reason textarea { width: 100%; min-height: 84px; padding: 10px 12px; border-color: var(--muted);
-  color: #242124; font-family: inherit; font-size: 13px; resize: vertical; }
+.sales-return-money dd { font-weight: 600; }
+.sales-return-reason { display: grid; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.sales-return-reason textarea { width: 100%; min-height: 56px; padding: 8px 10px; border-color: var(--muted);
+  border-radius: 4px; color: #242124; font-family: inherit; font-size: 13px; font-weight: 400;
+  letter-spacing: 0; text-transform: none; resize: vertical; }
 @media (max-width: 767px) {
   .sales-return-line { grid-template-columns: minmax(0, 1fr); }
 }

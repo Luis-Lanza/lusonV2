@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from '../../shared/TransferDate';
+import ConfirmModal from '../../shared/ui/ConfirmModal';
 import Drawer from '../../shared/ui/Drawer';
 import { customerLabel, paymentLabel, warrantyLabel, type SaleCustomer } from '../../domains/pointOfSaleModel';
 import { formatMoney, moneyCents } from '../../shared/money';
@@ -505,88 +506,82 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
         </section>}
     </Drawer>
 
-    {returnModal && <div className="transfer-decision-backdrop">
-      <section className="transfer-decision-modal sales-return-modal" role="dialog" aria-modal="true"
-        aria-labelledby="sales-return-title" aria-busy={returnBusy}
-        onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); closeReturn(); } }}>
-        <header>
-          <div>
-            <h2 id="sales-return-title">{`Devolver la venta #${returnModal.sale.branch_sequence}`}</h2>
-            <p>{`${returnModal.sale.warranty_number} · ${customerLabel(returnModal.sale.customer_name)}`}</p>
-          </div>
-          <button type="button" aria-label="Cerrar la devolución" disabled={returnBusy} onClick={closeReturn}>×</button>
-        </header>
-        <div className="transfer-decision-body">
-          {returnModal.phase === 'loading' && <p className="pos-message" role="status">Consultando la venta…</p>}
-          {returnModal.phase === 'error' && <p className="pos-message" role="alert">{returnModal.problem}
-            <button type="button" onClick={() => void readReturn(returnModal.sale.id)}>Reintentar la venta</button>
-          </p>}
-          {returnModal.phase === 'ready' && modalDetail && <>
-            {/* A sale whose returns block is absent or closed offers nothing, and says why (S5). */}
-            {(modalStatus === null || modalOffer.kind === 'none') &&
-              <p className="pos-message" role="status">{modalReason}</p>}
-            {/* A session without its token signs nothing: the door refuses the mutation anyway. */}
-            {!canState && <p className="pos-message" role="alert">{saleReturnSessionMessage}</p>}
-            {canState && modalStatus !== null && modalOffer.kind !== 'none' && <>
-              <fieldset className="sales-return-choice">
-                <legend>Qué vuelve</legend>
-                {modalOffer.kind === 'whole-or-part' && <label>
+    {returnModal && <ConfirmModal open onClose={closeReturn} busy={returnBusy}
+      className="sales-return-modal" panelId="sales-return-dialog"
+      title={`Devolver la venta #${returnModal.sale.branch_sequence}`}
+      actions={<>
+        <button type="button" disabled={returnBusy} onClick={closeReturn}>Cancelar</button>
+        {returnModal.phase === 'ready' && canState && modalOffer.kind !== 'none' &&
+          <button type="button" className="primary" disabled={returnBusy} onClick={() => void confirmReturn()}>
+            {returnKind === 'cancelacion' ? 'Devolver la venta entera' : 'Devolver las unidades elegidas'}
+          </button>}
+      </>}>
+      <p className="sales-return-subtitle">
+        {`${returnModal.sale.warranty_number} · ${customerLabel(returnModal.sale.customer_name)}`}</p>
+      {returnModal.phase === 'loading' && <p className="pos-message" role="status">Consultando la venta…</p>}
+      {returnModal.phase === 'error' && <p className="pos-message" role="alert">{returnModal.problem}
+        <button type="button" onClick={() => void readReturn(returnModal.sale.id)}>Reintentar la venta</button>
+      </p>}
+      {returnModal.phase === 'ready' && modalDetail && <>
+        {/* A sale whose returns block is absent or closed offers nothing, and says why (S5). */}
+        {(modalStatus === null || modalOffer.kind === 'none') &&
+          <p className="pos-message" role="status">{modalReason}</p>}
+        {/* A session without its token signs nothing: the door refuses the mutation anyway. */}
+        {!canState && <p className="pos-message" role="alert">{saleReturnSessionMessage}</p>}
+        {canState && modalStatus !== null && modalOffer.kind !== 'none' && <>
+          <fieldset className="sales-return-choice">
+            <legend>Qué vuelve</legend>
+            <div className="sales-return-kinds">
+              {modalOffer.kind === 'whole-or-part' &&
+                <label className={returnKind === 'cancelacion' ? 'checked' : undefined}>
                   <input type="radio" name="sales-return-kind" checked={returnKind === 'cancelacion'}
                     onChange={() => { setReturnKind('cancelacion'); setReturnProblem(''); }} />
                   Devolución total (cancelación)
                 </label>}
-                <label>
-                  <input type="radio" name="sales-return-kind" checked={returnKind === 'devolucion'}
-                    onChange={() => { setReturnKind('devolucion'); setReturnProblem(''); }} />
-                  Devolución parcial
-                </label>
-              </fieldset>
-              {modalOffer.kind === 'part-only' &&
-                <p className="pos-hint">Esta venta ya tiene una devolución parcial: se devuelve el resto de lo que quedó.</p>}
-              {returnKind === 'cancelacion'
-                ? <p className="pos-hint">Vuelve toda la venta: todo el stock y toda la plata, en efectivo del cajón.</p>
-                : <div className="sales-return-lines">{modalStatus.lines.map(line => {
-                  const label = modalLabels.get(line.variant_id) ?? `variante ${line.variant_id}`;
-                  return <label className="sales-return-line" key={line.variant_id}
-                    htmlFor={`sales-return-quantity-${line.variant_id}`}>
-                    <span>
-                      <strong>{label}</strong>
-                      <small>{line.remaining === 0
-                        ? 'Ya volvió entera'
-                        : `${line.remaining} de ${line.sold} por devolver`}</small>
-                    </span>
-                    <input id={`sales-return-quantity-${line.variant_id}`} type="number" min={0}
-                      max={line.remaining} inputMode="numeric" disabled={line.remaining === 0}
-                      aria-label={`Unidades de ${label}`}
-                      value={returnQuantities[line.variant_id] ?? ''}
-                      onChange={event => {
-                        setReturnQuantities(current => ({ ...current, [line.variant_id]: event.target.value }));
-                        setReturnProblem('');
-                      }} />
-                  </label>;
-                })}</div>}
-              <dl className="sales-return-money">
-                <div><dt>Plata que vuelve</dt><dd>{formatMoney(chosen?.cents ?? 0n)}</dd></div>
-                <div><dt>Ya devuelto</dt><dd>{formatMoney(moneyCents(modalStatus.returned_amount))}</dd></div>
-              </dl>
-              <label className="sales-return-reason" htmlFor="sales-return-reason">Motivo de la devolución
-                <textarea id="sales-return-reason" required maxLength={saleReturnMaxReason} value={returnReason}
-                  onChange={event => { setReturnReason(event.target.value); setReturnProblem(''); }} />
+              <label className={returnKind === 'devolucion' ? 'checked' : undefined}>
+                <input type="radio" name="sales-return-kind" checked={returnKind === 'devolucion'}
+                  onChange={() => { setReturnKind('devolucion'); setReturnProblem(''); }} />
+                Devolución parcial
               </label>
-              <p className="pos-hint">{`Obligatorio: entre 1 y ${saleReturnMaxReason} caracteres. ${Array.from(returnReason).length}/${saleReturnMaxReason}`}</p>
-            </>}
-          </>}
-          {returnBusy && <p className="pos-message" role="status">Registrando la devolución…</p>}
-          {returnProblem !== '' && <p className="pos-message" role="alert">{returnProblem}</p>}
-        </div>
-        <footer>
-          <button type="button" disabled={returnBusy} onClick={closeReturn}>Cancelar</button>
-          {returnModal.phase === 'ready' && canState && modalOffer.kind !== 'none' &&
-            <button type="button" className="primary" disabled={returnBusy} onClick={() => void confirmReturn()}>
-              {returnKind === 'cancelacion' ? 'Devolver la venta entera' : 'Devolver las unidades elegidas'}
-            </button>}
-        </footer>
-      </section>
-    </div>}
+            </div>
+          </fieldset>
+          {modalOffer.kind === 'part-only' &&
+            <p className="pos-hint">Esta venta ya tiene una devolución parcial: se devuelve el resto de lo que quedó.</p>}
+          {returnKind === 'cancelacion'
+            ? <p className="pos-hint">Vuelve toda la venta: todo el stock y toda la plata, en efectivo del cajón.</p>
+            : <div className="sales-return-lines">{modalStatus.lines.map(line => {
+              const label = modalLabels.get(line.variant_id) ?? `variante ${line.variant_id}`;
+              return <label className="sales-return-line" key={line.variant_id}
+                htmlFor={`sales-return-quantity-${line.variant_id}`}>
+                <span>
+                  <strong>{label}</strong>
+                  <small>{line.remaining === 0
+                    ? 'Ya volvió entera'
+                    : `${line.remaining} de ${line.sold} por devolver`}</small>
+                </span>
+                <input id={`sales-return-quantity-${line.variant_id}`} type="number" min={0}
+                  max={line.remaining} inputMode="numeric" disabled={line.remaining === 0}
+                  aria-label={`Unidades de ${label}`}
+                  value={returnQuantities[line.variant_id] ?? ''}
+                  onChange={event => {
+                    setReturnQuantities(current => ({ ...current, [line.variant_id]: event.target.value }));
+                    setReturnProblem('');
+                  }} />
+              </label>;
+            })}</div>}
+          <dl className="sales-return-money">
+            <div><dt>Plata que vuelve</dt><dd>{formatMoney(chosen?.cents ?? 0n)}</dd></div>
+            <div><dt>Ya devuelto</dt><dd>{formatMoney(moneyCents(modalStatus.returned_amount))}</dd></div>
+          </dl>
+          <label className="sales-return-reason" htmlFor="sales-return-reason">Motivo de la devolución
+            <textarea id="sales-return-reason" required maxLength={saleReturnMaxReason} value={returnReason}
+              onChange={event => { setReturnReason(event.target.value); setReturnProblem(''); }} />
+          </label>
+          <p className="pos-hint">{`Obligatorio: entre 1 y ${saleReturnMaxReason} caracteres. ${Array.from(returnReason).length}/${saleReturnMaxReason}`}</p>
+        </>}
+      </>}
+      {returnBusy && <p className="pos-message" role="status">Registrando la devolución…</p>}
+      {returnProblem !== '' && <p className="pos-message" role="alert">{returnProblem}</p>}
+    </ConfirmModal>}
   </section>;
 }
