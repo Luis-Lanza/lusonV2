@@ -1,7 +1,7 @@
 import {
-  arrangedClosure, branchB, closingHistory, ensureCommission, expect, freeBranch, knownBranchId,
-  knownBranchName, openWarehouseClosings, selectBranch, statusTag, test, uniqueText, warehouseRole,
-  warehouseSessionState,
+  arrangedClosure, branchB, closingBoardRow, closingHistory, ensureCommission, expect, freeBranch,
+  knownBranchId, knownBranchName, openWarehouseClosings, selectBranch, statusTag, test, uniqueText,
+  warehouseRole, warehouseSessionState,
 } from './harness';
 
 /**
@@ -30,6 +30,14 @@ test('el Almacén elige la sucursal y lee la última rendición de su historia',
     // Rendiciones es la sección de la sesión: la navegación del Almacén la marca y su hash la restaura.
     await expect(page.getByRole('button', { name: 'Rendiciones' })).toHaveAttribute('aria-current', 'page');
     expect(new URL(page.url()).hash).toBe('#/rendiciones');
+    // La bandeja publica la columna de diferencias de conteo y la celda del contrato (S5, S12).
+    const boardTable = page.locator('table.closing-bandeja-table');
+    await expect(boardTable).toBeVisible();
+    await expect(boardTable.getByRole('columnheader', { name: 'Diferencias de conteo' }))
+      .toBeVisible();
+    await expect(boardTable.locator(`tr[data-closing-id="${closed.id}"] td`).nth(3))
+      .toHaveText('0');
+    expect((await closingBoardRow(warehouse, closed.id))?.count_differences).toBe(0);
     // La bandeja arranca sin sucursal elegida en el control de apertura; la lectura pide la
     // sucursal de esta corrida (S5).
     await expect(page.locator('#closing-branch')).toHaveValue('');

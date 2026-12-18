@@ -1286,12 +1286,12 @@ describe('the branch catalogue of the count sheet (S4, S5)', () => {
 });
 
 
-// The warehouse board across branches (S12): a newest-first index with the pending batteries of
+// The warehouse board across branches (S12): a newest-first index with the count differences of
 // each count sheet and the signed cash difference of each settlement document.
 const boardRow = (overrides: Record<string, unknown> = {}) => ({
   id: 2, branch_location_id: 2, branch_name: 'Sucursal A', status: 'open',
   period_start: '2026-03-23T18:30:00Z', cut_at: '2026-04-23T18:30:00Z', closed_at: null,
-  pending_batteries: 2, cash_difference: '12.34', ...overrides,
+  count_differences: 2, cash_difference: '12.34', ...overrides,
 });
 
 const boardPage = (overrides: Record<string, unknown> = {}) => ({
@@ -1299,7 +1299,7 @@ const boardPage = (overrides: Record<string, unknown> = {}) => ({
     boardRow(),
     boardRow({ id: 1, branch_location_id: 3, branch_name: 'Sucursal B', status: 'closed',
       period_start: '2026-02-23T18:00:00Z', cut_at: '2026-03-23T18:30:00Z',
-      closed_at: '2026-03-23T18:31:10Z', pending_batteries: 0, cash_difference: '-150.00' }),
+      closed_at: '2026-03-23T18:31:10Z', count_differences: 0, cash_difference: '-150.00' }),
   ], ...overrides,
 });
 
@@ -1316,7 +1316,7 @@ describe('the warehouse board (S5, S12)', () => {
     expect(() => closingBoardPath(1, 25, 'settled' as never)).toThrow();
   });
 
-  it('reads one newest-first board page with pending batteries and signed cash cents', () => {
+  it('reads one newest-first board page with count differences and signed cash cents', () => {
     const page = parseClosingBoardPage(JSON.stringify(boardPage()));
     expect(page.page).toBe(1);
     expect(page.page_size).toBe(25);
@@ -1324,10 +1324,10 @@ describe('the warehouse board (S5, S12)', () => {
     expect(page.closings).toEqual([
       { id: 2, branch_location_id: 2, branch_name: 'Sucursal A', status: 'open',
         period_start: '2026-03-23T18:30:00Z', cut_at: '2026-04-23T18:30:00Z', closed_at: null,
-        pending_batteries: 2, cash_difference_cents: 1234n },
+        count_differences: 2, cash_difference_cents: 1234n },
       { id: 1, branch_location_id: 3, branch_name: 'Sucursal B', status: 'closed',
         period_start: '2026-02-23T18:00:00Z', cut_at: '2026-03-23T18:30:00Z',
-        closed_at: '2026-03-23T18:31:10Z', pending_batteries: 0,
+        closed_at: '2026-03-23T18:31:10Z', count_differences: 0,
         cash_difference_cents: -15000n },
     ]);
     // A page beyond the last one is legitimately empty.
@@ -1340,11 +1340,14 @@ describe('the warehouse board (S5, S12)', () => {
       parseClosingBoardPage(JSON.stringify(body))).toThrow();
     refuses(boardPage({ extra: 1 }));
     const missing: Record<string, unknown> = boardRow();
-    delete missing.pending_batteries;
+    delete missing.count_differences;
     refuses(boardPage({ closings: [missing] }));
     refuses(boardPage({ closings: [boardRow({ branch_name: '' })] }));
     refuses(boardPage({ closings: [boardRow({ status: 'settled' })] }));
-    refuses(boardPage({ closings: [boardRow({ pending_batteries: -1 })] }));
+    refuses(boardPage({ closings: [boardRow({ count_differences: -1 })] }));
+    refuses(boardPage({ closings: [boardRow({ count_differences: '2' })] }));
+    refuses(boardPage({ closings: [boardRow({ count_differences: 1.5 })] }));
+    refuses(boardPage({ closings: [boardRow({ pending_batteries: 2 })] }));
     // The money is canonical signed two-decimal text, never a float, comma or padded shape.
     for (const money of ['12,34', '12.3', '00.50', '-0.00', 12.34, '1e2']) {
       refuses(boardPage({ closings: [boardRow({ cash_difference: money })] }));

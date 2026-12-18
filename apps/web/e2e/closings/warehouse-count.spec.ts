@@ -1,7 +1,7 @@
 import {
-  actionBar, arrangedOpen, branchB, centsOf, closingDocument, ensureCommission, countRow,
-  countedField, expect, freeBranch, knownBranchId, openWarehouseSettlement, settleLiveClosing, stockOf,
-  test, warehouseRole, warehouseSessionState,
+  actionBar, arrangedOpen, branchB, centsOf, closingBoardRow, closingDocument, ensureCommission,
+  countRow, countedField, expect, freeBranch, knownBranchId, openWarehouseSettlement,
+  settleLiveClosing, stockOf, test, warehouseRole, warehouseSessionState,
 } from './harness';
 
 /**
@@ -56,8 +56,39 @@ test('el Almacén cuenta una variante, la planilla muestra la diferencia y el bo
     const before = shelf.get(line.variant_id);
     expect(before).toBe(line.expected_quantity);
 
+    // La bandeja publica las diferencias de conteo del contrato (S5, S12) y no el viejo pendiente.
+    const boardBefore = await closingBoardRow(warehouse, opened.id);
+    expect(boardBefore?.count_differences).toBe(0);
+    expect(Object.prototype.hasOwnProperty.call(boardBefore ?? {}, 'pending_batteries')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(boardBefore ?? {}, 'count_differences')).toBe(true);
+
     await openWarehouseSettlement(page);
-    // La planilla se pagina de a 25 filas y los pendientes van primero: la búsqueda única trae la
+    // La bandeja muestra la columna y la celda de diferencias de conteo (S5).
+    const boardTable = page.locator('table.closing-bandeja-table');
+    await expect(boardTable).toBeVisible();
+    await expect(boardTable.getByRole('columnheader', { name: 'Diferencias de conteo' }))
+      .toBeVisible();
+    await expect(boardTable.locator(`tr[data-closing-id="${opened.id}"] td`).nth(3))
+      .toHaveText('0');
+    // La rendición recién abierta coincide con el sistema: el tag, la banda y el badge lo dicen.
+    await expect(page.locator('.closing-selected-tags .closing-tag')
+      .filter({ hasText: 'Sin diferencias' })).toBeVisible();
+    const band = page.getByRole('group', { name: 'Resumen de la rendición seleccionada' });
+    const bandCount = band.getByRole('button', { name: 'Diferencias de conteo: 0' });
+    await expect(bandCount).toBeVisible();
+    await expect(bandCount).toContainText('Diferencias de conteo');
+    const countTab = page.getByRole('tab', { name: /^Conteo de baterías/ });
+    await expect(countTab).toContainText('0 diferencias');
+    const countPanel = page.locator('#closing-panel-conteo');
+    await expect(countPanel.getByText('Sin contar')).toHaveCount(0);
+    await expect(countPanel.locator('tbody tr').first()).toHaveAttribute('data-state', 'ok');
+    await expect(countPanel.locator('tbody tr').first().locator('.closing-state'))
+      .toHaveText('Coincide');
+    await expect(page.getByLabel('Sólo diferencias')).not.toBeChecked();
+    await expect(countPanel.getByText(
+      'Empezá acá: escribí la cantidad y Enter pasa a la siguiente')).toHaveCount(0);
+
+    // La planilla se pagina de a 25 filas y las diferencias van primero: la búsqueda única trae la
     // variante que la prueba cuenta a la página visible (S7).
     const identity = [line.brand, line.model, line.capacity_ah, line.polarity]
       .filter(value => value !== undefined && value !== '').join(' ');
@@ -72,6 +103,8 @@ test('el Almacén cuenta una variante, la planilla muestra la diferencia y el bo
     await countedField(page, line.variant_id).fill(String(counted));
     await expect(row.locator('td').nth(3)).toHaveText('+1');
     await expect(row.getByText('No coincide')).toBeVisible();
+    await expect(row.locator('.closing-state')).toHaveText('Diferencia');
+    await expect(row.getByText('Sin contar')).toHaveCount(0);
     await expect(page.getByText('1 diferencia contra el sistema').first()).toBeVisible();
 
     await actionBar(page).getByRole('button', { name: 'Guardar borrador' }).click();
@@ -85,12 +118,49 @@ test('el Almacén cuenta una variante, la planilla muestra la diferencia y el bo
     expect(savedLine?.expected_quantity).toBe(line.expected_quantity);
     // Guardar el borrador no movió la góndola: el stock se aplica al cerrar, nunca al contar.
     expect((await stockOf(warehouse, knownBranchId)).get(line.variant_id)).toBe(before);
+    const boardAfter = await closingBoardRow(warehouse, opened.id);
+    expect(boardAfter?.count_differences).toBe(1);
+
+    // La cabecera, la banda y el badge de la solapa leen la diferencia guardada.
+    await expect(page.locator('.closing-selected-tags .closing-tag')
+      .filter({ hasText: '1 con diferencia' })).toBeVisible();
+    await expect(band.getByRole('button', { name: 'Diferencias de conteo: 1' })).toBeVisible();
+    await expect(countTab).toContainText('1 diferencia');
+
+    // Al recargar, la bandeja publica la diferencia del contrato y la planilla la ordena primero.
+    await page.reload();
+    await openWarehouseSettlement(page);
+    await expect(page.locator('table.closing-bandeja-table')
+      .locator(`tr[data-closing-id="${opened.id}"] td`).nth(3)).toHaveText('1');
+    const orderedFirst = countPanel.locator('tbody tr').first();
+    await expect(orderedFirst).toHaveAttribute('data-variant-id', String(line.variant_id));
+    await expect(orderedFirst).toHaveAttribute('data-state', 'diff');
+    await expect(orderedFirst.locator('.closing-state')).toHaveText('Diferencia');
+    await expect(countPanel.getByText(
+      'Empezá acá: escribí la cantidad y Enter pasa a la siguiente')).toBeVisible();
+
+    // «Ir a la primera diferencia» activa «Sólo diferencias» y enfoca el primer campo con diferencia.
+    await countPanel.getByRole('button', { name: 'Ir a la primera diferencia' }).click();
+    await expect(page.getByLabel('Sólo diferencias')).toBeChecked();
+    await expect(countPanel.locator('tbody tr')).toHaveCount(1);
+    await expect(countedField(page, line.variant_id)).toBeFocused();
 
     // La prueba devuelve la fila al sistema y cierra: la sucursal queda como estaba.
     await countedField(page, line.variant_id).fill(String(line.expected_quantity));
     await actionBar(page).getByRole('button', { name: 'Guardar borrador' }).click();
     await expect.poll(async () => (await closingDocument(warehouse, opened.id)).count_lines
       .find(entry => entry.variant_id === line.variant_id)?.counted_quantity).toBe(line.expected_quantity);
+    await expect(page.locator('.closing-selected-tags .closing-tag')
+      .filter({ hasText: 'Sin diferencias' })).toBeVisible();
+    await expect(band.getByRole('button', { name: 'Diferencias de conteo: 0' })).toBeVisible();
+    await expect(countTab).toContainText('0 diferencias');
+    expect((await closingBoardRow(warehouse, opened.id))?.count_differences).toBe(0);
+    await expect(countPanel.getByText('No hay baterías con diferencia.')).toBeVisible();
+    await countPanel.getByRole('button', { name: 'Limpiar filtros' }).click();
+    await expect(page.getByLabel('Sólo diferencias')).not.toBeChecked();
+    await expect(countPanel.getByText(
+      'Empezá acá: escribí la cantidad y Enter pasa a la siguiente')).toHaveCount(0);
+    await expect(countPanel.locator('tbody tr').first()).toHaveAttribute('data-state', 'ok');
 
     const closed = await settleLiveClosing(warehouse, branch, knownBranchId);
     expect(closed?.status).toBe('closed');

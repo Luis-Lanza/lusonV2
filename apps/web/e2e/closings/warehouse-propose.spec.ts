@@ -34,6 +34,10 @@ test('el Almacén propone el cierre y la oferta queda esperando a la sucursal', 
   await actionBar(page).getByRole('button', { name: 'Proponer rendición' }).click();
   const dialog = page.getByRole('dialog', { name: 'Proponer rendición' });
   await expect(dialog).toBeVisible();
+  // El resumen del modal rotula las diferencias de conteo y no habla de pendientes (S6).
+  await expect(dialog.locator('dl.closing-confirm-list dt', { hasText: /^Diferencias de conteo$/ })
+    .locator('xpath=following-sibling::dd[1]')).toHaveText('0 diferencias');
+  await expect(dialog.getByText('Pendientes', { exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Proponer rendición' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('p.closing-status')).toHaveText(

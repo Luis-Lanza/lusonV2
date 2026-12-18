@@ -98,7 +98,7 @@ const boardRowFixture = (overrides: Record<string, unknown> = {}) => {
     id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status,
     period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z',
     closed_at: closed ? '2026-09-12T18:31:00Z' : null,
-    pending_batteries: 0, cash_difference: closed ? '0.00' : null, ...overrides,
+    count_differences: 0, cash_difference: closed ? '0.00' : null, ...overrides,
   };
 };
 
@@ -191,9 +191,12 @@ const cataloguePage = (search: string, page: number, pageSize: number, extra = 0
  * `uncounted` leaves one line without a quantity on purpose: the sheet is seeded with the expected
  * one on every opening (S1), so that shape is only the leftover of a settlement older than the
  * seed and it is read defensively (L3).
+ * `countSeed` starts chosen lines with a counted quantity that differs from the expected one, the
+ * count differences the new sheet criterion reads (S5, S7).
  */
 function server(options: { opened?: boolean, status?: string, refuse?: unknown, bootstrap?: boolean,
   contributed?: string, countedCash?: string, fund?: string, uncounted?: number,
+  countSeed?: Readonly<Record<number, number | null>>,
   purchaseCounted?: string | null, purchaseCash?: string | null,
   materials?: 'sheet' | 'empty',
   // Some lines of the material sheet still uncounted, to read the pending-first order (S9).
@@ -239,7 +242,9 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
     // The seed of the count sheet: every line carries the quantity the system expected (S1).
     counted: new Map<number, number | null>([
       ...seeded.map(([id, value]): readonly [number, number | null] =>
-        [id, id === options.uncounted ? null : value]),
+        [id, options.countSeed !== undefined && id in options.countSeed
+          ? options.countSeed[id]
+          : id === options.uncounted ? null : value]),
       ...extraLines.map((line): readonly [number, number | null] =>
         [line.variant_id as number, line.counted_quantity as number | null]),
     ]),
@@ -354,7 +359,8 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   const boardRow = (doc: ReturnType<typeof document>) => ({
     id: doc.id, branch_location_id: doc.branch_location_id, branch_name: doc.branch_name,
     status: doc.status, period_start: doc.period_start, cut_at: doc.cut_at, closed_at: doc.closed_at,
-    pending_batteries: doc.count_lines.filter(line => line.counted_quantity === null).length,
+    count_differences: doc.count_lines.filter(line =>
+      (line.counted_quantity ?? line.expected_quantity) !== line.expected_quantity).length,
     cash_difference: doc.cash_difference,
   });
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
@@ -532,7 +538,7 @@ describe('S5 the renditions board (bandeja de rendiciones)', () => {
     'proposed', 'closed', 'rejected', 'closed', 'closed'] as const;
   const names = ['Sopocachi', 'Sucursal Ávila', 'Miraflores', 'Sucursal Centro', 'Sucursal Norte',
     'San Pedro', 'Sucursal Sur', 'Sucursal A', 'Sucursal B', 'Sucursal C', 'Sucursal D', 'Miraflores'];
-  const pending = [6, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0];
+  const countDifferences = [6, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0];
   const differences = [null, '-20.00', '0.00', '-35.00', '-15.00', '-60.00', null, '0.00',
     '0.00', '12.00', '-8.00', '25.00'];
   const rows = () => statuses.map((status, index) => boardRowFixture({
@@ -542,7 +548,7 @@ describe('S5 the renditions board (bandeja de rendiciones)', () => {
     status,
     cut_at: `2026-09-${String(20 - Math.floor(index / 3)).padStart(2, '0')}T${String(18 - (index % 3)).padStart(2, '0')}:00:00Z`,
     closed_at: status === 'closed' ? '2026-09-21T18:31:00Z' : null,
-    pending_batteries: pending[index],
+    count_differences: countDifferences[index],
     cash_difference: differences[index],
   }));
 
@@ -553,9 +559,16 @@ describe('S5 the renditions board (bandeja de rendiciones)', () => {
     expect(headings).toHaveLength(1);
     expect(headings[0]).toHaveTextContent('Bandeja de rendiciones');
     expect(screen.getByText(
-      'Todas las sucursales a la vista: estado, período, baterías pendientes y diferencia de caja. Elegí una fila y la rendición se abre en la región de abajo.'))
+      'Todas las sucursales a la vista: estado, período, diferencias de conteo y diferencia de caja. Elegí una fila y la rendición se abre en la región de abajo.'))
       .toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Rendiciones por sucursal' })).toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    expect(within(table).getAllByRole('columnheader').map(header => header.textContent))
+      .toEqual(['Sucursal', 'Estado', 'Período', 'Diferencias de conteo', 'Diferencia de caja',
+        'Última acción']);
+    const firstRow = within(table).getAllByRole('row')[1];
+    expect(within(firstRow).getAllByRole('cell')[0]).toHaveTextContent('Sopocachi');
+    expect(within(firstRow).getAllByRole('cell')[3]).toHaveTextContent('6');
     const select = screen.getByLabelText('Nueva rendición por sucursal');
     expect(within(select).getAllByRole('option').map(option => option.textContent))
       .toEqual(['Elegí la sucursal que vas a rendir', 'Sopocachi', 'Miraflores']);
@@ -877,8 +890,9 @@ describe('the count sheet (S4)', () => {
     expect(within(power).getByLabelText('Contado de Bosch Power R · 110 Ah')).toHaveValue('9');
     expect(within(power).getAllByRole('cell')[1]).toHaveTextContent('9');
     expect(within(power).getByText('—')).toBeInTheDocument();
-    expect(within(power).queryByText('Pendiente')).not.toBeInTheDocument();
-    expect(power).not.toHaveClass('pending');
+    expect(within(power).getByText('Coincide')).toBeInTheDocument();
+    expect(within(power).queryByText('Sin contar')).not.toBeInTheDocument();
+    expect(power).toHaveAttribute('data-state', 'ok');
     fireEvent.change(within(power).getByLabelText('Contado de Bosch Power R · 110 Ah'), { target: { value: '8' } });
     expect(within(power).getByText('−1')).toBeInTheDocument();
     fireEvent.change(within(power).getByLabelText('Contado de Bosch Power R · 110 Ah'), { target: { value: '11' } });
@@ -902,11 +916,13 @@ describe('the count sheet (S4)', () => {
     expect(within(actionBar()).getByText('1 diferencia contra el sistema')).toBeInTheDocument();
     expect(power).toHaveClass('changed');
     expect(within(power).getByText('No coincide')).toBeInTheDocument();
+    expect(within(power).getByText('Diferencia')).toBeInTheDocument();
     // A line edited back to the expected quantity is not a difference any more.
     fireEvent.change(within(power).getByLabelText('Contado de Bosch Power R · 110 Ah'), { target: { value: '9' } });
     expect(within(count).getByText('Conteo coincidente')).toBeInTheDocument();
     expect(power).not.toHaveClass('changed');
     expect(within(power).queryByText('No coincide')).not.toBeInTheDocument();
+    expect(within(power).getByText('Coincide')).toBeInTheDocument();
     // The count is the client's own draft: nothing of it was sent to the server (S2).
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
   });
@@ -920,7 +936,9 @@ describe('the count sheet (S4)', () => {
     const blue = within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah').closest('tr')!;
     expect(within(blue).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveValue('14');
     expect(within(blue).getByText('—')).toBeInTheDocument();
-    expect(within(blue).queryByText('Pendiente')).not.toBeInTheDocument();
+    expect(within(blue).getByText('Coincide')).toBeInTheDocument();
+    expect(within(blue).queryByText('Sin contar')).not.toBeInTheDocument();
+    expect(blue).toHaveAttribute('data-state', 'ok');
     expect(within(count).getByText('Conteo coincidente')).toBeInTheDocument();
     // The drawer alone gates the offer: the line that carries no quantity blocks nothing (S1, S3).
     fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '800,00' } });
@@ -2769,23 +2787,35 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
   };
 
   it('renders the selected header with branch, state, period, last action and honest tags', async () => {
-    const h = server({ uncounted: 1 });
+    const h = server({ countSeed: { 3: 13 } });
     await renderWorkspace(h);
     const workspace = screen.getByRole('region', { name: 'Sopocachi · Abierta' });
     expect(within(workspace).getByText(/Período/)).toHaveTextContent('12 ago 2026 → 12 sept 2026');
     expect(within(workspace).getByText(/última acción/)).toHaveTextContent(/12 sept 2026/);
     expect(within(workspace).getByText('Sucursal congelada')).toBeInTheDocument();
     expect(within(workspace).getByText('Abierta')).toBeInTheDocument();
-    expect(within(workspace).getAllByText('1 pendiente').length).toBeGreaterThan(0);
+    const tag = within(workspace).getByText('1 con diferencia');
+    expect(tag).toHaveClass('warn');
+    expect(within(workspace).queryByText(/pendiente/i)).not.toBeInTheDocument();
+  });
+
+  it('labels a sheet without count differences as Sin diferencias with a neutral tag', async () => {
+    const h = server();
+    await renderWorkspace(h);
+    const workspace = screen.getByRole('region', { name: 'Sopocachi · Abierta' });
+    const tag = within(workspace).getByText('Sin diferencias');
+    expect(tag).toHaveClass('closing-tag');
+    expect(tag).not.toHaveClass('warn');
   });
 
   it('offers four clickable band cells that activate their tabs and mark the active one pressed', async () => {
-    const h = server({ uncounted: 1 });
+    const h = server({ countSeed: { 3: 13 } });
     await renderWorkspace(h);
     const band = screen.getByRole('group', { name: 'Resumen de la rendición seleccionada' });
     const cells = within(band).getAllByRole('button');
     expect(cells).toHaveLength(4);
-    expect(cells[0]).toHaveAccessibleName(/Baterías pendientes/);
+    expect(cells[0]).toHaveAccessibleName('Diferencias de conteo: 1');
+    expect(cells[0]).toHaveTextContent('Diferencias de conteo');
     expect(cells[0]).toHaveTextContent('1');
     expect(cells[1]).toHaveAccessibleName(/Diferencia de caja/);
     expect(cells[1]).toHaveTextContent('Sin contar');
@@ -2816,7 +2846,7 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
   });
 
   it('renders a four-tab ARIA tablist with badges and only the selected panel visible', async () => {
-    const h = server({ status: 'closed', uncounted: 1 });
+    const h = server({ status: 'closed', countSeed: { 2: 8 } });
     await renderWorkspace(h);
     const { tabs, conteo, caja, materiales, correcciones } = workTabs();
     expect(tabs).toHaveLength(4);
@@ -2825,7 +2855,7 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
       'closing-panel-correcciones']);
     expect(conteo()).toHaveAttribute('aria-selected', 'true');
     expect(conteo()).toHaveAttribute('tabindex', '0');
-    expect(conteo()).toHaveTextContent('1 pendiente');
+    expect(conteo()).toHaveTextContent('1 diferencia');
     expect(caja()).toHaveTextContent(/−|Sin contar/);
     expect(materiales()).toHaveTextContent('2 cuentas con diferencia');
     expect(correcciones()).toBeInTheDocument();
@@ -2943,32 +2973,37 @@ describe('T4 the settlement workspace structure (S6, S11)', () => {
       'La rendición se puede proponer: la caja está declarada.');
   });
 
-  it('keeps band and tab badges honest with the live draft and the pending count', async () => {
-    const h = server({ uncounted: 1 });
+  it('keeps band and tab badges honest with the live draft and the count differences', async () => {
+    const h = server({ countSeed: { 3: 11 } });
     await renderWorkspace(h);
     const band = () => within(screen.getByRole('group',
       { name: 'Resumen de la rendición seleccionada' })).getAllByRole('button');
+    expect(band()[0]).toHaveAccessibleName('Diferencias de conteo: 1');
+    expect(workTabs().conteo()).toHaveTextContent('1 diferencia');
     fireEvent.click(workTabs().caja());
     fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
       { target: { value: '700,00' } });
     expect(band()[1]).toHaveTextContent('− Bs 5,00');
     expect(workTabs().caja()).toHaveTextContent('− Bs 5,00');
-    // Counting the only pending line makes the pending badge fall once the draft is saved.
+    // Counting the only differing line to match the system clears the count differences once saved.
     fireEvent.click(workTabs().conteo());
-    fireEvent.change(screen.getByLabelText('Contado de Bosch S4 L · 45 Ah'),
-      { target: { value: '11' } });
+    fireEvent.change(screen.getByLabelText('Contado de Bosch Blue L · 60 Ah'),
+      { target: { value: '14' } });
     fireEvent.click(within(actionBar()).getByRole('button', { name: 'Guardar borrador' }));
     await screen.findByText(/Borrador guardado/);
     await waitFor(() => expect(band()[0]).toHaveTextContent('0'));
-    expect(workTabs().conteo()).toHaveTextContent('0 pendientes');
+    expect(band()[0]).toHaveAccessibleName('Diferencias de conteo: 0');
+    expect(workTabs().conteo()).toHaveTextContent('0 diferencias');
+    expect(within(screen.getByRole('region', { name: 'Sopocachi · Abierta' }))
+      .getByText('Sin diferencias')).toBeInTheDocument();
   });
 });
 
 describe('T5 the count panel of the selected settlement (S7)', () => {
   const countSearch = (count: HTMLElement) => within(count).getByLabelText('Buscar en la planilla');
   const countBrand = (count: HTMLElement) => within(count).getByLabelText('Marca');
-  const countPending = (count: HTMLElement) => within(count).getByLabelText('Sólo pendientes');
+  const countDifferences = (count: HTMLElement) => within(count).getByLabelText('Sólo diferencias');
   const countPager = () => screen.getByRole('navigation', { name: 'Paginación del conteo' });
   const extraLine = (variant_id: number, brand: string, model: string, capacity_ah: string,
     polarity: string, expected_quantity = 5, counted_quantity: number | null = expected_quantity) => ({
@@ -2976,9 +3011,9 @@ describe('T5 the count panel of the selected settlement (S7)', () => {
     expected_quantity, counted_quantity, held_in_case_quantity: 0,
   });
 
-  it('orders pending rows first and shows the five columns, the states, the hint and the help',
+  it('orders difference rows first and shows the five columns, the states, the hint and the help',
     async () => {
-      const h = server({ uncounted: 3 });
+      const h = server({ countSeed: { 3: 13 } });
       await ready(h);
       const count = await sheet();
       expect(within(count).getAllByRole('columnheader').map(header => header.textContent))
@@ -2989,9 +3024,10 @@ describe('T5 the count panel of the selected settlement (S7)', () => {
         'Contado de Bosch S4 L · 45 Ah',
         'Contado de Bosch Power R · 110 Ah',
       ]);
-      const pendingRow = inputs[0].closest('tr')!;
-      expect(pendingRow).toHaveAttribute('data-state', 'pending');
-      expect(within(pendingRow).getByText('Sin contar')).toBeInTheDocument();
+      const differenceRow = inputs[0].closest('tr')!;
+      expect(differenceRow).toHaveAttribute('data-state', 'diff');
+      expect(within(differenceRow).getByText('Diferencia')).toBeInTheDocument();
+      expect(within(differenceRow).queryByText('Sin contar')).not.toBeInTheDocument();
       expect(within(count).getByText('Empezá acá: escribí la cantidad y Enter pasa a la siguiente'))
         .toBeInTheDocument();
       expect(within(count).getByText(
@@ -2999,19 +3035,41 @@ describe('T5 the count panel of the selected settlement (S7)', () => {
       )).toBeInTheDocument();
       expect(inputs[0]).toHaveAttribute('placeholder', '—');
       expect(inputs[0]).toHaveAttribute('inputmode', 'numeric');
-      // No auto-focus steal: the first pending cell waits until the operator goes there.
+      // No auto-focus steal: the first differing cell waits until the operator goes there.
       expect(inputs[0]).not.toHaveFocus();
       const countedRow = inputs[1].closest('tr')!;
       expect(countedRow).toHaveAttribute('data-state', 'ok');
-      expect(within(countedRow).getByText('Contada')).toBeInTheDocument();
+      expect(within(countedRow).getByText('Coincide')).toBeInTheDocument();
       fireEvent.change(inputs[1], { target: { value: '11' } });
       expect(countedRow).toHaveAttribute('data-state', 'diff');
       expect(within(countedRow).getByText('Diferencia')).toBeInTheDocument();
       expect(within(countedRow).getByText('−1')).toBeInTheDocument();
     });
 
-  it('filters by search ignoring case and accents, by brand and by pending', async () => {
-    const h = server({ uncounted: 2, extraCountLines: [
+  it('hides the start hint when the sheet has no difference and shows it when one differs',
+    async () => {
+      const equal = server();
+      await ready(equal);
+      const count = await sheet();
+      expect(within(count).queryByText(
+        'Empezá acá: escribí la cantidad y Enter pasa a la siguiente')).not.toBeInTheDocument();
+      expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')
+        .closest('tr')).toHaveAttribute('data-state', 'ok');
+      expect(within(count).getAllByText('Coincide')).toHaveLength(3);
+      cleanupT4();
+      const differing = server({ countSeed: { 2: 8 } });
+      await ready(differing);
+      const second = await sheet();
+      expect(within(second).getByText(
+        'Empezá acá: escribí la cantidad y Enter pasa a la siguiente')).toBeInTheDocument();
+      const differingRow = within(second).getByLabelText('Contado de Bosch Power R · 110 Ah')
+        .closest('tr')!;
+      expect(differingRow).toHaveAttribute('data-state', 'diff');
+      expect(within(differingRow).getByText('Diferencia')).toBeInTheDocument();
+    });
+
+  it('filters by search ignoring case and accents, by brand and by differences', async () => {
+    const h = server({ countSeed: { 2: 8 }, extraCountLines: [
       extraLine(101, 'Baterías Ávila', 'Acción 60', '60', 'L', 4, 4),
       extraLine(102, 'TOYO', 'Power 90', '90', 'R', 6, 6),
     ] });
@@ -3037,23 +3095,36 @@ describe('T5 the count panel of the selected settlement (S7)', () => {
     fireEvent.change(search, { target: { value: '110' } });
     expect(labels()).toEqual(['Contado de Bosch Power R · 110 Ah']);
     fireEvent.change(search, { target: { value: '' } });
-    // The pending checkbox keeps only the rows whose document count is still null.
-    fireEvent.click(countPending(count));
-    expect(countPending(count)).toBeChecked();
+    // The differences checkbox keeps only the rows whose effective count differs from expected.
+    fireEvent.click(countDifferences(count));
+    expect(countDifferences(count)).toBeChecked();
     expect(labels()).toEqual(['Contado de Bosch Power R · 110 Ah']);
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
   });
 
-  it('Ir a los pendientes activates the pending filter and focuses the first pending cell', async () => {
-    const h = server({ uncounted: 3 });
+  it('Ir a la primera diferencia activates the differences filter and focuses the first differing cell',
+    async () => {
+      const h = server({ countSeed: { 3: 13 } });
+      await ready(h);
+      const count = await sheet();
+      expect(countDifferences(count)).not.toBeChecked();
+      expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')).not.toHaveFocus();
+      fireEvent.click(within(count).getByRole('button', { name: 'Ir a la primera diferencia' }));
+      expect(countDifferences(count)).toBeChecked();
+      expect(within(count).getAllByLabelText(/^Contado de /)).toHaveLength(1);
+      expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveFocus();
+    });
+
+  it('states honestly when the differences filter has no rows and keeps Limpiar filtros', async () => {
+    const h = server();
     await ready(h);
     const count = await sheet();
-    expect(countPending(count)).not.toBeChecked();
-    expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')).not.toHaveFocus();
-    fireEvent.click(within(count).getByRole('button', { name: 'Ir a los pendientes' }));
-    expect(countPending(count)).toBeChecked();
-    expect(within(count).getAllByLabelText(/^Contado de /)).toHaveLength(1);
-    expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveFocus();
+    fireEvent.click(countDifferences(count));
+    expect(within(count).getByText('No hay baterías con diferencia.')).toBeInTheDocument();
+    expect(within(count).queryByLabelText(/^Contado de /)).not.toBeInTheDocument();
+    fireEvent.click(within(count).getByRole('button', { name: 'Limpiar filtros' }));
+    expect(countDifferences(count)).not.toBeChecked();
+    expect(within(count).getAllByLabelText(/^Contado de /)).toHaveLength(3);
   });
 
   it('shows an honest empty state with Limpiar filtros when nothing matches', async () => {
@@ -3100,13 +3171,13 @@ describe('T5 the count panel of the selected settlement (S7)', () => {
       expect(within(pager).getByText('Mostrando 1–100 de 197 baterías')).toBeInTheDocument();
       fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
       expect(within(pager).getByText('Mostrando 101–197 de 197 baterías')).toBeInTheDocument();
-      fireEvent.click(countPending(count));
-      expect(within(count).getByText('Ninguna batería coincide con el filtro.')).toBeInTheDocument();
+      fireEvent.click(countDifferences(count));
+      expect(within(count).getByText('No hay baterías con diferencia.')).toBeInTheDocument();
       expect(within(pager).getByText('Mostrando 0–0 de 0 baterías')).toBeInTheDocument();
       fireEvent.click(within(count).getByRole('button', { name: 'Limpiar filtros' }));
       expect(countSearch(count)).toHaveValue('');
       expect(countBrand(count)).toHaveValue('');
-      expect(countPending(count)).not.toBeChecked();
+      expect(countDifferences(count)).not.toBeChecked();
       expect(within(pager).getByText('Mostrando 1–100 de 200 baterías')).toBeInTheDocument();
     });
 
@@ -3343,6 +3414,8 @@ describe('T10 confirmation modals and read-only states (S10, S6)', () => {
   it('opens the proposal modal with the honest summary of what will be proposed', async () => {
     const h = server({ purchaseCounted: '375.00', purchaseCash: '1500.00' });
     await ready(h);
+    fireEvent.change(screen.getByLabelText('Contado de Bosch S4 L · 45 Ah'),
+      { target: { value: '11' } });
     fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
       { target: { value: '700,00' } });
@@ -3368,9 +3441,9 @@ describe('T10 confirmation modals and read-only states (S10, S6)', () => {
       .toHaveTextContent('Bs 0,00');
     expect(within(dialog).getByText('Te llevás al Almacén').parentElement)
       .toHaveTextContent('Bs 95,00');
-    expect(within(dialog).getByText('Pendientes').parentElement).toHaveTextContent('0 pendientes');
-    expect(within(dialog).getByText('Diferencias').parentElement)
-      .toHaveTextContent('0 diferencias');
+    expect(within(dialog).getByText('Diferencias de conteo').parentElement)
+      .toHaveTextContent('1 diferencia');
+    expect(within(dialog).queryByText('Pendientes')).not.toBeInTheDocument();
     // The two secondary accounts only appear when they carry a difference to report.
     expect(within(dialog).getByRole('heading', { name: 'Fondo de compras' })).toBeInTheDocument();
     expect(within(dialog).getByText(/− Bs 4,00/)).toBeInTheDocument();
@@ -3389,7 +3462,9 @@ describe('T10 confirmation modals and read-only states (S10, S6)', () => {
     const dialog = await openProposeDialog();
     expect(within(dialog).queryByRole('heading', { name: 'Fondo de compras' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('heading', { name: 'Materiales' })).not.toBeInTheDocument();
-    expect(within(dialog).getByText(/0 diferencias/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Diferencias de conteo').parentElement)
+      .toHaveTextContent('0 diferencias');
+    expect(within(dialog).queryByText('Pendientes')).not.toBeInTheDocument();
   });
 
   it('closes the proposal modal with Cancelar or Esc without calling and returns focus', async () => {

@@ -357,6 +357,51 @@ export async function closingDocument(session: Session, id: number): Promise<Clo
   return withFund(await read<RawDocument>(session, `/api/closings/${id}`));
 }
 
+/**
+ * Una fila de la bandeja entre sucursales (`GET /api/closings/board`): la identidad, sucursal, estado,
+ * período, las diferencias de conteo de su planilla y la diferencia de caja que su documento publica.
+ * `count_differences` es el campo del contrato (S5, S12), no el viejo `pending_batteries`.
+ */
+export interface ClosingBoardRow {
+  readonly id: number;
+  readonly branch_location_id: number;
+  readonly branch_name: string;
+  readonly status: ClosingStatus;
+  readonly period_start: string;
+  readonly cut_at: string;
+  readonly closed_at: string | null;
+  readonly count_differences: number;
+  readonly cash_difference: string | null;
+}
+
+/** Una página de la bandeja de rendiciones entre sucursales. */
+export interface ClosingBoardPage {
+  readonly page: number;
+  readonly page_size: number;
+  readonly total_closings: number;
+  readonly closings: readonly ClosingBoardRow[];
+}
+
+/** Una página de la bandeja que publica el Almacén, con su filtro opcional de estado (S12). */
+export async function closingBoard(session: Session, page = 1, pageSize = 25,
+  status?: ClosingStatus): Promise<ClosingBoardPage> {
+  const filter = status === undefined ? '' : `&status=${status}`;
+  return read<ClosingBoardPage>(session,
+    `/api/closings/board?page=${page}&page_size=${pageSize}${filter}`);
+}
+
+/** La fila de una rendición en la bandeja, buscando sus páginas hasta encontrarla. */
+export async function closingBoardRow(session: Session,
+  id: number): Promise<ClosingBoardRow | null> {
+  const pageSize = 50;
+  for (let page = 1; ; page += 1) {
+    const answer = await closingBoard(session, page, pageSize);
+    const row = answer.closings.find(entry => entry.id === id);
+    if (row !== undefined) return row;
+    if (answer.closings.length === 0 || page * pageSize >= answer.total_closings) return null;
+  }
+}
+
 /** La rendición viva de la sucursal, o `null` cuando está libre: sólo una existe a la vez. */
 export async function liveClosing(session: Session, branch: number): Promise<ClosingDocument | null> {
   const page = await closingHistory(session, branch);

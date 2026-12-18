@@ -20,7 +20,8 @@ import {
   closingAddLine, closingCatalogueOptions, closingCountChanges, closingLineIsOutsideSystem,
   closingCataloguePageCount, closingCataloguePageParams, closingCataloguePageSizes,
   closingCatalogueSlice, closingBranchMatches, closingBoardLastActionText, closingBoardPageSizes,
-  closingBoardStatusGroups, closingPendingBatteryCount, closingPendingFirstLines,
+  closingBoardStatusGroups, closingDifferenceBatteryCount, closingDifferenceCountText,
+  closingDifferenceFirstLines,
   closingSheetRows, closingSheetVariantIDs, filterClosingBoardRows,
   closingEnvelope, emptyPurchaseFundDraft, purchaseFundDraftFrom, purchaseFundView,
   closingBalanceStrip, closingBalancesLabel, closingMaterialDeliveryHelp, closingMaterialDifferenceText,
@@ -1794,37 +1795,50 @@ describe('the units a warranty case holds', () => {
 
 
 // The warehouse board across branches (S5) and the catalogue paging the drawer reads (S10): the
-// pending count is the same criterion as the count sheet, and the filter labels reuse the status
-// vocabulary of the document.
-describe('S5 the warehouse board and the pending count sheet', () => {
+// count differences are the same criterion as the count sheet, and the filter labels reuse the
+// status vocabulary of the document.
+describe('S5 the warehouse board and the count differences sheet', () => {
   const boardRow = (overrides: Partial<ClosingBoardRow> = {}): ClosingBoardRow => Object.freeze({
     id: 2, branch_location_id: 2, branch_name: 'Sopocachi', status: 'open',
     period_start: '2026-03-23T18:30:00Z', cut_at: '2026-04-23T18:30:00Z', closed_at: null,
-    pending_batteries: 2, cash_difference_cents: 1234n, ...overrides,
+    count_differences: 2, cash_difference_cents: 1234n, ...overrides,
   });
 
-  it('orders pending count lines first, stably and without touching the sheet', () => {
+  it('orders differing count lines first, stably and without touching the sheet', () => {
     const mixed: readonly ClosingCountLine[] = [
       line(1, 12, 12), line(2, 9, null), productLine({ variant_id: 3, counted_quantity: null }),
       line(4, 11, 14), line(5, 7, null), line(6, 6, 6),
     ];
-    const ordered = closingPendingFirstLines(mixed);
-    expect(ordered.map(row => row.variant_id)).toEqual([2, 3, 5, 1, 4, 6]);
+    const ordered = closingDifferenceFirstLines(mixed);
+    // A line without a count is assumed to equal the system, so only line 4 differs.
+    expect(ordered.map(row => row.variant_id)).toEqual([4, 1, 2, 3, 5, 6]);
     expect(mixed.map(row => row.variant_id)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(Object.isFrozen(ordered)).toBe(true);
-    expect(closingPendingFirstLines(lines).map(row => row.variant_id))
-      .toEqual([10, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(closingDifferenceFirstLines(lines).map(row => row.variant_id))
+      .toEqual([2, 4, 7, 1, 3, 5, 6, 8, 9, 10, 11]);
   });
 
-  it('counts pending batteries as the count lines still without a counted quantity', () => {
+  it('counts the count lines whose effective counted quantity differs from the expected one', () => {
     const mixed: readonly ClosingCountLine[] = [
       line(1, 12, 12), line(2, 9, null), productLine({ variant_id: 3, counted_quantity: null }),
+      line(4, 11, 14),
     ];
-    expect(closingPendingBatteryCount(mixed)).toBe(2);
-    expect(closingPendingBatteryCount(lines)).toBe(2);
-    expect(closingPendingBatteryCount([])).toBe(0);
-    // A counted zero is counted, not pending.
-    expect(closingPendingBatteryCount([line(1, 12, 0)])).toBe(0);
+    expect(closingDifferenceBatteryCount(mixed)).toBe(1);
+    expect(closingDifferenceBatteryCount(lines)).toBe(3);
+    expect(closingDifferenceBatteryCount([])).toBe(0);
+    // Counted equal, above and below; an absent count is assumed equal; a zero expectation can differ.
+    expect(closingDifferenceBatteryCount([line(1, 12, 12)])).toBe(0);
+    expect(closingDifferenceBatteryCount([line(1, 12, 15)])).toBe(1);
+    expect(closingDifferenceBatteryCount([line(1, 12, 11)])).toBe(1);
+    expect(closingDifferenceBatteryCount([line(1, 12, null)])).toBe(0);
+    expect(closingDifferenceBatteryCount([line(1, 0, 3)])).toBe(1);
+    expect(closingDifferenceBatteryCount([line(1, 0, 0)])).toBe(0);
+  });
+
+  it('states the count differences in words for the badge and the summary', () => {
+    expect(closingDifferenceCountText(0)).toBe('0 diferencias');
+    expect(closingDifferenceCountText(1)).toBe('1 diferencia');
+    expect(closingDifferenceCountText(3)).toBe('3 diferencias');
   });
 
   it('builds the bandeja status filters with their counts and status labels', () => {

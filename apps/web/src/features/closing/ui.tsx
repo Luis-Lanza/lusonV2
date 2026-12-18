@@ -23,8 +23,8 @@ import {
   closingMaterialReading, closingMaterialSeed,
   closingMaterialShelfHelp, closingMaterialSignedText, closingMaterialWireText,
   closingMoneyText, closingMomentText, closingObservationMessage,
-  closingPendingCorrection, closingPendingCorrectionMarker, closingPendingBatteryCount,
-  closingPendingFirstLines, closingPeriod,
+  closingDifferenceBatteryCount, closingDifferenceCountText, closingDifferenceFirstLines,
+  closingPendingCorrection, closingPendingCorrectionMarker, closingPeriod,
   closingPeriodLabel,
   closingQuantityMessage, closingQuantityText, closingRateText, closingRail,
   closingRemoveLine, closingSearchMessage, closingSheetRows, closingSheetVariantIDs,
@@ -312,13 +312,13 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const [correction, setCorrection] = useState<CorrectionDraft | null>(null);
   const [correctionOpen, setCorrectionOpen] = useState(false);
   const [search, setSearch] = useState('');
-  // The count sheet filters and pager (S7): brand, pending-only and its own client-side page.
+  // The count sheet filters and pager (S7): brand, differences-only and its own client-side page.
   const [countBrand, setCountBrand] = useState('');
-  const [countPendingOnly, setCountPendingOnly] = useState(false);
+  const [countDifferencesOnly, setCountDifferencesOnly] = useState(false);
   const [countPage, setCountPage] = useState(1);
   const [countPageSize, setCountPageSize] = useState(25);
   const countInputs = useRef(new Map<number, HTMLInputElement>());
-  const focusPending = useRef(false);
+  const focusDifference = useRef(false);
   const [countJump, setCountJump] = useState(0);
   // The search of the material sheet: its own field, because it narrows its own sheet and the two
   // sheets never filter each other (S9).
@@ -375,7 +375,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
     setSelection(next);
     // A settlement of its own starts with its count sheet unfolded: no filter, search or page of
     // the previous branch carries over (S7).
-    setSearch(''); setCountBrand(''); setCountPendingOnly(false); setCountPage(1);
+    setSearch(''); setCountBrand(''); setCountDifferencesOnly(false); setCountPage(1);
     setMaterialSearch(''); setMaterialUsedPage(1); setMaterialScrapPage(1);
     setCorrectionOpen(false);
     // The catalogue drawer belongs to one settlement too: a new selection opens it fresh (T9).
@@ -646,17 +646,17 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
 
   /** Clears the count filters and returns to the first page, keeping the chosen page size (S7). */
   function clearCountFilters() {
-    setSearch(''); setCountBrand(''); setCountPendingOnly(false); setCountPage(1);
+    setSearch(''); setCountBrand(''); setCountDifferencesOnly(false); setCountPage(1);
   }
 
   /**
-   * The explicit jump to the pending rows: turns the pending filter on, returns to the first page
-   * because pending rows sort first, and focuses the first pending counted cell when one is there.
+   * The explicit jump to the first difference: turns the differences filter on, returns to the
+   * first page because differing rows sort first, and focuses the first differing counted cell.
    */
-  function goToPending() {
-    setCountPendingOnly(true);
+  function goToFirstDifference() {
+    setCountDifferencesOnly(true);
     setCountPage(1);
-    focusPending.current = true;
+    focusDifference.current = true;
     setCountJump(value => value + 1);
   }
 
@@ -939,16 +939,16 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   }, [workingNow]);
   const blockers = closing === null || view === null ? [] : closingBlockers(closing, view, unsaved, commissionMissing);
   const blocked = blockers.length > 0;
-  // The count sheet in display order (S7): the pending rows first, stable otherwise, then the
-  // search, the brand and the pending check narrow it without leaving the client.
-  const countOrdered = closingPendingFirstLines(rows);
+  // The count sheet in display order (S7): the differing rows first, stable otherwise, then the
+  // search, the brand and the differences check narrow it without leaving the client.
+  const countOrdered = closingDifferenceFirstLines(rows);
   const searchValid = validSearch(search);
   const countSearched = searchValid ? filterCountLines(countOrdered, search) : countOrdered;
   const countBranded = countBrand === ''
     ? countSearched
     : countSearched.filter(line => closingIsBatteryLine(line) && line.brand === countBrand);
-  const countFiltered = countPendingOnly
-    ? countBranded.filter(line => line.counted_quantity === null) : countBranded;
+  const countFiltered = countDifferencesOnly
+    ? countBranded.filter(line => closingLineDifference(line) !== 0) : countBranded;
   const countBrands = closing === null ? [] : Array.from(new Set(closing.count_lines.flatMap(
     line => closingIsBatteryLine(line) ? [line.brand] : [])))
     .sort((left, right) => left.localeCompare(right, 'es'));
@@ -959,17 +959,17 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   const countLastRow = countTotal === 0 ? 0 : Math.min(safeCountPage * countPageSize, countTotal);
   const countPageRows = countFiltered.slice((safeCountPage - 1) * countPageSize,
     safeCountPage * countPageSize);
-  const firstPendingID = countFiltered.find(line => line.counted_quantity === null)?.variant_id ?? null;
-  const countHasPending = closingPendingBatteryCount(countOrdered) > 0;
-  const countNarrowed = search.trim() !== '' || countBrand !== '' || countPendingOnly;
-  // The explicit "Ir a los pendientes" is the only thing that moves the focus into the sheet: it
-  // activates the pending filter and lands on the first pending cell once that row is on screen.
+  const firstDifferenceID = countFiltered.find(line => closingLineDifference(line) !== 0)?.variant_id ?? null;
+  const countHasDifference = closingDifferenceBatteryCount(countOrdered) > 0;
+  const countNarrowed = search.trim() !== '' || countBrand !== '' || countDifferencesOnly;
+  // The explicit "Ir a la primera diferencia" is the only thing that moves the focus into the
+  // sheet: it activates the differences filter and lands on the first differing cell on screen.
   useEffect(() => {
-    if (!focusPending.current || countJump === 0) return;
-    focusPending.current = false;
-    if (firstPendingID === null) return;
-    countInputs.current.get(firstPendingID)?.focus();
-  }, [countJump, firstPendingID]);
+    if (!focusDifference.current || countJump === 0) return;
+    focusDifference.current = false;
+    if (firstDifferenceID === null) return;
+    countInputs.current.get(firstDifferenceID)?.focus();
+  }, [countJump, firstDifferenceID]);
   const materialSearchValid = validSearch(materialSearch);
   // The count of the draft against the system: purely local, it is neither sent nor stored (S2).
   const countReading = closingCountReading(rows, counted);
@@ -999,8 +999,9 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
   // A selection left on a tab this settlement does not offer falls back to the count sheet, so one
   // panel is always the one the operator is reading.
   const activeTab: WorkspaceTab = offeredTabs.includes(tab) ? tab : 'conteo';
-  const pendingCount = closing === null ? 0 : closingPendingBatteryCount(closing.count_lines);
-  const pendingText = `${pendingCount} ${pendingCount === 1 ? 'pendiente' : 'pendientes'}`;
+  const differenceCount = closing === null ? 0 : closingDifferenceBatteryCount(closing.count_lines);
+  const differenceTag = differenceCount > 0 ? `${differenceCount} con diferencia` : 'Sin diferencias';
+  const differenceBadge = closingDifferenceCountText(differenceCount);
   const cashDifferenceText = liveDifference === null ? 'Sin contar'
     : liveDifference === 0n ? closingDifferenceName(liveDifference) : closingSignedText(liveDifference);
   const cashDifferenceNameText = liveDifference === null ? 'Sin contar'
@@ -1061,7 +1062,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       <div>
         <small>ALMACÉN / RENDICIONES</small>
         <h1 id="closing-title">Bandeja de rendiciones</h1>
-        <p>Todas las sucursales a la vista: estado, período, baterías pendientes y diferencia de caja. Elegí una fila y la rendición se abre en la región de abajo.</p>
+        <p>Todas las sucursales a la vista: estado, período, diferencias de conteo y diferencia de caja. Elegí una fila y la rendición se abre en la región de abajo.</p>
       </div>
       <div className="closing-headctl" role="group" aria-label="Apertura de rendición">
         <label htmlFor="closing-branch">Nueva rendición por sucursal
@@ -1143,7 +1144,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                   <th scope="col">Sucursal</th>
                   <th scope="col">Estado</th>
                   <th scope="col">Período</th>
-                  <th scope="col" className="num">Baterías pendientes</th>
+                  <th scope="col" className="num">Diferencias de conteo</th>
                   <th scope="col" className="num">Diferencia de caja</th>
                   <th scope="col">Última acción</th>
                 </tr>
@@ -1165,7 +1166,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                     <td className="nowrap">
                       {closingPeriodLabel(closingPeriod(row.period_start, row.cut_at))}
                     </td>
-                    <td className="num">{row.pending_batteries}</td>
+                    <td className="num">{row.count_differences}</td>
                     <td className={`num diff ${boardDifferenceTone(row.cash_difference_cents)}`}>
                       {row.cash_difference_cents === null
                         ? 'Sin contar' : closingSignedText(row.cash_difference_cents)}
@@ -1206,7 +1207,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           <span className={`closing-tag ${closingIsLive(closing.status) ? 'live' : 'closed'}`}>
             {closingStatusLabels[closing.status]}
           </span>
-          <span className={`closing-tag ${pendingCount > 0 ? 'warn' : ''}`}>{pendingText}</span>
+          <span className={`closing-tag ${differenceCount > 0 ? 'warn' : ''}`}>{differenceTag}</span>
         </div>}
       </header>
       {closing !== null && period !== null && period.empty
@@ -1247,11 +1248,11 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
       <div className="closing-band" role="group" aria-label="Resumen de la rendición seleccionada">
         <button type="button" className="closing-band-cell"
           aria-pressed={activeTab === 'conteo'} aria-controls="closing-panel-conteo"
-          aria-label={`Baterías pendientes: ${pendingText}`}
+          aria-label={`Diferencias de conteo: ${differenceCount}`}
           onClick={() => setTab('conteo')}>
-          <span className="closing-band-label">Baterías pendientes</span>
-          <strong className={`closing-band-value ${pendingCount > 0 ? 'warn' : 'zero'}`}>
-            {pendingCount}
+          <span className="closing-band-label">Diferencias de conteo</span>
+          <strong className={`closing-band-value ${differenceCount > 0 ? 'warn' : 'zero'}`}>
+            {differenceCount}
           </strong>
         </button>
         <button type="button" className="closing-band-cell"
@@ -1291,7 +1292,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           words, never a bare dot, and only the selected panel is visible (S6, S13). */}
       <div className="closing-tabs" role="tablist" aria-label={closingTabsLabel} onKeyDown={moveTab}>
         {offeredTabs.map(key => {
-          const badge = key === 'conteo' ? { text: pendingText, tone: pendingCount > 0 ? 'warn' : '' }
+          const badge = key === 'conteo' ? { text: differenceBadge, tone: differenceCount > 0 ? 'warn' : '' }
             : key === 'caja' ? { text: cashDifferenceText, tone: cashBadgeTone }
             : key === 'materiales'
               ? { text: materialReading.value, tone: materialsBadgeTone }
@@ -1316,7 +1317,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
             <div>
               <h3 id="closing-count-title">Conteo de baterías</h3>
               <small className="closing-muted">
-                {`${closing.branch_name} · ${countOrdered.length} ${countOrdered.length === 1 ? 'variante' : 'variantes'} en la planilla de la sucursal; los pendientes primero y página de ${countPageSize}.`}
+                {`${closing.branch_name} · ${countOrdered.length} ${countOrdered.length === 1 ? 'variante' : 'variantes'} en la planilla de la sucursal; las que tienen diferencia primero y página de ${countPageSize}.`}
               </small>
             </div>
             <span className={`closing-tag ${countReading.differing === 0 ? 'ok' : 'warn'}`}>
@@ -1329,13 +1330,13 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                 placeholder="Marca, modelo o capacidad" value={search}
                 onChange={event => { setSearch(event.target.value); setCountPage(1); }} />
             </label>
-            <label className="check" htmlFor="closing-count-pending">
-              <input id="closing-count-pending" type="checkbox" checked={countPendingOnly}
-                onChange={event => { setCountPendingOnly(event.target.checked); setCountPage(1); }} />
-              {' '}Sólo pendientes
+            <label className="check" htmlFor="closing-count-differences">
+              <input id="closing-count-differences" type="checkbox" checked={countDifferencesOnly}
+                onChange={event => { setCountDifferencesOnly(event.target.checked); setCountPage(1); }} />
+              {' '}Sólo diferencias
             </label>
-            <button type="button" className="quiet" id="closing-count-go-pending"
-              onClick={goToPending}>Ir a los pendientes</button>
+            <button type="button" className="quiet" id="closing-count-go-difference"
+              onClick={goToFirstDifference}>Ir a la primera diferencia</button>
             <label htmlFor="closing-count-brand">Marca
               <select id="closing-count-brand" value={countBrand}
                 onChange={event => { setCountBrand(event.target.value); setCountPage(1); }}>
@@ -1346,7 +1347,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           </div>
           <div className="closing-legendline">
             <span>Escribí sólo lo que no coincide con el sistema; Enter confirma y pasa a la fila siguiente.</span>
-            {countHasPending && <span className="closing-start-hint">
+            {countHasDifference && <span className="closing-start-hint">
               <span className="closing-caret" aria-hidden="true">▾</span>
               <span>Empezá acá: escribí la cantidad y Enter pasa a la siguiente</span>
             </span>}
@@ -1360,7 +1361,9 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           {countFiltered.length === 0
             ? <div className="closing-count-empty">
               <p className="closing-muted">{countNarrowed
-                ? 'Ninguna batería coincide con el filtro.'
+                ? countDifferencesOnly
+                  ? 'No hay baterías con diferencia.'
+                  : 'Ninguna batería coincide con el filtro.'
                 : 'La planilla no tiene baterías para contar.'}</p>
               {countNarrowed && <button type="button" onClick={clearCountFilters}>Limpiar filtros</button>}
             </div>
@@ -1386,12 +1389,9 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                   const removal = added.some(entry => entry.variant_id === line.variant_id);
                   const differenceClass = difference === null || difference === 0 ? 'zero'
                     : difference < 0 ? 'neg' : 'pos';
-                  const rowState = line.counted_quantity === null ? 'pending'
-                    : difference !== null && difference !== 0 ? 'diff' : 'ok';
-                  const rowStateText = rowState === 'pending' ? 'Sin contar'
-                    : rowState === 'diff' ? 'Diferencia' : 'Contada';
-                  const rowStateTone = rowState === 'pending' ? 'pending'
-                    : rowState === 'diff' ? 'warn' : 'ok';
+                  const rowState = difference !== null && difference !== 0 ? 'diff' : 'ok';
+                  const rowStateText = rowState === 'diff' ? 'Diferencia' : 'Coincide';
+                  const rowStateTone = rowState === 'diff' ? 'warn' : 'ok';
                   return <tr key={line.variant_id} data-variant-id={line.variant_id}
                     data-state={rowState}
                     data-outside={outside ? 'true' : undefined}
@@ -1419,7 +1419,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                           {` · ${line.held_in_case_quantity} en garantía`}
                         </small>}</td>
                     <td className="num">{editable
-                      ? <input className={`count${line.variant_id === firstPendingID ? ' is-next' : ''}`}
+                      ? <input className={`count${line.variant_id === firstDifferenceID ? ' is-next' : ''}`}
                         inputMode="numeric" placeholder="—"
                         aria-label={`Contado de ${closingLineLabel(line)}`} value={typed ?? ''}
                         ref={element => {
@@ -2205,8 +2205,8 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
           <section className="closing-confirm-group">
             <h3>Conteo</h3>
             <dl className="closing-confirm-list">
-              <div><dt>Pendientes</dt><dd>{pendingText}</dd></div>
-              <div><dt>Diferencias</dt><dd>{closingCountDifferenceText(countReading.differing)}</dd></div>
+              <div><dt>Diferencias de conteo</dt>
+                <dd>{closingDifferenceCountText(countReading.differing)}</dd></div>
             </dl>
           </section>
           {fund !== null && fundView !== null && fundDifference !== null

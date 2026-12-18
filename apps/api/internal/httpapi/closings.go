@@ -51,7 +51,7 @@ const (
 	// route hangs from it and the commission configuration of a branch lives below it.
 	closingsCollectionPath = "/api/closings"
 	// closingsBoardPath is the warehouse board across branches (S12): the lightweight index of
-	// every settlement with its pending batteries and cash difference. It is a literal path
+	// every settlement with its count differences and cash difference. It is a literal path
 	// beside {id}, so it is never read as a settlement id and never captured by its detail route.
 	closingsBoardPath = closingsCollectionPath + "/board"
 	// closingsCommissionPath is the commission rate of one branch. Its path is longer than a
@@ -2994,7 +2994,7 @@ type closingPageDTO struct {
 }
 
 // closingBoardRowDTO is one row of the warehouse board (S12): the identity, branch and period of
-// one settlement, its pending batteries and the cash difference its document reports. The fields
+// one settlement, its count differences and the cash difference its document reports. The fields
 // keep the exact shapes and serialization of closingDTO -- the instants as RFC3339 text at the
 // precision the column holds, closed_at null until the closure and cash_difference null while
 // the drawer is uncounted.
@@ -3006,7 +3006,7 @@ type closingBoardRowDTO struct {
 	PeriodStart      string  `json:"period_start"`
 	CutAt            string  `json:"cut_at"`
 	ClosedAt         *string `json:"closed_at"`
-	PendingBatteries int64   `json:"pending_batteries"`
+	CountDifferences int64   `json:"count_differences"`
 	CashDifference   *string `json:"cash_difference"`
 }
 
@@ -3135,7 +3135,7 @@ func closingBoardPageRecord(page closings.BoardPage) (closingBoardDTO, error) {
 	for index, row := range page.Closings {
 		if row.ID < 1 || row.BranchID < closingsFirstBranch || row.BranchID > closings.MaxBranchID ||
 			row.BranchName == "" || !closingText(row.BranchName) || !row.Status.Valid() ||
-			row.PendingBatteries < 0 {
+			row.CountDifferences < 0 {
 			return unavailable()
 		}
 		periodStart, ok := closingMoment(row.PeriodStart)
@@ -3178,7 +3178,7 @@ func closingBoardPageRecord(page closings.BoardPage) (closingBoardDTO, error) {
 		}
 		rows = append(rows, closingBoardRowDTO{ID: row.ID, BranchLocationID: row.BranchID,
 			BranchName: row.BranchName, Status: string(row.Status), PeriodStart: periodStart,
-			CutAt: cutAt, ClosedAt: closedAt, PendingBatteries: row.PendingBatteries,
+			CutAt: cutAt, ClosedAt: closedAt, CountDifferences: row.CountDifferences,
 			CashDifference: difference})
 	}
 	return closingBoardDTO{Page: page.Page, PageSize: page.PageSize,
