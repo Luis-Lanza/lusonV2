@@ -1,7 +1,7 @@
 import {
-  actionBar, blockReason, branchB, closeEverything, closingDocument, ensureCommission, expect,
-  freeBranch, knownBranchId, knownBranchName, liveClosing, openWarehouseSettlement, refused, statusTag,
-  test, warehouseRole, warehouseSessionState,
+  actionBar, blockReason, branchB, closeEverything, closingBoardRow, closingDocument,
+  ensureCommission, expect, freeBranch, knownBranchId, knownBranchName, liveClosing,
+  openWarehouseSettlement, refused, statusTag, test, warehouseRole, warehouseSessionState,
 } from './harness';
 
 /**
@@ -40,6 +40,16 @@ test('el Almacén abre la rendición de la sucursal y la deja congelada', async 
     .toHaveText(`Rendición #${live.id} abierta: la sucursal queda congelada hasta que la acepte.`);
   await expect(page.getByText('Sucursal congelada')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Abrir rendición de cuentas' })).toHaveCount(0);
+
+  // La bandeja publica las diferencias de conteo del contrato y la rendición arranca sin ninguna.
+  const board = await closingBoardRow(warehouse, live.id);
+  expect(board?.count_differences).toBe(0);
+  await expect(page.locator('.closing-selected-tags .closing-tag')
+    .filter({ hasText: 'Sin diferencias' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Resumen de la rendición seleccionada' })
+    .getByRole('button', { name: 'Diferencias de conteo: 0' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: /^Conteo de baterías/ }))
+    .toContainText('0 diferencias');
 
   // Una rendición recién abierta no tiene caja declarada: proponerla todavía no se puede.
   await expect(actionBar(page).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
