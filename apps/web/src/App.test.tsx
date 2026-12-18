@@ -2411,6 +2411,7 @@ describe('warehouse settlement workspace', () => {
     });
     render(<App />);
     await screen.findByRole('heading', { name: 'Bandeja de rendiciones' });
+    await waitFor(() => expect(AppSource.instances).toHaveLength(1));
     current = branchSession;
     await act(async () => { AppSource.instances[0].emit('error'); });
     await inventory();
@@ -2543,6 +2544,7 @@ describe('branch settlement decision', () => {
     });
     render(<App />);
     await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal A' });
+    await waitFor(() => expect(AppSource.instances).toHaveLength(1));
     current = session;
     await act(async () => { AppSource.instances[0].emit('error'); });
     await inventory();
