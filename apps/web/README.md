@@ -12,7 +12,7 @@ Compose runtime. Private NSS trust required no host installation or TLS bypass.
 Nine hidden PTY inputs provisioned TEST accounts; all nine account/location
 combinations, warehouse390px, desktop1280px, filters and pagination passed.
 The same volume and cookie/session survived app/db recreation with stock and
-checksums preserved; bootstrap replay refusal and expiry passed.
+checksums preserved; bootstrap replay refusal and revocation passed.
 
 Catalog metadata is real and Excel-derived; only trial opening stock is fictional.
 The parent cleaned owned test resources and retired the manifest. Any rerun needs
@@ -23,6 +23,7 @@ backups remain out of scope; no pixel-perfect claim is made.
 ## Application contract
 
 - All production requests use relative `/api` paths and same-origin browser cookies. There are no demo accounts, frontend inventory fixtures, storage tokens or external font/CDN requests.
+- Session lifetime is server-owned: there is no inactivity timeout or absolute age ceiling. The `luson_session` cookie is a browser-session cookie with no `Max-Age` or `Expires`, so closing the browser requires logging in again. Explicit logout, credential/password change (`authority_version`), a disabled or retired account and administrative revocation close the session; the client has no time-expiry timer and reacts to server 401s.
 - Session restoration is a GET. Login is an explicit form-submit POST with exactly `username` and `password`, JSON content type and memory-only CSRF. The browser supplies Origin. Password input clears on submission. Logout is successful only on 204, followed by anonymous CSRF restoration.
 - A current 401 clears protected identity, metadata and rows before refreshing the session and focusing login. Request/auth generations reject obsolete successes and errors, including transports that ignore AbortSignal. Filter changes cancel pending reads and reset page atomically without moving keyboard focus.
 - Metadata supplies all locations and brands. Consultation never changes account assignment. Warehouse assignment ID1 uses page-local catalog cards below 768 CSS pixels; branch accounts keep the desktop table. Pagination counts variants, not cards. Transfer navigation is available to all assigned participants; warehouse accounts can create direct shipments to either branch. Assigned participants use the same Transfers-owned creation form from the Inventory shortcut or the Transfers list CTA. Creation/recovery use Transfers navigation, header and main semantics; back, confirmed discard and confirmed-review return always go to Transfers, regardless of entry point. Inventory consultation and its query remain unchanged.
@@ -313,8 +314,12 @@ open event or healthy probe, refreshes snapshots. There is no snapshot polling o
 permanent auth-poll fallback; unavailable validation permits a bounded transport
 attempt, not actor renewal. Unsupported browsers keep manual consultation and
 the existing Spanish error/retry surface. Cleanup cancels probes, retry/timeout
-and expiry timers, sources and obsolete readers. Absolute expiry clears authority;
-failed logout may reopen still-known authority, subject to server revalidation.
+timers, sources and obsolete readers. There is no client-side absolute expiry
+timer: sessions remain live until the server closes them through logout,
+credential/password change, a disabled or retired account or administrative
+revocation, and the browser-session cookie requires a fresh login after the
+browser closes. A server 401 clears authority; failed logout may reopen
+still-known authority, subject to server revalidation.
 
 Cookie-writing bootstraps have a shared explicit settlement promise. Concurrent
 restores coalesce; mutations stop realtime and invalidate generations before
@@ -943,7 +948,7 @@ The runner builds unchanged Go binaries offline into a private temporary directo
 
 Vite binds a strict loopback port and proxies `/api` unchanged with `changeOrigin:false`. Playwright1.62.1 uses the approved cached Chrome151 executable, fresh contexts, one worker and no traces/video/screenshots. A sanitized reporter prints check titles/status only. Real specifications cover the nine account/location combinations, bad login/reload/logout, actual filters/paging, warehouse390×844 scrolling/cards/keyboard/disabled controls and branch1280×1024 tables. Geometry assertions use HTML CSS dimensions rather than the scaled desktop JPEG.
 
-Before the zero-availability case, the runner proves all570 trial balances have zero reservations. It then changes exactly one balance in its own new TEST database to `reserved=existing>0`. The expiry specification changes only persisted sessions in that same private fixture. Neither uses API stock writes, operational data, transfers or fake browser routes.
+Before the zero-availability case, the runner proves all570 trial balances have zero reservations. It then changes exactly one balance in its own new TEST database to `reserved=existing>0`. The revocation specification revokes only persisted sessions in that same private fixture. Neither uses API stock writes, operational data, transfers or fake browser routes.
 
 Cleanup targets only owned process groups, private files and the exact full-ID/label-verified TEST container. It must prove the parent network remains exactly bound and empty. Failures return nonzero and receive no PASS credit. The former pending status is
 historical: current L05 runtime, browser, PTY, persistence and cleanup acceptance
