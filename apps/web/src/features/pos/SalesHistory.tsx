@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from '../../shared/TransferDate';
+import Drawer from '../../shared/ui/Drawer';
 import { customerLabel, paymentLabel, warrantyLabel, type SaleCustomer } from '../../domains/pointOfSaleModel';
 import { formatMoney, moneyCents } from '../../shared/money';
 import {
@@ -23,7 +24,7 @@ interface HistoryState {
   readonly page: SalesPage | null;
   readonly problem: string;
 }
-/** The document unfolded under its own row, or the reason it could not be read. */
+/** The document opened in the lateral drawer, or the reason it could not be read. */
 interface OpenDocument {
   readonly id: number;
   readonly phase: 'loading' | 'ready' | 'error';
@@ -306,6 +307,37 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
   // The token of the session is what signs the document: without it the modal never offers the act.
   const canState = csrf !== '';
 
+  /** What the sale already returned, read from the page it came from (S15): the row and the drawer
+   * read themselves as returned after a reload or a change of section, and stop offering what the
+   * sale no longer holds. The month of the sale arrives in the same block, derived by the server (S5),
+   * so neither decides the deadline with the clock of this machine. */
+  function readRow(sale: SaleSummary) {
+    const known = returns[sale.id] ?? null;
+    const rowState = saleReturnRowState(sale.returns, known);
+    const rowOffer = saleReturnRowOffer(rowState);
+    const position = saleReturnRowPosition(rowState);
+    // S5: a sale past its month states the reason instead of offering a return the door would
+    // refuse. A sale that came back whole needs no sentence: the tag «Devuelta» already says it.
+    const returnReason = rowOffer.kind === 'none' && rowState !== null && rowState.expired &&
+      !rowState.fully_returned ? rowOffer.reason : null;
+    // D2/S12: the warranty of a sale that came back whole died with its units, so the row does
+    // not link to a document that answers 410. A partly returned sale keeps it: that PDF
+    // prints only the units still sold.
+    const returnedWhole = rowState !== null && rowState.fully_returned;
+    return { rowOffer, position, returnReason, returnedWhole };
+  }
+
+  function closeDetail() {
+    setOpen(null);
+  }
+
+  const openSale = open === null ? null : sales.find(sale => sale.id === open.id) ?? null;
+  const openSequence = open?.detail?.branch_sequence ?? openSale?.branch_sequence ?? null;
+  const openReading = openSale === null ? null : readRow(openSale);
+  // What each battery of the open document already returned: the detail's own block, so the unit
+  // that came back is read from the wire and not from a count of this screen (S15).
+  const backUnits = returnedUnitKeys(open?.phase === 'ready' ? open.detail : null);
+
   return <section className="point-of-sale sales-history" aria-labelledby="sales-history-title">
     <header className="pos-heading">
       <small>SUCURSAL / PUNTO DE VENTA</small>
@@ -316,7 +348,7 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
       <div className="pos-panel-head">
         <div>
           <h2 id="sales-history-list">Ventas emitidas</h2>
-          <p className="pos-hint">{`${total} ${total === 1 ? 'venta' : 'ventas'} · el detalle se despliega en su fila`}</p>
+          <p className="pos-hint">{`${total} ${total === 1 ? 'venta' : 'ventas'} · el detalle se abre en un drawer lateral`}</p>
         </div>
         <span className="pos-tag">{state.phase === 'ready' ? `${sales.length} en esta página` : 'Sucursal'}</span>
       </div>
@@ -342,110 +374,32 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
           </tr></thead>
           <tbody>{sales.map(sale => {
             const unfolded = open?.id === sale.id;
-            const detailID = `sales-detail-${sale.id}`;
-            // What the sale already returned, read from the page it came from (S15): the row reads
-            // itself as returned after a reload or a change of section, and stops offering what the
-            // sale no longer holds. The month of the sale arrives in the same block, derived by the
-            // server (S5), so the row never decides the deadline with the clock of this machine.
-            const known = returns[sale.id] ?? null;
-            const rowState = saleReturnRowState(sale.returns, known);
-            const rowOffer = saleReturnRowOffer(rowState);
-            const position = saleReturnRowPosition(rowState);
-            // S5: a sale past its month states the reason instead of offering a return the door would
-            // refuse. A sale that came back whole needs no sentence: the tag «Devuelta» already says it.
-            const returnReason = rowOffer.kind === 'none' && rowState !== null && rowState.expired &&
-              !rowState.fully_returned ? rowOffer.reason : null;
-            // D2/S12: the warranty of a sale that came back whole died with its units, so the row does
-            // not link to a document that answers 410. A partly returned sale keeps it: that PDF
-            // prints only the units still sold.
-            const returnedWhole = rowState !== null && rowState.fully_returned;
-            // What each battery of the unfolded document already returned: the detail's own block, so
-            // the unit that came back is read from the wire and not from a count of this screen (S15).
-            const backUnits = returnedUnitKeys(unfolded && open?.phase === 'ready' ? open.detail : null);
-            return [
-              <tr key={`row-${sale.id}`} className="sales-row" id={`sales-row-${sale.id}`} aria-expanded={unfolded}
-                aria-controls={detailID}>
-                <td data-label="Venta" className="pos-doc">{`#${sale.branch_sequence}`}</td>
-                <td data-label="Garantía" className="pos-doc">{sale.warranty_number}</td>
-                <td data-label="Fecha y hora"><TransferDate value={sale.created_at} /></td>
-                <td data-label="Cliente">{customerLabel(sale.customer_name)}</td>
-                <td data-label="Forma de pago"><span className={`pos-tag ${sale.payment_method}`}>{paymentLabel(sale.payment_method)}</span></td>
-                <td data-label="Líneas" className="num">{sale.lines}</td>
-                <td data-label="Garantías">{warrantyPosition(sale, returnedWhole)}</td>
-                <td data-label="Total" className="num">{formatMoney(moneyCents(sale.total))}</td>
-                <td data-label="Acciones"><div className="sales-actions">
-                  {position !== null && <span className="pos-tag">{position}</span>}
-                  <button type="button" className="pos-quiet" aria-label={`Ver la venta ${sale.branch_sequence}`}
-                    aria-expanded={unfolded} aria-controls={detailID}
-                    onClick={() => void unfold(sale.id)}>{unfolded ? 'Cerrar' : 'Ver'}</button>
-                  {!returnedWhole && <a className="pos-quiet" href={warrantyPath(sale.id)} download
-                    aria-label={`Descargar la garantía ${sale.warranty_number}`}>PDF</a>}
-                  {/* S5/S13: the button is offered only while the sale still takes a return; when its
-                      month is over, the row states the reason without opening anything. */}
-                  {returnReason !== null && <small className="pos-hint">{returnReason}</small>}
-                  {rowOffer.kind !== 'none' && <button type="button" className="pos-quiet"
-                    aria-label={`Devolver la venta ${sale.branch_sequence}`}
-                    onClick={event => openReturn(sale, event.currentTarget)}>Devolver</button>}
-                </div></td>
-              </tr>,
-              <tr key={`detail-${sale.id}`} id={detailID} className="sales-detail" hidden={!unfolded}>
-                <td colSpan={9}>{unfolded && open &&
-                  <section className="sales-detail-inner" aria-label={`Venta ${sale.branch_sequence}`}>
-                    {open.phase === 'loading' && <p className="pos-message" role="status">Consultando la venta…</p>}
-                    {open.phase === 'error' && <p className="pos-message" role="alert">{open.problem}</p>}
-                    {open.phase === 'ready' && open.detail && <>
-                      <header>
-                        <h3>{`Venta #${open.detail.branch_sequence} · Garantía ${open.detail.warranty_number}`}</h3>
-                        <p className="pos-hint"><TransferDate value={open.detail.created_at} />
-                          {` · ${customerLabel(open.detail.customer.name)}${customerLine(open.detail.customer) === '' ? '' : ` · ${customerLine(open.detail.customer)}`}`}
-                        </p>
-                      </header>
-                      {open.detail.lines.every(line => line.identity === undefined && line.units.length === 0) &&
-                        <p className="pos-hint" data-testid="pre-vertical-note">{preVerticalNote}</p>}
-                      <div className="pos-table-wrap">
-                        <table className="sales-detail-lines">
-                          <caption className="sr-only">Líneas de la venta {open.detail.branch_sequence}</caption>
-                          <thead><tr>
-                            <th scope="col">Batería</th><th scope="col">Cantidad</th><th scope="col">Precio unitario</th>
-                            <th scope="col">Unidades</th><th scope="col" className="num">Subtotal</th>
-                          </tr></thead>
-                          <tbody>{open.detail.lines.map(line => <tr key={line.variant_id}>
-                            <td data-label="Batería">
-                              {line.identity
-                                ? <><strong>{line.identity.name}</strong><small>{line.identity.detail}</small></>
-                                : <><strong>{`${line.brand} ${line.model}`}</strong>
-                                  <small>{`${line.capacity_ah} Ah · ${line.polarity}`}</small></>}
-                            </td>
-                            <td data-label="Cantidad">{`${line.quantity} × ${formatMoney(moneyCents(line.unit_price))}`}</td>
-                            <td data-label="Precio unitario">{formatMoney(moneyCents(line.unit_price))}
-                              <small>{`Mínimo al vender ${formatMoney(moneyCents(line.min_price))}`}</small></td>
-                            <td data-label="Unidades">
-                              {line.identity
-                                ? <small>Sin serie: alcanza la cantidad</small>
-                                : line.units.length === 0
-                                  ? <small>Sin series registradas</small>
-                                  : <SaleUnits line={line} returned={backUnits} />}
-                            </td>
-                            <td data-label="Subtotal" className="num">{formatMoney(moneyCents(line.subtotal))}</td>
-                          </tr>)}</tbody>
-                        </table>
-                      </div>
-                      <div className="sales-detail-payments">
-                        <div>
-                          <h4>Formas de pago</h4>
-                          <ul>{open.detail.payments.map(payment => <li key={payment.method}>
-                            <span>{paymentLabel(payment.method)}</span>
-                            <span className="pos-num">{formatMoney(moneyCents(payment.amount))}</span>
-                          </li>)}</ul>
-                        </div>
-                        <div className="pos-row pos-grand"><span>Total</span>
-                          <span>{formatMoney(moneyCents(open.detail.total))}</span></div>
-                      </div>
-                    </>}
-                  </section>}
-                </td>
-              </tr>,
-            ];
+            const { rowOffer, position, returnReason, returnedWhole } = readRow(sale);
+            return <tr key={`row-${sale.id}`} className="sales-row" id={`sales-row-${sale.id}`} aria-expanded={unfolded}
+              aria-controls="sales-detail-drawer">
+              <td data-label="Venta" className="pos-doc">{`#${sale.branch_sequence}`}</td>
+              <td data-label="Garantía" className="pos-doc">{sale.warranty_number}</td>
+              <td data-label="Fecha y hora"><TransferDate value={sale.created_at} /></td>
+              <td data-label="Cliente">{customerLabel(sale.customer_name)}</td>
+              <td data-label="Forma de pago"><span className={`pos-tag ${sale.payment_method}`}>{paymentLabel(sale.payment_method)}</span></td>
+              <td data-label="Líneas" className="num">{sale.lines}</td>
+              <td data-label="Garantías">{warrantyPosition(sale, returnedWhole)}</td>
+              <td data-label="Total" className="num">{formatMoney(moneyCents(sale.total))}</td>
+              <td data-label="Acciones"><div className="sales-actions">
+                {position !== null && <span className="pos-tag">{position}</span>}
+                <button type="button" className="pos-quiet" aria-label={`Ver la venta ${sale.branch_sequence}`}
+                  aria-haspopup="dialog" aria-expanded={unfolded} aria-controls="sales-detail-drawer"
+                  onClick={event => { event.currentTarget.focus(); void unfold(sale.id); }}>Ver</button>
+                {!returnedWhole && <a className="pos-quiet" href={warrantyPath(sale.id)} download
+                  aria-label={`Descargar la garantía ${sale.warranty_number}`}>PDF</a>}
+                {/* S5/S13: the button is offered only while the sale still takes a return; when its
+                    month is over, the row states the reason without opening anything. */}
+                {returnReason !== null && <small className="pos-hint">{returnReason}</small>}
+                {rowOffer.kind !== 'none' && <button type="button" className="pos-quiet"
+                  aria-label={`Devolver la venta ${sale.branch_sequence}`}
+                  onClick={event => openReturn(sale, event.currentTarget)}>Devolver</button>}
+              </div></td>
+            </tr>;
           })}</tbody>
         </table>
       </div>}
@@ -475,6 +429,81 @@ export default function SalesHistory({ branch = 'esta sucursal', csrf = '',
       </nav>
       <p className="pos-hint">El historial es de la sucursal de la sesión: otra sucursal nunca ve estas ventas. El precio cobrado, la serie de cada batería y su plazo quedan congelados en el documento, así que cambiar un precio hoy no altera una venta de ayer.</p>
     </section>
+
+    <Drawer open={open !== null && openSale !== null && openSequence !== null} onClose={closeDetail}
+      panelId="sales-detail-drawer" className="sales-detail-drawer"
+      title={openSequence === null ? 'Venta' : `Venta #${openSequence}`}
+      subtitle={openSale === null ? undefined
+        : <><span className="pos-doc">{openSale.warranty_number}</span> · <TransferDate value={openSale.created_at} /></>}
+      closeLabel="Cerrar el detalle de la venta">
+      {open !== null && openSale !== null && openSequence !== null &&
+        <section className="sales-detail-inner" aria-label={`Venta ${openSequence}`}>
+          {open.phase === 'loading' && <p className="pos-message" role="status">Consultando la venta…</p>}
+          {open.phase === 'error' && <p className="pos-message" role="alert">{open.problem}</p>}
+          {open.phase === 'ready' && open.detail && <>
+            <header>
+              <h3>{`Venta #${open.detail.branch_sequence} · Garantía ${open.detail.warranty_number}`}</h3>
+              <p className="pos-hint"><TransferDate value={open.detail.created_at} />
+                {` · ${customerLabel(open.detail.customer.name)}${customerLine(open.detail.customer) === '' ? '' : ` · ${customerLine(open.detail.customer)}`}`}
+              </p>
+            </header>
+            {open.detail.lines.every(line => line.identity === undefined && line.units.length === 0) &&
+              <p className="pos-hint" data-testid="pre-vertical-note">{preVerticalNote}</p>}
+            <div className="pos-table-wrap">
+              <table className="sales-detail-lines">
+                <caption className="sr-only">Líneas de la venta {open.detail.branch_sequence}</caption>
+                <thead><tr>
+                  <th scope="col">Batería</th><th scope="col">Cantidad</th><th scope="col">Precio unitario</th>
+                  <th scope="col">Unidades</th><th scope="col" className="num">Subtotal</th>
+                </tr></thead>
+                <tbody>{open.detail.lines.map(line => <tr key={line.variant_id}>
+                  <td data-label="Batería">
+                    {line.identity
+                      ? <><strong>{line.identity.name}</strong><small>{line.identity.detail}</small></>
+                      : <><strong>{`${line.brand} ${line.model}`}</strong>
+                        <small>{`${line.capacity_ah} Ah · ${line.polarity}`}</small></>}
+                  </td>
+                  <td data-label="Cantidad">{`${line.quantity} × ${formatMoney(moneyCents(line.unit_price))}`}</td>
+                  <td data-label="Precio unitario">{formatMoney(moneyCents(line.unit_price))}
+                    <small>{`Mínimo al vender ${formatMoney(moneyCents(line.min_price))}`}</small></td>
+                  <td data-label="Unidades">
+                    {line.identity
+                      ? <small>Sin serie: alcanza la cantidad</small>
+                      : line.units.length === 0
+                        ? <small>Sin series registradas</small>
+                        : <SaleUnits line={line} returned={backUnits} />}
+                  </td>
+                  <td data-label="Subtotal" className="num">{formatMoney(moneyCents(line.subtotal))}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+            <div className="sales-detail-payments">
+              <div>
+                <h4>Formas de pago</h4>
+                <ul>{open.detail.payments.map(payment => <li key={payment.method}>
+                  <span>{paymentLabel(payment.method)}</span>
+                  <span className="pos-num">{formatMoney(moneyCents(payment.amount))}</span>
+                </li>)}</ul>
+              </div>
+              <div className="pos-row pos-grand"><span>Total</span>
+                <span>{formatMoney(moneyCents(open.detail.total))}</span></div>
+            </div>
+            <div className="sales-detail-actions">
+              {openReading !== null && openReading.rowOffer.kind !== 'none' && !openReading.returnedWhole &&
+                <button type="button" className="pos-quiet" aria-label={`Devolver la venta ${openSequence}`}
+                  onClick={event => {
+                    const trigger = event.currentTarget;
+                    setOpen(null);
+                    openReturn(openSale, trigger);
+                  }}>Devolver</button>}
+              {openReading !== null && !openReading.returnedWhole &&
+                <a className="pos-quiet" href={warrantyPath(openSale.id)} download
+                  aria-label={`Descargar la garantía ${openSale.warranty_number}`}>PDF</a>}
+              {openReading?.returnReason != null && <small className="pos-hint">{openReading.returnReason}</small>}
+            </div>
+          </>}
+        </section>}
+    </Drawer>
 
     {returnModal && <div className="transfer-decision-backdrop">
       <section className="transfer-decision-modal sales-return-modal" role="dialog" aria-modal="true"

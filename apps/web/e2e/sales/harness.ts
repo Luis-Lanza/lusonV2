@@ -497,9 +497,25 @@ export function historyRow(page: Page, sequence: number): Locator {
   });
 }
 
-/** El documento desplegado bajo su fila. */
+/** El documento de la venta en el drawer lateral (S3, T6). */
 export function saleDetailPanel(page: Page, sequence: number): Locator {
   return page.getByRole('region', { name: `Venta ${sequence}` });
+}
+
+/** Abre el drawer lateral de detalle desde el botón «Ver la venta N» de la fila. */
+export async function openSaleDetail(page: Page, sequence: number): Promise<Locator> {
+  await historyRow(page, sequence).getByRole('button', { name: `Ver la venta ${sequence}`, exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: `Venta #${sequence}` });
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toHaveAttribute('aria-modal', 'true');
+  return drawer;
+}
+
+/** Cierra el drawer lateral de detalle por su botón de cierre y devuelve el foco a la fila. */
+export async function closeSaleDetail(page: Page, sequence: number): Promise<void> {
+  const drawer = page.getByRole('dialog', { name: `Venta #${sequence}` });
+  await drawer.getByRole('button', { name: 'Cerrar el detalle de la venta' }).click();
+  await expect(drawer).toBeHidden();
 }
 
 // ---------------------------------------------------------------------------------

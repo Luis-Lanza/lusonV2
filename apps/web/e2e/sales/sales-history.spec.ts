@@ -1,11 +1,11 @@
 import {
-  arrangeSale, arrangeSellableBattery, branchA, expect, historyRow, money, openHistory, saleDetail,
-  saleDetailPanel, salesSearch, test, uniqueSerial, warehouseRole,
+  arrangeSale, arrangeSellableBattery, branchA, closeSaleDetail, expect, historyRow, money, openHistory,
+  openSaleDetail, saleDetail, saleDetailPanel, salesSearch, test, uniqueSerial, warehouseRole,
 } from './harness';
 
 /**
  * S2 · el historial de ventas de la sucursal (T3), recorrido en el navegador: la venta aparece en la
- * lista con sus datos, su detalle se despliega en la fila y su garantía se descarga desde esa misma fila.
+ * lista con sus datos, su detalle se abre en un drawer lateral y su garantía se descarga desde la fila.
  *
  * El historial sólo lee: la venta que lista la arregla la API pública de la misma sesión (S3) y cada
  * afirmación de la pantalla se contrasta con esa misma lectura del contrato (`apps/api/docs/sales.md`),
@@ -57,7 +57,7 @@ test('el historial lista la venta con su número, su cliente, su cobro y su tota
   });
 });
 
-test('el detalle de la venta se despliega en su fila con sus series, su plazo y su cobro',
+test('el detalle de la venta se abre en un drawer lateral con sus series, su plazo y su cobro',
   async ({ page, api }) => {
     const branch = await api.as(branchA);
     const warehouse = await api.as(warehouseRole);
@@ -68,10 +68,11 @@ test('el detalle de la venta se despliega en su fila con sus series, su plazo y 
     await page.getByLabel('Buscar venta').fill(sale.warrantyNumber);
     const row = historyRow(page, sale.sequence);
     await expect(row).toBeVisible();
-    await row.getByRole('button', { name: `Ver la venta ${sale.sequence}`, exact: true }).click();
+    const drawer = await openSaleDetail(page, sale.sequence);
 
-    // El documento desplegado es el de la fila: su número, su fecha y el cliente del papel.
+    // El documento abierto en el drawer lateral es el de la fila: su número, su fecha y el cliente del papel.
     const detail = saleDetailPanel(page, sale.sequence);
+    await expect(drawer).toBeVisible();
     await expect(detail).toBeVisible();
     await expect(detail.getByRole('heading', { level: 3 }))
       .toHaveText(`Venta #${sale.sequence} · Garantía ${sale.warrantyNumber}`);
@@ -95,6 +96,9 @@ test('el detalle de la venta se despliega en su fila con sus series, su plazo y 
     const payment = detail.getByRole('listitem').filter({ hasText: 'Efectivo' });
     await expect(payment).toContainText(money(sale.total));
     await expect(detail.getByText('Total', { exact: true }).locator('..')).toContainText(money(sale.total));
+    // El PDF del documento también se ofrece desde el propio drawer.
+    await expect(detail.getByRole('link', { name: `Descargar la garantía ${sale.warrantyNumber}` }))
+      .toHaveAttribute('href', `/api/sales/${sale.id}/warranty.pdf`);
 
     // Lo desplegado es lo guardado: el detalle del contrato dice lo mismo.
     const persisted = await saleDetail(branch, sale.id);
@@ -105,9 +109,10 @@ test('el detalle de la venta se despliega en su fila con sus series, su plazo y 
     expect(persisted.customer_name).toBe(sale.customer.name);
     expect(persisted.total).toBe(sale.total);
 
-    // El detalle se vuelve a cerrar en la misma fila.
-    await row.getByRole('button', { name: `Ver la venta ${sale.sequence}`, exact: true }).click();
+    // El detalle se cierra por su botón y devuelve el foco a la misma fila.
+    await closeSaleDetail(page, sale.sequence);
     await expect(detail).toBeHidden();
+    await expect(row.getByRole('button', { name: `Ver la venta ${sale.sequence}`, exact: true })).toBeFocused();
   });
 
 test('la garantía de la venta se descarga como PDF desde su fila del historial', async ({ page, api }) => {

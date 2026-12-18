@@ -76,7 +76,7 @@
 .pos-add:not(:disabled):hover { background: var(--tint); }
 .pos-add:disabled { background: transparent; color: #595459; cursor: not-allowed; }
 .pos-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.pos-history-filters { grid-template-columns: minmax(0, 1fr) 190px; }
+.pos-history-filters { grid-template-columns: minmax(0, 1fr) 190px; max-width: 680px; }
 .pos-filters label { display: grid; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; }
 .pos-filters input, .pos-filters select { width: 100%; min-height: 44px; padding: 10px 12px;
   border-color: var(--muted); color: #242124; font-size: 13px; }
@@ -241,6 +241,17 @@
 .sales-detail-units { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .sales-detail-units li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 .sales-detail-units small { margin: 0; }
+/* The sale detail in the shared lateral drawer (artboard 04/05): lines, units, payments,
+   total and the row's actions. */
+.sales-detail-drawer .ui-drawer-body { gap: 12px; }
+.sales-detail-drawer .sales-detail-inner { padding: 0; gap: 12px; }
+.sales-detail-inner header h3 { font-size: 15px; }
+.sales-detail-lines th, .sales-detail-lines td { padding: 8px 10px 8px 0; }
+.sales-detail-payments .pos-grand { font-size: 20px; font-weight: 700; color: var(--wine); }
+.sales-detail-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sales-detail-actions .pos-hint { flex: 1 1 100%; }
+.sales-detail-actions .pos-quiet { min-height: 44px; }
 .pos-panel .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px;
   background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
 .pos-panel .page-controls { flex-wrap: wrap; }
