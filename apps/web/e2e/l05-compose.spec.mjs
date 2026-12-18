@@ -137,7 +137,7 @@ async function login(page, account, wrong = false) {
     await page.locator('tbody tr,.variant').first().waitFor(); await settle(page);
     const cookies = await page.context().cookies();
     const session = cookies.find(cookie => cookie.name === 'luson_session');
-    check(session?.secure && session.httpOnly && session.sameSite === 'Strict' && session.path === '/', 'real TLS session flags');
+    check(session?.secure && session.httpOnly && session.sameSite === 'Strict' && session.path === '/' && session.expires === -1, 'real TLS session flags and browser-session cookie');
   }
 }
 async function raw(path, method = 'GET') {
@@ -263,12 +263,12 @@ if (phase === 'initial') {
     }
   });
 } else if (phase === 'persisted') {
-  test('L05 retained session after container recreation and isolated expiry', async ({ browser }) => {
+  test('L05 retained session after container recreation and isolated revocation', async ({ browser }) => {
     const context = await browser.newContext({ baseURL: runtime.origin, storageState: JSON.parse(await readFile(runtime.cookiePath,'utf8')), ignoreHTTPSErrors: false, viewport: { width: 390, height: 844 } });
     try {
       const page = await context.newPage(); await page.goto('/'); await settle(page);
       const session = await data(await page.request.get('/api/auth/session'));
-      check(session.identity.username === runtime.accounts[0].username && number(session.identity.location.id) === 1, 'persisted private cookie authenticates after recreation');
+      check(session.identity.username === runtime.accounts[0].username && number(session.identity.location.id) === 1 && !('expires_at' in session), 'persisted private cookie authenticates after recreation without a time expiry');
       const inventory = await data(await page.request.get(params(1)));
       check(inventory.items[0].existing.toString() === '19', 'one fixture mutation survives and was not reseeded');
       const cookie = (await context.cookies()).find(c => c.name === 'luson_session');
@@ -285,11 +285,11 @@ if (phase === 'initial') {
       });
       const owner = new OwnedCompose({ command, manifestPath: runtime.manifestPath, composePath: runtime.composePath, overridePath: runtime.overridePath, env: runtime.env });
       owner.owned = new Map(Object.entries(state.ids)); owner.hashes = new Map(Object.entries(state.hashes));
-      check(await owner.sql(`WITH expired AS (UPDATE auth_sessions SET idle_deadline=now()-interval '1 second' WHERE token_hash=decode('${hash}','hex') AND revoked_at IS NULL RETURNING account_id) SELECT count(*) FROM expired;`) === '1', 'expire only retained own TEST session after persistence phase');
-      await page.getByLabel('Buscar marca, modelo o nombre').fill('expiry');
+      check(await owner.sql(`WITH revoked AS (UPDATE auth_sessions SET revoked_at=now() WHERE token_hash=decode('${hash}','hex') AND revoked_at IS NULL RETURNING account_id) SELECT count(*) FROM revoked;`) === '1', 'revoke only retained own TEST session after persistence phase');
+      await page.getByLabel('Buscar marca, modelo o nombre').fill('revoked');
       await page.getByLabel('Usuario', { exact: true }).waitFor();
       await page.waitForFunction(() => document.activeElement?.id === 'username');
-      check(await page.locator('table,.product-card,.identity').count() === 0 && (await page.request.get(params(1))).status() === 401, 'real expiry removes protected content and denies reads');
+      check(await page.locator('table,.product-card,.identity').count() === 0 && (await page.request.get(params(1))).status() === 401, 'real revocation removes protected content and denies reads');
     } finally { await context.close(); }
   });
 } else throw new Error('Explicit L05 phase required; no skipped acceptance.');

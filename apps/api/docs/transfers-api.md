@@ -75,12 +75,12 @@ paths never fall back to the public index.
 
 Every defined request authenticates through the existing session identity lookup,
 not caller identity fields or a consulted inventory location. Duplicate session
-cookies return 400; absent, malformed, expired or revoked sessions return 401.
+cookies return 400; absent, malformed, revoked or stale-authority sessions return 401.
 Existing collection/detail reads retain the explicit passive-header policy.
 Counts is inherently passive: it reuses inventory identity validation with
 non-touching session lookup even without `X-Luson-Passive: 1`. An explicit
 selector must still be exactly one `1`; malformed/duplicate selectors are 400.
-Counts never calls touching Current or writes cookies/session idle deadlines.
+Counts never calls touching Current or writes cookies or session activity.
 Responses retain `Cache-Control: no-store` and
 `X-Content-Type-Options: nosniff`, with no permissive CORS.
 
@@ -656,7 +656,7 @@ returned. Defined errors use a single `error` field.
 `TestR02TransfersConstructor` and `TestR02TransfersDecoder` cover pure boundaries.
 `TestR02TransfersHTTP` uses actual admitted PostgreSQL and auth sessions for all
 branch flows, warehouse refusal, privacy/counts, retries/concurrency, strict
-guards, cancellation/unavailability, expiry/revocation, static dispatch, all nine
+guards, cancellation/unavailability, revocation/authority changes, static dispatch, all nine
 account/inventory consultations and full 570-row stock invariance. Large-value
 fixtures deliberately alter their owned test stock/sequence before snapshots;
 HTTP itself is checked against the resulting complete snapshot. These checks

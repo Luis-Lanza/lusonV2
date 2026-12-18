@@ -100,7 +100,7 @@ func (a *API) validateSession(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]bool{"authenticated": false})
 		return
 	}
-	session, _, err := a.eventSession(r, token)
+	session, err := a.eventSession(r, token)
 	if errors.Is(err, auth.ErrSession) {
 		respond(w, 200, map[string]bool{"authenticated": false})
 		return
@@ -109,7 +109,7 @@ func (a *API) validateSession(w http.ResponseWriter, r *http.Request) {
 		failure(w, 503, "service_unavailable")
 		return
 	}
-	respond(w, 200, map[string]any{"authenticated": true, "identity": session.Identity, "csrf_token": auth.CSRF(token), "expires_at": session.ExpiresAt})
+	respond(w, 200, map[string]any{"authenticated": true, "identity": session.Identity, "csrf_token": auth.CSRF(token)})
 }
 
 func optionalSameOrigin(r *http.Request, name, want string) bool {
@@ -143,14 +143,14 @@ func eventCapabilities(w http.ResponseWriter) bool {
 	}
 	return false
 }
-func (a *API) eventSession(r *http.Request, token string) (auth.Session, time.Time, error) {
+func (a *API) eventSession(r *http.Request, token string) (auth.Session, error) {
 	ctx, cancel := context.WithTimeout(r.Context(), eventQueryBudget)
 	defer cancel()
-	session, deadline, err := a.service.Peek(ctx, token)
+	session, _, err := a.service.Peek(ctx, token)
 	if err == nil && session.Identity.MustChangePassword {
-		return auth.Session{}, time.Time{}, auth.ErrSession
+		return auth.Session{}, auth.ErrSession
 	}
-	return session, deadline, err
+	return session, err
 }
 func eventAuthFailure(w http.ResponseWriter, err error) {
 	if errors.Is(err, auth.ErrSession) {
@@ -207,7 +207,7 @@ func (a *API) registerEvents(mux *http.ServeMux, broker *realtime.Broker) {
 			failure(w, 401, "unauthenticated")
 			return
 		}
-		session, expiry, err := a.eventSession(r, token)
+		session, err := a.eventSession(r, token)
 		if err != nil {
 			eventAuthFailure(w, err)
 			return
@@ -234,7 +234,7 @@ func (a *API) registerEvents(mux *http.ServeMux, broker *realtime.Broker) {
 		defer sub.Close()
 		// Revalidate even before the empty probe flush. No event bytes precede a
 		// successful transport probe; failure after headers only ends the stream.
-		_, expiry, err = a.eventSession(r, token)
+		_, err = a.eventSession(r, token)
 		if err != nil {
 			eventAuthFailure(w, err)
 			return
@@ -251,20 +251,13 @@ func (a *API) registerEvents(mux *http.ServeMux, broker *realtime.Broker) {
 		timer := time.NewTimer(time.Second)
 		defer timer.Stop()
 		for {
-			delay := time.Until(expiry)
-			if delay <= 0 {
-				return
-			}
-			if delay > eventCheckInterval {
-				delay = eventCheckInterval
-			}
 			if !timer.Stop() {
 				select {
 				case <-timer.C:
 				default:
 				}
 			}
-			timer.Reset(delay)
+			timer.Reset(eventCheckInterval)
 			frame := ""
 			select {
 			case <-r.Context().Done():
@@ -282,8 +275,8 @@ func (a *API) registerEvents(mux *http.ServeMux, broker *realtime.Broker) {
 			case <-timer.C:
 				frame = ": heartbeat\n\n"
 			}
-			_, expiry, err = a.eventSession(r, token)
-			if err != nil || !expiry.After(time.Now()) {
+			_, err = a.eventSession(r, token)
+			if err != nil {
 				return
 			}
 			if !streamWrite(w, rc, frame) {

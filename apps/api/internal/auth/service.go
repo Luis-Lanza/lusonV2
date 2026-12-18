@@ -15,8 +15,6 @@ import (
 )
 
 const (
-	AbsoluteTTL    = 8 * time.Hour
-	IdleTTL        = 30 * time.Minute
 	TouchInterval  = time.Minute
 	ThrottleWindow = time.Minute
 	IPLimit        = 10
@@ -42,8 +40,7 @@ type Identity struct {
 	Location           Location `json:"location"`
 }
 type Session struct {
-	Identity  Identity
-	ExpiresAt time.Time
+	Identity Identity
 }
 type Service struct {
 	pool    *pgxpool.Pool
@@ -178,17 +175,14 @@ func (s *Service) Login(ctx context.Context, user, password, ip, previous string
 			return Session{}, "", err
 		}
 	}
-	// Expired sessions carry no authority; bounded opportunistic retention cleanup.
-	if _, err := tx.Exec(ctx, `DELETE FROM auth_sessions WHERE token_hash IN (SELECT token_hash FROM auth_sessions WHERE absolute_deadline<$1 ORDER BY absolute_deadline LIMIT 100)`, now.Add(-24*time.Hour)); err != nil {
-		return Session{}, "", err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO auth_sessions(token_hash,account_id,created_at,last_seen_at,absolute_deadline,idle_deadline,authority_version) VALUES($1,$2,$3,$3,$4,$5,$6)`, tokenHash(token), identity.AccountID, now, now.Add(AbsoluteTTL), now.Add(IdleTTL), version); err != nil {
+	// Expired sessions no longer exist: closing authority is explicit and never by time.
+	if _, err := tx.Exec(ctx, `INSERT INTO auth_sessions(token_hash,account_id,created_at,last_seen_at,authority_version) VALUES($1,$2,$3,$3,$4)`, tokenHash(token), identity.AccountID, now, version); err != nil {
 		return Session{}, "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Session{}, "", err
 	}
-	return Session{identity, now.Add(AbsoluteTTL)}, token, nil
+	return Session{identity}, token, nil
 }
 
 func (s *Service) Current(ctx context.Context, token string) (Session, error) {
@@ -197,16 +191,16 @@ func (s *Service) Current(ctx context.Context, token string) (Session, error) {
 	}
 	now := s.now().UTC()
 	var session Session
-	// One conditional statement: logout and expiry cannot be undone by a touch.
+	// One conditional statement: logout cannot be undone by an activity touch.
+	// Sessions never expire by time; only revocation, account state or authority version closes them.
 	err := s.pool.QueryRow(ctx, `WITH live AS (
  UPDATE auth_sessions SET
- last_seen_at=CASE WHEN last_seen_at <= $2-$3::interval THEN $2 ELSE last_seen_at END,
- idle_deadline=CASE WHEN last_seen_at <= $2-$3::interval THEN LEAST(absolute_deadline,$2+$4::interval) ELSE idle_deadline END
- WHERE token_hash=$1 AND revoked_at IS NULL AND absolute_deadline>$2 AND idle_deadline>$2
+ last_seen_at=CASE WHEN last_seen_at <= $2::timestamptz - $3::interval THEN $2::timestamptz ELSE last_seen_at END
+ WHERE token_hash=$1 AND revoked_at IS NULL
  AND EXISTS (SELECT 1 FROM auth_accounts a WHERE a.id=auth_sessions.account_id AND a.enabled AND a.authority_version=auth_sessions.authority_version)
- RETURNING account_id,absolute_deadline)
- SELECT a.id,a.username,l.id,l.name,a.display_name,a.must_change_password,live.absolute_deadline FROM live
- JOIN auth_accounts a ON a.id=live.account_id JOIN locations l ON l.id=a.location_id`, tokenHash(token), now, "60 seconds", "1800 seconds").Scan(&session.Identity.AccountID, &session.Identity.Username, &session.Identity.Location.ID, &session.Identity.Location.Name, &session.Identity.DisplayName, &session.Identity.MustChangePassword, &session.ExpiresAt)
+ RETURNING account_id)
+ SELECT a.id,a.username,l.id,l.name,a.display_name,a.must_change_password FROM live
+ JOIN auth_accounts a ON a.id=live.account_id JOIN locations l ON l.id=a.location_id`, tokenHash(token), now, "60 seconds").Scan(&session.Identity.AccountID, &session.Identity.Username, &session.Identity.Location.ID, &session.Identity.Location.Name, &session.Identity.DisplayName, &session.Identity.MustChangePassword)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, ErrSession
 	}
@@ -216,9 +210,9 @@ func (s *Service) Current(ctx context.Context, token string) (Session, error) {
 // ErrUnavailable hides connection/driver details from passive callers.
 var ErrUnavailable = errors.New("authentication unavailable")
 
-// Peek validates without renewing idle authority. ExpiresAt retains its absolute
-// meaning; the separate deadline is the earlier idle/absolute expiration. This
-// statement does not promise atomic authorization with a later concurrent logout.
+// Peek validates without renewing activity. Sessions have no time deadline, so the
+// second return value is always the zero time; this statement does not promise atomic
+// authorization with a later concurrent logout.
 func (s *Service) Peek(ctx context.Context, token string) (Session, time.Time, error) {
 	if s == nil || ctx == nil || s.pool == nil || s.now == nil {
 		return Session{}, time.Time{}, ErrUnavailable
@@ -229,16 +223,13 @@ func (s *Service) Peek(ctx context.Context, token string) (Session, time.Time, e
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var session Session
-	var deadline time.Time
-	err := s.pool.QueryRow(ctx, `SELECT a.id,a.username,l.id,l.name,a.display_name,a.must_change_password,
- s.absolute_deadline,LEAST(s.idle_deadline,s.absolute_deadline)
+	err := s.pool.QueryRow(ctx, `SELECT a.id,a.username,l.id,l.name,a.display_name,a.must_change_password
  FROM auth_sessions s JOIN auth_accounts a ON a.id=s.account_id
  JOIN locations l ON l.id=a.location_id
  WHERE s.token_hash=$1 AND s.revoked_at IS NULL
- AND a.enabled AND a.authority_version=s.authority_version
- AND s.absolute_deadline>$2 AND s.idle_deadline>$2`, tokenHash(token), s.now().UTC()).Scan(
+ AND a.enabled AND a.authority_version=s.authority_version`, tokenHash(token)).Scan(
 		&session.Identity.AccountID, &session.Identity.Username, &session.Identity.Location.ID,
-		&session.Identity.Location.Name, &session.Identity.DisplayName, &session.Identity.MustChangePassword, &session.ExpiresAt, &deadline)
+		&session.Identity.Location.Name, &session.Identity.DisplayName, &session.Identity.MustChangePassword)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, time.Time{}, ErrSession
 	}
@@ -248,7 +239,7 @@ func (s *Service) Peek(ctx context.Context, token string) (Session, time.Time, e
 		}
 		return Session{}, time.Time{}, ErrUnavailable
 	}
-	return session, deadline, nil
+	return session, time.Time{}, nil
 }
 
 func (s *Service) Logout(ctx context.Context, token string) error {

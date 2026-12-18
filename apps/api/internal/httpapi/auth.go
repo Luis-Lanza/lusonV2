@@ -104,6 +104,12 @@ func (a *API) cookie(w http.ResponseWriter, name, value string, maxAge int, expi
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: a.cfg.Secure, SameSite: http.SameSiteStrictMode, MaxAge: maxAge, Expires: expires})
 }
 
+// A live session cookie is a browser-session cookie: no Max-Age and no Expires,
+// so closing the browser drops it and requires a fresh login.
+func (a *API) browserCookie(w http.ResponseWriter, name, value string) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: a.cfg.Secure, SameSite: http.SameSiteStrictMode})
+}
+
 // Absence is legitimate; multiple authority cookies are never equivalent to it.
 func readCookie(r *http.Request, name string) (string, bool) {
 	cookies := r.CookiesNamed(name)
@@ -159,7 +165,7 @@ func (a *API) session(w http.ResponseWriter, r *http.Request) {
 	if token != "" {
 		session, err := a.lookupSession(r, token, passive)
 		if err == nil {
-			respond(w, 200, map[string]any{"authenticated": true, "identity": session.Identity, "csrf_token": auth.CSRF(token), "expires_at": session.ExpiresAt})
+			respond(w, 200, map[string]any{"authenticated": true, "identity": session.Identity, "csrf_token": auth.CSRF(token)})
 			return
 		}
 		if !errors.Is(err, auth.ErrSession) {
@@ -257,9 +263,9 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	a.cookie(w, sessionCookie, token, int(auth.AbsoluteTTL.Seconds()), session.ExpiresAt)
+	a.browserCookie(w, sessionCookie, token)
 	a.cookie(w, preCookie, "", -1, time.Unix(1, 0))
-	respond(w, 200, map[string]any{"authenticated": true, "identity": session.Identity, "csrf_token": auth.CSRF(token), "expires_at": session.ExpiresAt})
+	respond(w, 200, map[string]any{"authenticated": true, "identity": session.Identity, "csrf_token": auth.CSRF(token)})
 }
 func (a *API) password(w http.ResponseWriter, r *http.Request) {
 	if !method(w, r, "POST") || !a.GuardMutation(w, r) {

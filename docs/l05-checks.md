@@ -15,7 +15,7 @@ two deployed services, nonroot file-based secrets, nine hidden PTY inputs, all n
 account/location combinations, warehouse390px and desktop1280px, literal/combined
 filters and10/25/50 pagination. Account/session/catalog/provenance/balance/migration
 snapshots and the same cookie survived app/db recreation on the same volume; a
-TEST stock mutation persisted, provisioning replay refused, then expiry passed.
+TEST stock mutation persisted, provisioning replay refused, then revocation passed.
 The protected baseline matched56/62 with exactly six authorized exceptions and
 all19 pins. The writer78-file aggregate is not independently established. Bounded
 daemon history retained final-generation destruction only; private runner old/new
@@ -201,7 +201,7 @@ flags; all nine real account/location combinations; warehouse390/desktop1280,
 fonts/static hardening; private nine-hidden-input CLI and replay refusal; initial
 95/190/570 zero-reservation provenance/migrations; one own TEST mutation; ordinary
 container recreation preserving the real named volume, account/session/catalog/
-quantity/checksum state and retained session; isolated post-persistence expiry;
+quantity/checksum state and retained session; isolated post-persistence revocation;
 exact cleanup leaving parent network empty and volume preserved. No PASS skips.
 
 The harness builds the app image once and the test NSS image once, uses an

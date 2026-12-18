@@ -486,10 +486,10 @@ export function useInventory() {
     catalogue: () => notifyCatalogueInvalidation(),
     warranty: () => notifyWarrantyInvalidation() });
 
-  // The three lifecycles of this hook -- session restoration, the absolute expiry deadline and
-  // the login query transition -- are read at the moment they act. Their per-render identity is
-  // not a reason to restart a bootstrap, reschedule a deadline or re-issue a read, so they are
-  // held here and the effects below list only the values that really decide when they run.
+  // The two lifecycles of this hook -- session restoration and closing authority on a 401 -- are
+  // read at the moment they act. Their per-render identity is not a reason to restart a bootstrap
+  // or re-issue a read, so they are held here and the effects below list only the values that
+  // really decide when they run.
   const sessionLifecycle = useRef({ restore, stopRealtime, expire });
   sessionLifecycle.current = { restore, stopRealtime, expire };
   // A read reads the metadata it already has unless the job is a full one; the cached value is
@@ -517,20 +517,6 @@ export function useInventory() {
     };
     // Session restoration is a mount operation, never a login POST.
   }, [cancelReads, restitutionRecovery]);
-
-  useEffect(() => {
-    if (!session?.authenticated || authBusy) return;
-    const deadline = Date.parse(session.expires_at);
-    let timer: ReturnType<typeof setTimeout>;
-    function schedule() {
-      const remaining = deadline - Date.now();
-      timer = setTimeout(remaining > 2147483647 ? schedule : () => sessionLifecycle.current.expire(), Math.max(0, Math.min(remaining, 2147483647)));
-    }
-    schedule();
-    return () => clearTimeout(timer);
-    // Absolute expiry never renews through passive probes, and the expiry handler is read when the
-    // deadline fires: the timer is scheduled once per granted session, not once per render.
-  }, [session, authBusy]);
 
   useEffect(() => {
     if (!session?.authenticated || session.identity.must_change_password !== false || authBusy) return;
@@ -581,7 +567,7 @@ export function useInventory() {
     })();
     return () => { controller.abort(); active.current.delete(controller); if (inFlight.current === pending) inFlight.current = null; if (readGeneration.current === read) readGeneration.current++; };
     // Each job captures its query, reason and epoch; callbacks never alter headers
-    // of an in-flight request. The metadata already read and the expiry handler are read
+    // of an in-flight request. The metadata already read and the recovery handler are read
     // at call time, so neither one can restart or duplicate this request.
   }, [session, query, job, authBusy, current, change]);
   async function mutationBarrier(): Promise<boolean> {

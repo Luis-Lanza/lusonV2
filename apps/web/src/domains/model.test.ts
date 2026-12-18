@@ -56,9 +56,14 @@ describe('lossless contract', () => {
       expect(() => parseInventory(raw)).toThrow();
     }
   });
-  it('accepts anonymous session without expires, requires real authenticated identity', () => {
+  it('accepts anonymous session without expires, and authenticated sessions without a time deadline', () => {
     expect(parseSession('{"authenticated":false,"csrf_token":"' + 'a'.repeat(43) + '"}')).toEqual({ authenticated: false, csrf_token: 'a'.repeat(43) });
     expect(() => parseSession('{"authenticated":true,"csrf_token":"x"}')).toThrow();
+    const live = { authenticated: true, csrf_token: 'a'.repeat(43),
+      identity: { account_id: 2, username: 'operator', display_name: 'Operador', must_change_password: false, location: { id: 2, name: 'Sucursal A' } } };
+    expect(parseSession(JSON.stringify(live))).toEqual(live);
+    expect(parseSession(JSON.stringify({ ...live, expires_at: '2030-01-01T00:00:00Z' }))).toEqual({ ...live, expires_at: '2030-01-01T00:00:00Z' });
+    expect(() => parseSession(JSON.stringify({ ...live, expires_at: 'not-a-date' }))).toThrow();
     expect(() => parseMetadata('{"locations":[],"brands":[]}')).toThrow();
   });
 });

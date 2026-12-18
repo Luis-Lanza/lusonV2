@@ -640,16 +640,17 @@ describe('R03 passive invalidation across the source lifetime', () => {
     expect(result.current.query.page).toBe(2);
     expect(new Headers(stockCalls(mock).at(-1)![1]?.headers).get('X-Luson-Passive')).toBe('1');
   });
-  it('absolute expiry clears protected authority and closes the source without touching the old session', async () => {
+  it('does not expire an authenticated session by time or schedule a deadline timer', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2029-12-31T23:59:59Z'));
-    let restores = 0;
-    const mock = setup(session, url => url.endsWith('/session') && restores++ > 0 ? Promise.resolve(response(anonymous)) : undefined);
+    const liveSession = { authenticated: true, csrf_token: csrf, identity };
+    const mock = setup(liveSession);
     const { result, unmount } = renderHook(() => useInventory());
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(result.current.session?.authenticated).toBe(true);
-    await act(async () => vi.advanceTimersByTime(1000));
-    expect(result.current.session?.authenticated).toBe(false); expect(result.current.data).toBeNull();
-    expect(AppSource.instances[0].close).toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTime(24 * 60 * 60 * 1000));
+    expect(result.current.session?.authenticated).toBe(true);
+    expect(AppSource.instances[0]?.close).not.toHaveBeenCalled();
+    expect(mock.mock.calls.filter(([url]) => String(url).endsWith('/session'))).toHaveLength(1);
     for (const [, init] of mock.mock.calls) expect(new Headers(init?.headers).get('X-Luson-Passive')).toBe('1');
     unmount(); expect(vi.getTimerCount()).toBe(0);
   });

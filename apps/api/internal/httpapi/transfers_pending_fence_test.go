@@ -283,7 +283,7 @@ func TestA04CountsHTTP(t *testing.T) {
 			t.Fatal("counts method Allow changed")
 		}
 	}
-	for _, mode := range []string{"duplicate", "malformed", "revoked", "idle_expired", "absolute_expired"} {
+	for _, mode := range []string{"duplicate", "malformed", "revoked"} {
 		t.Run(mode, func(t *testing.T) {
 			g := transferFixture(t)
 			r := g.newRequest(2, "GET", "/api/transfers/counts", "")
@@ -298,15 +298,31 @@ func TestA04CountsHTTP(t *testing.T) {
 				if _, err := g.p.Exec(g.ctx, "UPDATE auth_sessions SET revoked_at=created_at WHERE account_id=2"); err != nil {
 					t.Fatal("owned revoke setup failed")
 				}
-			case "idle_expired":
-				g.clock.Add(int64(31 * time.Minute))
-			case "absolute_expired":
-				g.clock.Add(int64(25 * time.Hour))
 			}
 			before := passiveState(t, g)
 			expectTransferError(t, g.serve(t, r), status, code)
 			if passiveState(t, g) != before {
 				t.Fatal("failed count read touched session")
+			}
+		})
+	}
+	// Sessions do not expire by inactivity or absolute age: past both legacy ceilings the count stays authorized.
+	for _, mode := range []string{"idle_past", "absolute_past"} {
+		t.Run(mode, func(t *testing.T) {
+			g := transferFixture(t)
+			if mode == "idle_past" {
+				g.clock.Add(int64(31 * time.Minute))
+			} else {
+				g.clock.Add(int64(25 * time.Hour))
+			}
+			before := passiveState(t, g)
+			w := g.serve(t, g.newRequest(2, "GET", "/api/transfers/counts", ""))
+			obj := transferObject(t, w, 200)
+			if len(obj) != 3 || string(obj["pending_total"]) != `"0"` || string(obj["action_count"]) != `"0"` || len(w.Header().Values("Set-Cookie")) != 0 {
+				t.Fatal("past legacy ceilings count response changed")
+			}
+			if passiveState(t, g) != before {
+				t.Fatal("time-passed count read touched session")
 			}
 		})
 	}

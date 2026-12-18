@@ -240,7 +240,7 @@ real Compose runtime. Acceptance covered exactly app/db, private NSS-trusted
 TLS without host installation or certificate bypass, nine hidden PTY inputs,
 all nine account/location combinations, warehouse390px and desktop1280px,
 filters and pagination. Recreation on the **same volume** preserved the **same
-cookie/session**, stock and checksums; bootstrap replay refusal and expiry passed.
+cookie/session**, stock and checksums; bootstrap replay refusal and revocation passed.
 
 The parent completed owned test-resource cleanup and retired the manifest.
 Reruns need a newly authorized fixture, not a historical binding. Real stock,
@@ -329,9 +329,11 @@ All responses are `Cache-Control: no-store`; JSON errors are
 
 | Route | Request | Response |
 | --- | --- | --- |
-| `GET /api/auth/session` | No credential body | 200 anonymous: `authenticated:false`, `csrf_token:string`; or 200 authenticated: `authenticated:true`, `identity`, `csrf_token:string`, `expires_at:string` (UTC RFC3339) |
+| `GET /api/auth/session` | No credential body | 200 anonymous: `authenticated:false`, `csrf_token:string`; or 200 authenticated: `authenticated:true`, `identity`, `csrf_token:string` |
 | `POST /api/auth/login` | JSON object with **only** string `username`, `password`; maximum1024 bytes | 200 authenticated response identical to session; fresh session cookie |
 | `POST /api/auth/logout` | Empty body; mutation headers and cookie | 204 empty response; persistent revocation and cleared cookies |
+
+`luson_session` is a browser-session cookie: it has no `Max-Age` and no `Expires`, so closing the browser requires logging in again. Sessions have no inactivity timeout or absolute age ceiling; explicit logout, credential/password change, disabled or retired accounts and administrative revocation close them. `luson_prelogin` remains a600-second cookie.
 
 `identity` has `account_id:number`, `username:string`, and
 `location:{id:number,name:string}`. Account IDs equal assigned location IDs
@@ -345,7 +347,7 @@ HttpOnly prelogin cookie; CSRF is domain-separated SHA-256 derived from that
 random cookie. Authenticated CSRF is instead derived from the secret session
 cookie, so it remains available after handler/process recreation without storing
 raw secrets. Both mutation routes require exact Origin, CSRF and, when supplied,
-`Sec-Fetch-Site: same-origin`. Fetch session again after expiry or logout.
+`Sec-Fetch-Site: same-origin`. Fetch session again after revocation or logout.
 The browser cannot read either cookie. The prelogin cookie is cleared on login.
 
 Missing, invalid, unknown and wrong credentials return the same401
@@ -354,7 +356,7 @@ duplicates, unknown keys and trailing input) returns400 `invalid_request`.
 Origin/CSRF violations return403 `forbidden`; throttling returns429
 `rate_limited` with `Retry-After: 60`; database failures return503
 `service_unavailable` without driver details. Wrong methods return405 with Allow;
-logout is never GET. Expired/revoked sessions become anonymous through session
+logout is never GET. Revoked or otherwise closed sessions become anonymous through session
 GET; reusable `auth.Service.Middleware` rejects them with401 and places only a
 server-resolved `auth.Identity` in request context (`auth.IdentityFrom`). Future
 mutations must also apply the origin/CSRF guard; middleware alone is not CSRF.
@@ -366,16 +368,20 @@ mutations must also apply the origin/CSRF guard; middleware alone is not CSRF.
   encodings cannot request attacker-selected memory/cost. These are technical
   security defaults, not new business rules.
 - Sessions: CSPRNG32-byte opaque tokens; PostgreSQL stores only SHA-256 token
-  hashes. Absolute8 hours, idle30 minutes, activity extension at most once per
-  minute and never beyond absolute expiry. Login revokes the presented old
-  session and creates a new one in one transaction. Conditional SQL activity
-  updates cannot clear revocation or revive expiry. Login opportunistically
-  removes up to100 sessions older than absolute expiry plus24 hours; no separate
-  cleanup service is provided.
-- Cookies: `luson_session` and `luson_prelogin`, Path=/, HttpOnly,
-  SameSite=Strict, no Domain; Secure on HTTPS, including required production TLS.
-  Logout clears the identical names/path/flags. The loopback HTTP trial exception
-  is not production transport protection.
+  hashes. No inactivity timeout and no absolute age ceiling: a session stays
+  valid until closed by explicit logout, password/credential change
+  (`authority_version`), a disabled or retired account, or administrative
+  revocation. Active reads record `last_seen_at` activity at most once per
+  minute; `X-Luson-Passive: 1` and `Peek` never touch it. Login revokes the
+  presented old session and creates a new one in one transaction. Conditional
+  SQL activity updates cannot clear revocation or revive a closed session. No
+  retention cleanup service exists; closed session rows remain as audit evidence.
+- Cookies: `luson_session` is a browser-session cookie with no `Max-Age` and no
+  `Expires` (closing the browser requires a fresh login), and `luson_prelogin`
+  lasts600 seconds; both use Path=/, HttpOnly, SameSite=Strict, no Domain; Secure
+  on HTTPS, including required production TLS. Logout clears the identical
+  names/path/flags. The loopback HTTP trial exception is not production transport
+  protection.
 - Throttling precedes expensive hashing: persistent fixed one-minute windows,
   10 attempts/IP bucket,10/username bucket,60/global. Fixed4096 IP and4096
   username hash buckets plus one global row bound limiter storage to8193 rows.

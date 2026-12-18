@@ -109,8 +109,7 @@ func (s *Service) administrationTx(ctx context.Context, token string, target int
 	var live bool
 	err = tx.QueryRow(ctx, `SELECT true FROM auth_accounts a JOIN auth_sessions s ON s.account_id=a.id
  WHERE a.id=1 AND a.location_id=1 AND a.enabled AND NOT a.must_change_password
- AND s.token_hash=$1 AND s.authority_version=a.authority_version AND s.revoked_at IS NULL
- AND s.absolute_deadline>$2 AND s.idle_deadline>$2 FOR UPDATE OF s`, tokenHash(token), s.now().UTC()).Scan(&live)
+ AND s.token_hash=$1 AND s.authority_version=a.authority_version AND s.revoked_at IS NULL FOR UPDATE OF s`, tokenHash(token)).Scan(&live)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrSession
 	}

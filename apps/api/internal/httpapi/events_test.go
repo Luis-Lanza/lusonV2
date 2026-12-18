@@ -102,7 +102,7 @@ func eventFixture(t *testing.T) *eventEnvironment {
 	// Only this own database adopts a realistic wallclock for route expiry timers.
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	f.clock.Store(now.UnixNano())
-	if _, err := f.p.Exec(f.ctx, "UPDATE auth_sessions SET created_at=$1,last_seen_at=$1,idle_deadline=$2,absolute_deadline=$3", now, now.Add(auth.IdleTTL), now.Add(auth.AbsoluteTTL)); err != nil {
+	if _, err := f.p.Exec(f.ctx, "UPDATE auth_sessions SET created_at=$1,last_seen_at=$1", now); err != nil {
 		t.Fatal("owned stream clock setup failed")
 	}
 	cfg := f.p.Config().Copy()
@@ -299,9 +299,10 @@ func TestR03Events(t *testing.T) {
 		}
 	})
 	t.Run("guards_and_capabilities", testEventGuards)
-	for _, mode := range []string{"revoked", "idle_expired", "absolute_deadline_wake", "idle_deadline_wake", "peek_stall"} {
+	for _, mode := range []string{"revoked", "peek_stall"} {
 		t.Run(mode, func(t *testing.T) { testEventAuthLoss(t, mode) })
 	}
+	t.Run("legacy_ttl_does_not_close_stream", testEventLegacyTTLStaysLive)
 	t.Run("listener_loss_reconnect_resync", testEventRecovery)
 	t.Run("write_timeout_15s_route_survives_16s", testEventLongLived)
 	t.Run("bounded_slow_writer_and_subscriber_cleanup", testEventSlowWriter)
@@ -377,28 +378,14 @@ func testEventGuards(t *testing.T) {
 }
 func testEventAuthLoss(t *testing.T, mode string) {
 	env := eventFixture(t)
-	shortExpiry := mode == "absolute_deadline_wake" || mode == "idle_deadline_wake"
-	if shortExpiry {
-		deadline := time.Now().Add(600 * time.Millisecond)
-		query := "UPDATE auth_sessions SET idle_deadline=$1 WHERE account_id=2"
-		if mode == "absolute_deadline_wake" {
-			query = "UPDATE auth_sessions SET idle_deadline=$1,absolute_deadline=$1 WHERE account_id=2"
-		}
-		if _, err := env.f.p.Exec(env.f.ctx, query, deadline); err != nil {
-			t.Fatal("owned short expiry setup failed")
-		}
-	}
 	server := eventServer(t, env)
 	client := openEvents(t, env, server, 2, "")
 	expectHTTPEvent(t, client, "resync")
-	before := passiveState(t, env.f)
 	switch mode {
 	case "revoked":
 		if env.f.svc.Logout(env.f.ctx, env.f.tokens[1]) != nil {
 			t.Fatal("test midstream revocation failed")
 		}
-	case "idle_expired":
-		env.f.clock.Add(int64(auth.IdleTTL))
 	case "peek_stall":
 		tx, err := env.f.p.Begin(env.f.ctx)
 		if err != nil {
@@ -412,15 +399,9 @@ func testEventAuthLoss(t *testing.T, mode string) {
 	started := time.Now()
 	expectStreamClosed(t, client, 5*time.Second)
 	if time.Since(started) > 5*time.Second {
-		t.Fatal("revocation/expiry/stall detection unbounded")
+		t.Fatal("revocation/query stall detection unbounded")
 	}
-	if shortExpiry && time.Since(started) >= eventCheckInterval {
-		t.Fatal("effective expiry waited for heartbeat instead of earlier deadline")
-	}
-	if mode == "idle_expired" && passiveState(t, env.f) != before {
-		t.Fatal("SSE extended expired idle deadline")
-	}
-	if mode == "revoked" || mode == "idle_expired" {
+	if mode == "revoked" {
 		expectTransferError(t, env.f.request(t, 2, "GET", "/api/events", ""), 401, "unauthenticated")
 		r := env.f.newRequest(2, "GET", "/api/auth/session", "")
 		r.Header.Set(passiveHeader, "1")
@@ -428,6 +409,25 @@ func testEventAuthLoss(t *testing.T, mode string) {
 			t.Fatal("dead stream session restored authority")
 		}
 	}
+}
+
+// Sessions do not expire by inactivity or absolute age: only closing authority ends them.
+func testEventLegacyTTLStaysLive(t *testing.T) {
+	env := eventFixture(t)
+	server := eventServer(t, env)
+	before := passiveState(t, env.f)
+	client := openEvents(t, env, server, 2, "")
+	expectHTTPEvent(t, client, "resync")
+	env.f.clock.Add(int64(8*time.Hour + time.Minute))
+	frame, err := client.frame()
+	if err != nil || frame != ": heartbeat\n\n" {
+		t.Fatal("stream closed or lost framing after legacy time ceilings")
+	}
+	eventBoundary(t, env, []*eventClient{client}, [][]string{nil})
+	if passiveState(t, env.f) != before {
+		t.Fatal("SSE changed session state after legacy time ceilings")
+	}
+	client.close()
 }
 func testEventRecovery(t *testing.T) {
 	env := eventFixture(t)
