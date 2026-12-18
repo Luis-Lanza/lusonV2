@@ -53,6 +53,8 @@ async function login(page, account, bad = false) {
     check(await page.locator('table,.product-card').count() === 0, 'bad login has no protected rows');
     await page.waitForFunction(() => !document.querySelector('button[type=submit]').disabled);
   } else {
+    const session = parse(await response.text());
+    check(session.authenticated === true && !('expires_at' in session), 'authenticated session publishes no time expiry');
     await page.locator('tbody tr,.variant').first().waitFor();
     await settle(page);
   }
@@ -219,6 +221,7 @@ for (let accountIndex = 0; accountIndex < 3; accountIndex++) {
     await page.reload(); await settle(page);
     const reloaded = parse(await (await page.request.get('/api/auth/session')).text());
     check(reloaded.identity.username === account.username && number(reloaded.identity.location.id) === accountIndex + 1, 'session reload from real cookie');
+    check(!('expires_at' in reloaded), 'authenticated session reload publishes no time expiry');
     check(await page.evaluate(() => localStorage.length === 0 && sessionStorage.length === 0), 'no browser credential/token storage');
     const [logout] = await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/logout'), page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click()]);
     check(logout.status() === 204, 'real logout only 204');
@@ -231,7 +234,7 @@ for (let accountIndex = 0; accountIndex < 3; accountIndex++) {
   });
 }
 
-test('real protocol denials and persisted session expiry clear the UI', async ({ page }) => {
+test('real protocol denials and persisted session revocation clear the UI', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1024 }); await page.goto('/');
   const denial = await page.evaluate(async () => {
     const response = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'unprovisioned-test', password: 'unprovisioned-test-input' }) });
@@ -246,9 +249,9 @@ test('real protocol denials and persisted session expiry clear the UI', async ({
   await change(page, () => page.keyboard.press('ArrowDown'), { location_id: '1', page: '1', page_size: '10', kind: 'all', brand: metadata.brands[0] });
   check((await page.request.get('/api/inventory?location_id=1&actor_id=2')).status() === 400, 'actor query cannot alter assignment');
   check((await page.request.get('/api/inventory?location_id=1&location_id=2')).status() === 400, 'ambiguous location denied');
-  const changed = await fixtureSQL(runtime.fixture, "WITH expired AS (UPDATE auth_sessions SET idle_deadline=now()-interval '1 second' WHERE revoked_at IS NULL RETURNING account_id) SELECT count(*) FROM expired");
-  check(Number(changed) >= 1, 'only own TEST persisted sessions expired');
-  await page.getByLabel('Buscar marca, modelo o nombre').fill('expiry-check');
+  const revoked = await fixtureSQL(runtime.fixture, "WITH revoked AS (UPDATE auth_sessions SET revoked_at=now() WHERE revoked_at IS NULL RETURNING account_id) SELECT count(*) FROM revoked");
+  check(Number(revoked) >= 1, 'only own TEST persisted sessions revoked');
+  await page.getByLabel('Buscar marca, modelo o nombre').fill('revocation-check');
   await page.getByLabel('Usuario', { exact: true }).waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'username' && !document.querySelector('button[type=submit]').disabled);
   check(await page.locator('table,.product-card,.identity').count() === 0, 'real 401 removes protected identity/rows');

@@ -112,8 +112,14 @@ func TestAccountAdministrationSchema(t *testing.T) {
 	if got := scalar(`SELECT creator_location_id::text || ':' || retry_key || ':' || encode(payload_sha256,'hex') FROM transfer_requests`); got != "2:schema-preserve-key:0000000000000000000000000000000000000000000000000000000000000000" {
 		t.Fatal(got)
 	}
-	// Existing session insertion still uses legacy initial IDs; FK now identifies accounts.
-	exec(`INSERT INTO auth_sessions(token_hash,account_id,created_at,last_seen_at,absolute_deadline,idle_deadline) VALUES(decode(repeat('01',32),'hex'),1,now(),now(),now()+interval '1 hour',now()+interval '1 hour')`)
+	// Sessions have no inactivity or absolute time deadlines; insertion still uses legacy initial IDs.
+	exec(`INSERT INTO auth_sessions(token_hash,account_id,created_at,last_seen_at) VALUES(decode(repeat('01',32),'hex'),1,now(),now())`)
+	t.Run("sessions_have_no_time_deadline_columns", func(t *testing.T) {
+		var count int
+		if err := p.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name='auth_sessions' AND column_name IN ('absolute_deadline','idle_deadline')`).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("session time deadline columns remain: %d (%v)", count, err)
+		}
+	})
 	// The catalogue rules of 028, asserted after the administration rules so they
 	// cannot perturb the branch fan-out counts above: an active battery's identity
 	// fields are editable, while its id, its deletion and its retired form are not.

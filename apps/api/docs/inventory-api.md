@@ -18,9 +18,9 @@ beside them. None of the three moves stock or a balance.
 3. Fetch `GET /api/inventory?location_id=1` and choose filters/page independently
    of the assigned location returned by `GET /api/auth/session`.
 
-Both routes require an unambiguous `luson_session` cookie. Missing, expired,
-revoked or invalid sessions return JSON 401, unlike the public session route's
-anonymous 200 response. These GETs do not require mutation CSRF headers; existing
+Both routes require an unambiguous `luson_session` cookie. Missing, revoked,
+disabled, stale-authority or invalid sessions return JSON 401, unlike the public
+session route's anonymous 200 response. These GETs do not require mutation CSRF headers; existing
 login/logout origin, CSRF and cookie protections remain unchanged.
 
 ## Requests

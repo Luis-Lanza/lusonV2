@@ -17,7 +17,7 @@ frontend adapters or completed transfer UI.
 | `Subscription.Events <-chan Event` | Only `resync`, `inventory`, `transfers`; no account IDs, versions, credentials or records |
 | `Subscription.Close()` | Idempotent, safe against concurrent fanout/loss/shutdown |
 | `Broker.Shutdown(ctx) error` | Closes subscriptions, cancels network/backoff work and joins within at most five seconds |
-| `Service.Peek(ctx, token) (Session, time.Time, error)` | Live identity and unchanged absolute ExpiresAt, plus separate effective idle/absolute deadline |
+| `Service.Peek(ctx, token) (Session, time.Time, error)` | Live identity; there is no session time deadline, so the returned time is always zero |
 
 Start with a cancelable application lifetime. The broker owns a dedicated pgx
 connection, not a permanently occupied application-pool slot. One goroutine
@@ -153,17 +153,18 @@ deployment require their separate authorization and cannot be inferred here.
 
 ## Passive session authority and verification
 
-Peek uses the same strict token hash lookup, account/location joins, clock and
-live/revoked/idle/absolute predicates as Current, but a SELECT with **no UPDATE**.
-Repeated probes/reconnect-equivalent validations cannot change last_seen, idle
-or absolute authority. Session.ExpiresAt remains the absolute deadline; the
-separate return value is `min(idle_deadline, absolute_deadline)`. Invalid/expired/
-revoked tokens return ErrSession; unavailable dependencies/driver failures are
-sanitized and cancellation/deadlines remain recognizable. Literal nil service,
-context, pool and zero service are safe. Existing touching Current/login/logout
-semantics remain unchanged. Peek does not promise atomic authorization against
-logout racing a later operation. R03b passive HTTP GETs and SSE use Peek and
-apply bounded stream expiry enforcement as described below.
+Peek uses the same strict token hash lookup and account/location joins as Current,
+with the same live/revoked predicate, but a SELECT with **no UPDATE**. Repeated
+probes/reconnect-equivalent validations cannot change last_seen_at. Sessions have
+no idle or absolute time deadline, so the separate returned time value is always
+zero. Invalid/revoked tokens return ErrSession; unavailable dependencies/driver
+failures are sanitized and cancellation/deadlines remain recognizable. Literal
+nil service, context, pool and zero service are safe. Existing touching
+Current/login/logout semantics remain unchanged: Current records activity at the
+touch interval while no time rule closes a session. Peek does not promise atomic
+authorization against logout racing a later operation. R03b passive HTTP GETs
+and SSE use Peek and apply bounded stream authority enforcement as described
+below.
 
 Focused tests are `TestR03PeekPostgres`, `TestR03BrokerContract` and
 `TestR03BrokerPostgres`. Actual admitted private PostgreSQL tests prove committed
@@ -190,7 +191,8 @@ Current; exactly one value 1 selects Peek; empty, duplicate, comma-list or any
 other value returns 400 even for anonymous restoration. This applies to session
 restoration, inventory/metadata and transfer list/detail via the shared identity
 helper. Passive restoration preserves anonymous/prelogin cookie and CSRF
-semantics; authenticated expires_at retains its absolute meaning. POST creation,
+semantics; authenticated session payloads carry no `expires_at` because sessions
+have no time deadline. POST creation,
 login and logout ignore this selector and retain Current/Origin/CSRF policy.
 A passive header never supplies actor authority or bypasses mutation guards.
 
@@ -207,7 +209,7 @@ double-slash/trailing paths are 404 before ServeMux cleaning. Other methods retu
 path guards retain their own behavior.
 
 Only the authenticated assigned location may Subscribe, not a queried inventory
-location. Initial absent/expired/revoked sessions return 401, ambiguous cookies
+location. Initial absent/revoked/stale-authority sessions return 401, ambiguous cookies
 400, backend/readiness/capability failure 503. After 200, authorization or transport
 failure ends the stream: no impossible late JSON 401/503 is appended. Reconnect
 must reauthenticate; a later passive restoration can clear dead session state.
@@ -218,7 +220,7 @@ snapshot fetch; actual frontend integration belongs to R03c.
 Responses are `text/event-stream`, `Cache-Control: no-store, no-transform`, and
 nosniff. Frames have only `event: resync|inventory|transfers` and `data: {}`;
 heartbeats are generic comments. No IDs, revisions, other audiences, counts,
-records, credentials or session deadlines are emitted. There is no manual
+records, credentials or session metadata are emitted. There is no manual
 Connection/Transfer-Encoding header or additional service. Broker closure,
 overflow and request cancellation unsubscribe and end the stream for refetch.
 
@@ -230,13 +232,14 @@ flush. An empty preparation flush probes transport under a deadline before any
 kind/data; runtime errors stop rather than claim a status that cannot be changed.
 
 Peek is bounded to 750 ms before every event, heartbeat and preparation flush.
-The next check is at most 1 s away, or earlier at effective idle/absolute expiry.
-A scheduled check/query/write therefore has a nominal worst-case 2.5 s budget,
-within the required 5 s detection bound (subject to process scheduling). Database
-query stalls and slow writes cannot retain an indefinitely live claim. This
-is bounded validation, not atomic SELECT-to-socket authorization against a
-concurrent logout. Ordinary server WriteTimeout remains 15 s; only the event route
-clears/rebounds its deadline. Explicit ordinary GETs continue sliding idle TTL.
+The next check is at most 1 s away; revocation, disabled accounts or authority
+changes end the stream. A scheduled check/query/write therefore has a nominal
+worst-case 2.5 s budget, within the required 5 s detection bound (subject to
+process scheduling). Database query stalls and slow writes cannot retain an
+indefinitely live claim. This is bounded validation, not atomic SELECT-to-socket
+authorization against a concurrent logout. Ordinary server WriteTimeout remains
+15 s; only the event route clears/rebounds its deadline. Explicit ordinary GETs
+continue recording session activity at the touch interval.
 
 ## R03b server ownership and verification
 
@@ -248,9 +251,9 @@ shutdown errors are sanitized. Ordinary TLS/static/Read/Idle/WriteTimeout and
 listener configuration remain unchanged. No operator server is launched by tests.
 
 `TestR03RealtimeConstructor`, `TestR03Events` and `TestR03PassiveReads` cover
-compatibility, strict passive selection, complete session timestamps, actual
+compatibility, strict passive selection, complete session state snapshots, actual
 HTTP→committed-PG→SSE privacy/replay/rollback, transport failure/slow writer,
-revocation/expiry/query stalls, guarded listener recovery and joined shutdown.
+revocation/query stalls, guarded listener recovery and joined shutdown.
 One named real-network test deliberately runs beyond 16 s with global 15 s write
 timeout. It is a duration smoke, not an arbitrary sleep-based queue/race proof.
 All Pending checks compare 570-row stock snapshots. Parent independent review
@@ -262,8 +265,7 @@ Realtime composition alone registers GET exact `/api/auth/validate`. It always
 uses bounded Peek, even without a passive header, and never emits Set-Cookie on
 any outcome. Optional passive value 1 remains strict; GET-only/query/path/cookie/
 Origin/FetchSite guards mirror SSE. Authenticated 200 returns only authenticated,
-identity, csrf_token and absolute expires_at. Missing/invalid/expired/revoked
-cookies return 200 `{"authenticated":false}` only; no bootstrap CSRF is invented.
+identity and csrf_token. Missing/invalid/revoked cookies return 200 `{"authenticated":false}` only; no bootstrap CSRF is invented.
 Guard errors remain 400/403/405 and availability/cancellation errors 503. Prelogin
 cookies are ignored as authority and remain untouched. Legacy factories keep 404.
 

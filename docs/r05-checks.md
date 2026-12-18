@@ -772,7 +772,7 @@ removed that old root under exact human approval; tests never adopt or recreate 
 - R05a2: real evidence normalization/effect driver, source-derived four migration
   checksums, compiled two-service runner, private trust/NSS and PTY transport.
 - R05b: independent real three-context browser/privacy/SSE, stock invariance,
-  session limits, desktop/mobile/font/cookie/MIME acceptance and settled cleanup.
+  session lifecycle, desktop/mobile/font/cookie/MIME acceptance and settled cleanup.
 
 Do not run retired runners or inspect/reuse retained manual/R01 resources to fill
 these gaps. Parent alone owns real manifests, files, resources, data and Git.

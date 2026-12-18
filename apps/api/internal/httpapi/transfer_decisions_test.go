@@ -350,19 +350,13 @@ func TestA04DecisionGuards(t *testing.T) {
 			boundary.Header.Set("Content-Type", "application/json; charset=UTF-8")
 			boundary.Header.Del("Sec-Fetch-Site")
 			check(t, boundary, 403, "forbidden")
-			for _, mode := range []string{"revoked", "expired"} {
-				t.Run(mode, func(t *testing.T) {
-					g := transferFixture(t)
-					if mode == "revoked" {
-						if g.svc.Logout(g.ctx, g.tokens[0]) != nil {
-							t.Fatal("owned session revocation failed")
-						}
-					} else {
-						g.clock.Add(int64(auth.AbsoluteTTL + time.Second))
-					}
-					expectTransferError(t, g.request(t, 1, "POST", "/api/transfers/invalid/"+action+"?", "bad"), 401, "unauthenticated")
-				})
-			}
+			t.Run("revoked", func(t *testing.T) {
+				g := transferFixture(t)
+				if g.svc.Logout(g.ctx, g.tokens[0]) != nil {
+					t.Fatal("owned session revocation failed")
+				}
+				expectTransferError(t, g.request(t, 1, "POST", "/api/transfers/invalid/"+action+"?", "bad"), 401, "unauthenticated")
+			})
 		})
 	}
 }
@@ -603,7 +597,7 @@ func TestA04DecisionFailuresAndAuthority(t *testing.T) {
 			w := decisionServe(t, f, r, original)
 			want := transferObject(t, w, 200)
 			var touched bool
-			if passiveState(t, f) == before || f.p.QueryRow(f.ctx, "SELECT count(*)=1 FROM auth_sessions WHERE last_seen_at=$1 AND idle_deadline=$2", time.Unix(0, f.clock.Load()).UTC(), time.Unix(0, f.clock.Load()).UTC().Add(auth.IdleTTL)).Scan(&touched) != nil || !touched {
+			if passiveState(t, f) == before || f.p.QueryRow(f.ctx, "SELECT count(*)=1 FROM auth_sessions WHERE last_seen_at=$1", time.Unix(0, f.clock.Load()).UTC()).Scan(&touched) != nil || !touched {
 				t.Fatal("POST passive selector bypassed touching Current")
 			}
 			decisionExhaust(t, f, original, false)

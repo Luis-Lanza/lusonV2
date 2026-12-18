@@ -3,7 +3,7 @@ import { LosslessNumber, parse } from 'lossless-json';
 export interface Location { id: number; name: string }
 export interface Identity { account_id: number; username: string; display_name?: string; must_change_password?: boolean; location: Location }
 export type Session = { authenticated: false; csrf_token: string } | {
-  authenticated: true; csrf_token: string; identity: Identity; expires_at: string;
+  authenticated: true; csrf_token: string; identity: Identity; expires_at?: string;
 };
 export interface Metadata { locations: Location[]; brands: string[] }
 /** The two kinds of catalogue entry a variant can belong to. */
@@ -182,6 +182,7 @@ export function parseNumberVariantIdentity(v: unknown, extraKeys: readonly strin
 export function rowLabel(row: VariantIdentity): string {
   return row.kind === 'battery' && row.battery ? row.battery.model : row.name;
 }
+// Current sessions have no time deadline, so expires_at is absent; a valid legacy value is still parsed.
 export function parseSession(raw: string): Session {
   const o = object(decode(raw));
   const csrf = text(o.csrf_token);
@@ -194,9 +195,11 @@ export function parseSession(raw: string): Session {
   const identity = { account_id: integer(i.account_id, 1, Number.MAX_SAFE_INTEGER), username: text(i.username),
     display_name: i.display_name, must_change_password: i.must_change_password, location: location(i.location) };
   if ((identity.account_id === 1) !== (identity.location.id === 1)) return invalid();
-  const expiry = text(o.expires_at);
-  if (!Number.isFinite(Date.parse(expiry))) return invalid();
-  return { authenticated: true, csrf_token: csrf, identity, expires_at: expiry };
+  const expiry = o.expires_at === undefined ? undefined : text(o.expires_at);
+  if (expiry !== undefined && !Number.isFinite(Date.parse(expiry))) return invalid();
+  return expiry === undefined
+    ? { authenticated: true, csrf_token: csrf, identity }
+    : { authenticated: true, csrf_token: csrf, identity, expires_at: expiry };
 }
 export function parseMetadata(raw: string): Metadata {
   const o = object(decode(raw));

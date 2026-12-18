@@ -17,7 +17,7 @@ import (
 func passiveState(t *testing.T, f *transferHTTPFixture) string {
 	t.Helper()
 	var state string
-	if f.p.QueryRow(f.ctx, `SELECT jsonb_agg(jsonb_build_array(account_id,last_seen_at,idle_deadline,absolute_deadline,revoked_at) ORDER BY account_id)::text FROM auth_sessions`).Scan(&state) != nil {
+	if f.p.QueryRow(f.ctx, `SELECT jsonb_agg(jsonb_build_array(account_id,last_seen_at,revoked_at) ORDER BY account_id)::text FROM auth_sessions`).Scan(&state) != nil {
 		t.Fatal("session timestamp snapshot failed")
 	}
 	return state
@@ -64,14 +64,13 @@ func TestR03CookieNeutralValidation(t *testing.T) {
 				}
 				w := request(r)
 				data := transferObject(t, w, 200)
-				if len(data) != 4 || string(data["authenticated"]) != "true" {
+				if len(data) != 3 || string(data["authenticated"]) != "true" || data["expires_at"] != nil {
 					t.Fatal("authenticated validation whitelist changed")
 				}
 				var identity auth.Identity
 				var csrf string
-				var expires time.Time
-				if json.Unmarshal(data["identity"], &identity) != nil || identity != session.Identity || json.Unmarshal(data["csrf_token"], &csrf) != nil || csrf != auth.CSRF(f.tokens[actor-1]) || json.Unmarshal(data["expires_at"], &expires) != nil || !expires.Equal(session.ExpiresAt) {
-					t.Fatal("validation identity/CSRF/absolute expiry changed")
+				if json.Unmarshal(data["identity"], &identity) != nil || identity != session.Identity || json.Unmarshal(data["csrf_token"], &csrf) != nil || csrf != auth.CSRF(f.tokens[actor-1]) {
+					t.Fatal("validation identity/CSRF changed")
 				}
 			}
 		}
@@ -136,10 +135,12 @@ func TestR03CookieNeutralValidation(t *testing.T) {
 			r = f.newRequest(2, "GET", "/api/auth/validate", "").WithContext(ctx)
 			expectTransferError(t, request(r), 503, "service_unavailable")
 		}
-		// Expired/revoked old-cookie probes remain anonymous and cookie-neutral.
-		f.clock.Add(int64(auth.IdleTTL))
-		anonymous(request(f.newRequest(2, "GET", "/api/auth/validate", "")))
-		f.clock.Add(-int64(auth.IdleTTL))
+		// Passing the legacy time ceilings does not end the session; it remains authenticated and cookie-neutral.
+		f.clock.Add(int64(8*time.Hour + time.Minute))
+		still := transferObject(t, request(f.newRequest(2, "GET", "/api/auth/validate", "")), 200)
+		if len(still) != 3 || string(still["authenticated"]) != "true" || still["expires_at"] != nil {
+			t.Fatal("legacy time ceilings ended a live session")
+		}
 		if f.svc.Logout(f.ctx, f.tokens[2]) != nil {
 			t.Fatal("test validation revocation failed")
 		}
@@ -209,11 +210,9 @@ func TestR03PassiveReads(t *testing.T) {
 					t.Fatal("passive GET renewed session authority")
 				}
 				if path == "/api/auth/session" {
-					var data struct {
-						Expires time.Time `json:"expires_at"`
-					}
-					if json.Unmarshal(w.Body.Bytes(), &data) != nil || !data.Expires.Equal(time.Unix(0, f.clock.Load()).Add(auth.AbsoluteTTL-time.Duration((cycle+1)*2)*time.Minute)) {
-						t.Fatal("passive session changed absolute expiry DTO")
+					var data map[string]json.RawMessage
+					if json.Unmarshal(w.Body.Bytes(), &data) != nil || len(data) != 3 || string(data["authenticated"]) != "true" || data["identity"] == nil || data["expires_at"] != nil {
+						t.Fatal("passive session changed authenticated session DTO")
 					}
 				}
 			}
@@ -289,18 +288,17 @@ func TestR03PassiveReads(t *testing.T) {
 		r.Header.Set(passiveHeader, "1")
 		expectTransferError(t, f.serve(t, r), 403, "forbidden")
 	})
-	t.Run("expired_and_revoked_restoration", func(t *testing.T) {
+	t.Run("long_lived_and_revoked_restoration", func(t *testing.T) {
 		f := transferFixture(t)
 		before := passiveState(t, f)
-		f.clock.Add(int64(auth.IdleTTL))
+		f.clock.Add(int64(8*time.Hour + time.Minute))
 		r := f.newRequest(2, "GET", "/api/auth/session", "")
 		r.Header.Set(passiveHeader, "1")
 		w := f.serve(t, r)
 		data := transferObject(t, w, 200)
-		if string(data["authenticated"]) != "false" || passiveState(t, f) != before {
-			t.Fatal("expired passive restoration renewed authority")
+		if string(data["authenticated"]) != "true" || data["expires_at"] != nil || passiveState(t, f) != before {
+			t.Fatal("legacy time ceiling ended or touched a passive session")
 		}
-		f.clock.Add(-int64(auth.IdleTTL))
 		if f.svc.Logout(f.ctx, f.tokens[2]) != nil {
 			t.Fatal("test passive revocation failed")
 		}

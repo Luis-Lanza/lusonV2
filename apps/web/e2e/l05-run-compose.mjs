@@ -246,7 +246,7 @@ try {
   stage = 'bootstrap replay refusal without reset';
   await bootstrap(accounts,'replay');
   check(await snapshot() === before, 'Private replay preserves all durable state.');
-  stage = 'persisted cookie plus isolated expiry browser phase';
+  stage = 'persisted cookie plus isolated revocation browser phase';
   await browser('persisted',contextPath);
   passed = true;
 } catch {

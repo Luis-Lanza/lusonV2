@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"luson/api/internal/auth"
 	"luson/api/internal/catalog"
 	"luson/api/internal/transfers"
 )
@@ -256,19 +255,13 @@ func TestC01CancellationHTTPFraming(t *testing.T) {
 	boundary.Header.Set("Content-Type", "application/json; charset=UTF-8")
 	boundary.Header.Del("Sec-Fetch-Site")
 	check(boundary, 403, "forbidden")
-	for _, mode := range []string{"revoked", "expired"} {
-		t.Run(mode, func(t *testing.T) {
-			g := transferFixture(t)
-			if mode == "revoked" {
-				if g.svc.Logout(g.ctx, g.tokens[1]) != nil {
-					t.Fatal("revocation setup failed")
-				}
-			} else {
-				g.clock.Add(int64(auth.AbsoluteTTL + time.Second))
-			}
-			expectTransferError(t, g.request(t, 2, "POST", "/api/transfers/invalid/cancel?", "bad"), 401, "unauthenticated")
-		})
-	}
+	t.Run("revoked", func(t *testing.T) {
+		g := transferFixture(t)
+		if g.svc.Logout(g.ctx, g.tokens[1]) != nil {
+			t.Fatal("revocation setup failed")
+		}
+		expectTransferError(t, g.request(t, 2, "POST", "/api/transfers/invalid/cancel?", "bad"), 401, "unauthenticated")
+	})
 }
 
 func TestC01CancellationDTOGuards(t *testing.T) {

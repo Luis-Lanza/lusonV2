@@ -562,8 +562,9 @@ func TestR02TransfersHTTP(t *testing.T) {
 	t.Run("lossless_complete_catalog", testTransferExact)
 	t.Run("pagination_and_concurrent_retries", testTransferPagination)
 	t.Run("unavailable_and_request_context", testTransferUnavailable)
-	for _, mode := range []string{"revoked", "idle_expired", "absolute_expired", "recreated_service"} {
-		t.Run(mode, func(t *testing.T) { testTransferSessionFailure(t, mode) })
+	t.Run("revoked", func(t *testing.T) { testTransferSessionFailure(t) })
+	for _, mode := range []string{"idle_past", "absolute_past", "recreated_service"} {
+		t.Run(mode, func(t *testing.T) { testTransferSessionSurvivesTime(t, mode) })
 	}
 	t.Run("api_static_dispatch", testTransferDispatch)
 }
@@ -917,19 +918,28 @@ func testTransferUnavailable(t *testing.T) {
 	}
 	expectTransferError(t, f.request(t, 2, "GET", "/api/transfers", ""), 503, "service_unavailable")
 }
-func testTransferSessionFailure(t *testing.T, mode string) {
+func testTransferSessionFailure(t *testing.T) {
+	f := transferFixture(t)
+	if f.svc.Logout(f.ctx, f.tokens[1]) != nil {
+		t.Fatal("test revocation failed")
+	}
+	for _, tc := range []struct{ verb, path, body string }{{"POST", "/api/transfers", validTransferJSON}, {"GET", "/api/transfers", ""}, {"GET", "/api/transfers/1", ""}} {
+		expectTransferError(t, f.request(t, 2, tc.verb, tc.path, tc.body), 401, "unauthenticated")
+	}
+	var count int
+	if f.p.QueryRow(f.ctx, "SELECT count(*) FROM transfer_requests").Scan(&count) != nil || count != 0 {
+		t.Fatal("dead session persisted transfer")
+	}
+}
+func testTransferSessionSurvivesTime(t *testing.T, mode string) {
 	f := transferFixture(t)
 	switch mode {
-	case "revoked":
-		if f.svc.Logout(f.ctx, f.tokens[1]) != nil {
-			t.Fatal("test revocation failed")
-		}
-	case "idle_expired":
-		f.clock.Add(int64(auth.IdleTTL))
-	case "absolute_expired":
-		f.clock.Add(int64(auth.AbsoluteTTL))
+	case "idle_past":
+		f.clock.Add(int64(30*time.Minute + time.Second))
+	case "absolute_past":
+		f.clock.Add(int64(8*time.Hour + time.Second))
 	case "recreated_service":
-		f.clock.Add(int64(auth.IdleTTL))
+		f.clock.Add(int64(8*time.Hour + time.Second))
 		svc, err := auth.New(f.p, func() time.Time { return time.Unix(0, f.clock.Load()).UTC() })
 		if err != nil {
 			t.Fatal("test service recreation failed")
@@ -939,12 +949,15 @@ func testTransferSessionFailure(t *testing.T, mode string) {
 			t.Fatal("test recreated handler failed")
 		}
 	}
-	for _, tc := range []struct{ verb, path, body string }{{"POST", "/api/transfers", validTransferJSON}, {"GET", "/api/transfers", ""}, {"GET", "/api/transfers/1", ""}} {
-		expectTransferError(t, f.request(t, 2, tc.verb, tc.path, tc.body), 401, "unauthenticated")
+	for _, path := range []string{"/api/auth/session", "/api/transfers"} {
+		w := f.request(t, 2, "GET", path, "")
+		if w.Code != 200 {
+			t.Fatalf("%s: live session ended after %s: %d %s", path, mode, w.Code, w.Body.String())
+		}
 	}
 	var count int
 	if f.p.QueryRow(f.ctx, "SELECT count(*) FROM transfer_requests").Scan(&count) != nil || count != 0 {
-		t.Fatal("dead session persisted transfer")
+		t.Fatal("live session persisted no transfer request")
 	}
 }
 func testTransferDispatch(t *testing.T) {

@@ -43,13 +43,13 @@ func TestR03PeekPostgres(t *testing.T) {
 		}
 	}
 	type state struct {
-		seen, idle, absolute time.Time
-		revoked              *time.Time
+		seen    time.Time
+		revoked *time.Time
 	}
 	snapshot := func(account int) state {
 		t.Helper()
 		var row state
-		if p.QueryRow(ctx, "SELECT last_seen_at,idle_deadline,absolute_deadline,revoked_at FROM auth_sessions WHERE account_id=$1", account).Scan(&row.seen, &row.idle, &row.absolute, &row.revoked) != nil {
+		if p.QueryRow(ctx, "SELECT last_seen_at,revoked_at FROM auth_sessions WHERE account_id=$1", account).Scan(&row.seen, &row.revoked) != nil {
 			t.Fatal("passive state snapshot failed")
 		}
 		return row
@@ -66,7 +66,7 @@ func TestR03PeekPostgres(t *testing.T) {
 			before := snapshot(i + 1)
 			for probe := 0; probe < 5; probe++ {
 				got, deadline, err := svc.Peek(ctx, tokens[i])
-				if err != nil || (got.Identity != sessions[i].Identity || !got.ExpiresAt.Equal(sessions[i].ExpiresAt)) || !deadline.Equal(start.Add(auth.IdleTTL)) {
+				if err != nil || got.Identity != sessions[i].Identity || !deadline.IsZero() {
 					t.Fatal("live non-touch session validation unavailable")
 				}
 			}
@@ -75,32 +75,27 @@ func TestR03PeekPostgres(t *testing.T) {
 			}
 		})
 	}
-	t.Run("repeated_probes_do_not_renew", func(t *testing.T) {
+	t.Run("repeated_probes_do_not_renew_and_time_does_not_expire", func(t *testing.T) {
 		before := snapshot(2)
-		for _, elapsed := range []time.Duration{auth.TouchInterval, 5 * time.Minute, 20 * time.Minute, auth.IdleTTL - time.Microsecond} {
+		for _, elapsed := range []time.Duration{auth.TouchInterval, 5 * time.Minute, 30 * time.Minute, 8 * time.Hour, 30 * 24 * time.Hour} {
 			now = start.Add(elapsed)
 			got, deadline, err := svc.Peek(ctx, tokens[1])
-			if err != nil || !got.ExpiresAt.Equal(start.Add(auth.AbsoluteTTL)) || !deadline.Equal(start.Add(auth.IdleTTL)) || !reflect.DeepEqual(before, snapshot(2)) {
-				t.Fatal("passive reconnect/probe changed idle or absolute authority")
+			if err != nil || got.Identity != sessions[1].Identity || !deadline.IsZero() || !reflect.DeepEqual(before, snapshot(2)) {
+				t.Fatal("Peek changed activity or a time rule expired the session")
 			}
 		}
-		now = start.Add(auth.IdleTTL)
-		expectFailure(svc, ctx, tokens[1], auth.ErrSession)
-		if !reflect.DeepEqual(before, snapshot(2)) {
-			t.Fatal("expired Peek modified state")
-		}
 	})
-	t.Run("ordinary_current_still_renews", func(t *testing.T) {
+	t.Run("ordinary_current_still_records_activity", func(t *testing.T) {
 		now = start.Add(auth.TouchInterval)
 		before := snapshot(1)
 		session, err := svc.Current(ctx, tokens[0])
 		after := snapshot(1)
-		if err != nil || !session.ExpiresAt.Equal(before.absolute) || !after.seen.Equal(now) || !after.idle.Equal(now.Add(auth.IdleTTL)) || !after.absolute.Equal(before.absolute) {
-			t.Fatal("ordinary Current renewal changed")
+		if err != nil || session.Identity != sessions[0].Identity || !after.seen.Equal(now) || before.seen.Equal(after.seen) || !reflect.DeepEqual(before.revoked, after.revoked) {
+			t.Fatalf("ordinary Current activity record changed: err=%v before=%+v after=%+v now=%v", err, before, after, now)
 		}
 		got, deadline, err := svc.Peek(ctx, tokens[0])
-		if err != nil || (got.Identity != session.Identity || !got.ExpiresAt.Equal(session.ExpiresAt)) || !deadline.Equal(after.idle) || !reflect.DeepEqual(after, snapshot(1)) {
-			t.Fatal("Peek changed renewed authority")
+		if err != nil || got.Identity != session.Identity || !deadline.IsZero() || !reflect.DeepEqual(after, snapshot(1)) {
+			t.Fatal("Peek changed recorded activity")
 		}
 	})
 	t.Run("logout_and_revoke", func(t *testing.T) {
@@ -114,25 +109,31 @@ func TestR03PeekPostgres(t *testing.T) {
 			t.Fatal("revoked authority/state changed")
 		}
 	})
-	t.Run("effective_absolute_ceiling", func(t *testing.T) {
-		// Actual Current calls keep account1 active without extending absolute TTL.
-		for elapsed := 20 * time.Minute; elapsed < auth.AbsoluteTTL; elapsed += 20 * time.Minute {
+	t.Run("session_persists_past_legacy_time_ceilings", func(t *testing.T) {
+		for _, elapsed := range []time.Duration{30*time.Minute + time.Second, 8*time.Hour + time.Second, 365 * 24 * time.Hour} {
 			now = start.Add(elapsed)
-			if _, err := svc.Current(ctx, tokens[0]); err != nil {
-				t.Fatal("active session renewal failed")
+			session, err := svc.Current(ctx, tokens[0])
+			if err != nil || session.Identity != sessions[0].Identity {
+				t.Fatalf("live session expired by time: elapsed=%v err=%v session=%+v want=%+v", elapsed, err, session, sessions[0])
+			}
+			got, deadline, err := svc.Peek(ctx, tokens[0])
+			if err != nil || got.Identity != sessions[0].Identity || !deadline.IsZero() {
+				t.Fatal("live passive session expired by time")
 			}
 		}
-		now = start.Add(auth.AbsoluteTTL - time.Minute)
-		before := snapshot(1)
-		got, deadline, err := svc.Peek(ctx, tokens[0])
-		if err != nil || !deadline.Equal(before.absolute) || !got.ExpiresAt.Equal(before.absolute) || !reflect.DeepEqual(before, snapshot(1)) {
-			t.Fatal("absolute ceiling or separate effective expiry changed")
+	})
+	t.Run("authority_changes_still_close", func(t *testing.T) {
+		if _, err := p.Exec(ctx, "UPDATE auth_accounts SET authority_version=authority_version+1 WHERE id=2"); err != nil {
+			t.Fatal("authority change setup failed")
 		}
-		now = start.Add(auth.AbsoluteTTL)
-		expectFailure(svc, ctx, tokens[0], auth.ErrSession)
-		if !reflect.DeepEqual(before, snapshot(1)) {
-			t.Fatal("absolute-expired Peek changed state")
+		expectFailure(svc, ctx, tokens[1], auth.ErrSession)
+		if _, err := svc.Current(ctx, tokens[1]); err != auth.ErrSession {
+			t.Fatalf("stale authority accepted after version change: err=%v", err)
 		}
+		if _, err := p.Exec(ctx, "UPDATE auth_accounts SET enabled=false WHERE id=2"); err != nil {
+			t.Fatal("account disable setup failed")
+		}
+		expectFailure(svc, ctx, tokens[1], auth.ErrSession)
 	})
 	t.Run("dependencies_and_invalid_tokens", func(t *testing.T) {
 		empty, _ := auth.New(nil, nil)

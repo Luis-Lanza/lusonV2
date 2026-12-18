@@ -158,12 +158,18 @@ func TestInventoryHTTPPostgres(t *testing.T) {
 		t.Fatal("test revocation")
 	}
 	expectError(request("GET", "/api/inventory?location_id=1", "", cookies[0]), 401, "unauthenticated")
-	now = now.Add(auth.IdleTTL)
+	now = now.Add(8*time.Hour + time.Minute)
 	recreated, err := auth.New(p, func() time.Time { return now })
 	if err != nil {
 		t.Fatal("service recreation")
 	}
 	h = httpapi.New(recreated, cfg, inventory.New(p))
+	if w := request("GET", "/api/inventory/metadata", "", cookies[1]); w.Code != 200 {
+		t.Fatal("time expired a live session after recreation")
+	}
+	if svc.Logout(ctx, tokens[1]) != nil {
+		t.Fatal("test revocation")
+	}
 	expectError(request("GET", "/api/inventory/metadata", "", cookies[1]), 401, "unauthenticated")
 	anonymous := request("GET", "/api/auth/session", "", cookies[1])
 	var public map[string]json.RawMessage

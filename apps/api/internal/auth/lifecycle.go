@@ -61,7 +61,7 @@ func (s *Service) ChangePassword(ctx context.Context, token, current, next strin
 	}
 	// Lock the current session so a completed logout cannot be overwritten.
 	var live bool
-	err = tx.QueryRow(ctx, `SELECT true FROM auth_sessions WHERE token_hash=$1 AND account_id=$2 AND authority_version=$3 AND revoked_at IS NULL AND absolute_deadline>$4 AND idle_deadline>$4 FOR UPDATE`, tokenHash(token), session.Identity.AccountID, version, s.now().UTC()).Scan(&live)
+	err = tx.QueryRow(ctx, `SELECT true FROM auth_sessions WHERE token_hash=$1 AND account_id=$2 AND authority_version=$3 AND revoked_at IS NULL FOR UPDATE`, tokenHash(token), session.Identity.AccountID, version).Scan(&live)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrSession
 	}

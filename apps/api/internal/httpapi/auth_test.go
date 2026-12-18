@@ -141,14 +141,21 @@ func TestAuthPostgres(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("assigned login status %d", w.Code)
 		}
-		identity := decode(w)["identity"].(map[string]any)
+		data := decode(w)
+		identity := data["identity"].(map[string]any)
 		location := identity["location"].(map[string]any)
 		if identity["username"] != c.Username || int(location["id"].(float64)) != i+1 {
 			t.Fatal("server assignment wrong")
 		}
+		if _, ok := data["expires_at"]; ok {
+			t.Fatal("login payload still claims a time expiry")
+		}
 		cookie := sessionCookie(w)
 		if !cookie.HttpOnly || cookie.Path != "/" || cookie.Domain != "" || cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
 			t.Fatal("trial session cookie flags")
+		}
+		if cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
+			t.Fatal("session cookie is not a browser-session cookie")
 		}
 		if i == 0 {
 			first = cookie
@@ -166,8 +173,12 @@ func TestAuthPostgres(t *testing.T) {
 		t.Fatal("HTTPS cookie lacks Secure")
 	}
 	current := request(recreated, "GET", "/api/auth/session?actor=3&location=3", "", "", "", first)
-	if current.Code != 200 || decode(current)["identity"].(map[string]any)["location"].(map[string]any)["id"] != float64(1) {
+	currentData := decode(current)
+	if current.Code != 200 || currentData["identity"].(map[string]any)["location"].(map[string]any)["id"] != float64(1) {
 		t.Fatal("persisted session or forged location contract")
+	}
+	if _, ok := currentData["expires_at"]; ok {
+		t.Fatal("session payload still claims a time expiry")
 	}
 	protected := service.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity, ok := auth.IdentityFrom(r.Context())
@@ -281,21 +292,17 @@ func TestAuthPostgres(t *testing.T) {
 	if err := p.QueryRow(ctx, "SELECT last_seen_at FROM auth_sessions WHERE token_hash=$1", fingerprint[:]).Scan(&after); err != nil || !after.Equal(now) {
 		t.Fatal("activity not renewed")
 	}
-	now = now.Add(auth.IdleTTL)
-	if _, err := service.Current(ctx, token); err != auth.ErrSession {
-		t.Fatal("idle expiry accepted")
+	now = now.Add(30 * time.Minute)
+	if session, err := service.Current(ctx, token); err != nil || session.Identity.AccountID != 1 {
+		t.Fatal("idle time expired live session")
 	}
-	now = now.Add(time.Minute)
-	_, token, err = service.Login(ctx, credentials[0].Username, credentials[0].Password, "192.0.2.1", "")
-	if err != nil {
-		t.Fatal("absolute test login failed")
+	now = now.Add(8 * time.Hour)
+	if session, err := service.Current(ctx, token); err != nil || session.Identity.AccountID != 1 {
+		t.Fatal("absolute time expired live session")
 	}
-	for elapsed := time.Duration(0); elapsed < auth.AbsoluteTTL; elapsed += 10 * time.Minute {
-		now = now.Add(10 * time.Minute)
-		_, err = service.Current(ctx, token)
-	}
-	if err != auth.ErrSession {
-		t.Fatal("absolute expiry accepted")
+	now = now.Add(365 * 24 * time.Hour)
+	if session, deadline, err := service.Peek(ctx, token); err != nil || session.Identity.AccountID != 1 || !deadline.IsZero() {
+		t.Fatal("long-lived passive session expired or kept a deadline")
 	}
 	now = now.Add(time.Minute)
 	for i := 0; i < auth.IPLimit; i++ {
@@ -423,9 +430,9 @@ func TestAuthIndependentThrottleDimensions(t *testing.T) {
 	}
 }
 
-func TestAuthExpiredSessionAfterRestart(t *testing.T) {
-	for _, deadline := range []time.Duration{auth.IdleTTL, auth.AbsoluteTTL} {
-		t.Run(deadline.String(), func(t *testing.T) {
+func TestAuthSessionSurvivesRestartAndTime(t *testing.T) {
+	for _, elapsed := range []time.Duration{30*time.Minute + time.Second, 8*time.Hour + time.Second, 365 * 24 * time.Hour} {
+		t.Run(elapsed.String(), func(t *testing.T) {
 			p := testpg.Open(t)
 			ctx := context.Background()
 			if err := bootstrap.Initialize(ctx, p, config.LocalTrial); err != nil {
@@ -438,27 +445,17 @@ func TestAuthExpiredSessionAfterRestart(t *testing.T) {
 			if err := bootstrap.Provision(ctx, p, creds); err != nil {
 				t.Fatal("fixture provisioning failed")
 			}
-			now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+			base := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+			now := base
 			s, err := auth.New(p, func() time.Time { return now })
 			if err != nil {
 				t.Fatal("service creation failed")
 			}
-			_, token, err := s.Login(ctx, creds[0].Username, creds[0].Password, "192.0.2.1", "")
+			session, token, err := s.Login(ctx, creds[0].Username, creds[0].Password, "192.0.2.1", "")
 			if err != nil {
-				t.Fatal("expiry setup failed")
+				t.Fatal("session setup failed")
 			}
-			// Keep idle expiry out of the absolute-deadline case.
-			if deadline == auth.AbsoluteTTL {
-				for elapsed := 10 * time.Minute; elapsed < deadline; elapsed += 10 * time.Minute {
-					now = now.Add(10 * time.Minute)
-					if _, err := s.Current(ctx, token); err != nil {
-						t.Fatal("live session expired prematurely")
-					}
-				}
-				now = now.Add(10 * time.Minute)
-			} else {
-				now = now.Add(deadline)
-			}
+			now = base.Add(elapsed)
 			fresh, err := auth.New(p, func() time.Time { return now })
 			if err != nil {
 				t.Fatal("fresh service creation failed")
@@ -468,21 +465,29 @@ func TestAuthExpiredSessionAfterRestart(t *testing.T) {
 			var before, after string
 			snapshot := `SELECT json_agg(s ORDER BY token_hash)::text FROM auth_sessions s`
 			if err := p.QueryRow(ctx, snapshot).Scan(&before); err != nil {
-				t.Fatal("expiry snapshot failed")
+				t.Fatal("restart snapshot failed")
 			}
 			r := httptest.NewRequest("GET", "/api/auth/session", nil)
+			r.Header.Set("X-Luson-Passive", "1")
 			r.AddCookie(&http.Cookie{Name: "luson_session", Value: token})
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, r)
 			var body map[string]any
-			if json.Unmarshal(w.Body.Bytes(), &body) != nil || w.Code != 200 || body["authenticated"] != false || body["identity"] != nil {
-				t.Fatal("expired persisted session recovered identity after restart")
+			if json.Unmarshal(w.Body.Bytes(), &body) != nil || w.Code != 200 || body["authenticated"] != true || body["identity"] == nil {
+				t.Fatal("persisted session lost identity after time and restart")
 			}
-			if _, err := fresh.Current(ctx, token); err != auth.ErrSession {
-				t.Fatal("expired persisted session renewed after restart")
+			if _, ok := body["expires_at"]; ok {
+				t.Fatal("persisted session payload claims a time expiry")
+			}
+			got, deadline, err := fresh.Peek(ctx, token)
+			if err != nil || got.Identity != session.Identity || !deadline.IsZero() {
+				t.Fatal("persisted session passive validation failed after time and restart")
 			}
 			if err := p.QueryRow(ctx, snapshot).Scan(&after); err != nil || before != after {
-				t.Fatal("expired persisted session state changed")
+				t.Fatal("passive persisted session state changed")
+			}
+			if got, err := fresh.Current(ctx, token); err != nil || got.Identity != session.Identity {
+				t.Fatal("persisted session active validation failed after time and restart")
 			}
 		})
 	}
