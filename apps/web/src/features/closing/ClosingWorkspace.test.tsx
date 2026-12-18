@@ -1,10 +1,13 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ClosingWorkspace from './ui';
-import { closingMaterialShelfHelp } from './model';
+import {
+  closingCatalogueEmpty, closingCatalogueHelp, closingMaterialShelfHelp, closingStatusLabels,
+} from './model';
 import { notifyClosingInvalidation } from '../../useInventory';
 
 const csrf = 'c'.repeat(43);
+const cleanupT4 = () => cleanup();
 const branches = [{ id: 2, name: 'Sopocachi' }, { id: 3, name: 'Miraflores' }];
 const json = (body: unknown, status = 200) => new Response(
   typeof body === 'string' ? body : JSON.stringify(body),
@@ -53,33 +56,131 @@ const scrapMaterial = (material_id: number, material: string, expected: string,
   delivered_quantity: counted });
 
 /** The sheet of the artboard: one battery of the 31-100 and 4,300 kg of lead are missing (S8). */
-const materialSheet = (counts: ReadonlyMap<string, string | null>) => [
+const materialSheet = (counts: ReadonlyMap<string, string | null>,
+  options: { accented?: boolean; extraUsed?: number } = {}) => [
   usedMaterial('24F-45', '6', counts.get('used:24F-45') ?? null),
   usedMaterial('27-60', '12', counts.get('used:27-60') ?? null),
   usedMaterial('31-100', '9', counts.get('used:31-100') ?? null),
-  scrapMaterial(1, 'Cobre', '12.400', counts.get('scrap:1') ?? null),
-  scrapMaterial(2, 'Aluminio', '8.750', counts.get('scrap:2') ?? null),
+  ...Array.from({ length: options.extraUsed ?? 0 }, (_, index) => {
+    const model = `EXTRA-${String(index + 1).padStart(2, '0')}`;
+    return usedMaterial(model, '1', counts.get(`used:${model}`) ?? null);
+  }),
+  scrapMaterial(1, options.accented ? 'Ácido' : 'Cobre', '12.400', counts.get('scrap:1') ?? null),
+  scrapMaterial(2, options.accented ? 'Plástico' : 'Aluminio', '8.750', counts.get('scrap:2') ?? null),
   scrapMaterial(3, 'Plomo', '84.500', counts.get('scrap:3') ?? null),
   scrapMaterial(4, 'Bronce', '3.100', counts.get('scrap:4') ?? null),
 ];
+
+/**
+ * One complete settlement document for the board's own rows: every derived amount agrees with its
+ * own identities so the strict parser accepts it, and a row can override only what it states.
+ */
+const closingDocument = (overrides: Record<string, unknown> = {}) => ({
+  id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status: 'open',
+  period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z', closed_at: null,
+  commission_rate_percent: null,
+  opening_cash: '0.00', cash_sales: '0.00', cash_expenses: '0.00', cash_effective: '0.00',
+  expected_cash: '0.00', cash_movement_totals: [], counted_cash: null, cash_difference: null,
+  contributed_cash: '0.00', closing_cash: null, taken_cash: null,
+  sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00',
+  card_total: '0.00', transfer_total: '0.00', qr_total: '0.00', observation: '',
+  opened_by_account_id: 1,
+  count_lines: [countedLine({ expected_quantity: 4, counted_quantity: null })],
+  material_lines: [], rounds: [], expenses: [], corrections: [],
+  ...overrides,
+});
+
+/** One row of the board plus the document its own detail route answers with. */
+const boardRowFixture = (overrides: Record<string, unknown> = {}) => {
+  const status = (overrides.status as string | undefined) ?? 'open';
+  const closed = status === 'closed';
+  return {
+    id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status,
+    period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z',
+    closed_at: closed ? '2026-09-12T18:31:00Z' : null,
+    pending_batteries: 0, cash_difference: closed ? '0.00' : null, ...overrides,
+  };
+};
+
+/** The detail document that matches one board row. */
+const documentForBoardRow = (row: Record<string, unknown>) => {
+  const status = row.status as string;
+  return closingDocument({
+    id: row.id, branch_location_id: row.branch_location_id, branch_name: row.branch_name,
+    status, period_start: row.period_start, cut_at: row.cut_at, closed_at: row.closed_at,
+    ...(status === 'open' ? {} : { commission_rate_percent: '4.50' }),
+    ...(status === 'closed' ? {
+      counted_cash: '0.00', closing_cash: '0.00', cash_difference: '0.00', taken_cash: '0.00',
+    } : {}),
+  });
+};
+
+/**
+ * The board server of the bandeja tests: one page of rows across branches, filtered by state on
+ * the server exactly like `GET /api/closings/board`, and a detail document per row on demand.
+ */
+function boardServer(rows: readonly Record<string, unknown>[],
+  options: { failBoard?: () => boolean; failDetail?: (id: number) => boolean } = {}) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+    const url = String(input);
+    calls.push({ url, init });
+    const parsed = new URL(url, 'http://localhost');
+    if (parsed.pathname === '/api/closings/board') {
+      if (options.failBoard?.()) return json({ error: 'service_unavailable' }, 503);
+      const page = Number(parsed.searchParams.get('page'));
+      const pageSize = Number(parsed.searchParams.get('page_size'));
+      const status = parsed.searchParams.get('status');
+      const all = rows.filter(row => status === null || row.status === status);
+      const start = (page - 1) * pageSize;
+      return json({ page, page_size: pageSize, total_closings: all.length,
+        closings: all.slice(start, start + pageSize) });
+    }
+    const commission = /^\/api\/closings\/branches\/(\d+)\/commission$/.exec(parsed.pathname);
+    if (commission) {
+      return json({ branch_location_id: Number(commission[1]), commission_rate_percent: '4.50' });
+    }
+    const detail = /^\/api\/closings\/(\d+)$/.exec(parsed.pathname);
+    if (detail) {
+      const id = Number(detail[1]);
+      if (options.failDetail?.(id)) return json({ error: 'service_unavailable' }, 503);
+      const row = rows.find(entry => entry.id === id);
+      if (row) return json(documentForBoardRow(row));
+    }
+    throw new Error('Unexpected mocked URL: ' + url);
+  });
+  return { fetcher, calls };
+}
 
 /**
  * The branch catalogue as the screen reads it (`/api/inventory`): the three variants the sheet of
  * the cut already holds, the battery the branch counted and the system had none of (variant 20) and
  * a sibling variant the branch does hold (21), so an addition is never offered for it.
  */
-const cataloguePage = (search: string) => {
-  const items = [catalogueItem(),
+const cataloguePage = (search: string, page: number, pageSize: number, extra = 0) => {
+  const generated = Array.from({ length: extra }, (_, index) => catalogueItem({
+    variant_id: 1000 + index, catalog_entry_id: 1000 + index, brand: 'Willard',
+    model: `M${String(index + 1).padStart(3, '0')}`, capacity_ah: '75',
+    polarity: index % 2 === 0 ? 'L' : 'R', existing: 0, available: 0,
+  }));
+  const all = [catalogueItem(),
     catalogueItem({ variant_id: 2, polarity: 'R', model: 'Power', capacity_ah: '110', existing: 9, available: 9 }),
     catalogueItem({ variant_id: 3, model: 'Blue', capacity_ah: '60', existing: 14, available: 14 }),
     catalogueItem({ variant_id: 20, catalog_entry_id: 11, brand: 'Toyo', model: 'NS60',
       capacity_ah: '65', polarity: 'R', existing: 0, available: 0 }),
     catalogueItem({ variant_id: 21, catalog_entry_id: 11, brand: 'Toyo', model: 'NS60',
       capacity_ah: '65', polarity: 'L', existing: 4, available: 4 }),
-    productCatalogueItem()].filter(item =>
-    search === '' || `${item.name} ${item.detail}`.toLowerCase().includes(search.toLowerCase()));
-  return { location: { id: 2, name: 'Sopocachi' }, page: 1, page_size: 50,
-    total_variants: items.length, items };
+    productCatalogueItem(), ...generated].filter(item => {
+    if (search === '') return true;
+    const battery = item.battery as { brand: string; model: string; capacity_ah: string;
+      polarity: string } | null;
+    const label = battery === null ? `${item.name} ${item.detail}`
+      : `${battery.brand} ${battery.model} ${battery.capacity_ah} Ah ${battery.polarity}`;
+    return label.toLowerCase().includes(search.toLowerCase());
+  });
+  const start = (page - 1) * pageSize;
+  return { location: { id: 2, name: 'Sopocachi' }, page, page_size: pageSize,
+    total_variants: all.length, items: all.slice(start, start + pageSize) };
 };
 
 /**
@@ -95,6 +196,12 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   contributed?: string, countedCash?: string, fund?: string, uncounted?: number,
   purchaseCounted?: string | null, purchaseCash?: string | null,
   materials?: 'sheet' | 'empty',
+  // Some lines of the material sheet still uncounted, to read the pending-first order (S9).
+  pendingMaterials?: boolean,
+  // Accented names of the scrap materials, to exercise the accent-insensitive search (S9).
+  accentedMaterials?: boolean,
+  // Extra used lines, to exercise the per-table page size of a long material sheet (S9).
+  extraUsedMaterials?: number,
   // The cash purchases of the period: a branch with an empty envelope can still spend of it, and
   // its expectation is then negative — the envelope carries its sign (S3, S11).
   purchases?: string,
@@ -110,16 +217,32 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   // The money the window moved by kind, and the signed effect those terms produce: the acta prints one
   // line per kind present and its expectation is the one rule over them (S17).
   movementTotals?: unknown[],
-  effective?: string } = {}) {
+  effective?: string,
+  // Extra rows the bandeja lists across branches in place of the branch's own settlement.
+  boardRows?: readonly Record<string, unknown>[],
+  // The documents the detail route answers for rows other than the branch's own.
+  documents?: Readonly<Record<number, unknown>>,
+  // Extra lines of the count sheet: a sheet longer than one page or than one saved batch (S7).
+  extraCountLines?: readonly Record<string, unknown>[],
+  // A refusal the correction route answers: the drawer must keep it on screen (T8).
+  refuseCorrection?: unknown,
+  // Extra catalogue entries, to read the total and paginate over 100+ variants (T9).
+  catalogueExtra?: number } = {}) {
   const seeded: readonly (readonly [number, number])[] = options.product
     ? [[1, 12], [2, 9], [3, 14], [40, 5]] : [[1, 12], [2, 9], [3, 14]];
+  const extraLines = (options.extraCountLines ?? []).map(overrides => countedLine(overrides));
+  const extraIDs = new Set(extraLines.map(line => line.variant_id as number));
   const state = {
     opened: options.opened ?? true,
     status: options.status ?? 'open',
     bootstrap: options.bootstrap ?? false,
     // The seed of the count sheet: every line carries the quantity the system expected (S1).
-    counted: new Map<number, number | null>(seeded.map(([id, value]) =>
-      [id, id === options.uncounted ? null : value])),
+    counted: new Map<number, number | null>([
+      ...seeded.map(([id, value]): readonly [number, number | null] =>
+        [id, id === options.uncounted ? null : value]),
+      ...extraLines.map((line): readonly [number, number | null] =>
+        [line.variant_id as number, line.counted_quantity as number | null]),
+    ]),
     // A settlement that was already proposed states its drawer; an open one does not.
     countedCash: options.countedCash
       ?? ((options.status ?? 'open') === 'open' ? null : '6980.00'),
@@ -138,8 +261,14 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
     // The third account: what the warehouse typed into the material sheet (S7, S8, S9).
     materialCounts: options.materials === 'empty' ? null
       : new Map<string, string | null>([
-        ['used:24F-45', '6'], ['used:27-60', '12'], ['used:31-100', '8'],
-        ['scrap:1', '12.400'], ['scrap:2', '8.750'], ['scrap:3', '80.200'], ['scrap:4', '3.100'],
+        ['used:24F-45', '6'],
+        ['used:27-60', options.pendingMaterials ? null : '12'],
+        ['used:31-100', '8'],
+        ['scrap:1', '12.400'], ['scrap:2', '8.750'], ['scrap:3', '80.200'],
+        ['scrap:4', options.pendingMaterials ? null : '3.100'],
+        ...Array.from({ length: options.extraUsedMaterials ?? 0 },
+          (_, index): readonly [string, string | null] =>
+            [`used:EXTRA-${String(index + 1).padStart(2, '0')}`, '1']),
       ]),
     // The rows the admin added by hand: a variant the cut did not know, so no expected quantity.
     added: new Map<number, number>(),
@@ -157,7 +286,9 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
         countedLine({ variant_id: id, catalog_entry_id: 11, brand: 'Toyo', model: 'NS60',
           capacity_ah: '65', polarity: 'R', expected_quantity: 0, counted_quantity: counted })),
       ...(state.added.has(40) ? [productCountedLine({ expected_quantity: 0,
-        counted_quantity: state.added.get(40)! })] : [])];
+        counted_quantity: state.added.get(40)! })] : []),
+      ...extraLines.map(line => ({ ...line,
+        counted_quantity: state.counted.get(line.variant_id as number) ?? null }))];
     const opened = state.status !== 'open';
     const bootstrap = state.bootstrap;
     // An open settlement publishes the period's totals as zero: they are recorded at the proposal.
@@ -215,13 +346,33 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       purchase_fund_expected: purchaseExpected, purchase_fund_counted: purchaseCounted,
       purchase_fund_difference: purchaseDifference, purchase_fund_cash: state.purchaseCash,
       count_lines: lines,
-      material_lines: state.materialCounts === null ? [] : materialSheet(state.materialCounts),
+      material_lines: state.materialCounts === null ? [] : materialSheet(state.materialCounts,
+        { accented: options.accentedMaterials, extraUsed: options.extraUsedMaterials }),
       rounds: state.rounds, expenses: options.expenses ?? [], corrections: state.corrections,
     };
   };
+  const boardRow = (doc: ReturnType<typeof document>) => ({
+    id: doc.id, branch_location_id: doc.branch_location_id, branch_name: doc.branch_name,
+    status: doc.status, period_start: doc.period_start, cut_at: doc.cut_at, closed_at: doc.closed_at,
+    pending_batteries: doc.count_lines.filter(line => line.counted_quantity === null).length,
+    cash_difference: doc.cash_difference,
+  });
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
     const url = String(input);
     calls.push({ url, init });
+    const parsed = new URL(url, 'http://localhost');
+    if (parsed.pathname === '/api/closings/board') {
+      const page = Number(parsed.searchParams.get('page'));
+      const pageSize = Number(parsed.searchParams.get('page_size'));
+      const status = parsed.searchParams.get('status');
+      const rows = options.boardRows !== undefined
+        ? options.boardRows
+        : (state.opened ? [boardRow(document())] : []);
+      const all = rows.filter(row => status === null || row.status === status);
+      const start = (page - 1) * pageSize;
+      return json({ page, page_size: pageSize, total_closings: all.length,
+        closings: all.slice(start, start + pageSize) });
+    }
     if (url.startsWith('/api/closings?')) {
       return json({ page: 1, page_size: 25, total_closings: state.opened ? 1 : 0,
         closings: state.opened ? [{ ...document(), count_lines: [], rounds: [] }] : [] });
@@ -230,24 +381,35 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       state.opened = true;
       return json(document(), 201);
     }
-    if (url === '/api/closings/1') return json(document());
-    if (url === '/api/closings/branches/2/commission') {
+    const detail = /^\/api\/closings\/(\d+)$/.exec(parsed.pathname);
+    if (detail) {
+      const id = Number(detail[1]);
+      if (id === 1) return json(document());
+      const extra = options.documents?.[id];
+      if (extra !== undefined) return json(extra);
+    }
+    const commission = /^\/api\/closings\/branches\/(\d+)\/commission$/.exec(parsed.pathname);
+    if (commission) {
       const rate = options.commission === undefined ? '4.50' : options.commission;
       return rate === null ? json({ error: 'not_found' }, 404)
-        : json({ branch_location_id: 2, commission_rate_percent: rate });
+        : json({ branch_location_id: Number(commission[1]), commission_rate_percent: rate });
     }
     if (url === '/api/closings/1/count' && init.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { lines: { variant_id: number; counted_quantity: number }[] };
       for (const line of body.lines) {
         // A variant the cut did not know is added to the sheet with no expected quantity at all.
-        if (line.variant_id > 3) state.added.set(line.variant_id, line.counted_quantity);
-        else state.counted.set(line.variant_id, line.counted_quantity);
+        if (line.variant_id > 3 && !extraIDs.has(line.variant_id)) {
+          state.added.set(line.variant_id, line.counted_quantity);
+        } else state.counted.set(line.variant_id, line.counted_quantity);
       }
       return json(document());
     }
     if (url.startsWith('/api/inventory?')) {
-      const search = new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('search') ?? '';
-      return json(cataloguePage(search));
+      const query = new URL(url, 'http://localhost').searchParams;
+      const search = query.get('search') ?? '';
+      const page = Number(query.get('page') ?? '1');
+      const pageSize = Number(query.get('page_size') ?? '50');
+      return json(cataloguePage(search, page, pageSize, options.catalogueExtra ?? 0));
     }
     if (url === '/api/closings/1/materials' && init.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { lines: { kind: string; model?: string;
@@ -293,6 +455,7 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       return json(document());
     }
     if (url === '/api/closings/1/corrections' && init.method === 'POST') {
+      if (options.refuseCorrection) return json(options.refuseCorrection, 409);
       const body = JSON.parse(String(init.body)) as
         { reason: string; payload: Record<string, unknown> };
       const correction = { id: state.corrections.length + 1, closing_id: 1, status: 'proposed',
@@ -308,25 +471,48 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
     posts: (suffix: string) => calls.filter(call => call.url.endsWith(suffix) && call.init.method === 'POST') };
 }
 
-async function ready(h: ReturnType<typeof server>, branch = 2) {
+async function ready(h: ReturnType<typeof server>) {
   const view = render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
-  fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: String(branch) } });
-  await screen.findByRole('region', { name: 'Sucursal a rendir' });
+  const document = h.document();
+  const status = document.status as keyof typeof closingStatusLabels;
+  await screen.findByRole('heading', {
+    name: `${document.branch_name} · ${closingStatusLabels[status]}` });
   return view;
 }
-const sheet = () => screen.findByRole('region', { name: 'Conteo de stock' });
-const rail = () => screen.getByRole('complementary', { name: 'Números de la caja' });
-const chatarraRail = () => screen.getByRole('complementary', { name: 'Números del fondo de compras' });
+const sheet = () => screen.findByRole('region', { name: 'Conteo de baterías' });
+const rail = () => {
+  if (screen.queryByRole('complementary', { name: 'Números de la caja' }) === null) openCashTab();
+  return screen.getByRole('complementary', { name: 'Números de la caja' });
+};
+const chatarraRail = () => {
+  if (screen.queryByRole('complementary', { name: 'Números del fondo de compras' }) === null) {
+    openCashTab();
+  }
+  return screen.getByRole('complementary', { name: 'Números del fondo de compras' });
+};
 const actionBar = () => screen.getByRole('region', { name: 'Acciones de la rendición' });
-const proposeButton = () => within(actionBar()).getByRole('button', { name: 'Proponer a la sucursal' });
+const proposeButton = () => within(actionBar()).getByRole('button', { name: 'Proponer rendición' });
+const proposeDialog = () => screen.getByRole('dialog', { name: 'Proponer rendición' });
+/** Opens the proposal confirmation the way the action bar does; the modal is the one that writes. */
+async function openProposeDialog() {
+  fireEvent.click(proposeButton());
+  return screen.findByRole('dialog', { name: 'Proponer rendición' });
+}
+/** Confirms the proposal from inside the shared modal (T10, S10). */
+async function confirmPropose() {
+  const dialog = await openProposeDialog();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Proponer rendición' }));
+  return dialog;
+}
 const tabList = () => screen.getByRole('tablist', { name: 'Rendición' });
-const cashTab = () => within(tabList()).getByRole('tab', { name: /^Caja/ });
-const scrapTab = () => within(tabList()).getByRole('tab', { name: /^Chatarra/ });
+const cashTab = () => within(tabList()).getByRole('tab', { name: /^Caja y fondo/ });
+const materialsTab = () => within(tabList()).getByRole('tab', { name: /^Materiales/ });
 const correctionsTab = () => within(tabList()).getByRole('tab', { name: /^Correcciones/ });
-const balanceStrip = () => screen.getByRole('group', { name: 'Saldos de la rendición' });
-const materials = () => screen.findByRole('region', { name: 'Materiales rendidos' });
-/** The scrap tab of the settlement: the envelope and the material sheet live there (S10, S13). */
-function openScrapTab() { fireEvent.click(scrapTab()); }
+const balanceStrip = () => screen.getByRole('group', {
+  name: 'Resumen de la rendición seleccionada' });
+const materials = () => screen.findByRole('region', { name: /^Materiales rendidos/ });
+/** The materials panel and the purchase-fund envelope now live in their own tabs (T4, S6). */
+function openScrapTab() { fireEvent.click(materialsTab()); }
 function openCashTab() { fireEvent.click(cashTab()); }
 /** The corrections of a closed settlement live behind their own tab, not below the sheets (S16). */
 async function openCorrectionsTab() {
@@ -335,25 +521,256 @@ async function openCorrectionsTab() {
 
 /** States the drawer of the artboard; the sheet already coincides with the system (S1). */
 async function completeTheSheet() {
-  fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+  fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
   fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
   fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
   await waitFor(() => expect(proposeButton()).toBeEnabled());
 }
 
+describe('S5 the renditions board (bandeja de rendiciones)', () => {
+  const statuses = ['open', 'proposed', 'proposed', 'closed', 'proposed', 'closed', 'open',
+    'proposed', 'closed', 'rejected', 'closed', 'closed'] as const;
+  const names = ['Sopocachi', 'Sucursal Ávila', 'Miraflores', 'Sucursal Centro', 'Sucursal Norte',
+    'San Pedro', 'Sucursal Sur', 'Sucursal A', 'Sucursal B', 'Sucursal C', 'Sucursal D', 'Miraflores'];
+  const pending = [6, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0];
+  const differences = [null, '-20.00', '0.00', '-35.00', '-15.00', '-60.00', null, '0.00',
+    '0.00', '12.00', '-8.00', '25.00'];
+  const rows = () => statuses.map((status, index) => boardRowFixture({
+    id: 12 - index,
+    branch_location_id: index % 2 === 0 ? 2 : 3,
+    branch_name: names[index],
+    status,
+    cut_at: `2026-09-${String(20 - Math.floor(index / 3)).padStart(2, '0')}T${String(18 - (index % 3)).padStart(2, '0')}:00:00Z`,
+    closed_at: status === 'closed' ? '2026-09-21T18:31:00Z' : null,
+    pending_batteries: pending[index],
+    cash_difference: differences[index],
+  }));
+
+  it('renders the Bandeja de rendiciones heading and the branch opening control', async () => {
+    const h = boardServer(rows());
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    const headings = await screen.findAllByRole('heading', { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toHaveTextContent('Bandeja de rendiciones');
+    expect(screen.getByText(
+      'Todas las sucursales a la vista: estado, período, baterías pendientes y diferencia de caja. Elegí una fila y la rendición se abre en la región de abajo.'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Rendiciones por sucursal' })).toBeInTheDocument();
+    const select = screen.getByLabelText('Nueva rendición por sucursal');
+    expect(within(select).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Elegí la sucursal que vas a rendir', 'Sopocachi', 'Miraflores']);
+    const open = screen.getByRole('button', { name: 'Abrir rendición' });
+    expect(open).toBeDisabled();
+    fireEvent.change(select, { target: { value: '2' } });
+    expect(open).toBeEnabled();
+    expect(h.calls.some(call => call.url === '/api/closings/board?page=1&page_size=25')).toBe(true);
+    expect(h.calls.some(call => call.init.method === 'POST')).toBe(false);
+  });
+
+  it('shows the five state filters with counts and asks the server for the chosen state', async () => {
+    const h = boardServer(rows());
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
+    await waitFor(() => expect(within(group).getByRole('button', { name: /^Todas/ }))
+      .toHaveTextContent('12'));
+    expect(within(group).getByRole('button', { name: /^Todas/ })).toHaveTextContent('Todas');
+    expect(within(group).getByRole('button', { name: /^Abierta/ })).toHaveTextContent('2');
+    expect(within(group).getByRole('button', { name: /^Propuesta a la sucursal/ })).toHaveTextContent('4');
+    expect(within(group).getByRole('button', { name: /^Devuelta por la sucursal/ })).toHaveTextContent('1');
+    expect(within(group).getByRole('button', { name: /^Cerrada/ })).toHaveTextContent('5');
+    const all = within(group).getByRole('button', { name: /^Todas/ });
+    expect(all).toHaveAttribute('aria-pressed', 'true');
+    const proposed = within(group).getByRole('button', { name: /^Propuesta a la sucursal/ });
+    fireEvent.click(proposed);
+    await waitFor(() => expect(proposed).toHaveAttribute('aria-pressed', 'true'));
+    expect(all).toHaveAttribute('aria-pressed', 'false');
+    expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=1&page_size=25&status=proposed')).toBe(true);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Abrir rendición de / }))
+      .toHaveLength(4));
+  });
+
+  it('searches branches on the loaded page without rereading the server and clears a filtered empty',
+    async () => {
+      const h = boardServer(rows());
+      render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+      await screen.findByRole('button', { name: 'Abrir rendición de Sucursal Ávila' });
+      const reads = h.calls.length;
+      const search = screen.getByLabelText('Buscar sucursal');
+      fireEvent.change(search, { target: { value: 'avila' } });
+      expect(h.calls).toHaveLength(reads);
+      expect(screen.getByRole('button', { name: 'Abrir rendición de Sucursal Ávila' }))
+        .toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Abrir rendición de Sopocachi' }))
+        .not.toBeInTheDocument();
+      expect(screen.getByText(/mostrando 1 de 12 rendiciones/)).toBeInTheDocument();
+      fireEvent.change(search, { target: { value: 'zzz' } });
+      expect(screen.getByText(/Ninguna rendición de esta página coincide/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }));
+      expect(screen.getByRole('button', { name: 'Abrir rendición de Sopocachi' })).toBeInTheDocument();
+      expect(search).toHaveValue('');
+    });
+
+  it('paginates 10/25/50 on the server and shows the visible total', async () => {
+    const h = boardServer(rows());
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    const pager = () => screen.getByRole('navigation', { name: 'Paginación de la bandeja' });
+    await screen.findByRole('navigation', { name: 'Paginación de la bandeja' });
+    expect(within(pager()).getByText(/Mostrando 1–12 de 12 rendiciones/)).toBeInTheDocument();
+    const size = within(pager()).getByLabelText('Rendiciones por página');
+    expect(within(size).getAllByRole('option').map(option => option.getAttribute('value')))
+      .toEqual(['10', '25', '50']);
+    fireEvent.change(size, { target: { value: '10' } });
+    await waitFor(() => expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=1&page_size=10')).toBe(true));
+    await waitFor(() => expect(within(pager()).getByText(/Mostrando 1–10 de 12 rendiciones/))
+      .toBeInTheDocument());
+    fireEvent.click(within(pager()).getByRole('button', { name: 'Siguiente página' }));
+    await waitFor(() => expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=2&page_size=10')).toBe(true));
+    await waitFor(() => expect(within(pager()).getByText(/Mostrando 11–12 de 12 rendiciones/))
+      .toBeInTheDocument());
+    expect(within(pager()).getByText('2', { selector: '.current-page' })).toBeInTheDocument();
+    fireEvent.change(within(pager()).getByLabelText('Rendiciones por página'),
+      { target: { value: '50' } });
+    await waitFor(() => expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=1&page_size=50')).toBe(true));
+  });
+
+  it('marks the selected row with aria-pressed and loads its detail once in the workspace region',
+    async () => {
+      const h = boardServer(rows());
+      render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+      await screen.findByRole('heading', { name: /^Sopocachi · / });
+      const sopo = screen.getByRole('button', { name: 'Abrir rendición de Sopocachi' });
+      expect(sopo).toHaveAttribute('aria-pressed', 'true');
+      expect(h.calls.filter(call => call.url === '/api/closings/12')).toHaveLength(1);
+      const centro = screen.getByRole('button', { name: 'Abrir rendición de Sucursal Centro' });
+      fireEvent.click(centro);
+      await screen.findByRole('heading', { name: /^Sucursal Centro · / });
+      expect(centro).toHaveAttribute('aria-pressed', 'true');
+      expect(sopo).toHaveAttribute('aria-pressed', 'false');
+      expect(h.calls.filter(call => call.url === '/api/closings/9')).toHaveLength(1);
+      const selected = screen.getByRole('region', { name: /^Sucursal Centro · / });
+      expect(within(selected).getByText('Cerrada')).toBeInTheDocument();
+      expect(within(selected).getByText(/Mostrando la rendición #9 cerrada/)).toBeInTheDocument();
+    });
+
+  it('shows the empty state when there are no renditions', async () => {
+    const h = boardServer([]);
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Abrir rendición de / })).not.toBeInTheDocument();
+    expect(await screen.findByRole('navigation', { name: 'Paginación de la bandeja' }))
+      .toHaveTextContent(/Mostrando 0–0 de 0 rendiciones/);
+  });
+
+  it('keeps a state filter with no rows as filtered empty and offers to clear it', async () => {
+    const h = boardServer(rows().filter(row => row.status !== 'rejected'));
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
+    await screen.findByRole('button', { name: 'Abrir rendición de Sopocachi' });
+    fireEvent.click(within(group).getByRole('button', { name: /^Devuelta por la sucursal/ }));
+    expect(await screen.findByText('Ninguna rendición coincide con el filtro.')).toBeInTheDocument();
+    expect(h.calls.some(call =>
+      call.url === '/api/closings/board?page=1&page_size=25&status=rejected')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    await screen.findByRole('button', { name: 'Abrir rendición de Sopocachi' });
+    expect(within(group).getByRole('button', { name: /^Todas/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows the detail loading state while the chosen row is read', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const base = boardServer(rows());
+    const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+      if (String(input) === '/api/closings/9') await gate;
+      return base.fetcher(input as string, init as RequestInit);
+    });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Sucursal Centro' }));
+    expect(await screen.findByText('Consultando la rendición…')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Rendición de cuentas' })).toBeInTheDocument();
+    release();
+    expect(await screen.findByRole('heading', { name: /^Sucursal Centro · / }))
+      .toBeInTheDocument();
+  });
+
+  it('announces the board while it loads, then shows the error and retries the read', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const server = boardServer(rows());
+    const loadingFetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+      if (String(input).startsWith('/api/closings/board')) await gate;
+      return server.fetcher(input as string, init as RequestInit);
+    });
+    const view = render(<ClosingWorkspace csrf={csrf} branches={branches}
+      fetcher={loadingFetcher} />);
+    expect(await screen.findByText('Consultando la bandeja de rendiciones…')).toBeInTheDocument();
+    release();
+    view.unmount();
+
+    let fail = true;
+    const h = boardServer(rows());
+    const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+      if (String(input).startsWith('/api/closings/board') && fail) {
+        return json({ error: 'service_unavailable' }, 503);
+      }
+      return h.fetcher(input as string, init as RequestInit);
+    });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El servicio no está disponible. No pudimos confirmar la operación.');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByRole('table');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Abrir rendición de Sopocachi' }))
+      .toBeInTheDocument();
+  });
+
+  it('shows the detail error with a retry and loads the settlement after it', async () => {
+    let fail = true;
+    const h = boardServer(rows(), { failDetail: id => fail && id === 12 });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El servicio no está disponible. No pudimos confirmar la operación.');
+    fail = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Recargar la rendición' }));
+    expect(await screen.findByRole('heading', { name: /^Sopocachi · / }))
+      .toBeInTheDocument();
+  });
+
+  it('keeps the opening flow of the chosen branch: resumes a live rendition without opening',
+    async () => {
+      const h = server({ status: 'proposed' });
+      await ready(h);
+      fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'),
+        { target: { value: '2' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
+      await waitFor(() => expect(h.calls.some(call => call.url.startsWith('/api/closings?')))
+        .toBe(true));
+      expect(h.posts('/api/closings')).toHaveLength(0);
+      expect(await screen.findByRole('heading', { name: /^Sopocachi · / }))
+        .toBeInTheDocument();
+      expect(screen.getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
+    });
+});
+
 describe('the settlement arrives on the branch stream (S10)', () => {
   it('resumes the settlement another window opened without a reload', async () => {
     const h = server({ opened: false });
-    await ready(h);
-    const scope = screen.getByRole('region', { name: 'Sucursal a rendir' });
-    expect(await within(scope).findByText('La sucursal no tiene una rendición abierta.'))
-      .toBeInTheDocument();
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
     // The settlement is opened elsewhere -- another window, or the API -- and its trigger (058)
-    // rides the branch's stream: this screen resumes the document instead of waiting for a reload.
+    // rides the branch's stream: the board reads again and resumes the document instead of waiting
+    // for a reload.
     h.state.opened = true;
     act(() => notifyClosingInvalidation());
-    expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' }))
+    expect(await screen.findByRole('heading', { name: /^Sopocachi · / }))
       .toBeInTheDocument();
+    const scope = screen.getByRole('region', { name: /^Sopocachi · / });
     expect(within(scope).getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
     // And the sheet it resumes is the one the server holds, not a blank copy of it.
     expect(within(await sheet()).getByLabelText('Contado de Bosch Power R · 110 Ah')).toHaveValue('9');
@@ -400,11 +817,12 @@ describe('the settlement arrives on the branch stream (S10)', () => {
 describe('opening and resuming a settlement', () => {
   it('opens the settlement of the chosen branch with the only field the contract takes', async () => {
     const h = server({ opened: false });
-    await ready(h);
-    const scope = screen.getByRole('region', { name: 'Sucursal a rendir' });
-    expect(await within(scope).findByText('La sucursal no tiene una rendición abierta.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de cuentas' }));
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    expect(h.posts('/api/closings')).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     expect(h.posts('/api/closings')).toHaveLength(1);
     expect(h.posts('/api/closings')[0].init.body).toBe('{"branch_location_id":2}');
     expect(new Headers(h.posts('/api/closings')[0].init.headers).get('X-CSRF-Token')).toBe(csrf);
@@ -416,8 +834,8 @@ describe('opening and resuming a settlement', () => {
   it('resumes the live settlement of a branch and says it holds the branch', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
-    const scope = screen.getByRole('region', { name: 'Sucursal a rendir' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
+    const scope = screen.getByRole('region', { name: /^Sopocachi · / });
     expect(within(scope).getByText(/ya tenía la rendición #1 abierta/)).toBeInTheDocument();
     expect(within(scope).getByText('Sucursal congelada')).toBeInTheDocument();
     expect(within(scope).getByText('12 ago 2026 → 12 sept 2026')).toBeInTheDocument();
@@ -440,11 +858,12 @@ describe('opening and resuming a settlement', () => {
       return h.fetcher(input as string, init as RequestInit);
     });
     render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
-    fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Abrir rendición de cuentas' }));
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/la rendición #1 abierta/);
     // The refusal sends the operator to the document that holds the branch.
-    expect(await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Sopocachi · / })).toBeInTheDocument();
   });
 });
 
@@ -504,7 +923,7 @@ describe('the count sheet (S4)', () => {
     expect(within(blue).queryByText('Pendiente')).not.toBeInTheDocument();
     expect(within(count).getByText('Conteo coincidente')).toBeInTheDocument();
     // The drawer alone gates the offer: the line that carries no quantity blocks nothing (S1, S3).
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '800,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '800,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(proposeButton()).toBeEnabled());
@@ -519,7 +938,7 @@ describe('the count sheet (S4)', () => {
     fireEvent.change(within(blue).getByLabelText('Contado de Bosch Blue L · 60 Ah'), { target: { value: '0' } });
     expect(within(blue).getByText('−14')).toBeInTheDocument();
     expect(within(count).getByText('1 diferencia contra el sistema')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(h.posts('/api/closings/1/count')).toHaveLength(1));
@@ -563,7 +982,7 @@ describe('the count sheet (S4)', () => {
     await ready(h);
     const count = await sheet();
     // The column of the sheet no longer names only batteries: it counts the whole catalogue.
-    expect(within(count).getByRole('columnheader', { name: 'Artículo' })).toBeInTheDocument();
+    expect(within(count).getByRole('columnheader', { name: 'Batería' })).toBeInTheDocument();
     // The product row says its own identity, and the local search reaches it by its name.
     fireEvent.change(within(count).getByLabelText('Buscar en la planilla'), { target: { value: 'agua' } });
     const product = within(count).getByLabelText('Contado de Agua acidulada · 1 L').closest('tr')!;
@@ -594,7 +1013,7 @@ describe('proposing (S14)', () => {
   it('enables the proposal without a single quantity written once the drawer is declared (S1, S3)', async () => {
     const h = server();
     await ready(h);
-    fireEvent.change(await screen.findByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(await screen.findByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     // Unsaved work is not an offer: the drawer is saved explicitly first.
     expect(proposeButton()).toBeDisabled();
@@ -605,10 +1024,12 @@ describe('proposing (S14)', () => {
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
     expect(JSON.parse(String(h.posts('/api/closings/1/cash')[0].init.body))).toEqual({
       counted_cash: '6980.00', contributed_cash: '0.00', closing_cash: '900.00', observation: '' });
-    fireEvent.click(proposeButton());
+    const dialog = await confirmPropose();
+    expect(dialog).toBeVisible();
     await waitFor(() => expect(h.posts('/api/closings/1/propose')).toHaveLength(1));
     expect(h.posts('/api/closings/1/propose')[0].init.body).toBeUndefined();
     expect(await screen.findByText(/espera su aceptación o su rechazo/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
   });
 
   it('publishes the refusal of the server by the fact it names, even when the sheet looks complete', async () => {
@@ -616,28 +1037,30 @@ describe('proposing (S14)', () => {
     const h = server({ refuse: { error: 'count_pending', variant_id: 9 } });
     await ready(h);
     await completeTheSheet();
-    fireEvent.click(proposeButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const dialog = await confirmPropose();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Falta contar la variante 9 del conteo: sin el conteo completo no se puede proponer.');
+    expect(proposeDialog()).toBeVisible();
   });
 
   it('shows the refusal of the server, named, when the proposal is rejected', async () => {
     const h = server({ refuse: { error: 'commission_rate_missing' } });
     await ready(h);
     await completeTheSheet();
-    fireEvent.click(proposeButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const dialog = await confirmPropose();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'La sucursal no tiene porcentaje de comisión configurado: sin eso no se puede proponer.');
+    expect(proposeDialog()).toBeVisible();
   });
 
-  it('states the refusal beside the button that caused it, not at the top of the sheet', async () => {
+  it('states the refusal inside the confirmation modal that caused it, not at the top of the sheet', async () => {
     const h = server({ refuse: { error: 'commission_rate_missing' } });
     await ready(h);
     await completeTheSheet();
-    fireEvent.click(proposeButton());
-    // The button lives in the bottom bar and the sheet is long: a refusal rendered at the top of it
-    // is a refusal the operator never reads.
-    expect(await within(actionBar()).findByRole('alert')).toHaveTextContent(
+    const dialog = await confirmPropose();
+    // The confirmation lives over the sheet: the refusal is read where the action was confirmed,
+    // and the action bar does not repeat it underneath.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'La sucursal no tiene porcentaje de comisión configurado: sin eso no se puede proponer.');
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
@@ -653,8 +1076,9 @@ describe('proposing (S14)', () => {
       return h.fetcher(input as string, init as RequestInit);
     });
     render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
-    fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Abrir rendición de cuentas' }));
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('El servicio no está disponible. No pudimos confirmar la operación.');
     expect(within(alert).getByRole('button', { name: 'Recargar la rendición' })).toBeInTheDocument();
@@ -667,10 +1091,10 @@ describe('the numbers rail (S8, S9, S13)', () => {
     const h = server();
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
     expect(within(rail()).getByText('− Bs 5,00')).toBeInTheDocument();
     expect(within(rail()).getByText('Faltante')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '810,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '810,00' } });
     expect(within(rail()).getByText('+ Bs 10,00')).toBeInTheDocument();
     expect(within(rail()).getByText('Sobrante')).toBeInTheDocument();
     expect(within(rail()).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 800,00');
@@ -686,7 +1110,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
       { kind: 'devolucion', effective: '-25.00' },
     ] });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     // One line per kind present, each with the label it is written with and its own sign.
     expect(within(aside).getByText('Aportes del período').parentElement).toHaveTextContent('+ Bs 200,00');
@@ -695,7 +1119,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
     expect(within(aside).getByText('Devoluciones del período').parentElement)
       .toHaveTextContent('− Bs 25,00');
     // The terms the acta prints produce the drawer it prints: no line is missing and none is counted twice.
-    expect(within(aside).getByText('Fondo heredado').parentElement).toHaveTextContent('Bs 800,00');
+    expect(within(aside).getByText('Fondo heredado (apertura)').parentElement).toHaveTextContent('Bs 800,00');
     expect(within(aside).getByText('Ventas en efectivo').parentElement).toHaveTextContent('Bs 6.430,00');
     expect(within(aside).getByText('Gastos del período').parentElement).toHaveTextContent('− Bs 215,00');
     expect(within(aside).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 7.090,00');
@@ -706,7 +1130,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
     // movement nobody made.
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     expect(within(aside).queryByText('Aportes del período')).not.toBeInTheDocument();
     expect(within(aside).queryByText('Recaudaciones del período')).not.toBeInTheDocument();
@@ -729,7 +1153,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
         evidence: null },
     ] });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const list = within(rail()).getByRole('group', { name: 'Gastos del período' });
     // The motive is the reason the row states and the note is read under it (S3, S8).
     expect(within(list).getByText('Limpieza')).toBeInTheDocument();
@@ -760,9 +1184,9 @@ describe('the numbers rail (S8, S9, S13)', () => {
   it('derives the expected drawer from the facts and never from the commission', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
-    expect(within(aside).getByText('Fondo heredado').parentElement).toHaveTextContent('Bs 800,00');
+    expect(within(aside).getByText('Fondo heredado (apertura)').parentElement).toHaveTextContent('Bs 800,00');
     expect(within(aside).getByText('Ventas en efectivo').parentElement).toHaveTextContent('Bs 6.430,00');
     expect(within(aside).getByText('Gastos del período').parentElement).toHaveTextContent('− Bs 215,00');
     // 800 + 6.430 − 215: the commission of Bs 1.461,60 is inside no part of it (S9).
@@ -779,7 +1203,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
   it('states that only the batteries of the period pay the commission', async () => {
     const h = server({ status: 'proposed', product: true });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const commission = within(rail()).getByText('Comisión del período').closest('.closing-group')!;
     // The commission is paid on the battery lines of the settled window, so the acta states that base
     // on a line of its own and the note never claims the whole sale pays again (S1, S5).
@@ -795,31 +1219,33 @@ describe('the numbers rail (S8, S9, S13)', () => {
   it('reports QR as money collected outside the drawer and never adds it to the till', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
-    const electronic = within(aside).getByText('Electrónico · fuera de la caja').closest('.closing-group')!;
+    const electronic = within(aside).getByText('Electrónico fuera de caja').closest('.closing-group')!;
     expect(within(electronic as HTMLElement).getByText('QR').parentElement).toHaveTextContent('Bs 2.760,00');
     expect(within(electronic as HTMLElement).getByText('Tarjeta').parentElement).toHaveTextContent('Bs 3.240,00');
     expect(within(aside).getByText('Caja esperada').parentElement).not.toHaveTextContent('2.760,00');
     expect(within(aside).getByText('Caja contada').parentElement).not.toHaveTextContent('2.760,00');
-    // The block is read with the drawer it explains, before the commission it is calculated over:
-    // the warehouse sees the QR amount while it counts, not after scrolling past the fund (S13).
+    // The commission block is read before the electronic collection it is calculated over: the
+    // warehouse sees the rate first and the QR amount right after, neither below the fund (S13).
     const commission = within(aside).getByText('Comisión del período').closest('.closing-group')!;
-    expect(electronic.compareDocumentPosition(commission) & Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(commission.compareDocumentPosition(electronic) & Node.DOCUMENT_POSITION_FOLLOWING)
       .toBeTruthy();
   });
 
   it('takes the fund out of the counted drawer and leaves the difference alone', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     expect(within(aside).getByText('Caja contada').parentElement).toHaveTextContent('Bs 6.980,00');
-    expect(within(aside).getByText('Fondo que queda en la caja').parentElement).toHaveTextContent('− Bs 900,00');
+    const fundRow = within(aside).getAllByText('Fondo que queda en la caja')
+      .find(element => element.closest('.closing-summary'))!;
+    expect(fundRow.parentElement).toHaveTextContent('− Bs 900,00');
     expect(within(aside).getByText('Te llevás al Almacén').parentElement).toHaveTextContent('Bs 6.080,00');
     // The difference of the drawer is not discounted from the fund nor absorbed by anything. The
     // drawer's block is scoped because the envelope below it publishes its own difference (S1, S8).
-    const drawer = within(aside).getByText('Caja').closest('.closing-group') as HTMLElement;
+    const drawer = within(aside).getByText('Diferencia').closest('.closing-diffbox') as HTMLElement;
     expect(within(drawer).getByText('− Bs 35,00')).toBeInTheDocument();
     expect(within(drawer).getByText('Faltante')).toBeInTheDocument();
   });
@@ -827,10 +1253,9 @@ describe('the numbers rail (S8, S9, S13)', () => {
 
 describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
   // The envelope lives in the scrap tab, beside the material sheet it bought (S10, S13).
-  const envelope = () => within(chatarraRail()).getByText('Fondo de compras')
-    .closest('.closing-group') as HTMLElement;
-  const countedField = () => screen.getByLabelText('Fondo contado (Bs)');
-  const newField = () => screen.getByLabelText('Monto nuevo que dejás (Bs)');
+  const envelope = () => within(chatarraRail()).getByRole('region', { name: 'Fondo de compras' });
+  const countedField = () => screen.getByLabelText('Lo que contaste en el fondo');
+  const newField = () => screen.getByLabelText('Lo que dejás en el fondo');
 
   it('shows the inherited balance, the purchases and the expectation of the envelope', async () => {
     const h = server();
@@ -846,7 +1271,7 @@ describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
     expect(within(group).getByText('Compras del período').parentElement)
       .toHaveTextContent('− Bs 1.621,00');
     // 2.000,00 inherited − 1.621,00 spent in cash: the envelope's own identity (S3).
-    expect(within(group).getByText('Fondo esperado').parentElement).toHaveTextContent('Bs 379,00');
+    expect(within(group).getAllByText('Fondo esperado').find(el => el.tagName === 'DT')!.parentElement).toHaveTextContent('Bs 379,00');
     // The envelope is settled apart from the till, and it says so where the warehouse reads it.
     expect(group).toHaveTextContent(/sobre aparte/i);
     expect(group).toHaveTextContent(/ninguna venta lo alimenta/i);
@@ -871,7 +1296,7 @@ describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
     const h = server();
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     openScrapTab();
     fireEvent.change(countedField(), { target: { value: '375,00' } });
@@ -926,83 +1351,63 @@ describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
   });
 });
 
-describe('the two tabs and the three balances (S10, S13)', () => {
-  it('opens on the cash tab and switches with the mouse, one panel at a time', async () => {
+describe('the four workspace tabs and the band (S6, S10, S13, S16)', () => {
+  it('opens on the count panel and switches panels with the mouse, one at a time', async () => {
     const h = server();
     await ready(h);
     await sheet();
+    const tabs = within(tabList()).getAllByRole('tab');
+    expect(tabs).toHaveLength(3);
+    expect(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('aria-controls', 'closing-panel-conteo');
+    expect(within(tabList()).getByRole('tab', { name: /^Caja y fondo/ }))
+      .toHaveAttribute('aria-controls', 'closing-panel-caja');
+    expect(within(tabList()).getByRole('tab', { name: /^Materiales/ }))
+      .toHaveAttribute('aria-controls', 'closing-panel-materiales');
+    expect(screen.getByRole('tabpanel', { name: /^Conteo de baterías/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^Materiales rendidos/ })).not.toBeInTheDocument();
+    openCashTab();
     expect(cashTab()).toHaveAttribute('aria-selected', 'true');
-    expect(cashTab()).toHaveAttribute('tabindex', '0');
-    expect(cashTab()).toHaveAttribute('aria-controls', 'closing-panel-caja');
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'false');
-    expect(scrapTab()).toHaveAttribute('tabindex', '-1');
-    expect(scrapTab()).toHaveAttribute('aria-controls', 'closing-panel-chatarra');
-    expect(screen.getByRole('tabpanel', { name: 'Caja' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Materiales rendidos' })).not.toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Números de la caja' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Números del fondo de compras' }))
+      .toBeInTheDocument();
     openScrapTab();
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
     expect(cashTab()).toHaveAttribute('aria-selected', 'false');
     expect(await materials()).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Conteo de stock' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Conteo de baterías' })).not.toBeInTheDocument();
     // One document, one closure, one acceptance: the tabs are navigation, never two life cycles
     // (S10), so switching between them writes nothing at all.
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+    expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
-    openCashTab();
-    expect(await sheet()).toBeInTheDocument();
   });
 
-  it('moves between the tabs with the arrows and takes the focus with it', async () => {
+  it('moves between the offered tabs with the arrows and keeps Home and End in bounds (S6)', async () => {
     const h = server();
     await ready(h);
     await sheet();
-    cashTab().focus();
+    const begun = within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ });
+    begun.focus();
     fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(scrapTab());
-    fireEvent.keyDown(tabList(), { key: 'ArrowLeft' });
     expect(cashTab()).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(cashTab());
-    // The arrows wrap around the two tabs, and nothing else moves the selection.
+    fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(materialsTab());
+    fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
+    expect(begun).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tabList(), { key: 'ArrowLeft' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tabList(), { key: 'Home' });
+    expect(begun).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tabList(), { key: 'End' });
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tabList(), { key: 'Enter' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
-  });
-
-  it('states the three balances above the tabs and takes each one to its own tab', async () => {
-    const h = server();
-    await ready(h);
-    await sheet();
-    const balances = () => within(balanceStrip()).getAllByRole('button');
-    expect(balances().map(button => button.textContent)).toEqual([
-      expect.stringContaining('Caja operativa'), expect.stringContaining('Fondo de compras'),
-      expect.stringContaining('Materiales')]);
-    // An amount nobody counted says so instead of showing a zero.
-    expect(balances()[0]).toHaveTextContent('Sin contar');
-    expect(balances()[1]).toHaveTextContent('Sin contar');
-    // The materials are named in their own unit and never summed with the money (S13).
-    expect(balances()[2]).toHaveTextContent('2 cuentas con diferencia');
-    expect(balances()[0]).toHaveAttribute('aria-pressed', 'true');
-    expect(balances()[1]).toHaveAttribute('aria-pressed', 'false');
-    // A difference of the drawer is stated in the strip and marked on its tab, in words (S13).
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '795,00' } });
-    expect(balances()[0]).toHaveTextContent('− Bs 5,00');
-    expect(balances()[0]).toHaveTextContent('contada 795,00 · esperada 800,00');
-    expect(cashTab()).toHaveTextContent('− Bs 5,00');
-    expect(scrapTab()).toHaveTextContent('2 cuentas con diferencia');
-    // Every balance selects the tab it belongs to, and both accounts of the scrap tab agree on it.
-    fireEvent.click(balances()[1]);
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
-    expect(balances()[1]).toHaveAttribute('aria-pressed', 'true');
-    expect(balances()[2]).toHaveAttribute('aria-pressed', 'true');
-    expect(balances()[0]).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(balances()[0]);
-    expect(cashTab()).toHaveAttribute('aria-selected', 'true');
-    expect(balances()[0]).toHaveAttribute('aria-pressed', 'true');
-    expect(balances()[1]).toHaveAttribute('aria-pressed', 'false');
-    expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
   });
 
   it('offers the corrections tab only on a closed settlement (S16)', async () => {
@@ -1010,85 +1415,177 @@ describe('the two tabs and the three balances (S10, S13)', () => {
     await ready(h);
     await sheet();
     // A live settlement has no corrections at all, so the tab is not offered and nothing of the
-    // corrections panel is in the document: the sheets keep the room it used to take.
-    expect(within(tabList()).getAllByRole('tab')).toHaveLength(2);
+    // corrections panel is in the document: the panels keep the room it used to take.
+    expect(within(tabList()).getAllByRole('tab')).toHaveLength(3);
     expect(within(tabList()).queryByRole('tab', { name: /^Correcciones/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Correcciones de la rendición' })).not.toBeInTheDocument();
     expect(document.getElementById('closing-panel-correcciones')).toBeNull();
     // The arrows never select a tab the settlement does not offer.
+    openCashTab();
     cashTab().focus();
     fireEvent.keyDown(tabList(), { key: 'ArrowLeft' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(scrapTab());
-    expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
+    expect(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement)
+      .toBe(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }));
+    expect(screen.queryByRole('region', { name: 'Correcciones de la rendición' })).not.toBeInTheDocument();
   });
 
   it('keeps the corrections of a closed settlement behind their own tab (S16)', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await sheet();
-    expect(within(tabList()).getAllByRole('tab')).toHaveLength(3);
+    expect(within(tabList()).getAllByRole('tab')).toHaveLength(4);
     expect(correctionsTab()).toHaveAttribute('aria-selected', 'false');
     expect(correctionsTab()).toHaveAttribute('tabindex', '-1');
     expect(correctionsTab()).toHaveAttribute('aria-controls', 'closing-panel-correcciones');
     // The panel is behind the tab: on any other tab it is not in the document at all.
-    expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Correcciones de la rendición' })).not.toBeInTheDocument();
     await openCorrectionsTab();
     expect(correctionsTab()).toHaveAttribute('aria-selected', 'true');
     expect(correctionsTab()).toHaveAttribute('tabindex', '0');
-    const panel = screen.getByRole('region', { name: 'Correcciones del cierre' });
+    const panel = screen.getByRole('region', { name: 'Correcciones de la rendición' });
     expect(within(panel).getByText(/El cierre no tiene correcciones/)).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Proponer corrección' })).toBeDisabled();
+    // The trigger opens the wide drawer: the tab itself carries no inline form (T8).
+    expect(within(panel).getByRole('button', { name: 'Proponer corrección' })).toBeEnabled();
+    expect(within(panel).queryByLabelText('Motivo de la corrección')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('textbox')).not.toBeInTheDocument();
     // One document, one closure: opening the tab writes nothing.
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
-    // The arrows walk the three tabs and wrap around, taking the focus with them.
+    // The arrows walk the four tabs and wrap around, taking the focus with them.
     openCashTab();
     cashTab().focus();
     fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
-    expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
     expect(correctionsTab()).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(correctionsTab());
     fireEvent.keyDown(tabList(), { key: 'ArrowRight' });
-    expect(cashTab()).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(cashTab());
-  });
-
-  // The strip is the promise the heading makes — "los números del cierre quedan siempre a la
-  // vista" — so the row that compacts it keeps all three parts of every account: what the account
-  // is, what it reads today and what that reading is made of. The one part of this that a browser
-  // alone can state is the layout: jsdom lays nothing out, so the height of the row and the room it
-  // leaves to the material sheet below are not asserted here.
-  it('states the title, the reading and the detail of each balance in its own card', async () => {
-    const h = server();
-    await ready(h);
-    await sheet();
-    const cards = within(balanceStrip()).getAllByRole('button');
-    expect(cards).toHaveLength(3);
-    const parts = (card: HTMLElement) => [...card.children]
-      .map(part => `${part.tagName} ${part.textContent}`);
-    expect(parts(cards[0])).toEqual([
-      'SMALL Caja operativa', 'STRONG Sin contar', 'EM esperada 800,00']);
-    expect(parts(cards[1])).toEqual([
-      'SMALL Fondo de compras', 'STRONG Sin contar', 'EM esperado 379,00']);
-    // The third account is read in its own unit and names what each kind of its sheet reads.
-    expect(parts(cards[2])).toEqual([
-      'SMALL Materiales', 'STRONG 2 cuentas con diferencia',
-      'EM baterías usadas − 1 unidad · chatarra − 4,300 kg']);
+    expect(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement)
+      .toBe(within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }));
   });
 });
 
-describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
+describe('the material sheet of the Materials tab (S9)', () => {
   const table = async (name: string) => within(await materials()).getByRole('table', { name });
   const materialSearch = async () => within(await materials())
-    .getByLabelText('Buscar en la planilla de materiales');
+    .getByLabelText('Buscar variante o material');
+  const usedInput = (used: HTMLElement, model: string) =>
+    within(used).getByLabelText(`Contadas de ${model}`);
+  const scrapInput = (scrap: HTMLElement, material: string) =>
+    within(scrap).getByLabelText(`Contadas kg de ${material}`);
 
-  // The sheet starts as high as the screen allows, so the paragraph that reads the shelf's baseline
-  // sits under the region instead of above it: it costs the rows the region needs. It is the same
-  // block and the same words — a paragraph of the panel, never a tooltip and never a caption folded
-  // away — and the region does not move it out of the panel. (Where it lands on the screen, and the
-  // height it leaves the region, only a browser states.)
-  it('keeps the shelf baseline readable inside the panel, under the region (S7)', async () => {
+  it('states the branch heading and the honest subtitle over the two real tables (S9)', async () => {
+    const h = server();
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const panel = await materials();
+    expect(within(panel).getByRole('heading', { name: 'Materiales rendidos · Sopocachi' }))
+      .toBeInTheDocument();
+    expect(within(panel).getByText(
+      'Las compradas vienen de la rendición de la sucursal; acá sólo se escriben las cantidades contadas.'))
+      .toBeInTheDocument();
+    // S9 deviation: the model has no received quantities, so the screen never invents them.
+    expect(document.body).not.toHaveTextContent(/recibidas/i);
+    expect(document.body).not.toHaveTextContent(/sin recibir/i);
+    expect(within(panel).getByRole('heading', { name: 'Baterías usadas rendidas' }))
+      .toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { name: 'Chatarra rendida' })).toBeInTheDocument();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    expect(used.querySelector('caption')).toHaveTextContent('Baterías usadas rendidas');
+    expect(scrap.querySelector('caption')).toHaveTextContent('Chatarra rendida');
+    for (const heading of ['Variante', 'Compradas', 'Contadas (escribí acá)', 'Diferencia', 'Estado']) {
+      expect(within(used).getByRole('columnheader', { name: heading })).toBeInTheDocument();
+    }
+    for (const heading of ['Material', 'Compradas (kg)', 'Contadas (escribí acá)', 'Diferencia', 'Estado']) {
+      expect(within(scrap).getByRole('columnheader', { name: heading })).toBeInTheDocument();
+    }
+    const missing = usedInput(used, '31-100').closest('tr')!;
+    expect(within(missing).getByText('Diferencia')).toBeInTheDocument();
+    const matching = usedInput(used, '24F-45').closest('tr')!;
+    expect(within(matching).getByText('Contada')).toBeInTheDocument();
+    expect(missing).toHaveAttribute('data-state', 'diff');
+    expect(matching).toHaveAttribute('data-state', 'ok');
+  });
+
+  it('searches both tables with case-insensitive text and narrows each total to the visible rows (S9)', async () => {
+    const h = server();
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    const reads = h.calls.length;
+    fireEvent.change(await materialSearch(), { target: { value: '31' } });
+    expect(usedInput(used, '31-100')).toBeInTheDocument();
+    expect(within(used).queryByLabelText('Contadas de 24F-45')).not.toBeInTheDocument();
+    expect(within(scrap).queryByLabelText('Contadas kg de Cobre')).not.toBeInTheDocument();
+    expect(used.querySelector('tbody tr')).toHaveTextContent('31-100');
+    // The total row is the total of the rows that remain visible, never the whole sheet under one row.
+    const usedTotal = used.querySelector('tfoot')!;
+    expect(usedTotal).toHaveTextContent('9');
+    expect(usedTotal).toHaveTextContent('8');
+    expect(usedTotal).toHaveTextContent('−1');
+    expect(scrap.querySelector('tfoot')).toBeNull();
+    // A scrap row answers to its material in any case the operator writes it.
+    fireEvent.change(await materialSearch(), { target: { value: 'PLOMO' } });
+    expect(scrapInput(scrap, 'Plomo')).toBeInTheDocument();
+    expect(within(scrap).queryByLabelText('Contadas kg de Cobre')).not.toBeInTheDocument();
+    expect(within(used).queryByLabelText('Contadas de 31-100')).not.toBeInTheDocument();
+    const scrapTotal = scrap.querySelector('tfoot')!;
+    expect(scrapTotal).toHaveTextContent('84,500 kg');
+    expect(scrapTotal).toHaveTextContent('80,200 kg');
+    expect(scrapTotal).toHaveTextContent('−4,300');
+    expect(used.querySelector('tfoot')).toBeNull();
+    // The filter is local: the sheet is already here, so nothing is read from the server again.
+    expect(h.calls).toHaveLength(reads);
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+    // An empty search brings the whole sheet back, its totals with the numbers they always had.
+    fireEvent.change(await materialSearch(), { target: { value: '' } });
+    expect(usedInput(used, '24F-45')).toBeInTheDocument();
+    expect(scrapInput(scrap, 'Cobre')).toBeInTheDocument();
+    const restoredUsed = used.querySelector('tfoot')!;
+    expect(restoredUsed).toHaveTextContent('27');
+    expect(restoredUsed).toHaveTextContent('26');
+    expect(restoredUsed).toHaveTextContent('−1');
+    const restoredScrap = scrap.querySelector('tfoot')!;
+    expect(restoredScrap).toHaveTextContent('108,750 kg');
+    expect(restoredScrap).toHaveTextContent('104,450 kg');
+  });
+
+  it('folds accents in the search while keeping whitespace and an invalid term harmless (S9)', async () => {
+    const h = server({ accentedMaterials: true });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    fireEvent.change(await materialSearch(), { target: { value: 'acido' } });
+    expect(scrapInput(scrap, 'Ácido')).toBeInTheDocument();
+    expect(within(scrap).queryByLabelText('Contadas kg de Plástico')).not.toBeInTheDocument();
+    expect(within(used).queryByLabelText('Contadas de 24F-45')).not.toBeInTheDocument();
+    fireEvent.change(await materialSearch(), { target: { value: 'PLASTICO' } });
+    expect(scrapInput(scrap, 'Plástico')).toBeInTheDocument();
+    expect(within(scrap).queryByLabelText('Contadas kg de Ácido')).not.toBeInTheDocument();
+    // Whitespace is not a search: the sheet is whole and so are its totals.
+    fireEvent.change(await materialSearch(), { target: { value: '   ' } });
+    expect(usedInput(used, '24F-45')).toBeInTheDocument();
+    expect(used.querySelector('tfoot')).toHaveTextContent('27');
+    expect(scrap.querySelector('tfoot')).toHaveTextContent('108,750 kg');
+    // A term the sheet refuses leaves the sheet and its totals as they are.
+    fireEvent.change(await materialSearch(), { target: { value: 'x'.repeat(129) } });
+    expect(within(await materials()).getByRole('alert'))
+      .toHaveTextContent('La búsqueda admite hasta 128 bytes UTF-8');
+    expect(used.querySelector('tfoot')).toHaveTextContent('27');
+    expect(scrap.querySelector('tfoot')).toHaveTextContent('108,750 kg');
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+  });
+
+  it('keeps the shelf baseline readable inside the panel, under the regions (S7, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
@@ -1096,115 +1593,50 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     const panel = await materials();
     const help = within(panel).getByText(closingMaterialShelfHelp);
     expect(help.tagName).toBe('P');
-    const region = within(panel).getByRole('table', { name: 'Baterías usadas · unidades por modelo' });
+    const region = within(panel).getByRole('table', { name: 'Baterías usadas rendidas' });
     expect(region.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('searches the sheet by the model or the material of each row, without touching its totals (S7, S8)', async () => {
+  it('shows the artboard help with the button that switches to Caja y fondo (S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    const scrap = await table('Chatarra · kilogramos por material');
-    const reads = h.calls.length;
-    // A used row answers to its model: the term narrows what the table shows and nothing else.
-    fireEvent.change(await materialSearch(), { target: { value: '31' } });
-    expect(within(used).getByLabelText('Contadas modelo 31-100')).toBeInTheDocument();
-    expect(within(used).queryByLabelText('Contadas modelo 24F-45')).not.toBeInTheDocument();
-    expect(within(scrap).queryByLabelText('Contados kg de Cobre')).not.toBeInTheDocument();
-    // A scrap row answers to the name of its material, in any case the operator writes it.
-    fireEvent.change(await materialSearch(), { target: { value: 'plomo' } });
-    expect(within(scrap).getByLabelText('Contados kg de Plomo')).toBeInTheDocument();
-    expect(within(scrap).queryByLabelText('Contados kg de Cobre')).not.toBeInTheDocument();
-    expect(within(used).queryByLabelText('Contadas modelo 31-100')).not.toBeInTheDocument();
-    // A kind's total is the reading of the whole sheet and never of the rows the search left, so
-    // under a narrowed sheet it is not rendered at all: it would read as the sum of those rows (S8).
-    expect(used.querySelector('tfoot')).toBeNull();
-    expect(scrap.querySelector('tfoot')).toBeNull();
-    // The filter is local: the sheet is already here, so nothing is read from the server again (S8).
-    expect(h.calls).toHaveLength(reads);
+    const panel = await materials();
+    const help = within(panel).getByText(
+      'La chatarra se pesa acá; lo comprado sale del fondo de compras, no de la caja del período. La sucursal rinde lo comprado y el almacén escribe acá las cantidades contadas.');
+    expect(help.tagName).toBe('P');
+    const button = within(panel).getByRole('button', { name: 'Ver Caja y fondo' });
+    fireEvent.click(button);
+    expect(cashTab()).toHaveAttribute('aria-selected', 'true');
+    expect(materialsTab()).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('tabpanel', { name: /^Caja y fondo/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^Materiales rendidos/ })).not.toBeInTheDocument();
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
-    // An empty search brings the whole sheet back, its totals with the numbers they always had.
-    fireEvent.change(await materialSearch(), { target: { value: '' } });
-    expect(within(used).getByLabelText('Contadas modelo 24F-45')).toBeInTheDocument();
-    expect(within(scrap).getByLabelText('Contados kg de Cobre')).toBeInTheDocument();
-    const usedTotal = used.querySelector('tfoot')!;
-    expect(usedTotal).toHaveTextContent('27');
-    expect(usedTotal).toHaveTextContent('26');
-    const scrapTotal = scrap.querySelector('tfoot')!;
-    expect(scrapTotal).toHaveTextContent('108,750 kg');
-    expect(scrapTotal).toHaveTextContent('104,450 kg');
+    expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
   });
 
-  it('renders no total row while the search narrows the sheet and the same ones when it clears (S8)', async () => {
+  it('scrolls inside its own region and walks its counted cells with the arrows (S7, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    const scrap = await table('Chatarra · kilogramos por material');
-    const usedTotal = () => used.querySelector('tfoot');
-    const scrapTotal = () => scrap.querySelector('tfoot');
-    // Before any search each kind states the total of its whole sheet.
-    expect(usedTotal()).toHaveTextContent('27');
-    expect(usedTotal()).toHaveTextContent('26');
-    expect(scrapTotal()).toHaveTextContent('108,750 kg');
-    expect(scrapTotal()).toHaveTextContent('104,450 kg');
-    // A term that leaves one row out of the used kind takes the totals out with it: six rows under
-    // a row that reads 300 would say those six sum 300.
-    fireEvent.change(await materialSearch(), { target: { value: '31' } });
-    expect(within(used).getByLabelText('Contadas modelo 31-100')).toBeInTheDocument();
-    expect(usedTotal()).toBeNull();
-    expect(scrapTotal()).toBeNull();
-    // Whitespace is not a search: the sheet is whole and so are its totals.
-    fireEvent.change(await materialSearch(), { target: { value: '   ' } });
-    expect(within(used).getByLabelText('Contadas modelo 24F-45')).toBeInTheDocument();
-    expect(usedTotal()).toHaveTextContent('27');
-    expect(scrapTotal()).toHaveTextContent('108,750 kg');
-    // An empty search brings the very same numbers back, never a total recomputed over the rows it
-    // shows, and a search the sheet refuses leaves the sheet and its totals as they are.
-    fireEvent.change(await materialSearch(), { target: { value: '' } });
-    expect(usedTotal()).toHaveTextContent('27');
-    expect(usedTotal()).toHaveTextContent('26');
-    expect(scrapTotal()).toHaveTextContent('108,750 kg');
-    expect(scrapTotal()).toHaveTextContent('104,450 kg');
-    fireEvent.change(await materialSearch(), { target: { value: 'x'.repeat(129) } });
-    expect(within(await materials()).getByRole('alert'))
-      .toHaveTextContent('La búsqueda admite hasta 128 bytes UTF-8');
-    expect(usedTotal()).toHaveTextContent('27');
-    expect(scrapTotal()).toHaveTextContent('108,750 kg');
-    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
-  });
-
-  it('scrolls inside its own region and walks its counted cells with the arrows (S7, S8)', async () => {
-    const h = server();
-    await ready(h);
-    await sheet();
-    openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    const scrap = await table('Chatarra · kilogramos por material');
-    // The sheet has no line bound of its own, so a long one scrolls inside its own region instead
-    // of pushing the page down: the same wrapper the count sheet already uses, plus the material
-    // class the region's own scrollbar and height are stated on (S7, S8).
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
     expect(used.closest('.closing-table-wrap')).not.toBeNull();
     expect(scrap.closest('.closing-table-wrap')).not.toBeNull();
-    // What jsdom can honestly assert here is the hook the stylesheet rides on, never a layout: the
-    // region's visible scrollbar and the room the action bar needs are verified in a real browser.
     expect(used.closest('.closing-table-wrap.closing-materials-wrap')).not.toBeNull();
     expect(scrap.closest('.closing-table-wrap.closing-materials-wrap')).not.toBeNull();
     expect((await materials()).closest('.closing-panel')?.className)
       .toBe('closing-panel closing-materials-panel');
-    // The arrows walk the counted cells of a kind in the order its table shows them.
-    const first = within(used).getByLabelText('Contadas modelo 24F-45');
-    const second = within(used).getByLabelText('Contadas modelo 27-60');
-    const third = within(used).getByLabelText('Contadas modelo 31-100');
+    const first = usedInput(used, '24F-45');
+    const second = usedInput(used, '27-60');
+    const third = usedInput(used, '31-100');
     first.focus();
     fireEvent.keyDown(first, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(second);
     fireEvent.keyDown(second, { key: 'Enter' });
     expect(document.activeElement).toBe(third);
-    // The last cell of a kind and the first one do not wrap around: moving never jumps rows.
     fireEvent.keyDown(third, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(third);
     fireEvent.keyDown(third, { key: 'ArrowUp' });
@@ -1213,9 +1645,8 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(first);
-    // The scrap table walks its own cells the same way, in the unit it counts.
-    const cobre = within(scrap).getByLabelText('Contados kg de Cobre');
-    const aluminio = within(scrap).getByLabelText('Contados kg de Aluminio');
+    const cobre = scrapInput(scrap, 'Cobre');
+    const aluminio = scrapInput(scrap, 'Aluminio');
     cobre.focus();
     fireEvent.keyDown(cobre, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(aluminio);
@@ -1224,102 +1655,148 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
-  it('renders both tables with their totals and the sign of every difference (S8)', async () => {
+  it('orders pending rows first in both tables, states them Sin contar and counts them when typed (S9)', async () => {
+    const h = server({ pendingMaterials: true });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    const usedRows = Array.from(used.querySelectorAll('tbody tr'));
+    expect(usedRows.map(row => row.getAttribute('data-material-key')))
+      .toEqual(['used:27-60', 'used:24F-45', 'used:31-100']);
+    const scrapRows = Array.from(scrap.querySelectorAll('tbody tr'));
+    expect(scrapRows.map(row => row.getAttribute('data-material-key')))
+      .toEqual(['scrap:4', 'scrap:1', 'scrap:2', 'scrap:3']);
+    // Every pending row is amber, empty and says Sin contar; the counted rows state their result.
+    expect(usedRows[0]).toHaveAttribute('data-state', 'pending');
+    expect(usedRows[0]).toHaveTextContent('Sin contar');
+    expect(usedInput(used, '27-60')).toHaveValue('');
+    expect(scrapRows[0]).toHaveAttribute('data-state', 'pending');
+    expect(scrapRows[0]).toHaveTextContent('Sin contar');
+    expect(scrapInput(scrap, 'Bronce')).toHaveValue('');
+    expect(used.querySelector('tfoot')).toHaveTextContent('Sin contar');
+    expect(scrap.querySelector('tfoot')).toHaveTextContent('Sin contar');
+    // Typing the pending row counts it without moving it out of the pending-first order.
+    fireEvent.change(usedInput(used, '27-60'), { target: { value: '12' } });
+    const typedRow = usedInput(used, '27-60').closest('tr')!;
+    expect(typedRow).toHaveAttribute('data-state', 'ok');
+    expect(within(typedRow).getByText('Contada')).toBeInTheDocument();
+    expect(usedRows[0]).toBe(typedRow);
+    expect(used.querySelector('tfoot')).toHaveTextContent('26');
+    expect(used.querySelector('tfoot')).toHaveTextContent('−1');
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+  });
+
+  it('renders both tables with their totals and the sign of every difference (S8, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    expect(within(used).getByText('Modelo')).toBeInTheDocument();
-    expect(within(used).getByText('Compradas')).toBeInTheDocument();
-    expect(within(used).getByText('Contadas')).toBeInTheDocument();
-    const missing = within(used).getByLabelText('Contadas modelo 31-100').closest('tr')!;
+    const used = await table('Baterías usadas rendidas');
+    const missing = usedInput(used, '31-100').closest('tr')!;
     expect(within(missing).getByText('9')).toBeInTheDocument();
-    expect(within(missing).getByLabelText('Contadas modelo 31-100')).toHaveValue('8');
+    expect(usedInput(used, '31-100')).toHaveValue('8');
     expect(within(missing).getByText('−1')).toBeInTheDocument();
-    // The total row of a kind sums its own kind only, and only when it has more than one line.
+    expect(within(missing).getByText('Diferencia')).toBeInTheDocument();
     const usedTotal = used.querySelector('tfoot')!;
     expect(usedTotal).toHaveTextContent('27');
     expect(usedTotal).toHaveTextContent('26');
     expect(usedTotal).toHaveTextContent('−1');
     expect(usedTotal).not.toHaveTextContent('kg');
-    const scrap = await table('Chatarra · kilogramos por material');
-    const plomo = within(scrap).getByLabelText('Contados kg de Plomo').closest('tr')!;
+    const scrap = await table('Chatarra rendida');
+    const plomo = scrapInput(scrap, 'Plomo').closest('tr')!;
     expect(within(plomo).getByText('84,500 kg')).toBeInTheDocument();
-    expect(within(plomo).getByLabelText('Contados kg de Plomo')).toHaveValue('80,200');
+    expect(scrapInput(scrap, 'Plomo')).toHaveValue('80,200');
     expect(within(plomo).getByText('−4,300')).toBeInTheDocument();
+    expect(within(plomo).getByText('Diferencia')).toBeInTheDocument();
     // A line that coincides shows a dash, never a zero dressed as a difference.
-    expect(within(scrap).getByLabelText('Contados kg de Cobre').closest('tr')).toHaveTextContent('—');
+    expect(scrapInput(scrap, 'Cobre').closest('tr')).toHaveTextContent('—');
+    expect(within(scrapInput(scrap, 'Cobre').closest('tr')!).getByText('Contada'))
+      .toBeInTheDocument();
     const scrapTotal = scrap.querySelector('tfoot')!;
     expect(scrapTotal).toHaveTextContent('108,750 kg');
     expect(scrapTotal).toHaveTextContent('104,450 kg');
     expect(scrapTotal).toHaveTextContent('−4,300');
-    // A kilogram and a unit are never added together: each total row stays in its own kind.
     expect(scrapTotal).not.toHaveTextContent('26');
     expect(usedTotal).not.toHaveTextContent('108,750');
-    // What was counted goes to the warehouse and the branch starts the next period at zero (S9).
     expect(await materials()).toHaveTextContent(
       'Se lleva todo lo contado: 26 usadas y 104,450 kg de chatarra.');
     expect(await materials()).toHaveTextContent(/la sucursal queda en cero/);
   });
 
-  it('reads the typed counts and the difference they leave, in the unit of the line (S8)', async () => {
+  it('reads the typed counts and the difference they leave, in the unit of the line (S8, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    fireEvent.change(within(used).getByLabelText('Contadas modelo 31-100'),
-      { target: { value: '11' } });
-    const row = within(used).getByLabelText('Contadas modelo 31-100').closest('tr')!;
+    const used = await table('Baterías usadas rendidas');
+    fireEvent.change(usedInput(used, '31-100'), { target: { value: '11' } });
+    const row = usedInput(used, '31-100').closest('tr')!;
     expect(within(row).getByText('+2')).toBeInTheDocument();
+    expect(within(row).getByText('Diferencia')).toBeInTheDocument();
     expect(used.querySelector('tfoot')).toHaveTextContent('+2');
     // A fraction of a battery is not a count and is never typed into the cell.
-    fireEvent.change(within(used).getByLabelText('Contadas modelo 31-100'),
-      { target: { value: '7,5' } });
-    expect(within(used).getByLabelText('Contadas modelo 31-100')).toHaveValue('11');
-    const scrap = await table('Chatarra · kilogramos por material');
+    fireEvent.change(usedInput(used, '31-100'), { target: { value: '7,5' } });
+    expect(usedInput(used, '31-100')).toHaveValue('11');
+    const scrap = await table('Chatarra rendida');
     // A weight is typed with the decimal comma of the screen; the dot is not a separator here.
-    fireEvent.change(within(scrap).getByLabelText('Contados kg de Plomo'),
-      { target: { value: '84.5' } });
-    expect(within(scrap).getByLabelText('Contados kg de Plomo')).toHaveValue('80,200');
-    fireEvent.change(within(scrap).getByLabelText('Contados kg de Plomo'),
-      { target: { value: '84,5' } });
-    expect(within(scrap).getByLabelText('Contados kg de Plomo')).toHaveValue('84,5');
-    expect(within(scrap).getByLabelText('Contados kg de Plomo').closest('tr'))
-      .toHaveTextContent('—');
-    // Nothing of the draft left the screen.
+    fireEvent.change(scrapInput(scrap, 'Plomo'), { target: { value: '84.5' } });
+    expect(scrapInput(scrap, 'Plomo')).toHaveValue('80,200');
+    fireEvent.change(scrapInput(scrap, 'Plomo'), { target: { value: '84,5' } });
+    expect(scrapInput(scrap, 'Plomo')).toHaveValue('84,5');
+    expect(scrapInput(scrap, 'Plomo').closest('tr')).toHaveTextContent('—');
+    expect(within(scrapInput(scrap, 'Plomo').closest('tr')!).getByText('Contada'))
+      .toBeInTheDocument();
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
-  it('says plainly that the period bought no materials, instead of an empty table (S7)', async () => {
+  it('shows the counted cells disabled with their saved values on a read-only settlement (S6, S9)', async () => {
+    const h = server({ status: 'proposed' });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const used = await table('Baterías usadas rendidas');
+    const scrap = await table('Chatarra rendida');
+    expect(usedInput(used, '31-100')).toBeDisabled();
+    expect(usedInput(used, '31-100')).toHaveValue('8');
+    expect(scrapInput(scrap, 'Plomo')).toBeDisabled();
+    expect(scrapInput(scrap, 'Plomo')).toHaveValue('80,200');
+    for (const input of within(used).getAllByRole('textbox')) expect(input).toBeDisabled();
+    for (const input of within(scrap).getAllByRole('textbox')) expect(input).toBeDisabled();
+    expect(within(usedInput(used, '31-100').closest('tr')!).getByText('Diferencia'))
+      .toBeInTheDocument();
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+  });
+
+  it('says plainly that the period bought no materials, instead of an empty table (S9)', async () => {
     const h = server({ materials: 'empty' });
     await ready(h);
     await sheet();
     openScrapTab();
     const panel = await materials();
+    expect(within(panel).getByRole('heading', { name: 'Materiales rendidos · Sopocachi' }))
+      .toBeInTheDocument();
     expect(within(panel).getByText(/El período no compró materiales/)).toBeInTheDocument();
     expect(within(panel).queryByRole('table')).not.toBeInTheDocument();
-    // The balance and the tab say the same, and no marker is invented for a sheet that is empty.
     expect(within(balanceStrip()).getAllByRole('button')[2]).toHaveTextContent('Sin materiales');
-    expect(scrapTab()).not.toHaveTextContent('con diferencia');
+    expect(materialsTab()).not.toHaveTextContent('con diferencia');
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
-  it('posts the material counts beside the drawer, in the shape each kind takes (S8, S10)', async () => {
+  it('posts the material counts beside the drawer, in the shape each kind takes (S8, S9)', async () => {
     const h = server();
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
       { target: { value: '900,00' } });
     openScrapTab();
-    const used = await table('Baterías usadas · unidades por modelo');
-    fireEvent.change(within(used).getByLabelText('Contadas modelo 31-100'),
-      { target: { value: '7' } });
-    fireEvent.change(screen.getByLabelText('Contados kg de Plomo'), { target: { value: '80,1' } });
+    const used = await table('Baterías usadas rendidas');
+    fireEvent.change(usedInput(used, '31-100'), { target: { value: '7' } });
+    fireEvent.change(scrapInput(await table('Chatarra rendida'), 'Plomo'), { target: { value: '80,1' } });
     // The counts of the third account are unsaved work exactly like the drawer's, and the offer
-    // waits for them: one draft, one save, both sheets (S10).
+    // waits for them: one draft, one save, both sheets (S9, S10).
     expect(proposeButton()).toBeDisabled();
     expect(proposeButton()).toHaveAccessibleDescription(/cambios sin guardar/);
     expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
@@ -1333,10 +1810,36 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
       ] });
     // The drawer travelled in the same save, and the sheet on screen is now the server's own.
     expect(h.posts('/api/closings/1/cash')).toHaveLength(1);
-    const plomo = (await table('Chatarra · kilogramos por material'))
+    const plomo = (await table('Chatarra rendida'))
       .querySelector('[data-material-key="scrap:3"]')!;
     expect(within(plomo as HTMLElement).getByText('−4,400')).toBeInTheDocument();
     await waitFor(() => expect(proposeButton()).toBeEnabled());
+  });
+
+  it('paginates long material groups with the count sheet page sizes (S9)', async () => {
+    const h = server({ extraUsedMaterials: 30 });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const panel = await materials();
+    const used = await table('Baterías usadas rendidas');
+    expect(used.querySelectorAll('tbody tr')).toHaveLength(25);
+    const usedPager = within(panel)
+      .getByRole('navigation', { name: 'Paginación de baterías usadas rendidas' });
+    expect(within(usedPager).getByText('Mostrando 1–25 de 33 baterías usadas')).toBeInTheDocument();
+    const usedSize = within(usedPager).getByLabelText('Baterías usadas por página');
+    expect(Array.from(usedSize.querySelectorAll('option')).map(option => option.value))
+      .toEqual(['25', '50', '100']);
+    fireEvent.click(within(usedPager).getByRole('button', { name: 'Siguiente página' }));
+    expect(used.querySelectorAll('tbody tr')).toHaveLength(8);
+    expect(within(usedPager).getByText('Mostrando 26–33 de 33 baterías usadas')).toBeInTheDocument();
+    const scrapPager = within(panel)
+      .getByRole('navigation', { name: 'Paginación de chatarra rendida' });
+    expect(within(scrapPager).getByText('Mostrando 1–4 de 4 materiales')).toBeInTheDocument();
+    const scrapSize = within(scrapPager).getByLabelText('Materiales por página');
+    expect(Array.from(scrapSize.querySelectorAll('option')).map(option => option.value))
+      .toEqual(['25', '50', '100']);
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
   });
 
   it('never blocks the proposal for a material difference (S8)', async () => {
@@ -1351,7 +1854,7 @@ describe('the material sheet of the scrap tab (S7, S8, S9)', () => {
     expect(proposeButton()).toBeEnabled();
     expect(proposeButton()).toHaveAccessibleDescription(
       'La rendición se puede proponer: la caja está declarada.');
-    fireEvent.click(proposeButton());
+    await confirmPropose();
     await waitFor(() => expect(h.posts('/api/closings/1/propose')).toHaveLength(1));
     expect(await screen.findByText(/espera su aceptación o su rechazo/)).toBeInTheDocument();
     // The difference stays published after the offer: it is recorded, not corrected away.
@@ -1364,7 +1867,7 @@ describe('the drawer draft (S10)', () => {
     const h = server();
     const view = await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     fireEvent.change(screen.getByLabelText('Observación del cierre'), { target: { value: 'contado en persona' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
@@ -1375,8 +1878,8 @@ describe('the drawer draft (S10)', () => {
     view.unmount();
     // A reload: the same admin, the same settlement, and the draft the server already holds.
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
-    expect(screen.getByLabelText('Caja contada (Bs)')).toHaveValue('6.980,00');
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
+    expect(screen.getByLabelText('Lo que contaste en la caja')).toHaveValue('6.980,00');
     expect(screen.getByLabelText('Monto que dejás en la caja (Bs)')).toHaveValue('900,00');
     expect(screen.getByLabelText('Observación del cierre')).toHaveValue('contado en persona');
   });
@@ -1385,7 +1888,7 @@ describe('the drawer draft (S10)', () => {
     const h = server();
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     expect(proposeButton()).toBeDisabled();
     expect(proposeButton()).toHaveAccessibleDescription(
@@ -1401,7 +1904,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     await ready(h);
     await sheet();
     expect(contributionField()).toHaveValue('500,00');
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await screen.findByText(/Borrador guardado/);
@@ -1415,7 +1918,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
       const h = server({ bootstrap: true });
       await ready(h);
       await sheet();
-      fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '0,00' } });
+      fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
       fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
       // An empty till bounds the fund at zero, and the screen names the excess before the server.
       expect(proposeButton()).toBeDisabled();
@@ -1429,7 +1932,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
       await waitFor(() => expect(proposeButton()).toBeEnabled());
       expect(JSON.parse(String(h.posts('/api/closings/1/cash')[0].init.body))).toEqual({
         counted_cash: '0.00', contributed_cash: '500.00', closing_cash: '500.00', observation: '' });
-      fireEvent.click(proposeButton());
+      await confirmPropose();
       await waitFor(() => expect(h.posts('/api/closings/1/propose')).toHaveLength(1));
       expect(await screen.findByText(/espera su aceptación o su rechazo/)).toBeInTheDocument();
     });
@@ -1438,14 +1941,14 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     const h = server({ bootstrap: true });
     const view = await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '0,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
     fireEvent.change(contributionField(), { target: { value: '500,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await screen.findByText(/Borrador guardado/);
     view.unmount();
     await ready(h);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas · Sopocachi' });
+    await screen.findByRole('heading', { name: /^Sopocachi · / });
     // Reopening a saved draft does not silently zero the money the warehouse put in.
     expect(contributionField()).toHaveValue('500,00');
     expect(screen.getByLabelText('Monto que dejás en la caja (Bs)')).toHaveValue('500,00');
@@ -1457,7 +1960,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     const h = server({ bootstrap: true });
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '0,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
     fireEvent.change(contributionField(), { target: { value: '300,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     expect(proposeButton()).toBeDisabled();
@@ -1471,7 +1974,7 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     const h = server({ bootstrap: true });
     await ready(h);
     await sheet();
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '0,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
     fireEvent.change(contributionField(), { target: { value: '500,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     const aside = rail();
@@ -1484,23 +1987,34 @@ describe('the contribution the Admin declares (S10, S11)', () => {
     // Bs 0,00 counted + Bs 500,00 put in − Bs 500,00 left behind: nothing is taken out.
     expect(within(aside).getByText('Te llevás al Almacén').parentElement).toHaveTextContent('Bs 0,00');
     // The field that declares it says what it is, beside the fund and not among the cash facts.
-    expect(contributionField().closest('.closing-group')).toHaveTextContent(/no entra en la comisión/i);
+    expect(contributionField().closest('.closing-group')).toHaveTextContent(/no es venta ni comisión/i);
   });
 
   it('publishes the server refusal of the fund bound when the screen cannot tell it', async () => {
     const h = server({ refuse: { error: 'fund_exceeds_drawer', excess: '50.00' } });
     await ready(h);
     await completeTheSheet();
-    fireEvent.click(proposeButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    const dialog = await confirmPropose();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'El fondo supera la caja contada más el aporte en Bs 50,00: corregí el fondo.');
+    expect(proposeDialog()).toBeVisible();
   });
 });
 
-describe('corrections of a closed settlement (S16)', () => {
-  const corrections = () => screen.getByRole('region', { name: 'Correcciones del cierre' });
+describe('corrections of a closed settlement (S16, T8)', () => {
+  const corrections = () => screen.getByRole('region', { name: 'Correcciones de la rendición' });
   const proposeCorrection = () => within(corrections()).getByRole('button', { name: 'Proponer corrección' });
-  const reason = () => within(corrections()).getByLabelText('Motivo de la corrección');
+  const drawer = () => screen.getByRole('dialog', { name: 'Proponer una corrección' });
+  const reason = () => within(drawer()).getByLabelText('Motivo de la corrección');
+  const confirmCorrection = () => within(drawer())
+    .getByRole('button', { name: 'Enviar corrección a la sucursal' });
+  const cancelCorrection = () => within(drawer()).getByRole('button', { name: 'Cancelar' });
+  async function openCorrectionDrawer() {
+    const trigger = proposeCorrection();
+    trigger.focus();
+    fireEvent.click(trigger);
+    return screen.findByRole('dialog', { name: 'Proponer una corrección' });
+  }
 
   /** One accepted correction of the drawer: the warehouse counted Bs 6.950,00 and not Bs 6.980,00. */
   const acceptedDrawer = () => ({
@@ -1520,14 +2034,25 @@ describe('corrections of a closed settlement (S16)', () => {
     decided_by_account_id: null, decided_at: null, decision_reason: '', effects: [],
   });
 
-  it('offers nothing invented on a settlement with no correction', async () => {
+  it('shows the compact corrections panel with its empty text and no inline form', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     // The drawer of the closed settlement is the signed one, on the tab it always was.
     expect(within(rail()).getByText('Caja contada').parentElement).toHaveTextContent('Bs 6.980,00');
     await openCorrectionsTab();
-    const panel = await screen.findByRole('region', { name: 'Correcciones del cierre' });
+    const panel = await screen.findByRole('region', { name: 'Correcciones de la rendición' });
+    expect(within(panel).getByRole('heading', { name: 'Correcciones de la rendición' }))
+      .toBeInTheDocument();
+    expect(within(panel).getByText(/Una corrección queda pendiente hasta que la sucursal/))
+      .toBeInTheDocument();
     expect(within(panel).getByText(/El cierre no tiene correcciones/)).toBeInTheDocument();
+    // The trigger is the only entry to the form; the inline form is no longer in the tab.
+    const trigger = within(panel).getByRole('button', { name: 'Proponer corrección' });
+    expect(trigger).toBeEnabled();
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(within(panel).queryByLabelText('Motivo de la corrección')).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
     // No corrected figure is published when nothing was corrected: the numbers are the signed ones.
     expect(within(panel).queryByRole('table', { name: 'Números corregidos del cierre' }))
       .not.toBeInTheDocument();
@@ -1538,8 +2063,8 @@ describe('corrections of a closed settlement (S16)', () => {
     const h = server({ status: 'closed', countedCash: '6950.00', corrections: [acceptedDrawer()] });
     await ready(h);
     await openCorrectionsTab();
-    const panel = await screen.findByRole('region', { name: 'Correcciones del cierre' });
-    // The corrected figures are the table of the panel, inside the tab that carries them.
+    const panel = await screen.findByRole('region', { name: 'Correcciones de la rendición' });
+    // The corrected figures are the effects table of the panel, kept as it was.
     expect(within(panel).getByRole('table', { name: 'Números corregidos del cierre' }))
       .toBeInTheDocument();
     const row = within(panel).getByText('Caja contada').closest('.closing-correction-value')!;
@@ -1548,8 +2073,11 @@ describe('corrections of a closed settlement (S16)', () => {
     expect(within(row as HTMLElement).getByText('Bs 6.980,00')).toBeInTheDocument();
     expect(within(row as HTMLElement).getByText('Bs 6.950,00')).toBeInTheDocument();
     expect(within(row as HTMLElement).getByText('− Bs 30,00')).toBeInTheDocument();
-    // The correction that produced it is legible beside it, with its reason.
+    // The accepted correction is legible beside it, with the model's status label and its accounts.
     expect(within(panel).getByText('conté mal el cajón, faltaba plata')).toBeInTheDocument();
+    expect(within(panel).getByText('Aceptada')).toBeInTheDocument();
+    expect(within(panel).getByText(/Propuesta por/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Aceptada por/)).toBeInTheDocument();
     // The rail keeps the identities over the corrected drawer, never over the signed one: it lives
     // on the cash tab, so the drawer is read there, one panel at a time.
     openCashTab();
@@ -1558,39 +2086,122 @@ describe('corrections of a closed settlement (S16)', () => {
     expect(within(rail()).getByText('Te llevás al Almacén').parentElement).toHaveTextContent('Bs 6.050,00');
   });
 
-  it('will not propose a correction without a reason', async () => {
+  it('opens the wide drawer with every field, focus inside, and closes without writing', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
-    fireEvent.change(await within(corrections()).findByLabelText('Caja contada corregida (Bs)'),
-      { target: { value: '6.900,00' } });
-    expect(proposeCorrection()).toBeDisabled();
-    expect(proposeCorrection()).toHaveAccessibleDescription(/sin motivo no se puede proponer/);
+    const dialog = await openCorrectionDrawer();
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByRole('heading', { name: 'Proponer una corrección' })).toBeInTheDocument();
+    // The drawer takes the focus: the reason is the first field the operator writes.
+    expect(document.activeElement).toBe(within(dialog).getByLabelText('Motivo de la corrección'));
+    expect(within(dialog).getByLabelText('Motivo de la corrección')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Caja contada corregida (Bs)')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Comisión corregida (Bs)')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Fondo que queda corregido (Bs)')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Contado corregido de Bosch Power R · 110 Ah')).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Corrección de la planilla de materiales' }))
+      .toBeInTheDocument();
+    // Cancel closes without sending and returns focus to the trigger.
+    fireEvent.click(cancelCorrection());
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(proposeCorrection());
+    expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
+    // Escape closes the drawer exactly like the shared primitive does.
+    await openCorrectionDrawer();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(proposeCorrection());
+    // Backdrop click closes too, and never writes.
+    await openCorrectionDrawer();
+    fireEvent.click(drawer().parentElement!);
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(proposeCorrection());
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 
-  it('will not propose a correction that changes no value', async () => {
+  it('updates the review tables live as the correction fields change', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
-    fireEvent.change(await within(corrections()).findByLabelText('Motivo de la corrección'),
-      { target: { value: 'revisé todo y estaba bien' } });
-    expect(proposeCorrection()).toBeDisabled();
-    expect(proposeCorrection()).toHaveAccessibleDescription(/al menos un valor/);
+    const dialog = await openCorrectionDrawer();
+    const review = () => within(dialog)
+      .getByRole('table', { name: 'Qué cambiaría en la rendición #1 al proponer la corrección' });
+    // The seeded values are the settlement's own: nothing would change yet.
+    expect(review().querySelectorAll('tbody tr')).toHaveLength(0);
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.900,00' } });
+    const cashRow = review().querySelector('tbody tr[data-kind="counted_cash"]')!;
+    expect(cashRow).toHaveTextContent('Bs 6.980,00');
+    expect(cashRow).toHaveTextContent('Bs 6.900,00');
+    expect(cashRow).toHaveTextContent('− Bs 80,00');
+    fireEvent.change(within(dialog).getByLabelText('Comisión corregida (Bs)'),
+      { target: { value: '1.500,00' } });
+    expect(review().querySelector('tbody tr[data-kind="commission"]'))
+      .toHaveTextContent('Bs 1.500,00');
+    fireEvent.change(within(dialog).getByLabelText('Fondo que queda corregido (Bs)'),
+      { target: { value: '950,00' } });
+    expect(review().querySelector('tbody tr[data-kind="fund"]'))
+      .toHaveTextContent('+ Bs 50,00');
+    fireEvent.change(within(dialog).getByLabelText('Contado corregido de Bosch Power R · 110 Ah'),
+      { target: { value: '8' } });
+    const countRow = review().querySelector('tbody tr[data-variant-id="2"]')!;
+    expect(countRow).toHaveTextContent('9');
+    expect(countRow).toHaveTextContent('8');
+    expect(countRow).toHaveTextContent('−1');
+    fireEvent.change(within(dialog).getByLabelText('Plomo'), { target: { value: '82,5' } });
+    const materialRow = review().querySelector('tbody tr[data-material-key="scrap:3"]')!;
+    expect(materialRow).toHaveTextContent('80,200 kg');
+    expect(materialRow).toHaveTextContent('82,500 kg');
+    expect(materialRow).toHaveTextContent('+ 2,300 kg');
+    // Typing a value back to the signed one removes its row live.
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.980,00' } });
+    expect(review().querySelector('tbody tr[data-kind="counted_cash"]')).toBeNull();
+  });
+
+  it('will not propose a correction without a reason, and says so inside the drawer', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    await openCorrectionsTab();
+    const dialog = await openCorrectionDrawer();
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.900,00' } });
+    expect(confirmCorrection()).toBeDisabled();
+    expect(confirmCorrection()).toHaveAccessibleDescription(/sin motivo no se puede proponer/);
+    expect(within(dialog).getByText(/sin motivo no se puede proponer/)).toBeInTheDocument();
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 
-  it('proposes the correction with its reason and only the values that changed', async () => {
+  it('will not propose a correction that changes no value, and says so inside the drawer', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
-    fireEvent.change(await within(corrections()).findByLabelText('Caja contada corregida (Bs)'),
+    const dialog = await openCorrectionDrawer();
+    fireEvent.change(reason(), { target: { value: 'revisé todo y estaba bien' } });
+    expect(confirmCorrection()).toBeDisabled();
+    expect(confirmCorrection()).toHaveAccessibleDescription(/al menos un valor/);
+    expect(within(dialog).getByText(/al menos un valor/)).toBeInTheDocument();
+    expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
+  });
+
+  it('proposes the correction with its reason and only the values that changed, once', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    await openCorrectionsTab();
+    const dialog = await openCorrectionDrawer();
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
       { target: { value: '6.900,00' } });
-    fireEvent.change(within(corrections()).getByLabelText('Contado corregido de Bosch Power R · 110 Ah'),
+    fireEvent.change(within(dialog).getByLabelText('Contado corregido de Bosch Power R · 110 Ah'),
       { target: { value: '8' } });
     fireEvent.change(reason(), { target: { value: '  conté mal la caja y una batería  ' } });
-    expect(proposeCorrection()).toBeEnabled();
-    fireEvent.click(proposeCorrection());
+    expect(confirmCorrection()).toBeEnabled();
+    // The review before sending states the exact change the branch will see.
+    const review = within(dialog)
+      .getByRole('table', { name: 'Qué cambiaría en la rendición #1 al proponer la corrección' });
+    expect(review.querySelector('tbody tr[data-kind="counted_cash"]')!).toHaveTextContent('Bs 6.900,00');
+    fireEvent.click(confirmCorrection());
+    fireEvent.click(confirmCorrection());
     await waitFor(() => expect(h.posts('/api/closings/1/corrections')).toHaveLength(1));
     // The untouched values are absent, never restated: the fund and the commission are not sent.
     expect(JSON.parse(String(h.posts('/api/closings/1/corrections')[0].init.body))).toEqual({
@@ -1598,10 +2209,35 @@ describe('corrections of a closed settlement (S16)', () => {
       payload: { counted_quantities: [{ variant_id: 2, counted_quantity: 8 }],
         counted_cash: '6900.00' },
     });
-    // The correction leaves and the settlement is read again, so the screen publishes what waits.
+    // The drawer closes only after the server accepts, and the panel publishes what waits.
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' }))
+      .not.toBeInTheDocument());
     expect(await screen.findByText(/Corrección propuesta a la sucursal/)).toBeInTheDocument();
-    expect(within(corrections()).getByText('conté mal la caja y una batería')).toBeInTheDocument();
-    expect(within(corrections()).getByText('Espera la decisión de la sucursal')).toBeInTheDocument();
+    const panel = corrections();
+    expect(within(panel).getByText('conté mal la caja y una batería')).toBeInTheDocument();
+    expect(within(panel).getByText('Corrección pendiente')).toBeInTheDocument();
+    expect(within(panel).getByText('Todavía no aplicada')).toBeInTheDocument();
+    expect(within(panel).getByText('Espera la decisión de la sucursal')).toBeInTheDocument();
+  });
+
+  it('keeps a server refusal inside the open drawer and leaves the typed values', async () => {
+    const h = server({ status: 'closed', refuseCorrection: { error: 'correction_pending' } });
+    await ready(h);
+    await openCorrectionsTab();
+    const dialog = await openCorrectionDrawer();
+    fireEvent.change(within(dialog).getByLabelText('Caja contada corregida (Bs)'),
+      { target: { value: '6.900,00' } });
+    fireEvent.change(reason(), { target: { value: 'corregir la caja' } });
+    fireEvent.click(confirmCorrection());
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'La rendición ya tiene una corrección esperando la decisión de la sucursal.');
+    expect(screen.getByRole('dialog', { name: 'Proponer una corrección' })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Caja contada corregida (Bs)')).toHaveValue('6.900,00');
+    expect(within(dialog).getByLabelText('Motivo de la corrección')).toHaveValue('corregir la caja');
+    // Cancel closes without trying again.
+    fireEvent.click(cancelCorrection());
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/corrections')).toHaveLength(1);
   });
 
   it('shows the correction that waits for the branch and refuses a second one', async () => {
@@ -1610,15 +2246,24 @@ describe('corrections of a closed settlement (S16)', () => {
     // The tab says a correction waits before it is opened, so nothing is hidden behind it (S16).
     expect(await screen.findByRole('tab', { name: /^Correcciones/ }))
       .toHaveTextContent('Corrección pendiente');
-    expect(screen.queryByRole('region', { name: 'Correcciones del cierre' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Correcciones de la rendición' })).not.toBeInTheDocument();
     await openCorrectionsTab();
-    const panel = await screen.findByRole('region', { name: 'Correcciones del cierre' });
+    const panel = await screen.findByRole('region', { name: 'Correcciones de la rendición' });
     expect(within(panel).getByText('Espera la decisión de la sucursal')).toBeInTheDocument();
+    expect(within(panel).getByText('Corrección pendiente')).toBeInTheDocument();
+    expect(within(panel).getByText('Todavía no aplicada')).toBeInTheDocument();
     expect(within(panel).getByText('la caja estaba mal contada')).toBeInTheDocument();
     // What it would change is stated before the branch answers, and nothing is applied yet.
+    const pendingPreview = within(panel)
+      .getByRole('table', { name: 'Qué cambiaría la corrección pendiente' });
+    const pendingCash = pendingPreview.querySelector('tbody tr[data-kind="counted_cash"]')!;
+    expect(pendingCash).toHaveTextContent('Bs 6.980,00');
+    expect(pendingCash).toHaveTextContent('Bs 6.900,00');
+    expect(pendingCash).toHaveTextContent('− Bs 80,00');
     expect(within(panel).getByText('Bs 6.900,00')).toBeInTheDocument();
     // One correction waits at a time: there is no second proposal to make.
     expect(within(panel).queryByRole('button', { name: 'Proponer corrección' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
     // The drawer still reads the signed amount: it is the cash tab that carries the rail.
     openCashTab();
     expect(within(rail()).getByText('Caja contada').parentElement).toHaveTextContent('Bs 6.980,00');
@@ -1628,18 +2273,26 @@ describe('corrections of a closed settlement (S16)', () => {
 
 // The fifth book the closure signs: the material sheet is corrected from the Almacén screen's own
 // corrections panel, with one absolute count per line, exactly like the stock sheet (S2, S6).
-describe('the material correction of a closed settlement (S2, S6)', () => {
-  const corrections = () => screen.getByRole('region', { name: 'Correcciones del cierre' });
-  const materialForm = () => within(corrections())
+describe('the material correction of a closed settlement (S2, S6, T8)', () => {
+  const corrections = () => screen.getByRole('region', { name: 'Correcciones de la rendición' });
+  const drawer = () => screen.getByRole('dialog', { name: 'Proponer una corrección' });
+  const materialForm = () => within(drawer())
     .getByRole('region', { name: 'Corrección de la planilla de materiales' });
-  const proposeCorrection = () => within(corrections())
-    .getByRole('button', { name: 'Proponer corrección' });
-  const reason = () => within(corrections()).getByLabelText('Motivo de la corrección');
+  const confirmCorrection = () => within(drawer())
+    .getByRole('button', { name: 'Enviar corrección a la sucursal' });
+  const reason = () => within(drawer()).getByLabelText('Motivo de la corrección');
+  async function openCorrectionDrawer() {
+    const trigger = within(corrections()).getByRole('button', { name: 'Proponer corrección' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    return screen.findByRole('dialog', { name: 'Proponer una corrección' });
+  }
 
   it('writes one input per line, labelled with the line and seeded with its count (S6)', async () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
+    await openCorrectionDrawer();
     const form = materialForm();
     expect(within(form).getByRole('heading',
       { name: 'Corrección de la planilla de materiales' })).toBeInTheDocument();
@@ -1650,7 +2303,7 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     expect(within(form).getByLabelText('Plomo')).toHaveValue('80,200');
     expect(within(form).getAllByRole('textbox')).toHaveLength(7);
     // Nothing was typed, so there is no correction to propose yet.
-    expect(proposeCorrection()).toBeDisabled();
+    expect(confirmCorrection()).toBeDisabled();
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 
@@ -1658,15 +2311,16 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
+    await openCorrectionDrawer();
     fireEvent.change(within(materialForm()).getByLabelText('31-100'),
       { target: { value: '7' } });
     fireEvent.change(within(materialForm()).getByLabelText('Plomo'),
       { target: { value: '82,5' } });
-    fireEvent.change(within(corrections()).getByLabelText('Caja contada corregida (Bs)'),
+    fireEvent.change(within(drawer()).getByLabelText('Caja contada corregida (Bs)'),
       { target: { value: '6.900,00' } });
     fireEvent.change(reason(), { target: { value: '  se pesó mal la chatarra  ' } });
-    expect(proposeCorrection()).toBeEnabled();
-    fireEvent.click(proposeCorrection());
+    expect(confirmCorrection()).toBeEnabled();
+    fireEvent.click(confirmCorrection());
     await waitFor(() => expect(h.posts('/api/closings/1/corrections')).toHaveLength(1));
     // The two material lines in the sheet's own shape and order, canonical for their unit, beside the
     // drawer value that changed; the commission and the fund are absent because nobody touched them.
@@ -1678,6 +2332,8 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     });
     // The settlement is read again, so the panel publishes the correction the server holds: the
     // corrected line under its own row label with the delta it would apply (S3, S6).
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' }))
+      .not.toBeInTheDocument());
     expect(await screen.findByText(/Corrección propuesta a la sucursal/)).toBeInTheDocument();
     // One row per corrected line, all of them under the row label the branch reads them by (S6).
     expect(within(corrections()).getAllByText('Materiales')).toHaveLength(2);
@@ -1689,6 +2345,7 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     const h = server({ status: 'closed' });
     await ready(h);
     await openCorrectionsTab();
+    await openCorrectionDrawer();
     const form = materialForm();
     // A battery is not divisible: the cell refuses the keystroke instead of rounding the count.
     fireEvent.change(within(form).getByLabelText('31-100'), { target: { value: '7,5' } });
@@ -1697,38 +2354,184 @@ describe('the material correction of a closed settlement (S2, S6)', () => {
     // a value either: the button of the screen waits for a real change (S2).
     fireEvent.change(within(form).getByLabelText('Plomo'), { target: { value: '80,2' } });
     fireEvent.change(reason(), { target: { value: 'revisé la planilla y estaba bien' } });
-    expect(proposeCorrection()).toBeDisabled();
-    expect(proposeCorrection()).toHaveAccessibleDescription(/al menos un valor/);
+    expect(confirmCorrection()).toBeDisabled();
+    expect(confirmCorrection()).toHaveAccessibleDescription(/al menos un valor/);
     expect(h.posts('/api/closings/1/corrections')).toHaveLength(0);
   });
 });
 
 // The upward half of S5: the sheet only lists what the cut knew, so the admin has to be able to
 // count a battery that exists physically and the system does not have (L38).
-describe('a battery the system did not have (S4, S5)', () => {
-  const catalogueSearch = async () => {
+describe('a battery the system did not have (S4, S5, T9)', () => {
+  const catalogueTrigger = (count: HTMLElement) => within(count)
+    .getByRole('button', { name: 'Agregar batería' });
+  const catalogueSearchInput = (dialog: HTMLElement) => within(dialog)
+    .getByLabelText('Buscar batería o producto');
+  const catalogueResults = (dialog: HTMLElement) => within(dialog)
+    .getByRole('list', { name: 'Variantes del catálogo para agregar' });
+  const cataloguePager = (dialog: HTMLElement) => within(dialog)
+    .getByRole('navigation', { name: 'Paginación del catálogo de la sucursal' });
+  const closeCatalogue = (dialog: HTMLElement) =>
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+  const openCatalogue = async () => {
     const count = await sheet();
-    fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
-      { target: { value: 'NS60' } });
-    fireEvent.click(within(count).getByRole('button', { name: 'Buscar en el catálogo' }));
-    await within(count).findByRole('list', { name: 'Variantes del catálogo para agregar' });
-    return count;
+    const trigger = catalogueTrigger(count);
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Agregar batería' });
+    return { count, dialog, trigger };
   };
+  const searchCatalogue = async (dialog: HTMLElement, term: string, expectedRows: number) => {
+    fireEvent.change(catalogueSearchInput(dialog), { target: { value: term } });
+    await waitFor(() => expect(within(dialog).getAllByRole('listitem'))
+      .toHaveLength(expectedRows));
+    return catalogueResults(dialog);
+  };
+  const inventoryRequest = (h: ReturnType<typeof server>, page: number, pageSize: number,
+    search?: string) => h.calls.some(call => {
+    if (!call.url.startsWith('/api/inventory?')) return false;
+    const query = new URL(call.url, 'http://localhost').searchParams;
+    return query.get('location_id') === '2' && query.get('page') === String(page)
+      && query.get('page_size') === String(pageSize)
+      && (search === undefined ? query.get('search') === null : query.get('search') === search);
+  });
+
+  it('replaces the always-open catalogue block with a trigger that opens the drawer (S10)', async () => {
+    const h = server();
+    await ready(h);
+    const count = await sheet();
+    // No inline search or catalogue block remains in the Conteo tab: only the trigger and the hint.
+    expect(within(count).queryByLabelText('Buscar en el catálogo de la sucursal'))
+      .not.toBeInTheDocument();
+    expect(within(count).queryByLabelText('Buscar batería o producto')).not.toBeInTheDocument();
+    expect(within(count).queryByRole('list', { name: 'Variantes del catálogo para agregar' }))
+      .not.toBeInTheDocument();
+    expect(within(count).getByText(closingCatalogueHelp)).toBeInTheDocument();
+    const { dialog, trigger } = await openCatalogue();
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByRole('heading', { name: 'Agregar batería' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Sopocachi · catálogo de la sucursal')).toBeInTheDocument();
+    // The search is the initial focus and the first read asks for page 1 of the 50-row page.
+    expect(catalogueSearchInput(dialog)).toHaveFocus();
+    await catalogueResults(dialog);
+    expect(inventoryRequest(h, 1, 50)).toBe(true);
+    // The total found is visible, both in the result line and in the shared pager.
+    expect(within(dialog).getByText(/Mostrando 1–6 coincidencias de 6 en el catálogo/))
+      .toBeInTheDocument();
+    expect(within(cataloguePager(dialog)).getByText('Mostrando 1–6 de 6 resultados'))
+      .toBeInTheDocument();
+    // Escape closes the shared drawer and gives focus back to the trigger.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Agregar batería' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+    // The backdrop closes too, and still never writes.
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole('dialog', { name: 'Agregar batería' });
+    fireEvent.click(reopened.parentElement!);
+    expect(screen.queryByRole('dialog', { name: 'Agregar batería' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('sends page, page_size and the search term to the paged catalogue and shows the total', async () => {
+    const h = server({ catalogueExtra: 120 });
+    await ready(h);
+    const { dialog } = await openCatalogue();
+    const pager = () => cataloguePager(dialog);
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 1–50 coincidencias de 126 en el catálogo/)).toBeInTheDocument());
+    expect(within(pager()).getByText('Mostrando 1–50 de 126 resultados')).toBeInTheDocument();
+    expect(within(dialog).getByText(/46 disponibles para agregar/)).toBeInTheDocument();
+    const size = within(pager()).getByLabelText('Resultados por página');
+    expect(within(size).getAllByRole('option').map(option => option.getAttribute('value')))
+      .toEqual(['25', '50']);
+    expect(size).toHaveValue('50');
+    // Page two asks the server for page 2, not another 50 of a truncated list.
+    fireEvent.click(within(pager()).getByRole('button', { name: 'Siguiente página' }));
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 51–100 coincidencias de 126 en el catálogo/)).toBeInTheDocument());
+    expect(inventoryRequest(h, 2, 50)).toBe(true);
+    // Changing the page size resets to page 1 and asks for the chosen 25.
+    fireEvent.change(size, { target: { value: '25' } });
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 1–25 coincidencias de 126 en el catálogo/)).toBeInTheDocument());
+    expect(inventoryRequest(h, 1, 25)).toBe(true);
+    // Moving to page 2 and then typing resets to page 1 with the search term on the request.
+    fireEvent.click(within(pager()).getByRole('button', { name: 'Siguiente página' }));
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 26–50 coincidencias de 126/)).toBeInTheDocument());
+    fireEvent.change(catalogueSearchInput(dialog), { target: { value: 'Willard' } });
+    await waitFor(() => expect(within(dialog)
+      .getByText(/Mostrando 1–25 coincidencias de 120 en el catálogo/)).toBeInTheDocument());
+    expect(inventoryRequest(h, 1, 25, 'Willard')).toBe(true);
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('adds the first addable option with Enter, keeps the drawer open and flips its state', async () => {
+    const h = server();
+    await ready(h);
+    const { dialog } = await openCatalogue();
+    const input = catalogueSearchInput(dialog);
+    const results = await searchCatalogue(dialog, 'NS60', 2);
+    // The sibling the branch holds is never offered, and the only addition is the other one.
+    expect(within(results).getByText('La sucursal ya tiene stock')).toBeInTheDocument();
+    expect(within(results).queryByRole('button', { name: 'Agregar Toyo NS60 L · 65 Ah' }))
+      .not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(within(dialog).getByText('Agregada: Toyo NS60 R · 65 Ah'))
+      .toBeInTheDocument());
+    // The drawer stays open, the row flips to on the sheet in place and the line appears in Conteo.
+    expect(screen.getByRole('dialog', { name: 'Agregar batería' })).toBeInTheDocument();
+    const updated = catalogueResults(dialog);
+    const addedRow = within(updated).getByText('Toyo NS60 R · 65 Ah').closest('li')!;
+    expect(within(addedRow).getByText('Ya está en la planilla')).toBeInTheDocument();
+    expect(within(addedRow).queryByRole('button')).not.toBeInTheDocument();
+    const count = await sheet();
+    const countRow = within(count).getByLabelText('Contado de Toyo NS60 R · 65 Ah').closest('tr')!;
+    expect(within(countRow).getByText('Fuera del sistema')).toBeInTheDocument();
+    expect(within(countRow).getAllByRole('cell')[1]).toHaveTextContent('—');
+    // A second Enter with no addable match says so honestly instead of duplicating.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(within(dialog).getByText(
+      'Ninguna coincidencia disponible para agregar; probá con otra marca o capacidad.'))
+      .toBeInTheDocument();
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('adds several lines by click and closes with Cerrar, keeping the sheet state in place', async () => {
+    const h = server();
+    await ready(h);
+    const { count, dialog, trigger } = await openCatalogue();
+    await catalogueResults(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    await waitFor(() => expect(within(dialog).getByText('Agregada: Toyo NS60 R · 65 Ah'))
+      .toBeInTheDocument());
+    const toyRow = within(catalogueResults(dialog)).getByText('Toyo NS60 R · 65 Ah').closest('li')!;
+    expect(within(toyRow).getByText('Ya está en la planilla')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Agregar batería' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Agregar Agua acidulada · 1 L' }));
+    await waitFor(() => expect(within(dialog).getByText('Agregada: Agua acidulada · 1 L'))
+      .toBeInTheDocument());
+    const waterRow = within(catalogueResults(dialog)).getByText('Agua acidulada · 1 L').closest('li')!;
+    expect(within(waterRow).getByText('Ya está en la planilla')).toBeInTheDocument();
+    for (const label of ['Toyo NS60 R · 65 Ah', 'Agua acidulada · 1 L']) {
+      const row = within(count).getByLabelText(`Contado de ${label}`).closest('tr')!;
+      expect(within(row).getByText('Fuera del sistema')).toBeInTheDocument();
+    }
+    closeCatalogue(dialog);
+    expect(screen.queryByRole('dialog', { name: 'Agregar batería' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
 
   it('adds it as a row with no expected quantity and sends only what was counted', async () => {
     const h = server();
     const view = await ready(h);
-    const count = await catalogueSearch();
-    const results = within(count).getByRole('list', { name: 'Variantes del catálogo para agregar' });
-    // The battery the branch holds none of is the only addition its sibling does not allow.
-    expect(within(results).getByText('La sucursal ya tiene stock')).toBeInTheDocument();
-    expect(within(results).queryByRole('button', { name: 'Agregar Toyo NS60 L · 65 Ah' }))
-      .not.toBeInTheDocument();
+    const { count, dialog } = await openCatalogue();
+    const results = await searchCatalogue(dialog, 'NS60', 2);
     fireEvent.click(within(results).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
-    // The same variant cannot be added twice: it is listed as on the sheet from now on.
-    expect(within(await within(count).findByRole('list',
-      { name: 'Variantes del catálogo para agregar' })).getByText('Ya está en la planilla'))
-      .toBeInTheDocument();
+    closeCatalogue(dialog);
     const row = within(count).getByLabelText('Contado de Toyo NS60 R · 65 Ah').closest('tr')!;
     // It carries no expected quantity at all, and says why it is different from a sheet row.
     expect(within(row).getAllByRole('cell')[1]).toHaveTextContent('—');
@@ -1757,14 +2560,11 @@ describe('a battery the system did not have (S4, S5)', () => {
   it('offers a product of the branch and adds it with its own identity (S3, S4)', async () => {
     const h = server();
     await ready(h);
-    const count = await sheet();
-    fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
-      { target: { value: 'agua' } });
-    fireEvent.click(within(count).getByRole('button', { name: 'Buscar en el catálogo' }));
-    const results = await within(count).findByRole('list',
-      { name: 'Variantes del catálogo para agregar' });
+    const { count, dialog } = await openCatalogue();
+    const results = await searchCatalogue(dialog, 'agua', 1);
     // The catalogue read offers the second kind with the identity the sheet will publish of it.
     fireEvent.click(within(results).getByRole('button', { name: 'Agregar Agua acidulada · 1 L' }));
+    closeCatalogue(dialog);
     fireEvent.change(within(count).getByLabelText('Contado de Agua acidulada · 1 L'),
       { target: { value: '4' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
@@ -1778,50 +2578,94 @@ describe('a battery the system did not have (S4, S5)', () => {
     expect(within(reloaded).getByText('Fuera del sistema')).toBeInTheDocument();
   });
 
-  it('never offers a variant the sheet already lists', async () => {
+  it('never offers a variant the sheet already lists, nor a held one', async () => {
     const h = server();
     await ready(h);
-    const count = await sheet();
-    fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
-      { target: { value: 'Bosch' } });
-    fireEvent.click(within(count).getByRole('button', { name: 'Buscar en el catálogo' }));
-    const results = await within(count).findByRole('list',
-      { name: 'Variantes del catálogo para agregar' });
-    expect(within(results).getAllByText('Ya está en la planilla')).toHaveLength(3);
-    expect(within(results).queryAllByRole('button')).toHaveLength(0);
+    const { dialog } = await openCatalogue();
+    const listed = await searchCatalogue(dialog, 'Bosch', 3);
+    expect(within(listed).getAllByText('Ya está en la planilla')).toHaveLength(3);
+    expect(within(listed).queryAllByRole('button')).toHaveLength(0);
+    const held = await searchCatalogue(dialog, 'NS60', 2);
+    expect(within(held).getByText('La sucursal ya tiene stock')).toBeInTheDocument();
+    expect(within(held).queryByRole('button', { name: 'Agregar Toyo NS60 L · 65 Ah' }))
+      .not.toBeInTheDocument();
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
   });
 
-  it('says why the catalogue could not be read instead of naming the settlement', async () => {
+  it('shows the loading and empty states of the catalogue', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const h = server();
+    const gated = vi.fn<typeof fetch>(async (input, init = {}) => {
+      if (String(input).startsWith('/api/inventory?')) await gate;
+      return h.fetcher(input as string, init as RequestInit);
+    });
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={gated} />);
+    await screen.findByRole('heading', { name: /Sopocachi · / });
+    const count = await sheet();
+    fireEvent.click(catalogueTrigger(count));
+    const dialog = await screen.findByRole('dialog', { name: 'Agregar batería' });
+    expect(within(dialog).getByText('Consultando el catálogo de la sucursal…')).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(catalogueResults(dialog)).toBeInTheDocument());
+    fireEvent.change(catalogueSearchInput(dialog), { target: { value: 'zzz' } });
+    expect(await within(dialog).findByText(closingCatalogueEmpty)).toBeInTheDocument();
+    expect(within(dialog).getByText('Sin coincidencias para «zzz».')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('list', { name: 'Variantes del catálogo para agregar' }))
+      .not.toBeInTheDocument();
+    expect(within(cataloguePager(dialog)).getByText('Mostrando 0–0 de 0 resultados'))
+      .toBeInTheDocument();
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('says why the catalogue could not be read and retries in place', async () => {
+    let fail = true;
     const h = server();
     const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
       const url = String(input);
-      if (url.startsWith('/api/inventory?')) return json({ error: 'service_unavailable' }, 503);
+      if (url.startsWith('/api/inventory?') && fail) {
+        return json({ error: 'service_unavailable' }, 503);
+      }
       return h.fetcher(input as string, init as RequestInit);
     });
     render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={fetcher} />);
-    fireEvent.change(screen.getByLabelText('Sucursal'), { target: { value: '2' } });
+    await screen.findByRole('heading', { name: /Sopocachi · / });
     const count = await sheet();
-    fireEvent.change(within(count).getByLabelText('Buscar en el catálogo de la sucursal'),
-      { target: { value: 'NS60' } });
-    fireEvent.click(within(count).getByRole('button', { name: 'Buscar en el catálogo' }));
-    expect(await within(count).findByRole('alert')).toHaveTextContent(
+    fireEvent.click(catalogueTrigger(count));
+    const dialog = await screen.findByRole('dialog', { name: 'Agregar batería' });
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(
       'No se pudo consultar el catálogo de la sucursal. Revisá la conexión e intentá de nuevo.');
     // A failed read offers nothing to add, and it never touches the count of the cut.
-    expect(within(count).queryByRole('list', { name: 'Variantes del catálogo para agregar' }))
+    expect(within(dialog).queryByRole('list', { name: 'Variantes del catálogo para agregar' }))
       .not.toBeInTheDocument();
     expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+    fail = false;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(catalogueResults(dialog)).toBeInTheDocument());
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('offers the trigger only while the settlement is editable', async () => {
+    const h = server({ status: 'proposed' });
+    await ready(h);
+    const count = await sheet();
+    expect(within(count).queryByRole('button', { name: 'Agregar batería' }))
+      .not.toBeInTheDocument();
   });
 
   it('takes the offer back while the added row travels unsaved', async () => {
     const h = server();
     await ready(h);
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '800,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '800,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '500,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(proposeButton()).toBeEnabled());
-    const count = await catalogueSearch();
-    fireEvent.click(within(count).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    const { dialog } = await openCatalogue();
+    const results = await searchCatalogue(dialog, 'NS60', 2);
+    fireEvent.click(within(results).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    closeCatalogue(dialog);
     // The added row is not of the cut, so it is no variant to count: it is an unsaved change.
     expect(proposeButton()).toBeDisabled();
     expect(proposeButton()).toHaveAccessibleDescription(/cambios sin guardar/);
@@ -1837,8 +2681,10 @@ describe('a battery the system did not have (S4, S5)', () => {
   it('drops a row that is not saved yet and never one of the cut', async () => {
     const h = server();
     await ready(h);
-    const count = await catalogueSearch();
-    fireEvent.click(within(count).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    const { count, dialog } = await openCatalogue();
+    const results = await searchCatalogue(dialog, 'NS60', 2);
+    fireEvent.click(within(results).getByRole('button', { name: 'Agregar Toyo NS60 R · 65 Ah' }));
+    closeCatalogue(dialog);
     // A line of the cut is never removable: it is the snapshot the closure has to settle.
     const bosch = within(count).getByLabelText('Contado de Bosch Power R · 110 Ah').closest('tr')!;
     expect(within(bosch).queryAllByRole('button')).toHaveLength(0);
@@ -1853,7 +2699,7 @@ describe('S5 the commission a branch needs to be settled', () => {
     const h = server({ commission: null });
     await ready(h);
     // The drawer is stated and saved; the proposal is what the missing rate holds back.
-    fireEvent.change(screen.getByLabelText('Caja contada (Bs)'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
     fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'), { target: { value: '900,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
     await waitFor(() => expect(within(actionBar()).getByText(/comisión configurado/)).toBeInTheDocument());
@@ -1890,7 +2736,7 @@ describe('S5 the commission a branch needs to be settled', () => {
     // The document of the live settlement is on screen: the sheet is the one the cut snapshot.
     expect(await sheet()).toBeInTheDocument();
     // A signed expectation is shown with its sign in the head of the balance it belongs to.
-    expect(within(balanceStrip()).getByText('esperado − 120,50')).toBeInTheDocument();
+    expect(within(balanceStrip()).getByText(/esperado − Bs 120,50/)).toBeInTheDocument();
     // The absence of the rate is named, and the action that needs it is refused with the reason at
     // hand instead of a refusal the warehouse reads after pressing the button.
     expect(within(actionBar()).getByText(
@@ -1900,5 +2746,992 @@ describe('S5 the commission a branch needs to be settled', () => {
     expect(proposeButton()).toHaveAccessibleDescription(/porcentaje de comisión configurado/);
     expect(within(actionBar()).getByRole('link', { name: 'Configurar la comisión de esta sucursal' }))
       .toHaveAttribute('href', '#/administracion/sucursales');
+  });
+});
+
+// T4 · S6, S11: the selected settlement's workspace region is the artboard's band, tablist and
+// four panels, with the header, badges, keyboard and read-only states the spec names.
+describe('T4 the settlement workspace structure (S6, S11)', () => {
+  const renderWorkspace = async (h: ReturnType<typeof server>) => {
+    render(<ClosingWorkspace csrf={csrf} branches={branches} fetcher={h.fetcher} />);
+    await screen.findByRole('heading', { name: /Sopocachi · / });
+  };
+  const workTabs = () => {
+    const list = screen.getByRole('tablist');
+    return {
+      list,
+      tabs: within(list).getAllByRole('tab'),
+      conteo: () => within(list).getByRole('tab', { name: /^Conteo de baterías/ }),
+      caja: () => within(list).getByRole('tab', { name: /^Caja y fondo/ }),
+      materiales: () => within(list).getByRole('tab', { name: /^Materiales/ }),
+      correcciones: () => within(list).getByRole('tab', { name: /^Correcciones/ }),
+    };
+  };
+
+  it('renders the selected header with branch, state, period, last action and honest tags', async () => {
+    const h = server({ uncounted: 1 });
+    await renderWorkspace(h);
+    const workspace = screen.getByRole('region', { name: 'Sopocachi · Abierta' });
+    expect(within(workspace).getByText(/Período/)).toHaveTextContent('12 ago 2026 → 12 sept 2026');
+    expect(within(workspace).getByText(/última acción/)).toHaveTextContent(/12 sept 2026/);
+    expect(within(workspace).getByText('Sucursal congelada')).toBeInTheDocument();
+    expect(within(workspace).getByText('Abierta')).toBeInTheDocument();
+    expect(within(workspace).getAllByText('1 pendiente').length).toBeGreaterThan(0);
+  });
+
+  it('offers four clickable band cells that activate their tabs and mark the active one pressed', async () => {
+    const h = server({ uncounted: 1 });
+    await renderWorkspace(h);
+    const band = screen.getByRole('group', { name: 'Resumen de la rendición seleccionada' });
+    const cells = within(band).getAllByRole('button');
+    expect(cells).toHaveLength(4);
+    expect(cells[0]).toHaveAccessibleName(/Baterías pendientes/);
+    expect(cells[0]).toHaveTextContent('1');
+    expect(cells[1]).toHaveAccessibleName(/Diferencia de caja/);
+    expect(cells[1]).toHaveTextContent('Sin contar');
+    expect(cells[2]).toHaveAccessibleName(/Materiales/);
+    expect(cells[2]).toHaveTextContent('2 cuentas con diferencia');
+    expect(cells[3]).toHaveAccessibleName(/Fondo de compras/);
+    expect(cells[3]).toHaveTextContent(/esperado/i);
+    expect(cells[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(cells[1]).toHaveAttribute('aria-pressed', 'false');
+    const { caja, materiales, conteo } = workTabs();
+    // Difference of cash and purchase fund both open the Caja y fondo tab.
+    fireEvent.click(cells[1]);
+    expect(caja()).toHaveAttribute('aria-selected', 'true');
+    expect(cells[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(cells[3]).toHaveAttribute('aria-pressed', 'true');
+    expect(cells[0]).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(cells[0]);
+    expect(conteo()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(cells[3]);
+    expect(caja()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(cells[2]);
+    expect(materiales()).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: /^Materiales rendidos/ })).toBeInTheDocument();
+    expect(cells[2]).toHaveAttribute('aria-pressed', 'true');
+    // Changing tabs writes nothing: the band is navigation over one document.
+    expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
+    expect(h.posts('/api/closings/1/materials')).toHaveLength(0);
+  });
+
+  it('renders a four-tab ARIA tablist with badges and only the selected panel visible', async () => {
+    const h = server({ status: 'closed', uncounted: 1 });
+    await renderWorkspace(h);
+    const { tabs, conteo, caja, materiales, correcciones } = workTabs();
+    expect(tabs).toHaveLength(4);
+    expect(tabs.map(tab => tab.getAttribute('aria-controls'))).toEqual([
+      'closing-panel-conteo', 'closing-panel-caja', 'closing-panel-materiales',
+      'closing-panel-correcciones']);
+    expect(conteo()).toHaveAttribute('aria-selected', 'true');
+    expect(conteo()).toHaveAttribute('tabindex', '0');
+    expect(conteo()).toHaveTextContent('1 pendiente');
+    expect(caja()).toHaveTextContent(/−|Sin contar/);
+    expect(materiales()).toHaveTextContent('2 cuentas con diferencia');
+    expect(correcciones()).toBeInTheDocument();
+    expect(caja()).toHaveAttribute('aria-selected', 'false');
+    expect(caja()).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: /^Conteo de baterías/ }))
+      .toHaveAttribute('id', 'closing-panel-conteo');
+    expect(screen.queryByRole('tabpanel', { name: /^Caja y fondo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^Materiales rendidos/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Números de la caja' })).not.toBeInTheDocument();
+    // Caja y fondo brings the cash rail and the purchase-fund envelope side by side in one panel.
+    fireEvent.click(caja());
+    expect(caja()).toHaveAttribute('aria-selected', 'true');
+    expect(caja()).toHaveAttribute('tabindex', '0');
+    expect(conteo()).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('tabpanel', { name: /^Caja y fondo/ }))
+      .toHaveAttribute('id', 'closing-panel-caja');
+    expect(screen.getByRole('complementary', { name: 'Números de la caja' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Números del fondo de compras' }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole('tabpanel', { name: /^Conteo de baterías/ })).not.toBeInTheDocument();
+    fireEvent.click(materiales());
+    expect(screen.getByRole('tabpanel', { name: /^Materiales/ }))
+      .toHaveAttribute('id', 'closing-panel-materiales');
+    expect(screen.getByRole('region', { name: /^Materiales rendidos/ })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Números de la caja' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('moves tab selection and focus with click, Left/Right/Home/End and wraps only offered tabs', async () => {
+    const live = server();
+    await renderWorkspace(live);
+    const liveTabs = workTabs();
+    expect(liveTabs.tabs).toHaveLength(3);
+    expect(within(liveTabs.list).queryByRole('tab', { name: /^Correcciones/ }))
+      .not.toBeInTheDocument();
+    liveTabs.conteo().focus();
+    fireEvent.keyDown(liveTabs.list, { key: 'ArrowRight' });
+    expect(liveTabs.caja()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(liveTabs.caja());
+    fireEvent.keyDown(liveTabs.list, { key: 'ArrowRight' });
+    expect(liveTabs.materiales()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(liveTabs.list, { key: 'ArrowRight' });
+    expect(liveTabs.conteo()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(liveTabs.list, { key: 'ArrowLeft' });
+    expect(liveTabs.materiales()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(liveTabs.materiales());
+    fireEvent.keyDown(liveTabs.list, { key: 'Home' });
+    expect(liveTabs.conteo()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(liveTabs.conteo());
+    fireEvent.keyDown(liveTabs.list, { key: 'End' });
+    expect(liveTabs.materiales()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(liveTabs.materiales());
+    fireEvent.keyDown(liveTabs.list, { key: 'Enter' });
+    expect(liveTabs.materiales()).toHaveAttribute('aria-selected', 'true');
+    // A closed settlement offers Correcciones as the fourth tab and the arrows walk it.
+    cleanupT4();
+    const closed = server({ status: 'closed' });
+    await renderWorkspace(closed);
+    const closedTabs = workTabs();
+    expect(closedTabs.tabs).toHaveLength(4);
+    closedTabs.conteo().focus();
+    fireEvent.keyDown(closedTabs.list, { key: 'End' });
+    expect(closedTabs.correcciones()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(closedTabs.correcciones());
+    fireEvent.keyDown(closedTabs.list, { key: 'ArrowRight' });
+    expect(closedTabs.conteo()).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(closedTabs.list, { key: 'ArrowLeft' });
+    expect(closedTabs.correcciones()).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(closedTabs.correcciones());
+  });
+
+  it('keeps non-editable settlements read-only with their open notice and offered tabs', async () => {
+    const proposed = server({ status: 'proposed' });
+    await renderWorkspace(proposed);
+    const workspace = screen.getByRole('region', { name: 'Sopocachi · Propuesta a la sucursal' });
+    expect(within(workspace).getByText('Sucursal congelada')).toBeInTheDocument();
+    expect(within(workspace).queryByRole('tab', { name: /^Correcciones/ })).not.toBeInTheDocument();
+    fireEvent.click(workTabs().caja());
+    expect(screen.getByLabelText('Lo que contaste en la caja')).toBeDisabled();
+    expect(screen.getByLabelText('Lo que contaste en el fondo')).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
+    cleanupT4();
+    const closed = server({ status: 'closed' });
+    await renderWorkspace(closed);
+    const closedWorkspace = screen.getByRole('region', { name: 'Sopocachi · Cerrada' });
+    expect(within(closedWorkspace)
+      .getByText(/Mostrando la rendición #1 cerrada/)).toBeInTheDocument();
+    expect(within(closedWorkspace).getByRole('button', { name: 'Abrir rendición de cuentas' }))
+      .toBeInTheDocument();
+    fireEvent.click(workTabs().correcciones());
+    expect(await screen.findByRole('region', { name: 'Correcciones de la rendición' }))
+      .toBeInTheDocument();
+    expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
+  });
+
+  it('keeps the sticky action bar with the renamed proposal and the same blocker logic', async () => {
+    const h = server();
+    await renderWorkspace(h);
+    const bar = screen.getByRole('region', { name: 'Acciones de la rendición' });
+    expect(within(bar).getByRole('button', { name: 'Guardar borrador' })).toBeInTheDocument();
+    const propose = within(bar).getByRole('button', { name: 'Proponer rendición' });
+    expect(propose).toBeDisabled();
+    expect(propose).toHaveAccessibleDescription(/Falta la caja contada/);
+    expect(within(bar).queryByRole('button', { name: 'Proponer a la sucursal' }))
+      .not.toBeInTheDocument();
+    fireEvent.click(workTabs().caja());
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '900,00' } });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(propose).toBeEnabled());
+    expect(propose).toHaveAccessibleDescription(
+      'La rendición se puede proponer: la caja está declarada.');
+  });
+
+  it('keeps band and tab badges honest with the live draft and the pending count', async () => {
+    const h = server({ uncounted: 1 });
+    await renderWorkspace(h);
+    const band = () => within(screen.getByRole('group',
+      { name: 'Resumen de la rendición seleccionada' })).getAllByRole('button');
+    fireEvent.click(workTabs().caja());
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '700,00' } });
+    expect(band()[1]).toHaveTextContent('− Bs 5,00');
+    expect(workTabs().caja()).toHaveTextContent('− Bs 5,00');
+    // Counting the only pending line makes the pending badge fall once the draft is saved.
+    fireEvent.click(workTabs().conteo());
+    fireEvent.change(screen.getByLabelText('Contado de Bosch S4 L · 45 Ah'),
+      { target: { value: '11' } });
+    fireEvent.click(within(actionBar()).getByRole('button', { name: 'Guardar borrador' }));
+    await screen.findByText(/Borrador guardado/);
+    await waitFor(() => expect(band()[0]).toHaveTextContent('0'));
+    expect(workTabs().conteo()).toHaveTextContent('0 pendientes');
+  });
+});
+
+describe('T5 the count panel of the selected settlement (S7)', () => {
+  const countSearch = (count: HTMLElement) => within(count).getByLabelText('Buscar en la planilla');
+  const countBrand = (count: HTMLElement) => within(count).getByLabelText('Marca');
+  const countPending = (count: HTMLElement) => within(count).getByLabelText('Sólo pendientes');
+  const countPager = () => screen.getByRole('navigation', { name: 'Paginación del conteo' });
+  const extraLine = (variant_id: number, brand: string, model: string, capacity_ah: string,
+    polarity: string, expected_quantity = 5, counted_quantity: number | null = expected_quantity) => ({
+    variant_id, catalog_entry_id: variant_id, brand, model, capacity_ah, polarity,
+    expected_quantity, counted_quantity, held_in_case_quantity: 0,
+  });
+
+  it('orders pending rows first and shows the five columns, the states, the hint and the help',
+    async () => {
+      const h = server({ uncounted: 3 });
+      await ready(h);
+      const count = await sheet();
+      expect(within(count).getAllByRole('columnheader').map(header => header.textContent))
+        .toEqual(['Batería', 'Sistema', 'Contado (escribí acá)', 'Diferencia', 'Estado']);
+      const inputs = within(count).getAllByLabelText(/^Contado de /);
+      expect(inputs.map(input => input.getAttribute('aria-label'))).toEqual([
+        'Contado de Bosch Blue L · 60 Ah',
+        'Contado de Bosch S4 L · 45 Ah',
+        'Contado de Bosch Power R · 110 Ah',
+      ]);
+      const pendingRow = inputs[0].closest('tr')!;
+      expect(pendingRow).toHaveAttribute('data-state', 'pending');
+      expect(within(pendingRow).getByText('Sin contar')).toBeInTheDocument();
+      expect(within(count).getByText('Empezá acá: escribí la cantidad y Enter pasa a la siguiente'))
+        .toBeInTheDocument();
+      expect(within(count).getByText(
+        'Escribí sólo las variantes que no coinciden con el sistema: la fila queda marcada como diferencia y al cerrar la existencia queda exactamente igual a lo contado.',
+      )).toBeInTheDocument();
+      expect(inputs[0]).toHaveAttribute('placeholder', '—');
+      expect(inputs[0]).toHaveAttribute('inputmode', 'numeric');
+      // No auto-focus steal: the first pending cell waits until the operator goes there.
+      expect(inputs[0]).not.toHaveFocus();
+      const countedRow = inputs[1].closest('tr')!;
+      expect(countedRow).toHaveAttribute('data-state', 'ok');
+      expect(within(countedRow).getByText('Contada')).toBeInTheDocument();
+      fireEvent.change(inputs[1], { target: { value: '11' } });
+      expect(countedRow).toHaveAttribute('data-state', 'diff');
+      expect(within(countedRow).getByText('Diferencia')).toBeInTheDocument();
+      expect(within(countedRow).getByText('−1')).toBeInTheDocument();
+    });
+
+  it('filters by search ignoring case and accents, by brand and by pending', async () => {
+    const h = server({ uncounted: 2, extraCountLines: [
+      extraLine(101, 'Baterías Ávila', 'Acción 60', '60', 'L', 4, 4),
+      extraLine(102, 'TOYO', 'Power 90', '90', 'R', 6, 6),
+    ] });
+    await ready(h);
+    const count = await sheet();
+    const search = countSearch(count);
+    const brand = countBrand(count);
+    expect(within(brand).getAllByRole('option').map(option => option.textContent))
+      .toEqual(expect.arrayContaining(['Todas', 'Baterías Ávila', 'Bosch', 'TOYO']));
+    expect(within(brand).getAllByRole('option')).toHaveLength(4);
+    expect(brand).toHaveValue('');
+    const labels = () => within(count).getAllByLabelText(/^Contado de /)
+      .map(input => input.getAttribute('aria-label'));
+    // Brand select narrows the sheet to the lines of that brand.
+    fireEvent.change(brand, { target: { value: 'TOYO' } });
+    expect(labels()).toEqual(['Contado de TOYO Power 90 R · 90 Ah']);
+    fireEvent.change(brand, { target: { value: '' } });
+    // Search matches the brand, model and capacity ignoring case and accents.
+    fireEvent.change(search, { target: { value: 'AVILA' } });
+    expect(labels()).toEqual(['Contado de Baterías Ávila Acción 60 L · 60 Ah']);
+    fireEvent.change(search, { target: { value: 'accion' } });
+    expect(labels()).toEqual(['Contado de Baterías Ávila Acción 60 L · 60 Ah']);
+    fireEvent.change(search, { target: { value: '110' } });
+    expect(labels()).toEqual(['Contado de Bosch Power R · 110 Ah']);
+    fireEvent.change(search, { target: { value: '' } });
+    // The pending checkbox keeps only the rows whose document count is still null.
+    fireEvent.click(countPending(count));
+    expect(countPending(count)).toBeChecked();
+    expect(labels()).toEqual(['Contado de Bosch Power R · 110 Ah']);
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('Ir a los pendientes activates the pending filter and focuses the first pending cell', async () => {
+    const h = server({ uncounted: 3 });
+    await ready(h);
+    const count = await sheet();
+    expect(countPending(count)).not.toBeChecked();
+    expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')).not.toHaveFocus();
+    fireEvent.click(within(count).getByRole('button', { name: 'Ir a los pendientes' }));
+    expect(countPending(count)).toBeChecked();
+    expect(within(count).getAllByLabelText(/^Contado de /)).toHaveLength(1);
+    expect(within(count).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveFocus();
+  });
+
+  it('shows an honest empty state with Limpiar filtros when nothing matches', async () => {
+    const h = server();
+    await ready(h);
+    const count = await sheet();
+    fireEvent.change(countSearch(count), { target: { value: 'zzz' } });
+    expect(within(count).getByText('Ninguna batería coincide con el filtro.')).toBeInTheDocument();
+    expect(within(count).queryByLabelText(/^Contado de /)).not.toBeInTheDocument();
+    fireEvent.click(within(count).getByRole('button', { name: 'Limpiar filtros' }));
+    expect(countSearch(count)).toHaveValue('');
+    expect(within(count).getAllByLabelText(/^Contado de /)).toHaveLength(3);
+  });
+
+  it('paginates 25/50/100 over the filtered rows, resets to page one and reports the range',
+    async () => {
+      const h = server({ extraCountLines: Array.from({ length: 197 }, (_, index) =>
+        extraLine(100 + index, 'Willard', `M${100 + index}`, '45', index % 2 === 0 ? 'L' : 'R')) });
+      await ready(h);
+      const count = await sheet();
+      const pager = countPager();
+      const rows = () => within(count).getAllByLabelText(/^Contado de /);
+      expect(within(pager).getByText('Mostrando 1–25 de 200 baterías')).toBeInTheDocument();
+      const size = within(pager).getByLabelText('Baterías por página');
+      expect(within(size).getAllByRole('option').map(option => option.getAttribute('value')))
+        .toEqual(['25', '50', '100']);
+      expect(rows()).toHaveLength(25);
+      fireEvent.change(size, { target: { value: '50' } });
+      expect(within(pager).getByText('Mostrando 1–50 de 200 baterías')).toBeInTheDocument();
+      expect(rows()).toHaveLength(50);
+      fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+      expect(within(pager).getByText('Mostrando 51–100 de 200 baterías')).toBeInTheDocument();
+      expect(within(pager).getByText('2', { selector: '.current-page' })).toBeInTheDocument();
+      fireEvent.change(size, { target: { value: '100' } });
+      expect(within(pager).getByText('Mostrando 1–100 de 200 baterías')).toBeInTheDocument();
+      expect(rows()).toHaveLength(100);
+      fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+      expect(within(pager).getByText('Mostrando 101–200 de 200 baterías')).toBeInTheDocument();
+      fireEvent.change(countSearch(count), { target: { value: 'Willard' } });
+      expect(within(pager).getByText('Mostrando 1–100 de 197 baterías')).toBeInTheDocument();
+      fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+      expect(within(pager).getByText('Mostrando 101–197 de 197 baterías')).toBeInTheDocument();
+      fireEvent.change(countBrand(count), { target: { value: 'Willard' } });
+      expect(within(pager).getByText('Mostrando 1–100 de 197 baterías')).toBeInTheDocument();
+      fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+      expect(within(pager).getByText('Mostrando 101–197 de 197 baterías')).toBeInTheDocument();
+      fireEvent.click(countPending(count));
+      expect(within(count).getByText('Ninguna batería coincide con el filtro.')).toBeInTheDocument();
+      expect(within(pager).getByText('Mostrando 0–0 de 0 baterías')).toBeInTheDocument();
+      fireEvent.click(within(count).getByRole('button', { name: 'Limpiar filtros' }));
+      expect(countSearch(count)).toHaveValue('');
+      expect(countBrand(count)).toHaveValue('');
+      expect(countPending(count)).not.toBeChecked();
+      expect(within(pager).getByText('Mostrando 1–100 de 200 baterías')).toBeInTheDocument();
+    });
+
+  it('Enter moves to the next row and Tab is left to the browser', async () => {
+    const h = server({ uncounted: 3 });
+    await ready(h);
+    const count = await sheet();
+    const inputs = within(count).getAllByLabelText(/^Contado de /);
+    inputs[0].focus();
+    expect(fireEvent.keyDown(inputs[0], { key: 'Tab' })).toBe(true);
+    expect(inputs[0]).toHaveFocus();
+    expect(fireEvent.keyDown(inputs[0], { key: 'Enter' })).toBe(false);
+    expect(inputs[1]).toHaveFocus();
+    fireEvent.keyDown(inputs[1], { key: 'ArrowDown' });
+    expect(inputs[2]).toHaveFocus();
+    expect(h.posts('/api/closings/1/count')).toHaveLength(0);
+  });
+
+  it('saves a sheet larger than one request in batches of 190 lines per POST /count', async () => {
+    const extra = Array.from({ length: 192 }, (_, index) =>
+      extraLine(100 + index, 'Willard', `M${100 + index}`, '45', index % 2 === 0 ? 'L' : 'R'));
+    const h = server({ extraCountLines: extra });
+    await ready(h);
+    const count = await sheet();
+    const pager = countPager();
+    fireEvent.change(within(pager).getByLabelText('Baterías por página'), { target: { value: '100' } });
+    const editPage = () => {
+      for (const input of within(count).getAllByLabelText(/^Contado de Willard /)) {
+        fireEvent.change(input, { target: { value: '7' } });
+      }
+    };
+    editPage();
+    expect(within(count).getAllByLabelText(/^Contado de Willard /)).toHaveLength(97);
+    fireEvent.click(within(pager).getByRole('button', { name: 'Siguiente página' }));
+    expect(within(count).getAllByLabelText(/^Contado de Willard /)).toHaveLength(95);
+    editPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(h.posts('/api/closings/1/count')).toHaveLength(2));
+    const bodies = h.posts('/api/closings/1/count').map(call =>
+      JSON.parse(String(call.init.body)) as { lines: { variant_id: number; counted_quantity: number }[] });
+    expect(bodies.map(body => body.lines.length)).toEqual([190, 2]);
+    expect(bodies.flatMap(body => body.lines).map(line => line.variant_id))
+      .toEqual(extra.map(line => line.variant_id));
+    expect(bodies.flatMap(body => body.lines).every(line => line.counted_quantity === 7)).toBe(true);
+  }, 15000);
+});
+
+// T6 · S8: the Caja y fondo panel adopts the artboard's two side-by-side panels, the visible
+// money inputs with their Bs prefix, the calculated tags and the live difference, bound and
+// amount the warehouse takes.
+describe('T6 the cash and purchase-fund panels (S8)', () => {
+  const openCash = () => fireEvent.click(cashTab());
+  const cajaPanel = () => screen.getByRole('region', { name: 'Caja del período' });
+  const fondoPanel = () => screen.getByRole('region', { name: 'Fondo de compras' });
+  const expense = (id: number, amount: string, description: string) => ({
+    id, branch_location_id: 2, kind: 'gasto', amount, description,
+    occurred_at: '2026-09-12T10:00:00Z', created_by_account_id: 2, corrects_id: null,
+    category_id: 1, category_label: 'Limpieza', evidence: null,
+  });
+
+  it('shows the two panels, their notes, ledger lines, editable fields and calculated marks',
+    async () => {
+      const h = server({ expenses: [expense(7, '100.00', 'Detergente'), expense(8, '20.00', 'Trapos')] });
+      await ready(h);
+      openCash();
+      const caja = cajaPanel();
+      const fondo = fondoPanel();
+      expect(within(caja).getByRole('heading', { name: 'Caja del período' })).toBeInTheDocument();
+      expect(within(caja).getByText('Caja operativa de Sopocachi')).toBeInTheDocument();
+      expect(within(fondo).getByRole('heading', { name: 'Fondo de compras' })).toBeInTheDocument();
+      expect(within(fondo).getByText('Segundo sobre de la sucursal')).toBeInTheDocument();
+      expect(within(caja).getByText(/Las líneas con/)).toHaveTextContent(
+        'Las líneas con calculado salen del sistema; los campos con borde los escribís vos.');
+      expect(within(fondo).getByText(/lo calcula el sistema/)).toHaveTextContent(
+        'El Fondo esperado lo calcula el sistema; lo contado y lo que dejás los escribís vos.');
+      // Ledger lines of the drawer and its expenses count.
+      expect(within(caja).getByText('Fondo heredado (apertura)').parentElement).toHaveTextContent('Bs 800,00');
+      expect(within(caja).getByText('Ventas en efectivo').parentElement).toHaveTextContent('Bs 0,00');
+      const expenseRow = within(caja).getAllByText('Gastos del período')
+        .find(element => element.tagName === 'DT')!;
+      expect(expenseRow).toHaveTextContent('(2)');
+      expect(expenseRow.parentElement).toHaveTextContent('Bs 0,00');
+      expect(within(caja).getByText('Caja esperada').closest('dt')).toHaveTextContent('calculado');
+      expect(within(caja).getByText('Caja esperada').parentElement).toHaveTextContent('Bs 800,00');
+      // Editable money inputs, labels connected, observation and Bs prefix outside the control.
+      const counted = screen.getByLabelText('Lo que contaste en la caja');
+      expect(counted).toHaveAttribute('placeholder', '—');
+      expect(counted.closest('.closing-money-input')).toHaveTextContent('Bs');
+      expect(screen.getByLabelText('Monto que dejás en la caja (Bs)')).toBeInTheDocument();
+      expect(screen.getByLabelText('Aporte del Almacén (Bs)')).toBeInTheDocument();
+      expect(screen.getByLabelText('Observación del cierre')).toBeInTheDocument();
+      expect(screen.getByLabelText('Lo que contaste en el fondo')).toBeInTheDocument();
+      expect(screen.getByLabelText('Lo que dejás en el fondo')).toBeInTheDocument();
+      expect(within(caja).getByText(/Ese monto abre la caja del período siguiente\./))
+        .toBeInTheDocument();
+      expect(within(caja).getByText(/Plata que ponés en la caja/)).toHaveTextContent(
+        /suma a la caja y no es venta ni comisión/);
+      // Every derived figure carries its accessible calculated mark.
+      expect(within(caja).getByText('Diferencia').closest('small')).toHaveTextContent('calculado');
+      expect(within(caja).getByText('Te llevás al Almacén').closest('dt'))
+        .toHaveTextContent('calculado');
+      expect(within(caja).getByText('Comisión del período').closest('dt, h2, h4'))
+        .toHaveTextContent('calculado');
+      expect(within(caja).getByText('Electrónico fuera de caja').closest('h4'))
+        .toHaveTextContent('calculado');
+      expect(within(fondo).getByText('Saldo heredado').parentElement).toHaveTextContent('Bs 2.000,00');
+      expect(within(fondo).getByText('Compras del período').parentElement)
+        .toHaveTextContent('Bs 1.621,00');
+      const expected = within(fondo).getAllByText('Fondo esperado')
+        .find(element => element.tagName === 'DT')!;
+      expect(expected).toHaveTextContent('calculado');
+    });
+
+  it('updates the difference, the amount the warehouse takes and the bound live as values change',
+    async () => {
+      const h = server();
+      await ready(h);
+      openCash();
+      const caja = cajaPanel();
+      const counted = screen.getByLabelText('Lo que contaste en la caja');
+      const contribution = screen.getByLabelText('Aporte del Almacén (Bs)');
+      const leave = screen.getByLabelText('Monto que dejás en la caja (Bs)');
+      fireEvent.change(counted, { target: { value: '795,00' } });
+      expect(within(caja).getByText('− Bs 5,00')).toBeInTheDocument();
+      expect(within(caja).getByText('Faltante')).toBeInTheDocument();
+      expect(within(caja).getByText(/Hasta Bs/)).toHaveTextContent(
+        'Hasta Bs 795,00 (lo contaste en la caja)');
+      fireEvent.change(counted, { target: { value: '6.980,00' } });
+      fireEvent.change(contribution, { target: { value: '500,00' } });
+      expect(within(caja).getByText(/Hasta Bs/)).toHaveTextContent(
+        'Hasta Bs 7.480,00 (lo contaste en la caja + aporte del Almacén)');
+      expect(within(caja).getByText('+ Bs 6.180,00')).toBeInTheDocument();
+      expect(within(caja).getByText('Sobrante')).toBeInTheDocument();
+      fireEvent.change(leave, { target: { value: '1.000,00' } });
+      expect(within(caja).getByText('Te llevás al Almacén').closest('dt')!.parentElement)
+        .toHaveTextContent('Bs 6.480,00');
+      // It is only a live reading: nothing left the screen yet.
+      expect(h.posts('/api/closings/1/cash')).toHaveLength(0);
+    });
+
+  it('shows the exceed error inside the panel and keeps the proposal blocked', async () => {
+    const h = server({ bootstrap: true });
+    await ready(h);
+    openCash();
+    const caja = cajaPanel();
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '0,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '500,00' } });
+    expect(within(caja).getByRole('alert')).toHaveTextContent(
+      'El fondo supera la caja contada más el aporte en Bs 500,00.');
+    expect(within(caja).getByText(/Hasta Bs/)).toHaveTextContent(
+      'Hasta Bs 0,00 (lo contaste en la caja)');
+    expect(proposeButton()).toBeDisabled();
+    expect(proposeButton()).toHaveAccessibleDescription(
+      /El fondo supera la caja contada más el aporte en Bs 500,00/);
+  });
+
+  it('updates the purchase-fund difference with its two editable money fields', async () => {
+    const h = server();
+    await ready(h);
+    openCash();
+    const fondo = fondoPanel();
+    const counted = screen.getByLabelText('Lo que contaste en el fondo');
+    const cash = screen.getByLabelText('Lo que dejás en el fondo');
+    fireEvent.change(counted, { target: { value: '375,00' } });
+    expect(within(fondo).getByText('− Bs 4,00')).toBeInTheDocument();
+    expect(within(fondo).getByText('Faltante')).toBeInTheDocument();
+    fireEvent.change(counted, { target: { value: '400,00' } });
+    expect(within(fondo).getByText('+ Bs 21,00')).toBeInTheDocument();
+    expect(within(fondo).getByText('Sobrante')).toBeInTheDocument();
+    fireEvent.change(cash, { target: { value: '1.500,00' } });
+    expect(cash).toHaveValue('1.500,00');
+  });
+
+  it('sends the exact cash payload keys from the visible fields', async () => {
+    const h = server();
+    await ready(h);
+    openCash();
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'),
+      { target: { value: '6.980,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '900,00' } });
+    fireEvent.change(screen.getByLabelText('Observación del cierre'),
+      { target: { value: 'cierre sin novedad' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en el fondo'),
+      { target: { value: '375,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que dejás en el fondo'),
+      { target: { value: '1.500,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await screen.findByText(/Borrador guardado/);
+    expect(JSON.parse(String(h.posts('/api/closings/1/cash')[0].init.body))).toEqual({
+      counted_cash: '6980.00', contributed_cash: '0.00', closing_cash: '900.00',
+      observation: 'cierre sin novedad', purchase_fund_counted: '375.00',
+      purchase_fund_cash: '1500.00' });
+  });
+
+  it('renders the read-only states with the money fields disabled', async () => {
+    const h = server({ status: 'proposed' });
+    await ready(h);
+    openCash();
+    for (const [label, value] of [
+      ['Lo que contaste en la caja', '6.980,00'],
+      ['Monto que dejás en la caja (Bs)', '900,00'],
+      ['Aporte del Almacén (Bs)', '0,00'],
+      ['Observación del cierre', ''],
+      ['Lo que contaste en el fondo', '375,00'],
+      ['Lo que dejás en el fondo', '1.500,00'],
+    ] as const) {
+      const field = screen.getByLabelText(label);
+      expect(field).toBeDisabled();
+      expect(field).toHaveValue(value);
+    }
+    expect(proposeButton()).toBeDisabled();
+    expect(proposeButton()).toHaveAccessibleDescription(/decisión de la sucursal/);
+  });
+});
+
+// T10 · S10(c)(d), S6: the two confirmation modals (propose and discard unsaved work) and the
+// read-only summary notice of the proposed and closed views. All assertions go through the screen.
+describe('T10 confirmation modals and read-only states (S10, S6)', () => {
+  const secondOpenRow = () => boardRowFixture({
+    id: 2, branch_location_id: 3, branch_name: 'Miraflores', status: 'open',
+    period_start: '2026-07-12T18:00:00Z', cut_at: '2026-08-12T18:30:00Z',
+  });
+  const secondOpenDocument = () => closingDocument({
+    id: 2, branch_location_id: 3, branch_name: 'Miraflores', status: 'open',
+    period_start: '2026-07-12T18:00:00Z', cut_at: '2026-08-12T18:30:00Z',
+  });
+  const openBoardRows = () => [
+    boardRowFixture({ id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status: 'open' }),
+    secondOpenRow(),
+  ];
+
+  it('opens the proposal modal with the honest summary of what will be proposed', async () => {
+    const h = server({ purchaseCounted: '375.00', purchaseCash: '1500.00' });
+    await ready(h);
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
+    fireEvent.change(screen.getByLabelText('Monto que dejás en la caja (Bs)'),
+      { target: { value: '700,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en el fondo'),
+      { target: { value: '375,00' } });
+    fireEvent.change(screen.getByLabelText('Lo que dejás en el fondo'),
+      { target: { value: '1.500,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar borrador' }));
+    await waitFor(() => expect(proposeButton()).toBeEnabled());
+    const dialog = await openProposeDialog();
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByText('Sucursal').parentElement).toHaveTextContent('Sopocachi');
+    expect(within(dialog).getByText('Período').parentElement)
+      .toHaveTextContent('12 ago 2026 → 12 sept 2026');
+    expect(within(dialog).getByText('Contada').parentElement).toHaveTextContent('Bs 795,00');
+    expect(within(dialog).getByText('Diferencia').parentElement)
+      .toHaveTextContent(/Faltante/);
+    expect(within(dialog).getByText('Diferencia').parentElement)
+      .toHaveTextContent('− Bs 5,00');
+    expect(within(dialog).getByText('Lo que dejás en la caja').parentElement)
+      .toHaveTextContent('Bs 700,00');
+    expect(within(dialog).getByText('Aporte del Almacén').parentElement)
+      .toHaveTextContent('Bs 0,00');
+    expect(within(dialog).getByText('Te llevás al Almacén').parentElement)
+      .toHaveTextContent('Bs 95,00');
+    expect(within(dialog).getByText('Pendientes').parentElement).toHaveTextContent('0 pendientes');
+    expect(within(dialog).getByText('Diferencias').parentElement)
+      .toHaveTextContent('0 diferencias');
+    // The two secondary accounts only appear when they carry a difference to report.
+    expect(within(dialog).getByRole('heading', { name: 'Fondo de compras' })).toBeInTheDocument();
+    expect(within(dialog).getByText(/− Bs 4,00/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'Materiales' })).toBeInTheDocument();
+    expect(within(dialog).getByText(/2 cuentas con diferencia/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/26 usadas y 104,450 kg/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/no se editan desde el Almacén mientras la sucursal decide/))
+      .toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+  });
+
+  it('omits fund and material sections from the proposal modal when they have no difference', async () => {
+    const h = server({ materials: 'empty' });
+    await ready(h);
+    await completeTheSheet();
+    const dialog = await openProposeDialog();
+    expect(within(dialog).queryByRole('heading', { name: 'Fondo de compras' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('heading', { name: 'Materiales' })).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/0 diferencias/)).toBeInTheDocument();
+  });
+
+  it('closes the proposal modal with Cancelar or Esc without calling and returns focus', async () => {
+    const h = server();
+    await ready(h);
+    await completeTheSheet();
+    const trigger = proposeButton();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Proponer rendición' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+    expect(document.activeElement).toBe(trigger);
+    await openProposeDialog();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('sends exactly one propose request with an empty body on confirm and closes the modal', async () => {
+    const h = server();
+    await ready(h);
+    await completeTheSheet();
+    await openProposeDialog();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+    fireEvent.click(within(proposeDialog()).getByRole('button', { name: 'Proponer rendición' }));
+    await waitFor(() => expect(h.posts('/api/closings/1/propose')).toHaveLength(1));
+    expect(h.posts('/api/closings/1/propose')[0].init.body).toBeUndefined();
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    expect(await screen.findByText(/espera su aceptación o su rechazo/)).toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(1);
+  });
+
+  it('never opens the proposal modal when the button is blocked by the existing gate', async () => {
+    const h = server();
+    await ready(h);
+    const trigger = proposeButton();
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAccessibleDescription(/Falta la caja contada/);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAccessibleDescription(/cambios sin guardar/);
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('dialog', { name: 'Proponer rendición' })).not.toBeInTheDocument();
+    expect(h.posts('/api/closings/1/propose')).toHaveLength(0);
+  });
+
+  it('asks before switching rows with unsaved count work; Seguir editando and Esc keep the draft', async () => {
+    const h = server({ boardRows: openBoardRows(), documents: { 2: secondOpenDocument() } });
+    await ready(h);
+    const blue = within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah');
+    fireEvent.change(blue, { target: { value: '13' } });
+    const miraflores = screen.getByRole('button', { name: 'Abrir rendición de Miraflores' });
+    miraflores.focus();
+    fireEvent.click(miraflores);
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    expect(dialog).toHaveTextContent(/cambios sin guardar/i);
+    expect(dialog).toHaveTextContent(/Sopocachi/);
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(miraflores);
+    expect(screen.getByRole('heading', { name: 'Sopocachi · Abierta' })).toBeInTheDocument();
+    expect(within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveValue('13');
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(0);
+    // Escape closes the prompt the same way and never discards the typed count.
+    fireEvent.click(miraflores);
+    await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    expect(within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveValue('13');
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(0);
+    // Discarding drops the dirty draft and continues to the chosen row.
+    fireEvent.click(miraflores);
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(1);
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    expect(proposeButton()).toHaveAccessibleDescription(/Falta la caja contada/);
+    expect(proposeButton()).not.toHaveAccessibleDescription(/cambios sin guardar/);
+  });
+
+  it('asks before switching when the cash draft is dirty, and switches clean without a prompt', async () => {
+    const h = server({ boardRows: openBoardRows(), documents: { 2: secondOpenDocument() } });
+    await ready(h);
+    const miraflores = screen.getByRole('button', { name: 'Abrir rendición de Miraflores' });
+    // A clean settlement switches immediately, as it always did.
+    fireEvent.click(miraflores);
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+    expect(screen.queryByRole('dialog', { name: 'Descartar cambios' })).not.toBeInTheDocument();
+    // Return to Sopocachi and dirty its cash draft: now the switch waits for confirmation.
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Sopocachi' }));
+    await screen.findByRole('heading', { name: 'Sopocachi · Abierta' });
+    fireEvent.change(screen.getByLabelText('Lo que contaste en la caja'), { target: { value: '795,00' } });
+    fireEvent.click(miraflores);
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Lo que contaste en la caja')).toHaveValue('795,00');
+    expect(screen.getByRole('heading', { name: 'Sopocachi · Abierta' })).toBeInTheDocument();
+    fireEvent.click(miraflores);
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+  });
+
+  it('asks before switching when only the purchase-fund draft is dirty', async () => {
+    const h = server({ boardRows: openBoardRows(), documents: { 2: secondOpenDocument() } });
+    await ready(h);
+    openCashTab();
+    fireEvent.change(screen.getByLabelText('Lo que dejás en el fondo'),
+      { target: { value: '100,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Miraflores' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Lo que dejás en el fondo')).toHaveValue('100,00');
+    expect(screen.getByRole('heading', { name: 'Sopocachi · Abierta' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Miraflores' }));
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+  });
+
+  it('asks before switching when only the material draft is dirty', async () => {
+    const h = server({ boardRows: openBoardRows(), documents: { 2: secondOpenDocument() } });
+    await ready(h);
+    openScrapTab();
+    const used = screen.getByLabelText('Contadas de 31-100');
+    fireEvent.change(used, { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Miraflores' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Contadas de 31-100')).toHaveValue('7');
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición de Miraflores' }));
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Abierta' });
+  });
+
+  it('asks before switching when only the closed correction draft is dirty, then closes its drawer', async () => {
+    const rows = [
+      boardRowFixture({ id: 1, branch_location_id: 2, branch_name: 'Sopocachi', status: 'closed',
+        closed_at: '2026-09-12T18:31:00Z' }),
+      boardRowFixture({ id: 2, branch_location_id: 3, branch_name: 'Miraflores', status: 'closed',
+        cut_at: '2026-09-11T18:30:00Z', closed_at: '2026-09-11T18:31:00Z' }),
+    ];
+    const h = server({ status: 'closed', boardRows: rows,
+      documents: { 2: documentForBoardRow(rows[1]) } });
+    await ready(h);
+    await openCorrectionsTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Proponer corrección' }));
+    fireEvent.change(await screen.findByLabelText('Motivo de la corrección'),
+      { target: { value: 'ajuste de prueba' } });
+    const miraflores = screen.getByRole('button', { name: 'Abrir rendición de Miraflores' });
+    fireEvent.click(miraflores);
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.getByLabelText('Motivo de la corrección')).toHaveValue('ajuste de prueba');
+    expect(screen.getByRole('heading', { name: 'Sopocachi · Cerrada' })).toBeInTheDocument();
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(0);
+    fireEvent.click(miraflores);
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await screen.findByRole('heading', { name: 'Miraflores · Cerrada' });
+    expect(screen.queryByRole('dialog', { name: 'Proponer una corrección' })).not.toBeInTheDocument();
+    expect(h.calls.filter(call => call.url === '/api/closings/2')).toHaveLength(1);
+  });
+
+  it('asks before opening another rendition from the branch control', async () => {
+    const h = server();
+    await ready(h);
+    fireEvent.change(within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah'),
+      { target: { value: '13' } });
+    const historyCalls = () => h.calls.filter(call => call.url.startsWith('/api/closings?'));
+    const before = historyCalls().length;
+    fireEvent.change(screen.getByLabelText('Nueva rendición por sucursal'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    expect(historyCalls()).toHaveLength(before);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(within(await sheet()).getByLabelText('Contado de Bosch Blue L · 60 Ah')).toHaveValue('13');
+    expect(historyCalls()).toHaveLength(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir rendición' }));
+    const confirming = await screen.findByRole('dialog', { name: 'Descartar cambios' });
+    fireEvent.click(within(confirming).getByRole('button', { name: 'Descartar cambios' }));
+    await waitFor(() => expect(historyCalls().length).toBeGreaterThan(before));
+  });
+
+  it('keeps proposed and closed views read-only with a clear notice, their offered tabs and no dead end', async () => {
+    const proposed = server({ status: 'proposed' });
+    await ready(proposed);
+    const proposedWorkspace = screen.getByRole('region', { name: 'Sopocachi · Propuesta a la sucursal' });
+    expect(within(proposedWorkspace).getByText(/no admite edición desde el Almacén/i))
+      .toBeInTheDocument();
+    expect(within(proposedWorkspace).getByText(/La sucursal decide si la acepta o la rechaza con motivo/))
+      .toBeInTheDocument();
+    expect(within(tabList()).queryByRole('tab', { name: /^Correcciones/ })).not.toBeInTheDocument();
+    expect(within(proposedWorkspace).getByRole('group',
+      { name: 'Resumen de la rendición seleccionada' })).toBeInTheDocument();
+    fireEvent.click(within(tabList()).getByRole('tab', { name: /^Caja y fondo/ }));
+    expect(screen.getByLabelText('Lo que contaste en la caja')).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
+    cleanupT4();
+
+    const closed = server({ status: 'closed' });
+    await ready(closed);
+    const closedWorkspace = screen.getByRole('region', { name: 'Sopocachi · Cerrada' });
+    expect(within(closedWorkspace).getByText(/Mostrando la rendición #1 cerrada/))
+      .toBeInTheDocument();
+    expect(within(closedWorkspace).getByText(/no se reabre, se corrige con aprobación/))
+      .toBeInTheDocument();
+    expect(within(closedWorkspace).getByRole('button', { name: 'Abrir rendición de cuentas' }))
+      .toBeInTheDocument();
+    expect(within(tabList()).getByRole('tab', { name: /^Correcciones/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Ver el acta/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ver el acta/i })).not.toBeInTheDocument();
+    fireEvent.click(within(tabList()).getByRole('tab', { name: /^Correcciones/ }));
+    expect(await screen.findByRole('region', { name: 'Correcciones de la rendición' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Proponer corrección' })).toBeInTheDocument();
+    expect(within(actionBar()).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
+    expect(within(actionBar()).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
+  });
+});
+
+// T11 · S11: the narrow screen and the accessibility audit: one coherent heading outline across
+// every tab, derived marks, the tablist's roving tabindex and the table semantics the narrow
+// card layout keeps. jsdom cannot run the media query; T12 proves the 390px geometry in a browser.
+describe('T11 narrow layout and accessibility (S11)', () => {
+  const headingSequence = () => {
+    const headings = screen.getAllByRole('heading');
+    return headings.map(heading => ({ heading, level: Number(heading.tagName.slice(1)) }));
+  };
+
+  const expectCoherentOutline = () => {
+    const headings = headingSequence();
+    expect(headings[0].level).toBe(1);
+    expect(headings.filter(entry => entry.level === 1)).toHaveLength(1);
+    // Only the page itself and the two top-level sections sit at h2; panels and subsections use
+    // h3/h4 so an h3 panel can never wrap an h2 group heading.
+    expect(headings.filter(entry => entry.level === 2)
+      .map(entry => entry.heading.textContent?.trim()))
+      .toEqual(['Rendiciones por sucursal', 'Sopocachi · Cerrada']);
+    expect(headings.every(entry => entry.level >= 3 || entry.heading.tagName === 'H1'
+      || entry.heading.tagName === 'H2')).toBe(true);
+    for (let index = 1; index < headings.length; index++) {
+      expect(headings[index].level, headings[index].heading.textContent ?? '')
+        .toBeLessThanOrEqual(headings[index - 1].level + 1);
+    }
+    return headings.map(entry => entry.level);
+  };
+
+  it('keeps one coherent heading outline with no skipped level across every offered tab', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    const tabOrder = [
+      { name: 'Conteo de baterías', tab: () => within(tabList()).getByRole('tab', { name: /^Conteo de baterías/ }) },
+      { name: 'Caja y fondo', tab: cashTab },
+      { name: 'Materiales', tab: materialsTab },
+      { name: 'Correcciones', tab: correctionsTab },
+    ];
+    for (const entry of tabOrder) {
+      fireEvent.click(entry.tab());
+      const levels = expectCoherentOutline();
+      // Every offered panel has a heading of its own at h3 and no heading skips from h1.
+      expect(levels, entry.name).toContain(3);
+      expect(Math.max(...levels), entry.name).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('offers a skip link that moves the focus to the selected rendition', async () => {
+    const h = server();
+    await ready(h);
+    const skip = screen.getByRole('link', { name: 'Ir al contenido' });
+    expect(skip).toHaveAttribute('href', '#closing-selected-title');
+    expect(skip).toHaveClass('closing-skip');
+    fireEvent.click(skip);
+    const target = document.getElementById('closing-selected-title');
+    expect(target).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(target);
+  });
+
+  it('marks the purchase-fund difference as calculated', async () => {
+    const h = server();
+    await ready(h);
+    openCashTab();
+    const fondo = screen.getByRole('complementary', { name: 'Números del fondo de compras' });
+    const difference = within(fondo).getByText('Diferencia').closest('small') as HTMLElement;
+    expect(difference).toHaveTextContent('calculado');
+    expect(within(difference).getByText('calculado')).toHaveClass('closing-calc');
+  });
+
+  it('preserves the tablist roving tabindex, aria-controls and arrow focus', async () => {
+    const h = server({ status: 'closed' });
+    await ready(h);
+    const list = screen.getByRole('tablist', { name: 'Rendición' });
+    const tabs = within(list).getAllByRole('tab');
+    expect(tabs).toHaveLength(4);
+    expect(tabs.filter(tab => tab.tabIndex === 0)).toHaveLength(1);
+    expect(tabs.filter(tab => tab.tabIndex === -1)).toHaveLength(3);
+    for (const tab of tabs) {
+      const controls = tab.getAttribute('aria-controls');
+      expect(controls).not.toBeNull();
+      expect(document.getElementById(controls!)).not.toBeNull();
+    }
+    tabs[0].focus();
+    expect(document.activeElement).toBe(tabs[0]);
+    fireEvent.keyDown(list, { key: 'ArrowRight' });
+    expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
+    expect(tabs[0]).toHaveAttribute('tabindex', '-1');
+    expect(tabs[1]).toHaveAttribute('tabindex', '0');
+    expect(document.activeElement).toBe(tabs[1]);
+    fireEvent.keyDown(list, { key: 'End' });
+    expect(tabs[3]).toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(tabs[3]);
+  });
+
+  it('keeps the table roles and labels that the narrow card layout depends on', async () => {
+    const h = server();
+    await ready(h);
+    const count = await sheet();
+    const countTable = within(count).getByRole('table',
+      { name: 'Conteo de baterías de Sopocachi' });
+    expect(within(countTable).getAllByRole('columnheader').map(header => header.textContent))
+      .toEqual(['Batería', 'Sistema', 'Contado (escribí acá)', 'Diferencia', 'Estado']);
+    expect(within(countTable).getAllByRole('row')).toHaveLength(4);
+    expect(within(countTable).getAllByRole('cell')).toHaveLength(15);
+    fireEvent.click(materialsTab());
+    const panel = await materials();
+    const used = within(panel).getByRole('table', { name: 'Baterías usadas rendidas' });
+    expect(within(used).getAllByRole('columnheader').map(header => header.textContent))
+      .toEqual(['Variante', 'Compradas', 'Contadas (escribí acá)', 'Diferencia', 'Estado']);
+    expect(within(used).getAllByRole('cell')).toHaveLength(20);
+    const scrap = within(panel).getByRole('table', { name: 'Chatarra rendida' });
+    expect(within(scrap).getAllByRole('columnheader').map(header => header.textContent))
+      .toEqual(['Material', 'Compradas (kg)', 'Contadas (escribí acá)', 'Diferencia', 'Estado']);
+    expect(within(scrap).getAllByRole('cell').length).toBeGreaterThanOrEqual(20);
   });
 });

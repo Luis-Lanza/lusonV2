@@ -18,7 +18,10 @@ import {
   closingCorrectionPreview,
   closingCorrectionReadiness, closingPendingCorrection, correctionDraftFrom,
   closingAddLine, closingCatalogueOptions, closingCountChanges, closingLineIsOutsideSystem,
-  closingSheetRows, closingSheetVariantIDs,
+  closingCataloguePageCount, closingCataloguePageParams, closingCataloguePageSizes,
+  closingCatalogueSlice, closingBranchMatches, closingBoardLastActionText, closingBoardPageSizes,
+  closingBoardStatusGroups, closingPendingBatteryCount, closingPendingFirstLines,
+  closingSheetRows, closingSheetVariantIDs, filterClosingBoardRows,
   closingEnvelope, emptyPurchaseFundDraft, purchaseFundDraftFrom, purchaseFundView,
   closingBalanceStrip, closingBalancesLabel, closingMaterialDeliveryHelp, closingMaterialDifferenceText,
   closingMaterialEmptySheet, closingMaterialKindLabels, closingMaterialLines,
@@ -28,7 +31,7 @@ import {
   closingPendingCorrectionMarker, closingTabAfter, closingTabLabels,
   closingTabMarker, closingTabOrder, closingTabsLabel, emptyMaterialDraft, materialDraftFrom,
   type Closing, type ClosingCatalogueVariant, type ClosingCountLine,
-  type ClosingCorrection, type ClosingProductLine,
+  type ClosingBoardRow, type ClosingCorrection, type ClosingProductLine,
   type ClosingMaterialLine, type ClosingOffer, type ClosingPurchaseFund, type ClosingRound,
   type MaterialCountedInput,
   type CorrectionDraft, type DrawerDraft, type PurchaseFundDraft,
@@ -936,6 +939,18 @@ describe('S10 the fund, the contribution and what the warehouse takes', () => {
     expect(view.excess_cents).toBeNull();
   });
 
+  it('publishes the bound of the fund as counted cash plus the contribution', () => {
+    const rail = closingRail(closing());
+    const view = drawerView(rail, { counted: '6.980,00', contribution: '500,00', fund: '900,00',
+      observation: '' });
+    expect(view.bound_cents).toBe(748000n);
+    const undeclared = drawerView(rail, { counted: '6.980,00', contribution: '', fund: '900,00',
+      observation: '' });
+    expect(undeclared.bound_cents).toBeNull();
+    const empty = drawerView(rail, emptyDrawerDraft);
+    expect(empty.bound_cents).toBeNull();
+  });
+
   it('never guesses the fund bound while the contribution is not declared', () => {
     // Without the contribution the screen cannot tell the bound, so it publishes none: the
     // server's own refusal is then the only one the admin reads.
@@ -1774,5 +1789,118 @@ describe('the units a warranty case holds', () => {
     expect(held.held_in_case_quantity).toBe(2);
     expect(held.expected_quantity).toBe(12);
     expect(held.counted_quantity).toBe(12);
+  });
+});
+
+
+// The warehouse board across branches (S5) and the catalogue paging the drawer reads (S10): the
+// pending count is the same criterion as the count sheet, and the filter labels reuse the status
+// vocabulary of the document.
+describe('S5 the warehouse board and the pending count sheet', () => {
+  const boardRow = (overrides: Partial<ClosingBoardRow> = {}): ClosingBoardRow => Object.freeze({
+    id: 2, branch_location_id: 2, branch_name: 'Sopocachi', status: 'open',
+    period_start: '2026-03-23T18:30:00Z', cut_at: '2026-04-23T18:30:00Z', closed_at: null,
+    pending_batteries: 2, cash_difference_cents: 1234n, ...overrides,
+  });
+
+  it('orders pending count lines first, stably and without touching the sheet', () => {
+    const mixed: readonly ClosingCountLine[] = [
+      line(1, 12, 12), line(2, 9, null), productLine({ variant_id: 3, counted_quantity: null }),
+      line(4, 11, 14), line(5, 7, null), line(6, 6, 6),
+    ];
+    const ordered = closingPendingFirstLines(mixed);
+    expect(ordered.map(row => row.variant_id)).toEqual([2, 3, 5, 1, 4, 6]);
+    expect(mixed.map(row => row.variant_id)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(Object.isFrozen(ordered)).toBe(true);
+    expect(closingPendingFirstLines(lines).map(row => row.variant_id))
+      .toEqual([10, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it('counts pending batteries as the count lines still without a counted quantity', () => {
+    const mixed: readonly ClosingCountLine[] = [
+      line(1, 12, 12), line(2, 9, null), productLine({ variant_id: 3, counted_quantity: null }),
+    ];
+    expect(closingPendingBatteryCount(mixed)).toBe(2);
+    expect(closingPendingBatteryCount(lines)).toBe(2);
+    expect(closingPendingBatteryCount([])).toBe(0);
+    // A counted zero is counted, not pending.
+    expect(closingPendingBatteryCount([line(1, 12, 0)])).toBe(0);
+  });
+
+  it('builds the bandeja status filters with their counts and status labels', () => {
+    expect(closingBoardPageSizes).toEqual([10, 25, 50]);
+    expect(closingBoardPageSizes).toBe(model.closingPageSizes);
+    const groups = closingBoardStatusGroups({ open: 2, proposed: 4, rejected: 1, closed: 5 });
+    expect(groups.map(group => [group.filter, group.label, group.count])).toEqual([
+      ['all', 'Todas', 12],
+      ['open', 'Abierta', 2],
+      ['proposed', 'Propuesta a la sucursal', 4],
+      ['rejected', 'Devuelta por la sucursal', 1],
+      ['closed', 'Cerrada', 5],
+    ]);
+    expect(groups[1].label).toBe(model.closingStatusLabels.open);
+    expect(groups[2].label).toBe(model.closingStatusLabels.proposed);
+    expect(groups[3].label).toBe(model.closingStatusLabels.rejected);
+    expect(groups[4].label).toBe(model.closingStatusLabels.closed);
+    expect(() => closingBoardStatusGroups({ open: -1, proposed: 0, rejected: 0, closed: 0 }))
+      .toThrow();
+  });
+
+  it('searches branches ignoring case and accents, never touching the order', () => {
+    const rows = [
+      boardRow({ id: 1, branch_name: 'Sopocachi' }),
+      boardRow({ id: 2, branch_name: 'Sucursal Ávila' }),
+      boardRow({ id: 3, branch_name: 'Miraflores' }),
+    ];
+    expect(filterClosingBoardRows(rows, 'SOPO').map(row => row.id)).toEqual([1]);
+    expect(filterClosingBoardRows(rows, 'avila').map(row => row.id)).toEqual([2]);
+    expect(filterClosingBoardRows(rows, 'sucursal avila').map(row => row.id)).toEqual([2]);
+    expect(filterClosingBoardRows(rows, '  ').map(row => row.id)).toEqual([1, 2, 3]);
+    expect(closingBranchMatches('Sucursal Ávila', 'AVILA')).toBe(true);
+    expect(closingBranchMatches('Sopocachi', 'mira')).toBe(false);
+    expect(() => filterClosingBoardRows(rows, 'a\0b')).toThrow(model.closingSearchMessage);
+  });
+
+  it('takes the last action from the closure when closed and from the cut otherwise', () => {
+    const closed = boardRow({ status: 'closed', cut_at: '2026-09-12T14:44:00Z',
+      closed_at: '2026-09-12T15:10:00Z', cash_difference_cents: -3500n });
+    const open = boardRow({ status: 'open', cut_at: '2026-09-12T14:44:00Z', closed_at: null,
+      cash_difference_cents: null });
+    expect(closingBoardLastActionText(closed)).toBe('12 sept 2026, 11:10');
+    expect(closingBoardLastActionText(open)).toBe('12 sept 2026, 10:44');
+    expect(closingBoardLastActionText(closed)).toBe(closingMomentText(closed.closed_at!));
+    expect(closingBoardLastActionText(open)).toBe(closingMomentText(open.cut_at));
+    expect(closingBoardLastActionText(boardRow({ cut_at: 'not an instant', closed_at: null })))
+      .toBe('Fecha no disponible');
+  });
+});
+
+describe('S10 catalogue paging helpers', () => {
+  it('counts catalogue pages for 25/50 and refuses a foreign page size', () => {
+    expect(closingCataloguePageSizes).toEqual([25, 50]);
+    expect(closingCataloguePageCount(0, 25)).toBe(1);
+    expect(closingCataloguePageCount(1, 25)).toBe(1);
+    expect(closingCataloguePageCount(25, 25)).toBe(1);
+    expect(closingCataloguePageCount(26, 25)).toBe(2);
+    expect(closingCataloguePageCount(51, 50)).toBe(2);
+    expect(() => closingCataloguePageCount(10, 10)).toThrow();
+    expect(() => closingCataloguePageCount(-1, 25)).toThrow();
+  });
+
+  it('builds validated page params and slices a list over 25/50', () => {
+    expect(closingCataloguePageParams(2, 25)).toEqual({ page: 2, page_size: 25 });
+    expect(closingCataloguePageParams(1, 50)).toEqual({ page: 1, page_size: 50 });
+    expect(Object.isFrozen(closingCataloguePageParams(2, 25))).toBe(true);
+    for (const [page, size] of [[0, 25], [1_000_001, 25], [1, 10], [1, 100], [1, 25.5]] as const) {
+      expect(() => closingCataloguePageParams(page, size)).toThrow();
+    }
+    const items = Array.from({ length: 100 }, (_, index) => index + 1);
+    expect(closingCatalogueSlice(items, 1, 25)).toEqual(items.slice(0, 25));
+    expect(closingCatalogueSlice(items, 2, 25)).toEqual(items.slice(25, 50));
+    expect(closingCatalogueSlice(items, 4, 25)).toHaveLength(25);
+    expect(closingCatalogueSlice(items, 5, 25)).toEqual([]);
+    expect(closingCatalogueSlice(items, 2, 50)).toEqual(items.slice(50, 100));
+    expect(Object.isFrozen(closingCatalogueSlice(items, 2, 25))).toBe(true);
+    expect(() => closingCatalogueSlice(items, 0, 25)).toThrow();
   });
 });

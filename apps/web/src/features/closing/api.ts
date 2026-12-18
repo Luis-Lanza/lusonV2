@@ -8,17 +8,18 @@
  * facts — a commission inside a cash figure, for instance — is never described as valid.
  */
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
-import { parseInventory, queryURL, validSearch } from '../../domains/model';
+import { parseInventory, queryURL, validSearch, type Inventory } from '../../domains/model';
 import {
-  canonicalCorrectionBody, closingCataloguePageSize, closingCents, closingCountRequestLines,
-  closingDecisionPayload,
+  canonicalCorrectionBody, closingCataloguePageParams, closingCataloguePageSize, closingCents,
+  closingCountRequestLines, closingDecisionPayload,
   closingEvidenceTypes, closingMaterialMilli, closingMaterialQuantityIsCanonical,
   closingMaterialUnitOf, closingMovementKinds,
   closingMaxCounted, closingMaxEvidenceBytes,
   closingMaxID, closingMaxMaterialID, closingMaxPage, closingPageSizes,
   closingRail, closingSignedCents, closingStatuses,
   closingFirstBranch, closingMaxBranch,
-  type Closing, type ClosingCatalogueVariant, type ClosingCorrection,
+  type Closing, type ClosingBoardPage, type ClosingBoardRow, type ClosingCataloguePage,
+  type ClosingCatalogueVariant, type ClosingCorrection,
   type ClosingCorrectionEffect, type ClosingCorrectionKind,
   type ClosingCorrectionPayload, type ClosingCorrectionQuantity, type ClosingCorrectionStatus,
   type ClosingCountLine, type ClosingDecision, type ClosingDecisionPayload, type CorrectionBody,
@@ -1113,6 +1114,63 @@ export function parseClosingPage(raw: string): ClosingPage {
   return Object.freeze({ page, page_size, total_closings, closings: Object.freeze(closings) });
 }
 
+const boardRowKeys = ['id', 'branch_location_id', 'branch_name', 'status', 'period_start',
+  'cut_at', 'closed_at', 'pending_batteries', 'cash_difference'] as const;
+
+/**
+ * One row of the warehouse board (S12): the same identity, branch, state and instants the
+ * settlement document publishes, the pending lines of its count sheet and the signed cash
+ * difference its document reports. A closed row states its closure instant and its difference;
+ * an open one states neither.
+ */
+function boardRow(value: unknown): ClosingBoardRow {
+  const record = fields(value, boardRowKeys);
+  const id = integer(record.id, 1, Number.MAX_SAFE_INTEGER);
+  const branch_location_id = integer(record.branch_location_id, closingFirstBranch, closingMaxBranch);
+  const branch_name = text(record.branch_name);
+  const state = status(record.status);
+  const period_start = timestamp(record.period_start);
+  const cut_at = timestamp(record.cut_at);
+  if (Date.parse(cut_at) < Date.parse(period_start)) return invalidResponse();
+  const closed_at = optionalTimestamp(record.closed_at);
+  if ((state === 'closed') !== (closed_at !== null)) return invalidResponse();
+  const pending_batteries = integer(record.pending_batteries, 0, Number.MAX_SAFE_INTEGER);
+  const cash_difference_cents = record.cash_difference === null
+    ? null : signedAmount(record.cash_difference);
+  if (state === 'closed' && cash_difference_cents === null) return invalidResponse();
+  return Object.freeze({ id, branch_location_id, branch_name, status: state, period_start,
+    cut_at, closed_at, pending_batteries, cash_difference_cents });
+}
+
+/**
+ * Parses one newest-first page of the warehouse board (S12): the frozen page contract, every row
+ * validated on its own and the cut-at/id order the store promises.
+ */
+export function parseClosingBoardPage(raw: string): ClosingBoardPage {
+  const record = fields(decode(raw), ['page', 'page_size', 'total_closings', 'closings']);
+  const page = integer(record.page, 1, closingMaxPage);
+  const page_size = integer(record.page_size, 10, 50);
+  if (!closingPageSizes.includes(page_size)) return invalidResponse();
+  const total_closings = integer(record.total_closings, 0, Number.MAX_SAFE_INTEGER);
+  if (!Array.isArray(record.closings) || record.closings.length > page_size) return invalidResponse();
+  if (record.closings.length > 0
+    && (page - 1) * page_size + record.closings.length > total_closings) {
+    return invalidResponse();
+  }
+  let previousCut = Number.POSITIVE_INFINITY;
+  let previousID = Number.POSITIVE_INFINITY;
+  const closings = record.closings.map(entry => {
+    const row = boardRow(entry);
+    const cut = Date.parse(row.cut_at);
+    // Newest first by cut instant, the newer settlement first when two share one instant.
+    if (cut > previousCut || (cut === previousCut && row.id > previousID)) return invalidResponse();
+    previousCut = cut;
+    previousID = row.id;
+    return row;
+  });
+  return Object.freeze({ page, page_size, total_closings, closings: Object.freeze(closings) });
+}
+
 /** Parses one admitted refusal, with the fact it names beside the code. */
 export function parseClosingRefusal(raw: string, status: number): ClosingRefusal {
   const admitted = closingAdmittedErrors.get(status);
@@ -1217,6 +1275,21 @@ export function closingHistoryPath(branch: number, page: number, pageSize: numbe
   return `/api/closings?branch_location_id=${scope}&page=${page}&page_size=${pageSize}`;
 }
 
+export function validClosingBoardQuery(page: number, pageSize: number,
+  status?: ClosingStatus): boolean {
+  return Number.isInteger(page) && page >= 1 && page <= closingMaxPage
+    && Number.isInteger(pageSize) && closingPageSizes.includes(pageSize)
+    && (status === undefined || closingStatuses.includes(status));
+}
+
+/** The warehouse board query: the page contract of the history and an optional status filter. */
+export function closingBoardPath(page: number, pageSize: number,
+  status?: ClosingStatus): string {
+  if (!validClosingBoardQuery(page, pageSize, status)) return invalidPayload();
+  const filter = status === undefined ? '' : `&status=${status}`;
+  return `/api/closings/board?page=${page}&page_size=${pageSize}${filter}`;
+}
+
 export function closingDetailPath(id: number): string {
   return `/api/closings/${closingID(id)}`;
 }
@@ -1311,6 +1384,63 @@ export function createClosingAPI(fetch: typeof globalThis.fetch = globalThis.fet
     return csrf;
   }
 
+  /**
+   * The branch catalogue projected to the sheet's own identity, dropping the stock envelope the
+   * inventory read carries: a battery keeps its four attributes and a product its name and detail.
+   */
+  function catalogueVariants(items: Inventory['items']): readonly ClosingCatalogueVariant[] {
+    return Object.freeze(items.map(item => {
+      const key = { variant_id: item.variant_id, catalog_entry_id: item.catalog_entry_id,
+        existing: item.existing };
+      const battery = item.battery;
+      return Object.freeze(battery === null
+        ? { ...key, name: item.name, detail: item.detail }
+        : { ...key, brand: battery.brand, model: battery.model,
+          capacity_ah: battery.capacity_ah, polarity: battery.polarity });
+    }));
+  }
+
+  /**
+   * The branch's own catalogue, for a variant the count sheet does not have at all (S4, S5):
+   * the balance matrix of the branch carries every variant of the operative catalogue with the
+   * stock it holds, zero included. A legacy call asks for page 1 with the fixed 50-row page and
+   * keeps its array answer; a paged call asks for 25/50 and gets the typed page with
+   * `total_variants`, so the drawer can show how many results exist (S10).
+   */
+  async function catalogue(branch: number, search: string, signal?: AbortSignal):
+    Promise<readonly ClosingCatalogueVariant[]>;
+  async function catalogue(branch: number, search: string, page: number, pageSize: number,
+    signal?: AbortSignal): Promise<ClosingCataloguePage>;
+  async function catalogue(branch: number, search: string,
+    pageOrSignal?: number | AbortSignal, requestedSize?: number, pagedSignal?: AbortSignal):
+    Promise<readonly ClosingCatalogueVariant[] | ClosingCataloguePage> {
+    const paged = typeof pageOrSignal === 'number';
+    const signal = paged ? pagedSignal : pageOrSignal;
+    let path: string;
+    let wanted: number;
+    let page: number;
+    let size: number;
+    try {
+      if (!validSearch(search)) throw new Error('búsqueda inválida');
+      wanted = branchID(branch);
+      const params = paged
+        ? closingCataloguePageParams(pageOrSignal, requestedSize ?? 0)
+        : { page: 1, page_size: closingCataloguePageSize };
+      page = params.page;
+      size = params.page_size;
+      path = queryURL({ location: wanted, search: search.trim(), brand: '', polarity: '',
+        kind: 'all', page, size });
+    } catch { throw new ClosingAPIError('invalid_request', null); }
+    const answer = await send('GET', path, 200, parseInventory, null, '', signal);
+    if (answer.page !== page || answer.page_size !== size || answer.location.id !== wanted) {
+      throw new ClosingAPIError('invalid_response', 200);
+    }
+    const variants = catalogueVariants(answer.items);
+    if (!paged) return variants;
+    return Object.freeze({ page: answer.page, page_size: answer.page_size,
+      total_variants: answer.total_variants, variants });
+  }
+
   return {
     /** One branch's own history: newest first, with the live settlement when there is one. */
     async history(branch: number, page: number, pageSize: number, signal?: AbortSignal): Promise<ClosingPage> {
@@ -1320,6 +1450,22 @@ export function createClosingAPI(fetch: typeof globalThis.fetch = globalThis.fet
       if (parsed.page !== page || parsed.page_size !== pageSize) throw new ClosingAPIError('invalid_response', 200);
       return parsed;
     },
+
+    /** The warehouse board across branches: newest first, with an optional status filter (S5, S12). */
+    async board(page: number, pageSize: number, status?: ClosingStatus,
+      signal?: AbortSignal): Promise<ClosingBoardPage> {
+      let path: string;
+      try { path = closingBoardPath(page, pageSize, status); }
+      catch { throw new ClosingAPIError('invalid_request', null); }
+      const parsed = await send('GET', path, 200, parseClosingBoardPage, null, '', signal);
+      if (parsed.page !== page || parsed.page_size !== pageSize) {
+        throw new ClosingAPIError('invalid_response', 200);
+      }
+      return parsed;
+    },
+
+    /** The branch's own catalogue: the legacy unpaged array, or one typed 25/50 page (S4, S5, S10). */
+    catalogue,
 
     async detail(id: number, signal?: AbortSignal): Promise<Closing> {
       let path: string;
@@ -1354,46 +1500,6 @@ export function createClosingAPI(fetch: typeof globalThis.fetch = globalThis.fet
       const closing = await send('POST', '/api/closings', 201, parseClosing, body, csrf, signal);
       if (closing.branch_location_id !== sent) throw new ClosingAPIError('invalid_response', 201);
       return closing;
-    },
-
-    /**
-     * The branch's own catalogue, for a variant the count sheet does not have at all: the balance
-     * matrix of the branch carries every variant of the operative catalogue with the stock it holds,
-     * zero included, so a battery or a product that exists physically and the system does not have
-     * can be found (S4, S5, L38). The read is the session's own inventory read, scoped to the
-     * settlement's branch, and it is decoded strictly: a page that answers another branch or another
-     * size is not evidence.
-     *
-     * The sheet counts the whole catalogue, so this read asks for both kinds (`kind=all`) and keeps
-     * the identity of each row: the battery attributes of a battery and the name and detail of a
-     * product (S3, S4).
-     */
-    async catalogue(branch: number, search: string, signal?: AbortSignal):
-      Promise<readonly ClosingCatalogueVariant[]> {
-      let path: string;
-      let wanted: number;
-      try {
-        if (!validSearch(search)) throw new Error('búsqueda inválida');
-        wanted = branchID(branch);
-        path = queryURL({ location: wanted, search: search.trim(), brand: '', polarity: '',
-          kind: 'all', page: 1, size: closingCataloguePageSize });
-      } catch { throw new ClosingAPIError('invalid_request', null); }
-      const page = await send('GET', path, 200, parseInventory, null, '', signal);
-      if (page.page !== 1 || page.page_size !== closingCataloguePageSize
-        || page.location.id !== wanted) {
-        throw new ClosingAPIError('invalid_response', 200);
-      }
-      // The inventory read already admits the shape of each kind, so this projection only keeps the
-      // identity of the row: the battery attributes of a battery and the name and detail of a product.
-      return Object.freeze(page.items.map(item => {
-        const key = { variant_id: item.variant_id, catalog_entry_id: item.catalog_entry_id,
-          existing: item.existing };
-        const battery = item.battery;
-        return Object.freeze(battery === null
-          ? { ...key, name: item.name, detail: item.detail }
-          : { ...key, brand: battery.brand, model: battery.model,
-            capacity_ah: battery.capacity_ah, polarity: battery.polarity });
-      }));
     },
 
     /**

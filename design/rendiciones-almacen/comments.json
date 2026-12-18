@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "comments": [
+    {
+      "id": "t14u4u60",
+      "file": "03-bandeja-de-rendiciones.html",
+      "selector": "body",
+      "excerpt": "Ir al contenido L Luson Almacén Inventario Transferencias Ingresos Compras Catálogo Rendiciones almacén Almacén · Administrador Rendiciones Almacén / Bandeja RENDICIONES / BANDEJA DE RENDICIONES Bandeja de rendiciones Todas las sucursales a la vista: estado, período, baterías pendientes y diferencia",
+      "comment": "En general me gusta esta direccion, pero falta los materiales y caja, no veo donde esta!",
+      "createdAt": "2026-12-17T18:18:58.291Z",
+      "status": "resolved",
+      "sentAt": "2026-12-17T18:18:58.307Z",
+      "resolvedAt": "2026-12-17T18:25:57.173Z",
+      "resolution": "La rendición seleccionada ahora tiene solapas con Conteo, Caja y fondo (caja del período + fondo de compras lado a lado), Materiales (usadas y chatarra) y Correcciones, con la banda de cifras clickeable."
+    },
+    {
+      "id": "bb5mrjll",
+      "file": "03-bandeja-de-rendiciones.html",
+      "selector": "#ws-draft",
+      "excerpt": "BATERÍAS PENDIENTES 6 DIFERENCIA DE CAJA − Bs 35,00 MATERIALES −1 usada FONDO DE COMPRAS Bs 380,00 Conteo de baterías 6 pendientes Caja y fondo − Bs 35,00 Materiales −1 usada Correcciones 1 pendiente Caja del período Caja operativa de Sopocachi − Bs 35,00 Fondo heredado (apertura) Bs 800,00 Ventas e",
+      "comment": "no veo donde se debe colocar el conteo? solo sale todo ya puesto",
+      "createdAt": "2026-12-17T19:20:10.724Z",
+      "status": "resolved",
+      "sentAt": "2026-12-17T19:20:10.744Z",
+      "resolvedAt": "2026-12-17T19:33:23.301Z",
+      "resolution": "Las 6 filas pendientes van primero con su celda Contado enfocada y aviso de \"Empezá acá\"; la caja/fondo contados y lo recibido de materiales ahora son campos editables visibles, separados de lo calculado."
+    },
+    {
+      "id": "cb7i3lpg",
+      "file": "03-bandeja-de-rendiciones.html",
+      "selector": "#panel-caja > div > section:nth-of-type(1) > div:nth-of-type(2)",
+      "excerpt": "Las líneas con CALCULADO salen del sistema; los campos con borde los escribís vos. Fondo heredado (apertura) Bs 800,00 Ventas en efectivo Bs 6.430,00 Gastos (3) − Bs 215,00 Movimientos (2) sin efecto Caja esperada CALCULADO Bs 7.015,00 LO QUE CONTASTE EN LA CAJA Bs DIFERENCIA CALCULADO − Bs 35,00 Fa",
+      "comment": "explora si aqui hay algun monto que pueda dejar en caja? o aun no esta implemetando?",
+      "createdAt": "2026-12-17T19:39:07.306Z",
+      "status": "resolved",
+      "sentAt": "2026-12-17T19:39:07.319Z",
+      "resolvedAt": "2026-12-17T19:45:07.135Z",
+      "resolution": "Sí existe: se agregó el bloque \"Fondo que queda en la caja\" con \"Monto que dejás en la caja (Bs)\" y \"Aporte del Almacén (Bs)\" editables, y \"Te llevás al Almacén\" calculado."
+    }
+  ]
+}

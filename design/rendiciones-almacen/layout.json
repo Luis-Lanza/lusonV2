@@ -1,0 +1,29 @@
+{
+  "arrangement": "free",
+  "positions": {
+    "system": {
+      "x": 0,
+      "y": 0
+    },
+    "01-mesa-de-conteo.html": {
+      "x": 1540,
+      "y": 13
+    },
+    "02-documento-por-etapas.html": {
+      "x": 3040,
+      "y": 0
+    },
+    "03-bandeja-de-rendiciones.html": {
+      "x": 4560,
+      "y": 0
+    },
+    "04-estados-superpuestos.html": {
+      "x": 6080,
+      "y": 0
+    },
+    "05-angosto-390.html": {
+      "x": 7600,
+      "y": 0
+    }
+  }
+}

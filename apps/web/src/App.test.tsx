@@ -2343,8 +2343,11 @@ describe('warehouse settlement workspace', () => {
   const branchSession = { ...session, identity: { ...identity, account_id: 2, username: 'sucursala', location: metadata.locations[1] } };
   const closingCalls = (mock: ReturnType<typeof setup>) =>
     mock.mock.calls.filter(([url]) => String(url).startsWith('/api/closings'));
-  const settlementSetup = () => setup(session, url => url.startsWith('/api/closings?')
-    ? Promise.resolve(new Response(JSON.stringify({ page: 1, page_size: 25, total_closings: 0, closings: [] }),
+  const settlementSetup = () => setup(session, url => url.startsWith('/api/closings/board?')
+    ? Promise.resolve(new Response(JSON.stringify({
+      page: Number(new URL(url, 'http://localhost').searchParams.get('page') ?? '1'),
+      page_size: Number(new URL(url, 'http://localhost').searchParams.get('page_size') ?? '25'),
+      total_closings: 0, closings: [] }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }))
     : undefined);
 
@@ -2353,18 +2356,18 @@ describe('warehouse settlement workspace', () => {
     render(<App />); await inventory();
     const navigation = screen.getByRole('navigation', { name: 'Navegación principal' });
     fireEvent.click(within(navigation).getByRole('button', { name: 'Rendiciones' }));
-    await screen.findByRole('heading', { name: 'Rendición de cuentas' });
+    await screen.findByRole('heading', { name: 'Bandeja de rendiciones' });
     expect(window.location.hash).toBe('#/rendiciones');
     expect(screen.getByText('Luson Rendiciones')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Rendiciones' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
     // The branches are the ones of this session, and the warehouse itself is never one of them.
-    const scope = screen.getByRole('region', { name: 'Sucursal a rendir' });
-    const options = within(scope).getAllByRole('option').map(option => option.textContent);
+    const select = screen.getByLabelText('Nueva rendición por sucursal');
+    const options = within(select).getAllByRole('option').map(option => option.textContent);
     expect(options).toEqual(['Elegí la sucursal que vas a rendir', 'Sucursal A', 'Sucursal B']);
-    fireEvent.change(within(scope).getByLabelText('Sucursal'), { target: { value: '2' } });
-    expect(await within(scope).findByText('La sucursal no tiene una rendición abierta.')).toBeInTheDocument();
-    expect(closingCalls(mock).some(([url]) => String(url) === '/api/closings?branch_location_id=2&page=1&page_size=25')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Abrir rendición' })).toBeDisabled();
+    expect(await screen.findByText('No hay rendiciones registradas todavía.')).toBeInTheDocument();
+    expect(closingCalls(mock).some(([url]) => String(url) === '/api/closings/board?page=1&page_size=25')).toBe(true);
     expect(closingCalls(mock).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 
@@ -2372,14 +2375,15 @@ describe('warehouse settlement workspace', () => {
     window.history.replaceState(null, '', '/#/rendiciones');
     const mock = settlementSetup();
     render(<App />);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas' });
+    await screen.findByRole('heading', { name: 'Bandeja de rendiciones' });
     expect(window.location.hash).toBe('#/rendiciones');
     expect(screen.getByText('Luson Rendiciones')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Rendiciones' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
-    const scope = screen.getByRole('region', { name: 'Sucursal a rendir' });
+    const select = screen.getByLabelText('Nueva rendición por sucursal');
     // The workspace reaches its branches from the session metadata, like every other screen.
-    expect(await within(scope).findByRole('option', { name: 'Sucursal A' })).toBeInTheDocument();
+    expect(await within(select).findByRole('option', { name: 'Sucursal A' })).toBeInTheDocument();
+    expect(closingCalls(mock).some(([url]) => String(url) === '/api/closings/board?page=1&page_size=25')).toBe(true);
     expect(closingCalls(mock).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 
@@ -2388,6 +2392,7 @@ describe('warehouse settlement workspace', () => {
     const mock = setup(session, url => url.startsWith('/api/closings') ? Promise.reject(new Error('unexpected read')) : undefined);
     render(<App />); await inventory();
     expect(screen.queryByRole('region', { name: 'Tu decisión' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bandeja de rendiciones' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Rendición de cuentas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Rendición de cuentas' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
@@ -2405,13 +2410,14 @@ describe('warehouse settlement workspace', () => {
       return undefined;
     });
     render(<App />);
-    await screen.findByRole('heading', { name: 'Rendición de cuentas' });
+    await screen.findByRole('heading', { name: 'Bandeja de rendiciones' });
+    await waitFor(() => expect(AppSource.instances).toHaveLength(1));
     current = branchSession;
     await act(async () => { AppSource.instances[0].emit('error'); });
     await inventory();
     expect(window.location.hash).toBe('#/inventario');
-    expect(screen.queryByRole('heading', { name: 'Rendición de cuentas' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Sucursal a rendir' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bandeja de rendiciones' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Nueva rendición por sucursal')).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
     expect(closingCalls(mock).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
@@ -2420,7 +2426,7 @@ describe('warehouse settlement workspace', () => {
     const mock = setup(branchSession, url => url.startsWith('/api/closings') ? Promise.reject(new Error('unexpected read')) : undefined);
     render(<App />); await inventory();
     expect(screen.queryByRole('button', { name: 'Rendiciones' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Rendición de cuentas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bandeja de rendiciones' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
     expect(closingCalls(mock)).toHaveLength(0);
   });
@@ -2430,12 +2436,12 @@ describe('warehouse settlement workspace', () => {
     render(<App />); await inventory();
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Navegación principal' }))
       .getByRole('button', { name: 'Rendiciones' }));
-    await screen.findByRole('heading', { name: 'Rendición de cuentas' });
+    await screen.findByRole('heading', { name: 'Bandeja de rendiciones' });
     fireEvent.click(screen.getByRole('link', { name: 'Inventario' }));
     await inventory();
     expect(window.location.hash).toBe('#/inventario');
     expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByRole('heading', { name: 'Rendición de cuentas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Bandeja de rendiciones' })).not.toBeInTheDocument();
     expect(closingCalls(mock).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 });
@@ -2538,6 +2544,7 @@ describe('branch settlement decision', () => {
     });
     render(<App />);
     await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal A' });
+    await waitFor(() => expect(AppSource.instances).toHaveLength(1));
     current = session;
     await act(async () => { AppSource.instances[0].emit('error'); });
     await inventory();

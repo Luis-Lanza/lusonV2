@@ -5,6 +5,13 @@
    left and the settlement numbers stay fixed on the right, so the admin never scrolls between
    them. */
 
+/* The skip link stays out of the way until it takes keyboard focus (design/rendiciones-almacen/
+   05-angosto-390.html, S11). */
+.closing-skip { position: fixed; top: -100px; left: 12px; z-index: 100; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 4px; background: #FFFFFF; color: var(--wine);
+  font-size: 12px; font-weight: 600; text-decoration: none; }
+.closing-skip:focus { top: 8px; }
+
 .closing-workspace { display: flex; flex-direction: column; gap: 16px; min-width: 0;
   /* The two bands the action bar needs, stated once for the whole screen: the sticky top the rail
      already keeps below the shell's header, and the room the bar reserves at the bottom of the
@@ -54,7 +61,7 @@
 .closing-panel { background: white; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
 .closing-panel-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 20px;
   border-bottom: 1px solid var(--border); }
-.closing-panel-head h2 { margin: 0; }
+.closing-panel-head :is(h2, h3) { margin: 0; }
 .closing-panel-head .closing-muted { margin-left: auto; }
 
 .closing-search { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 20px;
@@ -106,20 +113,21 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 
 /* The sheet grows upward (S5): a battery the branch counted and the system did not have is added
    from the branch's own catalogue, and the row it creates says at a glance that it is not a row of
-   the cut — no expected quantity, its own tag and its own left rule. */
-.closing-catalogue { display: grid; gap: 8px; padding: 12px 20px 14px; border-bottom: 1px solid var(--border);
+   the cut — no expected quantity, its own tag and its own left rule. T9 (S10) moves the search into
+   a lateral drawer: the Conteo tab keeps only the trigger and its hint line. */
+.closing-catalogue-trigger { display: flex; align-items: center; justify-content: space-between;
+  gap: 10px 16px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border);
   background: var(--tint); }
-.closing-catalogue h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .04em;
-  text-transform: uppercase; color: var(--wine); }
-.closing-catalogue p { color: var(--muted); font-size: 12px; line-height: 18px; }
-.closing-catalogue-search { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-.closing-catalogue-search input { width: min(320px, 100%); min-height: 44px; }
-.closing-catalogue-search button { min-height: 44px; }
-.closing-catalogue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.closing-catalogue-list li { display: flex; align-items: center; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px;
-  background: white; font-size: 13px; }
-.closing-catalogue-list button { min-height: 44px; }
+.closing-catalogue-trigger p { flex: 1 1 320px; color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-catalogue-open { min-height: 44px; padding: 8px 12px; border: 1px solid var(--muted);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 13px; font-weight: 600;
+  white-space: nowrap; transition: background-color .15s ease, color .15s ease, border-color .15s ease,
+  transform .15s ease; }
+.closing-catalogue-open:hover:not(:disabled) { background: var(--tint); border-color: var(--wine); }
+.closing-catalogue-open:active:not(:disabled) { transform: translateY(1px); }
+.closing-catalogue-open:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-catalogue-open:disabled { background: var(--page); border-color: var(--border); color: var(--muted);
+  cursor: not-allowed; }
 .closing-table tr.outside td { background: #F5F1F3; }
 .closing-table tr.outside td:first-child { box-shadow: inset 3px 0 0 var(--wine); }
 .closing-table tr.outside .count { border-color: var(--wine); }
@@ -132,7 +140,7 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 .closing-rail { position: sticky; top: var(--closing-sticky-top); align-self: start; min-width: 0; }
 .closing-group { padding: 14px 18px; border-bottom: 1px solid var(--border); }
 .closing-group:last-child { border-bottom: 0; }
-.closing-group h2 { margin-bottom: 10px; }
+.closing-group :is(h2, h4) { margin-bottom: 10px; }
 .closing-summary { margin: 0; display: grid; }
 .closing-summary > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
   padding: 8px 0; border-bottom: 1px dashed var(--border); }
@@ -188,9 +196,8 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   .closing-panel-head .closing-muted { margin-left: 0; flex-basis: 100%; }
   .closing-search { padding: 12px; }
   .closing-search input { width: 100%; }
-  .closing-catalogue { padding: 12px; }
-  .closing-catalogue-search input { width: 100%; }
-  .closing-catalogue-list li { align-items: stretch; }
+  .closing-catalogue-trigger { padding: 12px; }
+  .closing-catalogue-open { width: 100%; min-height: 44px; }
   .closing-table td, .closing-table th { padding: 8px; }
   .closing-group { padding: 12px; }
   .closing-bar { flex-direction: column; align-items: stretch; }
@@ -241,7 +248,6 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 .closing-workspace-compact .closing-heading h1 { font-size: 20px; }
 .closing-workspace-compact .closing-heading p { font-size: 12px; line-height: 16px; }
 .closing-workspace-compact .closing-scope { padding: 8px 16px; }
-.closing-workspace-compact .closing-materials-panel .closing-panel-head { padding: 10px 20px; }
 
 .closing-tabs { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--border); }
 .closing-tabs button { appearance: none; min-height: 44px; padding: 12px 14px; border: 0;
@@ -254,45 +260,108 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   background: #FFF0F0; border: 1px solid #FFDAD6; color: #991515; font-size: 11px; font-weight: 700;
   font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* The material sheet: the two kinds of the third account, each with its total row when it has more
-   than one line, and the delivery reading under them (S7, S8, S9). The sheet has no line bound of
-   its own, so each table sits in the wrapper the count sheet uses, bounded in height: a long kind
-   scrolls inside its own region, header stuck to its top, instead of pushing the page down.
-   The workspace's sticky action bar is the same bar for the whole screen and keeps the bottom band
-   of the viewport, so the panel ends above it: the panel is bounded by the room the viewport leaves
-   between that sticky top and the bar's own room, and each region takes what the panel has left. */
-.closing-materials-panel { display: flex; flex-direction: column;
-  max-height: calc(100dvh - var(--closing-sticky-top) - var(--closing-bar-room)); }
-/* Everything the sheet states above and below its regions keeps its own height; only the regions
-   give way, so their end is always reachable without being left under the bar (S7, S8). */
-.closing-materials-panel > :not(.closing-materials-wrap) { flex: none; }
-/* The height bound, the vertical scrolling and the scrollbar are no longer stated here: this
-   wrapper is also a `.closing-table-wrap` and takes them from that one rule, so there is a single
-   height in the file. What is left is the part only the material sheet needs — it is a child of a
-   flex column, and it is the one child that gives way (the initial `flex`, against the `flex: none`
-   of its siblings) so the panel's own maximum cuts the region instead of being fought by a second
-   bound. `min-height: 0` is restated for the same reason: nothing of the region may keep it open. */
-.closing-materials-wrap { flex: 0 1 auto; min-height: 0; }
+/* T7 (S9): the material sheet of the selected settlement — two real tables per kind, used batteries
+   by the unit and scrap by the kilogram with three decimals, each with its own search, page sizes
+   and totals. Pending rows come first and are styled amber; the counted cell keeps the visible
+   editable look of the count and cash sheets. Every colour and length is a token of design/system.md. */
+.closing-materials-panel { display: block; }
+.closing-materials-head { align-items: flex-start; }
+.closing-materials-head > div { display: grid; gap: 4px; min-width: 0; }
+.closing-materials-head h3 { margin: 0; color: #242124; font-size: 16px; font-weight: 600;
+  letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.closing-materials-head .closing-muted { margin-left: 0; font-size: 12px; line-height: 18px; }
+.closing-materials-head .closing-tag { margin-left: auto; }
+.closing-materials-help { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--page); }
+.closing-materials-help .closing-help { flex: 1 1 320px; margin: 0; padding: 0; border: 0;
+  background: transparent; }
+.closing-materials-help button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 12px; font-weight: 600;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.closing-materials-help button:hover { background: var(--tint); border-color: var(--wine); }
+.closing-materials-help button:active { transform: translateY(1px); }
+.closing-materials-help button:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-materials-toolbar { display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 10px 16px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border);
+  background: var(--page); }
+.closing-materials-toolbar > label { display: grid; gap: 6px; flex: 1 1 260px; max-width: 360px;
+  min-width: 0; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; }
+.closing-materials-toolbar input { width: 100%; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
+  font-size: 13px; text-transform: none; letter-spacing: 0; }
+.closing-materials-toolbar input:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-materials-toolbar small { color: var(--muted); font-size: 12px; }
+.closing-materials-group + .closing-materials-group { border-top: 1px solid var(--border); }
+.closing-materials-group-head { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 8px 12px; flex-wrap: wrap; padding: 12px 20px; }
+.closing-materials-group-head > div { display: grid; gap: 2px; min-width: 0; }
+.closing-materials-group-head h4 { margin: 0; color: #242124; font-size: 14px; font-weight: 600; }
+.closing-materials-group-head p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 16px; }
+.closing-materials-group-head .closing-tag { margin-left: auto; }
+.closing-materials-wrap { min-height: 0; }
 .closing-materials + .closing-materials { border-top: 1px solid var(--border); }
-/* The material sheet of the compacted screen takes the row pitch back from the padding around its
-   rows, never from the control: the counted input keeps its 44px touch minimum and the row around
-   it keeps a single pixel, so each line of a long sheet costs 47px instead of 55. The caption that
-   names each kind loses the same slack, and the two paragraphs that read the sheet under the region
-   are one block: the same band, the same words, one rule between them instead of two. */
-.closing-workspace-compact .closing-materials-table caption { padding: 8px 12px 2px; }
-.closing-workspace-compact .closing-materials-table td { height: 44px; padding: 1px 12px; }
-.closing-workspace-compact .closing-materials-table .count { min-height: 44px; }
-.closing-workspace-compact .closing-materials-panel > .closing-help + .closing-help
-  { border-top: 0; padding-top: 6px; }
-.closing-materials-table caption { padding: 12px 12px 4px; color: var(--muted); font-size: 11px;
-  font-weight: 600; letter-spacing: .04em; text-align: left; text-transform: uppercase; }
-.closing-materials-table tfoot td { border-bottom: 0; font-weight: 700; }
+.closing-materials-table th { background: var(--page); padding: 8px 10px; }
+.closing-materials-table td { padding: 6px 10px; height: 44px; }
+.closing-materials-table td.diff { font-weight: 600; }
+.closing-materials-table td.diff.zero { color: var(--muted); font-weight: 400; }
+.closing-materials-table td.diff.neg { color: #991515; }
+.closing-materials-table td.diff.pos { color: #047857; }
+.closing-materials-table .count { width: 88px; min-height: 36px; padding: 6px 8px; text-align: right;
+  font-variant-numeric: tabular-nums; border: 1px solid var(--muted); border-radius: 4px;
+  background: #FFFFFF; color: #242124; transition: border-color .15s ease, background-color .15s ease; }
+.closing-materials-table .count::placeholder { color: var(--muted); opacity: 1; }
+.closing-materials-table .count:hover { border-color: var(--wine); }
+.closing-materials-table .count:focus, .closing-materials-table .count:focus-visible {
+  border-color: var(--wine); outline: 2px solid var(--wine); outline-offset: 2px; }
+.closing-materials-table .count:disabled { cursor: default; }
+.closing-materials-table tr[data-state="pending"] td { background: #FFFBEF; }
+.closing-materials-table tr[data-state="pending"] .count { border-style: dashed; border-color: #805400;
+  background: #FFFFFF; }
+.closing-materials-table tr[data-state="pending"] .count:focus { border-style: solid;
+  border-color: var(--wine); box-shadow: inset 0 0 0 2px var(--wine); }
+.closing-materials-table tr[data-state="ok"] .count { background: #ECFDF5; border-color: #047857; }
+.closing-materials-table tr[data-state="diff"] .count { background: #FFFBEF; border-color: #805400; }
+.closing-materials-table tr[data-state="diff"] td:first-child { box-shadow: inset 3px 0 0 #E8CF86; }
+.closing-materials-table .closing-state { display: inline-block; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.closing-materials-table .closing-state.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+.closing-materials-table .closing-state.warn { background: #FFFBEF; border-color: #E8CF86; color: #805400; }
+.closing-materials-table .closing-state.pending { background: #FFFBEF; border-color: #E8CF86;
+  color: #805400; border-style: dashed; }
+.closing-materials-table tfoot td { border-bottom: 0; background: var(--page); font-weight: 700; }
+.closing-materials-table tfoot td:first-child { color: var(--muted); font-size: 12px; font-weight: 600; }
+.closing-materials-group .pager { padding: 8px 10px; border-top: 1px solid var(--border);
+  background: var(--page); flex-wrap: wrap; gap: 8px; }
+.closing-materials-group .page-controls { flex-wrap: wrap; gap: 6px; }
+.closing-materials-group .page-controls button, .closing-materials-group .page-controls select {
+  min-height: 36px; }
+.closing-materials-panel > .closing-help { border-top: 1px solid var(--border); background: var(--page); }
+.closing-materials-panel > .closing-help + .closing-help { border-top: 0;
+  padding-top: 0; }
+@media (max-width: 1023px) {
+  .closing-materials-head, .closing-materials-help, .closing-materials-toolbar,
+  .closing-materials-group-head { padding: 12px 16px; }
+  .closing-materials-table { min-width: 560px; }
+}
+@media (max-width: 767px) {
+  .closing-materials-head, .closing-materials-help, .closing-materials-toolbar,
+  .closing-materials-group-head { padding: 12px; }
+  .closing-materials-toolbar > label { max-width: none; flex-basis: 100%; }
+  .closing-materials-table .count, .closing-materials-group .page-controls button,
+  .closing-materials-group .page-controls select { min-height: 44px; }
+  .closing-materials-group .pager { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-materials-help button, .closing-materials-table .count { transition: none; }
+  .closing-materials-help button:active { transform: none; }
+}
 
 /* The expenses the settlement's total is made of: the motive each one was recorded with, its note
    and the signed amount it charged. The branch reads the reason the drawer moved, not only the
    number it is being charged for (S8). */
 .closing-expenses { display: grid; gap: 8px; margin-top: 14px; }
-.closing-expenses h3 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600;
+.closing-expenses :is(h3, h4) { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600;
   text-transform: uppercase; letter-spacing: .04em; }
 .closing-expenses ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .closing-expenses li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px;
@@ -379,6 +448,150 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
 .closing-correction-submit small { flex-basis: 100%; color: var(--muted); font-size: 12px; line-height: 16px; }
 .closing-correction .closing-decision-actions { padding: 12px 18px 0; }
 
+/* T8 (S10b): the Correcciones tab is a compact list of the settlement's corrections and its one
+   action; the correction form and its live review live in the shared wide drawer. Every colour and
+   length below is a token of design/system.md. */
+.closing-corrections .closing-panel-head { align-items: flex-start; }
+.closing-corrections .closing-corrections-head { display: grid; gap: 4px; min-width: 0; }
+.closing-corrections .closing-corrections-head h3 { margin: 0; color: #242124; font-size: 16px;
+  font-weight: 600; letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.closing-corrections .closing-corrections-copy { color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-corrections .closing-panel-head .closing-muted { margin-left: 0; font-size: 12px; line-height: 18px; }
+.closing-corrections .closing-correction-trigger { margin-left: auto; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: var(--wine);
+  font-size: 13px; font-weight: 600;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.closing-corrections .closing-correction-trigger:hover:not(:disabled) { background: var(--tint);
+  border-color: var(--wine); }
+.closing-corrections .closing-correction-trigger:active:not(:disabled) { transform: translateY(1px); }
+.closing-corrections .closing-correction-trigger:focus-visible { outline: 2px solid var(--wine);
+  outline-offset: 3px; }
+.closing-corrections-list { list-style: none; margin: 0; padding: 14px 18px; display: grid; gap: 12px; }
+.closing-correction-item { display: grid; gap: 6px; min-width: 0; padding: 12px;
+  border: 1px solid var(--border); border-radius: 4px; background: var(--page); font-size: 13px; }
+.closing-correction-item .closing-round-motive { margin: 0; }
+.closing-correction-item > small { color: var(--muted); font-size: 11px; line-height: 16px; }
+.closing-correction-state { color: var(--wine); font-size: 11px; font-weight: 600; }
+.closing-correction-item .closing-table-wrap { margin-top: 4px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; }
+.closing-correction-item .closing-help { padding: 8px 12px; border-top: 1px solid var(--border);
+  border-radius: 0 0 4px 4px; }
+
+/* The wide correction drawer: its own heading keeps the drawer's scale inside the workspace, and
+   the form reuses the settlement's fields, tables and token pairs. */
+.closing-correction-drawer .ui-drawer-head h2 { margin: 0; color: #242124; font-size: 18px;
+  font-weight: 600; letter-spacing: normal; line-height: 1.35; text-transform: none; overflow-wrap: anywhere; }
+.closing-correction-drawer .ui-drawer-body { gap: 14px; }
+.closing-correction-form { display: grid; gap: 14px; min-width: 0; }
+.closing-correction-section-title { margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--border);
+  color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.closing-correction-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.closing-correction-grid .closing-correction-reason-field { grid-column: 1 / -1; }
+.closing-correction-grid .closing-field { margin-top: 0; }
+.closing-correction-form .closing-field label { color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-correction-form .closing-field input, .closing-correction-form .closing-field textarea { width: 100%; }
+.closing-correction-form .closing-field input { text-align: right; }
+.closing-correction-form .closing-table-wrap { border: 1px solid var(--border); border-radius: 4px; }
+.closing-correction-form .closing-table { margin-top: 0; }
+.closing-correction-form .closing-table caption { padding: 8px 12px; text-align: left; background: var(--page);
+  border-bottom: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.closing-correction-form .closing-materials-correction { margin-top: 0; }
+.closing-correction-form .closing-materials-correction .closing-help { padding: 0; border: 0;
+  background: transparent; }
+.closing-correction-note { margin: 0; padding: 10px 12px; background: var(--tint);
+  border-left: 2px solid var(--wine); border-radius: 0 4px 4px 0; font-size: 12.5px; line-height: 1.5; }
+.closing-correction-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; width: 100%; min-width: 0; }
+.closing-reasonline { flex: 1 1 240px; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.closing-correction-problem { flex-basis: 100%; padding: 8px 12px; }
+.closing-correction-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-left: auto; }
+.closing-correction-actions button { min-height: 44px; padding: 10px 12px; border: 1px solid var(--muted);
+  border-radius: 4px; background: #FFFFFF; color: #242124; font-size: 13px; }
+.closing-correction-actions button:hover:not(:disabled) { background: var(--tint); }
+.closing-correction-actions button.primary { background: var(--wine); border-color: var(--wine);
+  color: #FFFFFF; font-weight: 600; }
+.closing-correction-actions button.primary:hover:not(:disabled) { background: var(--hover); }
+.closing-correction-actions button:disabled { opacity: .72; cursor: not-allowed; }
+@media (max-width: 767px) {
+  .closing-corrections .closing-panel-head .closing-correction-trigger { margin-left: 0; width: 100%; }
+  .closing-corrections-list { padding: 12px; }
+  .closing-correction-grid { grid-template-columns: minmax(0, 1fr); }
+  .closing-correction-grid .closing-correction-reason-field { grid-column: auto; }
+  .closing-correction-actions { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%;
+    margin-left: 0; }
+  .closing-correction-actions button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-corrections .closing-correction-trigger { transition: none; }
+  .closing-corrections .closing-correction-trigger:active:not(:disabled) { transform: none; }
+}
+
+/* T9 (S10a): the lateral «Agregar batería» drawer searches and pages the branch catalogue on the
+   server with the total always visible; rows are dense on desktop and keep 44px targets at 767px.
+   Every colour and length below is a token of design/system.md. */
+.closing-catalogue-drawer .ui-drawer-head h2 { margin: 0; color: #242124; font-size: 18px;
+  font-weight: 600; letter-spacing: normal; line-height: 1.35; text-transform: none;
+  overflow-wrap: anywhere; }
+.closing-catalogue-drawer .ui-drawer-body { gap: 12px; }
+.closing-catalogue-drawer .ui-drawer-foot { align-items: center; justify-content: space-between; gap: 12px; }
+.closing-catalogue-foot-hint { flex: 1 1 220px; color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-catalogue-field { display: grid; gap: 6px; min-width: 0; }
+.closing-catalogue-field label { color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-catalogue-field input { width: 100%; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
+  font-size: 13px; text-transform: none; letter-spacing: 0; }
+.closing-catalogue-field input:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-catalogue-hint { color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-catalogue-hint b { color: #242124; }
+.closing-catalogue-resultline { color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-catalogue-resultline b { color: #242124; font-variant-numeric: tabular-nums; }
+.closing-catalogue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.closing-catalogue-list li { display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; min-height: 52px; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; font-size: 13px; }
+.closing-catalogue-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.closing-catalogue-list button { min-height: 36px; padding: 6px 10px; border: 1px solid var(--muted);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 12px; font-weight: 600;
+  white-space: nowrap; transition: background-color .15s ease, color .15s ease, border-color .15s ease,
+  transform .15s ease; }
+.closing-catalogue-list button:hover:not(:disabled) { background: var(--tint); border-color: var(--wine); }
+.closing-catalogue-list button:active:not(:disabled) { transform: translateY(1px); }
+.closing-catalogue-list button:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-catalogue-list .closing-tag { white-space: nowrap; }
+.closing-catalogue-status { min-height: 18px; color: var(--wine); font-size: 12px; font-weight: 600;
+  line-height: 18px; }
+.closing-catalogue-problem { padding: 8px 10px; }
+.closing-catalogue-problem button { min-height: 36px; }
+.closing-catalogue-drawer .pager { display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--page); color: var(--muted); font-size: 12px; }
+.closing-catalogue-drawer .range b { color: #242124; font-variant-numeric: tabular-nums; }
+.closing-catalogue-drawer .page-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.closing-catalogue-drawer .page-controls button, .closing-catalogue-drawer .page-controls select {
+  min-height: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;
+  background: #FFFFFF; color: var(--muted); font-size: 12px; }
+.closing-catalogue-drawer .page-controls button:hover:not(:disabled) { background: var(--tint);
+  border-color: var(--wine); color: var(--wine); }
+.closing-catalogue-drawer .page-controls button:disabled { color: var(--muted); opacity: .55; }
+.closing-catalogue-drawer .current-page { padding: 6px 10px; border-radius: 4px; background: var(--tint);
+  border: 1px solid var(--wine); color: var(--wine); font-weight: 600; font-variant-numeric: tabular-nums; }
+.closing-catalogue-drawer :is(button, input, select):focus-visible { outline: 2px solid var(--wine);
+  outline-offset: 3px; }
+@media (max-width: 767px) {
+  .closing-catalogue-list li { align-items: stretch; }
+  .closing-catalogue-list button, .closing-catalogue-problem button,
+  .closing-catalogue-drawer .page-controls button, .closing-catalogue-drawer .page-controls select {
+    min-height: 44px; }
+  .closing-catalogue-drawer .ui-drawer-foot { align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-catalogue-open, .closing-catalogue-list button { transition: none; }
+  .closing-catalogue-open:active:not(:disabled), .closing-catalogue-list button:active:not(:disabled) {
+    transform: none; }
+}
+
 /* A refusal belongs where the action is: the button lives in the bottom bar, so the bar states
    why the server refused instead of leaving the alert at the top of a long sheet. */
 .closing-bar-problem {
@@ -387,4 +600,649 @@ kbd { font-family: inherit; font-size: 11px; padding: 2px 6px; margin-right: 2px
   color: var(--wine);
   font-weight: 600;
   line-height: 1.4;
+}
+
+/* Bandeja de rendiciones (design/rendiciones-almacen/03-bandeja-de-rendiciones.html, S5): the
+   index across branches above the selected settlement's own workspace. Every value is a token of
+   design/system.md; the table stays dense and scrolls horizontally on narrow screens while the
+   controls keep their 44px touch minimum under 767px. */
+.closing-workspace-compact .closing-bandeja-heading h1 { font-size: 22px; }
+.closing-headctl { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.closing-headctl label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 11px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.closing-headctl select { min-height: 44px; min-width: 200px; max-width: 100%; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
+  font-size: 13px; }
+.closing-headctl > button { min-height: 44px; }
+.closing-headctl :is(button, select) { transition: background-color .15s ease, color .15s ease,
+  border-color .15s ease, transform .15s ease; }
+.closing-headctl button:active { transform: translateY(1px); }
+.closing-headctl :is(button, select):focus-visible,
+.closing-bandeja :is(button, input, select):focus-visible {
+  outline: 2px solid var(--wine); outline-offset: 3px; }
+.closing-headctl button.primary:focus-visible { outline-color: #FFFFFF; outline-offset: -4px; }
+
+.closing-bandeja .closing-panel-head { align-items: flex-start; }
+.closing-bandeja .closing-panel-head > div { min-width: 0; display: grid; gap: 4px; }
+.closing-bandeja .closing-panel-head p { color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-bandeja .closing-panel-head .closing-bandeja-total { margin-left: auto; }
+.closing-bandeja-filters { display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; padding: 12px 20px; border-bottom: 1px solid var(--border);
+  background: var(--page); }
+.closing-seg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.closing-seg button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  padding: 8px 12px; border: 1px solid var(--border); border-radius: 4px; background: #FFFFFF;
+  color: var(--muted); font-size: 12px; font-weight: 500;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.closing-seg button b { color: #242124; font-size: 11px; font-weight: 700;
+  font-variant-numeric: tabular-nums; }
+.closing-seg button:hover { background: var(--tint); color: var(--wine); }
+.closing-seg button:active { transform: translateY(1px); }
+.closing-seg button[aria-pressed="true"] { background: var(--tint); border-color: var(--wine);
+  color: var(--wine); font-weight: 600; box-shadow: inset 0 0 0 1px var(--wine); }
+.closing-seg button[aria-pressed="true"] b { color: var(--wine); }
+.closing-bandeja-search { display: grid; gap: 6px; flex: 1 1 240px; max-width: 320px; min-width: 0; }
+.closing-bandeja-search label { color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-bandeja-search input { width: 100%; min-height: 44px; padding: 10px 12px;
+  border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
+  font-size: 13px; }
+.closing-bandeja-state { padding: 16px 20px; color: var(--muted); font-size: 13px; }
+.closing-bandeja-empty { display: grid; gap: 10px; justify-items: start; }
+.closing-bandeja-empty button { min-height: 44px; }
+.closing-bandeja-info { padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 12px;
+  line-height: 18px; }
+.closing-bandeja .closing-table-wrap { border-top: 1px solid var(--border); }
+.closing-bandeja-table-wrap { max-height: 60vh; }
+.closing-bandeja-table caption { padding: 8px 12px; color: var(--muted); font-size: 12px;
+  line-height: 18px; text-align: left; }
+.closing-bandeja-table th { background: var(--page); white-space: nowrap; }
+.closing-bandeja-table td { height: 44px; padding: 6px 10px; vertical-align: middle; }
+.closing-bandeja-table td.nowrap { white-space: nowrap; }
+.closing-bandeja-table tbody tr:hover td { background: var(--page); }
+.closing-bandeja-table tbody tr.selected td { background: var(--tint); }
+.closing-bandeja-table tbody tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--wine); }
+.closing-bandeja-table .branch-link { border: 0; background: transparent; min-height: 44px;
+  padding: 6px 0; color: var(--wine); font-size: 13px; font-weight: 600; text-align: left;
+  text-decoration: underline; text-underline-offset: 2px; }
+.closing-bandeja-table .branch-link:hover { background: transparent; color: var(--hover); }
+.closing-bandeja-table .branch-link:focus-visible { outline-offset: 2px; }
+.closing-bandeja-table .closing-status-pill { border-radius: 999px; padding: 3px 9px; }
+.closing-bandeja-table .diff { font-weight: 600; }
+.closing-bandeja-table .diff.zero { color: var(--muted); font-weight: 400; }
+.closing-bandeja-table .diff.neg { color: #991515; }
+.closing-bandeja-table .diff.pos { color: #047857; }
+.closing-bandeja .pager { padding: 8px 10px; border-top: 1px solid var(--border);
+  background: var(--page); flex-wrap: wrap; gap: 8px; }
+.closing-bandeja .page-controls { flex-wrap: wrap; gap: 6px; }
+.closing-bandeja .page-controls button, .closing-bandeja .page-controls select { min-height: 36px; }
+
+/* The selected settlement's region below the bandeja: its own heading, state tags, loading and
+   error, with the existing workspace panels kept inside it (S5, S6). */
+.closing-selected { display: grid; gap: 10px; min-width: 0; }
+.closing-selected-head { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap; padding: 12px 16px; background: #FFFFFF;
+  border: 1px solid var(--border); border-radius: 4px; }
+.closing-selected-head > div:first-child { min-width: 0; }
+.closing-selected-head small { display: block; margin-bottom: 4px; color: var(--wine); font-weight: 600;
+  letter-spacing: .06em; }
+.closing-selected-head h2 { margin: 0; color: #242124; font-size: 18px; font-weight: 600;
+  letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.closing-selected-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.closing-selected-note { padding: 0 4px; }
+.closing-selected > .closing-note { padding: 0 4px; }
+.closing-selected-closed { display: grid; gap: 8px; justify-items: start; padding: 0 4px; }
+.closing-selected-closed button { min-height: 44px; }
+
+@media (max-width: 1023px) {
+  .closing-bandeja-filters { align-items: stretch; }
+  .closing-bandeja-search { max-width: none; flex-basis: 100%; }
+}
+@media (max-width: 767px) {
+  .closing-bandeja-heading { align-items: stretch; }
+  .closing-headctl { width: 100%; align-items: stretch; }
+  .closing-headctl label { flex: 1 1 100%; }
+  .closing-headctl select { width: 100%; min-width: 0; }
+  .closing-headctl > button { width: 100%; min-height: 44px; }
+  .closing-bandeja .closing-panel-head { padding: 12px; }
+  .closing-bandeja-filters { padding: 12px; }
+  .closing-seg { width: 100%; }
+  .closing-seg button { min-height: 44px; }
+  .closing-bandeja-state, .closing-bandeja-info { padding-right: 12px; padding-left: 12px; }
+  .closing-bandeja .closing-table-wrap { overflow-x: auto; }
+  .closing-bandeja-table { min-width: 720px; }
+  .closing-bandeja .pager { padding: 12px; }
+  .closing-bandeja .page-controls { width: 100%; justify-content: space-between; }
+  .closing-bandeja .page-controls button, .closing-bandeja .page-controls select {
+    width: auto; height: auto; min-height: 44px; padding: 8px 12px; font-size: 12px; }
+  .closing-selected-head { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-headctl :is(button, select), .closing-seg button { transition: none; }
+  .closing-headctl button:active, .closing-seg button:active { transform: none; }
+}
+
+/* T4 (S6, S11): the selected settlement's workspace adopts the artboard's structure: a header
+   over the branch's state and facts, a seam band of four pressable figures, an ARIA tablist with
+   four panels, and the sticky action bar at the bottom. Every length and colour below is a token
+   of design/system.md. */
+.closing-selected { gap: 0; background: #FFFFFF; border: 1px solid var(--border); border-radius: 4px;
+  box-shadow: 0 1px 2px #2421240D; }
+.closing-selected-head { padding: 16px 20px; background: var(--page); border: 0;
+  border-bottom: 1px solid var(--border); border-radius: 4px 4px 0 0; }
+.closing-selected-meta { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-selected > .closing-selected-note,
+.closing-selected > .closing-note { padding: 8px 20px 0; }
+.closing-selected-closed { padding: 12px 20px 0; }
+.closing-workspace-body { display: grid; gap: 0; min-width: 0; }
+.closing-workspace-main { display: grid; gap: 14px; min-width: 0; padding: 16px 20px 0; }
+.closing-tabpanel { display: grid; gap: 14px; min-width: 0; }
+.closing-tabpanel[hidden] { display: none; }
+
+.closing-band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
+  background: var(--border); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.closing-band-cell { display: grid; gap: 2px; align-content: center; min-width: 0; min-height: 44px;
+  padding: 10px 12px; border: 0; border-radius: 0; background: #FFFFFF; text-align: left;
+  font-weight: 400; transition: background-color .15s ease, transform .15s ease; }
+.closing-band-cell:hover { background: var(--page); }
+.closing-band-cell:active { transform: translateY(1px); }
+.closing-band-cell[aria-pressed="true"] { background: var(--tint);
+  box-shadow: inset 0 0 0 2px var(--wine); }
+.closing-band-cell:focus-visible { outline: 2px solid var(--wine); outline-offset: -4px; }
+.closing-band-label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; }
+.closing-band-value { color: var(--ink); font-size: 20px; font-weight: 700; line-height: 1.2;
+  letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.closing-band-value.neg { color: #991515; }
+.closing-band-value.pos { color: #047857; }
+.closing-band-value.warn, .closing-band-value.mixed { color: #805400; }
+.closing-band-value.zero { color: var(--muted); }
+.closing-band-sub { color: var(--muted); font-size: 11px; line-height: 14px;
+  font-variant-numeric: tabular-nums; }
+
+.closing-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--border); }
+.closing-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 10px 12px; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap;
+  transition: background-color .15s ease, color .15s ease, transform .15s ease; }
+.closing-tabs button:hover { background: var(--tint); color: var(--wine); }
+.closing-tabs button:active { transform: none; }
+.closing-tabs button[aria-selected="true"] { background: var(--tint); color: var(--wine);
+  font-weight: 600; border-bottom-color: var(--wine); }
+.closing-tabs button:focus-visible { outline: 2px solid var(--wine); outline-offset: -3px; }
+.closing-tabs .closing-tag { margin-left: 8px; }
+
+/* Caja y fondo: the cash rail and the purchase-fund envelope sit side by side from 1200px up and
+   stack under it. */
+.closing-caja-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px;
+  align-items: start; min-width: 0; }
+.closing-caja-grid .closing-rail { position: static; }
+.closing-caja-grid .closing-rail > .closing-panel { height: 100%; }
+
+.closing-bar { padding: 12px 20px; border: 0; border-top: 1px solid var(--border);
+  border-radius: 0 0 4px 4px; }
+
+@media (max-width: 1200px) {
+  .closing-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1199px) {
+  .closing-caja-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1023px) {
+  .closing-workspace-main { padding: 14px 16px 0; }
+  .closing-band-value { font-size: 18px; }
+}
+@media (max-width: 767px) {
+  .closing-selected-head { padding: 12px 14px; }
+  .closing-selected > .closing-selected-note,
+  .closing-selected > .closing-note { padding: 8px 14px 0; }
+  .closing-selected-closed { padding: 12px 14px 0; }
+  .closing-workspace-main { padding: 12px 14px 0; gap: 12px; }
+  .closing-band-cell { padding: 10px; }
+  .closing-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin;
+    scrollbar-color: var(--muted) var(--page); }
+  .closing-tabs button { flex: 0 0 auto; }
+  .closing-bar { padding: 12px 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-band-cell, .closing-tabs button { transition: none; }
+  .closing-band-cell:active, .closing-tabs button:active { transform: none; }
+}
+
+/* T5 (S7): the count panel of the selected settlement adopts the artboard's dense sheet: a single
+   search, the brand and pending filters, the inline start hint, the five columns with the editable
+   counted cell and its state pill, the client-side pager and the artboard help line. Every colour
+   and length below is a token of design/system.md. */
+.closing-count-panel .closing-panel-head { align-items: flex-start; }
+.closing-count-panel .closing-panel-head > div { display: grid; gap: 4px; min-width: 0; }
+.closing-count-panel .closing-panel-head h3 { margin: 0; color: #242124; font-size: 16px;
+  font-weight: 600; letter-spacing: normal; text-transform: none; overflow-wrap: anywhere; }
+.closing-count-panel .closing-panel-head .closing-muted { margin-left: 0; font-size: 12px; line-height: 18px; }
+.closing-count-panel .closing-panel-head .closing-tag { margin-left: auto; }
+.closing-count-filters { display: grid; grid-template-columns: minmax(0, 1.4fr) auto auto auto;
+  gap: 10px; align-items: end; padding: 12px 20px; background: var(--page);
+  border-bottom: 1px solid var(--border); }
+.closing-count-filters > label { display: grid; gap: 6px; min-width: 0; color: var(--muted);
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.closing-count-filters input[type="search"], .closing-count-filters select { width: 100%; min-height: 44px;
+  padding: 10px 12px; border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF;
+  color: #242124; font-size: 13px; }
+.closing-count-filters .check { display: flex; align-items: center; gap: 8px; min-height: 44px;
+  color: #242124; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none;
+  white-space: nowrap; }
+.closing-count-filters .check input { width: 18px; height: 18px; min-height: 0; margin: 0;
+  accent-color: var(--wine); }
+.closing-count-filters button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; color: var(--muted); font-size: 12px;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease, transform .15s ease; }
+.closing-count-filters button:hover { background: var(--tint); color: var(--wine);
+  border-color: var(--wine); }
+.closing-count-filters button:active { transform: translateY(1px); }
+.closing-count-filters :is(input, select, button):focus-visible { outline: 2px solid var(--wine);
+  outline-offset: 3px; }
+.closing-legendline { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 10px 20px;
+  color: var(--muted); font-size: 12px; line-height: 18px; }
+.closing-start-hint { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
+  border: 1px solid var(--wine); border-radius: 4px; background: var(--tint); color: var(--wine);
+  font-size: 12px; font-weight: 600; line-height: 1.4; }
+.closing-caret { font-size: 12px; line-height: 1; }
+.closing-count-empty { display: grid; gap: 10px; justify-items: start; margin: 12px 20px; padding: 16px;
+  border: 1px dashed var(--border); border-radius: 4px; background: var(--page); }
+.closing-count-empty button { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 12px; font-weight: 600; }
+.closing-count-wrap { border-top: 1px solid var(--border); }
+.closing-count-table { min-width: 680px; }
+.closing-count-table th { background: var(--page); padding: 8px 10px; }
+.closing-count-table td { padding: 6px 10px; height: 44px; }
+.closing-count-table td.diff { font-weight: 600; }
+.closing-count-table td.diff.zero { color: var(--muted); font-weight: 400; }
+.closing-count-table td.diff.neg { color: #991515; }
+.closing-count-table td.diff.pos { color: #047857; }
+.closing-count-table .count { width: 88px; min-height: 36px; padding: 6px 8px; text-align: right;
+  font-variant-numeric: tabular-nums; border: 1px solid var(--muted); border-radius: 4px;
+  background: #FFFFFF; color: #242124; transition: border-color .15s ease, background-color .15s ease; }
+.closing-count-table .count::placeholder { color: var(--muted); opacity: 1; }
+.closing-count-table .count:hover { border-color: var(--wine); }
+.closing-count-table .count:focus, .closing-count-table .count:focus-visible {
+  border-color: var(--wine); outline: 2px solid var(--wine); outline-offset: 2px; }
+.closing-count-table tr[data-state="pending"] td { background: #FFFBEF; }
+.closing-count-table tr[data-state="pending"] .count { border-style: dashed; border-color: #805400;
+  background: #FFFFFF; }
+.closing-count-table tr[data-state="pending"] .count.is-next,
+.closing-count-table tr[data-state="pending"] .count:focus { border-style: solid;
+  border-color: var(--wine); box-shadow: inset 0 0 0 2px var(--wine); }
+.closing-count-table tr[data-state="ok"] .count { background: #ECFDF5; border-color: #047857; }
+.closing-count-table tr[data-state="diff"] .count { background: #FFFBEF; border-color: #805400; }
+.closing-count-table tr[data-state="diff"] td:first-child { box-shadow: inset 3px 0 0 var(--wine); }
+.closing-count-table .count:placeholder-shown { background: #FFFFFF; border-style: dashed; }
+.closing-count-table .count:placeholder-shown:focus { border-style: solid; }
+.closing-table .closing-state { display: inline-block; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid var(--border); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.closing-state.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+.closing-state.warn { background: #FFFBEF; border-color: #E8CF86; color: #805400; }
+.closing-state.pending { background: #FFFBEF; border-color: #E8CF86; color: #805400;
+  border-style: dashed; }
+.closing-count-panel .pager { padding: 8px 10px; border-top: 1px solid var(--border);
+  background: var(--page); flex-wrap: wrap; gap: 8px; }
+.closing-count-panel .page-controls { flex-wrap: wrap; gap: 6px; }
+.closing-count-panel .page-controls button, .closing-count-panel .page-controls select {
+  min-height: 36px; }
+@media (max-width: 1023px) {
+  .closing-count-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .closing-count-filters > label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .closing-count-filters { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .closing-count-filters > label:first-child { grid-column: auto; }
+  .closing-legendline { padding: 10px 12px; }
+  .closing-count-empty { margin: 12px; }
+  .closing-count-table .count, .closing-count-panel .page-controls button,
+  .closing-count-panel .page-controls select { min-height: 44px; }
+  .closing-count-panel .pager { padding: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-count-filters button, .closing-count-table .count { transition: none; }
+  .closing-count-filters button:active { transform: none; }
+}
+
+/* T6 (S8): the Caja y fondo tab adopts the artboard's two side-by-side subpanels, the visible
+   money fields with their Bs prefix, the calculated tags and the highlighted difference box.
+   Every value below is a token of design/system.md. */
+.closing-caja-panel { display: flex; flex-direction: column; }
+.closing-caja-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 12px;
+  flex-wrap: wrap; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.closing-caja-title { margin: 0; color: #242124; font-size: 14px; font-weight: 600; letter-spacing: normal;
+  text-transform: none; }
+.closing-caja-sub { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; line-height: 16px; }
+.closing-caja-body { flex: 1; display: grid; gap: 12px; align-content: start; padding: 14px 16px; min-width: 0; }
+.closing-caja-body > .closing-group { display: grid; gap: 10px; margin: 0; padding: 0; border-bottom: 0; min-width: 0; }
+.closing-caja-body .closing-field { margin-top: 0; }
+.closing-caja-body .closing-group :is(h2, h4) { margin: 0; }
+.closing-caja-body .closing-group h4 { color: var(--muted); font-size: 12px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-caja-ledger > .closing-field, .closing-caja-fund > .closing-field { margin-top: 0; }
+.closing-caja-body > .closing-caja-fund { margin: 0; padding: 12px 0 0; border: 0; border-top: 1px dashed var(--border);
+  min-width: 0; }
+.closing-caja-fund > legend { padding: 0; }
+.closing-group-title { margin: 0; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; }
+.closing-caja-breakdown { margin-top: 0; }
+.closing-caja-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.closing-count-note { color: var(--muted); font-size: 12px; font-weight: 400; }
+.closing-head-rate { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: none;
+  letter-spacing: normal; }
+.closing-calc { display: inline-block; margin-left: 6px; padding: 2px 6px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--page); color: var(--muted); font-size: 10px; font-weight: 600;
+  letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; }
+.closing-calc-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.closing-calc-note b { color: #242124; font-weight: 600; }
+.closing-money-input { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: 8px; width: 100%; max-width: 280px; min-height: 44px; padding: 0 12px; border: 1px solid var(--muted);
+  border-radius: 4px; background: #FFFFFF; transition: border-color .15s ease; }
+.closing-money-input:hover { border-color: var(--wine); }
+.closing-money-input:focus-within { border-color: var(--wine); outline: 2px solid var(--wine);
+  outline-offset: 2px; }
+.closing-money-input > span { color: var(--muted); font-size: 12px; font-weight: 600; }
+.closing-money-input input { width: 100%; min-height: 44px; padding: 8px 0; border: 0; border-radius: 0;
+  background: transparent; color: #242124; font-size: 13px; text-align: right;
+  font-variant-numeric: tabular-nums; }
+.closing-money-input input::placeholder { color: var(--muted); opacity: 1; }
+.closing-money-input input:focus, .closing-money-input input:focus-visible { outline: none; }
+.closing-money-input.is-disabled { background: var(--page); border-color: var(--border); }
+.closing-money-input.is-disabled:hover { border-color: var(--border); }
+.closing-money-input input:disabled { color: var(--muted); -webkit-text-fill-color: var(--muted); cursor: default; }
+.closing-caja-panel .closing-field textarea:disabled { background: var(--page); border-color: var(--border);
+  color: var(--muted); resize: none; }
+.closing-diffbox { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 12px; border: 1px solid #FFDAD6; border-radius: 4px; background: #FFF0F0; color: #991515; }
+.closing-diffbox.pos { border-color: #A7F3D0; background: #ECFDF5; color: #047857; }
+.closing-diffbox.zero { border-color: var(--border); background: var(--page); color: var(--muted); }
+.closing-diffbox small { display: block; color: currentColor; font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-diffbox strong { display: block; color: currentColor; font-size: 20px; font-weight: 700;
+  line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.closing-diffbox .closing-tag { flex: 0 0 auto; }
+.closing-notice-warn { margin: 0; padding: 8px 10px; border: 1px solid #E8CF86; border-radius: 4px;
+  background: #FFFBEF; color: #805400; font-size: 12px; font-weight: 600; line-height: 1.5; }
+.closing-caja-panel .closing-difference { padding-top: 0; }
+.closing-caja-panel .closing-difference small { color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+@media (max-width: 767px) {
+  .closing-money-input { max-width: none; min-height: 44px; }
+  .closing-money-input input { min-height: 44px; }
+  .closing-caja-head, .closing-caja-body { padding: 12px; }
+  .closing-diffbox { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .closing-money-input { transition: none; }
+}
+
+/* T10 (S10(c)(d), S6): the two confirmation modals and the read-only summary notice. Every colour
+   and length below is a token of design/system.md: the shared modal keeps its own frame and the
+   summary blocks only use the page, border, tint, wine, muted and ink values already declared. */
+.closing-readonly-notice { padding: 10px 12px; background: var(--tint);
+  border-left: 2px solid var(--wine); border-radius: 0 4px 4px 0; color: #242124;
+  font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.closing-selected > .closing-readonly-notice { margin: 8px 20px 0; padding: 10px 12px; }
+.closing-selected-closed .closing-readonly-notice { margin: 0; }
+
+.closing-confirm-summary { display: grid; gap: 12px; min-width: 0; }
+.closing-confirm-group { display: grid; gap: 6px; min-width: 0; }
+.closing-confirm-group h3 { margin: 0; color: var(--wine); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.closing-confirm-list { margin: 0; display: grid; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--page); overflow: hidden; min-width: 0; }
+.closing-confirm-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline; gap: 12px; padding: 8px 10px; border-bottom: 1px dashed var(--border); }
+.closing-confirm-list > div:last-child { border-bottom: 0; }
+.closing-confirm-list dt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.closing-confirm-list dd { margin: 0; color: #242124; font-size: 12.5px; font-weight: 600;
+  text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.closing-confirm-note { margin: 0; padding: 10px 12px; background: var(--tint);
+  border-left: 2px solid var(--wine); border-radius: 0 4px 4px 0; color: #242124;
+  font-size: 12.5px; line-height: 1.5; }
+.closing-confirm-problem { margin: 0; }
+
+@media (max-width: 767px) {
+  .closing-selected > .closing-readonly-notice { margin: 8px 14px 0; padding: 10px 12px; }
+  .closing-confirm-list > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .closing-confirm-list dd { text-align: left; }
+}
+
+/* T11 (S11): narrow 390–767px layout of the whole #/rendiciones screen and the accessibility
+   audit fixes. Every colour and length below is a token of design/system.md: the wine, page,
+   border, muted, tint and ink values plus the existing status pairs. Conteo and Materiales
+   become stacked cards through CSS only: the native table, row and cell semantics stay intact,
+   and the bandeja keeps its own bounded horizontal scroll without page overflow. */
+.closing-workspace :is(h3, h4) { overflow-wrap: anywhere; }
+.closing-workspace :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 3px;
+}
+.closing-workspace .primary:focus-visible,
+.closing-workspace .closing-correction-actions button.primary:focus-visible {
+  outline-color: #FFFFFF;
+  outline-offset: -4px;
+}
+.closing-workspace .closing-money-input input:focus-visible { outline: none; }
+
+@media (max-width: 767px) {
+  /* The shell's mobile stylesheet shrinks the shared pager buttons to 28px; this screen keeps
+     every pager control at the 44px touch minimum and wraps instead of clipping. */
+  .closing-workspace .pager { flex-wrap: wrap; gap: 8px; padding: 12px; }
+  .closing-workspace .range { flex: 1 1 100%; }
+  .closing-workspace .pager .page-controls {
+    width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px;
+  }
+  .closing-workspace .pager .page-controls label { flex: 1 1 100%; font-size: 11px; }
+  .closing-workspace .pager .page-controls button,
+  .closing-workspace .pager .page-controls select {
+    width: auto; height: auto; min-width: 44px; min-height: 44px; padding: 8px 12px;
+    border: 1px solid var(--border); border-radius: 4px; background: #FFFFFF;
+    color: var(--muted); font-size: 12px; max-width: 100%;
+  }
+  .closing-workspace .pager .page-controls button:not(:disabled):hover {
+    background: var(--tint); border-color: var(--wine); color: var(--wine);
+  }
+  .closing-workspace .pager .page-controls .current-page {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: auto; height: auto; min-width: 44px; min-height: 44px; padding: 8px 10px;
+  }
+
+  .closing-workspace { gap: 12px; max-width: 100%; }
+  .closing-workspace > *, .closing-panel, .closing-selected, .closing-workspace-body,
+  .closing-workspace-main, .closing-tabpanel { min-width: 0; max-width: 100%; }
+
+  /* Bandeja: heading and controls stack; the state filter and the search stack as well. */
+  .closing-heading, .closing-heading.closing-bandeja-heading {
+    flex-direction: column; align-items: stretch; gap: 12px;
+  }
+  .closing-bandeja-filters { flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; }
+  .closing-seg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; }
+  .closing-seg button { width: 100%; justify-content: space-between; min-height: 44px; }
+  .closing-bandeja-search { flex: 1 1 auto; max-width: none; width: 100%; }
+  .closing-bandeja-search input { width: 100%; min-height: 44px; }
+  .closing-bandeja .closing-table-wrap {
+    max-width: 100%; overflow-x: auto; overflow-y: auto; max-height: 60vh;
+    -webkit-overflow-scrolling: touch;
+  }
+  .closing-bandeja-table { min-width: 720px; }
+  .closing-bandeja .closing-help { padding: 12px; }
+
+  /* Workspace header stacks, the band folds to one column and the tabs scroll in their strip. */
+  .closing-selected-head { flex-direction: column; align-items: stretch; gap: 8px; }
+  .closing-selected-tags { justify-content: flex-start; }
+  .closing-band { grid-template-columns: minmax(0, 1fr); }
+  .closing-tabs {
+    display: flex; flex-wrap: nowrap; gap: 2px; width: 100%; max-width: 100%;
+    overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain; scrollbar-width: thin;
+    scrollbar-color: var(--muted) var(--page);
+  }
+  .closing-tabs button { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
+  .closing-caja-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .closing-caja-grid .closing-rail { position: static; width: 100%; }
+  .closing-caja-panel { max-width: 100%; }
+
+  /* The action bar stays at the bottom of the workspace above the shell's 64px bottom nav; the
+     workspace reserves the room so its last row is never hidden behind the bar. */
+  .closing-workspace:has(.closing-bar) { padding-bottom: var(--closing-bar-room); }
+  .closing-bar {
+    position: sticky; bottom: 64px; z-index: 20; flex-direction: column; align-items: stretch;
+    gap: 10px; padding: 12px 14px; max-width: 100%;
+  }
+  .closing-bar-state { flex: 0 0 auto; flex-wrap: wrap; }
+  .closing-bar-action { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .closing-bar-action button { width: 100%; min-height: 44px; }
+
+  /* The drawers fill the narrow viewport and keep every control at the 44px touch minimum. */
+  .closing-correction-drawer .ui-drawer-head,
+  .closing-correction-drawer .ui-drawer-body,
+  .closing-correction-drawer .ui-drawer-foot,
+  .closing-catalogue-drawer .ui-drawer-head,
+  .closing-catalogue-drawer .ui-drawer-body,
+  .closing-catalogue-drawer .ui-drawer-foot { padding: 16px; }
+  .closing-correction-drawer :is(button, input, select, textarea),
+  .closing-catalogue-drawer :is(button, input, select, textarea) { min-height: 44px; }
+  .closing-correction-drawer .closing-table .count { min-height: 44px; width: 100%; min-width: 44px; }
+  .closing-correction-drawer .closing-correction-foot { width: 100%; }
+
+  /* Conteo and Materiales: each row becomes a card that keeps its label, the system/compradas
+     quantity, the editable counted input, the difference and the state, in the same order. */
+  .closing-count-wrap, .closing-materials-wrap {
+    overflow: visible; max-height: none; scrollbar-gutter: auto;
+    display: grid; gap: 8px; padding: 8px; background: var(--page); border-top: 0;
+  }
+  .closing-count-table, .closing-materials-table {
+    display: block; width: 100%; min-width: 0; border-collapse: separate;
+  }
+  .closing-count-table thead, .closing-materials-table thead {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  .closing-count-table tbody, .closing-materials-table tbody,
+  .closing-materials-table tfoot { display: grid; gap: 8px; width: 100%; }
+  .closing-count-table tbody tr, .closing-materials-table tbody tr,
+  .closing-materials-table tfoot tr {
+    display: grid; gap: 6px; align-items: end; width: 100%; min-width: 0;
+    grid-template-columns: minmax(0, .75fr) minmax(0, 1.15fr) minmax(0, 1.1fr);
+    grid-template-areas:
+      "label label state"
+      "system count diff";
+    padding: 12px; background: #FFFFFF; border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 1px 2px #2421240D;
+  }
+  .closing-materials-table tbody tr, .closing-materials-table tfoot tr {
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.05fr) minmax(0, 1.1fr);
+  }
+  .closing-count-table tbody tr > td,
+  .closing-materials-table tbody tr > td,
+  .closing-materials-table tfoot tr > td {
+    display: grid; gap: 4px; align-content: end; min-width: 0; height: auto;
+    min-height: 44px; padding: 0; border: 0; background: transparent;
+    text-align: left; white-space: normal; overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .closing-count-table tbody tr > td:nth-child(1),
+  .closing-materials-table tbody tr > td:nth-child(1),
+  .closing-materials-table tfoot tr > td:nth-child(1) {
+    grid-area: label; align-content: start; min-height: 0;
+  }
+  .closing-count-table tbody tr > td:nth-child(2),
+  .closing-materials-table tbody tr > td:nth-child(2),
+  .closing-materials-table tfoot tr > td:nth-child(2) { grid-area: system; }
+  .closing-count-table tbody tr > td:nth-child(3),
+  .closing-materials-table tbody tr > td:nth-child(3),
+  .closing-materials-table tfoot tr > td:nth-child(3) { grid-area: count; }
+  .closing-count-table tbody tr > td:nth-child(4),
+  .closing-materials-table tbody tr > td:nth-child(4),
+  .closing-materials-table tfoot tr > td:nth-child(4) { grid-area: diff; }
+  .closing-count-table tbody tr > td:nth-child(5),
+  .closing-materials-table tbody tr > td:nth-child(5),
+  .closing-materials-table tfoot tr > td:nth-child(5) {
+    grid-area: state; align-content: start; justify-self: end; text-align: right;
+  }
+  .closing-materials-table tbody tr > td[colspan] {
+    grid-area: auto; grid-column: 1 / -1; align-content: start;
+  }
+  .closing-count-table tbody tr > td:nth-child(2)::before,
+  .closing-materials-table tbody tr > td:nth-child(2)::before,
+  .closing-materials-table tfoot tr > td:nth-child(2)::before {
+    content: "Sistema"; color: var(--muted); font-size: 10px; font-weight: 600;
+    letter-spacing: .04em; text-transform: uppercase;
+  }
+  .closing-materials-table tbody tr > td:nth-child(2)::before,
+  .closing-materials-table tfoot tr > td:nth-child(2)::before { content: "Compradas"; }
+  .closing-count-table tbody tr > td:nth-child(3)::before,
+  .closing-materials-table tbody tr > td:nth-child(3)::before,
+  .closing-materials-table tfoot tr > td:nth-child(3)::before {
+    content: "Contado"; color: var(--muted); font-size: 10px; font-weight: 600;
+    letter-spacing: .04em; text-transform: uppercase;
+  }
+  .closing-materials-table tbody tr > td:nth-child(3)::before,
+  .closing-materials-table tfoot tr > td:nth-child(3)::before { content: "Contadas"; }
+  .closing-count-table tbody tr > td:nth-child(4)::before,
+  .closing-materials-table tbody tr > td:nth-child(4)::before,
+  .closing-materials-table tfoot tr > td:nth-child(4)::before {
+    content: "Diferencia"; color: var(--muted); font-size: 10px; font-weight: 600;
+    letter-spacing: .04em; text-transform: uppercase;
+  }
+  .closing-count-table tbody tr > td:nth-child(1) strong { font-size: 14px; color: #242124; }
+  .closing-count-table tbody tr > td:nth-child(1) small { margin-top: 0; }
+  .closing-count-table .count, .closing-materials-table .count {
+    width: 100%; min-width: 0; min-height: 44px; text-align: right;
+  }
+  .closing-count-table .closing-unadd { min-height: 44px; margin-left: 0; }
+  .closing-count-table .closing-state, .closing-materials-table .closing-state {
+    padding: 2px 6px; font-size: 10px;
+  }
+  .closing-count-table tbody tr[data-state="pending"],
+  .closing-materials-table tbody tr[data-state="pending"] {
+    background: #FFFBEF; border-color: #E8CF86;
+  }
+  .closing-count-table tbody tr[data-state="pending"] > td,
+  .closing-count-table tbody tr[data-state="ok"] > td,
+  .closing-count-table tbody tr[data-state="diff"] > td,
+  .closing-count-table tbody tr.changed > td,
+  .closing-count-table tbody tr.outside > td,
+  .closing-materials-table tbody tr[data-state="pending"] > td,
+  .closing-materials-table tbody tr[data-state="ok"] > td,
+  .closing-materials-table tbody tr[data-state="diff"] > td { background: transparent; }
+  .closing-count-table tbody tr[data-state="diff"],
+  .closing-materials-table tbody tr[data-state="diff"] {
+    box-shadow: inset 3px 0 0 var(--wine), 0 1px 2px #2421240D;
+  }
+  .closing-count-table tbody tr.outside { border-color: #D9B3C1; }
+  .closing-count-table tbody tr[data-state="diff"] > td:first-child,
+  .closing-materials-table tbody tr[data-state="diff"] > td:first-child,
+  .closing-count-table tbody tr.changed > td:first-child,
+  .closing-count-table tbody tr.outside > td:first-child { box-shadow: none; }
+  .closing-materials-table tfoot tr { background: var(--page); font-weight: 700; }
+  .closing-materials-table tfoot tr > td { background: transparent; font-weight: 700; }
+  .closing-materials-table tfoot tr > td:first-child {
+    color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+}
+
+/* T12 (S11), verified in the real browser at 390 and 320: the warehouse shell's bottom bar grows to
+   one row per group of its many destinations (`stock-entry.css` sets height:auto), so on this screen
+   it became taller than the 64px the action bar reserves and covered the page and its controls. Scoped
+   to #/rendiciones, the bar keeps the artboard's single 64px strip and scrolls its destinations
+   horizontally, so the sticking action bar sits exactly above it and the screen keeps its content. */
+@media (max-width: 767px) {
+  .warehouse:has(.closing-workspace) .bottom-nav {
+    display: flex; flex-wrap: nowrap; grid-template-columns: none;
+    height: 64px; min-height: 64px; overflow-x: auto; overflow-y: hidden;
+    justify-content: flex-start; overscroll-behavior-x: contain;
+    scrollbar-width: thin; scrollbar-color: var(--muted) var(--page);
+  }
+  .warehouse:has(.closing-workspace) .bottom-nav > a,
+  .warehouse:has(.closing-workspace) .bottom-nav > button {
+    flex: 0 0 auto; min-width: 96px; min-height: 64px; height: 64px;
+    padding: 6px 8px; white-space: nowrap;
+  }
+  .warehouse:has(.closing-workspace) .bottom-nav > a > span:not(.transfer-action-badge),
+  .warehouse:has(.closing-workspace) .bottom-nav > button > span:not(.transfer-action-badge) {
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  }
 }

@@ -33,7 +33,10 @@ test('el Almacén declara la caja contada, el fondo que queda y la observación 
     const observation = uniqueText('Contado en persona');
 
     await openWarehouseSettlement(page);
-    await expect(summaryValue(drawerPanel(page), /^Caja esperada$/)).toHaveText(moneyText(expected));
+    // La caja y el fondo viven en su propia solapa del documento seleccionado (S8).
+    await page.getByRole('tab', { name: /^Caja y fondo/ }).click();
+    await expect(drawerPanel(page)).toBeVisible();
+    await expect(summaryValue(drawerPanel(page), /^Caja esperada/)).toHaveText(moneyText(expected));
     await expect(summaryValue(drawerPanel(page), /^Caja contada$/)).toHaveText('Sin contar');
 
     // El acto: el Almacén cuenta el cajón, deja el fondo y escribe por qué.
@@ -44,7 +47,7 @@ test('el Almacén declara la caja contada, el fondo que queda y la observación 
     // El rail responde a lo que se escribe, antes de guardar: la diferencia y lo que se lleva.
     await expect(drawerPanel(page).getByText('Sobrante', { exact: true })).toBeVisible();
     await expect(drawerPanel(page).getByText(signedMoneyText(1250), { exact: true }).first()).toBeVisible();
-    await expect(summaryValue(drawerPanel(page), /^Te llevás al Almacén$/)).toHaveText(moneyText(1250));
+    await expect(summaryValue(drawerPanel(page), /^Te llevás al Almacén/)).toHaveText(moneyText(1250));
     await expect(summaryValue(drawerPanel(page), /^Fondo que queda en la caja$/))
       .toHaveText(`− ${moneyText(fund)}`);
 

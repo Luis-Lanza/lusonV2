@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { closingRail, closingCorrectedAmounts, closingCorrectedCommission,
   closingCorrectedCounts, closingCorrectedMaterials } from './model';
 import {
-  ClosingAPIError, closingCashPath, closingCorrectionDecisionPath, closingCorrectionPath,
-  closingCountPath, closingDecisionPath, closingDetailPath,
+  ClosingAPIError, closingBoardPath, closingCashPath, closingCorrectionDecisionPath,
+  closingCorrectionPath, closingCountPath, closingDecisionPath, closingDetailPath,
   closingHistoryPath, closingMaterialsPath, closingProposePath, closingRefusalMessage,
-  createClosingAPI, parseClosing,
+  createClosingAPI, parseClosing, parseClosingBoardPage,
   parseClosingCorrection, parseClosingPage, parseClosingRefusal,
 } from './api';
 
@@ -1205,6 +1205,70 @@ describe('the branch catalogue of the count sheet (S4, S5)', () => {
     expect((await refusalOf(offline.api.catalogue(2, ''))).code).toBe('service_unavailable');
   });
 
+  it('pages the catalogue with page, page_size and total_variants (S10)', async () => {
+    const paged = harness(() => json(inventory({ page: 2, page_size: 25, total_variants: 51 })));
+    const result = await paged.api.catalogue(2, 'NS60', 2, 25);
+    expect(paged.calls[0].url)
+      .toBe('/api/inventory?location_id=2&page=2&page_size=25&kind=all&search=NS60');
+    expect(result.page).toBe(2);
+    expect(result.page_size).toBe(25);
+    expect(result.total_variants).toBe(51);
+    expect(result.variants).toEqual([
+      { variant_id: 1, catalog_entry_id: 1, brand: 'Bosch', model: 'S4', capacity_ah: '45',
+        polarity: 'L', existing: 12n },
+      { variant_id: 20, catalog_entry_id: 11, brand: 'Toyo', model: 'NS60', capacity_ah: '65',
+        polarity: 'R', existing: 0n },
+    ]);
+    const size50 = harness(() => json(inventory({ page: 3, page_size: 50, total_variants: 101,
+      items: [] })));
+    const last = await size50.api.catalogue(2, '', 3, 50);
+    expect(size50.calls[0].url)
+      .toBe('/api/inventory?location_id=2&page=3&page_size=50&kind=all');
+    expect(last.page).toBe(3);
+    expect(last.page_size).toBe(50);
+    expect(last.total_variants).toBe(101);
+    expect(last.variants).toEqual([]);
+  });
+
+  it('keeps the legacy unpaged catalogue call and its array answer unchanged (S4, S10)', async () => {
+    const legacy = harness(() => json(inventory()));
+    const variants = await legacy.api.catalogue(2, 'NS60');
+    expect(Array.isArray(variants)).toBe(true);
+    expect(legacy.calls[0].url)
+      .toBe('/api/inventory?location_id=2&page=1&page_size=50&kind=all&search=NS60');
+    expect(variants).toEqual([
+      { variant_id: 1, catalog_entry_id: 1, brand: 'Bosch', model: 'S4', capacity_ah: '45',
+        polarity: 'L', existing: 12n },
+      { variant_id: 20, catalog_entry_id: 11, brand: 'Toyo', model: 'NS60', capacity_ah: '65',
+        polarity: 'R', existing: 0n },
+    ]);
+  });
+
+  it('refuses a catalogue page that answers another page, size, branch or shape', async () => {
+    const wrongPage = harness(() => json(inventory({ page: 1, page_size: 25, total_variants: 51 })));
+    expect((await refusalOf(wrongPage.api.catalogue(2, '', 2, 25))).code).toBe('invalid_response');
+    const wrongSize = harness(() => json(inventory({ page: 2, page_size: 50, total_variants: 51 })));
+    expect((await refusalOf(wrongSize.api.catalogue(2, '', 2, 25))).code).toBe('invalid_response');
+    const wrongBranch = harness(() => json(inventory({ location: { id: 3, name: 'Miraflores' },
+      page: 2, page_size: 25, total_variants: 51 })));
+    expect((await refusalOf(wrongBranch.api.catalogue(2, '', 2, 25))).code)
+      .toBe('invalid_response');
+    const missingTotal = harness(() => json({ location: { id: 2, name: 'Sopocachi' }, page: 2,
+      page_size: 25, items: [] }));
+    expect((await refusalOf(missingTotal.api.catalogue(2, '', 2, 25))).code)
+      .toBe('invalid_response');
+    const negativeTotal = harness(() => json(inventory({ page: 2, page_size: 25,
+      total_variants: -1 })));
+    expect((await refusalOf(negativeTotal.api.catalogue(2, '', 2, 25))).code)
+      .toBe('invalid_response');
+    const invalid = harness(() => json(inventory()));
+    expect((await refusalOf(invalid.api.catalogue(2, '', 0, 25))).code).toBe('invalid_request');
+    expect((await refusalOf(invalid.api.catalogue(2, '', 2, 10))).code).toBe('invalid_request');
+    expect((await refusalOf(invalid.api.catalogue(2, 'a\0b', 2, 25))).code)
+      .toBe('invalid_request');
+    expect(invalid.calls).toHaveLength(0);
+  });
+
   it('reads a reloaded sheet whose row the system did not have, with no expected quantity', () => {
     const grown = parseClosing(JSON.stringify(document({ count_lines: [
       countedLine(),
@@ -1218,5 +1282,118 @@ describe('the branch catalogue of the count sheet (S4, S5)', () => {
     // expected quantity either (S3, S4).
     expect(grown.count_lines[2]).toEqual(productLine({ variant_id: 21, catalog_entry_id: 12,
       expected_quantity: 0 }));
+  });
+});
+
+
+// The warehouse board across branches (S12): a newest-first index with the pending batteries of
+// each count sheet and the signed cash difference of each settlement document.
+const boardRow = (overrides: Record<string, unknown> = {}) => ({
+  id: 2, branch_location_id: 2, branch_name: 'Sucursal A', status: 'open',
+  period_start: '2026-03-23T18:30:00Z', cut_at: '2026-04-23T18:30:00Z', closed_at: null,
+  pending_batteries: 2, cash_difference: '12.34', ...overrides,
+});
+
+const boardPage = (overrides: Record<string, unknown> = {}) => ({
+  page: 1, page_size: 25, total_closings: 2, closings: [
+    boardRow(),
+    boardRow({ id: 1, branch_location_id: 3, branch_name: 'Sucursal B', status: 'closed',
+      period_start: '2026-02-23T18:00:00Z', cut_at: '2026-03-23T18:30:00Z',
+      closed_at: '2026-03-23T18:31:10Z', pending_batteries: 0, cash_difference: '-150.00' }),
+  ], ...overrides,
+});
+
+describe('the warehouse board (S5, S12)', () => {
+  it('builds only the exact board query, with the optional status omitted or included', () => {
+    expect(closingBoardPath(2, 25)).toBe('/api/closings/board?page=2&page_size=25');
+    expect(closingBoardPath(2, 25, 'open'))
+      .toBe('/api/closings/board?page=2&page_size=25&status=open');
+    expect(closingBoardPath(1, 10, 'closed'))
+      .toBe('/api/closings/board?page=1&page_size=10&status=closed');
+    for (const [page, size] of [[0, 25], [1, 20], [1, 10.5], [-1, 50]] as const) {
+      expect(() => closingBoardPath(page, size)).toThrow();
+    }
+    expect(() => closingBoardPath(1, 25, 'settled' as never)).toThrow();
+  });
+
+  it('reads one newest-first board page with pending batteries and signed cash cents', () => {
+    const page = parseClosingBoardPage(JSON.stringify(boardPage()));
+    expect(page.page).toBe(1);
+    expect(page.page_size).toBe(25);
+    expect(page.total_closings).toBe(2);
+    expect(page.closings).toEqual([
+      { id: 2, branch_location_id: 2, branch_name: 'Sucursal A', status: 'open',
+        period_start: '2026-03-23T18:30:00Z', cut_at: '2026-04-23T18:30:00Z', closed_at: null,
+        pending_batteries: 2, cash_difference_cents: 1234n },
+      { id: 1, branch_location_id: 3, branch_name: 'Sucursal B', status: 'closed',
+        period_start: '2026-02-23T18:00:00Z', cut_at: '2026-03-23T18:30:00Z',
+        closed_at: '2026-03-23T18:31:10Z', pending_batteries: 0,
+        cash_difference_cents: -15000n },
+    ]);
+    // A page beyond the last one is legitimately empty.
+    expect(parseClosingBoardPage(JSON.stringify(boardPage({ page: 3, closings: [] }))).closings)
+      .toEqual([]);
+  });
+
+  it('refuses a board page with malformed rows, unknown keys or non-canonical money', () => {
+    const refuses = (body: unknown) => expect(() =>
+      parseClosingBoardPage(JSON.stringify(body))).toThrow();
+    refuses(boardPage({ extra: 1 }));
+    const missing: Record<string, unknown> = boardRow();
+    delete missing.pending_batteries;
+    refuses(boardPage({ closings: [missing] }));
+    refuses(boardPage({ closings: [boardRow({ branch_name: '' })] }));
+    refuses(boardPage({ closings: [boardRow({ status: 'settled' })] }));
+    refuses(boardPage({ closings: [boardRow({ pending_batteries: -1 })] }));
+    // The money is canonical signed two-decimal text, never a float, comma or padded shape.
+    for (const money of ['12,34', '12.3', '00.50', '-0.00', 12.34, '1e2']) {
+      refuses(boardPage({ closings: [boardRow({ cash_difference: money })] }));
+    }
+    // A closed row states its closure instant and its difference; an open one states neither.
+    refuses(boardPage({ total_closings: 1, closings: [boardRow({
+      status: 'closed', closed_at: null, cash_difference: '-1.00' })] }));
+    refuses(boardPage({ total_closings: 1, closings: [boardRow({
+      closed_at: '2026-04-24T18:30:00Z' })] }));
+    refuses(boardPage({ total_closings: 1, closings: [boardRow({
+      status: 'closed', closed_at: '2026-04-24T18:30:00Z', cash_difference: null })] }));
+    refuses(boardPage({ closings: [boardRow({ cut_at: '2026-03-22T18:30:00Z' })] }));
+    // Rows are newest first and never repeat or reorder a tie by id.
+    refuses(boardPage({ closings: [boardRow({ id: 1, cut_at: '2026-03-23T18:30:00Z',
+      period_start: '2026-02-23T18:00:00Z' }), boardRow({ id: 2 })] }));
+    refuses(boardPage({ closings: [boardRow({ id: 1 }), boardRow({ id: 2 })] }));
+    // The page contract is the history's own.
+    refuses(boardPage({ page: 0 }));
+    refuses(boardPage({ page_size: 20 }));
+    refuses(boardPage({ total_closings: -1 }));
+    refuses(boardPage({ page: 2, page_size: 25, total_closings: 2 }));
+  });
+
+  it('reads the board with the requested page, size and optional status', async () => {
+    const h = harness(() => json(boardPage()));
+    const page = await h.api.board(1, 25);
+    expect(page.closings.map(row => row.id)).toEqual([2, 1]);
+    expect(h.calls[0].url).toBe('/api/closings/board?page=1&page_size=25');
+    expect(h.calls[0].init).toMatchObject({ method: 'GET', credentials: 'same-origin',
+      cache: 'no-store' });
+    expect(new Headers(h.calls[0].init.headers).has('X-CSRF-Token')).toBe(false);
+    const filtered = harness(() => json(boardPage({ page: 2, page_size: 10, total_closings: 11,
+      closings: [boardRow()] })));
+    await filtered.api.board(2, 10, 'open');
+    expect(filtered.calls[0].url)
+      .toBe('/api/closings/board?page=2&page_size=10&status=open');
+  });
+
+  it('refuses an invalid board query, a wrong answer page or a malformed response', async () => {
+    const h = harness(() => json(boardPage()));
+    expect((await refusalOf(h.api.board(0, 25))).code).toBe('invalid_request');
+    expect((await refusalOf(h.api.board(1, 20))).code).toBe('invalid_request');
+    expect((await refusalOf(h.api.board(1, 25, 'settled' as never))).code)
+      .toBe('invalid_request');
+    const wrong = harness(() => json(boardPage({ page: 2 })));
+    expect((await refusalOf(wrong.api.board(1, 25))).code).toBe('invalid_response');
+    const malformed = harness(() => json('{"page":1}'));
+    expect((await refusalOf(malformed.api.board(1, 25))).code).toBe('invalid_response');
+    const forbidden = harness(() => json({ error: 'forbidden' }, 403));
+    expect((await refusalOf(forbidden.api.board(1, 25))).code).toBe('forbidden');
   });
 });

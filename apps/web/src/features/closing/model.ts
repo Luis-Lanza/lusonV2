@@ -377,6 +377,31 @@ export interface ClosingPage {
 }
 
 /**
+ * One row of the warehouse board across branches (S5, S12): the identity, branch and period of one
+ * settlement, the rows of its count sheet still without a counted quantity and the signed cash
+ * difference its document reports. The difference is `null` while the drawer is uncounted.
+ */
+export interface ClosingBoardRow {
+  readonly id: number;
+  readonly branch_location_id: number;
+  readonly branch_name: string;
+  readonly status: ClosingStatus;
+  readonly period_start: string;
+  readonly cut_at: string;
+  readonly closed_at: string | null;
+  readonly pending_batteries: number;
+  readonly cash_difference_cents: bigint | null;
+}
+
+/** One newest-first page of the warehouse board plus the total of every settlement it lists. */
+export interface ClosingBoardPage {
+  readonly page: number;
+  readonly page_size: number;
+  readonly total_closings: number;
+  readonly closings: readonly ClosingBoardRow[];
+}
+
+/**
  * The kinds of movement the acta prints beside its net expense (S17): the contribution the branch received,
  * the collection it gave up and the return of a sale. The `gasto` kind is not one of them — the net expense
  * of the window is the `cash_expenses` the document already states — and a correction is never one either:
@@ -1049,9 +1074,9 @@ export function closingMaterialReading(lines: readonly ClosingMaterialLine[],
 export function filterMaterialRows(rows: readonly ClosingMaterialRow[],
   search: string): readonly ClosingMaterialRow[] {
   if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
-  const needle = search.trim().toLocaleLowerCase('es');
+  const needle = closingSearchText(search);
   if (needle === '') return rows;
-  return rows.filter(row => row.label.toLocaleLowerCase('es').includes(needle));
+  return rows.filter(row => closingSearchText(row.label).includes(needle));
 }
 
 // ---------------------------------------------------------------------------------
@@ -1250,6 +1275,8 @@ export interface DrawerView {
   readonly expected_cents: bigint;
   readonly difference_cents: bigint | null;
   readonly taken_cents: bigint | null;
+  /** Counted cash plus the contribution, the most the fund may leave; `null` while undeclared. */
+  readonly bound_cents: bigint | null;
   /** The amount the fund exceeds the drawer by, or `null` when the fund fits (S10). */
   readonly excess_cents: bigint | null;
   readonly problem: string;
@@ -1286,7 +1313,8 @@ export function drawerView(rail: ClosingRail, draft: DrawerDraft): DrawerView {
     ? null : bound_cents - fund_cents;
   return Object.freeze({
     counted_cents, contribution_cents, fund_cents,
-    expected_cents: rail.expected_cents, difference_cents, taken_cents, excess_cents, problem,
+    expected_cents: rail.expected_cents, difference_cents, taken_cents, bound_cents,
+    excess_cents, problem,
   });
 }
 
@@ -1414,14 +1442,38 @@ export function closingCountDifferenceText(differing: number): string {
  *  a product -- because a term a row shows must answer that row (S3, S4). */
 export function filterCountLines(lines: readonly ClosingCountLine[], search: string): readonly ClosingCountLine[] {
   if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
-  const needle = search.trim().toLocaleLowerCase('es');
+  const needle = closingSearchText(search);
   if (needle === '') return lines;
   return lines.filter(line => {
     const identity = closingIsBatteryLine(line)
       ? `${line.brand} ${line.model} ${line.capacity_ah} ${line.polarity}`
       : `${line.name} ${line.detail}`;
-    return `${identity} ${line.variant_id}`.toLocaleLowerCase('es').includes(needle);
+    return closingSearchText(`${identity} ${line.variant_id}`).includes(needle);
   });
+}
+
+/**
+ * The count sheet in display order (S7): every line still without a counted quantity first, and
+ * both groups in the order the sheet already holds. It is a display view of the same rows, so the
+ * document, the draft and the request remain ordered by variant.
+ */
+export function closingPendingFirstLines(
+  lines: readonly ClosingCountLine[]): readonly ClosingCountLine[] {
+  const pending: ClosingCountLine[] = [];
+  const counted: ClosingCountLine[] = [];
+  for (const line of lines) {
+    if (line.counted_quantity === null) pending.push(line);
+    else counted.push(line);
+  }
+  return Object.freeze([...pending, ...counted]);
+}
+
+/** How many lines of a count sheet are still pending: the `counted_quantity === null` criterion (S5, S7). */
+export function closingPendingBatteryCount(
+  lines: readonly { readonly counted_quantity: number | null }[]): number {
+  let pending = 0;
+  for (const line of lines) if (line.counted_quantity === null) pending += 1;
+  return pending;
 }
 
 /** One counted line the warehouse is about to save. */
@@ -1480,6 +1532,8 @@ export function closingCountBatches(
  * and the closure honours it as stock the system did not have (S5, L38).
  */
 export const closingCataloguePageSize = 50;
+/** The two page sizes the catalogue drawer offers (S10); a paged read requires one of them. */
+export const closingCataloguePageSizes: readonly number[] = [25, 50];
 export const closingCatalogueUnavailable =
   'No se pudo consultar el catálogo de la sucursal. Revisá la conexión e intentá de nuevo.';
 export const closingCatalogueHelp =
@@ -1504,6 +1558,49 @@ export type ClosingCatalogueVariant = ClosingLineKey &
     /** What the branch holds: only a variant it holds none of is an addition (S5). */
     readonly existing: bigint;
   };
+
+/** One server-paged read of the branch catalogue (S10): the requested page plus the whole total. */
+export interface ClosingCataloguePage {
+  readonly page: number;
+  readonly page_size: number;
+  readonly total_variants: number;
+  readonly variants: readonly ClosingCatalogueVariant[];
+}
+
+/** A validated page of the catalogue drawer: the request's page and its 25/50 size. */
+export interface ClosingCataloguePageParams {
+  readonly page: number;
+  readonly page_size: number;
+}
+
+const closingCataloguePageMessage = 'La página del catálogo no es válida.';
+
+/** The page count of a catalogue search over 25/50, with one page for an empty result. */
+export function closingCataloguePageCount(total_variants: number, pageSize: number): number {
+  if (!Number.isInteger(total_variants) || total_variants < 0 || total_variants > closingMaxID
+    || !closingCataloguePageSizes.includes(pageSize)) {
+    throw new Error(closingCataloguePageMessage);
+  }
+  return Math.max(1, Math.ceil(total_variants / pageSize));
+}
+
+/** Validates the page and 25/50 size the catalogue drawer asks the server for (S10). */
+export function closingCataloguePageParams(page: number, pageSize: number): ClosingCataloguePageParams {
+  if (!Number.isInteger(page) || page < 1 || page > closingMaxPage
+    || !closingCataloguePageSizes.includes(pageSize)) {
+    throw new Error(closingCataloguePageMessage);
+  }
+  return Object.freeze({ page, page_size: pageSize });
+}
+
+/** The slice of a local catalogue list one page holds, over the drawer's 25/50 sizes. */
+export function closingCatalogueSlice<T>(items: readonly T[], page: number, pageSize: number):
+  readonly T[] {
+  if (!Array.isArray(items)) throw new Error(closingCataloguePageMessage);
+  const params = closingCataloguePageParams(page, pageSize);
+  const start = (params.page - 1) * params.page_size;
+  return Object.freeze(items.slice(start, start + params.page_size));
+}
 
 /** What the catalogue search offers for one variant of the branch. */
 export type ClosingCatalogueState = 'addable' | 'listed' | 'held';
@@ -1954,6 +2051,73 @@ export function closingMomentText(value: string): string {
   return momentFormat.format(new Date(value));
 }
 
+// ---------------------------------------------------------------------------------
+// The warehouse board across branches (S5)
+// ---------------------------------------------------------------------------------
+
+/** The bandeja page sizes are the frozen history page sizes: 10, 25 and 50 (S5). */
+export const closingBoardPageSizes: readonly number[] = closingPageSizes;
+/** The label of the no-filter option of the bandeja's status group. */
+export const closingBoardAllStatusesLabel = 'Todas';
+
+/** One status option of the bandeja: every settlement or one of the four states. */
+export type ClosingBoardStatusFilter = 'all' | ClosingStatus;
+
+/** One status filter with its label and count, the shape the bandeja's filter group renders. */
+export interface ClosingBoardStatusGroup {
+  readonly filter: ClosingBoardStatusFilter;
+  readonly label: string;
+  readonly count: number;
+}
+
+/**
+ * The five status filters of the bandeja with their counts (S5): Todas plus the four states with
+ * the labels of the document (`closingStatusLabels`). The total is the sum of the four counts.
+ */
+export function closingBoardStatusGroups(
+  counts: Readonly<Record<ClosingStatus, number>>): readonly ClosingBoardStatusGroup[] {
+  if (!counts || typeof counts !== 'object'
+    || closingStatuses.some(status => !Number.isInteger(counts[status]) || counts[status] < 0)) {
+    throw new Error('Los conteos por estado no son válidos.');
+  }
+  const total = closingStatuses.reduce((sum, status) => sum + counts[status], 0);
+  const groups: ClosingBoardStatusGroup[] = [
+    { filter: 'all', label: closingBoardAllStatusesLabel, count: total },
+    ...closingStatuses.map(status => ({ filter: status,
+      label: closingStatusLabels[status], count: counts[status] })),
+  ];
+  return Object.freeze(groups.map(group => Object.freeze(group)));
+}
+
+/** The search key shared by the sheet and branch filters: Unicode-folded, lowercase and
+ *  single-spaced, so a term answers a row ignoring case, accents and surrounding whitespace (S7). */
+export function closingSearchText(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('es').replace(/\s+/g, ' ').trim();
+}
+
+/** Whether a branch name matches a term, ignoring case, accents and surrounding whitespace. */
+export function closingBranchMatches(branchName: string, search: string): boolean {
+  if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
+  const needle = closingSearchText(search);
+  if (needle === '') return true;
+  return closingSearchText(branchName).includes(needle);
+}
+
+/** The bandeja rows whose branch matches the term, keeping the board's order (S5). */
+export function filterClosingBoardRows(rows: readonly ClosingBoardRow[], search: string):
+  readonly ClosingBoardRow[] {
+  if (typeof search !== 'string' || !validSearch(search)) throw new Error(closingSearchMessage);
+  const needle = closingSearchText(search);
+  if (needle === '') return rows;
+  return rows.filter(row => closingSearchText(row.branch_name).includes(needle));
+}
+
+/** The "Última acción" text (S5): the closure instant when it exists, the cut instant otherwise. */
+export function closingBoardLastActionText(row: Pick<ClosingBoardRow, 'closed_at' | 'cut_at'>): string {
+  return closingMomentText(row.closed_at ?? row.cut_at);
+}
+
 /** The answer of a round in the branch's words; `''` is the offer still on the table. */
 export function closingRoundStateLabel(decision: ClosingDecision): string {
   if (decision === 'accepted') return 'Aceptada';
@@ -2284,16 +2448,21 @@ export interface ClosingCorrectionPreview {
   readonly commission_cents: bigint;
 }
 
-/**
- * The reading of the correction that waits for the branch, or `null` when nothing waits. A document
- * whose pending correction belongs to another settlement is refused instead of described: the branch
- * never decides a correction it cannot see whole (S16).
- */
-export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPreview | null {
-  if (closing.status !== 'closed') return null;
-  const correction = closingPendingCorrection(closing);
-  if (correction === null) return null;
-  if (correction.closing_id !== closing.id) throw new Error(closingAcceptanceMismatchMessage);
+/** What the correction form would change, read over its draft before anything is sent (T8, S10b). */
+export type ClosingCorrectionDraftPreview = Omit<ClosingCorrectionPreview, 'correction'>;
+
+/** The payload-like facts one preview reads, from either a pending correction or a live draft. */
+interface CorrectionPreviewInput {
+  readonly counted_cash_cents: bigint | null;
+  readonly commission_amount_cents: bigint | null;
+  readonly closing_cash_cents: bigint | null;
+  readonly counted_quantities: readonly ClosingCorrectionQuantity[];
+  readonly material_quantities: readonly MaterialCountedInput[];
+}
+
+/** One reading shared by the pending correction and the form's live review (S10, S16, T8). */
+function correctionPreviewReading(closing: Closing,
+  input: CorrectionPreviewInput): ClosingCorrectionDraftPreview {
   const expected_cents = closingRail(closing).expected_cents;
   const currentCounts = new Map(closingCorrectedCounts(closing)
     .map(count => [count.variant_id, count.corrected_quantity]));
@@ -2307,13 +2476,13 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
     return proposed;
   };
   const counted_cents = step('counted_cash', closingCorrectionKindLabels.counted_cash,
-    closing.counted_cash_cents, correction.payload.counted_cash_cents);
+    closing.counted_cash_cents, input.counted_cash_cents);
   const commission_cents = step('commission', closingCorrectionKindLabels.commission,
-    closingCorrectedCommission(closing), correction.payload.commission_amount_cents);
+    closingCorrectedCommission(closing), input.commission_amount_cents);
   const fund_cents = step('fund', closingCorrectionKindLabels.fund,
-    closing.closing_cash_cents, correction.payload.closing_cash_cents);
+    closing.closing_cash_cents, input.closing_cash_cents);
   const counts: ClosingCorrectionCountStep[] = [];
-  for (const quantity of correction.payload.counted_quantities) {
+  for (const quantity of input.counted_quantities) {
     const line = sheet.get(quantity.variant_id);
     const current = currentCounts.get(quantity.variant_id) ?? line?.counted_quantity ?? null;
     if (current === null) continue;
@@ -2335,7 +2504,7 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
   const materialSheet = new Map(closingMaterialLines(closing)
     .map(line => [closingMaterialKey(line), line]));
   const materials: ClosingCorrectionMaterialStep[] = [];
-  for (const quantity of correction.payload.material_quantities) {
+  for (const quantity of input.material_quantities) {
     const key = closingMaterialKey(quantity);
     const sheetLine = materialSheet.get(key);
     const unit = sheetLine?.unit ?? closingMaterialUnitOf(quantity.kind);
@@ -2348,7 +2517,6 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
       unit, current_milli: current, proposed_milli: proposed, delta_milli: proposed - current }));
   }
   return Object.freeze({
-    correction,
     amounts: Object.freeze(amounts),
     counts: Object.freeze(counts),
     materials: Object.freeze(materials),
@@ -2360,6 +2528,20 @@ export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPre
     taken_cents,
     commission_cents: commission_cents ?? closing.commission_amount_cents,
   });
+}
+
+/**
+ * The pending correction as the branch reads it before deciding: what it states, what it would
+ * change, and the drawer it would leave. The expected cash is untouched by a correction -- it is the
+ * inherited fund plus the cash facts of the period -- so the difference and what the warehouse takes
+ * are derived again over the corrected drawer instead of being restated (S8, S10, S16).
+ */
+export function closingCorrectionPreview(closing: Closing): ClosingCorrectionPreview | null {
+  if (closing.status !== 'closed') return null;
+  const correction = closingPendingCorrection(closing);
+  if (correction === null) return null;
+  if (correction.closing_id !== closing.id) throw new Error(closingAcceptanceMismatchMessage);
+  return Object.freeze({ correction, ...correctionPreviewReading(closing, correction.payload) });
 }
 
 // ---------------------------------------------------------------------------------
@@ -2427,13 +2609,66 @@ export function correctionDraftFrom(closing: Closing): CorrectionDraft {
   });
 }
 
-/**
- * One line of the `material_quantities` list, in the exact shape the material sheet already posts:
+/** One line of the `material_quantities` list, in the exact shape the material sheet already posts:
  * the one key the kind names and the absolute count of its unit, never a difference (S2).
  */
 export type CorrectionMaterialLine =
   | { readonly kind: 'used'; readonly model: string; readonly counted_quantity: string }
   | { readonly kind: 'scrap'; readonly material_id: number; readonly counted_quantity: string };
+
+/**
+ * The review of the correction the warehouse is typing, live over its draft and before sending:
+ * only what the draft changes against the settlement's current values, in the same steps the
+ * pending preview uses, so the branch and the warehouse never read two different tables (T8).
+ * Values that are not complete or not valid yet state no change instead of refusing the form.
+ */
+export function closingCorrectionDraftPreview(closing: Closing,
+  draft: CorrectionDraft): ClosingCorrectionDraftPreview {
+  const amountProposal = (typed: string, current: bigint | null): bigint | null => {
+    const raw = typeof typed === 'string' ? typed.trim() : '';
+    if (raw === '' || current === null) return null;
+    let cents: bigint;
+    try { cents = parseTypedMoney(raw); } catch { return null; }
+    return cents === current ? null : cents;
+  };
+  const currentCounts = new Map(closingCorrectedCounts(closing)
+    .map(count => [count.variant_id, count.corrected_quantity]));
+  const quantities: ClosingCorrectionQuantity[] = [];
+  for (const line of closing.count_lines) {
+    const current = currentCounts.get(line.variant_id) ?? line.counted_quantity;
+    if (current === null) continue;
+    const raw = typeof draft.counted[line.variant_id] === 'string'
+      ? draft.counted[line.variant_id].trim() : '';
+    if (raw === '') continue;
+    if (!/^(0|[1-9]\d{0,6})$/.test(raw) || Number(raw) > closingMaxCounted) continue;
+    if (Number(raw) === current) continue;
+    quantities.push(Object.freeze({ variant_id: line.variant_id, counted_quantity: Number(raw) }));
+  }
+  const currentMaterials = materialCurrents(closing);
+  const materialLines: MaterialCountedInput[] = [];
+  for (const line of closingMaterialLines(closing)) {
+    const key = closingMaterialKey(line);
+    const raw = typeof draft.materials?.[key] === 'string' ? draft.materials[key].trim() : '';
+    if (raw === '') continue;
+    let milli: bigint | null;
+    try { milli = closingMaterialTypedMilli(line.unit, raw); } catch { continue; }
+    if (milli === null) continue;
+    const current = currentMaterials.get(key)
+      ?? (line.counted_quantity === null ? null
+        : closingMaterialMilli(line.unit, line.counted_quantity));
+    if (current !== null && milli === current) continue;
+    materialLines.push(Object.freeze({ kind: line.kind, model: line.model,
+      material_id: line.material_id,
+      counted_quantity: closingMaterialWireText(line.unit, milli) }));
+  }
+  return correctionPreviewReading(closing, {
+    counted_cash_cents: amountProposal(draft.counted_cash, closing.counted_cash_cents),
+    commission_amount_cents: amountProposal(draft.commission, closingCorrectedCommission(closing)),
+    closing_cash_cents: amountProposal(draft.fund, closing.closing_cash_cents),
+    counted_quantities: Object.freeze(quantities),
+    material_quantities: Object.freeze(materialLines),
+  });
+}
 
 /** The body of `POST /api/closings/{id}/corrections`: the reason and the values it corrects. */
 export interface CorrectionBody {

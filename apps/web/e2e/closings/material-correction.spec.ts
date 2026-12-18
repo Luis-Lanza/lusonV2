@@ -66,9 +66,12 @@ test('el Almacén corrige una línea de materiales y el acta firmada queda intac
     await expect(corrections).toBeVisible();
     await expect(corrections).toContainText('El cierre no tiene correcciones');
 
-    // El formulario de la planilla: su título, una celda por línea de la planilla, sembrada con el
-    // conteo que el cierre firmó (S6).
-    const form = page.locator('section[aria-labelledby="closing-correction-materials-title"]');
+    // El formulario de la planilla vive en el panel lateral ancho que abre «Proponer corrección»
+    // (S10, T8): su título, una celda por línea sembrada con el conteo que el cierre firmó (S6).
+    await corrections.getByRole('button', { name: 'Proponer corrección' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Proponer una corrección' });
+    await expect(dialog).toBeVisible();
+    const form = dialog.locator('section[aria-labelledby="closing-correction-materials-title"]');
     await expect(form.getByRole('heading', { name: 'Corrección de la planilla de materiales' }))
       .toBeVisible();
     const field = form.getByLabel(model, { exact: true });
@@ -78,8 +81,13 @@ test('el Almacén corrige una línea de materiales y el acta firmada queda intac
     const corrected = 3;
     await field.fill(String(corrected));
     await expect(field).toHaveValue(String(corrected));
-    await page.getByLabel('Motivo de la corrección', { exact: true }).fill(reason);
-    await page.getByRole('button', { name: 'Proponer corrección' }).click();
+    await dialog.getByLabel('Motivo de la corrección', { exact: true }).fill(reason);
+    const draftPreview = dialog.locator('table.closing-correction-draft-preview');
+    await expect(draftPreview
+      .locator(`tbody tr[data-material-key="used:${model}"] td`).nth(2))
+      .toHaveText(String(corrected));
+    await dialog.getByRole('button', { name: 'Enviar corrección a la sucursal' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(page.locator('p.closing-status')).toHaveText(
       'Corrección propuesta a la sucursal: espera su aceptación o su rechazo con motivo.');
 

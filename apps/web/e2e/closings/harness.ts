@@ -1,4 +1,4 @@
-import type { APIResponse, Locator, Page } from '@playwright/test';
+import type { APIResponse, Locator, Page, Response } from '@playwright/test';
 import { seedBranchFunds } from '../fixtures/branch-funds';
 import { branchB, expect, test, usedStock, warehouseRole, type Session } from '../warranty/harness';
 
@@ -674,19 +674,54 @@ export async function arrangeUsedPurchase(warehouse: Session, branch: Session,
 // El navegador: las dos pantallas del cierre, con sus etiquetas y sus roles
 // ---------------------------------------------------------------------------------
 
-/** La pantalla del Almacén, sin sucursal elegida todavía: la lista de rendiciones de una sucursal. */
+/**
+ * La pantalla del Almacén: la bandeja de rendiciones entre sucursales, con el control de apertura de
+ * una rendición por sucursal. La región de trabajo aparece debajo cuando hay una fila seleccionada.
+ */
 export async function openWarehouseClosings(page: Page): Promise<void> {
   await page.goto('/#/rendiciones');
-  await expect(page.getByRole('heading', { level: 1, name: 'Rendición de cuentas', exact: true }))
+  await expect(page.getByRole('heading', { level: 1, name: 'Bandeja de rendiciones', exact: true }))
     .toBeVisible();
   await expect(page.getByText('ALMACÉN / RENDICIONES')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Rendiciones por sucursal' })).toBeVisible();
 }
 
-/** Elige la sucursal que se rinde: desde acá la pantalla publica la rendición que esa sucursal tiene. */
+/**
+ * Elige la sucursal que se rinde y abre su rendición: el control «Nueva rendición por sucursal» +
+ * «Abrir rendición» conserva el flujo de retomar la viva o mostrar la última cerrada (S5).
+ */
 export async function selectBranch(page: Page, name = knownBranchName): Promise<void> {
-  await page.locator('#closing-branch').selectOption({ label: name });
-  await expect(page.getByRole('heading', { level: 1, name: `Rendición de cuentas · ${name}` }))
-    .toBeVisible();
+  const select = page.locator('#closing-branch');
+  await select.selectOption({ label: name });
+  const branchId = await select.inputValue();
+  // Los eventos de la respuesta se escuchan desde antes del clic: la lectura del historial y la del
+  // documento (o el alta cuando la sucursal no tiene ninguna) son la señal de que el flujo terminó.
+  const seen: Response[] = [];
+  const onResponse = (response: Response) => { seen.push(response); };
+  page.on('response', onResponse);
+  try {
+    const historyRead = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return response.request().method() === 'GET' && url.pathname === '/api/closings'
+        && url.searchParams.get('branch_location_id') === branchId;
+    });
+    await page.getByRole('button', { name: 'Abrir rendición', exact: true }).click();
+    const history = await historyRead;
+    const page1 = await history.json() as {
+      closings: readonly { readonly id: number; readonly status: string }[];
+    };
+    const target = page1.closings.find(row => row.status !== 'closed') ?? page1.closings[0];
+    const pathOf = (response: Response) => new URL(response.url()).pathname;
+    const settled = target === undefined
+      ? (response: Response) => response.request().method() === 'POST'
+        && pathOf(response) === '/api/closings'
+      : (response: Response) => response.request().method() === 'GET'
+        && pathOf(response) === `/api/closings/${target.id}`;
+    await expect.poll(() => seen.some(settled), { timeout: 15_000 }).toBe(true);
+    await expect(page.locator('#closing-selected-title')).toContainText(name);
+  } finally {
+    page.off('response', onResponse);
+  }
 }
 
 /** Abre la pantalla del Almacén sobre la sucursal de esta suite: el punto de partida de los actos. */
@@ -703,9 +738,13 @@ export async function openBranchDecision(page: Page): Promise<void> {
   await expect(page.getByText('SUCURSAL / RENDICIÓN DE CUENTAS')).toBeVisible();
 }
 
-/** La etiqueta de estado que la cabecera publica del documento. */
+/**
+ * La etiqueta de estado que la cabecera publica del documento: en la decisión de la sucursal vive en
+ * la cabecera y en la rendición seleccionada del Almacén en su banda de etiquetas.
+ */
 export function statusTag(page: Page, label: string): Locator {
-  return page.locator('.closing-heading .closing-tag').filter({ hasText: label });
+  return page.locator('.closing-heading .closing-tag, .closing-selected-tags .closing-tag')
+    .filter({ hasText: label }).first();
 }
 
 /** El panel de la pestaña de la caja, que es donde viven el conteo y los números del cajón. */
@@ -715,7 +754,7 @@ export function drawerPanel(page: Page): Locator {
 
 /** El panel de la pestaña de los materiales y del sobre de compras. */
 export function materialsPanel(page: Page): Locator {
-  return page.locator('#closing-panel-chatarra');
+  return page.locator('#closing-panel-materiales');
 }
 
 /** Una fila del conteo por la variante que el documento publica: la celda que el acto escribe. */
@@ -737,9 +776,9 @@ export function summaryValue(scope: Locator | Page, term: RegExp): Locator {
     .locator('xpath=following-sibling::dd[1]').first();
 }
 
-/** El campo «Caja contada (Bs)» del cajón. */
+/** El campo «Lo que contaste en la caja» del cajón. */
 export function cashCountedField(page: Page): Locator {
-  return page.getByLabel('Caja contada (Bs)', { exact: true });
+  return page.getByLabel('Lo que contaste en la caja', { exact: true });
 }
 
 /** El campo «Monto que dejás en la caja (Bs)». */
@@ -750,6 +789,16 @@ export function cashFundField(page: Page): Locator {
 /** El campo «Aporte del Almacén (Bs)». */
 export function cashContributionField(page: Page): Locator {
   return page.getByLabel('Aporte del Almacén (Bs)', { exact: true });
+}
+
+/** El campo «Lo que contaste en el fondo» del sobre de compras. */
+export function cashPurchaseCountedField(page: Page): Locator {
+  return page.getByLabel('Lo que contaste en el fondo', { exact: true });
+}
+
+/** El campo «Lo que dejás en el fondo» del sobre de compras. */
+export function cashPurchaseFundField(page: Page): Locator {
+  return page.getByLabel('Lo que dejás en el fondo', { exact: true });
 }
 
 /** La observación del cierre. */

@@ -91,6 +91,7 @@ route takes an actor, a location or a role from JSON.
 |---|---|---|
 | `/api/closings` | GET | 200 with one newest-first page of one branch's settlements |
 | `/api/closings` | POST | 201 with the opened settlement |
+| `/api/closings/board` | GET | 200 with one newest-first page of every branch's settlements |
 | `/api/closings/branches/{branch}/commission` | GET | 200 with the configured percentage |
 | `/api/closings/branches/{branch}/commission` | POST | 200 with the written percentage |
 | `/api/closings/branches/commissions` | GET | 200 with every configured commission, its author and its moment |
@@ -121,9 +122,10 @@ for the book of the drawer and for one settlement, `POST` for each operation, `G
 of one pay-out, `GET, POST` for the administration's catalogue and `POST` for each of its writes). Every mutation
 requires the usual same-origin session cookie, `Origin`, `Sec-Fetch-Site` and `X-CSRF-Token`;
 every read requires the session only. A query string is not part of any route here except the
-branch history (`GET /api/closings`) and the book of the drawer (`GET
-/api/closings/cash-ledger`), where it is the query itself: on every other route `?page=1` and a
-bare `?` are `400 invalid_request`.
+branch history (`GET /api/closings`), the warehouse board (`GET /api/closings/board`) and the book
+of the drawer (`GET /api/closings/cash-ledger`), where it is the query itself: on every other route
+`?page=1` and a bare `?` are `400 invalid_request`. The board's page, page size and optional status
+are judged by the same token-exact rules as the branch history.
 
 `{id}`, `{branch}` and `{correction}` admit only canonical positive integers: `01`, `+1`, `0`,
 `1.0`, `abc` and an integer outside the column range are `400 invalid_request`, never a cleaned
@@ -140,7 +142,9 @@ settlement id. The administration's catalogue is mounted under `/api/admin/cash-
 prefix of its own, so it is never confused with the branch read nor with the settlement routes.
 `corrections` is the literal suffix of one settlement's own collection, so it is never read as an
 id either, and `count`, `materials` and `cash` are the same kind of literal suffix, which is why the
-three sheets of a settlement are never confused with a document id. The decision of a correction is
+three sheets of a settlement are never confused with a document id. `board` is the same kind of
+literal path beside `{id}`: it is the cross-branch board, never a settlement id, and `/api/closings/board/`
+is `404 not_found`, never a redirect. The decision of a correction is
 named by the correction's **own** id:
 `corrections/{correction}/decision`. The branch decides the correction the database locked, and
 the settlement it belongs to is stated in its body, so no route has to guess which document the
@@ -1342,6 +1346,55 @@ of it without a second request per settlement. A row of a corrected settlement t
 the corrected drawer with `"corrections":[]`; the document of that settlement is where the deltas
 are.
 
+## Warehouse board
+
+The warehouse board is the lightweight index across every branch that the warehouse screen reads
+(S12): one newest-first page of settlements with the branch name, the pending batteries of each
+count sheet and the cash difference each settlement document reports. It is additive: the existing
+branch history (`GET /api/closings`) keeps its own query, scope, shape and behavior unchanged.
+
+```
+GET /api/closings/board?page=1&page_size=25&status=open
+```
+
+```json
+{"page":1,"page_size":25,"total_closings":2,"closings":[
+ {"id":2,"branch_location_id":2,"branch_name":"Sucursal A","status":"open",
+  "period_start":"2026-03-23T18:30:00Z","cut_at":"2026-04-23T18:30:00Z","closed_at":null,
+  "pending_batteries":2,"cash_difference":"12.34"},
+ {"id":1,"branch_location_id":3,"branch_name":"Sucursal B","status":"closed",
+  "period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z",
+  "closed_at":"2026-03-23T18:31:10Z","pending_batteries":0,"cash_difference":"-150.00"}]}
+```
+
+* The board is the **warehouse's alone**: a branch session is `403 forbidden`, an anonymous caller is
+  `401 unauthenticated`, and only `GET` is served (`405 method_not_allowed` with `Allow: GET` on any
+  other method). It is the one cross-branch listing of this contract: a branch's own settlements stay
+  reachable through `GET /api/closings?branch_location_id=<branch>`.
+* `page` is a canonical integer from 1 to 1000000 and defaults to 1; `page_size` is one of `10`,
+  `25`, `50` and defaults to 25; `status` is optional and one of `open`, `proposed`, `rejected`,
+  `closed`. The query is token-exact like the branch history: repeated parameters, unknown keys
+  (`branch_location_id`, `pageSize`), empty values, a bare `?`, a non-canonical integer (`01`, `%31`,
+  `+1`), a value above the bound, a status outside the four states or an encoding alias are all
+  `400 invalid_request`. Parameter order is irrelevant.
+* Rows are ordered by the **cut instant, newest first**, with the newer settlement first when two
+  share one instant (`cut_at DESC, id DESC`), so paging with a stable `page_size` never repeats or
+  skips a settlement. `total_closings` counts every settlement that matches the filter, independent
+  of the requested page, which makes a page beyond the last one an empty `closings` array (`[]`)
+  rather than an error.
+* Each row publishes exactly `id`, `branch_location_id`, `branch_name`, `status`, `period_start`,
+  `cut_at`, `closed_at`, `pending_batteries` and `cash_difference`. The identity, branch, state and
+  instants keep the exact shapes and serialization of the settlement document: `closed_at` is an RFC
+  3339 instant in UTC only once the settlement is `closed` and `null` before, and `period_start` and
+  `cut_at` keep the column's precision. The row is read straight from the settlement headers, the
+  branch name and the count lines, never from a full settlement document.
+* `pending_batteries` is a JSON integer: the number of `closing_count_lines` of that settlement
+  whose `counted_quantity` is `null` (the same criterion the count sheet uses). It is `0` for a
+  completely counted sheet.
+* `cash_difference` is the same canonical signed two-decimal text the settlement document reports as
+  `cash_difference` (`counted_cash - expected_cash`, including the accepted corrections of the
+  counted cash), and `null` while the drawer is uncounted. It is money text, never a JSON number.
+
 ## Errors
 
 Failures are exactly one of these; the four refusals an operator acts on name the fact they are
@@ -1349,7 +1402,7 @@ about instead of a generic code.
 
 | Status | Code | Companion key | Meaning |
 |---|---|---|---|
-| 400 | `invalid_request` | — | Malformed body or framing, a body that did not arrive complete, an unknown or duplicate key, an empty, padded or non-canonical motive label, a non-canonical amount, percentage, id, branch, page or instant, an inadmissible query, a query string outside the history and the book of the drawer, a window that ends before it starts, a body above 32 KiB, or a corrected material sheet that is not the sheet's own list: a repeated key, an order the sheet never states, a quantity of the wrong scale, or a key the closed settlement's sheet does not carry (migration 078, S2, S5) |
+| 400 | `invalid_request` | — | Malformed body or framing, a body that did not arrive complete, an unknown or duplicate key, an empty, padded or non-canonical motive label, a non-canonical amount, percentage, id, branch, page or instant, an inadmissible query (including the warehouse board's page, page size and status), a query string outside the history, the warehouse board and the book of the drawer, a window that ends before it starts, a body above 32 KiB, or a corrected material sheet that is not the sheet's own list: a repeated key, an order the sheet never states, a quantity of the wrong scale, or a key the closed settlement's sheet does not carry (migration 078, S2, S5) |
 | 400 | `correction_target_invalid` | — | A correction of the drawer names a movement it may not answer: an unknown one, one of another branch, another correction, the transfer of a settlement, a movement of a period a closure already signed, or the `devolucion` of a sale — a return's money is undone by another return document and never by a correction (082, LC030) |
 | 400 | `category_required` | — | An expense states no motive, and the motive is mandatory (LC033) |
 | 400 | `category_unknown` | — | The motive of an expense is not one the closed list offers, or it is archived (LC033) |
@@ -1360,7 +1413,7 @@ about instead of a generic code.
 | 400 | `evidence_dimensions` | — | The uploaded image is above 6000×6000 pixels |
 | 400 | `evidence_not_applicable` | — | A receipt was uploaded on a kind that carries none: only a `gasto` carries one |
 | 401 | `unauthenticated` | — | No session |
-| 403 | `forbidden` | — | The caller is not the actor of this operation (branch on a warehouse route, branch on a catalogue administration route, warehouse on an expense, warehouse or another branch on a decision) |
+| 403 | `forbidden` | — | The caller is not the actor of this operation (branch on a warehouse route including the warehouse board, branch on a catalogue administration route, warehouse on an expense, warehouse or another branch on a decision) |
 | 404 | `not_found` | — | No such settlement for this caller, no setting for that branch, or an aliased path |
 | 404 | `category_unknown` | — | The administration named a motive the catalogue does not hold |
 | 409 | `settlement_live` | `branch_location_id`, `closing_id` | The branch already has a live settlement, named by the refusal; only one exists at a time |

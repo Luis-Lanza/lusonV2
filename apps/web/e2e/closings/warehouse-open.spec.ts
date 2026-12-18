@@ -42,7 +42,7 @@ test('el Almacén abre la rendición de la sucursal y la deja congelada', async 
   await expect(page.getByRole('button', { name: 'Abrir rendición de cuentas' })).toHaveCount(0);
 
   // Una rendición recién abierta no tiene caja declarada: proponerla todavía no se puede.
-  await expect(actionBar(page).getByRole('button', { name: 'Proponer a la sucursal' })).toBeDisabled();
+  await expect(actionBar(page).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
   await expect(blockReason(page)).toHaveText(
     'Falta la caja contada y el fondo que queda en la caja: el cierre no puede proponerse sin eso.');
 

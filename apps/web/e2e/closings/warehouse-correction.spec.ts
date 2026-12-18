@@ -39,10 +39,18 @@ test('el Almacén corrige un cierre decidido y la corrección espera a la sucurs
     await expect(corrections).toBeVisible();
     await expect(corrections).toContainText('El cierre no tiene correcciones');
 
-    // El acto: el motivo y el número que el cierre debió publicar.
-    await page.getByLabel('Motivo de la corrección', { exact: true }).fill(reason);
-    await page.getByLabel('Caja contada corregida (Bs)', { exact: true }).fill(typedMoney(corrected));
-    await page.getByRole('button', { name: 'Proponer corrección' }).click();
+    // El acto: el formulario vive en el panel lateral ancho que abre «Proponer corrección», con la
+    // vista previa de lo que cambiaría y su confirmación (S10, T8).
+    await corrections.getByRole('button', { name: 'Proponer corrección' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Proponer una corrección' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Motivo de la corrección', { exact: true }).fill(reason);
+    await dialog.getByLabel('Caja contada corregida (Bs)', { exact: true }).fill(typedMoney(corrected));
+    const draftPreview = dialog.locator('table.closing-correction-draft-preview');
+    await expect(draftPreview.locator('tbody tr[data-kind="counted_cash"] td').nth(2))
+      .toHaveText(moneyText(corrected));
+    await dialog.getByRole('button', { name: 'Enviar corrección a la sucursal' }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(page.locator('p.closing-status')).toHaveText(
       'Corrección propuesta a la sucursal: espera su aceptación o su rechazo con motivo.');
 

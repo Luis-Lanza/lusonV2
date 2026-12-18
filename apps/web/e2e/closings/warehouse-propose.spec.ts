@@ -1,6 +1,6 @@
 import {
   actionBar, arrangedOpen, blockReason, branchB, centsOf, closingDocument, ensureCommission,
-  countedField, expect, freeBranch, knownBranchId, openWarehouseSettlement,
+  expect, freeBranch, knownBranchId, openWarehouseSettlement,
   plainDraft, saveCashDraft, settleLiveClosing, statusTag, test, warehouseRole, warehouseSessionState,
 } from './harness';
 
@@ -27,21 +27,23 @@ test('el Almacén propone el cierre y la oferta queda esperando a la sucursal', 
   await saveCashDraft(warehouse, opened.id, plainDraft(opened));
 
   await openWarehouseSettlement(page);
-  await expect(actionBar(page).getByRole('button', { name: 'Proponer a la sucursal' })).toBeEnabled();
+  await expect(actionBar(page).getByRole('button', { name: 'Proponer rendición' })).toBeEnabled();
   await expect(blockReason(page)).toHaveText('La rendición se puede proponer: la caja está declarada.');
 
-  // El acto: el Almacén ofrece el cierre.
-  await actionBar(page).getByRole('button', { name: 'Proponer a la sucursal' }).click();
+  // El acto: el Almacén confirma la propuesta en el modal compartido, que es el que envía el POST (S10).
+  await actionBar(page).getByRole('button', { name: 'Proponer rendición' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Proponer rendición' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Proponer rendición' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.locator('p.closing-status')).toHaveText(
     'Rendición propuesta a la sucursal: ahora espera su aceptación o su rechazo con motivo.');
   await expect(statusTag(page, 'Propuesta a la sucursal')).toBeVisible();
 
   // La planilla ya no se edita y la barra explica por qué no se puede proponer otra vez.
-  const line = opened.count_lines.find(row => row.expected_quantity > 0);
-  if (line === undefined) throw new Error('la planilla del corte no tiene ninguna variante con existencia');
-  await expect(countedField(page, line.variant_id)).toHaveCount(0);
+  await expect(page.locator('#closing-panel-conteo input.count')).toHaveCount(0);
   await expect(actionBar(page).getByRole('button', { name: 'Guardar borrador' })).toBeDisabled();
-  await expect(actionBar(page).getByRole('button', { name: 'Proponer a la sucursal' })).toBeDisabled();
+  await expect(actionBar(page).getByRole('button', { name: 'Proponer rendición' })).toBeDisabled();
   await expect(blockReason(page)).toHaveText(
     'La propuesta espera la decisión de la sucursal: no se puede proponer otra vez.');
 

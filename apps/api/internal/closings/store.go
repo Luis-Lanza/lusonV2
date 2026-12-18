@@ -49,6 +49,30 @@ type Page struct {
 	Closings []Closing
 }
 
+// BoardRow is one row of the warehouse board: the settlement identity and period, the branch it
+// settles, the pending batteries of its count sheet and the cash difference its document reports.
+// It is the lightweight cross-branch read S12 asks for, never the whole settlement document.
+type BoardRow struct {
+	ID               int64
+	BranchID         int64
+	BranchName       string
+	Status           Status
+	PeriodStart      time.Time
+	CutAt            time.Time
+	ClosedAt         *time.Time
+	PendingBatteries int64
+	CashDifference   *Signed
+}
+
+// BoardPage is one newest-first page of the warehouse board plus the total of the settlements it
+// lists, independent of the requested page.
+type BoardPage struct {
+	Page          int
+	PageSize      int
+	TotalClosings int64
+	Closings      []BoardRow
+}
+
 // New returns the settlement store over an existing pool.
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
@@ -398,6 +422,120 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, branchID int64, p
 	}
 	if err := attachMaterialLines(ctx, s.pool, documents); err != nil {
 		return Page{}, err
+	}
+	return result, nil
+}
+
+// closingBoardColumns is the lightweight projection of the warehouse board. It joins the branch
+// name and the pending count of the sheet instead of loading any settlement document, and it
+// derives the cash difference with the same terms the document publishes: the counted cash plus
+// the accepted corrections of its kind, against the inherited fund plus the cash sales of the
+// window (derived from the sales ledger while the settlement is open, frozen from the proposal on)
+// plus the signed effect of the branch movements of that window. No material sheet, count sheet or
+// proposal round is unfolded by a board row.
+const closingBoardColumns = `c.id,c.branch_location_id,l.name,c.status,c.period_start,c.cut_at,c.closed_at,
+  pending.pending::bigint,
+  CASE WHEN c.counted_cash IS NULL THEN NULL ELSE (
+    c.counted_cash
+    + coalesce((SELECT sum(effect.amount_delta) FROM closing_correction_effects effect
+        WHERE effect.closing_id=c.id AND effect.kind='counted_cash'),0)
+    - (c.opening_cash
+      + CASE WHEN c.status='open' THEN coalesce((SELECT sum(sale.cash_amount) FROM sales sale
+          WHERE sale.branch_location_id=c.branch_location_id
+            AND sale.created_at >= c.period_start AND sale.created_at < c.cut_at),0)
+        ELSE c.cash_sales END
+      + coalesce((SELECT sum(ledger.effective) FROM branch_cash_ledger ledger
+          WHERE ledger.branch_location_id=c.branch_location_id AND ledger.closing_id IS NULL
+            AND ledger.occurred_at >= c.period_start AND ledger.occurred_at < c.cut_at),0))
+  )::numeric(12,2)::text END`
+
+// Board reads one newest-first page of the settlements of every branch for the warehouse board
+// (S12). Only the warehouse reads it: the board is a cross-branch read and never a branch's own
+// list, which stays GET /api/closings with its branch scope. The status filter is optional and
+// admits exactly the four states of the settlement vertical; the page contract is the one of the
+// other histories. The page is read straight from the headers, the branch names and the pending
+// count of each count sheet, so a page never drags a whole settlement document.
+func (s *Store) Board(ctx context.Context, actor auth.Identity, status *Status, page, pageSize int) (BoardPage, error) {
+	if ctx == nil || s == nil || s.pool == nil {
+		return BoardPage{}, ErrUnavailable
+	}
+	if page < 1 || page > 1_000_000 || !validHistoryPage(page, pageSize) ||
+		(status != nil && !status.Valid()) {
+		return BoardPage{}, ErrInvalid
+	}
+	if !warehouseAdmin(actor) {
+		return BoardPage{}, ErrForbidden
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := checkAccount(ctx, s.pool, actor); err != nil {
+		return BoardPage{}, err
+	}
+	var filter *string
+	if status != nil {
+		value := string(*status)
+		filter = &value
+	}
+	result := BoardPage{Page: page, PageSize: pageSize, Closings: make([]BoardRow, 0, pageSize)}
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM branch_closings
+ WHERE ($1::text IS NULL OR status=$1)`, filter).Scan(&result.TotalClosings); err != nil {
+		return BoardPage{}, fail(ctx)
+	}
+	rows, err := s.pool.Query(ctx, `SELECT `+closingBoardColumns+`
+ FROM branch_closings c
+ JOIN locations l ON l.id=c.branch_location_id
+ LEFT JOIN LATERAL (
+   SELECT count(*) AS pending FROM closing_count_lines line
+   WHERE line.closing_id=c.id AND line.counted_quantity IS NULL
+ ) pending ON true
+ WHERE ($1::text IS NULL OR c.status=$1)
+ ORDER BY c.cut_at DESC, c.id DESC LIMIT $2 OFFSET $3`,
+		filter, pageSize, int64(page-1)*int64(pageSize))
+	if err != nil {
+		return BoardPage{}, fail(ctx)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row BoardRow
+		var statusText string
+		var difference *string
+		if err := rows.Scan(&row.ID, &row.BranchID, &row.BranchName, &statusText,
+			&row.PeriodStart, &row.CutAt, &row.ClosedAt, &row.PendingBatteries, &difference); err != nil {
+			return BoardPage{}, fail(ctx)
+		}
+		row.Status = Status(statusText)
+		if row.ID < 1 || row.BranchID < firstBranchID || row.BranchID > MaxBranchID ||
+			row.BranchName == "" || !row.Status.Valid() || row.PendingBatteries < 0 ||
+			row.PeriodStart.IsZero() || row.CutAt.IsZero() || row.CutAt.Before(row.PeriodStart) {
+			return BoardPage{}, ErrUnavailable
+		}
+		if row.Status == StatusClosed {
+			if row.ClosedAt == nil {
+				return BoardPage{}, ErrUnavailable
+			}
+		} else if row.ClosedAt != nil {
+			return BoardPage{}, ErrUnavailable
+		}
+		if difference != nil {
+			signed := Signed(*difference)
+			if _, ok := signed.Cents(); !ok {
+				return BoardPage{}, ErrUnavailable
+			}
+			row.CashDifference = &signed
+		}
+		if row.Status == StatusClosed && row.CashDifference == nil {
+			return BoardPage{}, ErrUnavailable
+		}
+		if previous := len(result.Closings) - 1; previous >= 0 &&
+			(result.Closings[previous].CutAt.Before(row.CutAt) ||
+				(result.Closings[previous].CutAt.Equal(row.CutAt) &&
+					result.Closings[previous].ID <= row.ID)) {
+			return BoardPage{}, ErrUnavailable
+		}
+		result.Closings = append(result.Closings, row)
+	}
+	if rows.Err() != nil {
+		return BoardPage{}, fail(ctx)
 	}
 	return result, nil
 }

@@ -30,8 +30,9 @@ test('el Almacén elige la sucursal y lee la última rendición de su historia',
     // Rendiciones es la sección de la sesión: la navegación del Almacén la marca y su hash la restaura.
     await expect(page.getByRole('button', { name: 'Rendiciones' })).toHaveAttribute('aria-current', 'page');
     expect(new URL(page.url()).hash).toBe('#/rendiciones');
-    // La pantalla arranca sin sucursal: no hay documento que describir todavía.
-    await expect(page.locator('p.closing-note')).toHaveCount(0);
+    // La bandeja arranca sin sucursal elegida en el control de apertura; la lectura pide la
+    // sucursal de esta corrida (S5).
+    await expect(page.locator('#closing-branch')).toHaveValue('');
 
     await selectBranch(page);
 
@@ -42,8 +43,11 @@ test('el Almacén elige la sucursal y lee la última rendición de su historia',
     await expect(page.getByRole('button', { name: 'Abrir rendición de cuentas' })).toBeVisible();
     // No está congelada: una rendición cerrada no retiene a la sucursal.
     await expect(page.getByText('Sucursal congelada')).toHaveCount(0);
-    // La observación que el operador firmó en ese cierre se lee sobre el documento abierto.
-    await expect(page.getByText(observation)).toBeVisible();
+    // La observación que el operador firmó en ese cierre se lee sobre el documento abierto, en
+    // su campo de la solapa Caja y fondo (S8).
+    await page.getByRole('tab', { name: /^Caja y fondo/ }).click();
+    await expect(page.getByLabel('Observación del cierre', { exact: true }))
+      .toHaveValue(observation);
 
     // Y es la misma fila que la historia de la sucursal publica por el contrato.
     const history = await closingHistory(warehouse, knownBranchId);
