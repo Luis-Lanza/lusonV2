@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1017,5 +1018,79 @@ describe('the client belongs to the warranty', () => {
     // A battery sale does ask for a client, so it never claims the sale needs nobody.
     expect(screen.queryByText(posNoCustomerMessage)).not.toBeInTheDocument();
     expect(h.writes()).toHaveLength(0);
+  });
+});
+
+// T8 (S2): the narrow 390–767px counter and the accessibility pass. jsdom does not run the media
+// query, so the geometry, the 44px touch targets and the focus ring are pinned on the stylesheet
+// rules, and the secondary filter disclosure is exercised through the public control.
+describe('T8 narrow layout and accessibility (S2)', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/../../shared/point-of-sale.css`, 'utf8');
+  const narrowBlock = () => {
+    const sheet = styles();
+    const start = sheet.lastIndexOf('@media (max-width: 767px)');
+    expect(start).toBeGreaterThanOrEqual(0);
+    return sheet.slice(start);
+  };
+
+  it('collapses the secondary catalogue filters behind a 44px disclosure on narrow widths', async () => {
+    const h = harness();
+    await ready(h);
+    const toggle = screen.getByRole('button', { name: 'Filtros (3)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', 'pos-secondary-filters');
+    const filters = document.getElementById('pos-secondary-filters')!;
+    expect(filters).toHaveAttribute('data-open', 'false');
+    expect(within(filters).getByLabelText('Marca')).toBeInTheDocument();
+    expect(within(filters).getByLabelText('Capacidad')).toBeInTheDocument();
+    expect(within(filters).getByLabelText('Polaridad')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(filters).toHaveAttribute('data-open', 'true');
+    // The existing filter contract keeps working while the disclosure is open.
+    fireEvent.change(within(filters).getByLabelText('Polaridad'), { target: { value: 'R' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales/sellable?polarity=R&page=1&page_size=10'));
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(filters).toHaveAttribute('data-open', 'false');
+  });
+
+  it('offers the disclosure only for the battery kind, never for products', async () => {
+    const h = harness();
+    await ready(h);
+    fireEvent.click(screen.getByRole('button', { name: 'Otro producto' }));
+    await screen.findByRole('heading', { name: 'Productos' });
+    expect(screen.queryByRole('button', { name: 'Filtros (3)' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Marca')).not.toBeInTheDocument();
+  });
+
+  it('stacks the counter in one column, collapses the filters and keeps 44px targets at 390', () => {
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.pos-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(narrow).toMatch(/\.pos-cart\s*\{[^}]*position:\s*static/);
+    expect(narrow).toMatch(/\.pos-secondary-filters\[data-open="false"\]\s*\{[^}]*display:\s*none/);
+    expect(narrow).toMatch(/\.pos-filter-toggle\s*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-result-row\s*\{[^}]*grid-template-areas:[^}]*main/);
+    expect(narrow).toMatch(/\.pos-remove\s*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-qty button\s*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-qty button\s*\{[^}]*min-width:\s*44px/);
+    expect(narrow).toMatch(/\.pos-line-summary[^{]*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-panel \.pager \.page-controls button[\s\S]*?\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-panel \.pager \.current-page[^{]*\{[^}]*min-height:\s*44px/);
+  });
+
+  it('keeps the unit drawer and the charge confirmation full width and touch sized at 390', () => {
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.pos-unit-drawer[\s\S]*?\{[^}]*width:\s*100%/);
+    expect(narrow).toMatch(/\.pos-confirm[\s\S]*?\{[^}]*width:\s*100%/);
+    expect(narrow).toMatch(/\.point-of-sale \.ui-(drawer|modal) :is\(button, input, select, textarea\)[^{]*\{[^}]*min-height:\s*44px/);
+  });
+
+  it('keeps a visible focus ring, flips it on wine-filled actions, and honours reduced motion', () => {
+    const sheet = styles();
+    expect(sheet).toMatch(/\.point-of-sale :is\(button, input, select, textarea, a\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--wine\)/);
+    expect(sheet).toMatch(/\.point-of-sale :is\(button, a\)\.primary:focus-visible[\s\S]*?\{[^}]*outline-color:\s*#FFFFFF[^}]*outline-offset:\s*-4px/);
+    expect(sheet).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.point-of-sale \*/);
+    expect(sheet).toMatch(/\.point-of-sale \.ui-(drawer|modal) :is\(button, input, select, textarea, a\):focus-visible/);
   });
 });

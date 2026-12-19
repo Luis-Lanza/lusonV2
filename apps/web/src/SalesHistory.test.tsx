@@ -910,3 +910,58 @@ describe('the row read from the page it came from', () => {
     expect(within(row).getByRole('link', { name: 'Descargar la garantía 2-000126' })).toBeInTheDocument();
   });
 });
+
+// T8 (S3): the narrow 390–767px history and its overlays. jsdom does not run the media query, so the
+// card presentation, the stacked filters, the readable pager and the full-screen drawer are pinned on
+// the stylesheet rules, while the data-label contract and the header semantics stay exercised in
+// the component.
+describe('T8 narrow layout and accessibility (S3)', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/shared/point-of-sale.css`, 'utf8');
+  const narrowBlock = () => {
+    const sheet = styles();
+    const start = sheet.lastIndexOf('@media (max-width: 767px)');
+    expect(start).toBeGreaterThanOrEqual(0);
+    return sheet.slice(start);
+  };
+
+  it('turns the history table into card rows while keeping data-label and header semantics', async () => {
+    const h = harness();
+    await ready(h);
+    const table = screen.getByRole('table', { name: /Ventas de Sucursal A/ });
+    expect(within(table).getAllByRole('columnheader').map(th => th.textContent?.trim()))
+      .toEqual(['Venta', 'Garantía', 'Fecha y hora', 'Cliente', 'Forma de pago',
+        'Líneas', 'Garantías', 'Total', 'Acciones']);
+    const cells = within(rowOf(126)).getAllByRole('cell');
+    expect(cells.map(cell => cell.getAttribute('data-label'))).toEqual([
+      'Venta', 'Garantía', 'Fecha y hora', 'Cliente', 'Forma de pago',
+      'Líneas', 'Garantías', 'Total', 'Acciones']);
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.sales-table thead[^{]*\{[^}]*clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
+    expect(narrow).toMatch(/\.sales-table\s*\{[^}]*display:\s*block/);
+    expect(narrow).toMatch(/\.sales-table tr\.sales-row\s*\{[^}]*display:\s*grid/);
+    expect(narrow).toMatch(/\.sales-table tr\.sales-row > td\[data-label[^{]*\{[^}]*display:\s*block/);
+    expect(narrow).toMatch(/\.sales-table tr\.sales-row > td\[data-label\]::before\s*\{[^}]*content:\s*attr\(data-label\)/);
+  });
+
+  it('keeps the pinned overflow-wrap rules and stacks filters, pager and 44px actions', () => {
+    const sheet = styles();
+    // The pinned rules stay intact in the base sheet.
+    expect(sheet).toMatch(/\.sales-table th, \.sales-detail-lines th\s*\{[^}]*overflow-wrap:\s*normal/);
+    expect(sheet).toMatch(/\.sales-table th, \.sales-table td, \.sales-detail-lines th, \.sales-detail-lines td\s*\{[^}]*overflow-wrap:\s*anywhere/);
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.pos-history-filters\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(narrow).toMatch(/\.sales-table \.sales-actions > \.pos-quiet\s*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-panel \.pager \.page-controls button[\s\S]*?\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-panel \.pager \.current-page[^{]*\{[^}]*min-height:\s*44px/);
+  });
+
+  it('gives the detail drawer and return modal full width on narrow and keeps focus and reduced motion', () => {
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.sales-detail-drawer[\s\S]*?\{[^}]*width:\s*100%/);
+    expect(narrow).toMatch(/\.sales-return-modal[\s\S]*?\{[^}]*width:\s*100%/);
+    expect(narrow).toMatch(/\.sales-detail-lines tbody tr\s*\{[^}]*display:\s*grid/);
+    const sheet = styles();
+    expect(sheet).toMatch(/\.point-of-sale :is\(button, input, select, textarea, a\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--wine\)/);
+    expect(sheet).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.point-of-sale \*/);
+  });
+});

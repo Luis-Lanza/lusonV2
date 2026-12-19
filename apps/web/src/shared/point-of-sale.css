@@ -49,7 +49,10 @@
 .pos-toggle button:last-child { border-radius: 0 4px 4px 0; }
 .pos-toggle button[aria-pressed="true"] { background: var(--tint); border-color: var(--wine);
   color: var(--wine); font-weight: 600; box-shadow: inset 0 0 0 1px var(--wine); }
-.pos-band-filters > label { flex: 1 1 120px; max-width: 180px; display: grid; gap: 4px; min-width: 0;
+.pos-secondary-filters { display: contents; }
+/* The narrow disclosure is only shown at 390–767px; wide counters keep the filters at hand. */
+.pos-filter-toggle { display: none; }
+.pos-band-filters > label, .pos-secondary-filters > label { flex: 1 1 120px; max-width: 180px; display: grid; gap: 4px; min-width: 0;
   color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .pos-band-filters select { width: 100%; min-height: 44px; padding: 6px 10px; border-color: var(--muted);
   border-radius: 4px; color: #242124; font-size: 12.5px; }
@@ -255,9 +258,18 @@
 .pos-panel .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px;
   background: var(--page); border: 1px solid var(--border); border-radius: 4px; }
 .pos-panel .page-controls { flex-wrap: wrap; }
-.point-of-sale :is(button, input, select, a):focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.point-of-sale :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+/* A wine-filled action flips its ring to the white surface so the focus stays visible on it. */
+.point-of-sale :is(button, a).primary:focus-visible,
+.point-of-sale .pos-pdf:focus-visible { outline-color: #FFFFFF; outline-offset: -4px; }
+.point-of-sale .ui-drawer :is(button, input, select, textarea, a):focus-visible,
+.point-of-sale .ui-modal :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.point-of-sale .ui-drawer :is(button, a).primary:focus-visible,
+.point-of-sale .ui-modal :is(button, a).primary:focus-visible { outline-color: #FFFFFF; outline-offset: -4px; }
 @media (prefers-reduced-motion: reduce) {
-  .pos-line-summary, .pos-unit-drawer, .pos-line-compact { transition: none; animation: none; }
+  .point-of-sale, .point-of-sale *, .point-of-sale *::before, .point-of-sale *::after {
+    transition: none; animation: none;
+  }
 }
 
 @media (max-width: 1100px) {
@@ -269,7 +281,7 @@
   .pos-search-band { padding: 12px; }
   .pos-band-top { flex-direction: column; align-items: stretch; }
   .pos-band-kbd { padding-bottom: 0; }
-  .pos-band-filters > label { max-width: none; }
+  .pos-band-filters > label, .pos-secondary-filters > label { max-width: none; }
   .pos-result-row { grid-template-columns: minmax(0, 1fr) auto; }
   .pos-result-row .pos-add { grid-column: 1 / -1; justify-self: start; }
   .pos-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -321,4 +333,192 @@
   letter-spacing: 0; text-transform: none; resize: vertical; }
 @media (max-width: 767px) {
   .sales-return-line { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* T8 (S2, S3): narrow 390–767px layout and the accessibility pass for both screens and their
+   overlays. Every colour, radius and length reuses the tokens already declared in style.css and
+   design/system.md; no contract or behavior changes here. */
+@media (max-width: 767px) {
+  .point-of-sale { gap: 12px; max-width: 100%; }
+  .point-of-sale > *, .pos-panel, .pos-search-band, .pos-layout, .pos-cart { min-width: 0; max-width: 100%; }
+  .pos-heading { gap: 10px; }
+  .pos-heading-text { flex-basis: 100%; }
+  .pos-heading p { font-size: 12px; line-height: 1.5; }
+  .pos-panel { padding: 12px; }
+  .pos-panel-head h2 { font-size: 16px; }
+  .pos-panel-head .pos-tag { white-space: normal; }
+  .pos-search-band { padding: 12px; }
+  .pos-search-wrap input { font-size: 16px; }
+  .pos-band-kbd { flex-wrap: wrap; white-space: normal; font-size: 11px; }
+
+  /* POS at 390: single stacked column, catalogue first and the cart rail below the content. */
+  .pos-layout { grid-template-columns: minmax(0, 1fr); }
+  .pos-cart { position: static; }
+
+  /* Secondary catalogue filters fold behind the artboard's 44px disclosure. */
+  .pos-band-filters { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 10px; }
+  .pos-kind-toggle { width: 100%; }
+  .pos-toggle { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pos-toggle button { width: 100%; }
+  .pos-filter-toggle {
+    display: inline-flex; align-items: center; justify-content: center; width: 100%;
+    min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 4px;
+    background: #FFFFFF; color: var(--wine); font-size: 12px; font-weight: 600;
+  }
+  .pos-filter-toggle:not(:disabled):hover { background: var(--tint); }
+  .pos-secondary-filters { display: grid; gap: 10px; width: 100%; min-width: 0; }
+  .pos-secondary-filters[data-open="false"] { display: none; }
+  .pos-secondary-filters > label { flex: 1 1 100%; max-width: none; }
+  .pos-band-filters .pos-tag { margin-left: 0; align-self: start; white-space: normal; }
+
+  /* Compact result rows readable without a horizontal scroll: name and stock/price above a
+     full-width 44px add action, with long tokens wrapping inside the card. */
+  .pos-result-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "main stock" "main price" "add add";
+    gap: 4px 10px; padding: 10px 12px; min-height: 0;
+  }
+  .pos-result-main { grid-area: main; }
+  .pos-result-main h3 { overflow-wrap: anywhere; }
+  .pos-result-row .pos-stock { grid-area: stock; align-self: start; }
+  .pos-result-row .pos-price { grid-area: price; align-self: end; }
+  .pos-result-row .pos-add { grid-area: add; justify-self: stretch; width: 100%; min-height: 44px; margin-top: 4px; }
+  .pos-result-row .pos-add:disabled { background: transparent; }
+
+  /* 44px touch targets across the rail, the drawer, the pager and the issued state. */
+  .pos-filter-toggle, .pos-toggle button, .pos-band-filters select, .pos-remove, .pos-rest,
+  .pos-charge, .pos-issued-actions button, .pos-issued-actions a,
+  .pos-qty button, .pos-qty input, .pos-line-controls input, .pos-line-bulk input,
+  .pos-line-bulk button, .pos-unit input, .pos-line-summary,
+  .pos-filters input, .pos-filters select { min-height: 44px; }
+  .pos-qty button { min-height: 44px; min-width: 44px; }
+  .pos-line-qty-value { min-height: 44px; }
+  .pos-remove { width: 100%; justify-content: center; }
+  .pos-line-compact { align-items: stretch; }
+  .pos-line-qty { flex: 1 1 auto; }
+  .pos-line-summary span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .pos-line-head { min-width: 0; }
+  .pos-line-head > div { min-width: 0; }
+  .pos-line-head strong { overflow-wrap: anywhere; }
+  .pos-line-head .pos-num { white-space: nowrap; }
+  .pos-issued { max-width: 100%; }
+  .pos-issued-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pos-issued-actions > * { width: 100%; justify-content: center; }
+
+  /* Pager readable and touch-sized at 390: labels on their own line, controls wrap, current page 44. */
+  .pos-panel .pager { display: grid; gap: 8px; padding: 12px; }
+  .pos-panel .pager .range { font-size: 11.5px; }
+  .pos-panel .pager .page-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; width: 100%; }
+  .pos-panel .pager .page-controls label { flex: 1 1 100%; min-width: 0; color: var(--muted); font-size: 11px; }
+  .pos-panel .pager .page-controls button,
+  .pos-panel .pager .page-controls select {
+    width: auto; height: auto; min-width: 44px; min-height: 44px; padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: 4px; background: #FFFFFF;
+    color: var(--muted); font-size: 12px; line-height: 1.4; max-width: 100%;
+  }
+  .pos-panel .pager .page-controls button:not(:disabled):hover {
+    background: var(--tint); border-color: var(--wine); color: var(--wine);
+  }
+  .pos-panel .pager .current-page {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: auto; height: auto; min-width: 44px; min-height: 44px; padding: 8px 10px;
+    border-radius: 4px; font-size: 12px;
+  }
+
+  /* Historial at 390: filters stacked, then the dense table becomes the artboard's card rows
+     while every td keeps its data-label and the clipped header keeps the table semantics. */
+  .pos-filters { grid-template-columns: minmax(0, 1fr); }
+  .pos-history-filters { grid-template-columns: minmax(0, 1fr); max-width: none; }
+  .pos-filters label { font-size: 11px; letter-spacing: .03em; }
+  .pos-filters input, .pos-filters select { width: 100%; min-height: 44px; }
+
+  .sales-history .pos-table-wrap { overflow: visible; }
+  .sales-table, .sales-detail-lines { width: 100%; min-width: 0; border-collapse: separate; }
+  .sales-table { display: block; }
+  .sales-detail-lines { display: block; }
+  .sales-table thead, .sales-detail-lines thead {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  .sales-table tbody, .sales-detail-lines tbody { display: grid; gap: 8px; width: 100%; min-width: 0; }
+  .sales-table tr.sales-row {
+    display: grid; gap: 6px; width: 100%; min-width: 0; padding: 12px;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "venta pago total"
+      "cliente cliente cuando"
+      "garantia garantia garantias"
+      "lineas lineas lineas"
+      "acciones acciones acciones";
+    background: #FFFFFF; border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 1px 2px #2421240D;
+  }
+  .sales-table tr.sales-row[aria-expanded="true"] {
+    border-color: var(--wine);
+    box-shadow: inset 3px 0 0 var(--wine), 0 1px 2px #2421240D;
+  }
+  .sales-table tr.sales-row > td,
+  .sales-detail-lines tbody tr > td {
+    display: block; height: auto; min-width: 0; padding: 0; border: 0; background: transparent;
+    text-align: left; white-space: normal; overflow-wrap: anywhere;
+  }
+  .sales-table tr.sales-row > td[data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted);
+    font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  }
+  .sales-detail-lines tbody tr > td[data-label]::before {
+    content: attr(data-label); display: block; margin-bottom: 2px; color: var(--muted);
+    font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  }
+  .sales-table tr.sales-row > td[data-label="Venta"] { grid-area: venta; }
+  .sales-table tr.sales-row > td[data-label="Forma de pago"] { grid-area: pago; }
+  .sales-table tr.sales-row > td[data-label="Total"] { grid-area: total; text-align: right; font-weight: 600; white-space: nowrap; }
+  .sales-table tr.sales-row > td[data-label="Cliente"] { grid-area: cliente; font-weight: 600; }
+  .sales-table tr.sales-row > td[data-label="Fecha y hora"] { grid-area: cuando; color: var(--muted); font-size: 12px; text-align: right; }
+  .sales-table tr.sales-row > td[data-label="Garantía"] { grid-area: garantia; }
+  .sales-table tr.sales-row > td[data-label="Garantías"] { grid-area: garantias; color: var(--muted); font-size: 11px; text-align: right; }
+  .sales-table tr.sales-row > td[data-label="Líneas"] { grid-area: lineas; color: var(--muted); font-size: 11px; text-align: left; }
+  .sales-table tr.sales-row > td[data-label="Acciones"] { grid-area: acciones; }
+  .sales-table tr.sales-row > td[data-label="Venta"]::before,
+  .sales-table tr.sales-row > td[data-label="Forma de pago"]::before,
+  .sales-table tr.sales-row > td[data-label="Total"]::before,
+  .sales-table tr.sales-row > td[data-label="Acciones"]::before { content: none; }
+  .sales-table .sales-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: stretch; }
+  .sales-table .sales-actions > .pos-quiet { flex: 1 1 72px; min-height: 44px; padding: 6px 8px; justify-content: center; }
+  .sales-table .sales-actions > .pos-tag { flex: 0 0 auto; }
+  .sales-table .sales-actions > .pos-hint { flex: 1 1 100%; }
+  .point-of-sale .pos-quiet { min-height: 44px; }
+
+  .sales-detail-lines tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; min-width: 0;
+    grid-template-areas: "bateria subtotal" "cantidad cantidad" "precio precio" "unidades unidades";
+    padding: 10px; background: #FFFFFF; border: 1px solid var(--border); border-radius: 4px;
+  }
+  .sales-detail-lines tbody tr > td[data-label="Batería"] { grid-area: bateria; }
+  .sales-detail-lines tbody tr > td[data-label="Cantidad"] { grid-area: cantidad; }
+  .sales-detail-lines tbody tr > td[data-label="Precio unitario"] { grid-area: precio; }
+  .sales-detail-lines tbody tr > td[data-label="Unidades"] { grid-area: unidades; }
+  .sales-detail-lines tbody tr > td[data-label="Subtotal"] { grid-area: subtotal; text-align: right; font-weight: 600; white-space: nowrap; }
+  .sales-detail-lines tbody tr > td[data-label="Batería"]::before { content: none; }
+
+  /* The shared drawers fill the narrow screen; their controls keep the 44px target. */
+  .point-of-sale .pos-unit-drawer,
+  .point-of-sale .sales-detail-drawer {
+    width: 100%; max-width: 100%; border-left: 0; height: 100dvh; max-height: 100dvh;
+  }
+  .point-of-sale .sales-detail-drawer .sales-detail-actions > .pos-quiet { flex: 1 1 140px; min-height: 44px; }
+  .point-of-sale .ui-drawer :is(button, input, select, textarea),
+  .point-of-sale .ui-modal :is(button, input, select, textarea),
+  .point-of-sale .ui-drawer .pos-remove { min-height: 44px; }
+
+  /* Charge confirmation and return modal are full-width sheets at 390 with the actions on top. */
+  .point-of-sale .ui-overlay-backdrop:has(> .pos-confirm),
+  .point-of-sale .ui-overlay-backdrop:has(> .sales-return-modal) { padding: 0; }
+  .point-of-sale .pos-confirm,
+  .point-of-sale .sales-return-modal {
+    width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; padding: 16px;
+  }
+  .point-of-sale .pos-confirm .ui-modal-body,
+  .point-of-sale .sales-return-modal .ui-modal-body { flex: 1; min-height: 0; overflow: auto; }
+  .point-of-sale .sales-return-kinds { grid-template-columns: minmax(0, 1fr); }
 }

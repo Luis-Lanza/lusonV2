@@ -129,6 +129,9 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
   const [brand, setBrand] = useState('');
   const [capacity, setCapacity] = useState('');
   const [polarity, setPolarity] = useState<'' | 'L' | 'R'>('');
+  // T8/S2: at narrow widths the secondary catalogue filters fold behind a disclosure; the
+  // desktop layout keeps them visible through the stylesheet.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(salesDefaultPageSize);
   const [revision, setRevision] = useState(0);
@@ -474,28 +477,34 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
           </div>
         </fieldset>
         {kind !== 'other' && <>
-          <label htmlFor="pos-brand">Marca
-            <select id="pos-brand" value={brand} disabled={busy}
-              onChange={event => { setPageNumber(1); setBrand(event.target.value); }}>
-              <option value="">Todas</option>
-              {brands.map(value => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </label>
-          <label htmlFor="pos-capacity">Capacidad
-            <select id="pos-capacity" value={capacity} disabled={busy}
-              onChange={event => { setPageNumber(1); setCapacity(event.target.value); }}>
-              <option value="">Todas</option>
-              {capacities.map(value => <option key={value} value={value}>{value} Ah</option>)}
-            </select>
-          </label>
-          <label htmlFor="pos-polarity">Polaridad
-            <select id="pos-polarity" value={polarity} disabled={busy}
-              onChange={event => { setPageNumber(1); setPolarity(event.target.value as '' | 'L' | 'R'); }}>
-              <option value="">Todas</option>
-              <option value="L">Izquierda [L]</option>
-              <option value="R">Derecha [R]</option>
-            </select>
-          </label>
+          <button type="button" className="pos-filter-toggle" aria-expanded={filtersOpen}
+            aria-controls="pos-secondary-filters" disabled={busy}
+            onClick={() => setFiltersOpen(value => !value)}>Filtros (3)</button>
+          <div id="pos-secondary-filters" className="pos-secondary-filters"
+            data-open={filtersOpen ? 'true' : 'false'}>
+            <label htmlFor="pos-brand">Marca
+              <select id="pos-brand" value={brand} disabled={busy}
+                onChange={event => { setPageNumber(1); setBrand(event.target.value); }}>
+                <option value="">Todas</option>
+                {brands.map(value => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <label htmlFor="pos-capacity">Capacidad
+              <select id="pos-capacity" value={capacity} disabled={busy}
+                onChange={event => { setPageNumber(1); setCapacity(event.target.value); }}>
+                <option value="">Todas</option>
+                {capacities.map(value => <option key={value} value={value}>{value} Ah</option>)}
+              </select>
+            </label>
+            <label htmlFor="pos-polarity">Polaridad
+              <select id="pos-polarity" value={polarity} disabled={busy}
+                onChange={event => { setPageNumber(1); setPolarity(event.target.value as '' | 'L' | 'R'); }}>
+                <option value="">Todas</option>
+                <option value="L">Izquierda [L]</option>
+                <option value="R">Derecha [R]</option>
+              </select>
+            </label>
+          </div>
         </>}
         <span className="pos-tag">{`${pageSize} por página · búsqueda en el servidor`}</span>
       </div>
