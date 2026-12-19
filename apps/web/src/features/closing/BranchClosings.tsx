@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { validSearch } from '../../domains/model';
 import {
   closingBranchAwaitsDecision, closingBranchHistoryDefaultPageSize,
@@ -14,6 +14,7 @@ import {
 } from './api';
 import Pager from '../../shared/ui/Pager';
 import ClosingDecision from './ClosingDecision';
+import { subscribeClosingInvalidation } from '../../useInventory';
 import './closings.css';
 import './branch-closings.css';
 
@@ -123,12 +124,40 @@ export default function BranchClosings({
   const lifetime = useRef(new AbortController());
   const backButton = useRef<HTMLButtonElement | null>(null);
   const selectedRow = useRef<HTMLButtonElement | null>(null);
+  // Whether the selected detail is answering right now, and the frame that arrived meanwhile: the
+  // stream never reads the document over a motive the branch is typing (S10).
+  const detailAnswering = useRef(false);
+  const waiting = useRef(false);
+
+  const noteAnswering = useCallback((answering: boolean) => {
+    detailAnswering.current = answering;
+    if (answering || !waiting.current || !mounted.current
+      || lifetime.current.signal.aborted) return;
+    waiting.current = false;
+    setRevision(value => value + 1);
+    setDetailRevision(value => value + 1);
+  }, []);
+
+  const refreshAfterDecision = useCallback(() => {
+    if (!mounted.current || lifetime.current.signal.aborted) return;
+    setRevision(value => value + 1);
+  }, []);
 
   useEffect(() => {
     const flight = lifetime.current;
     mounted.current = true;
     return () => { mounted.current = false; flight.abort(); };
   }, []);
+
+  // The settlement the warehouse opens or proposes arrives on the branch's own stream (058): the
+  // tray reads its page and the selected document again instead of waiting for a reload, so the
+  // tray's status_counts and rows stay true and the detail follows the warehouse (S10).
+  useEffect(() => subscribeClosingInvalidation(() => {
+    if (!mounted.current || lifetime.current.signal.aborted) return;
+    if (detailAnswering.current) { waiting.current = true; return; }
+    setRevision(value => value + 1);
+    setDetailRevision(value => value + 1);
+  }), []);
 
   // The search asks the server after a short pause, never on every keystroke, and every committed
   // term restarts at the first page so the filtered history is read whole (S3, S5).
@@ -218,7 +247,7 @@ export default function BranchClosings({
   const trayAnnouncement = tray.phase !== 'ready' || tray.page === null ? ''
     : tray.page.closings.length === 0
       ? committedSearch !== ''
-        ? `Sin coincidencias para «${committedSearch}». Probá con otro número, período o limpiá la búsqueda.`
+        ? `Sin coincidencias para «${committedSearch}». Probá con otro número, período u observación, o limpiá la búsqueda.`
         : statusFilter !== 'all'
           ? 'El filtro no muestra rendiciones: probá con otro estado o limpiá los filtros.'
           : `No hay rendiciones para ${branchName}: aparecerán cuando el Almacén proponga la primera.`
@@ -271,7 +300,7 @@ export default function BranchClosings({
           <div className="branch-tray-search">
             <label htmlFor="branch-tray-search">Buscar en la bandeja</label>
             <input id="branch-tray-search" type="search" autoComplete="off"
-              placeholder="Número, período o estado" value={searchDraft}
+              placeholder="Número, período u observación" value={searchDraft}
               onChange={event => setSearchDraft(event.target.value)}
               onKeyDown={event => {
                 if (event.key !== 'Escape') return;
@@ -318,7 +347,7 @@ export default function BranchClosings({
                 Sin coincidencias para «{committedSearch}».
               </p>
               <p className="closing-muted">
-                {`Probá con el número de rendición, el mes en texto o limpiá la búsqueda para ver todas las rendiciones de ${branchName}.`}
+                {`Probá con el número de rendición, el período o una palabra de la observación, o limpiá la búsqueda para ver todas las rendiciones de ${branchName}.`}
               </p>
               <button type="button" onClick={clearSearch}>Limpiar búsqueda</button>
             </div>
@@ -436,7 +465,8 @@ export default function BranchClosings({
         {detail.phase === 'ready' && detail.closing !== null &&
           <ClosingDecision key={`${detail.closing.id}-${detailRevision}`} csrf={csrf}
             branch={branch} branchName={branchName} fetcher={fetcher}
-            initialClosing={detail.closing} />}
+            initialClosing={detail.closing} onAnsweringChange={noteAnswering}
+            onDecided={refreshAfterDecision} />}
       </aside>
     </div>
   </section>;

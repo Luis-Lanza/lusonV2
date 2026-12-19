@@ -104,6 +104,30 @@ test('la bandeja busca en el servidor, muestra la coincidencia y el estado vací
     await expect(page.locator(`tr[data-closing-id="${closed.id}"]`)).toBeVisible();
   });
 
+test('la búsqueda encuentra la rendición por su número visible', async ({ page, api }) => {
+  const warehouse = await api.as(warehouseRole);
+  const branch = await api.as(branchB);
+  await ensureCommission(warehouse, knownBranchId);
+  const closed = await arrangedClosure(warehouse, branch, knownBranchId,
+    uniqueText('Cierre buscado por su número'));
+
+  await openBranchTray(page);
+  const search = page.getByLabel('Buscar en la bandeja');
+  await expect(search).toBeVisible();
+  const searched = page.waitForResponse(response =>
+    branchHistoryResponse(response, params => params.get('search') === `#${closed.id}`
+      && params.get('page') === '1' && params.get('page_size') === '25'));
+  await search.fill(`#${closed.id}`);
+  const reply = await searched;
+  expect(reply.status()).toBe(200);
+  const answer = await reply.json() as {
+    closings: readonly { readonly id: number }[];
+    total_closings: number;
+  };
+  expect(answer.closings.map(row => row.id)).toContain(closed.id);
+  await expect(page.locator(`tr[data-closing-id="${closed.id}"]`)).toBeVisible();
+});
+
 test('la bandeja pagina 25/50/100 en el servidor y la fila elegida carga su detalle en el panel lateral',
   async ({ page, api }) => {
     const warehouse = await api.as(warehouseRole);

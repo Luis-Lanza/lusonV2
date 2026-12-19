@@ -43,6 +43,10 @@ export interface ClosingDecisionProps {
    * decision screen mounted on its own keeps reading its history exactly as before.
    */
   initialClosing?: Closing;
+  /** Lets the tray know whether the selected detail is answering, so a stream frame waits for it. */
+  onAnsweringChange?: (answering: boolean) => void;
+  /** Called after a local decision lands, so the tray re-reads the rows and status_counts. */
+  onDecided?: () => void;
   fetcher?: typeof globalThis.fetch;
 }
 
@@ -76,7 +80,8 @@ function materialQuantityText(unit: ClosingMaterialUnit, milli: bigint): string 
  * read-only and says why.
  */
 export default function ClosingDecision({
-  csrf, branch, branchName, initialClosing, fetcher = globalThis.fetch,
+  csrf, branch, branchName, initialClosing, onAnsweringChange, onDecided,
+  fetcher = globalThis.fetch,
 }: ClosingDecisionProps) {
   const api = useMemo(() => createClosingAPI(fetcher), [fetcher]);
   const seeded = initialClosing !== undefined;
@@ -116,6 +121,13 @@ export default function ClosingDecision({
     mounted.current = true;
     return () => { mounted.current = false; flight.abort(); };
   }, []);
+
+  // The tray that owns the selected document follows whether the branch is answering, so a live
+  // frame is remembered instead of reading over a typed motive.
+  useEffect(() => {
+    onAnsweringChange?.(answeringNow);
+  }, [answeringNow, onAnsweringChange]);
+  useEffect(() => () => onAnsweringChange?.(false), [onAnsweringChange]);
 
   // The settlement the warehouse opens or proposes arrives on the branch's own stream (058): the
   // screen reads its history and its document again instead of waiting for a reload, so the notice
@@ -225,6 +237,7 @@ export default function ClosingDecision({
       const document = await api.decision(current.id, payload, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       apply(document);
+      onDecided?.();
       setStatus(answer === 'accepted'
         ? 'Rendición cerrada: la sucursal vuelve a operar.'
         : 'Rechazo enviado al Almacén: la rendición vuelve al Almacén y la sucursal sigue congelada.');
@@ -272,6 +285,7 @@ export default function ClosingDecision({
         setPhase('error'); setProblem(closingErrorMessages.not_found); return;
       }
       apply(document);
+      onDecided?.();
       setStatus(answer === 'accepted'
         ? 'Corrección aceptada: la rendición sigue cerrada y sus números corregidos son los que quedan.'
         : 'Rechazo enviado al Almacén: la corrección no se aplicó y nada cambió.');
@@ -853,6 +867,7 @@ export default function ClosingDecision({
     {/* T7 (S4): both rejections confirm in the shared modal, with the mandatory motive inside
         it and the server's refusal kept there without discarding what the branch typed. */}
     {closing !== null && <ConfirmModal open={rejecting} onClose={closeReject} busy={busy}
+      className="ui-overlay-adaptive"
       title={`Rechazar la propuesta · Rendición #${closing.id}`}
       closeLabel="Cerrar" initialFocusSelector="#closing-motive-text"
       actions={<>
@@ -882,7 +897,8 @@ export default function ClosingDecision({
     </ConfirmModal>}
 
     {closing !== null && <ConfirmModal open={rejectingCorrection} onClose={closeCorrectionReject}
-      busy={busy} title={`Rechazar la corrección · Rendición #${closing.id}`}
+      busy={busy} className="ui-overlay-adaptive"
+      title={`Rechazar la corrección · Rendición #${closing.id}`}
       closeLabel="Cerrar" initialFocusSelector="#closing-correction-motive-text"
       actions={<>
         <button type="button" disabled={busy} onClick={closeCorrectionReject}>Cancelar</button>

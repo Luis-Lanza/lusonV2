@@ -34,11 +34,13 @@ export default function ConfirmModal({ open, onClose, title, busy = false, panel
     <section ref={panelRef} id={panelId} tabIndex={-1} role="dialog" aria-modal="true"
       aria-labelledby={titleId} aria-busy={busy}
       className={'ui-modal' + (className === undefined ? '' : ` ${className}`)}>
-      <div className="ui-modal-head">
-        <h2 id={titleId}>{title}</h2>
-        {closeLabel !== undefined && <button type="button" className="ui-modal-close"
-          aria-label={closeLabel} disabled={busy} onClick={onClose}>×</button>}
-      </div>
+      {closeLabel === undefined
+        ? <h2 id={titleId}>{title}</h2>
+        : <div className="ui-modal-head">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="ui-modal-close"
+            aria-label={closeLabel} disabled={busy} onClick={onClose}>×</button>
+        </div>}
       <div className="ui-modal-body">{children}</div>
       <fieldset className="ui-modal-actions" disabled={busy}>{actions}</fieldset>
     </section>

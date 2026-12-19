@@ -132,7 +132,8 @@ tray history (`GET /api/closings/branch-history`) and the book of the drawer
 and a bare `?` are `400 invalid_request`. The board's page, page size and optional status are
 judged by the same token-exact rules as the branch history; the branch tray history adds its own
 page sizes (25, 50 and 100), status filter (including the pending correction marker) and literal
-search, all judged token-exactly.
+search (including the settlement's own id when the query is a number or `#` plus a number), all
+judged token-exactly.
 
 `{id}`, `{branch}` and `{correction}` admit only canonical positive integers: `01`, `+1`, `0`,
 `1.0`, `abc` and an integer outside the column range are `400 invalid_request`, never a cleaned
@@ -1383,8 +1384,11 @@ spelling; parameter order is irrelevant.
   containing NUL. It matches literally (wildcards `%` and `_` match themselves) against the
   settlement's own identifying text and period: `branch_name`, `observation`, the UTC ISO date
   (`YYYY-MM-DD`) of `period_start`, `cut_at` and `closed_at`, and the database's own text spelling
-  of those instants. The match runs in the database over the branch's history, never over a loaded
-  page.
+  of those instants. When the whole search is a positive decimal number or `#` followed by one
+  (for example `1` or `#1`), it also matches exactly the settlement whose own `id` is that number,
+  so searching the row number the tray prints finds its rendition while the literal text and
+  period matching above still applies. The match runs in the database over the branch's history,
+  never over a loaded page.
 * The query is token-exact: repeated parameters, unknown keys (`branch`, `pageSize`), empty values,
   a bare `?`, a non-canonical integer (`01`, `%31`, `+1`), a value above the bound, a status outside
   the admitted set or a padded/blank/overlong search are all `400 invalid_request`. Parameter

@@ -735,7 +735,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       title={`Corregir el movimiento #${correcting.id}`}
       subtitle={`Caja · ${branch} · ${chosen === null ? 'En curso' : chosen.label}`}
       closeLabel="Cerrar" initialFocusSelector="#cash-correction-amount"
-      panelId="cash-correction-drawer" className="cash-correction-drawer"
+      panelId="cash-correction-drawer" className="cash-correction-drawer ui-overlay-adaptive"
       footer={<>
         <button type="button" disabled={busy} onClick={closeCorrection}>Cancelar</button>
         <button type="button" className="primary" disabled={busy}

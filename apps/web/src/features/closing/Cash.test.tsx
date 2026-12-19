@@ -735,7 +735,7 @@ describe('the correction of a movement in the shared drawer (T7)', () => {
       fireEvent.click(trigger);
       const dialog = drawer(25);
       expect(dialog).toHaveAttribute('aria-modal', 'true');
-      expect(dialog).toHaveClass('ui-drawer');
+      expect(dialog).toHaveClass('ui-drawer', 'ui-overlay-adaptive');
       expect(dialog).not.toHaveClass('ui-drawer-wide');
       expect(dialog.parentElement).toHaveClass('ui-overlay-backdrop', 'ui-overlay-backdrop-drawer');
       expect(dialog).toHaveTextContent('Gasto · Bs 5.000,00');

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import BranchClosings from './BranchClosings';
+import { notifyClosingInvalidation } from '../../useInventory';
 import {
   closingHistoryUnavailable, closingDocumentUnavailable,
 } from './api';
@@ -149,19 +150,23 @@ function server(initialRows: readonly Record<string, unknown>[] = rows(),
       if (row === undefined) return json({ error: 'not_found' }, 404);
       const body = JSON.parse(String(init.body)) as { decision: string; reason?: string };
       if (body.decision === 'accepted') {
-        return json(documentFor(row, {
+        const document = documentFor(row, {
           status: 'closed', closed_at: '2026-12-13T18:00:00Z',
           commission_rate_percent: '4.50', counted_cash: '0.00', cash_difference: '0.00',
           closing_cash: '0.00', taken_cash: '0.00',
           rounds: [rowRound(row, 1, 'accepted', { decided_by_account_id: 2,
             decided_at: '2026-12-13T10:00:00Z' })],
-        }));
+        });
+        Object.assign(row, { status: 'closed', closed_at: '2026-12-13T18:00:00Z' });
+        return json(document);
       }
-      return json(documentFor(row, {
+      const document = documentFor(row, {
         status: 'rejected', closed_at: null,
         rounds: [rowRound(row, 1, 'rejected', { decision_reason: body.reason ?? '',
           decided_by_account_id: 2, decided_at: '2026-12-13T10:00:00Z' })],
-      }));
+      });
+      Object.assign(row, { status: 'rejected', closed_at: null });
+      return json(document);
     }
     throw new Error('Unexpected mocked URL: ' + url);
   });
@@ -261,7 +266,7 @@ describe('the branch tray', () => {
       call.url === '/api/closings/branch-history?branch_location_id=2&page=2&page_size=25'))
       .toBe(true));
     const search = screen.getByLabelText('Buscar en la bandeja');
-    expect(search).toHaveAttribute('placeholder', 'Número, período o estado');
+    expect(search).toHaveAttribute('placeholder', 'Número, período u observación');
     fireEvent.change(search, { target: { value: 'Sopocachi' } });
     await waitFor(() => expect(h.historyCalls().some(call =>
       call.url === '/api/closings/branch-history?branch_location_id=2&page=1&page_size=25&search=Sopocachi'))
@@ -272,6 +277,9 @@ describe('the branch tray', () => {
       .toBe('/api/closings/branch-history?branch_location_id=2&page=1&page_size=25'));
     fireEvent.change(search, { target: { value: 'zzz' } });
     expect(await screen.findByText('Sin coincidencias para «zzz».')).toBeInTheDocument();
+    expect(screen.getByText(
+      /Probá con el número de rendición, el período o una palabra de la observación/))
+      .toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Limpiar búsqueda' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }));
     expect(search).toHaveValue('');
@@ -517,6 +525,34 @@ describe('the branch tray', () => {
     expect(styles).toMatch(/\.branch-tray \.branch-rend-link:focus-visible\s*\{[^}]*outline-offset:\s*-2px/);
     expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.branch-tray \.pager \.page-controls button[^}]*min-height:\s*44px/);
     expect(styles).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  });
+
+  it('re-reads the tray and the selected detail when the closing stream announces a warehouse act', async () => {
+    const listed = rows();
+    const h = server(listed);
+    mount(h);
+    await screen.findByText('Observación de la rendición #128');
+    const historyReads = h.historyCalls().length;
+    const detailReads = h.calls.filter(call => call.url === '/api/closings/128').length;
+    Object.assign(listed[0], { status: 'closed', closed_at: '2026-12-13T18:00:00Z' });
+    act(() => notifyClosingInvalidation());
+    await waitFor(() => expect(h.historyCalls().length).toBeGreaterThan(historyReads));
+    await waitFor(() => expect(
+      h.calls.filter(call => call.url === '/api/closings/128').length)
+      .toBeGreaterThan(detailReads));
+    await waitFor(() => expect(within(rowOf(128)).getByText('Cerrada')).toBeInTheDocument());
+  });
+
+  it('re-reads the tray after a local decision so the row and its counts are never stale', async () => {
+    const h = server();
+    mount(h);
+    await screen.findByText('Observación de la rendición #128');
+    const historyReads = h.historyCalls().length;
+    fireEvent.click(await screen.findByRole('button', { name: 'Aceptar y cerrar la rendición' }));
+    await waitFor(() => expect(h.calls.some(call =>
+      call.url === '/api/closings/128/decision' && call.init.method === 'POST')).toBe(true));
+    await waitFor(() => expect(h.historyCalls().length).toBeGreaterThan(historyReads));
+    await waitFor(() => expect(within(rowOf(128)).getByText('Cerrada')).toBeInTheDocument());
   });
 
   it('keeps the rejection contract: the motive is mandatory and the decision carries it', async () => {

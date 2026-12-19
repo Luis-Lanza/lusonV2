@@ -182,6 +182,11 @@ func closeNextBranchPeriod(t *testing.T, f *closingHTTPFixture, branch int64,
 	return closed
 }
 
+// urlQueryEscape spells a search literal as the query string a client sends.
+func urlQueryEscape(value string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(value, "#", "%23"), " ", "+")
+}
+
 // closingBranchHistoryRowWire is one row of the branch history exactly as the contract publishes
 // it: the identity, period, state and the pending-correction marker the tray's chips need.
 type closingBranchHistoryRowWire struct {
@@ -437,6 +442,34 @@ func TestClosingsBranchHistory(t *testing.T) {
 	if searchedOpen.TotalClosings != 0 || len(searchedOpen.Closings) != 0 ||
 		searchedOpen.StatusCounts["closed"] != 1 {
 		t.Fatalf("search and status must narrow the rows independently: %+v", searchedOpen)
+	}
+	// The tray prints every rendition as `#N`: searching `#N` or `N` finds the rendition's own
+	// row by its id while the literal text and period matching above still holds.
+	for _, id := range []int64{ids[5], lastClosed} {
+		hashed := closingBranchHistoryWire(t, f.serve(t, f.request(1, "GET",
+			fmt.Sprintf("/api/closings/branch-history?branch_location_id=2&search=%%23%d", id), "")), 200)
+		if hashed.TotalClosings != 1 || len(hashed.Closings) != 1 || hashed.Closings[0].ID != id ||
+			hashed.StatusCounts["closed"] != 1 {
+			t.Fatalf("search #%d must find its own rendition: %+v", id, hashed)
+		}
+		plain := closingBranchHistoryWire(t, f.serve(t, f.request(1, "GET",
+			fmt.Sprintf("/api/closings/branch-history?branch_location_id=2&search=%d", id), "")), 200)
+		found := false
+		for _, row := range plain.Closings {
+			if row.ID == id {
+				found = true
+			}
+		}
+		if !found || plain.TotalClosings < 1 {
+			t.Fatalf("search %d must find its own rendition: %+v", id, plain)
+		}
+	}
+	for _, literal := range []string{"#999999", "999999"} {
+		none := closingBranchHistoryWire(t, f.serve(t, f.request(1, "GET",
+			"/api/closings/branch-history?branch_location_id=2&search="+urlQueryEscape(literal), "")), 200)
+		if none.TotalClosings != 0 || len(none.Closings) != 0 {
+			t.Fatalf("an id that does not exist must find nothing (%q): %+v", literal, none)
+		}
 	}
 	byDate := closingBranchHistoryWire(t, f.serve(t, f.request(1, "GET",
 		"/api/closings/branch-history?branch_location_id=2&page_size=100&search="+oldest.CutAt[:10], "")), 200)

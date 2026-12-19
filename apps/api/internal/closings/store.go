@@ -623,16 +623,39 @@ func validBranchHistoryQuery(query BranchHistoryQuery) bool {
 		ValidBranchHistoryStatus(query.Status) && validBranchHistorySearch(query.Search)
 }
 
-// branchHistorySearch is the literal search over the rendition's own identifying text and period:
-// the branch name and observation, the ISO date of each period instant and the database's own text
-// spelling of the instants, so a date fragment or a note finds the settlement without loading the
-// page first.
-const branchHistorySearch = `(l.name ILIKE $2 ESCAPE '\' OR c.observation ILIKE $2 ESCAPE '\'
+// branchHistorySearch is the literal search over the rendition's own identifying text, period and
+// its own id: the branch name and observation, the ISO date of each period instant and the
+// database's own text spelling of the instants, plus the exact id when the search is a number or
+// `#` plus a number, so a date fragment, a note or the tray's `#N` finds the settlement without
+// loading the page first.
+func branchHistorySearch(idParam string) string {
+	return `(l.name ILIKE $2 ESCAPE '\' OR c.observation ILIKE $2 ESCAPE '\'
   OR to_char(c.period_start AT TIME ZONE 'UTC','YYYY-MM-DD') ILIKE $2 ESCAPE '\'
   OR to_char(c.cut_at AT TIME ZONE 'UTC','YYYY-MM-DD') ILIKE $2 ESCAPE '\'
   OR (c.closed_at IS NOT NULL AND to_char(c.closed_at AT TIME ZONE 'UTC','YYYY-MM-DD') ILIKE $2 ESCAPE '\')
   OR c.period_start::text ILIKE $2 ESCAPE '\' OR c.cut_at::text ILIKE $2 ESCAPE '\'
-  OR (c.closed_at IS NOT NULL AND c.closed_at::text ILIKE $2 ESCAPE '\'))`
+  OR (c.closed_at IS NOT NULL AND c.closed_at::text ILIKE $2 ESCAPE '\')
+  OR (` + idParam + `::text <> '' AND c.id::text = ` + idParam + `::text))`
+}
+
+// branchHistoryID is the exact rendition id a numeric search names (`1` or `#1`), canonicalized to
+// its decimal spelling; empty when the query is not a positive decimal number.
+func branchHistoryID(search string) string {
+	digits := strings.TrimPrefix(search, "#")
+	if digits == "" {
+		return ""
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	id, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || id < 1 {
+		return ""
+	}
+	return strconv.FormatInt(id, 10)
+}
 
 // closingLiteralPattern escapes the wildcards of a literal search, so `%` and `_` match themselves.
 func closingLiteralPattern(search string) string {
@@ -667,6 +690,7 @@ func (s *Store) BranchHistory(ctx context.Context, actor auth.Identity, query Br
 		return BranchHistoryPage{}, err
 	}
 	pattern := closingLiteralPattern(query.Search)
+	idSearch := branchHistoryID(query.Search)
 	result := BranchHistoryPage{Page: query.Page, PageSize: query.PageSize,
 		Closings: make([]BranchHistoryRow, 0, query.PageSize)}
 	// One aggregate yields every status chip total of the search scope, independent of the selected
@@ -680,8 +704,8 @@ func (s *Store) BranchHistory(ctx context.Context, actor auth.Identity, query Br
     SELECT 1 FROM closing_corrections correction
     WHERE correction.closing_id=c.id AND correction.status='proposed'))
  FROM branch_closings c JOIN locations l ON l.id=c.branch_location_id
- WHERE c.branch_location_id=$1 AND ($2::text='' OR `+branchHistorySearch+`)`,
-		int16(query.BranchID), pattern).Scan(&result.StatusCounts.Open,
+ WHERE c.branch_location_id=$1 AND ($2::text='' OR `+branchHistorySearch("$3")+`)`,
+		int16(query.BranchID), pattern, idSearch).Scan(&result.StatusCounts.Open,
 		&result.StatusCounts.Proposed, &result.StatusCounts.Rejected,
 		&result.StatusCounts.Closed, &result.StatusCounts.CorrectionPending); err != nil {
 		return BranchHistoryPage{}, fail(ctx)
@@ -714,7 +738,7 @@ func (s *Store) BranchHistory(ctx context.Context, actor auth.Identity, query Br
   EXISTS (SELECT 1 FROM closing_corrections correction
     WHERE correction.closing_id=c.id AND correction.status='proposed')
  FROM branch_closings c JOIN locations l ON l.id=c.branch_location_id
- WHERE c.branch_location_id=$1 AND ($2::text='' OR `+branchHistorySearch+`)
+ WHERE c.branch_location_id=$1 AND ($2::text='' OR `+branchHistorySearch("$6")+`)
    AND ($3::text IS NULL
      OR ($3::text='correction_pending' AND EXISTS (
        SELECT 1 FROM closing_corrections correction
@@ -722,7 +746,7 @@ func (s *Store) BranchHistory(ctx context.Context, actor auth.Identity, query Br
      OR ($3::text<>'correction_pending' AND c.status=$3))
  ORDER BY c.cut_at DESC, c.id DESC LIMIT $4 OFFSET $5`,
 		int16(query.BranchID), pattern, filter, query.PageSize,
-		int64(query.Page-1)*int64(query.PageSize))
+		int64(query.Page-1)*int64(query.PageSize), idSearch)
 	if err != nil {
 		return BranchHistoryPage{}, fail(ctx)
 	}

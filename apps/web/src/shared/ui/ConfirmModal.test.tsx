@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import ConfirmModal from './ConfirmModal';
+import Drawer from './Drawer';
 
 function Harness({ busy = false, onClose = () => {} }: { busy?: boolean; onClose?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -80,6 +82,45 @@ describe('shared ConfirmModal', () => {
     fireEvent.click(dialog.parentElement!);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(dialog).toBeVisible();
+  });
+
+  it('keeps the default modal DOM unchanged: the title is direct under the panel with no head wrapper', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir confirmación' }));
+    const dialog = screen.getByRole('dialog', { name: 'Retirar CAR NS40ZL' });
+    expect(dialog).not.toHaveClass('ui-overlay-adaptive');
+    expect(dialog.querySelector('.ui-modal-head')).toBeNull();
+    expect(dialog.firstElementChild?.tagName).toBe('H2');
+    expect(dialog.children).toHaveLength(3);
+  });
+
+  it('keeps the default drawer markup and classes unchanged, opting in only by modifier', () => {
+    render(<Drawer open onClose={() => {}} title="Nuevo producto"
+      footer={<button type="button">Guardar</button>}><p>Campos</p></Drawer>);
+    const dialog = screen.getByRole('dialog', { name: 'Nuevo producto' });
+    expect(dialog.className).toBe('ui-drawer');
+    expect(dialog.querySelector('.ui-drawer-foot')).not.toBeNull();
+    expect(dialog.children).toHaveLength(3);
+  });
+
+  it('keeps the master overlay rules as the default and scopes the branch layout to its modifier', () => {
+    const overlay = readFileSync(`${import.meta.dirname}/overlay.css`, 'utf8');
+    const block = (selector: string): string => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(overlay);
+      return match?.[1] ?? '';
+    };
+    expect(block('.ui-modal')).toMatch(/overflow:\s*auto/);
+    expect(block('.ui-modal')).not.toMatch(/overflow:\s*hidden/);
+    expect(block('.ui-modal-body')).not.toMatch(/flex:/);
+    expect(block('.ui-modal-actions')).not.toMatch(/flex:\s*0 0 auto/);
+    expect(overlay).not.toMatch(/(?:^|\n)\s*\.ui-drawer-foot\s*\{[^}]*flex-direction:\s*column/);
+    expect(overlay).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-drawer-foot button\s*\{[^}]*flex:\s*1 1 100%/);
+    expect(overlay).toMatch(/\.ui-modal\.ui-overlay-adaptive\s*\{[^}]*overflow:\s*hidden/);
+    expect(overlay).toMatch(/\.ui-modal\.ui-overlay-adaptive\s+\.ui-modal-body\s*\{[^}]*flex:\s*1[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/);
+    expect(overlay).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-modal\.ui-overlay-adaptive\s*\{[^}]*width:\s*100%/);
+    expect(overlay).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-modal\.ui-overlay-adaptive\s+\.ui-modal-actions\s*\{[^}]*flex-direction:\s*column/);
+    expect(overlay).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-drawer\.ui-overlay-adaptive\s+\.ui-drawer-foot\s*\{[^}]*flex-direction:\s*column/);
   });
 
   it('offers an optional close button and focuses the chosen field, returning focus on close', () => {

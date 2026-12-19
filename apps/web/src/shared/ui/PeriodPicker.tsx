@@ -145,7 +145,7 @@ export default function PeriodPicker({
     {open && <div className="ui-overlay-backdrop ui-modal-backdrop" data-overlay-backdrop
       onClick={event => { if (event.target === event.currentTarget) close(); }}>
       <section ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId}
-        tabIndex={-1} className="ui-modal ui-period-modal">
+        tabIndex={-1} className="ui-modal ui-period-modal ui-overlay-adaptive">
         <header className="ui-period-head">
           <div>
             <h2 id={titleId}>{title}</h2>
