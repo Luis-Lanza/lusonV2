@@ -21,8 +21,8 @@ S7. La verificación cubre: rendiciones de sucursal paginadas y filtradas en el 
 ## Tasks
 
 - T1 | S1–S7 | route: writer | branch + this feature document | commit: docs(odd)
-- T2 | S2, S4 | route: writer (design) | sync of `design/system.md` + artboards in `design/rendiciones-sucursal/` + canvas | commit: docs(design)
-- T3 | S5 | route: writer | API: paged branch rendiciones history endpoint + tests | commit: feat(closings)
+- T2 | S2, S4 | route: writer (design) | sync of `design/system.md` + artboards in `design/rendiciones-sucursal/` + canvas | commit: docs(design) — done (2c24323, 1d21fb4)
+- T3 | S5 | route: writer | API: paged branch rendiciones history endpoint + tests | commit: feat(closings) — done (5d1eaf6)
 - T4 | S3, S5 | route: writer | branch rendiciones tray (dense table, search, status filters, pager 25/50/100) | commit: feat(web)
 - T5 | S2, S6 | route: writer | `#/rendicion` detail redesign with decision aside | commit: feat(web)
 - T6 | S4, S5 | route: writer | searchable period picker modal for `#/caja` and `#/metricas` | commit: feat(web)
@@ -48,3 +48,14 @@ L3 (exploración registrada):
 - Corrección y rechazo en línea: la corrección de un movimiento de caja se hace en el rail con un formulario en línea (`Cash.tsx:632-659`); el rechazo de la propuesta (`ClosingDecision.tsx:789-800`) y el de una corrección (`ClosingDecision.tsx:456-467`) se despliegan en línea con su motivo.
 - Primitivas compartidas de superposición: `Drawer` (`apps/web/src/shared/ui/Drawer.tsx:30`), `ConfirmModal` (`apps/web/src/shared/ui/ConfirmModal.tsx:21`), `Pager` (`apps/web/src/shared/ui/Pager.tsx:8`), `useDialogFocus` (`apps/web/src/shared/ui/useDialogFocus.ts:10`) y `overlay.css` (`.ui-drawer` `min(440px, 100%)` en `overlay.css:8`, `.ui-drawer-wide` en `:13`, `.ui-modal` `min(400px, 100%)` en `:29`).
 - `design/system.md` desactualizado respecto de los artboards de diciembre: cabecera con sync 2026-11-23 (`design/system.md:3`), última sección de sync 2026-12-04 (`design/system.md:341`), último toque 2026-12-16 (`274c391`); sus fuentes siguen nombrando `apps/web/src/closings.css` y `apps/web/src/catalog-prices.css` (`design/system.md:14-20`) aunque el CSS vive en `apps/web/src/features/closing/closings.css` y `apps/web/src/shared/catalog-prices.css`, y no hay referencias a `features/` en el documento.
+
+L4 (decisión de diseño del humano, 2026-12-19, verbatim): «Dirección A · Bandeja densa con detalle lateral» — artboard elegido `design/rendiciones-sucursal/01-bandeja-densa.html`; texto de la opción que eligió el humano: «Tablero 01. Bandeja densa como pantalla principal de sucursal, con la rendición seleccionada abierta en un panel lateral. La más fuerte para 50–100+ filas y decidir sin cambiar de pantalla.»
+
+L5 (handoff de diseño): `design/rendiciones-sucursal/01-bandeja-densa.html` entregado para implementación (in_progress); la familia de superposiciones es `design/rendiciones-sucursal/04-estados-superpuestos.html` y el layout angosto `05-angosto-390.html`; `design/system.md` re-sincronizado el 2026-12-19 (64 colores, 19 tamaños tipográficos, 17 breakpoints, sección Motion) y `design/system.html` actualizado.
+
+L6 (evidencia de commits):
+
+- T1 → b61c08c (documento de la feature).
+- T2 → 2c24323 (re-sync del sistema de diseño) y 1d21fb4 (artboards, design.json, layout.json, handoffs.json con chosen = null).
+- T3 → 5d1eaf6 (`GET /api/closings/branch-history`: page_size exactamente 25/50/100, status incluido correction_pending, búsqueda literal en el servidor, status_counts, cut_at DESC + id DESC, autorización sólo de sucursal, `apps/api/docs/closings.md` actualizado; tests Go RED→GREEN, `./scripts/test-pg-fixture.sh run -- go -C apps/api test ./internal/httpapi ./internal/closings` PASS (314.837s + 72.320s), go vet y go build PASS).
+- Riesgo de carga de revisión: 4 commits, ~3965 líneas autoradas hasta ahora; sólo el commit de T3 es de 1143 líneas (por encima de la porción de ~400 líneas) — se registra que la forma de entrega se decide al publicar.
