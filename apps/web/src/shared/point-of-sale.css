@@ -103,6 +103,18 @@
 .pos-message button { min-width: 44px; min-height: 44px; border-color: var(--muted); }
 /* Cart and settlement: always beside the catalogue on wide counters. */
 .pos-cart { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }
+/* L14: the counter rail is capped to the viewport below the fixed 56px header, so eight lines
+   scroll inside the rail body while the heading and the charge foot stay reachable. The wholesale
+   desk uses the same cart class with its own single panel and keeps its rail uncapped. */
+.point-of-sale:not(.wholesale-sale) .pos-cart {
+  position: sticky; top: 72px; display: flex; flex-direction: column;
+  max-height: calc(100vh - 96px); overflow: hidden;
+}
+.point-of-sale:not(.wholesale-sale) .pos-cart > .pos-panel {
+  display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto;
+  min-height: 0; min-width: 0; max-height: 100%; overflow: hidden;
+}
+.point-of-sale:not(.wholesale-sale) .pos-cart > .pos-panel > h2 { flex: 0 0 auto; }
 /* The sticky rail opens a stacking context: while its unit drawer is open, raise the rail
    above the fixed application header so the drawer backdrop and controls receive the pointer. */
 .pos-cart:has(> .ui-overlay-backdrop) { z-index: 61; }
@@ -173,8 +185,10 @@
 .pos-grand { font-size: 20px; font-weight: 700; color: var(--wine); }
 /* Payment, customer and charge blocks of the artboard's rail: three methods,
    a two-column client and the confirmation summary. */
-.pos-rail-body { display: grid; gap: 12px; min-width: 0; }
-.pos-rail-foot { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); min-width: 0; }
+.pos-rail-body { display: grid; gap: 12px; min-width: 0; min-height: 0; flex: 1 1 auto;
+  align-content: start; overflow-y: auto; overflow-x: hidden; }
+.pos-rail-foot { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border);
+  min-width: 0; flex: 0 0 auto; }
 .pos-payments { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .pos-payments legend { padding: 0; margin-bottom: 2px; color: var(--muted); font-size: 12px; }
 .pos-payment-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -277,7 +291,9 @@
 
 @media (max-width: 1100px) {
   .pos-layout { grid-template-columns: minmax(0, 1fr); }
-  .pos-cart { position: static; }
+  .pos-cart { position: static; max-height: none; overflow: visible; }
+  .point-of-sale:not(.wholesale-sale) .pos-cart > .pos-panel { max-height: none; overflow: visible; }
+  .pos-rail-body { flex: none; min-height: auto; overflow: visible; }
 }
 @media (max-width: 767px) {
   .pos-panel { padding: 16px; border-radius: 8px; }

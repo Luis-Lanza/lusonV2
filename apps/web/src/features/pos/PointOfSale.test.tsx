@@ -1099,3 +1099,36 @@ describe('T8 narrow layout and accessibility (S2)', () => {
     expect(sheet).toMatch(/\.point-of-sale \.ui-(drawer|modal) :is\(button, input, select, textarea, a\):focus-visible/);
   });
 });
+
+// L14 (S2): with many lines in the rail the page must not grow without bound. The sticky rail is
+// capped to the viewport below the 56px fixed header and its body scrolls inside, keeping the
+// heading and the charge foot reachable; below 1100px the rail stacks static and uncapped, as the
+// artboard's `.cart-rail { max-height: none }` specifies.
+describe('L14 the cart rail is capped to the viewport (S2)', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/../../shared/point-of-sale.css`, 'utf8');
+  const queryBlock = (sheet: string, query: string) => {
+    const start = sheet.indexOf(query);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = sheet.indexOf('@media', start + query.length);
+    return sheet.slice(start, end === -1 ? undefined : end);
+  };
+
+  it('sticks the rail under the 56px header, caps its height and scrolls the rail body inside it', () => {
+    const sheet = styles();
+    // 56px header + 16px gap clears the fixed header while the page scrolls; the artboard's rail
+    // reserves the same 96px the closing rail does (top 72px + 24px bottom).
+    expect(sheet).toMatch(/\.pos-cart[^{]*\{[^}]*position:\s*sticky;[^}]*\btop:\s*72px;[^}]*max-height:\s*calc\(100vh - 96px\);[^}]*overflow:\s*hidden/);
+    // The inner panel becomes a flex column so the heading and the charge foot stay in view while
+    // the rail body takes the remaining height and scrolls vertically with no horizontal overflow.
+    expect(sheet).toMatch(/\.pos-cart > \.pos-panel\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*min-height:\s*0;[^}]*max-height:\s*100%;[^}]*overflow:\s*hidden/);
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden/);
+    expect(sheet).toMatch(/\.pos-rail-foot\s*\{[^}]*flex:\s*0 0 auto/);
+  });
+
+  it('stacks the rail static and uncapped below 1100px', () => {
+    const stacked = queryBlock(styles(), '@media (max-width: 1100px)');
+    expect(stacked).toMatch(/\.pos-cart\s*\{[^}]*position:\s*static;[^}]*max-height:\s*none;[^}]*overflow:\s*visible/);
+    expect(stacked).toMatch(/\.pos-cart > \.pos-panel\s*\{[^}]*max-height:\s*none;[^}]*overflow:\s*visible/);
+    expect(stacked).toMatch(/\.pos-rail-body\s*\{[^}]*overflow:\s*visible/);
+  });
+});
