@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import BranchClosings from './BranchClosings';
 import {
@@ -339,8 +340,9 @@ describe('the branch tray', () => {
       .toBeInTheDocument();
     expect(await screen.findByRole('navigation', { name: 'Paginación de la bandeja' }))
       .toHaveTextContent(/Mostrando 0–0 de 0 rendiciones/);
-    expect(within(detailPanel()).getByText(
-      'Elegí una rendición de la bandeja para abrirla acá.')).toBeInTheDocument();
+    const idle = within(detailPanel()).getByText(
+      'Elegí una rendición de la bandeja para abrirla acá.');
+    expect(idle.closest('.branch-detail-state')).toHaveClass('branch-detail-idle');
   });
 
   it('shows the tray error and retries the read', async () => {
@@ -366,6 +368,19 @@ describe('the branch tray', () => {
       .toHaveAttribute('aria-pressed', 'true');
     expect(within(detailPanel()).getByText('Rendición de cuentas · Sopocachi'))
       .toBeInTheDocument();
+    const detail = detailPanel();
+    expect(detail.querySelector('.closing-detail-view')).not.toBeNull();
+    const action = within(detail).getByRole('region', { name: 'Tu decisión' });
+    const tabs = within(detail).getByRole('tablist', { name: 'Rendición' });
+    expect(action.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBeTruthy();
+    const balances = within(detail).getByRole('group', { name: 'Saldos de la rendición' });
+    expect(balances).toHaveClass('closing-detail-balances');
+    expect(within(balances).getAllByRole('button').map(button =>
+      button.querySelector('small')?.textContent))
+      .toEqual(['Caja operativa', 'Fondo de compras', 'Materiales']);
+    expect(within(detail).getByRole('region', { name: 'Rondas de esta rendición' }))
+      .toBeInTheDocument();
     const closed = screen.getByRole('button', { name: 'Abrir rendición #126' });
     fireEvent.click(closed);
     await screen.findByText('Observación de la rendición #126');
@@ -390,10 +405,15 @@ describe('the branch tray', () => {
       fetcher={fetcher} />);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(closingDocumentUnavailable);
+    expect(alert).toHaveClass('branch-detail-error');
     fail = false;
     fireEvent.click(within(alert).getByRole('button', { name: 'Recargar la rendición' }));
     expect(await screen.findByText('Consultando la rendición de la sucursal…'))
       .toBeInTheDocument();
+    const loading = screen.getByText('Consultando la rendición de la sucursal…')
+      .closest('.branch-detail-state') as HTMLElement;
+    expect(loading).toHaveClass('branch-detail-loading');
+    expect(loading.querySelector('.branch-detail-skeleton')).not.toBeNull();
     release();
     expect(await screen.findByText('Observación de la rendición #128')).toBeInTheDocument();
     view.unmount();
@@ -411,6 +431,14 @@ describe('the branch tray', () => {
     expect(posted?.init.body).toBe('{"decision":"accepted"}');
     expect(await screen.findByText('Rendición cerrada: la sucursal vuelve a operar.'))
       .toBeInTheDocument();
+  });
+
+  it('styles the lateral detail states to fill the panel without moving the tray', () => {
+    const styles = readFileSync(`${import.meta.dirname}/branch-closings.css`, 'utf8');
+    expect(styles).toMatch(
+      /\.branch-detail-state\s*\{[^}]*width:\s*100%[^}]*min-height:/);
+    expect(styles).toMatch(
+      /\.branch-detail-skeleton\s*\{[^}]*display:\s*grid/);
   });
 
   it('keeps the rejection contract: the motive is mandatory and the decision carries it', async () => {

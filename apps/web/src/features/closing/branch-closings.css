@@ -103,13 +103,145 @@
 .branch-tray-help .closing-tag { vertical-align: middle; }
 
 .branch-detail { min-width: 0; display: grid; gap: 10px; }
-.branch-detail-state { padding: 16px; background: #FFFFFF; border: 1px solid var(--border);
-  border-radius: 4px; box-shadow: 0 1px 2px #2421240D; font-size: 13px; }
+.branch-detail-state { width: 100%; min-height: 96px; padding: 16px; background: #FFFFFF;
+  border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 2px #2421240D;
+  font-size: 13px; line-height: 1.5; display: grid; gap: 8px; align-content: start; }
+.branch-detail-state p { margin: 0; }
+.branch-detail-state button { min-height: 44px; }
+.branch-detail-loading { color: var(--muted); }
+.branch-detail-skeleton { display: grid; gap: 8px; }
+.branch-detail-skeleton span { display: block; height: 14px; border-radius: 3px;
+  background: #F2EEF0; }
+.branch-detail-skeleton span:nth-child(1) { width: 46%; }
+.branch-detail-skeleton span:nth-child(2) { width: 88%; }
+.branch-detail-skeleton span:nth-child(3) { width: 72%; }
+.branch-detail-skeleton span:nth-child(4) { width: 60%; }
+.branch-detail-idle p { color: var(--muted); font-size: 12px; }
+.branch-detail-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+/* The lateral detail column (design/rendiciones-sucursal/01-bandeja-densa.html, T5): the
+   document leads with its answer and its three balances, then the tabs and read-only panels,
+   and closes with the rounds. The 430px column keeps every control at the 44px target. */
 .branch-detail .closing-workspace { gap: 12px; }
-.branch-detail .closing-heading h1 { font-size: 18px; }
-.branch-detail .closing-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.branch-detail .closing-balances { grid-template-columns: minmax(0, 1fr); }
-.branch-detail .closing-panel { padding: 12px; }
+.branch-detail .closing-detail-view { display: grid; gap: 10px; align-content: start;
+  min-width: 0; }
+.branch-detail .closing-detail-head { align-items: flex-start; gap: 10px 12px; }
+.branch-detail .closing-detail-head > div { min-width: 0; }
+.branch-detail .closing-detail-head small { color: var(--muted); font-size: 11px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 2px; }
+.branch-detail .closing-detail-title { margin: 0; color: #242124; font-size: 17px;
+  font-weight: 600; letter-spacing: -.01em; line-height: 1.35; text-transform: none;
+  overflow-wrap: anywhere; }
+.branch-detail .closing-detail-lede { color: var(--muted); font-size: 12px; line-height: 1.5;
+  margin-top: 4px; max-width: 68ch; }
+.branch-detail .closing-detail-scope { padding: 10px 12px; gap: 8px; }
+.branch-detail .closing-detail-scope > small { flex-basis: 100%; margin: 0; font-size: 12px;
+  line-height: 1.4; }
+.branch-detail .closing-detail-readonly { padding: 10px 12px; font-size: 12.5px;
+  line-height: 1.5; }
+.branch-detail .closing-detail-problem { width: 100%; }
+.branch-detail .closing-detail-state { width: 100%; min-width: 0; }
+.branch-detail .closing-detail-loading,
+.branch-detail .closing-detail-empty { display: grid; gap: 8px; align-content: start;
+  width: 100%; min-height: 96px; padding: 16px; background: #FFFFFF;
+  border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 2px #2421240D;
+  color: var(--muted); font-size: 13px; line-height: 1.5; }
+.branch-detail .closing-detail-loading p { margin: 0; }
+.branch-detail .closing-detail-skeleton { display: grid; gap: 8px; }
+.branch-detail .closing-detail-skeleton span { display: block; height: 14px;
+  border-radius: 3px; background: #F2EEF0; }
+.branch-detail .closing-detail-skeleton span:nth-child(1) { width: 46%; }
+.branch-detail .closing-detail-skeleton span:nth-child(2) { width: 88%; }
+.branch-detail .closing-detail-skeleton span:nth-child(3) { width: 72%; }
+.branch-detail .closing-detail-skeleton span:nth-child(4) { width: 60%; }
+
+.branch-detail .closing-detail-balances { grid-template-columns: minmax(0, 1fr); gap: 6px;
+  min-width: 0; }
+.branch-detail .closing-detail-balances .closing-balance { display: flex; flex-wrap: wrap;
+  align-items: baseline; justify-content: flex-start; gap: 0 8px; padding: 6px 10px;
+  min-height: 44px; }
+.branch-detail .closing-detail-balances small { font-size: 11px; line-height: 14px; }
+.branch-detail .closing-detail-balances strong { font-size: 14px; line-height: 18px;
+  font-variant-numeric: tabular-nums; }
+.branch-detail .closing-detail-balances strong.mixed { font-size: 12.5px; }
+.branch-detail .closing-detail-balances em { flex-basis: 100%; font-size: 11px;
+  line-height: 14px; }
+
+.branch-detail .closing-panel { padding: 12px; display: grid; gap: 10px;
+  align-content: start; min-width: 0; }
+.branch-detail .closing-panel-head { padding: 0; border-bottom: 0; align-items: flex-start;
+  gap: 8px 10px; }
+.branch-detail .closing-panel-head :is(h2, h3) { margin: 0; color: #242124; font-size: 14px;
+  font-weight: 600; letter-spacing: normal; text-transform: none; line-height: 1.35; }
+.branch-detail .closing-panel-head .closing-muted { margin-left: auto; font-size: 12px;
+  line-height: 1.4; }
+.branch-detail .closing-panel-head small.closing-muted { flex-basis: 100%; margin-left: 0; }
+.branch-detail .closing-group { padding: 0; border-bottom: 0; display: grid; gap: 8px;
+  min-width: 0; }
+.branch-detail .closing-group :is(h2, h4) { margin-bottom: 0; }
+.branch-detail .closing-summary > div { padding: 5px 0; font-size: 12.5px; }
+.branch-detail .closing-summary dt { font-size: 12px; }
+.branch-detail .closing-summary dd { font-size: 13px; }
+.branch-detail .closing-summary .total { padding-top: 8px; }
+.branch-detail .closing-summary .total dt,
+.branch-detail .closing-summary .total dd { font-size: 14px; }
+.branch-detail .closing-help { padding: 0; border-top: 0; background: transparent;
+  color: var(--muted); font-size: 12px; line-height: 1.5; }
+.branch-detail .closing-help b { color: #242124; }
+.branch-detail .closing-detail-note { padding: 0; border-top: 0; background: transparent;
+  color: var(--muted); font-size: 12px; line-height: 1.5; }
+.branch-detail .closing-expenses { margin-top: 0; }
+.branch-detail .closing-expenses li { padding: 8px 10px; }
+
+.branch-detail .closing-decision-panel { gap: 10px; }
+.branch-detail .closing-decision-actions { gap: 10px; }
+.branch-detail .closing-decision-actions p { font-size: 13px; line-height: 1.5; }
+.branch-detail .closing-decision-actions button { min-height: 44px; }
+.branch-detail .closing-motive { padding: 10px; min-width: 0; }
+.branch-detail .closing-motive textarea { width: 100%; min-width: 0; box-sizing: border-box; }
+.branch-detail .closing-decision-note { display: grid; gap: 6px; padding-top: 10px;
+  border-top: 1px solid var(--border); }
+.branch-detail .closing-decision-note h3 { margin: 0; color: #242124; font-size: 12px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.branch-detail .closing-decision-note p { color: var(--muted); font-size: 12px;
+  line-height: 1.5; }
+.branch-detail .closing-decision-note b { color: #242124; }
+
+.branch-detail .closing-tabs { gap: 2px; border-bottom: 1px solid var(--border); }
+.branch-detail .closing-tabs button { min-height: 44px; padding: 10px 12px; font-size: 13px;
+  font-weight: 500; gap: 8px; }
+.branch-detail .closing-tabs button[aria-selected="true"] { background: var(--tint);
+  color: var(--wine); font-weight: 600; border-bottom-color: var(--wine); }
+.branch-detail .closing-detail-panels { display: grid; gap: 10px; min-width: 0; }
+.branch-detail .closing-detail-panels > [role="tabpanel"] { display: grid; gap: 10px;
+  min-width: 0; }
+.branch-detail .closing-detail-panels > [role="tabpanel"][hidden] { display: none; }
+
+.branch-detail .closing-materials { overflow-x: auto; border: 1px solid var(--border);
+  border-radius: 4px; min-width: 0; scrollbar-width: thin; }
+.branch-detail .closing-materials + .closing-materials { border-top: 1px solid var(--border); }
+.branch-detail .closing-materials-table { font-size: 12px; min-width: 0; }
+.branch-detail .closing-materials-table caption { padding: 8px 10px; text-align: left;
+  color: #242124; font-size: 12px; font-weight: 600; background: #FFFFFF;
+  border-bottom: 1px solid var(--border); }
+.branch-detail .closing-materials-table th,
+.branch-detail .closing-materials-table td { padding: 5px 6px; }
+.branch-detail .closing-materials-table td { height: 36px; }
+.branch-detail .closing-materials-table th { height: 40px; }
+
+.branch-detail .closing-correction { gap: 0; }
+.branch-detail .closing-correction .closing-round-head { padding: 0; }
+.branch-detail .closing-correction .closing-round-motive { margin: 0; }
+.branch-detail .closing-correction .closing-decision-actions { padding: 0; }
+.branch-detail .closing-correction .closing-table-wrap { border: 1px solid var(--border);
+  border-radius: 4px; }
+.branch-detail .closing-correction-preview,
+.branch-detail .closing-corrected { font-size: 12px; }
+.branch-detail .closing-correction-preview :is(th, td),
+.branch-detail .closing-corrected :is(th, td) { padding: 5px 6px; }
+.branch-detail .closing-correction-preview :is(th, td) { white-space: nowrap; }
+.branch-detail .closing-rounds-panel .closing-group { gap: 10px; }
+.branch-detail .closing-rounds li { padding: 10px 12px; }
 
 @media (max-width: 1279px) {
   .branch-split { grid-template-columns: minmax(0, 1fr) 380px; }

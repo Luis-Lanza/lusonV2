@@ -363,15 +363,22 @@ export default function BranchClosings({
 
       <aside className="branch-detail" aria-label="Detalle de la rendición seleccionada">
         {detail.phase === 'idle' &&
-          <p className="branch-detail-state closing-muted">
-            Elegí una rendición de la bandeja para abrirla acá.
-          </p>}
+          <div className="branch-detail-state branch-detail-idle">
+            <p className="closing-muted">
+              Elegí una rendición de la bandeja para abrirla acá.
+            </p>
+          </div>}
         {detail.phase === 'loading' &&
-          <p role="status" className="branch-detail-state closing-muted">
-            Consultando la rendición de la sucursal…
-          </p>}
+          <div role="status" className="branch-detail-state branch-detail-loading">
+            <p className="closing-muted">
+              Consultando la rendición de la sucursal…
+            </p>
+            <div className="branch-detail-skeleton" aria-hidden="true">
+              <span /><span /><span /><span />
+            </div>
+          </div>}
         {detail.phase === 'error' && <div role="alert"
-          className="closing-problem branch-detail-state">
+          className="closing-problem branch-detail-state branch-detail-error">
           <span>{detail.problem}</span>
           <button type="button" onClick={() => setDetailRevision(value => value + 1)}>
             Recargar la rendición

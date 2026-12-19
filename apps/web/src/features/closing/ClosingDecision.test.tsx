@@ -914,3 +914,125 @@ describe('the correction that waits for the branch (S16)', () => {
     expect(await screen.findByText(/Rechazo enviado al Almacén/)).toBeInTheDocument();
   });
 });
+
+describe('the redesigned lateral detail column (T5)', () => {
+  const branchStyles = () => readFileSync(`${import.meta.dirname}/branch-closings.css`, 'utf8');
+
+  it('renders the detail as its own column document with eyebrow, title, lede and scope tags',
+    async () => {
+      const h = server();
+      await ready(h);
+      const view = document.querySelector('.closing-detail-view');
+      expect(view).not.toBeNull();
+      const head = document.querySelector('.closing-detail-head') as HTMLElement;
+      expect(head).not.toBeNull();
+      expect(within(head).getByText('SUCURSAL / RENDICIÓN DE CUENTAS')).toBeInTheDocument();
+      expect(within(head).getByRole('heading', { level: 2,
+        name: 'Rendición de cuentas · Sopocachi' })).toBeInTheDocument();
+      expect(within(head).getByText(
+        'El Almacén cuenta y propone. Vos aceptás y cerrás, o rechazás con el motivo. Nada se aplica hasta que aceptes.'))
+        .toBeInTheDocument();
+      const scope = screen.getByRole('region', { name: 'Alcance de la rendición' });
+      expect(scope).toHaveClass('closing-detail-scope');
+      expect(within(scope).getByText('Propuesta 1 de 1')).toBeInTheDocument();
+      expect(within(scope).getByText('Sucursal congelada')).toBeInTheDocument();
+    });
+
+  it('puts the decision before the tabs, keeps the freeze caution inside it and rounds after',
+    async () => {
+      const h = server();
+      await ready(h);
+      const action = decision();
+      expect(action).toHaveClass('closing-decision-panel');
+      expect(action.compareDocumentPosition(tabList()) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
+      expect(balanceStrip().compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .toBeTruthy();
+      expect(within(action).getByText('Mientras no aceptes')).toBeInTheDocument();
+      expect(within(action).getByText(/no puede vender ni cargar gastos/)).toBeInTheDocument();
+      expect(rounds().compareDocumentPosition(tabList()) & Node.DOCUMENT_POSITION_PRECEDING)
+        .toBeTruthy();
+    });
+
+  it('stacks the three balances as compact row shortcuts with exact readings and tabular figures',
+    async () => {
+      const h = server();
+      await ready(h);
+      const strip = balanceStrip();
+      expect(strip).toHaveClass('closing-detail-balances');
+      const buttons = within(strip).getAllByRole('button');
+      expect(buttons.map(button => button.querySelector('small')?.textContent))
+        .toEqual(['Caja operativa', 'Fondo de compras', 'Materiales']);
+      expect(buttons[0]).toHaveTextContent('− Bs 35,00');
+      expect(buttons[0]).toHaveTextContent('contada 6.980,00 · esperada 7.015,00');
+      expect(buttons[1]).toHaveTextContent('− Bs 4,00');
+      expect(buttons[1]).toHaveTextContent('contado 375,00 · esperado 379,00');
+      expect(buttons[2]).toHaveTextContent('2 cuentas con diferencia');
+      expect(buttons[2]).toHaveTextContent('baterías usadas − 1 unidad · chatarra − 4,300 kg');
+      expect(buttons[2]).not.toHaveTextContent('Bs');
+      const styles = branchStyles();
+      expect(styles).toMatch(
+        /\.branch-detail \.closing-detail-balances\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+      expect(styles).toMatch(
+        /\.branch-detail \.closing-detail-balances \.closing-balance\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/);
+      expect(styles).toMatch(
+        /\.branch-detail \.closing-detail-balances strong\s*\{[^}]*font-variant-numeric:\s*tabular-nums/);
+      fireEvent.click(buttons[1]);
+      expect(scrapTab()).toHaveAttribute('aria-selected', 'true');
+      expect(await screen.findByRole('region', { name: 'Fondo de compras' })).toBeInTheDocument();
+      expect(h.posts('/api/closings/1/decision')).toHaveLength(0);
+    });
+
+  it.each([
+    ['open', /La sucursal está congelada: el Almacén todavía no propuso/],
+    ['closed', /La rendición ya está cerrada y no tiene una corrección esperando tu decisión/],
+  ])('keeps the %s read-only explanation inside the redesigned detail column',
+    async (status, copy) => {
+      const h = server(status === 'open' ? open() : closed());
+      await ready(h);
+      const note = screen.getByText(copy);
+      expect(note).toHaveClass('closing-readonly', 'closing-detail-readonly');
+      expect(document.querySelector('.closing-detail-view')).toContainElement(note);
+      expect(screen.queryByRole('button', { name: 'Aceptar y cerrar la rendición' }))
+        .not.toBeInTheDocument();
+      expect(h.posts('/api/closings/1/decision')).toHaveLength(0);
+    });
+
+  it('points a closed settlement with a pending correction to the Correcciones tab',
+    async () => {
+      const h = server(awaitingCorrection());
+      await ready(h);
+      const note = screen.getByText(
+        /La rendición ya está cerrada: el Almacén no puede reabrirla\. La corrección pendiente se decide en la pestaña Correcciones\./);
+      expect(note).toHaveClass('closing-readonly', 'closing-detail-readonly');
+      expect(screen.getByRole('tab', { name: /^Correcciones/ }))
+        .toHaveTextContent('Corrección pendiente');
+    });
+
+  it('shows the mismatch alert filling the detail panel and offers no decision', async () => {
+    const h = server(proposed({
+      rounds: [round(1, { offer: offer({ cash_sales: '1.00' }) })],
+    }));
+    await ready(h);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'La propuesta no coincide con la rendición que tenés delante: no se puede describir ni aceptar.');
+    expect(alert).toHaveClass('closing-problem', 'closing-detail-problem');
+    expect(document.querySelector('.closing-detail-view')).toContainElement(alert);
+    expect(screen.queryByRole('region', { name: 'Tu decisión' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aceptar y cerrar la rendición' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('styles the detail column panels and tables for the narrow lateral panel', () => {
+    const styles = branchStyles();
+    expect(styles).toMatch(
+      /\.branch-detail \.closing-detail-view\s*\{[^}]*gap:\s*10px/);
+    expect(styles).toMatch(
+      /\.branch-detail \.closing-panel\s*\{[^}]*padding:\s*12px[^}]*display:\s*grid/);
+    expect(styles).toMatch(
+      /\.branch-detail \.closing-panel-head\s*\{[^}]*padding:\s*0[^}]*border-bottom:\s*0/);
+    expect(styles).toMatch(
+      /\.branch-detail \.closing-materials-table\s*\{[^}]*font-size:\s*12px/);
+  });
+});
