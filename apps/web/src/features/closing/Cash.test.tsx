@@ -604,9 +604,10 @@ describe('el libro de la caja operativa', () => {
     });
     await screen.findByText('Quedó al cerrar');
     fireEvent.click(screen.getByRole('button', { name: 'Corregir el movimiento #25' }));
-    const panel = await screen.findByRole('group', { name: 'Corrección del movimiento #25' });
+    const panel = await screen.findByRole('dialog', { name: 'Corregir el movimiento #25' });
     expect(panel).toHaveTextContent('Quedan Bs 500,00 de Bs 5.000,00 por corregir.');
-    expect(screen.queryByRole('button', { name: 'Registrar gasto' })).not.toBeInTheDocument();
+    expect(within(panel).getByRole('group', { name: 'Corrección del movimiento #25' }))
+      .toBeInTheDocument();
     fireEvent.change(within(panel).getByLabelText('Monto de la corrección'), { target: { value: '500,00' } });
     fireEvent.change(within(panel).getByLabelText('Motivo de la corrección'),
       { target: { value: 'Devuelve el resto del adelanto' } });
@@ -616,12 +617,12 @@ describe('el libro de la caja operativa', () => {
       corrects_id: 25, amount: '500.00', description: 'Devuelve el resto del adelanto',
     });
     // A correction leaves the panel closed: Esc is the other way out, and it never writes.
-    await waitFor(() => expect(screen.queryByRole('group', { name: /Corrección del movimiento/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Corregir el movimiento/ }))
       .not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Corregir el movimiento #21' }));
-    await screen.findByRole('group', { name: 'Corrección del movimiento #21' });
+    await screen.findByRole('dialog', { name: 'Corregir el movimiento #21' });
     fireEvent.keyDown(document, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('group', { name: /Corrección del movimiento/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Corregir el movimiento/ }))
       .not.toBeInTheDocument());
     expect(corrections).toHaveLength(1);
   });
@@ -679,7 +680,7 @@ describe('el libro de la caja operativa', () => {
     });
     await screen.findByText('Quedó al cerrar');
     fireEvent.click(screen.getByRole('button', { name: 'Corregir el movimiento #25' }));
-    await screen.findByRole('group', { name: 'Corrección del movimiento #25' });
+    await screen.findByRole('dialog', { name: 'Corregir el movimiento #25' });
     const trigger = screen.getByRole('button', { name: /Período/ });
     fireEvent.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
@@ -688,7 +689,7 @@ describe('el libro de la caja operativa', () => {
     await waitFor(() => expect(ledgerCalls()).toContain(
       '/api/closings/cash-ledger?from=2026-11-01T12%3A00%3A00Z&to=2026-11-12T18%3A30%3A00Z'));
     // Changing the window closes the correction open on the row of the previous window.
-    await waitFor(() => expect(screen.queryByRole('group', { name: /Corrección del movimiento/ }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Corregir el movimiento/ }))
       .not.toBeInTheDocument());
   });
 
@@ -719,6 +720,90 @@ describe('el libro de la caja operativa', () => {
     await screen.findByText('Quedó al cerrar');
     expect(screen.getByText(/El fondo de compras/)).toHaveTextContent(
       'El fondo de compras se ve en Métricas y se repone en cada rendición. Es otra caja: las compras de chatarra y baterías usadas nunca salen de acá, y un gasto de tienda nunca descuenta del fondo.');
+  });
+});
+
+describe('the correction of a movement in the shared drawer (T7)', () => {
+  const drawer = (id: number) => screen.getByRole('dialog', { name: `Corregir el movimiento #${id}` });
+
+  it('opens the correction in the drawer with the row facts, traps focus and returns it on Escape',
+    async () => {
+      setup();
+      await screen.findByText('Quedó al cerrar');
+      const trigger = screen.getByRole('button', { name: 'Corregir el movimiento #25' });
+      trigger.focus();
+      fireEvent.click(trigger);
+      const dialog = drawer(25);
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(dialog).toHaveClass('ui-drawer');
+      expect(dialog).not.toHaveClass('ui-drawer-wide');
+      expect(dialog.parentElement).toHaveClass('ui-overlay-backdrop', 'ui-overlay-backdrop-drawer');
+      expect(dialog).toHaveTextContent('Gasto · Bs 5.000,00');
+      expect(dialog).toHaveTextContent('Quedan Bs 500,00 de Bs 5.000,00 por corregir.');
+      expect(within(dialog).getByLabelText('Monto de la corrección')).toHaveFocus();
+      expect(within(dialog).getByLabelText('Motivo de la corrección')).toBeVisible();
+      const close = within(dialog).getByRole('button', { name: 'Cerrar' });
+      const submit = within(dialog).getByRole('button', { name: 'Registrar corrección' });
+      close.focus();
+      fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+      expect(submit).toHaveFocus();
+      fireEvent.keyDown(submit, { key: 'Tab' });
+      expect(close).toHaveFocus();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
+
+  it('closes the drawer from its close button and the backdrop, returning focus to the row trigger',
+    async () => {
+      const { posts } = setup();
+      await screen.findByText('Quedó al cerrar');
+      const trigger = screen.getByRole('button', { name: 'Corregir el movimiento #25' });
+      for (const how of ['button', 'backdrop'] as const) {
+        trigger.focus();
+        fireEvent.click(trigger);
+        const dialog = drawer(25);
+        if (how === 'button') fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+        else fireEvent.click(dialog.parentElement!);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+      }
+      expect(posts()).toHaveLength(0);
+    });
+
+  it('renders a server refusal inside the drawer and keeps the typed values', async () => {
+    const { posts } = setup({ write: () => json({ error: 'correction_exceeds' }, 409) });
+    await screen.findByText('Quedó al cerrar');
+    fireEvent.click(screen.getByRole('button', { name: 'Corregir el movimiento #25' }));
+    const dialog = drawer(25);
+    fireEvent.change(within(dialog).getByLabelText('Monto de la corrección'),
+      { target: { value: '6.000,00' } });
+    fireEvent.change(within(dialog).getByLabelText('Motivo de la corrección'),
+      { target: { value: 'Devuelve todo el adelanto' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(cashErrorMessages.correction_exceeds);
+    expect(within(dialog).getByLabelText('Monto de la corrección')).toHaveValue('6.000,00');
+    expect(within(dialog).getByLabelText('Motivo de la corrección'))
+      .toHaveValue('Devuelve todo el adelanto');
+    expect(dialog).toBeVisible();
+  });
+
+  it('keeps the correction validation inside the drawer before any request leaves', async () => {
+    const { posts } = setup();
+    await screen.findByText('Quedó al cerrar');
+    fireEvent.click(screen.getByRole('button', { name: 'Corregir el movimiento #25' }));
+    const dialog = drawer(25);
+    fireEvent.change(within(dialog).getByLabelText('Monto de la corrección'),
+      { target: { value: '0,00' } });
+    fireEvent.change(within(dialog).getByLabelText('Motivo de la corrección'),
+      { target: { value: 'Nada que devolver' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
+    expect(await within(dialog).findByRole('alert'))
+      .toHaveTextContent('Escribí un monto mayor a cero: el libro no registra movimientos en cero.');
+    expect(posts()).toHaveLength(0);
+    expect(drawer(25)).toBeVisible();
   });
 });
 
@@ -756,7 +841,7 @@ describe('el comprobante del gasto (S1, S2, S7)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gasto' }));
     expect(await screen.findByLabelText('Comprobante (opcional)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Corregir el movimiento #21' }));
-    const panel = await screen.findByRole('group', { name: 'Corrección del movimiento #21' });
+    const panel = await screen.findByRole('dialog', { name: 'Corregir el movimiento #21' });
     // A correction answers a movement and offers no file either (S2).
     expect(within(panel).queryByLabelText('Comprobante (opcional)')).not.toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Quitar el comprobante' })).not.toBeInTheDocument();

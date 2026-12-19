@@ -118,6 +118,7 @@ function server(initial: Record<string, unknown> = proposed(),
     listed: [summary(initial)] as Record<string, unknown>[],
     detail: null as null | { body: unknown; status: number },
     decision: null as null | { body: unknown; status: number },
+    correctionDecision: null as null | { body: unknown; status: number },
   };
   const calls: { url: string; init: RequestInit }[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
@@ -146,6 +147,7 @@ function server(initial: Record<string, unknown> = proposed(),
       return json(state.closing);
     }
     if (url === '/api/closings/corrections/1/decision' && init.method === 'POST') {
+      if (state.correctionDecision) return json(state.correctionDecision.body, state.correctionDecision.status);
       const body = JSON.parse(String(init.body)) as { decision: string; reason?: string };
       const current = (state.closing.corrections as Record<string, unknown>[])[0];
       const accepted = body.decision === 'accepted';
@@ -196,7 +198,8 @@ const rounds = () => screen.getByRole('region', { name: 'Rondas de esta rendici�
 const decision = () => screen.getByRole('region', { name: 'Tu decisión' });
 const acceptButton = () => within(decision()).getByRole('button', { name: 'Aceptar y cerrar la rendición' });
 const rejectToggle = () => within(decision()).getByRole('button', { name: 'Rechazar la propuesta' });
-const sendRejection = () => within(decision()).getByRole('button', { name: 'Enviar rechazo al Almacén' });
+const rejectionDialog = () => screen.getByRole('dialog', { name: /^Rechazar la propuesta · Rendición #1$/ });
+const sendRejection = () => within(rejectionDialog()).getByRole('button', { name: 'Enviar rechazo al Almacén' });
 
 describe('the settlement arrives on the branch stream (S10)', () => {
   it('shows the frozen branch and then the offer without a reload', async () => {
@@ -647,11 +650,11 @@ describe('deciding (S14)', () => {
     const h = server();
     await ready(h);
     fireEvent.click(rejectToggle());
-    const motive = within(decision()).getByLabelText('Motivo del rechazo');
+    const motive = within(rejectionDialog()).getByLabelText('Motivo del rechazo');
     expect(sendRejection()).toBeDisabled();
     fireEvent.change(motive, { target: { value: '   ' } });
     expect(sendRejection()).toBeDisabled();
-    expect(within(decision()).getByText(/sin motivo/)).toBeInTheDocument();
+    expect(within(rejectionDialog()).getByText(/sin motivo/)).toBeInTheDocument();
     expect(h.posts('/api/closings/1/decision')).toHaveLength(0);
 
     const written = 'Faltó contar la bodega: el sistema dice 9 y contamos 8.';
@@ -826,9 +829,11 @@ describe('the correction that waits for the branch (S16)', () => {
     .getByRole('button', { name: 'Aceptar la corrección' });
   const rejectToggle = () => within(screen.getByRole('region', { name: 'Corrección pendiente' }))
     .getByRole('button', { name: 'Rechazar la corrección' });
-  const sendRejection = () => within(screen.getByRole('region', { name: 'Corrección pendiente' }))
+  const correctionRejectDialog = () => screen.getByRole('dialog',
+    { name: /^Rechazar la corrección · Rendición #1$/ });
+  const sendRejection = () => within(correctionRejectDialog())
     .getByRole('button', { name: 'Enviar rechazo de la corrección' });
-  const motive = () => within(screen.getByRole('region', { name: 'Corrección pendiente' }))
+  const motive = () => within(correctionRejectDialog())
     .getByLabelText('Motivo del rechazo de la corrección');
 
   it('cannot decide a correction it was not shown', async () => {
@@ -913,6 +918,154 @@ describe('the correction that waits for the branch (S16)', () => {
       '{"decision":"rejected","reason":"lo reviso con el contador"}');
     expect(await screen.findByText(/Rechazo enviado al Almacén/)).toBeInTheDocument();
   });
+});
+
+describe('the rejections are confirm modals of the shared family (T7)', () => {
+  it('rejects the proposal from the modal with a mandatory motive and sends the same payload',
+    async () => {
+      const h = server();
+      await ready(h);
+      expect(screen.queryByLabelText('Motivo del rechazo')).not.toBeInTheDocument();
+      const trigger = rejectToggle();
+      trigger.focus();
+      fireEvent.click(trigger);
+      const dialog = rejectionDialog();
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(dialog.parentElement).toHaveClass('ui-overlay-backdrop', 'ui-modal-backdrop');
+      expect(dialog).toHaveClass('ui-modal');
+      const motive = within(dialog).getByLabelText('Motivo del rechazo');
+      expect(motive).toHaveFocus();
+      const send = within(dialog).getByRole('button', { name: 'Enviar rechazo al Almacén' });
+      expect(send).toBeDisabled();
+      fireEvent.change(motive, { target: { value: '   ' } });
+      expect(send).toBeDisabled();
+      expect(h.posts('/api/closings/1/decision')).toHaveLength(0);
+      const written = 'Faltó contar la bodega: el sistema dice 9 y contamos 8.';
+      fireEvent.change(motive, { target: { value: `  ${written}  ` } });
+      expect(send).toBeEnabled();
+      const close = within(dialog).getByRole('button', { name: 'Cerrar' });
+      close.focus();
+      fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+      expect(send).toHaveFocus();
+      fireEvent.keyDown(send, { key: 'Tab' });
+      expect(close).toHaveFocus();
+      fireEvent.click(send);
+      await waitFor(() => expect(h.posts('/api/closings/1/decision')).toHaveLength(1));
+      expect(h.posts('/api/closings/1/decision')[0].init.body)
+        .toBe(JSON.stringify({ decision: 'rejected', reason: written }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(await screen.findByText(/rechazo enviado al Almacén/i)).toBeInTheDocument();
+    });
+
+  it('closes the proposal rejection modal from Escape, its close button and the backdrop, returning focus',
+    async () => {
+      const h = server();
+      await ready(h);
+      const trigger = rejectToggle();
+      for (const how of ['escape', 'button', 'backdrop'] as const) {
+        trigger.focus();
+        fireEvent.click(trigger);
+        const dialog = rejectionDialog();
+        if (how === 'escape') fireEvent.keyDown(document, { key: 'Escape' });
+        else if (how === 'button') fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+        else fireEvent.click(dialog.parentElement!);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+      }
+      expect(h.posts('/api/closings/1/decision')).toHaveLength(0);
+    });
+
+  it('renders a server refusal inside the proposal rejection modal and keeps the typed motive',
+    async () => {
+      const h = server();
+      h.state.decision = { body: { error: 'proposal_stale' }, status: 409 };
+      await ready(h);
+      fireEvent.click(rejectToggle());
+      const dialog = rejectionDialog();
+      const motive = within(dialog).getByLabelText('Motivo del rechazo');
+      fireEvent.change(motive, { target: { value: 'Falta contar el plomo' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar rechazo al Almacén' }));
+      const alert = await within(dialog).findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'El conteo cambió mientras se proponía: volvé a leer la rendición y proponé de nuevo.');
+      expect(within(dialog).getByLabelText('Motivo del rechazo')).toHaveValue('Falta contar el plomo');
+      expect(rejectionDialog()).toBe(dialog);
+    });
+
+  it('rejects the correction from the modal with a mandatory motive and sends the same payload',
+    async () => {
+      const h = server(awaitingCorrection());
+      await ready(h);
+      await openCorrectionsTab();
+      await screen.findByRole('region', { name: 'Corrección pendiente' });
+      expect(screen.queryByLabelText('Motivo del rechazo de la corrección')).not.toBeInTheDocument();
+      const trigger = within(screen.getByRole('region', { name: 'Corrección pendiente' }))
+        .getByRole('button', { name: 'Rechazar la corrección' });
+      trigger.focus();
+      fireEvent.click(trigger);
+      const dialog = screen.getByRole('dialog',
+        { name: /^Rechazar la corrección · Rendición #1$/ });
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(dialog).toHaveClass('ui-modal');
+      const motive = within(dialog).getByLabelText('Motivo del rechazo de la corrección');
+      expect(motive).toHaveFocus();
+      const send = within(dialog).getByRole('button', { name: 'Enviar rechazo de la corrección' });
+      expect(send).toBeDisabled();
+      fireEvent.change(motive, { target: { value: '   ' } });
+      expect(send).toBeDisabled();
+      expect(h.posts('/api/closings/corrections/1/decision')).toHaveLength(0);
+      fireEvent.change(motive, { target: { value: '  lo reviso con el contador  ' } });
+      expect(send).toBeEnabled();
+      fireEvent.click(send);
+      await waitFor(() => expect(h.posts('/api/closings/corrections/1/decision')).toHaveLength(1));
+      expect(h.posts('/api/closings/corrections/1/decision')[0].init.body)
+        .toBe('{"decision":"rejected","reason":"lo reviso con el contador"}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(await screen.findByText(/Rechazo enviado al Almacén/)).toBeInTheDocument();
+    });
+
+  it('closes the correction rejection modal from Escape, its close button and the backdrop, returning focus',
+    async () => {
+      const h = server(awaitingCorrection());
+      await ready(h);
+      await openCorrectionsTab();
+      await screen.findByRole('region', { name: 'Corrección pendiente' });
+      const trigger = within(screen.getByRole('region', { name: 'Corrección pendiente' }))
+        .getByRole('button', { name: 'Rechazar la corrección' });
+      for (const how of ['escape', 'button', 'backdrop'] as const) {
+        trigger.focus();
+        fireEvent.click(trigger);
+        const dialog = screen.getByRole('dialog',
+          { name: /^Rechazar la corrección · Rendición #1$/ });
+        if (how === 'escape') fireEvent.keyDown(document, { key: 'Escape' });
+        else if (how === 'button') fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+        else fireEvent.click(dialog.parentElement!);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(trigger).toHaveFocus();
+      }
+      expect(h.posts('/api/closings/corrections/1/decision')).toHaveLength(0);
+    });
+
+  it('renders a server refusal inside the correction rejection modal and keeps the typed motive',
+    async () => {
+      const h = server(awaitingCorrection());
+      h.state.correctionDecision = { body: { error: 'correction_decided' }, status: 409 };
+      await ready(h);
+      await openCorrectionsTab();
+      await screen.findByRole('region', { name: 'Corrección pendiente' });
+      fireEvent.click(within(screen.getByRole('region', { name: 'Corrección pendiente' }))
+        .getByRole('button', { name: 'Rechazar la corrección' }));
+      const dialog = screen.getByRole('dialog',
+        { name: /^Rechazar la corrección · Rendición #1$/ });
+      const motive = within(dialog).getByLabelText('Motivo del rechazo de la corrección');
+      fireEvent.change(motive, { target: { value: 'La corrección no corresponde' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Enviar rechazo de la corrección' }));
+      const alert = await within(dialog).findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'La corrección ya fue decidida y no se puede decidir otra vez.');
+      expect(within(dialog).getByLabelText('Motivo del rechazo de la corrección'))
+        .toHaveValue('La corrección no corresponde');
+    });
 });
 
 describe('the redesigned lateral detail column (T5)', () => {

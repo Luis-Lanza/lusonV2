@@ -15,10 +15,11 @@
   padding: 20px 24px; border-bottom: 1px solid var(--border); }
 .ui-drawer-head h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .ui-drawer-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.ui-drawer-close { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0 10px;
+.ui-drawer-close, .ui-modal-close { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0 10px;
   border: 1px solid var(--border); border-radius: 4px; background: #fff; color: var(--muted);
   font-size: 16px; line-height: 1; }
-.ui-drawer-close:not(:disabled):hover { background: var(--tint); color: var(--wine); }
+.ui-drawer-close:not(:disabled):hover, .ui-modal-close:not(:disabled):hover {
+  background: var(--tint); color: var(--wine); }
 .ui-drawer-body { flex: 1; min-height: 0; overflow: auto; padding: 24px; display: grid; gap: 16px;
   align-content: start; }
 .ui-drawer-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px;
@@ -29,6 +30,9 @@
 .ui-modal { display: flex; flex-direction: column; width: min(400px, 100%); max-width: 100%;
   max-height: 92dvh; min-width: 0; gap: 16px; padding: 24px; background: #fff; border-radius: 6px;
   box-shadow: 0 16px 48px rgb(0 0 0 / 20%); overflow: auto; outline: none; }
+.ui-modal-head { display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; min-width: 0; }
+.ui-modal-head h2 { min-width: 0; }
 .ui-modal h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .ui-modal-body { display: grid; gap: 12px; color: var(--muted); font-size: 13px; line-height: 1.6;
   overflow-wrap: anywhere; }

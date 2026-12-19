@@ -197,8 +197,6 @@
 .branch-detail .closing-decision-actions { gap: 10px; }
 .branch-detail .closing-decision-actions p { font-size: 13px; line-height: 1.5; }
 .branch-detail .closing-decision-actions button { min-height: 44px; }
-.branch-detail .closing-motive { padding: 10px; min-width: 0; }
-.branch-detail .closing-motive textarea { width: 100%; min-width: 0; box-sizing: border-box; }
 .branch-detail .closing-decision-note { display: grid; gap: 6px; padding-top: 10px;
   border-top: 1px solid var(--border); }
 .branch-detail .closing-decision-note h3 { margin: 0; color: #242124; font-size: 12px;

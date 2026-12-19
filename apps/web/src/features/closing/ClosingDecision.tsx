@@ -27,6 +27,7 @@ import {
   createClosingAPI, type ClosingRefusal,
 } from './api';
 import { subscribeClosingInvalidation } from '../../useInventory';
+import ConfirmModal from '../../shared/ui/ConfirmModal';
 import './closings.css';
 
 export interface ClosingDecisionProps {
@@ -87,8 +88,10 @@ export default function ClosingDecision({
   const [tab, setTab] = useState<ClosingTab>('caja');
   const [motive, setMotive] = useState('');
   const [rejecting, setRejecting] = useState(false);
+  const [rejectProblem, setRejectProblem] = useState('');
   const [correctionMotive, setCorrectionMotive] = useState('');
   const [rejectingCorrection, setRejectingCorrection] = useState(false);
+  const [correctionRejectProblem, setCorrectionRejectProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [problem, setProblem] = useState('');
@@ -147,8 +150,8 @@ export default function ClosingDecision({
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setPhase('loading'); setProblem(''); setStatus('');
-    setClosing(null); setMotive(''); setRejecting(false);
-    setCorrectionMotive(''); setRejectingCorrection(false);
+    setClosing(null); setMotive(''); setRejecting(false); setRejectProblem('');
+    setCorrectionMotive(''); setRejectingCorrection(false); setCorrectionRejectProblem('');
     void (async () => {
       try {
         const page = await api.history(request.branch, 1, 25, controller.signal);
@@ -179,10 +182,26 @@ export default function ClosingDecision({
     setClosing(document);
     setMotive('');
     setRejecting(false);
+    setRejectProblem('');
     setCorrectionMotive('');
     setRejectingCorrection(false);
+    setCorrectionRejectProblem('');
     setPhase('ready');
     setProblem('');
+  }
+
+  function closeReject() {
+    if (busy) return;
+    setRejecting(false);
+    setMotive('');
+    setRejectProblem('');
+  }
+
+  function closeCorrectionReject() {
+    if (busy) return;
+    setRejectingCorrection(false);
+    setCorrectionMotive('');
+    setCorrectionRejectProblem('');
   }
 
   async function decide(answer: 'accepted' | 'rejected') {
@@ -193,10 +212,14 @@ export default function ClosingDecision({
     try { payload = closingDecisionPayload(answer, motive); }
     catch (failure) {
       setStatus('');
-      setProblem(failure instanceof Error && failure.message ? failure.message : closingErrorMessages.invalid_request);
+      const message = failure instanceof Error && failure.message ? failure.message
+        : closingErrorMessages.invalid_request;
+      if (answer === 'rejected') setRejectProblem(message);
+      else setProblem(message);
       return;
     }
     pending.current = true; setBusy(true); setProblem('');
+    if (answer === 'rejected') setRejectProblem('');
     setStatus(answer === 'accepted' ? 'Cerrando la rendición…' : 'Enviando el rechazo al Almacén…');
     try {
       const document = await api.decision(current.id, payload, csrf, lifetime.current.signal);
@@ -209,7 +232,9 @@ export default function ClosingDecision({
       if (!mounted.current || lifetime.current.signal.aborted) return;
       setStatus('');
       // The refusal is the server's, named by the fact it is about: the screen never guesses.
-      setProblem(refusalMessage(failureOf(failure)));
+      const message = refusalMessage(failureOf(failure));
+      if (answer === 'rejected') setRejectProblem(message);
+      else setProblem(message);
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);
@@ -229,11 +254,14 @@ export default function ClosingDecision({
     try { payload = closingDecisionPayload(answer, correctionMotive); }
     catch (failure) {
       setStatus('');
-      setProblem(failure instanceof Error && failure.message ? failure.message
-        : closingErrorMessages.invalid_request);
+      const message = failure instanceof Error && failure.message ? failure.message
+        : closingErrorMessages.invalid_request;
+      if (answer === 'rejected') setCorrectionRejectProblem(message);
+      else setProblem(message);
       return;
     }
     pending.current = true; setBusy(true); setProblem('');
+    if (answer === 'rejected') setCorrectionRejectProblem('');
     setStatus(answer === 'accepted' ? 'Aceptando la corrección…' : 'Enviando el rechazo de la corrección…');
     try {
       await api.correctionDecision(waiting.id, payload, csrf, lifetime.current.signal);
@@ -250,7 +278,9 @@ export default function ClosingDecision({
     } catch (failure) {
       if (!mounted.current || lifetime.current.signal.aborted) return;
       setStatus('');
-      setProblem(refusalMessage(failureOf(failure)));
+      const message = refusalMessage(failureOf(failure));
+      if (answer === 'rejected') setCorrectionRejectProblem(message);
+      else setProblem(message);
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);
@@ -391,17 +421,8 @@ export default function ClosingDecision({
             <button type="button" className="primary" disabled={busy}
               onClick={() => void decide('accepted')}>Aceptar y cerrar la rendición</button>
             <button type="button" className="closing-reject-toggle" disabled={busy}
-              aria-expanded={rejecting} aria-controls="closing-motive"
-              onClick={() => setRejecting(value => !value)}>Rechazar la propuesta</button>
-            {rejecting && <div className="closing-motive" id="closing-motive">
-              <label htmlFor="closing-motive-text">Motivo del rechazo</label>
-              <textarea id="closing-motive-text" rows={3} value={motive}
-                aria-describedby="closing-motive-help"
-                onChange={event => setMotive(event.target.value)} />
-              <small id="closing-motive-help">Es obligatorio: sin motivo no se puede enviar el rechazo. Queda guardado con tu cuenta y la fecha, y nada se aplica hasta que aceptes.</small>
-              <button type="button" className="closing-reject" disabled={!canReject}
-                onClick={() => void decide('rejected')}>Enviar rechazo al Almacén</button>
-            </div>}
+              aria-haspopup="dialog"
+              onClick={() => setRejecting(true)}>Rechazar la propuesta</button>
           </div>
           <div className="closing-decision-note">
             <h3>Mientras no aceptes</h3>
@@ -730,18 +751,8 @@ export default function ClosingDecision({
                     <button type="button" className="primary" disabled={busy}
                       onClick={() => void decideCorrection('accepted')}>Aceptar la corrección</button>
                     <button type="button" className="closing-reject-toggle" disabled={busy}
-                      aria-expanded={rejectingCorrection} aria-controls="closing-correction-motive"
-                      onClick={() => setRejectingCorrection(value => !value)}>Rechazar la corrección</button>
-                    {rejectingCorrection && <div className="closing-motive" id="closing-correction-motive">
-                      <label htmlFor="closing-correction-motive-text">Motivo del rechazo de la corrección</label>
-                      <textarea id="closing-correction-motive-text" rows={3} value={correctionMotive}
-                        aria-describedby="closing-correction-motive-help"
-                        onChange={event => setCorrectionMotive(event.target.value)} />
-                      <small id="closing-correction-motive-help">Es obligatorio: sin motivo no se puede rechazar
-                        la corrección. Nada se aplica mientras no la aceptes.</small>
-                      <button type="button" className="closing-reject" disabled={!canRejectCorrection}
-                        onClick={() => void decideCorrection('rejected')}>Enviar rechazo de la corrección</button>
-                    </div>}
+                      aria-haspopup="dialog"
+                      onClick={() => setRejectingCorrection(true)}>Rechazar la corrección</button>
                   </div>
                 </div>
               </section>}
@@ -838,5 +849,76 @@ export default function ClosingDecision({
           && <p className="closing-help closing-detail-note">Mientras no aceptes, la sucursal <b>no puede vender ni cargar gastos</b>. Si hay algo mal, rechazá cuanto antes: la rendición sigue abierta hasta que la aceptes.</p>}
       </>}
     </>}
+
+    {/* T7 (S4): both rejections confirm in the shared modal, with the mandatory motive inside
+        it and the server's refusal kept there without discarding what the branch typed. */}
+    {closing !== null && <ConfirmModal open={rejecting} onClose={closeReject} busy={busy}
+      title={`Rechazar la propuesta · Rendición #${closing.id}`}
+      closeLabel="Cerrar" initialFocusSelector="#closing-motive-text"
+      actions={<>
+        <button type="button" disabled={busy} onClick={closeReject}>Cancelar</button>
+        <button type="button" className="ui-modal-danger" disabled={!canReject || busy}
+          onClick={() => void decide('rejected')}>Enviar rechazo al Almacén</button>
+      </>}>
+      <p>El rechazo devuelve la rendición al Almacén y la sucursal sigue congelada. Nada se aplica hasta que el Almacén corrija y vuelva a proponer.</p>
+      {(period !== null || balances.length > 0) && <dl className="closing-confirm-list">
+        {period !== null && <div><dt>Período</dt><dd>{closingPeriodLabel(period)}</dd></div>}
+        {balances.map(balance => <div key={balance.key}>
+          <dt>{balance.label}</dt><dd className={balance.tone}>{balance.value}</dd>
+        </div>)}
+      </dl>}
+      <div className="closing-motive-field">
+        <label htmlFor="closing-motive-text">Motivo del rechazo</label>
+        <textarea id="closing-motive-text" rows={3} value={motive} required disabled={busy}
+          aria-describedby="closing-motive-help"
+          onChange={event => setMotive(event.target.value)} />
+        <small id="closing-motive-help">Es obligatorio: sin motivo no se puede enviar el rechazo. Queda guardado con tu cuenta y la fecha, y nada se aplica hasta que aceptes.</small>
+      </div>
+      <p className="closing-modal-status" role="status">{motive.trim() !== ''
+        ? 'El motivo está escrito: el rechazo se puede enviar.'
+        : 'Escribí el motivo: el envío sigue deshabilitado hasta que haya uno.'}</p>
+      {rejectProblem !== '' && <p role="alert"
+        className="closing-problem closing-confirm-problem">{rejectProblem}</p>}
+    </ConfirmModal>}
+
+    {closing !== null && <ConfirmModal open={rejectingCorrection} onClose={closeCorrectionReject}
+      busy={busy} title={`Rechazar la corrección · Rendición #${closing.id}`}
+      closeLabel="Cerrar" initialFocusSelector="#closing-correction-motive-text"
+      actions={<>
+        <button type="button" disabled={busy} onClick={closeCorrectionReject}>Cancelar</button>
+        <button type="button" className="ui-modal-danger" disabled={!canRejectCorrection || busy}
+          onClick={() => void decideCorrection('rejected')}>Enviar rechazo de la corrección</button>
+      </>}>
+      <p>El rechazo deja la rendición cerrada tal como está: la corrección no se aplica y nada cambia.</p>
+      {pendingCorrection !== null && correctionPreview !== null && <dl className="closing-confirm-list">
+        {period !== null && <div><dt>Período</dt><dd>{closingPeriodLabel(period)}</dd></div>}
+        {correctionPreview.amounts.map(step => <div key={`amount-${step.kind}`} data-kind={step.kind}>
+          <dt>{step.label}</dt>
+          <dd>{closingMoneyText(step.current_cents)} → {closingMoneyText(step.proposed_cents)}</dd>
+        </div>)}
+        {correctionPreview.counts.map(step => <div key={`count-${step.variant_id}`}>
+          <dt>{step.label}</dt>
+          <dd>{step.current_quantity} → {step.proposed_quantity}</dd>
+        </div>)}
+        {correctionPreview.materials.map(step => <div key={`material-${step.key}`}>
+          <dt>{step.line}</dt>
+          <dd>{materialQuantityText(step.unit, step.current_milli)} →
+            {' '}{materialQuantityText(step.unit, step.proposed_milli)}</dd>
+        </div>)}
+      </dl>}
+      <div className="closing-motive-field">
+        <label htmlFor="closing-correction-motive-text">Motivo del rechazo de la corrección</label>
+        <textarea id="closing-correction-motive-text" rows={3} value={correctionMotive} required
+          disabled={busy} aria-describedby="closing-correction-motive-help"
+          onChange={event => setCorrectionMotive(event.target.value)} />
+        <small id="closing-correction-motive-help">Es obligatorio: sin motivo no se puede rechazar
+          la corrección. Nada se aplica mientras no la aceptes.</small>
+      </div>
+      <p className="closing-modal-status" role="status">{correctionMotive.trim() !== ''
+        ? 'El motivo está escrito: el rechazo se puede enviar.'
+        : 'Escribí el motivo: el envío sigue deshabilitado hasta que haya uno.'}</p>
+      {correctionRejectProblem !== '' && <p role="alert"
+        className="closing-problem closing-confirm-problem">{correctionRejectProblem}</p>}
+    </ConfirmModal>}
   </section>;
 }

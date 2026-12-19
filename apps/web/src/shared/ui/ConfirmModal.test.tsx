@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import ConfirmModal from './ConfirmModal';
@@ -14,6 +14,22 @@ function Harness({ busy = false, onClose = () => {} }: { busy?: boolean; onClose
         <button type="button" className="ui-modal-danger">Retirar batería</button>
       </>}>
       <p>La batería sale del catálogo y deja de ofrecerse en el punto de venta.</p>
+    </ConfirmModal>
+  </>;
+}
+
+function CloseHarness() {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" onClick={event => { event.currentTarget.focus(); setOpen(true); }}>Abrir confirmación</button>
+    <ConfirmModal open={open} onClose={() => setOpen(false)} title="Rechazar la propuesta"
+      closeLabel="Cerrar la confirmación" initialFocusSelector="#confirm-note"
+      actions={<>
+        <button type="button" onClick={() => setOpen(false)}>Cancelar</button>
+        <button type="button" className="ui-modal-danger">Enviar rechazo</button>
+      </>}>
+      <label htmlFor="confirm-note">Motivo del rechazo</label>
+      <textarea id="confirm-note" />
     </ConfirmModal>
   </>;
 }
@@ -64,5 +80,16 @@ describe('shared ConfirmModal', () => {
     fireEvent.click(dialog.parentElement!);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(dialog).toBeVisible();
+  });
+
+  it('offers an optional close button and focuses the chosen field, returning focus on close', () => {
+    render(<CloseHarness />);
+    const trigger = screen.getByRole('button', { name: 'Abrir confirmación' });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Rechazar la propuesta' });
+    expect(within(dialog).getByLabelText('Motivo del rechazo')).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar la confirmación' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });

@@ -31,14 +31,17 @@ test('la sucursal rechaza la propuesta con su motivo y el cierre vuelve al Almac
     await answer.getByRole('button', { name: 'Rechazar la propuesta' }).click();
 
     // El motivo es obligatorio: sin él el envío está cerrado.
-    const motiveField = page.getByLabel('Motivo del rechazo', { exact: true });
+    const dialog = page.getByRole('dialog', { name: /^Rechazar la propuesta · Rendición #/ });
+    await expect(dialog).toBeVisible();
+    const motiveField = dialog.getByLabel('Motivo del rechazo', { exact: true });
     await expect(motiveField).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Enviar rechazo al Almacén' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Enviar rechazo al Almacén' })).toBeDisabled();
 
     // El acto: el motivo escrito y el rechazo enviado.
     await motiveField.fill(motive);
-    await expect(page.getByRole('button', { name: 'Enviar rechazo al Almacén' })).toBeEnabled();
-    await page.getByRole('button', { name: 'Enviar rechazo al Almacén' }).click();
+    await expect(dialog.getByRole('button', { name: 'Enviar rechazo al Almacén' })).toBeEnabled();
+    await dialog.getByRole('button', { name: 'Enviar rechazo al Almacén' }).click();
+    await expect(dialog).toHaveCount(0);
     // La pantalla vuelve a leer el documento que la respuesta acaba de publicar, así que el aviso de
     // la operación es transitorio y se afirma el estado que queda: la rendición devuelta.
     await expect(statusTag(page, 'Devuelta por la sucursal')).toBeVisible();
