@@ -433,12 +433,90 @@ describe('the branch tray', () => {
       .toBeInTheDocument();
   });
 
+  it('collapses the status chips behind an accessible toggle and keeps the filter behaviour', async () => {
+    const h = server();
+    mount(h);
+    await screen.findByRole('button', { name: 'Abrir rendición #128' });
+    const group = await screen.findByRole('group', { name: 'Filtrar por estado' });
+    const toggle = screen.getByRole('button', { name: /^Filtros/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', group.id);
+    expect(group.id).not.toBe('');
+    expect(group).toHaveAttribute('data-expanded', 'false');
+    expect(toggle).toHaveTextContent('Filtros · Todas (4)');
+    expect(toggle.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(group).toHaveAttribute('data-expanded', 'true');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(group).toHaveAttribute('data-expanded', 'false');
+    fireEvent.click(toggle);
+    fireEvent.click(within(group).getByRole('button', { name: /^Cerrada/ }));
+    await waitFor(() => expect(h.historyCalls().some(call =>
+      call.url === '/api/closings/branch-history?branch_location_id=2&page=1&page_size=25&status=closed'))
+      .toBe(true));
+    expect(toggle).toHaveTextContent('Filtros · Cerrada (2)');
+  });
+
+  it('announces the result count and the no-match outcome in its status region', async () => {
+    const h = server();
+    mount(h);
+    await screen.findByRole('button', { name: 'Abrir rendición #128' });
+    expect(within(tray()).getByRole('status')).toHaveTextContent('4 rendiciones de Sopocachi');
+    expect(within(tray()).getByRole('status'))
+      .toHaveTextContent('Mostrando 1–4 de 4 rendiciones');
+    const search = screen.getByLabelText('Buscar en la bandeja');
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    expect(await screen.findByText('Sin coincidencias para «zzz».')).toBeInTheDocument();
+    await waitFor(() => expect(within(tray()).getByRole('status'))
+      .toHaveTextContent('Sin coincidencias para «zzz».'));
+    fireEvent.click(screen.getByRole('button', { name: 'Limpiar búsqueda' }));
+    await waitFor(() => expect(within(tray()).getByRole('status'))
+      .toHaveTextContent('4 rendiciones de Sopocachi'));
+  });
+
+  it('opens the detail full-screen at narrow widths with a back path that returns to the tray', async () => {
+    const h = server();
+    const view = mount(h);
+    await screen.findByText('Observación de la rendición #128');
+    const root = view.container.querySelector('section.branch-closings') as HTMLElement;
+    expect(root).toHaveAttribute('data-detail-open', 'false');
+    const back = screen.getByRole('button', { name: 'Volver a la bandeja' });
+    expect(back).toHaveClass('branch-detail-back');
+    expect(back.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    const row = screen.getByRole('button', { name: 'Abrir rendición #127' });
+    row.focus();
+    fireEvent.click(row);
+    expect(root).toHaveAttribute('data-detail-open', 'true');
+    await screen.findByText('Observación de la rendición #127');
+    fireEvent.click(back);
+    expect(root).toHaveAttribute('data-detail-open', 'false');
+    expect(row).toHaveFocus();
+  });
+
   it('styles the lateral detail states to fill the panel without moving the tray', () => {
     const styles = readFileSync(`${import.meta.dirname}/branch-closings.css`, 'utf8');
     expect(styles).toMatch(
       /\.branch-detail-state\s*\{[^}]*width:\s*100%[^}]*min-height:/);
     expect(styles).toMatch(
       /\.branch-detail-skeleton\s*\{[^}]*display:\s*grid/);
+  });
+
+  it('styles the narrow 390 px layout: collapsible filters, full-screen detail and dense rows', () => {
+    const styles = readFileSync(`${import.meta.dirname}/branch-closings.css`, 'utf8');
+    expect(styles).toMatch(/\.branch-filter-toggle\s*\{[^}]*display:\s*none/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.branch-filter-toggle\s*\{[^}]*display:\s*flex/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.branch-status-filters\[data-expanded="false"\]\s*\{[^}]*display:\s*none/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.branch-closings\[data-detail-open="true"\]\s+\.branch-detail\s*\{[^}]*position:\s*fixed[^}]*inset:\s*0/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.branch-detail-back\s*\{[^}]*display:\s*inline-flex/);
+    expect(styles).toMatch(/\.branch-tray-table\s*\{[^}]*min-width:\s*660px[^}]*table-layout:\s*fixed/);
+    expect(styles).toMatch(/\.branch-tray-table tr\s*\{[^}]*height:\s*44px/);
+    expect(styles).toMatch(/\.branch-tray-table td\s*\{[^}]*white-space:\s*nowrap/);
+    expect(styles).toMatch(/\.branch-tray-table-wrap\s*\{[^}]*overflow:\s*auto/);
+    expect(styles).toMatch(/\.branch-tray \.branch-rend-link:focus-visible\s*\{[^}]*outline-offset:\s*-2px/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.branch-tray \.pager \.page-controls button[^}]*min-height:\s*44px/);
+    expect(styles).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   });
 
   it('keeps the rejection contract: the motive is mandatory and the decision carries it', async () => {

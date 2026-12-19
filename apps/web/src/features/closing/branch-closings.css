@@ -32,8 +32,12 @@
   border: 1px solid var(--muted); border-radius: 4px; background: #FFFFFF; color: #242124;
   font-size: 13px; }
 .branch-tray .closing-seg button { min-height: 44px; }
-.branch-tray :is(button, input, select):focus-visible { outline: 2px solid var(--wine);
-  outline-offset: 3px; }
+.branch-closings :is(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--wine); outline-offset: 3px; }
+.branch-closings .primary:focus-visible { outline-color: #FFFFFF; outline-offset: -4px; }
+.branch-tray .branch-rend-link:focus-visible { outline: 2px solid var(--wine);
+  outline-offset: -2px; }
+.branch-filter-toggle { display: none; }
 
 .branch-tray-state { padding: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .branch-problem, .branch-tray .closing-problem { padding: 12px; }
@@ -103,6 +107,12 @@
 .branch-tray-help .closing-tag { vertical-align: middle; }
 
 .branch-detail { min-width: 0; display: grid; gap: 10px; }
+.branch-detail-bar { display: none; }
+.branch-detail-back { display: none; align-items: center; justify-content: flex-start; gap: 6px;
+  justify-self: start; min-height: 44px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 4px; background: #FFFFFF; color: var(--wine); font-size: 12px;
+  font-weight: 600; }
+.branch-detail-back:hover { background: var(--tint); }
 .branch-detail-state { width: 100%; min-height: 96px; padding: 16px; background: #FFFFFF;
   border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 2px #2421240D;
   font-size: 13px; line-height: 1.5; display: grid; gap: 8px; align-content: start; }
@@ -248,13 +258,72 @@
   .branch-split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
-  .branch-heading { align-items: stretch; }
-  .branch-tray { padding: 12px; }
+  .branch-closings { max-width: 100%; min-width: 0; }
+  .branch-closings > *, .branch-split > *, .branch-tray > *, .branch-detail > * {
+    min-width: 0; max-width: 100%; }
+  .branch-split { gap: 12px; }
+  .branch-heading { flex-direction: column; align-items: stretch; gap: 8px; }
+  .branch-heading-total { align-self: flex-start; white-space: normal; }
+  .branch-tray { padding: 12px; gap: 12px; }
+  .branch-tray .closing-panel-head { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .branch-tray .closing-panel-head h2 { font-size: 16px; }
+  .branch-page-indicator { margin-left: 0; }
+  .branch-tray-controls { gap: 8px; }
   .branch-tray-search { max-width: none; }
-  .branch-tray .pager { padding: 12px; }
-  .branch-tray .pager .page-controls { width: 100%; justify-content: space-between; }
-  .branch-tray .pager .page-controls button,
-  .branch-tray .pager .page-controls select { min-height: 44px; }
+  .branch-filter-toggle { display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--border);
+    border-radius: 4px; background: #FFFFFF; color: #242124; font-size: 13px;
+    font-weight: 600; text-align: left; }
+  .branch-filter-toggle > span[aria-hidden="true"] { color: var(--muted); }
+  .branch-tray .branch-status-filters { display: grid; grid-template-columns: minmax(0, 1fr);
+    gap: 8px; width: 100%; }
+  .branch-tray .branch-status-filters[data-expanded="false"] { display: none; }
+  .branch-tray .branch-status-filters button { width: 100%; justify-content: space-between;
+    min-height: 44px; }
+  .branch-tray-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; overflow-y: auto;
+    max-height: 60vh; -webkit-overflow-scrolling: touch; }
+  .branch-tray-table { min-width: 660px; }
+  .branch-tray-table th { position: sticky; top: 0; z-index: 2; }
+  .branch-tray .pager { display: grid; gap: 8px; width: 100%; padding: 12px; }
+  .branch-tray .pager .range { flex-basis: 100%; white-space: normal; }
+  .branch-tray .pager .page-controls { width: 100%; display: flex; flex-wrap: wrap;
+    justify-content: flex-start; gap: 8px; }
+  .branch-tray .pager .page-controls label { flex: 1 1 100%; justify-content: space-between; }
+  .branch-tray .pager .page-controls select { width: 100%; min-height: 44px; padding: 8px 10px;
+    font-size: 12px; }
+  .branch-tray .pager .page-controls button { flex: 1 1 auto; min-width: 0; min-height: 44px;
+    padding: 8px 10px; font-size: 12px; }
+  .branch-tray .pager .current-page { display: inline-flex; align-items: center;
+    justify-content: center; min-width: 44px; min-height: 44px; padding: 8px 10px; }
+
+  /* The detail panel is the full-screen article at a narrow viewport; the tray stays behind it and
+     the back button returns focus to the row that opened it. */
+  .branch-detail { display: none; }
+  .branch-closings[data-detail-open="true"] .branch-detail {
+    display: grid; position: fixed; inset: 0; z-index: 40; width: 100%; max-width: 100%;
+    height: 100dvh; max-height: 100dvh; overflow-y: auto; overflow-x: hidden;
+    overscroll-behavior: contain; align-content: start; gap: 12px;
+    padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    background: var(--page); }
+  .branch-closings[data-detail-open="true"] .branch-detail-bar { display: flex; }
+  .branch-detail-back { display: inline-flex; }
+  .branch-detail .closing-workspace { width: 100%; max-width: 100%; }
+  .branch-detail .closing-detail-head { gap: 8px; }
+  .branch-detail .closing-detail-title { font-size: 18px; }
+  .branch-detail .closing-detail-balances { grid-template-columns: minmax(0, 1fr); }
+  .branch-detail .closing-tabs { display: flex; flex-wrap: nowrap; max-width: 100%;
+    overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
+  .branch-detail .closing-tabs button { flex: 0 0 auto; white-space: nowrap; min-height: 44px; }
+  .branch-detail .closing-detail-panels,
+  .branch-detail .closing-detail-panels > [role="tabpanel"],
+  .branch-detail .closing-panel,
+  .branch-detail .closing-balances { min-width: 0; max-width: 100%; }
+  .branch-detail .closing-table-wrap,
+  .branch-detail .closing-materials { max-width: 100%; overflow-x: auto;
+    -webkit-overflow-scrolling: touch; }
+  .branch-detail .closing-decision-actions { grid-template-columns: minmax(0, 1fr); }
+  .branch-detail .closing-decision-actions button { width: 100%; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .branch-closings :is(button, input, select) { transition: none; }

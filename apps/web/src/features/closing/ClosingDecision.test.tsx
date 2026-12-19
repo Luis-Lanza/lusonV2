@@ -1068,6 +1068,39 @@ describe('the rejections are confirm modals of the shared family (T7)', () => {
     });
 });
 
+describe('the narrow overlays of the branch surfaces (T8)', () => {
+  it('fills the narrow viewport, stacks actions and scrolls the body through the shared overlay rules', () => {
+    const overlay = readFileSync(`${import.meta.dirname}/../../shared/ui/overlay.css`, 'utf8');
+    const picker = readFileSync(`${import.meta.dirname}/../../shared/ui/period-picker.css`, 'utf8');
+    expect(overlay).toMatch(/\.ui-modal\s*\{[^}]*flex-direction:\s*column[^}]*overflow:\s*hidden/);
+    expect(overlay).toMatch(/\.ui-modal-body\s*\{[^}]*flex:\s*1[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/);
+    expect(overlay).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-modal\s*\{[^}]*width:\s*100%/);
+    expect(overlay).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-modal-actions\s*\{[^}]*flex-direction:\s*column/);
+    expect(overlay).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-drawer-foot\s*\{[^}]*flex-direction:\s*column/);
+    expect(overlay).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-drawer,\s*\.ui-drawer\.ui-drawer-wide\s*\{[^}]*width:\s*100%/);
+    expect(overlay).toMatch(/\.ui-drawer :is\(button, input, select, textarea\):focus-visible/);
+    expect(picker).toMatch(/\.ui-period-body\s*\{[^}]*flex:\s*1[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/);
+    expect(picker).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.ui-period-modal\s*\{[^}]*width:\s*100%/);
+    expect(picker).toMatch(/\.ui-period-trigger:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--wine\)/);
+    expect(picker).toMatch(/\.ui-period-close:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--wine\)/);
+  });
+
+  it('keeps the rejection dialogs named and exposes their head, body and actions regions', async () => {
+    const h = server();
+    await ready(h);
+    fireEvent.click(rejectToggle());
+    const dialog = rejectionDialog();
+    const titleId = dialog.getAttribute('aria-labelledby');
+    expect(titleId).toBeTruthy();
+    expect(document.getElementById(titleId!)).toHaveTextContent(
+      'Rechazar la propuesta · Rendición #1');
+    expect(dialog.querySelector('.ui-modal-head')).not.toBeNull();
+    expect(dialog.querySelector('.ui-modal-body')).not.toBeNull();
+    expect(dialog.querySelector('.ui-modal-actions')).not.toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Cerrar' })).toBeInTheDocument();
+  });
+});
+
 describe('the redesigned lateral detail column (T5)', () => {
   const branchStyles = () => readFileSync(`${import.meta.dirname}/branch-closings.css`, 'utf8');
 

@@ -151,7 +151,9 @@ export default function PeriodPicker({
             <h2 id={titleId}>{title}</h2>
             {subtitle !== undefined && subtitle !== null && <p className="ui-period-sub">{subtitle}</p>}
           </div>
-          <button type="button" className="ui-period-close" aria-label="Cerrar" onClick={close}>×</button>
+          <button type="button" className="ui-period-close" aria-label="Cerrar" onClick={close}>
+            <span aria-hidden="true">×</span>
+          </button>
         </header>
         <div className="ui-period-body">
           <label htmlFor={searchId}>Buscar período</label>

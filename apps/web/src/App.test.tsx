@@ -5,6 +5,7 @@ import App from './App';
 import { catalogSectionFailureMessage } from './features/catalog/CatalogSectionBoundary';
 import { identityOf } from './domains/model';
 import { useInventory } from './useInventory';
+import PeriodPicker from './shared/ui/PeriodPicker';
 
 const csrf = 'c'.repeat(43);
 // The creation screen asks the catalogue kind before it reads anything: every flow
@@ -2592,6 +2593,31 @@ describe('branch settlement decision', () => {
     expect(screen.queryByRole('button', { name: 'Rendición de cuentas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Tu decisión' })).not.toBeInTheDocument();
     expect(closingCalls(mock)).toHaveLength(0);
+  });
+});
+
+describe('narrow period picker dialog (T8)', () => {
+  it('keeps the dialog named, its close glyph decorative and its result announced', () => {
+    render(<PeriodPicker id="test-period" value="live" options={[
+      { token: 'live', label: 'En curso', description: 'En vivo', tag: 'Actual' },
+      { token: '4', label: 'Rendición #4', description: '1 nov → 12 nov', tag: 'Cerrada' },
+    ]} onChange={() => {}} />);
+    const trigger = screen.getByRole('button', { name: /Período/ });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    expect(dialog).toHaveClass('ui-modal', 'ui-period-modal');
+    const titleId = dialog.getAttribute('aria-labelledby');
+    expect(titleId).toBeTruthy();
+    expect(document.getElementById(titleId!)).toHaveTextContent('Elegir período');
+    expect(dialog.querySelector('.ui-period-body')).not.toBeNull();
+    expect(dialog.querySelector('.ui-modal-actions')).not.toBeNull();
+    const close = within(dialog).getByRole('button', { name: 'Cerrar' });
+    expect(close.querySelector('[aria-hidden="true"]')?.textContent).toBe('×');
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Mostrando 2 de 2 períodos');
+    fireEvent.change(within(dialog).getByLabelText('Buscar período'), { target: { value: 'zzz' } });
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Sin coincidencias para «zzz»');
   });
 });
 

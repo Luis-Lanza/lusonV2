@@ -113,12 +113,16 @@ export default function BranchClosings({
     phase: 'loading', page: null, counts: emptyBranchCounts, problem: '',
   });
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailRevision, setDetailRevision] = useState(0);
   const [detail, setDetail] = useState<DetailState>({
     phase: 'idle', closing: null, problem: '',
   });
   const mounted = useRef(true);
   const lifetime = useRef(new AbortController());
+  const backButton = useRef<HTMLButtonElement | null>(null);
+  const selectedRow = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const flight = lifetime.current;
@@ -194,8 +198,16 @@ export default function BranchClosings({
     return () => controller.abort();
   }, [api, branch, selectedId, detailRevision]);
 
+  // At a narrow viewport the tray is the first screen and the selected rendition opens full-screen
+  // over it; the back button takes focus into that detail and returns it to the row that opened it.
+  useEffect(() => {
+    if (detailOpen) backButton.current?.focus();
+  }, [detailOpen]);
+
   const counts = tray.counts;
   const statusGroups = closingBranchHistoryStatusGroups(counts);
+  const activeStatusGroup = statusGroups.find(group => group.filter === statusFilter)
+    ?? statusGroups[0];
   const total = tray.page?.total_closings ?? 0;
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const firstRow = total === 0 ? 0 : (pageNumber - 1) * pageSize + 1;
@@ -203,6 +215,20 @@ export default function BranchClosings({
   const scopeTotal = statusGroups[0].count;
   const awaitingCount = counts.proposed + counts.correction_pending;
   const searchValid = validSearch(searchDraft.trim());
+  const trayAnnouncement = tray.phase !== 'ready' || tray.page === null ? ''
+    : tray.page.closings.length === 0
+      ? committedSearch !== ''
+        ? `Sin coincidencias para «${committedSearch}». Probá con otro número, período o limpiá la búsqueda.`
+        : statusFilter !== 'all'
+          ? 'El filtro no muestra rendiciones: probá con otro estado o limpiá los filtros.'
+          : `No hay rendiciones para ${branchName}: aparecerán cuando el Almacén proponga la primera.`
+      : `Bandeja actualizada: ${traySummary(counts, branchName)} Mostrando ${firstRow}–${lastRow} `
+        + `de ${total} ${total === 1 ? 'rendición' : 'rendiciones'}.`;
+
+  function closeDetail() {
+    setDetailOpen(false);
+    selectedRow.current?.focus();
+  }
 
   function clearFilters() {
     setStatusFilter('all');
@@ -218,6 +244,7 @@ export default function BranchClosings({
   }
 
   return <section className="closing-workspace branch-closings"
+    data-detail-open={detailOpen ? 'true' : 'false'}
     aria-labelledby="branch-closings-title">
     <header className="closing-heading branch-heading">
       <div>
@@ -252,7 +279,15 @@ export default function BranchClosings({
                 clearSearch();
               }} />
           </div>
-          <div className="closing-seg" role="group" aria-label="Filtrar por estado">
+          <button type="button" className="branch-filter-toggle"
+            aria-expanded={filtersOpen} aria-controls="branch-status-filters"
+            onClick={() => setFiltersOpen(open => !open)}>
+            <span>{`Filtros · ${activeStatusGroup.label} (${activeStatusGroup.count})`}</span>
+            <span aria-hidden="true">{filtersOpen ? '▴' : '▾'}</span>
+          </button>
+          <div id="branch-status-filters" className="closing-seg branch-status-filters"
+            role="group" aria-label="Filtrar por estado"
+            data-expanded={filtersOpen ? 'true' : 'false'}>
             {statusGroups.map(group => <button key={group.filter} type="button"
               aria-pressed={statusFilter === group.filter}
               onClick={() => {
@@ -261,6 +296,9 @@ export default function BranchClosings({
               }}>{group.label} <b>{group.count}</b></button>)}
           </div>
         </div>
+
+        <p role="status" aria-live="polite" aria-atomic="true"
+          className="sr-only branch-tray-announcement">{trayAnnouncement}</p>
 
         {tray.phase === 'loading' && <p role="status" className="closing-muted branch-tray-state">
           Consultando las rendiciones de la sucursal…
@@ -319,7 +357,11 @@ export default function BranchClosings({
                       <td>
                         <button type="button" className="branch-rend-link"
                           aria-pressed={selected} aria-label={`Abrir rendición #${row.id}`}
-                          onClick={() => setSelectedId(row.id)}>
+                          onClick={event => {
+                            selectedRow.current = event.currentTarget;
+                            setSelectedId(row.id);
+                            setDetailOpen(true);
+                          }}>
                           <span className="branch-rend-code">{`#${row.id}`}</span>
                           <span className="branch-rend-period">
                             {closingPeriodLabel(closingPeriod(row.period_start, row.cut_at))}
@@ -361,7 +403,14 @@ export default function BranchClosings({
         </>}
       </section>
 
-      <aside className="branch-detail" aria-label="Detalle de la rendición seleccionada">
+      <aside className="branch-detail" aria-label="Detalle de la rendición seleccionada"
+        data-open={detailOpen ? 'true' : 'false'}>
+        {selectedId !== null && <div className="branch-detail-bar">
+          <button type="button" className="branch-detail-back" ref={backButton}
+            onClick={closeDetail}>
+            <span aria-hidden="true">←</span> Volver a la bandeja
+          </button>
+        </div>}
         {detail.phase === 'idle' &&
           <div className="branch-detail-state branch-detail-idle">
             <p className="closing-muted">
