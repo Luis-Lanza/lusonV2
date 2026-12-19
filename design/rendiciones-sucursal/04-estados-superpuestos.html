@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Estados superpuestos de Rendiciones de sucursal: selector de período con búsqueda en modal para Caja y Métricas, modales de rechazo de propuesta y de corrección con motivo obligatorio, drawer de corrección de movimiento de caja, y estados vacío, congelado, cerrado, cargando y con error.">
+<title>Rendiciones · Estados superpuestos · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul,ol,fieldset{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600;line-height:1.35}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background-color .15s ease,border-color .15s ease,transform .1s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.danger{border-color:var(--short-ink);color:var(--short-ink);font-weight:600;background:var(--surface)}
+button.danger:hover{background:var(--short-bg)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+.is-focused{outline:2px solid var(--wine);outline-offset:3px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+textarea{min-height:64px;resize:vertical}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+[hidden]{display:none!important}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:20;overflow-y:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav.links{display:grid;gap:4px;margin-top:12px}
+nav.links button{text-align:left;justify-content:flex-start;border:0;padding:10px 12px;font-size:12px;min-height:44px;font-weight:500;background:transparent;border-radius:0;color:var(--ink)}
+nav.links button.active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border);margin-top:12px}
+.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:15}
+.top strong{font-size:18px;font-weight:600}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{margin:8px 0 16px;max-width:88ch}
+.heading p{color:var(--muted);font-size:13px;margin-top:4px}
+.board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;max-width:1240px}
+.board .wide{grid-column:1/-1}
+.overlay-card{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D;padding:16px;display:grid;gap:10px;min-width:0}
+.overlay-card h2{font-size:16px;font-weight:600}
+.overlay-card .cap{color:var(--muted);font-size:12px;line-height:1.5}
+.stage{position:relative;height:700px;background:var(--page);border:1px solid var(--border);border-radius:4px;overflow:hidden;min-width:0}
+.stage.short{height:430px}
+.ghost{position:absolute;inset:0;padding:16px;display:grid;gap:10px;align-content:start}
+.ghost i{display:block;height:34px;background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.ghost i.sm{height:20px}
+.ghost .band4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden;height:78px}
+.ghost .band4 i{height:auto;border:0;border-radius:0}
+.scrim{position:absolute;inset:0;background:rgb(36 33 36 / 45%)}
+.modal-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;z-index:2}
+.modal{display:flex;flex-direction:column;width:min(400px,100%);max-height:92%;gap:16px;padding:24px;background:var(--surface);border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);overflow:auto;outline:none}
+.modal h2{font-size:18px}
+.modal-sub{color:var(--muted);font-size:12px;line-height:1.5;margin-top:4px}
+.modal-body{display:grid;gap:12px;color:var(--muted);font-size:13px;line-height:1.6;min-width:0}
+.modal-body p{margin:0}
+.modal-summary{display:grid;background:var(--page);border:1px solid var(--border);border-radius:4px;padding:0 10px;min-width:0}
+.modal-summary>div{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:7px 0;border-bottom:1px dashed var(--border);font-size:13px}
+.modal-summary>div:last-child{border-bottom:0}
+.modal-summary dt{color:var(--muted);font-size:12px}
+.modal-summary dd{margin:0;color:var(--ink);font-weight:600;text-align:right;font-variant-numeric:tabular-nums;font-size:12.5px}
+.neg{color:var(--short-ink)} .pos{color:var(--ok-ink)}
+.motive-field{display:grid;gap:6px}
+.motive-field label{color:var(--short-ink)}
+.motive-field textarea{border-color:var(--short-border);min-height:84px}
+.motive-field small{color:var(--short-ink);font-size:11px;line-height:1.5}
+.modal-status{min-height:18px;color:var(--wine);font-weight:600;font-size:12px}
+.modal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;border:0;padding:0;min-width:0}
+.modal-actions button{min-height:44px}
+.resultline{color:var(--muted);font-size:12px;line-height:1.5}
+.resultline b{color:var(--ink);font-variant-numeric:tabular-nums}
+.period-list{display:grid;grid-auto-rows:max-content;align-content:start;gap:4px;max-height:252px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:6px;background:var(--page);scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)}
+.period-opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 10px;text-align:left;min-height:48px;height:auto;padding:8px 10px;border:1px solid transparent;background:transparent;white-space:normal;font-size:12px;line-height:1.35;color:var(--ink)}
+.period-opt:hover{background:var(--tint)}
+.period-opt strong{font-weight:600;display:block}
+.period-opt small{display:block;margin-top:2px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.period-opt .tag{justify-self:end}
+.period-opt[aria-current="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)}
+.period-opt[aria-current="true"] strong{color:var(--wine)}
+.period-empty{padding:16px;border:1px dashed var(--border);border-radius:4px;background:var(--page);display:grid;gap:8px;justify-items:start}
+.drawer-wrap{position:absolute;inset:0;z-index:2;display:flex;justify-content:flex-end}
+.drawer{display:flex;flex-direction:column;width:min(440px,100%);height:100%;background:var(--surface);border-left:1px solid var(--border);box-shadow:0 20px 50px #24212433;overflow:hidden;outline:none}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid var(--border)}
+.drawer-head h2{margin:0;font-size:18px;font-weight:600;line-height:1.35}
+.drawer-head p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+.drawer-close{flex-shrink:0;min-width:44px;min-height:44px;padding:0 10px;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--muted);font-size:16px;line-height:1}
+.drawer-close:hover{background:var(--tint);color:var(--wine)}
+.drawer-body{flex:1;min-height:0;overflow:auto;padding:24px;display:grid;gap:16px;align-content:start}
+.drawer-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;padding:16px 24px;border-top:1px solid var(--border);background:var(--page)}
+.drawer-foot button{min-height:44px}
+.facts{display:grid;gap:4px;background:var(--page);border:1px solid var(--border);border-radius:4px;padding:10px 12px}
+.facts>div{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.facts dt{color:var(--muted);font-size:12px}
+.facts dd{margin:0;font-size:13px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.state-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;min-width:0}
+.state-card{background:var(--page);border:1px solid var(--border);border-radius:4px;padding:14px;display:grid;gap:10px;align-content:start;min-width:0}
+.state-card h3{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.state-body{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:12px;display:grid;gap:8px;min-width:0}
+.state-body p{font-size:13px;line-height:1.5}
+.empty-state{border-style:dashed;background:var(--page);display:grid;gap:8px;justify-items:start;padding:12px;border-radius:4px}
+.empty-state p{font-size:12.5px;color:var(--muted)}
+.empty-state p b{color:var(--ink)}
+.frozen{display:grid;gap:8px;padding:12px;border:1px solid var(--warn-border);border-left:3px solid var(--wine);border-radius:4px;background:var(--warn-bg);color:var(--warn-ink);font-size:12.5px;line-height:1.5}
+.frozen strong{color:var(--ink);font-weight:600}
+.frozen p{font-size:12.5px}
+.readonly-note{padding:10px 12px;background:var(--tint);border-left:2px solid var(--wine);border-radius:0 4px 4px 0;color:var(--ink);font-size:12.5px;line-height:1.5}
+.skeleton{display:grid;gap:8px}
+.skeleton span{display:block;height:14px;border-radius:3px;background:#F2EEF0}
+.skeleton span:nth-child(1){width:46%}.skeleton span:nth-child(2){width:88%}.skeleton span:nth-child(3){width:72%}.skeleton span:nth-child(4){width:60%}
+.problem{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;border:1px solid var(--short-border);border-radius:4px;background:var(--short-bg);color:var(--short-ink);font-size:13px;line-height:1.5}
+.problem button{min-height:44px;color:var(--short-ink);border-color:#CCAAAA;background:var(--surface)}
+.status-line{color:var(--wine);font-size:12px;font-weight:600}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.tag.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.tag.frozen{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media(max-width:1200px){.board{grid-template-columns:minmax(0,1fr)}.state-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:767px){aside.nav{display:none}.top{left:0;padding:0 16px}main{margin-left:0;padding:72px 16px 32px}.state-grid{grid-template-columns:minmax(0,1fr)}.stage{height:720px}.drawer{width:100%;border-left:0}.drawer-head,.drawer-body,.drawer-foot{padding:16px}.drawer-foot button{flex:1 1 100%}.modal{padding:16px}.modal-actions button{flex:1 1 100%}}
+</style></head>
+<body><a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral"><div><div class="brand"><span class="logo">L</span><div><strong>Luson</strong><small>Sucursal</small></div></div><nav class="links" aria-label="Navegación principal"><button type="button">Inventario</button><button type="button">Transferencias</button><button type="button">Ingresos</button><button type="button">Punto de venta</button><button type="button">Historial de ventas</button><button type="button">Proformas</button><button type="button">Compras</button><button type="button">Caja</button><button type="button">Métricas</button><button type="button" class="active" aria-current="page">Rendición de cuentas</button></nav></div><div class="identity"><strong>Sopocachi</strong><small>Sucursal · Cuenta #12</small></div></aside>
+<header class="top"><strong>Rendiciones</strong><span>Sopocachi / Estados superpuestos</span></header>
+<main id="main">
+  <p class="crumb">Sucursal / Rendiciones / Estados superpuestos</p>
+  <div class="heading"><h1>Estados superpuestos de la rendición</h1><p>La familia de overlays y los estados que no se ven en la pantalla base: el selector de período con búsqueda para Caja y Métricas, los dos rechazos con motivo obligatorio en el modal de confirmación, la corrección de un movimiento de caja en drawer, y los estados vacío, congelado, cerrado, cargando y con error. Cada pieza es la misma primitiva de <code>overlay.css</code>: modal de 400 px y drawer de 440 px, fondo atenuado y foco visible.</p></div>
+  <div class="board">
+
+    <section class="overlay-card" aria-labelledby="ov-period">
+      <h2 id="ov-period">Modal · Elegir período con búsqueda</h2>
+      <p class="cap">Reemplaza el select plano de Período en <code>#/caja</code> y <code>#/metricas</code>, que hoy enumeran todos los períodos publicados sin búsqueda. El modal filtra por nombre, desde o hasta; sin coincidencias dice por qué y deja limpiar la búsqueda. En Caja lista los cierres y el período en curso; en Métricas agrega Todo el historial.</p>
+      <div class="stage">
+        <div class="ghost" aria-hidden="true"><i class="sm"></i><i></i><div class="band4"><i></i><i></i><i></i><i></i></div><i class="sm"></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="scrim" aria-hidden="true"></div>
+        <div class="modal-wrap">
+          <section class="modal" role="dialog" aria-modal="true" aria-labelledby="period-title">
+            <div><h2 id="period-title">Elegir período</h2><p class="modal-sub">Caja operativa · Sopocachi. El mismo modal reemplaza el selector de Métricas.</p></div>
+            <div class="modal-body">
+              <label for="period-q">Buscar período<input id="period-q" class="is-focused" type="search" placeholder="Rendición #, desde, hasta" autocomplete="off"></label>
+              <p class="resultline" id="period-result">Mostrando <b>1–6</b> de <b>94</b> períodos publicados · ↑↓ para mover, Enter para elegir</p>
+              <div class="period-list" role="listbox" aria-label="Períodos publicados" id="period-list">
+                <button type="button" class="period-opt" role="option" aria-current="true" data-search="en curso actual desde el corte del 12 nov 2026"><span><strong>En curso</strong><small>Desde el corte del 12 nov 2026 · en vivo</small></span><span class="tag frozen">Actual</span></button>
+                <button type="button" class="period-opt" role="option" aria-current="false" data-search="rendicion 128 12 nov 2026 12 dic 2026"><span><strong>Rendición #128</strong><small>12 nov 2026 → 12 dic 2026 · cerrada</small></span><span class="tag">Cerrada</span></button>
+                <button type="button" class="period-opt" role="option" aria-current="false" data-search="rendicion 127 12 oct 2026 12 nov 2026"><span><strong>Rendición #127</strong><small>12 oct 2026 → 12 nov 2026 · cerrada</small></span><span class="tag">Cerrada</span></button>
+                <button type="button" class="period-opt" role="option" aria-current="false" data-search="rendicion 126 12 sep 2026 12 oct 2026"><span><strong>Rendición #126</strong><small>12 sep 2026 → 12 oct 2026 · cerrada</small></span><span class="tag">Cerrada</span></button>
+                <button type="button" class="period-opt" role="option" aria-current="false" data-search="rendicion 125 12 ago 2026 12 sep 2026"><span><strong>Rendición #125</strong><small>12 ago 2026 → 12 sep 2026 · cerrada</small></span><span class="tag">Cerrada</span></button>
+                <button type="button" class="period-opt" role="option" aria-current="false" data-search="todo el historial"><span><strong>Todo el historial</strong><small>Todo lo que la sucursal hizo desde el comienzo · disponible en Métricas</small></span><span class="tag">Historial</span></button>
+              </div>
+            </div>
+            <fieldset class="modal-actions"><button type="button">Cancelar</button><button type="button" class="primary">Ver período</button></fieldset>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay-card" aria-labelledby="ov-reject-proposal">
+      <h2 id="ov-reject-proposal">Modal · Rechazar la propuesta</h2>
+      <p class="cap">El rechazo de la propuesta deja de ser un formulario en línea: abre este modal de confirmación con el resumen de lo que se está rechazando y el motivo obligatorio. Sin motivo, el envío queda deshabilitado y el estado lo explica.</p>
+      <div class="stage">
+        <div class="ghost" aria-hidden="true"><i class="sm"></i><i></i><div class="band4"><i></i><i></i><i></i></div><i class="sm"></i><i></i><i></i><i></i><i></i><i class="sm"></i><i></i><i></i></div><div class="scrim" aria-hidden="true"></div>
+        <div class="modal-wrap">
+          <section class="modal" role="dialog" aria-modal="true" aria-labelledby="reject-proposal-title">
+            <h2 id="reject-proposal-title">Rechazar la propuesta · Rendición #128</h2>
+            <div class="modal-body">
+              <p>El rechazo devuelve la rendición al Almacén y la sucursal sigue congelada. Nada se aplica hasta que el Almacén corrija y vuelva a proponer.</p>
+              <dl class="modal-summary">
+                <div><dt>Período</dt><dd>12 nov 2026 → 12 dic 2026</dd></div>
+                <div><dt>Caja operativa</dt><dd class="neg">− Bs 35,00</dd></div>
+                <div><dt>Fondo de compras</dt><dd class="neg">− Bs 4,00</dd></div>
+                <div><dt>Materiales</dt><dd>2 cuentas con diferencia</dd></div>
+              </dl>
+              <div class="motive-field">
+                <label for="reject-proposal-motive">Motivo del rechazo</label>
+                <textarea id="reject-proposal-motive" class="is-focused" rows="3" required aria-describedby="reject-proposal-help"></textarea>
+                <small id="reject-proposal-help">Es obligatorio: sin motivo no se puede rechazar la propuesta. Queda guardado con tu cuenta y la fecha, y nada se aplica hasta que aceptes.</small>
+              </div>
+              <p class="modal-status" role="status">Escribí el motivo: el envío sigue deshabilitado hasta que haya uno.</p>
+            </div>
+            <fieldset class="modal-actions"><button type="button">Cancelar</button><button type="button" class="danger" disabled>Enviar rechazo al Almacén</button></fieldset>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay-card" aria-labelledby="ov-reject-correction">
+      <h2 id="ov-reject-correction">Modal · Rechazar la corrección</h2>
+      <p class="cap">El mismo modal de confirmación para rechazar la corrección pendiente de una rendición cerrada. El motivo es obligatorio; con el motivo escrito, el botón se habilita y el resumen deja ver la diferencia y el peso que la corrección cambiaría.</p>
+      <div class="stage">
+        <div class="ghost" aria-hidden="true"><i class="sm"></i><i></i><div class="band4"><i></i><i></i><i></i></div><i class="sm"></i><i></i><i></i><i></i><i></i><i class="sm"></i><i></i><i></i></div><div class="scrim" aria-hidden="true"></div>
+        <div class="modal-wrap">
+          <section class="modal" role="dialog" aria-modal="true" aria-labelledby="reject-correction-title">
+            <h2 id="reject-correction-title">Rechazar la corrección · Rendición #127</h2>
+            <div class="modal-body">
+              <p>El rechazo deja la rendición cerrada tal como está: la corrección no se aplica y nada cambia.</p>
+              <dl class="modal-summary">
+                <div><dt>Período</dt><dd>12 oct 2026 → 12 nov 2026</dd></div>
+                <div><dt>Caja contada</dt><dd>Bs 8.085,00 → Bs 8.120,00</dd></div>
+                <div><dt>Plomo</dt><dd>67,200 kg → 70,400 kg</dd></div>
+                <div><dt>Cambio total</dt><dd class="pos">+ Bs 35,00 · + 3,200 kg</dd></div>
+              </dl>
+              <div class="motive-field">
+                <label for="reject-correction-motive">Motivo del rechazo de la corrección</label>
+                <textarea id="reject-correction-motive" rows="3" required aria-describedby="reject-correction-help">El plomo ya se había pesado completo y la caja contada está bien: no hay nada que corregir.</textarea>
+                <small id="reject-correction-help">Es obligatorio: sin motivo no se puede rechazar la corrección. Nada se aplica mientras no la aceptes.</small>
+              </div>
+              <p class="modal-status" role="status">El motivo está escrito: el rechazo se puede enviar.</p>
+            </div>
+            <fieldset class="modal-actions"><button type="button">Cancelar</button><button type="button" class="danger is-focused">Enviar rechazo de la corrección</button></fieldset>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay-card" aria-labelledby="ov-drawer">
+      <h2 id="ov-drawer">Drawer · Corregir un movimiento de caja</h2>
+      <p class="cap">La corrección de un movimiento sale del rail de Caja y se hace en el drawer lateral compartido (440 px). Trae el movimiento y cuánto queda por corregir, el monto y el motivo; Esc o Cancelar cierran sin escribir.</p>
+      <div class="stage">
+        <div class="ghost" aria-hidden="true"><i class="sm"></i><i></i><div class="band4"><i></i><i></i><i></i><i></i></div><i class="sm"></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="scrim" aria-hidden="true"></div>
+        <div class="drawer-wrap">
+          <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="correction-drawer-title">
+            <header class="drawer-head"><div><h2 id="correction-drawer-title">Corregir el movimiento #482</h2><p>Caja · Sopocachi · En curso</p></div><button type="button" class="drawer-close" aria-label="Cerrar">×</button></header>
+            <div class="drawer-body">
+              <dl class="facts">
+                <div><dt>Movimiento</dt><dd>Gasto · Bs 35,00</dd></div>
+                <div><dt>Queda por corregir</dt><dd>Quedan Bs 35,00 de Bs 35,00 por corregir.</dd></div>
+              </dl>
+              <label for="drawer-amount">Monto de la corrección<input id="drawer-amount" class="is-focused" inputmode="decimal" value="35,00"></label>
+              <label for="drawer-reason">Motivo de la corrección<textarea id="drawer-reason" rows="3">Se cargó dos veces el flete del proveedor: el segundo gasto es el que corresponde.</textarea></label>
+              <p class="help" style="margin:0;color:var(--muted);font-size:12px;line-height:1.5">El movimiento original no se edita: se responde con otro del signo contrario y el tope es lo que todavía falta corregir.</p>
+              <p class="resultline">Al registrar, el libro suma un movimiento de <b>− Bs 35,00</b> firmado con tu cuenta y la hora del sistema.</p>
+            </div>
+            <footer class="drawer-foot"><button type="button">Cancelar</button><button type="button" class="primary">Registrar corrección</button></footer>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="overlay-card wide" aria-labelledby="ov-states">
+      <h2 id="ov-states">Estados: vacío, congelado, cerrado, cargando y con error</h2>
+      <p class="cap">Los textos son los del producto. El estado vacío conserva la explicación y no inventa métricas; la sucursal congelada reemplaza el formulario de Caja; la rendición cerrada dice por qué no puede actuar; la carga y el error nombran la operación con su botón de reintento.</p>
+      <div class="state-grid">
+        <article class="state-card"><h3>Bandeja vacía</h3><div class="state-body"><div class="empty-state"><p><b>La sucursal no tiene una rendición abierta ni cerrada todavía.</b></p><p>La bandeja queda vacía hasta que el Almacén proponga la primera rendición de Sopocachi. El historial empieza con esa primera rendición.</p></div><span class="tag">0 rendiciones</span></div></article>
+        <article class="state-card"><h3>Sucursal congelada</h3><div class="state-body"><div class="frozen"><strong>La sucursal está congelada por una rendición en curso.</strong><p>El Almacén está rindiendo el cajón de esta sucursal: mientras la rendición esté abierta no se registran gastos, aportes, recaudaciones ni correcciones, porque el dinero que se cuenta no puede moverse debajo del conteo.</p><p>Cuando la rendición se cierre vas a poder volver a registrar.</p></div></div></article>
+        <article class="state-card"><h3>Rendición cerrada · solo lectura</h3><div class="state-body"><p class="readonly-note">La rendición ya está cerrada y no tiene una corrección esperando tu decisión: el Almacén no puede reabrirla.</p><span class="tag">Cerrada</span></div></article>
+        <article class="state-card"><h3>Cargando</h3><div class="state-body"><p role="status" style="color:var(--muted);font-size:12px">Consultando la rendición de la sucursal…</p><div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div><p class="resultline">En la bandeja: <b>Consultando las rendiciones de la sucursal…</b></p></div></article>
+        <article class="state-card"><h3>Error con reintento</h3><div class="state-body"><div class="problem" role="alert"><span>No se pudo consultar la rendición. Revisá la conexión e intentá de nuevo.</span><button type="button">Recargar la rendición</button></div><div class="problem" role="alert"><span>No se pudieron consultar las rendiciones de la sucursal. Revisá la conexión e intentá de nuevo.</span><button type="button">Reintentar</button></div></div></article>
+        <article class="state-card"><h3>Selector de período sin coincidencias</h3><div class="state-body"><div class="period-empty"><p><b>Sin períodos para «diciembre».</b></p><p class="resultline">Probá con el número de rendición, el mes en texto o limpiá la búsqueda para ver los 94 períodos publicados.</p><button type="button">Limpiar búsqueda</button></div></div></article>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+(function(){
+  var q=document.getElementById('period-q');
+  if(q){
+    var opts=Array.prototype.slice.call(document.querySelectorAll('#period-list .period-opt'));
+    var out=document.getElementById('period-result');
+    q.addEventListener('input',function(){
+      var term=q.value.trim().toLowerCase();var visible=opts.filter(function(o){var ok=!term||o.getAttribute('data-search').indexOf(term)!==-1;o.hidden=!ok;return ok;});
+      out.innerHTML=visible.length===0?'Sin coincidencias para «'+(q.value.trim()||'…')+'» · limpiá la búsqueda':'Mostrando <b>1–'+visible.length+'</b> de <b>94</b> períodos publicados · ↑↓ para mover, Enter para elegir';
+    });
+    opts.forEach(function(o){o.addEventListener('click',function(){opts.forEach(function(x){x.setAttribute('aria-current',x===o?'true':'false');});});});
+  }
+})();
+</script></body></html>

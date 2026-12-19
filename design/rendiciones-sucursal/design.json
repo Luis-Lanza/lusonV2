@@ -1,0 +1,42 @@
+{
+  "title": "Rendiciones de sucursal: bandeja, detalle y selectores para 50–100+ rendiciones",
+  "feature": "odd/tasks/rendiciones-sucursal-redisenio-visual.md",
+  "brief": "Rediseño de las pantallas de rendiciones de la sucursal (S1–S5): nueva bandeja densa de las rendiciones propias con búsqueda, filtros por los estados reales de la rendición, paginado 25/50/100 y señal de «Espera tu decisión»; detalle #/rendicion con tres saldos como atajos de pestaña, pestañas Caja/Chatarra/Correcciones, paneles de solo lectura, «Tu decisión», decisión de corrección y rondas; selector de período con búsqueda para #/caja y #/metricas, rechazos con motivo obligatorio en ConfirmModal, corrección de caja en Drawer y estados vacío/congelado/cerrado/cargando/error; y vista angosta de 390 px.",
+  "artboards": [
+    {
+      "file": "01-bandeja-densa.html",
+      "title": "Dirección A · Bandeja densa con detalle lateral",
+      "tradeoff": "La bandeja es la pantalla y la rendición seleccionada se abre al lado: permite recorrer 100+ filas y decidir sin cambiar de contexto. El costo: el detalle lateral queda angosto (430 px), apila los tres saldos en filas y deja la columna izquierda vacía cuando el documento es largo.",
+      "width": 1440,
+      "height": 1300
+    },
+    {
+      "file": "02-documento-con-rail.html",
+      "title": "Dirección B · Documento con rail de decisión",
+      "tradeoff": "El documento de la rendición ocupa la pantalla y la decisión queda fija en un rail de 340 px; la bandeja se reduce a un selector compacto con búsqueda, filtros y pager. El costo: revisar 100+ rendiciones exige desplazar el selector compacto o abrir la bandeja completa, en vez de tener la lista siempre a la vista.",
+      "width": 1440,
+      "height": 1300
+    },
+    {
+      "file": "03-mesa-de-decision.html",
+      "title": "Dirección C · Mesa de decisión",
+      "tradeoff": "Una sola superficie operativa ordenada por lo que espera tu decisión: la propuesta y la corrección pendiente arriba, el documento de la rendición debajo y el historial denso al final. El costo: el historial de 100+ rendiciones queda fuera de la primera pantalla y el documento comparte el foco con las tarjetas de espera.",
+      "width": 1440,
+      "height": 1300
+    },
+    {
+      "file": "04-estados-superpuestos.html",
+      "title": "Estados superpuestos: selector de período, rechazos, drawer de corrección y estados",
+      "tradeoff": "Reúne en un tablero la familia de overlays (modal con búsqueda, dos rechazos con motivo obligatorio, drawer de corrección) y los estados vacío, congelado, cerrado, cargando, error y selector sin coincidencias. El costo: es una referencia de estados con datos fijos, no un flujo completo en uso.",
+      "width": 1440,
+      "height": 1200
+    },
+    {
+      "file": "05-angosto-390.html",
+      "title": "Dirección A a 390 px",
+      "tradeoff": "La dirección densa elegida en una columna: bandeja con búsqueda, filtros colapsados, filas densas y pager 25/50/100; el detalle ocupa toda la pantalla con saldos apilados, pestañas, paneles, decisión y rondas, y todos los controles miden 44 px. El costo: el detalle exige un desplazamiento vertical largo y el historial completo queda detrás de la bandeja.",
+      "width": 390,
+      "height": 1400
+    }
+  ]
+}
