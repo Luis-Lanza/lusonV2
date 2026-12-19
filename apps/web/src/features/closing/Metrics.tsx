@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { closingDifferenceName, closingMaterialQuantityText } from './model';
 import { moneyText } from '../../shared/money';
 import TransferDate from '../../shared/TransferDate';
+import PeriodPicker, { periodDayText } from '../../shared/ui/PeriodPicker';
 import {
   createMetricsAPI, metricsErrorMessages, metricsPeriodToken, MetricsAPIError,
   metricsUnavailable, type MetricsAnswer, type MetricsFundToday, type MetricsMaterials,
@@ -341,7 +342,7 @@ function ScrapStrip({ materials, fundToday, kind }: {
  * remains part of the contract the shell passes — the header of the app names the branch, so the
  * screen does not repeat it.
  */
-export default function Metrics({ fetcher = globalThis.fetch }: MetricsProps) {
+export default function Metrics({ branch, fetcher = globalThis.fetch }: MetricsProps) {
   const api = useMemo(() => createMetricsAPI(fetcher), [fetcher]);
   // The whole history is the only default this contract has, and the selector names it from the
   // first answer on: no period is ever guessed (S2, S6).
@@ -393,6 +394,20 @@ export default function Metrics({ fetcher = globalThis.fetch }: MetricsProps) {
 
   const answer = state.answer;
   const periods = state.periods;
+  const periodOptions = periods.map(period => {
+    const token = metricsPeriodToken(period);
+    const from = periodDayText(period.from);
+    const to = periodDayText(period.to);
+    const description = period.kind === 'all'
+      ? 'Todo lo que la sucursal hizo desde el comienzo'
+      : period.kind === 'current'
+        ? (from === '' ? 'Desde el último corte' : `Desde el corte del ${from}`)
+        : `${from} → ${to}`;
+    const tag = period.kind === 'settlement' ? 'Cerrada'
+      : period.kind === 'all' ? 'Historial' : 'Actual';
+    return { token, label: period.label, description, tag,
+      keywords: [period.label, period.kind, from, to, period.from ?? '', period.to ?? ''].join(' ') };
+  });
 
   return <section className="metrics-workspace" aria-labelledby="metrics-title">
     <div className="metrics-topline">
@@ -404,20 +419,16 @@ export default function Metrics({ fetcher = globalThis.fetch }: MetricsProps) {
         </p>}
       </div>
 
-      {periods.length > 0 && <div className="metrics-period-field">
-        <label htmlFor="metrics-period">Período</label>
-        <select id="metrics-period" value={periodToken} disabled={state.phase === 'loading'}
-          onChange={event => {
-            const chosen = event.target.value;
-            // Only a period this server published can be asked for.
-            if (!periods.some(period => metricsPeriodToken(period) === chosen)) return;
-            picked.current = true;
-            setPeriodToken(chosen);
-          }}>
-          {periods.map(period => <option key={metricsPeriodToken(period)}
-            value={metricsPeriodToken(period)}>{period.label}</option>)}
-        </select>
-      </div>}
+      {periods.length > 0 && <PeriodPicker id="metrics-period" label="Período"
+        value={periodToken} options={periodOptions}
+        disabled={state.phase === 'loading'} title="Elegir período"
+        subtitle={`Métricas de la sucursal · ${branch}`}
+        onChange={chosen => {
+          // Only a period this server published can be asked for.
+          if (!periods.some(period => metricsPeriodToken(period) === chosen)) return;
+          picked.current = true;
+          setPeriodToken(chosen);
+        }} />}
     </div>
 
     {answer === null && state.problem === ''

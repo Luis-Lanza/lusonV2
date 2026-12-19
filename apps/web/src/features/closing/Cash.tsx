@@ -4,6 +4,7 @@ import {
   closingSignedText,
 } from './model';
 import TransferDate from '../../shared/TransferDate';
+import PeriodPicker, { periodDayText } from '../../shared/ui/PeriodPicker';
 import { centsToMoney, moneyText, parseTypedMoney } from '../../shared/money';
 import { createMetricsAPI, metricsPeriodToken, MetricsAPIError, type MetricsPeriod } from '../../shared/metricsAPI';
 import { subscribeCatalogueInvalidation } from '../../useInventory';
@@ -448,6 +449,16 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       movementCount(kinds.correccion, 'corrección', 'correcciones'),
       movementCount(kinds.devolucion, 'devolución', 'devoluciones'),
     ].filter(note => note !== null).join(' · ') || 'sin movimientos en el período';
+  const liveOption = { token: 'live', label: 'En curso · desde el último corte',
+    description: 'En vivo hasta el próximo corte', tag: chosen === null ? 'Actual' : undefined,
+    keywords: 'en curso actual live' };
+  const periodOptions = windows.map(period => {
+    const from = periodDayText(period.from);
+    const to = periodDayText(period.to);
+    return { token: metricsPeriodToken(period), label: period.label,
+      description: from === '' && to === '' ? 'Período cerrado' : `${from} → ${to}`, tag: 'Cerrada',
+      keywords: [period.label, from, to, period.from ?? '', period.to ?? ''].join(' ') };
+  });
 
   return <section className="cash-workspace" aria-labelledby="cash-title">
     <header className="cash-heading">
@@ -460,23 +471,18 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     </header>
 
     <fieldset className="cash-period" aria-label="Período del libro">
-      <div className="cash-period-field">
-        <label htmlFor="cash-period">Período</label>
-        <select id="cash-period" value={chosen === null ? 'live' : selection}
-          disabled={state.phase === 'loading'}
-          onChange={event => {
-            const picked = event.target.value;
-            // Only a window this server published can be asked for.
-            if (picked !== 'live' && !windows.some(period => metricsPeriodToken(period) === picked)) return;
-            // The correction belongs to the row of the window on screen: changing the window closes it.
-            setCorrecting(null);
-            setSelection(picked);
-          }}>
-          <option value="live">En curso · desde el último corte</option>
-          {windows.map(period => <option key={metricsPeriodToken(period)}
-            value={metricsPeriodToken(period)}>{period.label}</option>)}
-        </select>
-      </div>
+      <PeriodPicker id="cash-period" label="Período"
+        value={chosen === null ? 'live' : selection}
+        pinned={liveOption} options={periodOptions}
+        disabled={state.phase === 'loading'} title="Elegir período"
+        subtitle={`Caja operativa · ${branch}`}
+        onChange={picked => {
+          // Only a window this server published can be asked for.
+          if (picked !== 'live' && !windows.some(period => metricsPeriodToken(period) === picked)) return;
+          // The correction belongs to the row of the window on screen: changing the window closes it.
+          setCorrecting(null);
+          setSelection(picked);
+        }} />
       <p className="cash-provenance">
         <span className="cash-dot" aria-hidden="true" />
         {chosen === null ? 'En vivo · el cajón se mueve hasta el próximo corte'

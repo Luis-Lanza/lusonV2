@@ -56,10 +56,23 @@ test('la sucursal abre la caja operativa y lee su saldo y el libro del período'
   // el propio lector de métricas publica: la pantalla no ofrece ningún período que el servidor no nombre.
   const period = page.getByRole('group', { name: 'Período del libro' });
   const windows = await settlementWindows(branch);
-  await expect(period.getByLabel('Período')).toHaveValue('live');
-  await expect(period.getByLabel('Período').locator('option'))
-    .toHaveText(['En curso · desde el último corte', ...windows.map(window => window.label)]);
+  const trigger = period.locator('#cash-period');
+  await expect(trigger).toHaveAttribute('data-period-token', 'live');
+  await expect(trigger).toContainText('En curso · desde el último corte');
   await expect(period).toContainText('En vivo · el cajón se mueve hasta el próximo corte');
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Elegir período' });
+  const options = dialog.locator('[role="option"]');
+  await expect(options.locator('strong'))
+    .toHaveText(['En curso · desde el último corte', ...windows.map(window => window.label)],
+      { timeout: 10_000 });
+  await expect(options).toHaveCount(1 + windows.length, { timeout: 10_000 });
+  expect(await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-period-token'))))
+    .toEqual(['live', ...windows.map(window => String(window.closing_id))]);
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 
   // Los cuatro números, leídos del libro que el contrato publica en este mismo momento.
   const book = await readBook(branch);

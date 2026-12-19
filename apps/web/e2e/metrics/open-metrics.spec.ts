@@ -1,5 +1,5 @@
 import {
-  branchA, expect, figuresPanel, periodSelect, periodToken, provenanceText, readOpening, stamp, test,
+  branchA, expect, figuresPanel, periodTrigger, periodToken, provenanceText, readOpening, stamp, test,
 } from './harness';
 
 /**
@@ -40,8 +40,8 @@ test('la sucursal abre las métricas desde la navegación y la pantalla arranca 
     // El período con el que la pantalla abre es el que el contrato pone primero, con su etiqueta y sus
     // figuras: el selector lo publica elegido y el sello dice de dónde vienen los números.
     const answer = await readOpening(page, branch, async shown => ({
-      period: await periodSelect(shown).inputValue(),
-      label: ((await periodSelect(shown).locator('option:checked').textContent()) ?? '').trim(),
+      period: (await periodTrigger(shown).getAttribute('data-period-token')) ?? '',
+      label: ((await periodTrigger(shown).locator('.ui-period-trigger-value').textContent()) ?? '').trim(),
       figures: await figuresPanel(shown).isVisible(),
     }), from => ({
       period: periodToken(from.period),
@@ -49,6 +49,6 @@ test('la sucursal abre las métricas desde la navegación y la pantalla arranca 
       figures: true,
     }));
 
-    await expect(periodSelect(page)).toHaveValue(periodToken(answer.period));
+    await expect(periodTrigger(page)).toHaveAttribute('data-period-token', periodToken(answer.period));
     await expect(stamp(page)).toHaveText(provenanceText(answer));
   });

@@ -639,11 +639,21 @@ describe('el libro de la caja operativa', () => {
     await screen.findByText('Quedó al cerrar');
     // The live window still states the expectation as the promise it is: what the next rendición will ask.
     expect(screen.getByText('lo que la rendición va a pedir')).toBeInTheDocument();
-    const select = screen.getByLabelText('Período') as HTMLSelectElement;
-    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
-    fireEvent.change(select, { target: { value: '4' } });
+    // The picker offers the live entry first and only the windows the server published.
+    const trigger = screen.getByRole('button', { name: /Período/ });
+    expect(trigger).toHaveTextContent('En curso · desde el último corte');
+    expect(trigger).toHaveAttribute('data-period-token', 'live');
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(2));
+    expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
+      .toEqual(['live', '4']);
+    fireEvent.click(within(dialog).getByRole('option', { name: /Rendición #4/ }));
     await waitFor(() => expect(ledgerCalls()).toContain(
       '/api/closings/cash-ledger?from=2026-11-01T12%3A00%3A00Z&to=2026-11-12T18%3A30%3A00Z'));
+    const settled = screen.getByRole('button', { name: /Período/ });
+    expect(settled).toHaveTextContent('Rendición #4');
+    expect(settled).toHaveAttribute('data-period-token', '4');
     // The book of the closed window names its own period, and its rows are answered in the rendición.
     const closedRow = await waitFor(() => {
       const row = rowOf(11);
@@ -658,6 +668,50 @@ describe('el libro de la caja operativa', () => {
     // it is, never as a promise about a period that is closed.
     expect(screen.getByText('lo que esa rendición pidió')).toBeInTheDocument();
     expect(screen.queryByText('lo que la rendición va a pedir')).not.toBeInTheDocument();
+  });
+
+  it('closes an open correction when the chosen period changes', async () => {
+    const { ledgerCalls } = setup({
+      ledger: url => url.includes('from=')
+        ? json(book({ since: '2026-11-01T12:00:00Z', until: '2026-11-12T18:30:00Z',
+          movements: [entry({ id: 11, occurred_at: '2026-11-02T09:00:00Z' })] }))
+        : json(book()),
+    });
+    await screen.findByText('Quedó al cerrar');
+    fireEvent.click(screen.getByRole('button', { name: 'Corregir el movimiento #25' }));
+    await screen.findByRole('group', { name: 'Corrección del movimiento #25' });
+    const trigger = screen.getByRole('button', { name: /Período/ });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(2));
+    fireEvent.click(within(dialog).getByRole('option', { name: /Rendición #4/ }));
+    await waitFor(() => expect(ledgerCalls()).toContain(
+      '/api/closings/cash-ledger?from=2026-11-01T12%3A00%3A00Z&to=2026-11-12T18%3A30%3A00Z'));
+    // Changing the window closes the correction open on the row of the previous window.
+    await waitFor(() => expect(screen.queryByRole('group', { name: /Corrección del movimiento/ }))
+      .not.toBeInTheDocument());
+  });
+
+  it('opens the period picker with search and the empty state over the published windows', async () => {
+    setup({
+      metrics: () => json({ ...metricsAnswer,
+        periods: [closedPeriod, allPeriod] }),
+    });
+    await screen.findByText('Quedó al cerrar');
+    fireEvent.click(screen.getByRole('button', { name: /Período/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    const search = screen.getByLabelText('Buscar período');
+    expect(search).toHaveFocus();
+    // `all` is not a window of the book: only the live entry and the published settlements are offered.
+    expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
+      .toEqual(['live', '4']);
+    fireEvent.change(search, { target: { value: 'nov 2026' } });
+    expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
+      .toEqual(['4']);
+    fireEvent.change(search, { target: { value: 'sin cierre' } });
+    expect(within(dialog).getByText('Sin coincidencias')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Limpiar búsqueda' }));
+    expect(within(dialog).getAllByRole('option')).toHaveLength(2);
   });
 
   it('names the purchase fund as the other box of the branch', async () => {

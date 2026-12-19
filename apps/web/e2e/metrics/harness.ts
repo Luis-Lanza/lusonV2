@@ -285,8 +285,33 @@ export async function openMetrics(page: Page): Promise<void> {
   await waitForAnswer(page);
 }
 
-export function periodSelect(page: Page): Locator {
-  return page.getByLabel('Período', { exact: true });
+/** El disparador del selector de período: un botón que muestra el período elegido y abre el modal. */
+export function periodTrigger(page: Page): Locator {
+  return page.locator('#metrics-period');
+}
+
+/** El diálogo modal del selector de período. */
+export function periodDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Elegir período' });
+}
+
+/** Abre el selector de período y devuelve su diálogo. */
+export async function openPeriodPicker(page: Page): Promise<Locator> {
+  const trigger = periodTrigger(page);
+  await expect(trigger).toBeVisible();
+  const dialog = periodDialog(page);
+  if (await dialog.isVisible()) return dialog;
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Cierra el selector de período sin elegir. */
+export async function closePeriodPicker(page: Page): Promise<void> {
+  const dialog = periodDialog(page);
+  if (!(await dialog.isVisible())) return;
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toHaveCount(0);
 }
 
 /** El sello que dice de dónde vienen los números: el corte, el cierre o el historial. */
@@ -351,12 +376,14 @@ export function rankingHint(page: Page): Locator {
  * volver a abrir la pantalla si la lectura le llegó tarde.
  */
 export async function selectPeriod(page: Page, token: string): Promise<void> {
-  const select = periodSelect(page);
+  const trigger = periodTrigger(page);
   // Elegir la opción que ya está elegida no dispara un acto del operador: no hay nada que esperar.
-  if (await select.inputValue() === token) return;
-  await select.selectOption(token);
+  if (await trigger.getAttribute('data-period-token') === token) return;
+  const dialog = await openPeriodPicker(page);
+  await dialog.locator(`[role="option"][data-period-token="${token}"]`).click();
+  await expect(dialog).toHaveCount(0);
   try {
-    await expect(select).toHaveValue(token, { timeout: 10_000 });
+    await expect(trigger).toHaveAttribute('data-period-token', token, { timeout: 10_000 });
   } catch {
     const problem = page.getByRole('alert');
     const reason = await problem.isVisible() ? await text(problem)
@@ -442,7 +469,7 @@ async function openAt(page: Page, token: string): Promise<void> {
   await expect(page.getByRole('heading', { level: 1, name: 'Métricas de la sucursal' })).toBeVisible();
   // El selector llega con la primera respuesta: mientras la ventana se lee, la pantalla todavía no lo
   // publica, así que esta espera es también la de la lectura que decidió el período de apertura.
-  await expect(periodSelect(page)).toBeVisible();
+  await expect(periodTrigger(page)).toBeVisible();
   // El acto de elegir: la pantalla queda en el período pedido o el reintento vuelve a empezar.
   await selectPeriod(page, token);
 }
