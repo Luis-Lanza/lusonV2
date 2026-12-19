@@ -1,5 +1,6 @@
 import {
-  addBattery, arrangeCustomer, arrangeSellableBattery, branchA, chargeButton, counterProblem, expect, fillCustomer,
+  addBattery, arrangeCustomer, arrangeSellableBattery, branchA, chargeButton, confirmCharge, counterProblem, expect,
+  fillCustomer,
   openCounter, payCash, salesSearch, test, uniqueSerial, warehouseRole, writeSerial, writeWarranty,
 } from './harness';
 import { closeEverything, ensureCommission, openClosing } from '../closings/harness';
@@ -48,6 +49,7 @@ test('la sucursal congelada por su rendición no vende, y lo dice sin culpar al 
     await fillCustomer(page, customer);
     await expect(chargeButton(page)).toBeEnabled();
     await chargeButton(page).click();
+    await confirmCharge(page);
 
     // La pantalla nombra la causa y lo que la resuelve.
     const refusal = counterProblem(page);

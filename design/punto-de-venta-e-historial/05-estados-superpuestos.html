@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Estados superpuestos del punto de venta e historial: drawer de detalle de venta, modal de devolución rediseñado, modal de confirmación de cobro, drawer de edición de unidad y estado Venta emitida con Descargar PDF.">
+<title>Estados superpuestos · Punto de venta e historial · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --soft-shadow:#2421240D;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+  --backdrop:rgb(36 33 36 / 45%);--modal-shadow:#24212433;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dt,dd,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:15px;font-weight:600}
+p{line-height:1.55}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background .15s ease,transform .1s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button[disabled]{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible,a.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:8px 10px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+textarea{line-height:1.45;resize:vertical}
+label{display:grid;gap:4px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin-bottom:4px;padding:0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+.tag{display:inline-block;padding:3px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-ink)}
+.tag.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink)}
+.tags{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.doc{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--wine)}
+
+.board-head{padding:14px 24px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.board-head .bh-row{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;min-width:0}
+.board-head h1{margin:0}
+.board-head p{font-size:12px;color:var(--muted);line-height:1.45}
+.board-main{padding:12px 24px 24px}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.col{display:grid;gap:12px;min-width:0;align-content:start}
+.spec{display:grid;gap:6px;min-width:0}
+.spec-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.spec-head h2{font-size:15px;font-weight:600}
+.spec-head p{font-size:11.5px;color:var(--muted);line-height:1.4}
+.spec-head .chip{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--wine);font-size:11px;font-weight:600;white-space:nowrap}
+
+.drawer{background:var(--surface);border:1px solid var(--border);border-left:1px solid var(--border);border-radius:4px;box-shadow:0 20px 50px #24212433;overflow:hidden;display:flex;flex-direction:column;max-width:440px;min-width:0}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.drawer-head h2{font-size:18px}
+.drawer-head p{font-size:11.5px;color:var(--muted);margin-top:2px}
+.drawer-close{border:1px solid var(--border);color:var(--muted);min-width:44px;min-height:44px;padding:0 10px;font-size:18px;line-height:1;flex:0 0 auto}
+.drawer-body{padding:12px 16px;display:grid;gap:10px;align-content:start}
+.drawer-body p{font-size:11.5px;color:var(--muted);line-height:1.5}
+.drawer-body strong{color:var(--ink);font-weight:600}
+.drawer-foot{padding:10px 16px;border-top:1px solid var(--border);background:var(--page);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+a.primary{display:inline-flex;align-items:center;justify-content:center;background:var(--wine);border:1px solid var(--wine);border-radius:4px;color:var(--surface);font-weight:600;font-size:12.5px;min-height:44px;padding:0 12px;text-decoration:none}
+a.primary:hover{background:var(--hover)}
+
+.sale-line{border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.sale-line-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 10px;background:var(--page)}
+.sale-line-head strong{display:block;font-size:12.5px;font-weight:600}
+.sale-line-head small{display:block;font-size:11px}
+.sale-line-head .num{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.units{list-style:none;padding:0;margin:0}
+.units li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:3px 10px;border-top:1px solid var(--border);font-size:12px}
+.units .serial{font-family:var(--mono);font-size:11.5px;font-weight:500}
+.units .unit-meta{display:flex;align-items:center;gap:4px;justify-content:flex-end;flex-wrap:wrap}
+.sale-payments{display:grid;gap:4px;border-top:1px solid var(--border);padding-top:8px}
+.sale-payments h3{font-size:12.5px;font-weight:600}
+.sale-payments ul{list-style:none;padding:0;margin:0;display:grid;gap:2px}
+.sale-payments li{display:flex;justify-content:space-between;gap:10px;font-size:12.5px}
+.sale-payments li span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+.sale-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--border);padding-top:6px;margin-top:2px;font-size:20px;font-weight:700;letter-spacing:-.02em;color:var(--wine)}
+.sale-total span:last-child{font-variant-numeric:tabular-nums}
+
+.modal{background:var(--surface);border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);padding:0;overflow:hidden;max-width:400px;border:1px solid var(--border)}
+.modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.modal-head h2{font-size:18px}
+.modal-head p{font-size:11.5px;color:var(--muted);margin-top:2px}
+.modal-body{padding:12px 16px;display:grid;gap:8px}
+.modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid var(--border);background:var(--page);flex-wrap:wrap}
+.hint{font-size:11px;color:var(--muted);line-height:1.45}
+.return-kinds{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.choice{display:flex;align-items:center;gap:6px;min-height:44px;padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:4px;font-size:11.5px;font-weight:600;color:var(--ink);letter-spacing:0;text-transform:none;cursor:pointer}
+.choice input{width:16px;height:16px;min-height:0;margin:0;padding:0;accent-color:var(--wine);flex:0 0 auto}
+.choice.checked{border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine);color:var(--wine)}
+.return-lines{display:grid;gap:4px}
+.return-line{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:8px;align-items:center;min-height:44px;padding:4px 8px;border:1px solid var(--border);border-radius:4px}
+.return-line .name strong{display:block;font-size:12px;font-weight:600}
+.return-line .name small{display:block;font-size:11px}
+.return-line input{min-height:44px;padding:4px 8px;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.return-line input[disabled]{background:var(--disabled-bg);border-color:var(--disabled-border);color:var(--disabled-ink)}
+.money{display:grid;gap:2px;padding:6px 8px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.money div{display:flex;justify-content:space-between;gap:10px;font-size:12px}
+.money dt{color:var(--muted)}
+.money dd{font-weight:600;font-variant-numeric:tabular-nums}
+.modal-body textarea{min-height:56px}
+.modal-confirm{display:grid;gap:8px;padding:14px 16px}
+.modal-confirm h2{font-size:16px}
+.modal-confirm p{font-size:12px;color:var(--muted);line-height:1.45}
+.modal-confirm .pay{font-size:12px;color:var(--ink);line-height:1.45}
+
+.field-grid{display:grid;gap:8px}
+.field-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px}
+.field-row label{font-size:10px;letter-spacing:.03em}
+.field-grid input,.field-grid select{min-height:44px;padding:6px 8px;font-size:12.5px}
+.field-grid input.serial{font-family:var(--mono);font-weight:500}
+.floor-hint{font-size:11px;color:var(--muted);line-height:1.4;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.issued-panel{background:var(--ok-bg);border:1px solid var(--ok-border);border-radius:4px;padding:12px 14px;display:grid;gap:6px;max-width:440px}
+.issued-panel h3{font-size:12.5px;font-weight:600;color:var(--ok-ink)}
+.issued-panel .doc{color:var(--ok-ink);font-size:12.5px}
+.issued-panel small{display:block;font-size:11.5px;line-height:1.45}
+.issued-panel .pay{font-size:11.5px;color:var(--muted);line-height:1.45}
+.issued-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
+.note{font-size:11px;color:var(--muted);line-height:1.5;padding:6px 10px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(max-width:1100px){.cols{grid-template-columns:1fr}.drawer,.modal,.issued-panel{max-width:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<header class="board-head">
+  <div>
+    <div class="bh-row">
+      <h1>Estados superpuestos</h1>
+      <p>Detalle en drawer, devolución, edición de unidad, confirmación de cobro y «Venta emitida» en la misma familia visual. En la app el fondo se atenúa con rgb(36 33 36 / 45%) y cada overlay atrapa el foco, cierra con × o Escape y devuelve el foco al disparador.</p>
+    </div>
+  </div>
+  <span class="tag">Dirección transversal · overlays</span>
+</header>
+
+<main id="main" class="board-main">
+  <div class="cols">
+    <div class="col">
+      <section class="spec" aria-labelledby="ov-detail-title">
+        <div class="spec-head">
+          <h2 id="ov-detail-title">Drawer de detalle de venta</h2>
+          <span class="chip">Historial · 440 px</span>
+          <p>Reemplaza la fila expandida: líneas, unidades con serie y garantía, devueltas, pagos, total y PDF.</p>
+        </div>
+        <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="detail-drawer-title">
+          <div class="drawer-head">
+            <div>
+              <h2 id="detail-drawer-title">Venta #126</h2>
+              <p><span class="doc">Garantía 2-000126</span> · 04/11/2026 17:42</p>
+            </div>
+            <button type="button" class="drawer-close" aria-label="Cerrar el detalle de la venta" data-demo>×</button>
+          </div>
+          <div class="drawer-body">
+            <p><strong>Marta Giménez</strong> · Documento 27.884.310 · Teléfono 381 555 0198 · Las Palmas</p>
+
+            <div class="sale-line">
+              <div class="sale-line-head">
+                <div><strong>CAR NS40ZL</strong><small>35 Ah · L · 2 unidades</small></div>
+                <span class="num">Bs 192.000,00</span>
+              </div>
+              <ul class="units">
+                <li><span class="serial">NS40ZL-2611-0417</span><span class="unit-meta"><span class="tag">12 meses</span></span></li>
+                <li><span class="serial">NS40ZL-2611-0418</span><span class="unit-meta"><span class="tag">12 meses</span></span></li>
+              </ul>
+            </div>
+
+            <div class="sale-line">
+              <div class="sale-line-head">
+                <div><strong>TOYO NS60L</strong><small>45 Ah · L · 1 unidad</small></div>
+                <span class="num">Bs 118.000,00</span>
+              </div>
+              <ul class="units">
+                <li><span class="serial">NS60L-2611-0088</span><span class="unit-meta"><span class="tag">12 meses</span></span></li>
+              </ul>
+            </div>
+
+            <div class="sale-line">
+              <div class="sale-line-head">
+                <div><strong>HYBRID 55B24L</strong><small>45 Ah · L · 1 unidad</small></div>
+                <span class="num">Bs 115.000,00</span>
+              </div>
+              <ul class="units">
+                <li><span class="serial">55B24L-2610-0032</span><span class="unit-meta"><span class="tag">6 meses</span><span class="tag short">Devuelta</span></span></li>
+              </ul>
+            </div>
+
+            <div class="sale-payments">
+              <h3>Formas de pago</h3>
+              <ul>
+                <li><span>Efectivo</span><span>Bs 200.000,00</span></li>
+                <li><span>Transferencia</span><span>Bs 200.000,00</span></li>
+                <li><span>QR</span><span>Bs 25.000,00</span></li>
+              </ul>
+              <div class="sale-total"><span>Total</span><span>Bs 425.000,00</span></div>
+            </div>
+
+            <p class="note">Overlay lateral: cierra con ×, Escape o clic en el fondo; devuelve el foco a «Ver».</p>
+          </div>
+          <div class="drawer-foot">
+            <button type="button" class="quiet" aria-label="Devolver la venta 126" data-demo>Devolver</button>
+            <a class="primary" href="#pdf-2-000126" download data-download>Descargar PDF</a>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="spec" aria-labelledby="ov-return-title">
+        <div class="spec-head">
+          <h2 id="ov-return-title">Modal de devolución</h2>
+          <span class="chip">Rediseño del existente</span>
+          <p>Cancelación o parcial, cantidades y motivo.</p>
+        </div>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="return-title">
+          <div class="modal-head">
+            <div>
+              <h2 id="return-title">Devolver la venta #126</h2>
+              <p>2-000126 · Marta Giménez</p>
+            </div>
+            <button type="button" class="drawer-close" aria-label="Cerrar la devolución" data-demo>×</button>
+          </div>
+          <div class="modal-body">
+            <fieldset>
+              <legend>Qué vuelve</legend>
+              <div class="return-kinds">
+                <label class="choice"><input type="radio" name="return-kind">Devolución total (cancelación)</label>
+                <label class="choice checked"><input type="radio" name="return-kind" checked>Devolución parcial</label>
+              </div>
+            </fieldset>
+
+            <div class="return-lines">
+              <label class="return-line">
+                <span class="name"><strong>CAR NS40ZL</strong><small>2 de 2 por devolver</small></span>
+                <input value="1" inputmode="numeric" aria-label="Unidades de CAR NS40ZL">
+              </label>
+              <label class="return-line">
+                <span class="name"><strong>TOYO NS60L</strong><small>1 de 1 por devolver</small></span>
+                <input value="0" inputmode="numeric" aria-label="Unidades de TOYO NS60L">
+              </label>
+              <label class="return-line">
+                <span class="name"><strong>HYBRID 55B24L</strong><small>Ya volvió entera</small></span>
+                <input value="0" inputmode="numeric" disabled aria-label="Unidades de HYBRID 55B24L">
+              </label>
+            </div>
+
+            <dl class="money">
+              <div><dt>Plata que vuelve</dt><dd>Bs 96.000,00</dd></div>
+              <div><dt>Ya devuelto</dt><dd>Bs 115.000,00</dd></div>
+            </dl>
+
+            <label>Motivo de la devolución
+              <textarea maxlength="240">Cliente cambia de modelo, la batería no entra en su vehículo.</textarea>
+            </label>
+            <p class="hint">Obligatorio: entre 1 y 240 caracteres. 55/240. En devolución total la acción dice «Devolver la venta entera».</p>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="quiet" data-demo>Cancelar</button>
+            <button type="button" class="primary" data-demo>Devolver las unidades elegidas</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="spec" aria-labelledby="ov-confirm-title">
+        <div class="spec-head">
+          <h2 id="ov-confirm-title">Modal de confirmación de cobro</h2>
+          <span class="chip">Paso previo</span>
+          <p>Resume total, pago y efecto antes de cobrar.</p>
+        </div>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+          <div class="modal-confirm">
+            <h2 id="confirm-title">Confirmar el cobro</h2>
+            <p>Total <strong>Bs 425.000,00</strong> · 3 líneas · 4 unidades · Cliente Marta Giménez</p>
+            <p class="pay"><span class="tag ok">Mixto</span> Efectivo Bs 200.000,00 · Transferencia Bs 200.000,00 · QR Bs 25.000,00</p>
+            <p>Al confirmar se descuenta el stock de Sucursal A y se emite la garantía 2-000126.</p>
+            <div class="modal-foot" style="margin:4px -16px -14px">
+              <button type="button" class="quiet" data-demo>Cancelar</button>
+              <button type="button" class="primary" data-demo>Cobrar y emitir garantía</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="spec" aria-labelledby="ov-unit-title">
+        <div class="spec-head">
+          <h2 id="ov-unit-title">Drawer de edición de unidad</h2>
+          <span class="chip">Carrito · 440 px</span>
+          <p>Serie, garantía y precio contra el mínimo autorizado; en pantallas angostas es un modal.</p>
+        </div>
+        <div class="drawer" role="dialog" aria-modal="true" aria-labelledby="unit-title">
+          <div class="drawer-head">
+            <div>
+              <h2 id="unit-title">Editar unidad</h2>
+              <p>CAR NS40ZL · 35 Ah · L · Venta en curso · línea 1 de 3</p>
+            </div>
+            <button type="button" class="drawer-close" aria-label="Cerrar la edición de la unidad" data-demo>×</button>
+          </div>
+          <div class="drawer-body">
+            <div class="tags"><span class="tag">Unidad 1 de 2</span><span class="tag ok">Unidad registrada</span></div>
+            <div class="field-grid">
+              <label>Número de serie
+                <input class="serial" value="NS40ZL-2611-0417" maxlength="64" autocomplete="off">
+              </label>
+              <div class="field-row">
+                <label>Garantía (meses)
+                  <input value="12" inputmode="numeric">
+                </label>
+                <label>Precio unitario
+                  <input value="96.000,00" inputmode="decimal" style="text-align:right;font-variant-numeric:tabular-nums">
+                </label>
+              </div>
+              <p class="floor-hint">Mínimo autorizado Bs 85.000,00 · el precio es un piso: por debajo se rechaza la venta.</p>
+            </div>
+            <p class="note">El drawer es overlay lateral de 440 px; cierra con ×, Escape o clic en el fondo y devuelve el foco al botón «Editar» de la línea.</p>
+          </div>
+          <div class="drawer-foot">
+            <button type="button" class="quiet" data-demo>Cancelar</button>
+            <button type="button" class="primary" data-demo>Guardar la unidad</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="spec" aria-labelledby="ov-issued-title">
+        <div class="spec-head">
+          <h2 id="ov-issued-title">Estado «Venta emitida»</h2>
+          <span class="chip">Tras cobrar</span>
+          <p>La garantía numerada queda visible y descargable en PDF.</p>
+        </div>
+        <div class="issued-panel" aria-labelledby="issued-box-title">
+          <h3 id="issued-box-title">Venta emitida</h3>
+          <p class="doc">Venta #126 · Garantía 2-000126</p>
+          <small>04/11/2026 17:42 · 3 líneas · 4 unidades · <strong>Bs 425.000,00</strong></small>
+          <p class="pay"><span class="tag ok">Mixto</span> Efectivo Bs 200.000,00 · Transferencia Bs 200.000,00 · QR Bs 25.000,00</p>
+          <div class="issued-actions">
+            <a class="primary" href="#pdf-2-000126-box" download data-download>Descargar PDF</a>
+            <button type="button" class="quiet" data-demo>Nueva venta</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="spec" aria-labelledby="ov-mobile-title">
+        <div class="spec-head">
+          <h2 id="ov-mobile-title">Reglas compartidas de la familia</h2>
+          <span class="chip">Foco y cierre</span>
+        </div>
+        <p class="note">Todo overlay atrapa el foco (useDialogFocus), cierra con Escape, × o clic en el fondo, y lo devuelve al disparador. El drawer es de <strong>min(440px, 100%)</strong> con la X y el botón primario siempre visibles; el modal central es de <strong>min(400px, 100%)</strong> a 6 px de radio con <strong>0 16px 48px rgb(0 0 0 / 20%)</strong>. A 390 px el drawer ocupa todo el ancho y las acciones se apilan al 100%.</p>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+document.querySelectorAll('[data-demo]').forEach(function(button){
+  button.addEventListener('click',function(){
+    button.setAttribute('data-clicked','true');
+  });
+});
+document.querySelectorAll('[data-download]').forEach(function(link){
+  link.addEventListener('click',function(event){event.preventDefault();});
+});
+</script>
+</body>
+</html>

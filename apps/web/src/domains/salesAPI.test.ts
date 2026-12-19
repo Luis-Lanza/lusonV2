@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   SalesAPIError, canonicalReturnInput, createSalesAPI, matchesCreateSale, matchesReturn, parseCreatedSale,
   parseSaleDetail, parseSalePage, parseSaleReturnDocument, parseSalesError, parseSellablePage, saleDetailPath,
-  saleReturnPath, salesErrorMessages, salesHistoryPath, sellablePath, validSalesQuery, validSellableQuery,
-  warrantyPath, type SaleReturnInput,
+  saleReturnPath, salesErrorMessages, salesDefaultPageSize, salesHistoryPath, salesPageSizes,
+  sellablePath, validSalesQuery, validSellableQuery, warrantyPath, type SaleReturnInput,
 } from './salesAPI';
 import { moneyCents, type CreateSaleInput } from './pointOfSaleModel';
 
@@ -148,6 +148,8 @@ describe('the read paths of the counter', () => {
     ['a page below one', { page: 0, page_size: 10 }],
     ['a page past the limit', { page: 1_000_001, page_size: 10 }],
     ['a page size outside the contract', { page: 1, page_size: 20 }],
+    ['a page size past the contract', { page: 1, page_size: 101 }],
+    ['a zero page size', { page: 1, page_size: 0 }],
     ['a search with NUL', { search: 'a\0b' }],
     ['an oversized search', { search: 'x'.repeat(129) }],
     ['a capacity that is not a decimal', { capacity: '35 Ah' }],
@@ -166,6 +168,18 @@ describe('the read paths of the counter', () => {
     expect(validSellableQuery({ search: '', brand: '', capacity: '', polarity: '', page: 1, page_size: 50 })).toBe(true);
     expect(validSalesQuery({ search: '', payment_method: 'mixed', page: 1, page_size: 25 })).toBe(true);
     expect(validSalesQuery({ search: 'Marta', payment_method: '', page: 2, page_size: 50 })).toBe(true);
+  });
+
+  // S4: 100 is an additive page size of both reads while the existing sizes and default stay.
+  it('offers 100 for both reads without changing the default or the existing sizes', () => {
+    expect(salesPageSizes).toEqual([10, 25, 50, 100]);
+    expect(salesDefaultPageSize).toBe(10);
+    expect(validSellableQuery({ search: '', brand: '', capacity: '', polarity: '', page: 1, page_size: 100 })).toBe(true);
+    expect(validSalesQuery({ search: '', payment_method: '', page: 1, page_size: 100 })).toBe(true);
+    expect(sellablePath({ search: '', brand: '', capacity: '', polarity: '', page: 1, page_size: 100 }))
+      .toBe('/api/sales/sellable?page=1&page_size=100');
+    expect(salesHistoryPath({ search: '', payment_method: '', page: 1, page_size: 100 }))
+      .toBe('/api/sales?page=1&page_size=100');
   });
 });
 
@@ -200,6 +214,7 @@ describe('the sellable catalogue read', () => {
     ['a duplicated variant', sellableBody({ items: [sellableItem(), sellableItem()] })],
     ['a page past the announced total', sellableBody({ page: 2, items: [sellableItem()], total_variants: 1 })],
     ['a duplicated JSON key', '{"page":1,"page":2,"page_size":25,"total_variants":0,"items":[]}'],
+    ['a page size past the contract', sellableBody({ page_size: 101 })],
   ])('refuses %s', (_, body) => {
     expect(() => parseSellablePage(body)).toThrow();
   });
@@ -256,6 +271,11 @@ describe('the sale document read', () => {
     expect(page.sales[0].total).toBe('304000.00');
     expect(page.sales[0].units_total).toBe(3);
     expect(page.sales[0].units_with_warranty).toBe(2);
+  });
+
+  it('reads a page of 100 rows for both reads', () => {
+    expect(parseSalePage(pageBody({ page_size: 100 })).page_size).toBe(100);
+    expect(parseSellablePage(sellableBody({ page_size: 100 })).page_size).toBe(100);
   });
 
   it('reads what each row of the history already returned', () => {
@@ -391,6 +411,7 @@ describe('the sale document read', () => {
     ['a row whose warranties exceed its units', pageBody({ sales: [summary({ units_with_warranty: 4 })] })],
     ['a row with unit counts past the sale bound', pageBody({ sales: [summary({ units_total: 1001, units_with_warranty: 0 })] })],
     ['more rows than the announced page', pageBody({ page_size: 10, sales: Array.from({ length: 11 }, (_, index) => summary({ id: index + 1 })) })],
+    ['a page size past the contract', pageBody({ page_size: 101 })],
     ['a page past the announced total', pageBody({ page: 2, sales: [summary()], total_sales: 1 })],
     ['a detail without the catalogue identity', detailBody({ lines: [{ variant_id: 1, quantity: 1, unit_price: '1.00', min_price: '1.00', subtotal: '1.00',
       units: [{ serial_number: 'A', warranty_months: 1 }] }] })],

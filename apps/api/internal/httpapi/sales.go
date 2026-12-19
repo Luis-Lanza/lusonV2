@@ -48,7 +48,7 @@ const (
 	// never reaches the store.
 	saleMaxVariantID = math.MaxInt32
 	// saleMaxPageSize is the largest admitted page size of the read contract.
-	saleMaxPageSize = 50
+	saleMaxPageSize = 100
 )
 
 // NewWithSales mounts the branch point of sale on a handler built by the branch price

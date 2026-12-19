@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Historial de ventas rediseñado: tabla densa con filtros y paginación de 100, detalle de venta en drawer lateral y modal de devolución rediseñado.">
+<title>Historial de ventas · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --soft-shadow:#2421240D;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+  --backdrop:rgb(36 33 36 / 45%);--modal-shadow:#24212433;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dt,dd,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:15px;font-weight:600}
+p{line-height:1.55}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background .15s ease,transform .1s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button[disabled]{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible,a.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:4px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px 0 40px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px;font-weight:600}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 24px 40px}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:4px 0 12px;flex-wrap:wrap}
+.heading h1{margin-top:4px}
+.heading p{color:var(--muted);font-size:13px;max-width:82ch;margin-top:4px}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-ink)}
+.tag.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-ink)}
+.tag.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink)}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--tint);color:var(--wine);font-size:11.5px;font-weight:600;white-space:nowrap}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:20px;box-shadow:0 1px 2px #2421240D;display:grid;gap:10px;min-width:0}
+.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.panel-head h2{font-size:18px}
+.panel-head p{margin-top:2px;font-size:12px}
+.head-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.filters{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:10px;align-items:end;max-width:680px}
+.filters input,.filters select{min-height:44px;padding:8px 10px;font-size:13px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+caption{text-align:left}
+th{text-align:left;background:var(--page);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;padding:0 8px;height:40px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:0 8px;height:48px;border-bottom:1px solid var(--border);vertical-align:middle;white-space:nowrap}
+th.num,td.num{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr.is-active{background:var(--tint);box-shadow:inset 3px 0 0 var(--wine)}
+tbody tr:hover{background:var(--page)}
+tbody tr.is-active:hover{background:var(--tint)}
+.doc{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--wine)}
+td .sub{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
+.cell-tags{display:flex;align-items:center;gap:4px;flex-wrap:nowrap}
+.actions{display:flex;gap:4px;align-items:center;justify-content:flex-end}
+.row-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 8px;font-size:11.5px;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--muted);text-decoration:none;white-space:nowrap}
+.row-btn:hover{background:var(--tint);color:var(--wine);border-color:var(--wine)}
+.row-btn.wine{color:var(--wine);font-weight:600}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.pager .info{font-size:12px;color:var(--muted)}
+.pager .info b{color:var(--ink);font-variant-numeric:tabular-nums}
+.page-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.page-controls label{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--muted)}
+.page-controls select{width:auto;min-height:44px;padding:6px 10px;font-size:12px}
+.page-controls button{min-height:44px;padding:0 12px;font-size:12px;border-color:var(--border);color:var(--muted)}
+.page-controls button:hover{background:var(--tint);color:var(--wine)}
+.page-controls .current-page{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:44px;padding:0 10px;background:var(--tint);border:1px solid var(--wine);border-radius:4px;color:var(--wine);font-weight:600;font-size:12px}
+.note{font-size:11.5px;color:var(--muted);line-height:1.55}
+.empty-note{font-size:11.5px;color:var(--muted);line-height:1.5;padding:6px 10px;border:1px dashed var(--border);border-radius:4px;background:var(--page)}
+.empty-note b{color:var(--ink);font-weight:600}
+
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--surface);border-left:1px solid var(--border);box-shadow:0 20px 50px #24212433;z-index:20;display:flex;flex-direction:column}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:20px 24px;border-bottom:1px solid var(--border)}
+.drawer-head h2{font-size:18px}
+.drawer-head p{font-size:12px;color:var(--muted);margin-top:4px}
+.drawer-close{border:1px solid var(--border);color:var(--muted);min-width:44px;min-height:44px;padding:0 10px;font-size:18px;line-height:1}
+.drawer-body{flex:1;min-height:0;overflow:auto;padding:16px 24px;display:grid;gap:12px;align-content:start}
+.drawer-summary{display:grid;gap:4px}
+.drawer-summary p{font-size:12px;color:var(--muted);line-height:1.5}
+.drawer-summary strong{color:var(--ink);font-weight:600}
+.sale-line{border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.sale-line-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:8px 10px;background:var(--page)}
+.sale-line-head strong{display:block;font-size:13px;font-weight:600}
+.sale-line-head small{display:block;font-size:11px}
+.sale-line-head .num{font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.units{list-style:none;padding:0;margin:0}
+.units li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px;padding:4px 10px;border-top:1px solid var(--border);font-size:12px}
+.units .serial{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--ink)}
+.units .unit-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.sale-line .floor{padding:6px 10px;border-top:1px solid var(--border);font-size:11px;color:var(--muted)}
+.sale-payments{display:grid;gap:6px;border-top:1px solid var(--border);padding-top:10px}
+.sale-payments h3{font-size:12.5px;font-weight:600}
+.sale-payments ul{list-style:none;padding:0;margin:0;display:grid;gap:4px}
+.sale-payments li{display:flex;justify-content:space-between;gap:10px;font-size:12.5px}
+.sale-payments li span:last-child{font-variant-numeric:tabular-nums;font-weight:600}
+.sale-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--border);padding-top:8px;margin-top:4px;font-size:20px;font-weight:700;letter-spacing:-.02em;color:var(--wine)}
+.sale-total span:last-child{font-variant-numeric:tabular-nums}
+.drawer-note{font-size:11px;color:var(--muted);line-height:1.5;padding:6px 10px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.drawer-foot{padding:14px 24px;border-top:1px solid var(--border);background:var(--page);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+a.primary{display:inline-flex;align-items:center;justify-content:center;background:var(--wine);border:1px solid var(--wine);border-radius:4px;color:var(--surface);font-weight:600;font-size:12.5px;min-height:44px;padding:0 12px;text-decoration:none}
+a.primary:hover{background:var(--hover)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(max-width:1100px){
+  .drawer{position:static;width:auto;border:1px solid var(--border);border-radius:4px;box-shadow:none;margin-top:14px}
+}
+@media(max-width:767px){
+  aside.nav{position:static;width:auto}
+  aside.nav .identity{display:none}
+  .top,main{margin-left:0}
+  .top{height:auto;padding:12px 16px}
+  main{padding:16px}
+  .filters{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" data-demo>⇄ Transferencias</button>
+      <button type="button" data-demo>Punto de venta</button>
+      <button type="button" class="active" aria-current="page">Historial de ventas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>Sucursal A</strong><small>Encargado · Caja 1</small></div>
+</aside>
+<header class="top"><strong>Historial de ventas</strong><span>Sucursal A · Caja 1</span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="crumb">Sucursal A / Historial de ventas</p>
+      <h1>Historial de ventas</h1>
+      <p>Todas las ventas de Sucursal A, de la más nueva a la más vieja. Cada una conserva el precio, la serie y el plazo de cada batería que se cobraron ese día, y su garantía se descarga desde la misma fila.</p>
+    </div>
+    <span class="chip">Historial rediseñado · detalle en drawer</span>
+  </div>
+
+  <section class="panel" aria-labelledby="sales-list-title">
+    <div class="panel-head">
+      <div>
+        <h2 id="sales-list-title">Ventas emitidas</h2>
+        <p class="muted">87 ventas · el detalle se abre en un drawer lateral, ya no se despliega en la fila</p>
+      </div>
+      <div class="head-tags">
+        <span class="tag">100 por página · requiere API</span>
+        <span class="tag ok">Sucursal A</span>
+      </div>
+    </div>
+
+    <div class="filters" role="search" aria-label="Filtros del historial de ventas">
+      <label>Buscar venta
+        <input type="search" placeholder="Número de garantía o cliente" value="">
+      </label>
+      <label>Forma de pago
+        <select><option selected>Todas</option><option>Efectivo</option><option>Transferencia</option><option>QR</option><option>Mixto</option></select>
+      </label>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">Ventas de Sucursal A, de la más nueva a la más vieja</caption>
+        <thead>
+          <tr>
+            <th scope="col">Venta</th>
+            <th scope="col">Garantía</th>
+            <th scope="col">Fecha y hora</th>
+            <th scope="col">Cliente</th>
+            <th scope="col">Forma de pago</th>
+            <th scope="col" class="num">Líneas</th>
+            <th scope="col">Garantías</th>
+            <th scope="col" class="num">Total</th>
+            <th scope="col">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="is-active">
+            <td><span class="doc">#126</span></td>
+            <td><span class="doc">2-000126</span></td>
+            <td>04/11/2026 17:42</td>
+            <td>Marta Giménez</td>
+            <td><div class="cell-tags"><span class="tag ok">Mixto</span></div><span class="sub">Efectivo + Transferencia + QR</span></td>
+            <td class="num">3</td>
+            <td>4 unidades</td>
+            <td class="num">Bs 425.000,00</td>
+            <td>
+              <div class="actions">
+                <button type="button" class="row-btn wine" aria-label="Ver la venta 126" aria-expanded="true" data-demo>Ver</button>
+                <a class="row-btn" href="#pdf-2-000126" download aria-label="Descargar la garantía 2-000126" data-download>PDF</a>
+                <button type="button" class="row-btn" aria-label="Devolver la venta 126" data-demo>Devolver</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="doc">#125</span></td>
+            <td><span class="doc">2-000125</span></td>
+            <td>04/11/2026 16:10</td>
+            <td>Ramón Ibarra</td>
+            <td><div class="cell-tags"><span class="tag">Efectivo</span></div></td>
+            <td class="num">2</td>
+            <td>2 unidades</td>
+            <td class="num">Bs 214.000,00</td>
+            <td>
+              <div class="actions">
+                <button type="button" class="row-btn wine" aria-label="Ver la venta 125" data-demo>Ver</button>
+                <a class="row-btn" href="#pdf-2-000125" download aria-label="Descargar la garantía 2-000125" data-download>PDF</a>
+                <button type="button" class="row-btn" aria-label="Devolver la venta 125" data-demo>Devolver</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="doc">#124</span></td>
+            <td><span class="doc">2-000124</span></td>
+            <td>04/11/2026 15:02</td>
+            <td>Luisa Ferrer</td>
+            <td><div class="cell-tags"><span class="tag">Transferencia</span></div></td>
+            <td class="num">3</td>
+            <td>3 unidades</td>
+            <td class="num">Bs 434.000,00</td>
+            <td>
+              <div class="actions">
+                <button type="button" class="row-btn wine" aria-label="Ver la venta 124" data-demo>Ver</button>
+                <a class="row-btn" href="#pdf-2-000124" download aria-label="Descargar la garantía 2-000124" data-download>PDF</a>
+                <button type="button" class="row-btn" aria-label="Devolver la venta 124" data-demo>Devolver</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="doc">#123</span></td>
+            <td><span class="doc">2-000123</span></td>
+            <td>04/11/2026 11:18</td>
+            <td>Cliente Mostrador</td>
+            <td><div class="cell-tags"><span class="tag">Efectivo</span></div></td>
+            <td class="num">1</td>
+            <td><div class="cell-tags"><span class="tag short">Devuelta</span></div></td>
+            <td class="num">Bs 118.000,00</td>
+            <td>
+              <div class="actions">
+                <button type="button" class="row-btn wine" aria-label="Ver la venta 123" data-demo>Ver</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="doc">#122</span></td>
+            <td><span class="doc">2-000122</span></td>
+            <td>03/11/2026 18:40</td>
+            <td>Marta Giménez</td>
+            <td><div class="cell-tags"><span class="tag">QR</span></div></td>
+            <td class="num">1</td>
+            <td>1 unidad</td>
+            <td class="num">Bs 130.000,00</td>
+            <td>
+              <div class="actions">
+                <button type="button" class="row-btn wine" aria-label="Ver la venta 122" data-demo>Ver</button>
+                <a class="row-btn" href="#pdf-2-000122" download aria-label="Descargar la garantía 2-000122" data-download>PDF</a>
+                <button type="button" class="row-btn" aria-label="Devolver la venta 122" data-demo>Devolver</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="doc">#121</span></td>
+            <td><span class="doc">2-000121</span></td>
+            <td>03/11/2026 12:05</td>
+            <td>Julio Paredes</td>
+            <td><div class="cell-tags"><span class="tag">Efectivo</span></div></td>
+            <td class="num">2</td>
+            <td>2 unidades</td>
+            <td class="num">Bs 192.000,00</td>
+            <td>
+              <div class="actions">
+                <button type="button" class="row-btn wine" aria-label="Ver la venta 121" data-demo>Ver</button>
+                <a class="row-btn" href="#pdf-2-000121" download aria-label="Descargar la garantía 2-000121" data-download>PDF</a>
+                <button type="button" class="row-btn" aria-label="Devolver la venta 121" data-demo>Devolver</button>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td><span class="doc">#120</span></td>
+            <td><span class="doc">2-000120</span></td>
+            <td>03/11/2026 09:30</td>
+            <td>Ana Quispe</td>
+            <td><div class="cell-tags"><span class="tag">Efectivo</span></div></td>
+            <td class="num">1</td>
+            <td><div class="cell-tags"><span class="tag warn">Parcial</span></div></td>
+            <td class="num">Bs 96.000,00</td>
+            <td>
+              <div class="actions">
+                <button type="button" class="row-btn wine" aria-label="Ver la venta 120" data-demo>Ver</button>
+                <a class="row-btn" href="#pdf-2-000120" download aria-label="Descargar la garantía 2-000120" data-download>PDF</a>
+                <button type="button" class="row-btn" aria-label="Devolver la venta 120" data-demo>Devolver</button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <nav class="pager" aria-label="Paginación del historial de ventas">
+      <span class="info">Mostrando <b>1–25</b> de <b>87</b> ventas</span>
+      <div class="page-controls">
+        <label>Ventas por página
+          <select><option>10</option><option selected>25</option><option>50</option><option>100</option></select>
+        </label>
+        <button type="button" aria-label="Página anterior" disabled>‹ Anterior</button>
+        <span class="current-page" aria-current="page">1</span>
+        <button type="button" aria-label="Página siguiente" data-demo>Siguiente ›</button>
+      </div>
+    </nav>
+
+    <p class="note">El historial es de la sucursal de la sesión: otra sucursal nunca ve estas ventas. El precio cobrado, la serie de cada batería y su plazo quedan congelados en el documento, así que cambiar un precio hoy no altera una venta de ayer.</p>
+    <p class="empty-note"><b>Estado vacío:</b> «Sin ventas para esta consulta.» conserva la búsqueda y la forma de pago para corregirlas. El pager suma 100 por página con un cambio aditivo en la API.</p>
+  </section>
+</main>
+
+<aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+  <div class="drawer-head">
+    <div>
+      <h2 id="detail-title">Venta #126</h2>
+      <p><span class="doc">Garantía 2-000126</span> · 04/11/2026 17:42</p>
+    </div>
+    <button type="button" class="drawer-close" aria-label="Cerrar el detalle de la venta" data-demo>×</button>
+  </div>
+  <div class="drawer-body">
+    <div class="drawer-summary">
+      <p><strong>Marta Giménez</strong> · Documento 27.884.310 · Teléfono 381 555 0198 · Las Palmas</p>
+      <p><span class="chip">Mixto</span> Efectivo Bs 200.000,00 · Transferencia Bs 200.000,00 · QR Bs 25.000,00</p>
+    </div>
+
+    <div class="sale-line">
+      <div class="sale-line-head">
+        <div><strong>CAR NS40ZL</strong><small>35 Ah · L · 2 unidades</small></div>
+        <span class="num">2 × Bs 96.000,00 · Bs 192.000,00</span>
+      </div>
+      <ul class="units">
+        <li>
+          <span class="serial">NS40ZL-2611-0417</span>
+          <span class="unit-meta"><span class="tag">12 meses</span></span>
+        </li>
+        <li>
+          <span class="serial">NS40ZL-2611-0418</span>
+          <span class="unit-meta"><span class="tag">12 meses</span></span>
+        </li>
+      </ul>
+      <p class="floor">Mínimo al vender Bs 85.000,00</p>
+    </div>
+
+    <div class="sale-line">
+      <div class="sale-line-head">
+        <div><strong>TOYO NS60L</strong><small>45 Ah · L · 1 unidad</small></div>
+        <span class="num">1 × Bs 118.000,00 · Bs 118.000,00</span>
+      </div>
+      <ul class="units">
+        <li>
+          <span class="serial">NS60L-2611-0088</span>
+          <span class="unit-meta"><span class="tag">12 meses</span></span>
+        </li>
+      </ul>
+      <p class="floor">Mínimo al vender Bs 100.000,00</p>
+    </div>
+
+    <div class="sale-line">
+      <div class="sale-line-head">
+        <div><strong>HYBRID 55B24L</strong><small>45 Ah · L · 1 unidad</small></div>
+        <span class="num">1 × Bs 115.000,00 · Bs 115.000,00</span>
+      </div>
+      <ul class="units">
+        <li>
+          <span class="serial">55B24L-2610-0032</span>
+          <span class="unit-meta"><span class="tag">6 meses</span><span class="tag short">Devuelta</span></span>
+        </li>
+      </ul>
+      <p class="floor">Mínimo al vender Bs 100.000,00</p>
+    </div>
+
+    <div class="sale-payments">
+      <h3>Formas de pago</h3>
+      <ul>
+        <li><span>Efectivo</span><span>Bs 200.000,00</span></li>
+        <li><span>Transferencia</span><span>Bs 200.000,00</span></li>
+        <li><span>QR</span><span>Bs 25.000,00</span></li>
+      </ul>
+      <div class="sale-total"><span>Total</span><span>Bs 425.000,00</span></div>
+    </div>
+
+    <p class="drawer-note">El drawer es overlay lateral de 440 px: en la app atenúa el fondo con rgb(36 33 36 / 45%) y cierra con ×, Escape o clic en el fondo. Este tablero lo muestra sin atenuar para leer la tabla de atrás. «Devolver» abre el modal rediseñado (artboard 05).</p>
+  </div>
+  <div class="drawer-foot">
+    <button type="button" class="row-btn" aria-label="Devolver la venta 126" data-demo>Devolver</button>
+    <a class="primary" href="#pdf-2-000126-drawer" download data-download>Descargar PDF</a>
+  </div>
+</aside>
+<script>
+document.querySelectorAll('[data-demo]').forEach(function(button){
+  button.addEventListener('click',function(){
+    var note=document.querySelector('.drawer-note');
+    if(note){note.textContent='Acción de demostración: '+button.getAttribute('aria-label');}
+  });
+});
+document.querySelectorAll('[data-download]').forEach(function(link){
+  link.addEventListener('click',function(event){event.preventDefault();});
+});
+</script>
+</body>
+</html>

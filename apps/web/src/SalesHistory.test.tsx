@@ -102,6 +102,21 @@ async function ready(h: ReturnType<typeof harness>) {
   render(<SalesHistory branch="Sucursal A" csrf={csrf} fetcher={h.fetcher} />);
   await screen.findByRole('table');
 }
+/** Opens the sale detail in the lateral drawer and returns the dialog, its detail region and the row button. */
+async function openDetail(sequence = 126) {
+  const trigger = screen.getByRole('button', { name: `Ver la venta ${sequence}` });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: `Venta #${sequence}` });
+  expect(dialog).toHaveAttribute('aria-modal', 'true');
+  const detail = await within(dialog).findByRole('region', { name: `Venta ${sequence}` });
+  return { dialog, detail, trigger };
+}
+/** Closes the detail drawer through its own close button. */
+async function closeDetail() {
+  fireEvent.click(screen.getByRole('button', { name: 'Cerrar el detalle de la venta' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+}
 
 describe('the sales history', () => {
   it('lists one row per sale with its number, its client, its label and both actions', async () => {
@@ -131,8 +146,7 @@ describe('the sales history', () => {
   it('unfolds the document under its own row when Ver is used', async () => {
     const h = harness();
     await ready(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
-    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const { detail } = await openDetail();
     expect(within(detail).getByText('CAR NS40ZL')).toBeInTheDocument();
     expect(within(detail).getByText('35 Ah · L')).toBeInTheDocument();
     expect(within(detail).getByText('1 × Bs 96.000,00')).toBeInTheDocument();
@@ -154,7 +168,7 @@ describe('the sales history', () => {
     // The row keeps working while its document is unfolded.
     expect(within(rowOf(126)).getByRole('link', { name: 'Descargar la garantía 2-000126' }))
       .toHaveAttribute('href', '/api/sales/2/warranty.pdf');
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
+    await closeDetail();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Venta 126' })).not.toBeInTheDocument());
   });
 
@@ -162,8 +176,7 @@ describe('the sales history', () => {
     const h = harness({ detail: () => json(detailBody({ customer: { name: 'Marta Giménez', phone: '', document: '',
       address: '' } })) });
     await ready(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
-    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const { detail } = await openDetail();
     expect(within(detail).getByText(/Marta Giménez/)).toBeInTheDocument();
     expect(within(detail).queryByText(/Av\. América 123/)).not.toBeInTheDocument();
   });
@@ -193,8 +206,7 @@ describe('the sales history', () => {
     const row = rowOf(126);
     expect(within(row).getByText('Sin series registradas')).toBeInTheDocument();
     expect(within(row).queryByText('Sin garantía')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
-    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const { detail } = await openDetail();
     expect(within(detail).getByText(/Venta emitida antes de que el punto de venta registrara la serie y la garantía de cada batería/)).toBeInTheDocument();
     expect(within(detail).queryByText('Sin garantía')).not.toBeInTheDocument();
     // Its lines and its frozen prices are still the document's own.
@@ -234,8 +246,7 @@ describe('the sales history', () => {
     fireEvent.change(screen.getByLabelText('Forma de pago'), { target: { value: 'qr' } });
     await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales?payment_method=qr&page=1&page_size=10'));
     // The unfolded document names the QR amount beside the cash one.
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
-    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const { detail } = await openDetail();
     expect(within(detail).getByText('QR')).toBeInTheDocument();
     expect(within(detail).getByText('Bs 220.000,00')).toBeInTheDocument();
   });
@@ -265,6 +276,56 @@ describe('the sales history', () => {
     render(<SalesHistory branch="Sucursal A" fetcher={h.fetcher} />);
     expect(await screen.findByText('Sin ventas para esta consulta.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+});
+
+describe('the sale detail drawer and its pager', () => {
+  it('opens the detail as a modal drawer from the row, moves focus inside, closes with Escape and returns focus to the row button', async () => {
+    const h = harness();
+    await ready(h);
+    const trigger = screen.getByRole('button', { name: 'Ver la venta 126' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Venta #126' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    const detail = await within(dialog).findByRole('region', { name: 'Venta 126' });
+    expect(within(detail).getByRole('link', { name: 'Descargar la garantía 2-000126' }))
+      .toHaveAttribute('href', '/api/sales/2/warranty.pdf');
+    expect(within(detail).getByRole('button', { name: 'Devolver la venta 126' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes with its close button and returns focus to the row button that opened it', async () => {
+    const h = harness();
+    await ready(h);
+    const { dialog, trigger } = await openDetail();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cerrar el detalle de la venta' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('opens the existing return modal from the detail drawer', async () => {
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    await ready(h);
+    const { detail } = await openDetail();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Devolver la venta 126' }));
+    const modal = await screen.findByRole('dialog', { name: 'Devolver la venta #126' });
+    expect(modal).toBeInTheDocument();
+  });
+
+  it('offers 100 per page and asks the server for that page size', async () => {
+    const h = harness();
+    await ready(h);
+    const select = screen.getByLabelText('Ventas por página');
+    expect(within(select).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['10', '25', '50', '100']);
+    expect(select).toHaveValue('10');
+    fireEvent.change(select, { target: { value: '100' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales?page=1&page_size=100'));
   });
 });
 
@@ -317,8 +378,7 @@ describe('the two kinds in one sale', () => {
   it('renders a product line by its name and detail and never as a battery', async () => {
     const h = harness({ page: () => json(pageBody([mixedSummary])), detail: mixedBody });
     await ready(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
-    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const { detail } = await openDetail();
     const productRow = within(detail).getByText('Agua acidulada').closest('tr')!;
     expect(within(productRow).getByText('volumen en L: 5 L')).toBeInTheDocument();
     expect(within(productRow).getByText('3 × Bs 1.900,00')).toBeInTheDocument();
@@ -333,7 +393,7 @@ describe('the two kinds in one sale', () => {
     expect(within(batteryRow).getByText('35 Ah · L')).toBeInTheDocument();
     expect(within(batteryRow).getByText('ABC123')).toBeInTheDocument();
     expect(within(batteryRow).getByText('12 meses')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
+    await closeDetail();
   });
 
   it('does not call a new product-only document a pre-vertical sale', async () => {
@@ -344,8 +404,7 @@ describe('the two kinds in one sale', () => {
       })),
     });
     await ready(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
-    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const { detail } = await openDetail();
     expect(within(detail).getByText('Agua acidulada')).toBeInTheDocument();
     expect(within(detail).getByText('volumen en L: 5 L')).toBeInTheDocument();
     expect(within(detail).queryByTestId('pre-vertical-note')).not.toBeInTheDocument();
@@ -375,8 +434,7 @@ describe('a sale that names nobody', () => {
     expect(within(row).getByText(anonymousCustomerLabel)).toBeInTheDocument();
     expect(row.textContent).not.toContain('Marta Giménez');
     expect(anonymousCustomerLabel).toBe('Sin cliente');
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
-    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const { detail } = await openDetail();
     expect(within(detail).getByText(/Sin cliente/)).toBeInTheDocument();
     expect(within(detail).queryByText(/Marta Giménez/)).not.toBeInTheDocument();
     // The document is still its own: the product line reads by its identity.
@@ -598,8 +656,7 @@ describe('the return of a sale', () => {
       }))),
     });
     await ready(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la venta 126' }));
-    const detail = await screen.findByRole('region', { name: 'Venta 126' });
+    const { detail } = await openDetail();
     const cameBack = within(detail).getByText('ABC123').closest('li')!;
     expect(within(cameBack).getByText('Devuelta: la garantía se anuló')).toBeInTheDocument();
     expect(within(cameBack).queryByText('12 meses')).not.toBeInTheDocument();
@@ -709,6 +766,74 @@ describe('the return of a sale', () => {
   });
 });
 
+// T7/S2, S3: the return dialog belongs to the same overlay family as the charge confirmation
+// and the shared drawers: the shared modal primitive, a labelled dialog, trapped focus and
+// Escape closing with focus back on the button of the row.
+describe('the return dialog in the overlay family', () => {
+  const returnButton = () => screen.getByRole('button', { name: 'Devolver la venta 126' });
+  const dialog = () => screen.findByRole('dialog', { name: 'Devolver la venta #126' });
+
+  it('mounts the shared confirmation modal with the pinned labels and its footer actions', async () => {
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    await ready(h);
+    fireEvent.click(returnButton());
+    const modal = await dialog();
+    expect(modal).toHaveClass('ui-modal', 'sales-return-modal');
+    expect(modal.parentElement).toHaveClass('ui-overlay-backdrop', 'ui-modal-backdrop');
+    expect(modal).toHaveAttribute('aria-modal', 'true');
+    expect(within(modal).getByRole('heading', { level: 2 })).toHaveTextContent('Devolver la venta #126');
+    expect(within(modal).getByText('2-000126 · Marta Giménez')).toBeInTheDocument();
+    const choice = await within(modal).findByRole('group', { name: 'Qué vuelve' });
+    expect(within(choice).getByRole('radio', { name: 'Devolución total (cancelación)' })).toBeChecked();
+    expect(within(choice).getByRole('radio', { name: 'Devolución parcial' })).not.toBeChecked();
+    expect(modal.querySelector('dl.sales-return-money')).not.toBeNull();
+    expect(within(modal).getByLabelText('Motivo de la devolución').tagName).toBe('TEXTAREA');
+    const actions = modal.querySelector('.ui-modal-actions');
+    expect(actions).not.toBeNull();
+    expect(within(actions as HTMLElement).getByRole('button', { name: 'Cancelar' })).toBeVisible();
+    expect(within(actions as HTMLElement).getByRole('button', { name: 'Devolver la venta entera' })).toBeVisible();
+  });
+
+  it('moves focus inside, traps Tab, closes with Escape and restores focus to the row button', async () => {
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    await ready(h);
+    const trigger = returnButton();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const modal = await dialog();
+    const cancelKind = await within(modal).findByRole('radio', { name: 'Devolución total (cancelación)' });
+    const submit = within(modal).getByRole('button', { name: 'Devolver la venta entera' });
+    expect(modal.contains(document.activeElement)).toBe(true);
+    submit.focus();
+    fireEvent.keyDown(submit, { key: 'Tab' });
+    expect(cancelKind).toHaveFocus();
+    fireEvent.keyDown(cancelKind, { key: 'Tab', shiftKey: true });
+    expect(submit).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
+  it('closes from Cancelar and from the backdrop without posting anything', async () => {
+    const h = harness({ detail: () => json(detailWithReturns()) });
+    await ready(h);
+    const trigger = returnButton();
+    fireEvent.click(trigger);
+    const modal = await dialog();
+    await within(modal).findByRole('radio', { name: 'Devolución parcial' });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    fireEvent.click(trigger);
+    const reopened = await dialog();
+    await within(reopened).findByRole('radio', { name: 'Devolución parcial' });
+    fireEvent.click(reopened.parentElement!);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(h.posts()).toHaveLength(0);
+    expect(trigger).toHaveFocus();
+  });
+});
+
 // D1 and D2: the row of a sale reads itself from the page the history is built from, so leaving the
 // section and coming back does not resurrect «Devolver» on a sale that came back whole, and the PDF
 // of a warranty that no longer exists is not offered either. Nothing of a row lives in the screen.
@@ -783,5 +908,60 @@ describe('the row read from the page it came from', () => {
     expect(within(row).queryByText('Devolución parcial')).not.toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Devolver la venta 126' })).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'Descargar la garantía 2-000126' })).toBeInTheDocument();
+  });
+});
+
+// T8 (S3): the narrow 390–767px history and its overlays. jsdom does not run the media query, so the
+// card presentation, the stacked filters, the readable pager and the full-screen drawer are pinned on
+// the stylesheet rules, while the data-label contract and the header semantics stay exercised in
+// the component.
+describe('T8 narrow layout and accessibility (S3)', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/shared/point-of-sale.css`, 'utf8');
+  const narrowBlock = () => {
+    const sheet = styles();
+    const start = sheet.lastIndexOf('@media (max-width: 767px)');
+    expect(start).toBeGreaterThanOrEqual(0);
+    return sheet.slice(start);
+  };
+
+  it('turns the history table into card rows while keeping data-label and header semantics', async () => {
+    const h = harness();
+    await ready(h);
+    const table = screen.getByRole('table', { name: /Ventas de Sucursal A/ });
+    expect(within(table).getAllByRole('columnheader').map(th => th.textContent?.trim()))
+      .toEqual(['Venta', 'Garantía', 'Fecha y hora', 'Cliente', 'Forma de pago',
+        'Líneas', 'Garantías', 'Total', 'Acciones']);
+    const cells = within(rowOf(126)).getAllByRole('cell');
+    expect(cells.map(cell => cell.getAttribute('data-label'))).toEqual([
+      'Venta', 'Garantía', 'Fecha y hora', 'Cliente', 'Forma de pago',
+      'Líneas', 'Garantías', 'Total', 'Acciones']);
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.sales-table thead[^{]*\{[^}]*clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
+    expect(narrow).toMatch(/\.sales-table\s*\{[^}]*display:\s*block/);
+    expect(narrow).toMatch(/\.sales-table tr\.sales-row\s*\{[^}]*display:\s*grid/);
+    expect(narrow).toMatch(/\.sales-table tr\.sales-row > td\[data-label[^{]*\{[^}]*display:\s*block/);
+    expect(narrow).toMatch(/\.sales-table tr\.sales-row > td\[data-label\]::before\s*\{[^}]*content:\s*attr\(data-label\)/);
+  });
+
+  it('keeps the pinned overflow-wrap rules and stacks filters, pager and 44px actions', () => {
+    const sheet = styles();
+    // The pinned rules stay intact in the base sheet.
+    expect(sheet).toMatch(/\.sales-table th, \.sales-detail-lines th\s*\{[^}]*overflow-wrap:\s*normal/);
+    expect(sheet).toMatch(/\.sales-table th, \.sales-table td, \.sales-detail-lines th, \.sales-detail-lines td\s*\{[^}]*overflow-wrap:\s*anywhere/);
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.pos-history-filters\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(narrow).toMatch(/\.sales-table \.sales-actions > \.pos-quiet\s*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-panel \.pager \.page-controls button[\s\S]*?\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-panel \.pager \.current-page[^{]*\{[^}]*min-height:\s*44px/);
+  });
+
+  it('gives the detail drawer and return modal full width on narrow and keeps focus and reduced motion', () => {
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.sales-detail-drawer[\s\S]*?\{[^}]*width:\s*100%/);
+    expect(narrow).toMatch(/\.sales-return-modal[\s\S]*?\{[^}]*width:\s*100%/);
+    expect(narrow).toMatch(/\.sales-detail-lines tbody tr\s*\{[^}]*display:\s*grid/);
+    const sheet = styles();
+    expect(sheet).toMatch(/\.point-of-sale :is\(button, input, select, textarea, a\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--wine\)/);
+    expect(sheet).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.point-of-sale \*/);
   });
 });

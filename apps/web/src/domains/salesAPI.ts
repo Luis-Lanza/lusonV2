@@ -287,7 +287,7 @@ export interface SaleReturnInput {
   readonly lines?: readonly SaleReturnLineInput[];
 }
 
-export const salesPageSizes: readonly number[] = [10, 25, 50];
+export const salesPageSizes: readonly number[] = [10, 25, 50, 100];
 export const salesDefaultPageSize = 10;
 export const salesMaxPage = 1_000_000;
 export const maxSaleID = 2_147_483_647;
@@ -575,7 +575,7 @@ function boundedUnits(lines: readonly SaleLineRecord[]): void {
 }
 function pageOf(record: Record<string, unknown>): { page: number; page_size: number } {
   const page = integer(record.page, 1, salesMaxPage);
-  const page_size = integer(record.page_size, 10, 50);
+  const page_size = integer(record.page_size, 10, 100);
   if (!salesPageSizes.includes(page_size)) return invalidResponse();
   return { page, page_size };
 }

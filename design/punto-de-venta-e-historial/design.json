@@ -1,0 +1,49 @@
+{
+  "title": "Rediseño de Punto de venta e Historial de ventas (sucursales)",
+  "brief": "Rediseño UX/UI de Punto de venta (#/ventas) e Historial de ventas (#/ventas/historial) de una sucursal de Luson, optimizado para catálogos de 50 a 100+ baterías con paginación del servidor, muchas líneas, serie/garantía/precio por unidad con mínimo autorizado, pago mixto, cliente, cobro, garantía emitida con PDF y devoluciones.",
+  "feature": "odd/tasks/punto-de-venta-e-historial-redisenio-visual.md",
+  "artboards": [
+    {
+      "file": "01-mostrador-denso.html",
+      "title": "Mostrador denso (Dirección A)",
+      "tradeoff": "Máxima densidad para 100+ baterías: tabla con filtros en la cabecera y pager de 100 por página, carrito compacto en rail sticky y edición por unidad en drawer; más frío y menos visual que una grilla de tarjetas.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-busqueda-primero.html",
+      "title": "Búsqueda primero (Dirección B)",
+      "tradeoff": "Flujo rapidísimo por teclado: buscador dominante con atajos (/ y ↵), alternador rápido Batería / Otro producto, resultados compactos y bloques de unidad colapsados en un rail acoplado; depende de tipear y castiga el uso con mouse.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-carrito-documento.html",
+      "title": "Carrito como documento (Dirección C)",
+      "tradeoff": "El carrito es el documento central con sub-filas por unidad y totales, pago y cliente en una banda superior; revisar muchas líneas antes de cobrar es excelente, pero explorar el catálogo necesita un paso extra («Agregar producto» abre el drawer derecho).",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-historial-de-ventas.html",
+      "title": "Historial de ventas rediseñado",
+      "tradeoff": "Tabla densa con filtros y pager (evalúa 100 por página) y detalle de venta en drawer lateral en vez de fila expandida, con devolución en modal rediseñado; el drawer tapa columnas de la tabla mientras está abierto y exige abrir/cerrar para comparar ventas.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "05-estados-superpuestos.html",
+      "title": "Estados superpuestos",
+      "tradeoff": "Una sola familia visual reúne drawer de detalle de venta, modal de devolución rediseñado, modal de confirmación de cobro, drawer de edición de unidad y estado «Venta emitida»; la confirmación de cobro suma un paso y la edición de unidad sale de la línea.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "06-angosto-390.html",
+      "title": "Angosto 390 px: Punto de venta e Historial",
+      "tradeoff": "Pantallas apiladas a una columna con controles de 44 px, filtros secundarios colapsados, filas del historial convertidas en tarjetas y detalle a pantalla completa; con 100 baterías exige más desplazamiento vertical.",
+      "width": 390,
+      "height": 3540
+    }
+  ]
+}

@@ -1,8 +1,9 @@
 import {
   addBattery, addUnit, amountOf, arrangeCustomer, arrangeSale, arrangeSellableBattery, branchA, cartHeading,
-  cartTotal, cents, chargeButton, counterCart, counterNotice, counterProblem, counterShelf, expect, fillCustomer,
-  issuedPanel, lineTotal, money, openCounter, payCash, priceField, saleDetail, salesSearch, serialField, test,
-  typed, uniqueSerial, warehouseRole, warrantyField, writeSerial, writeWarranty,
+  cartTotal, cents, chargeButton, chargeDialog, confirmCharge, counterCart, counterNotice, counterProblem,
+  counterShelf, expect, fillCustomer, issuedPanel, lineTotal, money, openCounter, openUnitEditor, payCash, priceField,
+  saleDetail, salesSearch, serialField, test, typed, uniqueSerial, warehouseRole, warrantyField, writeSerial,
+  writeWarranty,
 } from './harness';
 
 /**
@@ -152,6 +153,12 @@ test('el mostrador cobra la venta y emite la garantía con la serie y el plazo q
     await fillCustomer(page, customer);
     await expect(chargeButton(page)).toBeEnabled();
     await chargeButton(page).click();
+    const confirm = chargeDialog(page);
+    await expect(confirm.getByRole('heading', { name: 'Confirmar el cobro' })).toBeVisible();
+    await expect(confirm).toContainText(`Total ${money(battery.suggestedPrice)} · 1 línea · 1 unidad`
+      + ` · Cliente ${customer.name}`);
+    await expect(confirm).toContainText(`Efectivo: ${money(battery.suggestedPrice)}`);
+    await confirmCharge(page);
 
     // La pantalla publica el documento emitido con el número que asignó el servidor.
     const issued = issuedPanel(page);
@@ -244,12 +251,14 @@ test('rechaza una serie que ya se vendió, la nombra y no registra nada', async 
   await fillCustomer(page, customer);
   await expect(chargeButton(page)).toBeEnabled();
   await chargeButton(page).click();
+  await confirmCharge(page);
 
   // El servidor comparó la serie y la pantalla nombra la unidad de esta venta que la lleva.
   await expect(counterProblem(page)).toHaveText(
     `El número de serie ${sold.serial} ya se vendió: lo lleva la unidad 1 de ${battery.label}.`
     + ' Corregí ese serial antes de cobrar. No se registró nada.');
   // El mostrador conserva la venta armada para corregir la serie, y nada quedó registrado.
+  await openUnitEditor(page, battery);
   await expect(serialField(page, battery)).toHaveValue(sold.serial);
   expect((await salesSearch(branch, customer.name)).total_sales).toBe(0);
   // La venta que ya tenía esa serie sigue siendo la única: la serie se vendió una sola vez.

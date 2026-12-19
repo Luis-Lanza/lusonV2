@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Dirección B, Búsqueda primero: buscador dominante con atajos de teclado, alternador rápido de tipo de producto, resultados en filas compactas y carrito en rail acoplado con bloques de unidad colapsados.">
+<title>Búsqueda primero · Punto de venta · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+  --soft-shadow:#2421240D;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dt,dd,ul{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:15px;font-weight:600}
+p{line-height:1.55}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background .15s ease,transform .1s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button[disabled]{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible,a.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-height:44px;font-size:13px}
+label{display:grid;gap:4px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+legend{font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin-bottom:4px;padding:0}
+kbd{font-family:inherit;font-size:11px;padding:2px 6px;border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;background:var(--surface);color:var(--muted)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100}
+.skip:focus{top:8px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav{display:grid;gap:4px;margin-top:12px}
+nav button{text-align:left;border:0;padding:12px}
+nav .active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border)}
+.identity small{display:block;margin-top:6px}
+.top{margin-left:240px;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px 0 40px;display:flex;justify-content:space-between;align-items:center}
+.top strong{font-size:18px;font-weight:600}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 24px 40px}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin:4px 0 12px;flex-wrap:wrap}
+.heading h1{margin-top:4px}
+.heading p{color:var(--muted);font-size:13px;max-width:64ch;margin-top:4px}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-ink)}
+.tag.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink)}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--tint);color:var(--wine);font-size:11.5px;font-weight:600;white-space:nowrap}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px;box-shadow:0 1px 2px #2421240D;display:grid;gap:12px;min-width:0}
+.head-tags{display:flex;gap:6px;flex-wrap:wrap}
+.issued{background:var(--ok-bg);border:1px solid var(--ok-border);border-radius:4px;padding:8px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;max-width:390px}
+.issued h3{font-size:12.5px;font-weight:600;color:var(--ok-ink)}
+.issued .doc{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--ok-ink);margin-top:2px}
+.issued small{display:block;font-size:11px;margin-top:2px}
+a.primary{display:inline-flex;align-items:center;justify-content:center;background:var(--wine);border:1px solid var(--wine);border-radius:4px;color:var(--surface);font-weight:600;font-size:12px;min-height:44px;padding:0 12px;text-decoration:none}
+a.primary:hover{background:var(--hover)}
+
+.search-band{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:14px 16px;box-shadow:0 1px 2px #2421240D;display:grid;gap:10px;margin-bottom:14px}
+.band-top{display:flex;align-items:end;gap:16px}
+.search-field{flex:1;min-width:0}
+.search-field label{font-size:11px}
+.search-wrap{position:relative}
+.search-wrap input{font-size:17px;font-weight:500;min-height:48px;padding:10px 12px 10px 36px;border-color:var(--wine);letter-spacing:-.01em}
+.search-wrap .glass{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:15px;pointer-events:none}
+.band-kbd{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11.5px;white-space:nowrap;padding-bottom:12px}
+.band-filters{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.kind-toggle{flex:0 0 auto}
+.toggle{display:flex;gap:0}
+.toggle button{border-radius:0;border-color:var(--muted);font-size:12px;min-height:44px;padding:0 12px}
+.toggle button:first-child{border-radius:4px 0 0 4px}
+.toggle button:last-child{border-radius:0 4px 4px 0}
+.toggle button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+.band-filters > label{flex:1 1 120px;max-width:180px}
+.band-filters select{min-height:44px;padding:6px 10px;font-size:12.5px}
+.band-filters .tag{margin-left:auto;margin-bottom:12px}
+
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px;align-items:start}
+.results{gap:10px}
+.res-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.res-head h2{font-size:16px}
+.res-head p{margin-top:2px;font-size:11.5px}
+.result-list{display:grid;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.result-row{display:grid;grid-template-columns:minmax(0,1fr) 84px 118px auto;align-items:center;gap:10px;min-height:48px;padding:0 10px;border-bottom:1px solid var(--border);background:var(--surface)}
+.result-row:last-child{border-bottom:0}
+.result-row.is-active{background:var(--tint);box-shadow:inset 3px 0 0 var(--wine)}
+.result-row strong{font-size:13px;font-weight:600;display:block}
+.result-row small{font-size:11px}
+.result-row .stock{font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.result-row .price{font-size:13px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.result-row .add{border:0;background:transparent;color:var(--wine);font-weight:600;font-size:12px;min-height:44px;padding:0 8px}
+.result-row .add:hover{background:var(--tint)}
+.result-row .add[disabled]{color:var(--disabled-ink);background:transparent;cursor:not-allowed}
+.result-row .blocked{font-size:11px;color:var(--short-ink);white-space:nowrap}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.pager .info{font-size:12px;color:var(--muted)}
+.pager .info b{color:var(--ink);font-variant-numeric:tabular-nums}
+.page-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.page-controls label{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--muted)}
+.page-controls select{width:auto;min-height:44px;padding:6px 8px;font-size:12px}
+.page-controls button{min-height:44px;padding:0 10px;font-size:12px;border-color:var(--border);color:var(--muted)}
+.page-controls button:hover{background:var(--tint);color:var(--wine)}
+.page-controls .current-page{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:44px;padding:0 10px;background:var(--tint);border:1px solid var(--wine);border-radius:4px;color:var(--wine);font-weight:600;font-size:12px}
+.res-note{font-size:11px;color:var(--muted);line-height:1.5}
+
+.rail{position:sticky;top:72px;min-width:0}
+.cart-rail{display:flex;flex-direction:column;gap:8px;padding:14px;max-height:calc(100vh - 96px);overflow:hidden}
+.rail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto}
+.rail-head h2{font-size:16px;display:flex;align-items:center;gap:8px}
+.rail-body{flex:1;min-height:0;overflow:auto;display:grid;gap:8px;padding-right:2px;align-content:start}
+.line{display:grid;gap:4px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.line:last-child{padding-bottom:0;border-bottom:0}
+.line-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.line-head strong{font-size:13px;font-weight:600}
+.line-head small{font-size:11px}
+.line-head .num{font-weight:600;font-variant-numeric:tabular-nums;font-size:12.5px}
+.line-controls{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;align-items:end}
+.qty{display:flex;align-items:center}
+.qty button{min-height:44px;min-width:34px;padding:0 4px;font-size:14px;border-color:var(--muted);border-radius:0}
+.qty button:first-child{border-radius:4px 0 0 4px}
+.qty button:last-child{border-radius:0 4px 4px 0}
+.qty input{width:38px;min-height:44px;padding:0 4px;text-align:center;border-radius:0;border-left:0;border-right:0;font-variant-numeric:tabular-nums}
+.line-controls label{font-size:10px;letter-spacing:.03em}
+.line-controls label input{min-height:44px;padding:6px 8px;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.line-hint{font-size:11px;color:var(--muted);line-height:1.4}
+.units-details{border-top:1px dashed var(--border);padding-top:2px}
+.units-details summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;font-size:11.5px;color:var(--wine);font-weight:600;cursor:pointer}
+.units-details summary::-webkit-details-marker{display:none}
+.units-details summary::after{content:"▸";font-size:11px}
+.units-details[open] summary::after{content:"▾"}
+.unit-fields{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:6px;padding:4px 0 6px}
+.unit-fields label{font-size:10px;letter-spacing:.03em}
+.unit-fields input,.unit-fields select{min-height:44px;padding:6px 8px;font-size:12px}
+.totals{border-top:1px solid var(--border);padding-top:6px;display:grid;gap:2px;font-variant-numeric:tabular-nums}
+.totals .row{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.totals .row span:first-child{color:var(--muted)}
+.totals .grand{display:flex;justify-content:space-between;align-items:baseline;font-size:20px;font-weight:700;letter-spacing:-.02em;color:var(--wine);margin-top:2px}
+.payments{display:grid;gap:6px}
+.payments legend{display:flex;align-items:center;gap:8px;font-size:12px;text-transform:none;letter-spacing:0;font-weight:400;margin-bottom:2px}
+.payments .methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.payments label{font-size:10px;letter-spacing:.03em}
+.payments input{min-height:44px;padding:6px 8px;font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.pay-sum{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pay-tags{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pay-sum button{min-height:44px;padding:0 10px;font-size:12px;border-color:var(--border);color:var(--muted)}
+.cart-hint{font-size:11px;color:var(--muted);line-height:1.45}
+.customer{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.customer label{font-size:10px;letter-spacing:.03em}
+.customer input{min-height:44px;padding:8px 10px;font-size:12.5px}
+.rail-foot{flex:0 0 auto;border-top:1px solid var(--border);padding-top:8px;display:grid;gap:8px}
+.foot-total{display:flex;justify-content:space-between;align-items:baseline;font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
+.foot-total strong{font-size:20px;font-weight:700;color:var(--wine);letter-spacing:-.02em}
+.charge{width:100%}
+.status{min-height:16px;font-size:12px;color:var(--wine)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(max-width:1100px){
+  .layout{grid-template-columns:1fr}
+  .rail{position:static}
+  .cart-rail{max-height:none}
+}
+@media(max-width:767px){
+  aside.nav{position:static;width:auto}
+  aside.nav .identity{display:none}
+  .top,main{margin-left:0}
+  .top{height:auto;padding:12px 16px}
+  main{padding:16px}
+  .band-top{flex-direction:column;align-items:stretch}
+  .band-kbd{padding-bottom:0}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav aria-label="Navegación principal">
+      <button type="button" data-demo>▦ Inventario</button>
+      <button type="button" data-demo>⇄ Transferencias</button>
+      <button type="button" class="active" aria-current="page">Punto de venta</button>
+      <button type="button" data-demo>Historial de ventas</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>Sucursal A</strong><small>Encargado · Caja 1</small></div>
+</aside>
+<header class="top"><strong>Punto de venta</strong><span>Sucursal A · Caja 1</span></header>
+<main id="main">
+  <div class="heading">
+    <div>
+      <p class="crumb">Sucursal A / Punto de venta</p>
+      <h1>Nueva venta</h1>
+      <p>Sólo las baterías con precio cargado en Sucursal A se pueden vender. El precio mínimo es un piso: por debajo de él la venta se rechaza.</p>
+    </div>
+    <div class="issued" aria-labelledby="issued-title">
+      <div>
+        <h3 id="issued-title">Venta emitida</h3>
+        <p class="doc">Venta #126 · Garantía 2-000126</p>
+        <small>04/11/2026 17:42 · 3 líneas · Bs 425.000,00</small>
+      </div>
+      <a class="primary" href="#descargar-pdf" data-download>Descargar PDF</a>
+    </div>
+  </div>
+
+  <section class="search-band" aria-label="Buscar en el catálogo vendible">
+    <div class="band-top">
+      <div class="search-field">
+        <label for="pos-search">Buscar batería</label>
+        <div class="search-wrap">
+          <span class="glass" aria-hidden="true">⌕</span>
+          <input id="pos-search" type="search" placeholder="CAR NS40ZL, TOYO, 45 Ah" autocomplete="off">
+        </div>
+      </div>
+      <p class="band-kbd"><kbd>/</kbd> enfoca <kbd>↵</kbd> agrega la primera coincidencia</p>
+    </div>
+    <div class="band-filters">
+      <fieldset class="kind-toggle">
+        <legend>Tipo de producto</legend>
+        <div class="toggle">
+          <button type="button" aria-pressed="true">Batería</button>
+          <button type="button" aria-pressed="false" data-demo>Otro producto</button>
+        </div>
+      </fieldset>
+      <label>Marca
+        <select><option>Todas</option><option>CAR</option><option>TOYO</option><option>HYBRID</option><option>Willard</option><option>VOLTA</option></select>
+      </label>
+      <label>Capacidad
+        <select><option>Todas</option><option>35 Ah</option><option>45 Ah</option><option>54 Ah</option><option>60 Ah</option><option>75 Ah</option><option>120 Ah</option></select>
+      </label>
+      <label>Polaridad
+        <select><option>Todas</option><option>Izquierda [L]</option><option>Derecha [R]</option></select>
+      </label>
+      <span class="tag">50 por página · búsqueda en el servidor</span>
+    </div>
+  </section>
+
+  <div class="layout">
+    <section class="panel results" aria-labelledby="results-title">
+      <div class="res-head">
+        <div>
+          <h2 id="results-title">Resultados</h2>
+          <p class="muted">Enter agrega la primera coincidencia. La fila activa queda marcada en vino.</p>
+        </div>
+        <span class="tag">Dirección B · Búsqueda primero</span>
+      </div>
+
+      <div class="result-list" role="list" aria-label="Baterías que coinciden con la búsqueda">
+        <div class="result-row is-active" role="listitem" tabindex="0">
+          <div><strong>CAR NS40ZL</strong><small>35 Ah · L</small></div>
+          <span class="stock">12 disp.</span>
+          <span class="price">Bs 96.000,00</span>
+          <button type="button" class="add" data-demo>Agregar a la venta</button>
+        </div>
+        <div class="result-row" role="listitem" tabindex="0">
+          <div><strong>TOYO NS60L</strong><small>45 Ah · L</small></div>
+          <span class="stock">7 disp.</span>
+          <span class="price">Bs 118.000,00</span>
+          <button type="button" class="add" data-demo>Agregar a la venta</button>
+        </div>
+        <div class="result-row" role="listitem" tabindex="0">
+          <div><strong>HYBRID 55B24L</strong><small>45 Ah · L</small></div>
+          <span class="stock">5 disp.</span>
+          <span class="price">Bs 121.000,00</span>
+          <button type="button" class="add" data-demo>Agregar a la venta</button>
+        </div>
+        <div class="result-row" role="listitem" tabindex="0">
+          <div><strong>TOYO 75D26R</strong><small>75 Ah · R</small></div>
+          <span class="stock">9 disp.</span>
+          <span class="price">Bs 165.000,00</span>
+          <button type="button" class="add" data-demo>Agregar a la venta</button>
+        </div>
+        <div class="result-row" role="listitem" tabindex="0">
+          <div><strong>Willard 12N24</strong><small>45 Ah · R</small></div>
+          <span class="stock">4 disp.</span>
+          <span class="price">Bs 112.000,00</span>
+          <button type="button" class="add" data-demo>Agregar a la venta</button>
+        </div>
+        <div class="result-row" role="listitem" tabindex="0">
+          <div><strong>VOLTA N120</strong><small>120 Ah · R · <span class="blocked">Sin precio en esta sucursal</span></small></div>
+          <span class="stock">0 disp.</span>
+          <span class="price">Bs —</span>
+          <button type="button" class="add" disabled aria-describedby="blocked-note">Agregar a la venta</button>
+        </div>
+      </div>
+      <p id="blocked-note" class="res-note">Sin precio en esta sucursal. No es vendible hasta que el Almacén lo cargue.</p>
+
+      <nav class="pager" aria-label="Paginación del catálogo vendible">
+        <span class="info">Mostrando <b>1–50</b> de <b>142</b> variantes</span>
+        <div class="page-controls">
+          <label>Baterías por página
+            <select><option>10</option><option>25</option><option selected>50</option><option>100</option></select>
+          </label>
+          <button type="button" disabled>Anterior página</button>
+          <span class="current-page" aria-current="page">1</span>
+          <button type="button" data-demo>Siguiente página</button>
+        </div>
+      </nav>
+    </section>
+
+    <aside class="rail" aria-labelledby="cart-title">
+      <section class="panel cart-rail" aria-labelledby="cart-title">
+        <div class="rail-head">
+          <h2 id="cart-title">Venta en curso <span class="tag">3 líneas</span></h2>
+          <span class="chip">Búsqueda primero</span>
+        </div>
+        <div class="rail-body">
+          <div class="line">
+            <div class="line-head">
+              <div><strong>CAR NS40ZL</strong><small>35 Ah · L</small></div>
+              <span class="num">Bs 192.000,00</span>
+            </div>
+            <div class="line-controls">
+              <div class="qty">
+                <button type="button" aria-label="Restar una unidad de CAR NS40ZL L" data-demo>−</button>
+                <input aria-label="Cantidad de CAR NS40ZL L" inputmode="numeric" value="2">
+                <button type="button" aria-label="Sumar una unidad de CAR NS40ZL L" data-demo>+</button>
+              </div>
+              <label>Precio unitario
+                <input aria-label="Precio unitario de CAR NS40ZL L" inputmode="decimal" value="96.000,00">
+              </label>
+            </div>
+            <small class="line-hint">Mínimo autorizado Bs 85.000,00</small>
+            <details class="units-details">
+              <summary>Unidades (2) · 12 meses</summary>
+              <div class="unit-fields">
+                <label>Serie de la unidad 1<input value="NS40ZL-2611-0417" autocomplete="off"></label>
+                <label>Garantía (meses)<input value="12" inputmode="numeric"></label>
+                <label>Serie de la unidad 2<input value="NS40ZL-2611-0418" autocomplete="off"></label>
+                <label>Garantía (meses)<input value="12" inputmode="numeric"></label>
+              </div>
+            </details>
+          </div>
+
+          <div class="line">
+            <div class="line-head">
+              <div><strong>TOYO NS60L</strong><small>45 Ah · L</small></div>
+              <span class="num">Bs 118.000,00</span>
+            </div>
+            <div class="line-controls">
+              <div class="qty">
+                <button type="button" aria-label="Restar una unidad de TOYO NS60L L" data-demo>−</button>
+                <input aria-label="Cantidad de TOYO NS60L L" inputmode="numeric" value="1">
+                <button type="button" aria-label="Sumar una unidad de TOYO NS60L L" data-demo>+</button>
+              </div>
+              <label>Precio unitario
+                <input aria-label="Precio unitario de TOYO NS60L L" inputmode="decimal" value="118.000,00">
+              </label>
+            </div>
+            <small class="line-hint">Mínimo autorizado Bs 100.000,00</small>
+            <details class="units-details">
+              <summary>Unidades (1) · 12 meses</summary>
+              <div class="unit-fields">
+                <label>Serie de la unidad 1<input value="NS60L-2611-0088" autocomplete="off"></label>
+                <label>Garantía (meses)<input value="12" inputmode="numeric"></label>
+              </div>
+            </details>
+          </div>
+
+          <div class="line">
+            <div class="line-head">
+              <div><strong>HYBRID 55B24L</strong><small>45 Ah · L</small></div>
+              <span class="num">Bs 115.000,00</span>
+            </div>
+            <div class="line-controls">
+              <div class="qty">
+                <button type="button" aria-label="Restar una unidad de HYBRID 55B24L L" data-demo>−</button>
+                <input aria-label="Cantidad de HYBRID 55B24L L" inputmode="numeric" value="1">
+                <button type="button" aria-label="Sumar una unidad de HYBRID 55B24L L" data-demo>+</button>
+              </div>
+              <label>Precio unitario
+                <input aria-label="Precio unitario de HYBRID 55B24L L" inputmode="decimal" value="115.000,00">
+              </label>
+            </div>
+            <small class="line-hint">Mínimo autorizado Bs 100.000,00 · ajustado Bs 6.000,00 por debajo del sugerido</small>
+            <details class="units-details">
+              <summary>Unidades (1) · 6 meses</summary>
+              <div class="unit-fields">
+                <label>Serie de la unidad 1<input value="55B24L-2610-0032" autocomplete="off"></label>
+                <label>Garantía (meses)<input value="6" inputmode="numeric"></label>
+              </div>
+            </details>
+          </div>
+
+          <div class="totals" aria-label="Totales de la venta">
+            <div class="row"><span>2 × CAR NS40ZL</span><span>Bs 192.000,00</span></div>
+            <div class="row"><span>1 × TOYO NS60L</span><span>Bs 118.000,00</span></div>
+            <div class="row"><span>1 × HYBRID 55B24L</span><span>Bs 115.000,00</span></div>
+            <div class="grand"><span>Total</span><span>Bs 425.000,00</span></div>
+          </div>
+
+          <fieldset class="payments">
+            <legend>Formas de pago · total Bs 425.000,00</legend>
+            <div class="methods">
+              <label>Efectivo<input inputmode="decimal" value="200.000,00"></label>
+              <label>Transferencia<input inputmode="decimal" value="200.000,00"></label>
+              <label>QR<input inputmode="decimal" value="25.000,00"></label>
+            </div>
+            <div class="pay-sum">
+              <span class="pay-tags">
+                <span class="tag ok">Suma Bs 425.000,00 · cubre el total</span>
+                <span class="chip">Mixto</span>
+              </span>
+              <button type="button" data-demo>Resto</button>
+            </div>
+          </fieldset>
+
+          <p class="cart-hint">Un solo monto es una venta normal; más de uno queda como Mixto. El QR es dinero electrónico: no es efectivo y no entra en la caja. Si la suma no es exactamente el total, el cobro queda deshabilitado.</p>
+
+          <div class="customer">
+            <label>Cliente<input value="Marta Giménez" autocomplete="off"></label>
+            <label>Teléfono<input value="381 555 0198" inputmode="tel"></label>
+            <label>Documento<input value="27.884.310" inputmode="numeric"></label>
+            <label>Dirección o barrio<input value="Las Palmas" autocomplete="off"></label>
+          </div>
+        </div>
+        <div class="rail-foot">
+          <div class="foot-total"><span>Total</span><strong>Bs 425.000,00</strong></div>
+          <button type="button" class="primary charge" data-demo>Cobrar y emitir garantía</button>
+          <p class="status" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+<script>
+document.querySelectorAll('[data-demo]').forEach(function(button){
+  button.addEventListener('click',function(){
+    var status=document.querySelector('.status');
+    if(status){status.textContent='Acción de demostración: '+button.textContent.trim();}
+  });
+});
+document.querySelectorAll('[data-download]').forEach(function(link){
+  link.addEventListener('click',function(event){event.preventDefault();});
+});
+</script>
+</body>
+</html>

@@ -1,11 +1,14 @@
 import { Component, Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import TransferDate from '../../shared/TransferDate';
+import ConfirmModal from '../../shared/ui/ConfirmModal';
+import Drawer from '../../shared/ui/Drawer';
 import {
-  addToCart, cartTotal, changeQuantity, counterPaymentMethods, customerProblem, emptyCustomer, emptyPayments,
+  addToCart, cartCount, cartTotal, changeQuantity, counterPaymentMethods, customerLabel, customerProblem,
+  emptyCustomer, emptyPayments,
   fillRemaining, issuesWarranty,
   lineBattery, lineIdentity, lineKind,
   maxCustomerAddress, maxSerialLength, maxWarrantyMonths, minWarrantyMonths, moneySumMessage,
-  paymentAmount, paymentBreakdown, posEmptyCartMessage, posNoCustomerMessage, posNotSellableReason, posQuantityMessage,
+  paymentAmount, paymentBreakdown, paymentsWire, posEmptyCartMessage, posNoCustomerMessage, posNotSellableReason, posQuantityMessage,
   posWarrantyMessage, prepareSale, removeFromCart, serialSoldProblem, setPayment, setQuantity, setUnitPrice,
   setUnitSerial,
   setUnitWarranty, setWarranty, settlement, unitsProblem, variantLabel, warrantyCustomerRefusal,
@@ -82,6 +85,19 @@ const draftOf = (line: CartLine): LineDraft => ({
 /** One months field per battery: empty is the explicit absence of warranty, never a zero. */
 const unitKey = (variantID: number, index: number) => `${variantID}:${index}`;
 const termText = (months: number | null): string => months === null ? '' : String(months);
+const unitCountText = (count: number): string => `${count} ${count === 1 ? 'unidad' : 'unidades'}`;
+/** The term the whole line promises: one value when every unit matches, or the mixed case. */
+function warrantySummary(line: CartLine): string {
+  if (line.units.length === 0) return 'Sin garantía';
+  const first = line.units[0].warranty_months;
+  return line.units.every(unit => unit.warranty_months === first)
+    ? warrantyLabel(first) : 'Garantías variadas';
+}
+/** How many of the physical batteries already carry the serial the seller read. */
+function serialsSummary(line: CartLine): string {
+  const written = line.units.filter(unit => unit.serial_number.trim() !== '').length;
+  return `${written} de ${line.units.length} con serie`;
+}
 /** A months field that still holds something the contract does not accept. */
 function draftTermInvalid(typed: string | undefined): boolean {
   if (typed === undefined) return false;
@@ -113,6 +129,9 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
   const [brand, setBrand] = useState('');
   const [capacity, setCapacity] = useState('');
   const [polarity, setPolarity] = useState<'' | 'L' | 'R'>('');
+  // T8/S2: at narrow widths the secondary catalogue filters fold behind a disclosure; the
+  // desktop layout keeps them visible through the stylesheet.
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(salesDefaultPageSize);
   const [revision, setRevision] = useState(0);
@@ -122,19 +141,38 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
   const [customer, setCustomer] = useState<SaleCustomer>(emptyCustomer);
   const [drafts, setDrafts] = useState<Readonly<Record<number, LineDraft>>>({});
   const [termDrafts, setTermDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [editing, setEditing] = useState<number | null>(null);
   const [payDrafts, setPayDrafts] = useState<PaymentDrafts>(noPayments);
   const [problem, setProblem] = useState('');
   const [issued, setIssued] = useState<SaleDocument | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const lifetime = useRef(new AbortController());
   const mounted = useRef(true);
   const pending = useRef(false);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     mounted.current = true;
     const flight = new AbortController();
     lifetime.current = flight;
     return () => { mounted.current = false; flight.abort(); };
+  }, []);
+
+  // `/` jumps to the catalogue search unless the reader is already typing in a field.
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+      }
+      event.preventDefault();
+      searchInput.current?.focus();
+    }
+    document.addEventListener('keydown', focusSearch);
+    return () => document.removeEventListener('keydown', focusSearch);
   }, []);
 
   // The page this till reads: the query of the sellable catalogue and the generation that asked for it again.
@@ -176,6 +214,10 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
     return present.sort((left, right) => Number(left) - Number(right));
   }, [items, capacity, kind]);
   const saleTotal = cartTotal(cart);
+  const paidMethods = paymentsWire(split);
+  const unitsInSale = cartCount(cart);
+  const editingLine = editing === null ? null : cart.find(line => line.variant_id === editing) ?? null;
+  const editingProduct = editingLine !== null && lineKind(editingLine) === 'other';
   const open = settlement(saleTotal, split);
   // S9: the client belongs to the warranty. Only a cart carrying a battery demands one, and the
   // screen states the exact datum the cashier still has to type instead of blocking silently.
@@ -222,6 +264,20 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
     setProblem(''); setCart(edit.cart);
     return true;
   }
+  function openUnits(variantID: number) {
+    if (busy) return;
+    setEditing(variantID);
+  }
+  function closeUnits() {
+    if (busy) return;
+    setEditing(null);
+  }
+  function chooseKind(next: 'battery' | 'other') {
+    setPageNumber(1); setKind(next);
+    // The brand, the capacity and the polarity are the battery's: a product
+    // listing starts without them instead of carrying a stale filter.
+    if (next === 'other') { setBrand(''); setCapacity(''); setPolarity(''); }
+  }
 
   function add(variant: SellableVariant) {
     if (busy) return;
@@ -235,6 +291,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
   function remove(variantID: number) {
     if (busy) return;
     setProblem('');
+    if (editing === variantID) setEditing(null);
     setCart(removeFromCart(cart, variantID));
     dropTerms(variantID);
     setDrafts(current => { const next = { ...current }; delete next[variantID]; return next; });
@@ -301,6 +358,20 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
       transfer: entryOf(paymentAmount(filled, 'transfer')), qr: entryOf(paymentAmount(filled, 'qr')) });
   }
 
+  function openConfirmation() {
+    if (busy || !canCharge) return;
+    const prepared = prepareSale(cart, split, customer);
+    if (!prepared.ok) { setProblem(prepared.message); return; }
+    setProblem('');
+    setConfirming(true);
+  }
+
+  async function confirmCharge() {
+    if (busy || pending.current) return;
+    setConfirming(false);
+    await charge();
+  }
+
   async function charge() {
     if (busy || pending.current) return;
     const prepared = prepareSale(cart, split, customer);
@@ -310,6 +381,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
       const sale = await api.create(prepared.input, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       setIssued(sale);
+      setEditing(null);
       setCart([]); setDrafts({}); setTermDrafts({}); setSplit(emptyPayments); setPayDrafts(noPayments);
       setCustomer(emptyCustomer);
       // The catalogue is re-read because the branch stock just changed.
@@ -352,41 +424,64 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
 
   return <section className="point-of-sale" aria-labelledby="point-of-sale-title">
     <header className="pos-heading">
-      <small>SUCURSAL / PUNTO DE VENTA</small>
-      <h1 id="point-of-sale-title">Nueva venta</h1>
-      <p>{kind === 'other'
-        ? `Sólo los productos con precio cargado en ${branch} se pueden vender. Se cobran por cantidad y no llevan serie ni plazo de garantía. El precio mínimo es un piso: por debajo de él la venta se rechaza.`
-        : `Sólo las baterías con precio cargado en ${branch} se pueden vender. Cada batería lleva el número de serie que leés en el momento y su plazo de garantía, o su ausencia. El precio mínimo es un piso: por debajo de él la venta se rechaza.`}</p>
-    </header>
-    <div className="pos-layout">
-      <section className="pos-panel pos-catalogue" aria-labelledby="pos-catalogue-title" aria-busy={state.phase === 'loading'}>
-        <div className="pos-panel-head">
-          <div>
-            <h2 id="pos-catalogue-title">{kind === 'other' ? 'Productos' : 'Baterías'}</h2>
-            <p className="pos-hint">{`${total} ${total === 1 ? 'variante' : 'variantes'} · las que no tienen precio quedan bloqueadas`}</p>
-          </div>
-          <span className="pos-tag">{state.phase === 'ready' ? `${items.length} en esta página` : 'Sucursal'}</span>
+      <div className="pos-heading-text">
+        <small>SUCURSAL / PUNTO DE VENTA</small>
+        <h1 id="point-of-sale-title">Nueva venta</h1>
+        <p>{kind === 'other'
+          ? `Sólo los productos con precio cargado en ${branch} se pueden vender. Se cobran por cantidad y no llevan serie ni plazo de garantía. El precio mínimo es un piso: por debajo de él la venta se rechaza.`
+          : `Sólo las baterías con precio cargado en ${branch} se pueden vender. Cada batería lleva el número de serie que leés en el momento y su plazo de garantía, o su ausencia. El precio mínimo es un piso: por debajo de él la venta se rechaza.`}</p>
+      </div>
+      {issued !== null && <section className="pos-issued" aria-labelledby="pos-issued-title">
+        <div className="pos-issued-summary">
+          <h3 id="pos-issued-title">Venta emitida</h3>
+          <p className="pos-issued-number">{`Venta #${issued.branch_sequence} · Garantía ${issued.warranty_number}`}</p>
+          <small><TransferDate value={issued.created_at} />
+            {` · ${issued.lines.length} ${issued.lines.length === 1 ? 'línea' : 'líneas'} · ${formatMoney(moneyCents(issued.total))}`}
+          </small>
+          <p className="pos-issued-pay">{paymentBreakdown(issued.payments)}</p>
         </div>
-        <div className="pos-filters">
-          <label htmlFor="pos-kind">Tipo de producto
-            <select id="pos-kind" value={kind} disabled={busy}
-              onChange={event => {
-                const next = event.target.value === 'other' ? 'other' : 'battery';
-                setPageNumber(1); setKind(next);
-                // The brand, the capacity and the polarity are the battery's: a product
-                // listing starts without them instead of carrying a stale filter.
-                if (next === 'other') { setBrand(''); setCapacity(''); setPolarity(''); }
-              }}>
-              <option value="battery">Baterías</option>
-              <option value="other">Productos</option>
-            </select>
-          </label>
-          <label htmlFor="pos-search">{kind === 'other' ? 'Buscar producto' : 'Buscar batería'}
-            <input id="pos-search" type="search" value={search}
+        <div className="pos-issued-actions">
+          <a className="primary pos-pdf" href={warrantyPath(issued.id)} download>Descargar PDF</a>
+          <button type="button" className="quiet" onClick={() => setIssued(null)}>Nueva venta</button>
+        </div>
+      </section>}
+    </header>
+    <section className="pos-search-band" aria-label="Buscar en el catálogo vendible">
+      <div className="pos-band-top">
+        <div className="pos-search-field">
+          <label htmlFor="pos-search">{kind === 'other' ? 'Buscar producto' : 'Buscar batería'}</label>
+          <span className="pos-search-wrap">
+            <span className="pos-search-icon" aria-hidden="true">⌕</span>
+            <input ref={searchInput} id="pos-search" type="search" value={search}
               placeholder={kind === 'other' ? 'Nombre o detalle' : 'Marca o modelo'} disabled={busy}
-              onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
-          </label>
-          {kind !== 'other' && <>
+              onChange={event => { setPageNumber(1); setSearch(event.target.value); }}
+              onKeyDown={event => {
+                if (event.key !== 'Enter') return;
+                const first = items.find(entry => entry.sellable);
+                if (first === undefined) return;
+                event.preventDefault();
+                add(first);
+              }} />
+          </span>
+        </div>
+        <p className="pos-band-kbd"><kbd>/</kbd> enfoca <kbd>↵</kbd> agrega la primera coincidencia</p>
+      </div>
+      <div className="pos-band-filters">
+        <fieldset className="pos-kind-toggle">
+          <legend>Tipo de producto</legend>
+          <div className="pos-toggle">
+            <button type="button" aria-pressed={kind === 'battery'} disabled={busy}
+              onClick={() => chooseKind('battery')}>Batería</button>
+            <button type="button" aria-pressed={kind === 'other'} disabled={busy}
+              onClick={() => chooseKind('other')}>Otro producto</button>
+          </div>
+        </fieldset>
+        {kind !== 'other' && <>
+          <button type="button" className="pos-filter-toggle" aria-expanded={filtersOpen}
+            aria-controls="pos-secondary-filters" disabled={busy}
+            onClick={() => setFiltersOpen(value => !value)}>Filtros (3)</button>
+          <div id="pos-secondary-filters" className="pos-secondary-filters"
+            data-open={filtersOpen ? 'true' : 'false'}>
             <label htmlFor="pos-brand">Marca
               <select id="pos-brand" value={brand} disabled={busy}
                 onChange={event => { setPageNumber(1); setBrand(event.target.value); }}>
@@ -409,34 +504,48 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
                 <option value="R">Derecha [R]</option>
               </select>
             </label>
-          </>}
+          </div>
+        </>}
+        <span className="pos-tag">{`${pageSize} por página · búsqueda en el servidor`}</span>
+      </div>
+    </section>
+    <div className="pos-layout">
+      <section className="pos-panel pos-catalogue" aria-labelledby="pos-catalogue-title" aria-busy={state.phase === 'loading'}>
+        <div className="pos-panel-head">
+          <div>
+            <h2 id="pos-catalogue-title">{kind === 'other' ? 'Productos' : 'Baterías'}</h2>
+            <p className="pos-hint">{`${total} ${total === 1 ? 'variante' : 'variantes'} · las que no tienen precio quedan bloqueadas`}</p>
+          </div>
+          <span className="pos-tag">{state.phase === 'ready' ? `${items.length} en esta página` : 'Sucursal'}</span>
         </div>
-        {items.length > 0 && <div className="pos-cards">{items.map(item => {
+        {items.length > 0 && <ul className="pos-result-list"
+          aria-label={kind === 'other' ? 'Productos que coinciden con la búsqueda' : 'Baterías que coinciden con la búsqueda'}>{items.map(item => {
           const reasonID = blockedReason(item.variant_id);
           const identity = item.identity;
           const battery = identity?.battery ?? null;
           const product = identity?.kind === 'other';
-          return <article className={'pos-card' + (item.sellable ? '' : ' blocked')} key={item.variant_id}
-            data-variant-id={item.variant_id}>
-            <h3>{product && identity ? identity.name : `${battery?.brand ?? item.brand} ${battery?.model ?? item.model}`}</h3>
-            {product && identity
-              ? <p className="pos-detail">{identity.detail}</p>
-              : <div className="pos-meta">
-                <span className="pos-tag">{`${battery?.capacity_ah ?? item.capacity_ah} Ah`}</span>
-                <span className="pos-tag">{battery?.polarity ?? item.polarity}</span>
-              </div>}
-            <div className="pos-figures">
+          return <li className="pos-result-item" key={item.variant_id} data-variant-id={item.variant_id}>
+            <article className={'pos-result-row' + (item.sellable ? '' : ' blocked')}>
+              <div className="pos-result-main">
+                <h3>{product && identity ? identity.name : `${battery?.brand ?? item.brand} ${battery?.model ?? item.model}`}</h3>
+                {product && identity
+                  ? <p className="pos-detail">{identity.detail}</p>
+                  : <div className="pos-meta">
+                    <span className="pos-tag">{`${battery?.capacity_ah ?? item.capacity_ah} Ah`}</span>
+                    <span className="pos-tag">{battery?.polarity ?? item.polarity}</span>
+                  </div>}
+                {!item.sellable && <p className="pos-row-blocked" id={reasonID}>{posNotSellableReason}</p>}
+                {!item.sellable && <small className="pos-row-blocked-label">No vendible</small>}
+              </div>
+              <span className="pos-stock">{`${item.available.toString()} disp.`}</span>
               <span className="pos-price">{item.sellable && item.suggested_price !== null
                 ? formatMoney(moneyCents(item.suggested_price)) : 'Bs —'}</span>
-              <span className="pos-stock">{`${item.available.toString()} disp.`}</span>
-            </div>
-            {!item.sellable && <p className="pos-banner" id={reasonID}>{posNotSellableReason}</p>}
-            <button type="button" className="primary" disabled={!item.sellable || busy}
-              aria-describedby={item.sellable ? undefined : reasonID}
-              onClick={() => add(item)}>Agregar a la venta</button>
-            {!item.sellable && <small>No vendible</small>}
-          </article>;
-        })}</div>}
+              <button type="button" className="pos-add" disabled={!item.sellable || busy}
+                aria-describedby={item.sellable ? undefined : reasonID}
+                onClick={() => add(item)}>Agregar a la venta</button>
+            </article>
+          </li>;
+        })}</ul>}
         {state.phase === 'loading' && <p className="pos-message" role="status">Consultando el catálogo vendible…</p>}
         {state.phase === 'error' && <p className="pos-message" role="alert">{state.problem}
           <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo vendible</button>
@@ -465,18 +574,125 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
       <aside className="pos-cart" aria-labelledby="pos-cart-title">
         <section className="pos-panel">
           <h2 id="pos-cart-title">Venta en curso <span className="pos-tag">{`${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'}`}</span></h2>
+          <div className="pos-rail-body">
           <div className="pos-lines">{cart.map(line => {
             const label = variantLabel(line);
             const identity = lineIdentity(line);
             const battery = lineBattery(line);
             const product = lineKind(line) === 'other';
-            const draft = draftFor(line);
             const adjusted = line.suggested_price_cents > line.unit_price_cents;
+            const open = editing === line.variant_id;
+            const summary = product
+              ? `${unitCountText(line.quantity)} · se cobra por cantidad`
+              : open
+                ? `${unitCountText(line.units.length)} · ${serialsSummary(line)}`
+                : `${unitCountText(line.units.length)} · ${warrantySummary(line)} · ${serialsSummary(line)}`;
             return <div className="pos-line" key={line.variant_id}>
               <div className="pos-line-head">
                 <div><strong>{product ? identity.name : `${battery?.brand} ${battery?.model}`}</strong>
                   <small>{product ? identity.detail : `${battery?.capacity_ah} Ah · ${battery?.polarity}`}</small></div>
                 <span className="pos-num">{formatMoney(line.unit_price_cents * BigInt(line.quantity))}</span>
+              </div>
+              {!open && <div className="pos-line-compact">
+                <label className="pos-line-qty">Cantidad
+                  <input className="pos-line-qty-value" aria-label={`Cantidad de ${label}`}
+                    value={String(line.quantity)} readOnly tabIndex={-1} />
+                </label>
+                {!product && <span className="pos-line-unit-marks">{line.units.map((_, index) =>
+                  <span className="pos-line-unit-mark" key={unitKey(line.variant_id, index)}>
+                    {`Unidad ${index + 1}`}
+                  </span>)}</span>}
+              </div>}
+              <button type="button" className="pos-line-summary" aria-haspopup="dialog"
+                aria-label={`Editar la línea ${label}`} disabled={busy}
+                onClick={() => openUnits(line.variant_id)}>
+                <span>{summary}</span>
+                <span className="pos-line-chevron" aria-hidden="true">▸</span>
+              </button>
+              {!open && <small className="pos-hint">{`Mínimo autorizado ${formatMoney(line.min_price_cents)}`}
+                {adjusted && ` · ajustado ${formatMoney(line.suggested_price_cents - line.unit_price_cents)} por debajo del sugerido`}</small>}
+              <button type="button" className="pos-remove" aria-label={`Quitar ${label}`} disabled={busy}
+                onClick={() => remove(line.variant_id)}>Quitar</button>
+            </div>;
+          })}</div>
+          <div className="pos-totals">
+            {cart.map(line => {
+              const identity = lineIdentity(line);
+              const battery = lineBattery(line);
+              const name = lineKind(line) === 'other' ? identity.name : `${battery?.brand} ${battery?.model}`;
+              return <div className="pos-row" key={line.variant_id}>
+                <span className="pos-hint">{`${line.quantity} × ${name}`}</span>
+                <span>{formatMoney(line.unit_price_cents * BigInt(line.quantity))}</span>
+              </div>;
+            })}
+            <div className="pos-row pos-grand"><span>Total</span><span>{formatMoney(saleTotal)}</span></div>
+          </div>
+          <fieldset className="pos-payments">
+            <legend>{`Formas de pago · total ${formatMoney(saleTotal)}`}</legend>
+            <div className="pos-payment-methods">
+              {counterPaymentMethods.map(method => <label key={method} htmlFor={`pos-payment-${method}`}>
+                {paymentFields[method]}
+                <input id={`pos-payment-${method}`} inputMode="decimal" value={payDrafts[method]} disabled={busy}
+                  onChange={event => typePayment(method, event.target.value)} />
+              </label>)}
+            </div>
+            <div className="pos-pay-sum">
+              <span className="pos-pay-tags">
+                <span className={open.status === 'exact' ? 'pos-tag ok' : 'pos-tag short'}>{moneySumMessage(saleTotal, split)}</span>
+                {paidMethods.length > 1 && <span className="pos-chip">Mixto</span>}
+              </span>
+              <button type="button" className="pos-rest" disabled={busy || fillRemaining(split, saleTotal) === null}
+                onClick={rest}>Resto</button>
+            </div>
+          </fieldset>
+          <p className="pos-hint">Un solo monto es una venta normal; más de uno queda como Mixto. El QR es dinero electrónico: no es efectivo y no entra en la caja. Si la suma no es exactamente el total, el cobro queda deshabilitado.</p>
+          <div className="pos-customer">
+            {cart.length > 0 && !warrantySale && <p className="pos-hint">{posNoCustomerMessage}</p>}
+            <label htmlFor="pos-customer-name">Cliente
+              <input id="pos-customer-name" value={customer.name} disabled={busy} autoComplete="off" maxLength={120}
+                onChange={event => setCustomer({ ...customer, name: event.target.value })} />
+            </label>
+            <label htmlFor="pos-customer-phone">Teléfono
+              <input id="pos-customer-phone" inputMode="tel" value={customer.phone} disabled={busy} maxLength={40}
+                onChange={event => setCustomer({ ...customer, phone: event.target.value })} />
+            </label>
+            <label htmlFor="pos-customer-document">Documento
+              <input id="pos-customer-document" inputMode="numeric" value={customer.document} disabled={busy} maxLength={40}
+                onChange={event => setCustomer({ ...customer, document: event.target.value })} />
+            </label>
+            <label htmlFor="pos-customer-address" className="pos-address">Dirección o barrio
+              <input id="pos-customer-address" value={customer.address} disabled={busy}
+                maxLength={maxCustomerAddress} autoComplete="off"
+                onChange={event => setCustomer({ ...customer, address: event.target.value })} />
+            </label>
+          </div>
+          </div>
+          <div className="pos-rail-foot">
+            <button type="button" className="primary pos-charge" disabled={!canCharge} onClick={openConfirmation}>Cobrar y emitir garantía</button>
+            {editingLine === null && problem !== '' && <p className="pos-status" role="alert">{problem}</p>}
+            {hint !== '' && <p className="pos-hint" role="status">{hint}</p>}
+          </div>
+        </section>
+
+        <Drawer open={editingLine !== null} onClose={closeUnits} busy={busy}
+          className="pos-unit-drawer"
+          title={editingProduct ? 'Editar línea' : 'Editar unidad'}
+          closeLabel={editingProduct ? 'Cerrar la edición de la línea' : 'Cerrar la edición de la unidad'}
+          subtitle={editingLine === null ? undefined
+            : `${variantLabel(editingLine)} · línea ${cart.findIndex(line => line.variant_id === editingLine.variant_id) + 1} de ${cart.length}`}
+          footer={<button type="button" className="primary" disabled={busy} onClick={closeUnits}>Volver a la venta</button>}>
+          {editingLine !== null && (() => {
+            const line = editingLine;
+            const label = variantLabel(line);
+            const identity = lineIdentity(line);
+            const product = lineKind(line) === 'other';
+            const draft = draftFor(line);
+            const adjusted = line.suggested_price_cents > line.unit_price_cents;
+            return <>
+              {problem !== '' && <p className="pos-status" role="alert">{problem}</p>}
+              <div className="pos-drawer-tags">
+                <span className="pos-tag">{product ? identity.detail : unitCountText(line.units.length)}</span>
+                {!product && <span className="pos-tag">{`${serialsSummary(line)}`}</span>}
               </div>
               <div className="pos-line-controls">
                 <div className="pos-qty">
@@ -493,6 +709,10 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
                     onChange={event => typePrice(line, event.target.value)} />
                 </label>
               </div>
+              <p className="pos-hint pos-drawer-floor">
+                {`Mínimo autorizado ${formatMoney(line.min_price_cents)}`}
+                {adjusted && ` · ajustado ${formatMoney(line.suggested_price_cents - line.unit_price_cents)} por debajo del sugerido`}
+              </p>
               {!product && <>
                 <div className="pos-units">{line.units.map((unit, index) => <div className="pos-unit"
                   key={unitKey(line.variant_id, index)}>
@@ -529,75 +749,24 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
                     onClick={() => applyTerm(line, null)}>Sin garantía a todas</button>
                 </div>
               </>}
-              <small className="pos-hint">{`Mínimo autorizado ${formatMoney(line.min_price_cents)}`}
-                {adjusted && ` · ajustado ${formatMoney(line.suggested_price_cents - line.unit_price_cents)} por debajo del sugerido`}</small>
-              <button type="button" className="pos-remove" aria-label={`Quitar ${label}`} disabled={busy}
-                onClick={() => remove(line.variant_id)}>Quitar</button>
-            </div>;
-          })}</div>
-          <div className="pos-totals">
-            {cart.map(line => {
-              const identity = lineIdentity(line);
-              const battery = lineBattery(line);
-              const name = lineKind(line) === 'other' ? identity.name : `${battery?.brand} ${battery?.model}`;
-              return <div className="pos-row" key={line.variant_id}>
-                <span className="pos-hint">{`${line.quantity} × ${name}`}</span>
-                <span>{formatMoney(line.unit_price_cents * BigInt(line.quantity))}</span>
-              </div>;
-            })}
-            <div className="pos-row pos-grand"><span>Total</span><span>{formatMoney(saleTotal)}</span></div>
-          </div>
-          <fieldset className="pos-payments">
-            <legend>{`Formas de pago · total ${formatMoney(saleTotal)}`}</legend>
-            {counterPaymentMethods.map(method => <label key={method} htmlFor={`pos-payment-${method}`}>
-              {paymentFields[method]}
-              <input id={`pos-payment-${method}`} inputMode="decimal" value={payDrafts[method]} disabled={busy}
-                onChange={event => typePayment(method, event.target.value)} />
-            </label>)}
-          </fieldset>
-          <div className="pos-pay-sum">
-            <span className={open.status === 'exact' ? 'pos-tag ok' : 'pos-tag short'}>{moneySumMessage(saleTotal, split)}</span>
-            <button type="button" className="pos-rest" disabled={busy || fillRemaining(split, saleTotal) === null}
-              onClick={rest}>Resto</button>
-          </div>
-          <p className="pos-hint">Un solo monto es una venta normal; más de uno queda como Mixto. El QR es dinero electrónico: no es efectivo y no entra en la caja. Si la suma no es exactamente el total, el cobro queda deshabilitado.</p>
-          <div className="pos-customer">
-            {cart.length > 0 && !warrantySale && <p className="pos-hint">{posNoCustomerMessage}</p>}
-            <label htmlFor="pos-customer-name">Cliente
-              <input id="pos-customer-name" value={customer.name} disabled={busy} autoComplete="off" maxLength={120}
-                onChange={event => setCustomer({ ...customer, name: event.target.value })} />
-            </label>
-            <label htmlFor="pos-customer-phone">Teléfono
-              <input id="pos-customer-phone" inputMode="tel" value={customer.phone} disabled={busy} maxLength={40}
-                onChange={event => setCustomer({ ...customer, phone: event.target.value })} />
-            </label>
-            <label htmlFor="pos-customer-document">Documento
-              <input id="pos-customer-document" inputMode="numeric" value={customer.document} disabled={busy} maxLength={40}
-                onChange={event => setCustomer({ ...customer, document: event.target.value })} />
-            </label>
-            <label htmlFor="pos-customer-address" className="pos-address">Dirección o barrio
-              <input id="pos-customer-address" value={customer.address} disabled={busy}
-                maxLength={maxCustomerAddress} autoComplete="off"
-                onChange={event => setCustomer({ ...customer, address: event.target.value })} />
-            </label>
-          </div>
-          <button type="button" className="primary pos-charge" disabled={!canCharge} onClick={() => void charge()}>Cobrar y emitir garantía</button>
-          {problem !== '' && <p className="pos-status" role="alert">{problem}</p>}
-          {hint !== '' && <p className="pos-hint" role="status">{hint}</p>}
-        </section>
+            </>;
+          })()}
+        </Drawer>
 
-        {issued !== null && <section className="pos-issued" aria-labelledby="pos-issued-title">
-          <h3 id="pos-issued-title">Venta emitida</h3>
-          <span className="pos-issued-number">{`Venta #${issued.branch_sequence} · Garantía ${issued.warranty_number}`}</span>
-          <small><TransferDate value={issued.created_at} />
-            {` · ${issued.lines.length} ${issued.lines.length === 1 ? 'línea' : 'líneas'} · ${formatMoney(moneyCents(issued.total))}`}
-          </small>
-          <small>{paymentBreakdown(issued.payments)}</small>
-          <div className="pos-issued-actions">
-            <a className="primary pos-pdf" href={warrantyPath(issued.id)} download>Descargar PDF</a>
-          </div>
-        </section>}
       </aside>
     </div>
+
+    <ConfirmModal open={confirming} onClose={() => setConfirming(false)} title="Confirmar el cobro"
+      busy={busy} className="pos-confirm"
+      actions={<>
+        <button type="button" onClick={() => setConfirming(false)}>Cancelar</button>
+        <button type="button" className="primary" onClick={() => void confirmCharge()}>Cobrar y emitir garantía</button>
+      </>}>
+      <div className="pos-confirm-summary">
+        <p className="pos-confirm-total">{`Total ${formatMoney(saleTotal)} · ${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'} · ${unitCountText(unitsInSale)} · Cliente ${customerLabel(customer.name)}`}</p>
+        <p className="pos-confirm-pay">{paymentBreakdown(paidMethods)}</p>
+        <p className="pos-confirm-effect">{`Al confirmar se descuenta el stock de ${branch} y se emite la garantía.`}</p>
+      </div>
+    </ConfirmModal>
   </section>;
 }

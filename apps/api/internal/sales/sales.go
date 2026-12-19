@@ -1031,18 +1031,21 @@ func canonical(input CreateInput, admitPreVertical bool) (Payload, bool, error) 
 	return Payload{Payments: payments, Customer: customer, Lines: lines, Total: total}, preVertical, nil
 }
 
-// The admitted page sizes of the frozen read contract.
+// The admitted page sizes of the frozen read contract: 100 is additive beside the
+// original 10, 25 and 50.
 const (
-	pageSizeSmall  = 10
-	pageSizeMedium = 25
-	pageSizeLarge  = 50
+	pageSizeSmall   = 10
+	pageSizeMedium  = 25
+	pageSizeLarge   = 50
+	pageSizeHundred = 100
 )
 
 // ValidPage admits only the page and page size of the frozen read contract, so every
 // other value is refused before the database is touched.
 func ValidPage(page, pageSize int) bool {
 	return page >= 1 && page <= MaxPage &&
-		(pageSize == pageSizeSmall || pageSize == pageSizeMedium || pageSize == pageSizeLarge)
+		(pageSize == pageSizeSmall || pageSize == pageSizeMedium ||
+			pageSize == pageSizeLarge || pageSize == pageSizeHundred)
 }
 
 // validText keeps an optional filter inside the database's own text bounds.

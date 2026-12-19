@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "02-busqueda-primero.html",
+  "handoffs": {
+    "02-busqueda-primero.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-18T22:41:28.405Z",
+      "startedAt": "2026-12-18T22:41:37.658Z",
+      "implementedAt": "2026-12-19T00:14:42.335Z",
+      "feature": "odd/tasks/punto-de-venta-e-historial-redisenio-visual.md",
+      "note": "Implementado en la rama feat/punto-de-venta-e-historial-redisenio-visual: POS en dirección B y historial con drawer de detalle, overlays y 390; e2e de sales 26/26 y suite web 6206 verdes. Sin preview loopback corriendo."
+    }
+  }
+}

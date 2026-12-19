@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -113,13 +114,27 @@ function harness(options: { page?: (url: string) => Response | Promise<Response>
 }
 
 const cardOf = (title: string) => screen.getByRole('heading', { name: title }).closest('article')!;
-const cartLine = (label: string) => screen.getByLabelText(`Cantidad de ${label}`).closest('.pos-line') as HTMLElement;
+const cartLine = (label: string) =>
+  screen.getByRole('button', { name: `Quitar ${label}` }).closest('.pos-line') as HTMLElement;
+const unitTrigger = (label = 'CAR NS40ZL L') =>
+  screen.getByRole('button', { name: `Editar la línea ${label}` });
+const unitDialog = () => screen.getByRole('dialog', { name: /^Editar (unidad|línea)$/ });
+function openLine(label = 'CAR NS40ZL L') {
+  const open = screen.queryByRole('dialog');
+  if (open !== null) return open;
+  fireEvent.click(unitTrigger(label));
+  return unitDialog();
+}
+function closeLine() {
+  if (screen.queryByRole('dialog') !== null) fireEvent.keyDown(document, { key: 'Escape' });
+}
 const serialInput = (unit: number, label = 'CAR NS40ZL L') =>
   screen.getByLabelText(`Número de serie de la unidad ${unit} de ${label}`);
 const monthsInput = (unit: number, label = 'CAR NS40ZL L') =>
   screen.getByLabelText(`Garantía en meses de la unidad ${unit} de ${label}`);
-function typeSerial(serial = 'ABC123', unit = 1) {
-  fireEvent.change(serialInput(unit), { target: { value: serial } });
+function typeSerial(serial = 'ABC123', unit = 1, label = 'CAR NS40ZL L') {
+  openLine(label);
+  fireEvent.change(serialInput(unit, label), { target: { value: serial } });
 }
 async function ready(h: ReturnType<typeof harness>) {
   render(<PointOfSale csrf={csrf} branch="Sucursal A" brands={['CAR', 'HYBRID']} fetcher={h.fetcher} />);
@@ -138,6 +153,13 @@ function completeClient() {
   fireEvent.change(screen.getByLabelText('Documento'), { target: { value: '27.884.310' } });
 }
 const charge = () => screen.getByRole('button', { name: 'Cobrar y emitir garantía' });
+const chargeDialog = () => screen.getByRole('dialog', { name: 'Confirmar el cobro' });
+/** Presses the rail action and clicks the confirm action of the opened modal. */
+function submitCharge() {
+  fireEvent.click(charge());
+  const dialog = chargeDialog();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cobrar y emitir garantía' }));
+}
 
 describe('the counter catalogue', () => {
   it('shows every variant with its price and availability, and blocks the unpriced one', async () => {
@@ -172,6 +194,80 @@ describe('the counter catalogue', () => {
     await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales/sellable?search=NS40&polarity=R&page=1&page_size=10'));
   });
 
+  it('opens with the search-first shell, the quick kind toggle and compact result rows', async () => {
+    const h = harness();
+    await ready(h);
+    const search = screen.getByLabelText('Buscar batería');
+    expect(search).toHaveAttribute('type', 'search');
+    expect(screen.getByText(/agrega la primera coincidencia/))
+      .toHaveTextContent('/ enfoca ↵ agrega la primera coincidencia');
+    const kind = screen.getByRole('group', { name: 'Tipo de producto' });
+    expect(within(kind).getByRole('button', { name: 'Batería' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(kind).getByRole('button', { name: 'Otro producto' })).toHaveAttribute('aria-pressed', 'false');
+    const results = screen.getByRole('list', { name: 'Baterías que coinciden con la búsqueda' });
+    const rows = within(results).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAttribute('data-variant-id', '1');
+    expect(within(rows[0]).getByText('35 Ah')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('L')).toBeInTheDocument();
+  });
+
+  it('focuses the search field with / unless a field already holds the focus', async () => {
+    const h = harness();
+    await ready(h);
+    const search = screen.getByLabelText('Buscar batería');
+    const other = screen.getByRole('button', { name: 'Otro producto' });
+    other.focus();
+    fireEvent.keyDown(other, { key: '/' });
+    expect(search).toHaveFocus();
+
+    const brand = screen.getByLabelText('Marca');
+    brand.focus();
+    fireEvent.keyDown(brand, { key: '/' });
+    expect(brand).toHaveFocus();
+    expect(search).not.toHaveFocus();
+
+    const client = screen.getByLabelText('Cliente');
+    client.focus();
+    fireEvent.keyDown(client, { key: '/' });
+    expect(client).toHaveFocus();
+    expect(search).not.toHaveFocus();
+  });
+
+  it('adds the first sellable result when Enter is pressed in the search field', async () => {
+    const blockedFirst = { ...unpriced, variant_id: 1, catalog_entry_id: 4 };
+    const h = harness({ page: () => json(sellableBody([blockedFirst, item({ variant_id: 2, catalog_entry_id: 2 })])) });
+    await ready(h);
+    const search = screen.getByLabelText('Buscar batería');
+    search.focus();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+  });
+
+  it('keeps today behaviour when Enter in the search finds nothing sellable', async () => {
+    const h = harness({ page: () => json(sellableBody([unpriced])) });
+    render(<PointOfSale csrf={csrf} branch="Sucursal A" fetcher={h.fetcher} />);
+    await screen.findByRole('heading', { name: 'HYBRID BT54L' });
+    const search = screen.getByLabelText('Buscar batería');
+    search.focus();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.getByText(posEmptyCartMessage)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Cantidad de HYBRID BT54L L')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+  });
+
+  it('offers 100 per page in the pager while keeping the default of 10', async () => {
+    const h = harness();
+    await ready(h);
+    const size = screen.getByLabelText('Baterías por página');
+    expect(Array.from(size.querySelectorAll('option')).map(option => option.textContent))
+      .toEqual(['10', '25', '50', '100']);
+    expect(size).toHaveValue('10');
+    fireEvent.change(size, { target: { value: '100' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales/sellable?page=1&page_size=100'));
+  });
+
   it('states what could not be loaded when the catalogue read fails, and retries', async () => {
     let failing = true;
     const h = harness({ page: () => failing ? json('{"error":"service_unavailable"}', 503) : json(sellableBody()) });
@@ -185,19 +281,28 @@ describe('the counter catalogue', () => {
 });
 
 describe('the counter cart', () => {
-  it('adds a line from the catalogue and removes it again', async () => {
+  it('adds a line from the catalogue, shows its collapsed summary and removes it again', async () => {
     const h = harness();
     await ready(h);
     expect(screen.getByText(posEmptyCartMessage)).toBeInTheDocument();
     addToSale('CAR NS40ZL');
-    const line = cartLine('CAR NS40ZL L');
-    expect(within(line).getByLabelText('Cantidad de CAR NS40ZL L')).toHaveValue('1');
+    // Collapsed by default: the rail shows the line summary and no unit fields until the drawer opens.
+    const rail = cartLine('CAR NS40ZL L');
+    expect(within(rail).getByText(/1 unidad · 12 meses/)).toBeInTheDocument();
+    expect(within(rail).getByText(/0 de 1 con serie/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Número de serie de la unidad 1 de CAR NS40ZL L')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Garantía en meses de la unidad 1 de CAR NS40ZL L')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Precio unitario de CAR NS40ZL L')).not.toBeInTheDocument();
+    // The drawer edits the same line with the exact labels of today.
+    const dialog = openLine('CAR NS40ZL L');
+    expect(within(dialog).getByLabelText('Cantidad de CAR NS40ZL L')).toHaveValue('1');
     // One row per physical battery: the serial the seller reads and the term it carries.
-    expect(within(line).getByLabelText('Número de serie de la unidad 1 de CAR NS40ZL L')).toHaveValue('');
-    expect(within(line).getByLabelText('Garantía en meses de la unidad 1 de CAR NS40ZL L')).toHaveValue('12');
-    expect(within(line).getByText('12 meses')).toBeInTheDocument();
-    expect(within(line).getByLabelText('Precio unitario de CAR NS40ZL L')).toHaveValue('96.000,00');
-    expect(within(line).getByText(`Mínimo autorizado Bs 85.000,00`)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Número de serie de la unidad 1 de CAR NS40ZL L')).toHaveValue('');
+    expect(within(dialog).getByLabelText('Garantía en meses de la unidad 1 de CAR NS40ZL L')).toHaveValue('12');
+    expect(within(dialog).getByText('12 meses')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Precio unitario de CAR NS40ZL L')).toHaveValue('96.000,00');
+    expect(within(dialog).getByText(`Mínimo autorizado Bs 85.000,00`)).toBeInTheDocument();
+    closeLine();
     // One line per variant: adding again bumps the quantity.
     addToSale('CAR NS40ZL');
     expect(screen.getAllByLabelText(/^Cantidad de /)).toHaveLength(1);
@@ -208,11 +313,55 @@ describe('the counter cart', () => {
     expect(h.writes()).toHaveLength(0);
   });
 
+  it('opens the unit drawer from the collapsed summary, moves focus in, closes with Escape and returns it', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    const trigger = unitTrigger('CAR NS40ZL L');
+    expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = unitDialog();
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(within(dialog).getByRole('heading', { name: 'Editar unidad' })).toBeInTheDocument();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    // The close button dismisses it too and gives the focus back to the same trigger.
+    fireEvent.click(trigger);
+    const again = unitDialog();
+    fireEvent.click(within(again).getByRole('button', { name: 'Cerrar la edición de la unidad' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('edits serial, warranty and price in the drawer and returns the live total and summary to the rail', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    const totalRow = () => screen.getByText('Total').closest('.pos-grand') as HTMLElement;
+    expect(totalRow()).toHaveTextContent('Bs 96.000,00');
+    openLine('CAR NS40ZL L');
+    fireEvent.change(serialInput(1), { target: { value: 'ABC123' } });
+    fireEvent.change(monthsInput(1), { target: { value: '24' } });
+    fireEvent.change(screen.getByLabelText('Precio unitario de CAR NS40ZL L'),
+      { target: { value: '100.000,00' } });
+    expect(totalRow()).toHaveTextContent('Bs 100.000,00');
+    closeLine();
+    const rail = cartLine('CAR NS40ZL L');
+    expect(within(rail).getByText(/1 unidad · 24 meses/)).toBeInTheDocument();
+    expect(within(rail).getByText(/1 de 1 con serie/)).toBeInTheDocument();
+    expect(within(rail).getByText('Bs 100.000,00')).toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+  });
+
   it('draws one row per battery as the quantity of the line grows', async () => {
     const h = harness();
     await ready(h);
     addToSale('CAR NS40ZL');
-    const plus = within(cartLine('CAR NS40ZL L')).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' });
+    const dialog = openLine('CAR NS40ZL L');
+    const plus = within(dialog).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' });
     fireEvent.click(plus);
     fireEvent.click(plus);
     expect(screen.getAllByLabelText(/^Número de serie de la unidad \d de CAR NS40ZL L$/)).toHaveLength(3);
@@ -235,10 +384,11 @@ describe('the counter cart', () => {
     // The absence is named, never a zero-month term.
     const unit = monthsInput(1).closest('.pos-unit') as HTMLElement;
     expect(within(unit).getByText('Sin garantía')).toBeInTheDocument();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).lines).toEqual([
       { variant_id: 1, quantity: 1, unit_price: '96000.00',
@@ -252,15 +402,17 @@ describe('the counter cart', () => {
       { serial_number: 'ABC123', warranty_months: 24 }, { serial_number: 'ABC124', warranty_months: null }]) });
     await ready(h);
     addToSale('CAR NS40ZL');
-    fireEvent.click(within(cartLine('CAR NS40ZL L')).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
+    const dialog = openLine('CAR NS40ZL L');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
     fireEvent.change(serialInput(1), { target: { value: 'ABC123' } });
     fireEvent.change(serialInput(2), { target: { value: 'ABC124' } });
     fireEvent.change(monthsInput(1), { target: { value: '24' } });
     fireEvent.change(monthsInput(2), { target: { value: '' } });
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).lines).toEqual([
       { variant_id: 1, quantity: 2, unit_price: '96000.00', units: [
@@ -276,12 +428,15 @@ describe('the counter cart', () => {
     fireEvent.change(monthsInput(1), { target: { value: '0' } });
     expect(await screen.findByRole('alert')).toHaveTextContent(posWarrantyMessage);
     expect(monthsInput(1)).toHaveValue('0');
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
     expect(charge()).toBeDisabled();
+    openLine('CAR NS40ZL L');
     fireEvent.change(monthsInput(1), { target: { value: '24' } });
     await waitFor(() => expect(charge()).toBeEnabled());
     expect(monthsInput(1)).toHaveValue('24');
+    closeLine();
     expect(h.writes()).toHaveLength(0);
   });
 
@@ -290,21 +445,22 @@ describe('the counter cart', () => {
     const h = harness();
     await ready(h);
     addToSale('CAR NS40ZL');
-    fireEvent.click(within(cartLine('CAR NS40ZL L')).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
-    fireEvent.click(within(cartLine('CAR NS40ZL L')).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
-    const bulk = screen.getByLabelText('Plazo en meses para todas las unidades de CAR NS40ZL L');
+    const dialog = openLine('CAR NS40ZL L');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
+    const bulk = within(dialog).getByLabelText('Plazo en meses para todas las unidades de CAR NS40ZL L');
     fireEvent.change(bulk, { target: { value: '36' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar plazo a todas las unidades de CAR NS40ZL L' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Aplicar plazo a todas las unidades de CAR NS40ZL L' }));
     expect(monthsInput(1)).toHaveValue('36');
     expect(monthsInput(2)).toHaveValue('36');
     expect(monthsInput(3)).toHaveValue('36');
-    fireEvent.click(screen.getByRole('button', { name: 'Sin garantía a todas las unidades de CAR NS40ZL L' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sin garantía a todas las unidades de CAR NS40ZL L' }));
     expect(monthsInput(1)).toHaveValue('');
     expect(monthsInput(3)).toHaveValue('');
     expect(screen.getAllByText('Sin garantía').length).toBeGreaterThanOrEqual(3);
     // A single action that is refused says why and changes nothing.
     fireEvent.change(bulk, { target: { value: '0' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Aplicar plazo a todas las unidades de CAR NS40ZL L' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Aplicar plazo a todas las unidades de CAR NS40ZL L' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(posWarrantyMessage);
     expect(monthsInput(1)).toHaveValue('');
     expect(h.writes()).toHaveLength(0);
@@ -314,12 +470,14 @@ describe('the counter cart', () => {
     const h = harness();
     await ready(h);
     addToSale('CAR NS40ZL');
-    const price = () => within(cartLine('CAR NS40ZL L')).getByLabelText('Precio unitario de CAR NS40ZL L');
+    const dialog = openLine('CAR NS40ZL L');
+    const price = () => within(dialog).getByLabelText('Precio unitario de CAR NS40ZL L');
     fireEvent.change(price(), { target: { value: '84.000,00' } });
     expect(await screen.findByRole('alert')).toHaveTextContent(posPriceFloorMessage(8_500_000n));
     fireEvent.change(price(), { target: { value: '85.000,00' } });
     await waitFor(() => expect(within(cartLine('CAR NS40ZL L')).getByText('Bs 85.000,00')).toBeInTheDocument());
     typeSerial();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '85.000,00' } });
     expect(charge()).toBeEnabled();
@@ -348,13 +506,14 @@ describe('the counter units', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     const address = screen.getByLabelText('Dirección o barrio');
     expect(address).toHaveAttribute('maxLength', '200');
     fireEvent.change(address, { target: { value: 'Av. América 123' } });
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).customer).toEqual({
       name: 'Marta Giménez', phone: '381 555 0198', document: '27.884.310', address: 'Av. América 123',
@@ -368,11 +527,12 @@ describe('the counter units', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Dirección o barrio'), { target: { value: 'Av. América 123  ' } });
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).customer.address).toBe('Av. América 123');
   });
@@ -384,6 +544,7 @@ describe('the counter settlement', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     expect(charge()).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
@@ -393,11 +554,27 @@ describe('the counter settlement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
     expect(screen.getByLabelText('Transferencia')).toHaveValue('46.000,00');
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
+    expect(screen.getByText('Mixto', { exact: true })).toBeInTheDocument();
     expect(charge()).toBeEnabled();
 
     fireEvent.click(charge());
+    const confirm = chargeDialog();
+    expect(confirm).toHaveAttribute('aria-modal', 'true');
+    expect(confirm.contains(document.activeElement)).toBe(true);
+    expect(within(confirm).getByRole('heading', { name: 'Confirmar el cobro' })).toBeInTheDocument();
+    expect(within(confirm).getByText(/Total Bs 96\.000,00 · 1 línea · 1 unidad · Cliente Marta Giménez/))
+      .toBeInTheDocument();
+    expect(within(confirm).getByText('Mixto: Bs 50.000,00 efectivo + Bs 46.000,00 transferencia'))
+      .toBeInTheDocument();
+    expect(within(confirm).getByText('Al confirmar se descuenta el stock de Sucursal A y se emite la garantía.'))
+      .toBeInTheDocument();
+    // Opening the confirmation writes nothing: the POST leaves only when the seller confirms.
+    expect(h.writes()).toHaveLength(0);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cobrar y emitir garantía' }));
+
     const issued = await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(issued).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Venta emitida' })).toBeInTheDocument();
     expect(h.writes()).toHaveLength(1);
     expect(h.writes()[0].init).toMatchObject({ method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } });
@@ -408,10 +585,81 @@ describe('the counter settlement', () => {
         units: [{ serial_number: 'ABC123', warranty_months: 12 }] }],
     });
     // The issued sale carries its warranty number and its stable PDF download.
-    expect(screen.getByRole('link', { name: 'Descargar PDF' })).toHaveAttribute('href', '/api/sales/7/warranty.pdf');
+    const issuedRegion = screen.getByRole('region', { name: 'Venta emitida' });
+    expect(within(issuedRegion).getByRole('link', { name: 'Descargar PDF' }))
+      .toHaveAttribute('href', '/api/sales/7/warranty.pdf');
     expect(screen.getByText(/Mixto: Bs 50.000,00 efectivo \+ Bs 46.000,00 transferencia/)).toBeInTheDocument();
     // A new sale starts from an empty cart.
     expect(screen.getByText(posEmptyCartMessage)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Nueva venta' }));
+    expect(screen.queryByRole('region', { name: 'Venta emitida' })).not.toBeInTheDocument();
+  });
+
+  it('returns to the rail when the charge confirmation is cancelled, without writing the sale', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    typeSerial();
+    closeLine();
+    completeClient();
+    fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
+    const trigger = charge();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = chargeDialog();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(h.writes()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+  });
+
+  it('closes the charge confirmation with Escape, traps Tab and returns focus to the rail action', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    typeSerial();
+    closeLine();
+    completeClient();
+    fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
+    const trigger = charge();
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = chargeDialog();
+    const cancel = within(dialog).getByRole('button', { name: 'Cancelar' });
+    const confirm = within(dialog).getByRole('button', { name: 'Cobrar y emitir garantía' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    cancel.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(confirm).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(cancel).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(h.writes()).toHaveLength(0);
+  });
+
+  it('keeps the validation in the cart and opens no confirmation while the sale is not chargeable', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    typeSerial();
+    closeLine();
+    fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
+    expect(charge()).toBeDisabled();
+    expect(screen.getByText('Escribí el nombre del cliente: la garantía lo exige.')).toBeInTheDocument();
+    fireEvent.click(charge());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+    nameClient();
+    completeClient();
+    expect(charge()).toBeEnabled();
+    fireEvent.click(charge());
+    expect(chargeDialog()).toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
   });
 
   // S13: the counter collects by QR, alone or mixed with the other methods, and the charge
@@ -424,6 +672,7 @@ describe('the counter settlement', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     // The QR field carries its own amount: it is not cash and not a transfer.
     fireEvent.change(screen.getByLabelText('QR'), { target: { value: '46.000,00' } });
@@ -432,7 +681,7 @@ describe('the counter settlement', () => {
     fireEvent.change(screen.getByLabelText('QR'), { target: { value: '96.000,00' } });
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([{ method: 'qr', amount: '96000.00' }]);
     expect(screen.getByText(/QR: Bs 96\.000,00/)).toBeInTheDocument();
@@ -447,11 +696,12 @@ describe('the counter settlement', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
     fireEvent.change(screen.getByLabelText('QR'), { target: { value: '46.000,00' } });
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
     // The settlement travels in the frozen order cash, card, transfer, QR.
     expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([
@@ -465,13 +715,16 @@ describe('the counter settlement', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     expect(await screen.findByRole('alert')).toHaveTextContent(posMissingMessage(1_500_000n));
     // Nothing is lost: the line, its serial and the settlement stay as the seller wrote them.
     expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+    openLine('CAR NS40ZL L');
     expect(serialInput(1)).toHaveValue('ABC123');
+    closeLine();
     expect(screen.getByLabelText('Efectivo')).toHaveValue('96.000,00');
     expect(screen.queryByText(/Garantía 2-000126/)).not.toBeInTheDocument();
   });
@@ -481,15 +734,18 @@ describe('the counter settlement', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     // D8: the refusal says which battery, and it never reaches the screen as invalid.
     expect(await screen.findByRole('alert')).toHaveTextContent('El número de serie ABC123 ya se vendió: '
       + 'lo lleva la unidad 1 de CAR NS40ZL L. Corregí ese serial antes de cobrar. No se registró nada.');
     expect(screen.queryByText(salesErrorMessages.invalid_response)).not.toBeInTheDocument();
     expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+    openLine('CAR NS40ZL L');
     expect(serialInput(1)).toHaveValue('ABC123');
+    closeLine();
   });
 
   it('says the branch is frozen by an open settlement instead of reading as an outage', async () => {
@@ -499,14 +755,17 @@ describe('the counter settlement', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     expect(await screen.findByRole('alert')).toHaveTextContent(salesErrorMessages.branch_frozen);
     expect(screen.queryByText(salesErrorMessages.service_unavailable)).not.toBeInTheDocument();
     // Nada se pierde: la venta queda en la mano del que la estaba cobrando.
     expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+    openLine('CAR NS40ZL L');
     expect(serialInput(1)).toHaveValue('ABC123');
+    closeLine();
   });
 
   it('refuses to charge without a client name, and says why', async () => {
@@ -514,6 +773,7 @@ describe('the counter settlement', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
     expect(charge()).toBeDisabled();
     expect(screen.getByText('Escribí el nombre del cliente: la garantía lo exige.')).toBeInTheDocument();
@@ -557,7 +817,7 @@ describe('the counter sells both catalogue kinds', () => {
   const batteryPage = () => json(sellableBody([item()]));
   const kinds = (url: string) => url.includes('kind=other') ? json(productBody()) : batteryPage();
   const chooseKind = (kind: 'battery' | 'other') =>
-    fireEvent.change(screen.getByLabelText('Tipo de producto'), { target: { value: kind } });
+    fireEvent.click(screen.getByRole('button', { name: kind === 'other' ? 'Otro producto' : 'Batería' }));
 
   it('offers the product kind and sends a product line with the mandatory empty units array', async () => {
     const h = harness({ page: kinds, sale: () => soldProductBody(3) });
@@ -583,21 +843,23 @@ describe('the counter sells both catalogue kinds', () => {
     expect(within(line).getByText('Agua acidulada')).toBeInTheDocument();
     expect(within(line).getByText('volumen en L: 5 L')).toBeInTheDocument();
     expect(within(line).getByLabelText('Cantidad de Agua acidulada')).toHaveValue('1');
-    expect(within(line).getByLabelText('Precio unitario de Agua acidulada')).toHaveValue('1.900,00');
-    // A product line asks for no serial, no term and no bulk action.
-    expect(within(line).queryByLabelText(/Número de serie/)).not.toBeInTheDocument();
-    expect(within(line).queryByLabelText(/Garantía/)).not.toBeInTheDocument();
-    expect(within(line).queryByRole('button', { name: /Plazo para todas|Aplicar plazo|Sin garantía a todas/ }))
-      .not.toBeInTheDocument();
     expect(line.textContent).not.toMatch(/12 meses|Ah/);
+    const dialog = openLine('Agua acidulada');
+    expect(within(dialog).getByLabelText('Precio unitario de Agua acidulada')).toHaveValue('1.900,00');
+    // A product line asks for no serial, no term and no bulk action.
+    expect(within(dialog).queryByLabelText(/Número de serie/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Garantía/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Plazo para todas|Aplicar plazo|Sin garantía a todas/ }))
+      .not.toBeInTheDocument();
 
-    fireEvent.click(within(line).getByRole('button', { name: 'Sumar una unidad de Agua acidulada' }));
-    fireEvent.click(within(line).getByRole('button', { name: 'Sumar una unidad de Agua acidulada' }));
-    expect(within(line).getByLabelText('Cantidad de Agua acidulada')).toHaveValue('3');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sumar una unidad de Agua acidulada' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sumar una unidad de Agua acidulada' }));
+    expect(within(dialog).getByLabelText('Cantidad de Agua acidulada')).toHaveValue('3');
+    closeLine();
     nameClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '5.700,00' } });
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #127 · Garantía 2-000127');
     // The product travels as quantity plus the empty units array: no serial and no term.
     expect(JSON.parse(String(h.writes()[0].init.body))).toEqual({
@@ -612,22 +874,28 @@ describe('the counter sells both catalogue kinds', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     chooseKind('other');
     await screen.findByRole('heading', { name: 'Agua acidulada' });
     addToSale('Agua acidulada');
-    fireEvent.click(within(cartLine('Agua acidulada'))
+    const productDialog = openLine('Agua acidulada');
+    fireEvent.click(within(productDialog)
       .getByRole('button', { name: 'Sumar una unidad de Agua acidulada' }));
+    closeLine();
     // Both kinds render at once, every line by its own identity.
-    const battery = cartLine('CAR NS40ZL L');
-    expect(within(battery).getByLabelText('Número de serie de la unidad 1 de CAR NS40ZL L')).toHaveValue('ABC123');
-    expect(within(battery).getByLabelText('Garantía en meses de la unidad 1 de CAR NS40ZL L')).toHaveValue('12');
+    const batteryDialog = openLine('CAR NS40ZL L');
+    expect(within(batteryDialog).getByLabelText('Número de serie de la unidad 1 de CAR NS40ZL L'))
+      .toHaveValue('ABC123');
+    expect(within(batteryDialog).getByLabelText('Garantía en meses de la unidad 1 de CAR NS40ZL L'))
+      .toHaveValue('12');
+    closeLine();
     const product = cartLine('Agua acidulada');
     expect(within(product).getByText('volumen en L: 5 L')).toBeInTheDocument();
     expect(within(product).queryByLabelText(/Número de serie/)).not.toBeInTheDocument();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '99.800,00' } });
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #128 · Garantía 2-000128');
     expect(JSON.parse(String(h.writes()[0].init.body)).lines).toEqual([
       { variant_id: 1, quantity: 1, unit_price: '96000.00',
@@ -651,7 +919,7 @@ describe('the client belongs to the warranty', () => {
   const batteryPage = () => json(sellableBody([item()]));
   const kinds = (url: string) => url.includes('kind=other') ? json(productBody()) : batteryPage();
   const chooseKind = (kind: 'battery' | 'other') =>
-    fireEvent.change(screen.getByLabelText('Tipo de producto'), { target: { value: kind } });
+    fireEvent.click(screen.getByRole('button', { name: kind === 'other' ? 'Otro producto' : 'Batería' }));
   const nobody = { name: '', phone: '', document: '', address: '' };
   const sentCustomer = (h: ReturnType<typeof harness>) =>
     JSON.parse(String(h.writes()[0].init.body)).customer as Record<string, string>;
@@ -666,7 +934,7 @@ describe('the client belongs to the warranty', () => {
     expect(screen.getByText(posNoCustomerMessage)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '1.900,00' } });
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #127 · Garantía 2-000127');
     // The four keys are written empty: never omitted, never invented.
     expect(sentCustomer(h)).toEqual({ name: '', phone: '', document: '', address: '' });
@@ -677,11 +945,14 @@ describe('the client belongs to the warranty', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     chooseKind('other');
     await screen.findByRole('heading', { name: 'Agua acidulada' });
     addToSale('Agua acidulada');
-    fireEvent.click(within(cartLine('Agua acidulada'))
+    const productDialog = openLine('Agua acidulada');
+    fireEvent.click(within(productDialog)
       .getByRole('button', { name: 'Sumar una unidad de Agua acidulada' }));
+    closeLine();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '99.800,00' } });
     expect(charge()).toBeDisabled();
     expect(screen.getByText(posCustomerNameMessage)).toBeInTheDocument();
@@ -693,7 +964,7 @@ describe('the client belongs to the warranty', () => {
     expect(screen.getByText(posCustomerDocumentMessage)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Documento'), { target: { value: '27.884.310' } });
     expect(charge()).toBeEnabled();
-    fireEvent.click(charge());
+    submitCharge();
     await screen.findByText('Venta #128 · Garantía 2-000128');
     expect(sentCustomer(h)).toEqual({
       name: 'Marta Giménez', phone: '381 555 0198', document: '27.884.310', address: '',
@@ -706,14 +977,17 @@ describe('the client belongs to the warranty', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     expect(await screen.findByRole('alert'))
       .toHaveTextContent(`${posCustomerPhoneMessage} No se registró nada.`);
     // Nothing is lost: the sale stays in hand with its battery and its client.
     expect(cartLine('CAR NS40ZL L')).toBeInTheDocument();
+    openLine('CAR NS40ZL L');
     expect(serialInput(1)).toHaveValue('ABC123');
+    closeLine();
     expect(screen.getByLabelText('Cliente')).toHaveValue('Marta Giménez');
     expect(screen.queryByText(/Garantía 2-000126/)).not.toBeInTheDocument();
   });
@@ -724,9 +998,10 @@ describe('the client belongs to the warranty', () => {
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
+    closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '96.000,00' } });
-    fireEvent.click(charge());
+    submitCharge();
     expect(await screen.findByRole('alert')).toHaveTextContent('La garantía exige el cliente completo: '
       + 'faltan el teléfono y el documento. No se registró nada.');
     expect(h.writes()).toHaveLength(1);
@@ -743,5 +1018,117 @@ describe('the client belongs to the warranty', () => {
     // A battery sale does ask for a client, so it never claims the sale needs nobody.
     expect(screen.queryByText(posNoCustomerMessage)).not.toBeInTheDocument();
     expect(h.writes()).toHaveLength(0);
+  });
+});
+
+// T8 (S2): the narrow 390–767px counter and the accessibility pass. jsdom does not run the media
+// query, so the geometry, the 44px touch targets and the focus ring are pinned on the stylesheet
+// rules, and the secondary filter disclosure is exercised through the public control.
+describe('T8 narrow layout and accessibility (S2)', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/../../shared/point-of-sale.css`, 'utf8');
+  const narrowBlock = () => {
+    const sheet = styles();
+    const start = sheet.lastIndexOf('@media (max-width: 767px)');
+    expect(start).toBeGreaterThanOrEqual(0);
+    return sheet.slice(start);
+  };
+
+  it('collapses the secondary catalogue filters behind a 44px disclosure on narrow widths', async () => {
+    const h = harness();
+    await ready(h);
+    const toggle = screen.getByRole('button', { name: 'Filtros (3)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', 'pos-secondary-filters');
+    const filters = document.getElementById('pos-secondary-filters')!;
+    expect(filters).toHaveAttribute('data-open', 'false');
+    expect(within(filters).getByLabelText('Marca')).toBeInTheDocument();
+    expect(within(filters).getByLabelText('Capacidad')).toBeInTheDocument();
+    expect(within(filters).getByLabelText('Polaridad')).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(filters).toHaveAttribute('data-open', 'true');
+    // The existing filter contract keeps working while the disclosure is open.
+    fireEvent.change(within(filters).getByLabelText('Polaridad'), { target: { value: 'R' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales/sellable?polarity=R&page=1&page_size=10'));
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(filters).toHaveAttribute('data-open', 'false');
+  });
+
+  it('offers the disclosure only for the battery kind, never for products', async () => {
+    const h = harness();
+    await ready(h);
+    fireEvent.click(screen.getByRole('button', { name: 'Otro producto' }));
+    await screen.findByRole('heading', { name: 'Productos' });
+    expect(screen.queryByRole('button', { name: 'Filtros (3)' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Marca')).not.toBeInTheDocument();
+  });
+
+  it('stacks the counter in one column, collapses the filters and keeps 44px targets at 390', () => {
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.pos-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(narrow).toMatch(/\.pos-cart\s*\{[^}]*position:\s*static/);
+    expect(narrow).toMatch(/\.pos-secondary-filters\[data-open="false"\]\s*\{[^}]*display:\s*none/);
+    expect(narrow).toMatch(/\.pos-filter-toggle\s*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-result-row\s*\{[^}]*grid-template-areas:[^}]*main/);
+    expect(narrow).toMatch(/\.pos-remove\s*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-qty button\s*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-qty button\s*\{[^}]*min-width:\s*44px/);
+    expect(narrow).toMatch(/\.pos-line-summary[^{]*\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-panel \.pager \.page-controls button[\s\S]*?\{[^}]*min-height:\s*44px/);
+    expect(narrow).toMatch(/\.pos-panel \.pager \.current-page[^{]*\{[^}]*min-height:\s*44px/);
+  });
+
+  it('keeps the unit drawer and the charge confirmation full width and touch sized at 390', () => {
+    const narrow = narrowBlock();
+    expect(narrow).toMatch(/\.pos-unit-drawer[\s\S]*?\{[^}]*width:\s*100%/);
+    expect(narrow).toMatch(/\.pos-confirm[\s\S]*?\{[^}]*width:\s*100%/);
+    expect(narrow).toMatch(/\.point-of-sale \.ui-(drawer|modal) :is\(button, input, select, textarea\)[^{]*\{[^}]*min-height:\s*44px/);
+  });
+
+  it('raises the sticky cart rail above the fixed header while its drawer is open', () => {
+    const sheet = styles();
+    expect(sheet).toMatch(/\.pos-cart:has\(> \.ui-overlay-backdrop\)\s*\{[^}]*z-index:\s*61/);
+  });
+
+  it('keeps a visible focus ring, flips it on wine-filled actions, and honours reduced motion', () => {
+    const sheet = styles();
+    expect(sheet).toMatch(/\.point-of-sale :is\(button, input, select, textarea, a\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--wine\)/);
+    expect(sheet).toMatch(/\.point-of-sale :is\(button, a\)\.primary:focus-visible[\s\S]*?\{[^}]*outline-color:\s*#FFFFFF[^}]*outline-offset:\s*-4px/);
+    expect(sheet).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.point-of-sale \*/);
+    expect(sheet).toMatch(/\.point-of-sale \.ui-(drawer|modal) :is\(button, input, select, textarea, a\):focus-visible/);
+  });
+});
+
+// L14 (S2): with many lines in the rail the page must not grow without bound. The sticky rail is
+// capped to the viewport below the 56px fixed header and its body scrolls inside, keeping the
+// heading and the charge foot reachable; below 1100px the rail stacks static and uncapped, as the
+// artboard's `.cart-rail { max-height: none }` specifies.
+describe('L14 the cart rail is capped to the viewport (S2)', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/../../shared/point-of-sale.css`, 'utf8');
+  const queryBlock = (sheet: string, query: string) => {
+    const start = sheet.indexOf(query);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = sheet.indexOf('@media', start + query.length);
+    return sheet.slice(start, end === -1 ? undefined : end);
+  };
+
+  it('sticks the rail under the 56px header, caps its height and scrolls the rail body inside it', () => {
+    const sheet = styles();
+    // 56px header + 16px gap clears the fixed header while the page scrolls; the artboard's rail
+    // reserves the same 96px the closing rail does (top 72px + 24px bottom).
+    expect(sheet).toMatch(/\.pos-cart[^{]*\{[^}]*position:\s*sticky;[^}]*\btop:\s*72px;[^}]*max-height:\s*calc\(100vh - 96px\);[^}]*overflow:\s*hidden/);
+    // The inner panel becomes a flex column so the heading and the charge foot stay in view while
+    // the rail body takes the remaining height and scrolls vertically with no horizontal overflow.
+    expect(sheet).toMatch(/\.pos-cart > \.pos-panel\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*min-height:\s*0;[^}]*max-height:\s*100%;[^}]*overflow:\s*hidden/);
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden/);
+    expect(sheet).toMatch(/\.pos-rail-foot\s*\{[^}]*flex:\s*0 0 auto/);
+  });
+
+  it('stacks the rail static and uncapped below 1100px', () => {
+    const stacked = queryBlock(styles(), '@media (max-width: 1100px)');
+    expect(stacked).toMatch(/\.pos-cart\s*\{[^}]*position:\s*static;[^}]*max-height:\s*none;[^}]*overflow:\s*visible/);
+    expect(stacked).toMatch(/\.pos-cart > \.pos-panel\s*\{[^}]*max-height:\s*none;[^}]*overflow:\s*visible/);
+    expect(stacked).toMatch(/\.pos-rail-body\s*\{[^}]*overflow:\s*visible/);
   });
 });

@@ -330,18 +330,20 @@ func TestSaleListQuery(t *testing.T) {
 		want sales.ListQuery
 		ok   bool
 	}{
-		"defaults":   {"", sales.ListQuery{Page: 1, PageSize: 25}, true},
-		"all":        {"search=2-000001&payment_method=card&page=2&page_size=10", sales.ListQuery{Search: "2-000001", PaymentMethod: "card", Page: 2, PageSize: 10}, true},
-		"mixed":      {"payment_method=mixed", sales.ListQuery{PaymentMethod: "mixed", Page: 1, PageSize: 25}, true},
-		"transfer":   {"payment_method=transfer&page_size=50", sales.ListQuery{PaymentMethod: "transfer", Page: 1, PageSize: 50}, true},
-		"decoded":    {"search=Ana%20P%C3%A9rez", sales.ListQuery{Search: "Ana Pérez", Page: 1, PageSize: 25}, true},
-		"fifty":      {"page_size=50", sales.ListQuery{Page: 1, PageSize: 50}, true},
-		"bound_page": {"page=1000000", sales.ListQuery{Page: 1000000, PageSize: 25}, true},
-		// Only the frozen page sizes are admitted.
+		"defaults":      {"", sales.ListQuery{Page: 1, PageSize: 25}, true},
+		"all":           {"search=2-000001&payment_method=card&page=2&page_size=10", sales.ListQuery{Search: "2-000001", PaymentMethod: "card", Page: 2, PageSize: 10}, true},
+		"mixed":         {"payment_method=mixed", sales.ListQuery{PaymentMethod: "mixed", Page: 1, PageSize: 25}, true},
+		"transfer":      {"payment_method=transfer&page_size=50", sales.ListQuery{PaymentMethod: "transfer", Page: 1, PageSize: 50}, true},
+		"decoded":       {"search=Ana%20P%C3%A9rez", sales.ListQuery{Search: "Ana Pérez", Page: 1, PageSize: 25}, true},
+		"fifty":         {"page_size=50", sales.ListQuery{Page: 1, PageSize: 50}, true},
+		"page_size_100": {"page_size=100", sales.ListQuery{Page: 1, PageSize: 100}, true},
+		"bound_page":    {"page=1000000", sales.ListQuery{Page: 1000000, PageSize: 25}, true},
+		// The additive page size 100 is admitted beside 10, 25 and 50; any other value is refused.
 		"page_size_15":   {"page_size=15", sales.ListQuery{}, false},
 		"page_size_20":   {"page_size=20", sales.ListQuery{}, false},
 		"page_size_0":    {"page_size=0", sales.ListQuery{}, false},
-		"page_size_100":  {"page_size=100", sales.ListQuery{}, false},
+		"page_size_101":  {"page_size=101", sales.ListQuery{}, false},
+		"page_size_99":   {"page_size=99", sales.ListQuery{}, false},
 		"page_zero":      {"page=0", sales.ListQuery{}, false},
 		"page_bound":     {"page=1000001", sales.ListQuery{}, false},
 		"padded_page":    {"page=01", sales.ListQuery{}, false},
@@ -383,14 +385,18 @@ func TestSaleSellableQuery(t *testing.T) {
 		"defaults": {"", sales.SellableQuery{Page: 1, PageSize: 25}, true},
 		"all": {"search=ns40&brand=CAR&capacity=35&polarity=L&page=2&page_size=10", sales.SellableQuery{Search: "ns40",
 			Brand: "CAR", Capacity: "35", Polarity: "L", Page: 2, PageSize: 10}, true},
-		"fractional":   {"capacity=6.5", sales.SellableQuery{Capacity: "6.5", Page: 1, PageSize: 25}, true},
-		"polarity_r":   {"polarity=R", sales.SellableQuery{Polarity: "R", Page: 1, PageSize: 25}, true},
-		"page_size_50": {"page_size=50", sales.SellableQuery{Page: 1, PageSize: 50}, true},
+		"fractional":    {"capacity=6.5", sales.SellableQuery{Capacity: "6.5", Page: 1, PageSize: 25}, true},
+		"polarity_r":    {"polarity=R", sales.SellableQuery{Polarity: "R", Page: 1, PageSize: 25}, true},
+		"page_size_50":  {"page_size=50", sales.SellableQuery{Page: 1, PageSize: 50}, true},
+		"page_size_100": {"page_size=100", sales.SellableQuery{Page: 1, PageSize: 100}, true},
 		// The term is the seller's datum of the sale, so the catalogue never filters it.
 		"warranty_month": {"warranty_months=6", sales.SellableQuery{}, false},
 		"polarity":       {"polarity=X", sales.SellableQuery{}, false},
 		"capacity":       {"capacity=6,5", sales.SellableQuery{}, false},
 		"page_size":      {"page_size=20", sales.SellableQuery{}, false},
+		"page_size_15":   {"page_size=15", sales.SellableQuery{}, false},
+		"page_size_0":    {"page_size=0", sales.SellableQuery{}, false},
+		"page_size_101":  {"page_size=101", sales.SellableQuery{}, false},
 		"page_zero":      {"page=0", sales.SellableQuery{}, false},
 		"unknown":        {"min_price=1.00", sales.SellableQuery{}, false},
 		"duplicate":      {"brand=CAR&brand=CAR", sales.SellableQuery{}, false},
@@ -2037,9 +2043,13 @@ func TestSaleHTTPRefusals(t *testing.T) {
 	}
 	f.rejected(t, f.request(0, "POST", "/api/sales", saleBody(1, 1, "96000.00", 6)), 401, "unauthenticated")
 	// The reads are exact too.
-	f.rejected(t, f.request(2, "GET", "/api/sales?page_size=15", ""), 400, "invalid_request")
+	for _, path := range []string{"/api/sales?page_size=15", "/api/sales?page_size=0",
+		"/api/sales?page_size=101", "/api/sales/sellable?page_size=20",
+		"/api/sales/sellable?page_size=15", "/api/sales/sellable?page_size=0",
+		"/api/sales/sellable?page_size=101"} {
+		f.rejected(t, f.request(2, "GET", path, ""), 400, "invalid_request")
+	}
 	f.rejected(t, f.request(2, "GET", "/api/sales?payment_method=cheque", ""), 400, "invalid_request")
-	f.rejected(t, f.request(2, "GET", "/api/sales/sellable?page_size=20", ""), 400, "invalid_request")
 	f.rejected(t, f.request(2, "GET", "/api/sales/sellable?warranty_months=6", ""), 400, "invalid_request")
 }
 
@@ -2091,9 +2101,9 @@ func TestSaleHTTPHistoryPagination(t *testing.T) {
 		t.Fatalf("the newest row must be the last sale: %+v", first.Sales[0])
 	}
 	// A page beyond the last one is legitimately empty, and every admitted size works.
-	for _, size := range []string{"10", "25", "50"} {
+	for _, size := range []string{"10", "25", "50", "100"} {
 		page := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?page_size="+size, "")))
-		if page.PageSize != map[string]int{"10": 10, "25": 25, "50": 50}[size] || page.TotalSales != 3 {
+		if page.PageSize != map[string]int{"10": 10, "25": 25, "50": 50, "100": 100}[size] || page.TotalSales != 3 {
 			t.Fatalf("page size %s was not admitted: %+v", size, page)
 		}
 	}
@@ -2123,6 +2133,10 @@ func TestSaleHTTPSellable(t *testing.T) {
 	page := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable?page_size=10", "")))
 	if page.Page != 1 || page.PageSize != 10 || page.TotalVariants != variants || len(page.Items) != 10 {
 		t.Fatalf("the catalogue must page every variant and count them all: %+v", page)
+	}
+	hundred := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable?page_size=100", "")))
+	if hundred.Page != 1 || hundred.PageSize != 100 || hundred.TotalVariants != variants || len(hundred.Items) != 100 {
+		t.Fatalf("the additive page size 100 must be admitted by the catalogue: %+v", hundred)
 	}
 	// The first two rows are the two polarities of the priced battery, both sellable at
 	// the same pair.
