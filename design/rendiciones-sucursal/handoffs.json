@@ -1,5 +1,15 @@
 {
   "version": 1,
-  "chosen": null,
-  "handoffs": {}
+  "chosen": "01-bandeja-densa.html",
+  "handoffs": {
+    "01-bandeja-densa.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-19T21:04:14.989Z",
+      "startedAt": "2026-12-19T21:05:00.250Z",
+      "implementedAt": "2026-12-19T23:17:51.257Z",
+      "feature": "odd/tasks/rendiciones-sucursal-redisenio-visual.md",
+      "note": "Implementado en la rama feat/rendiciones-sucursal-redisenio-visual (commits e551ff2..e587bac): bandeja densa con búsqueda y filtros por estado con counts, pager 25/50/100, detalle lateral, picker de período en modal, rechazos en ConfirmModal y corrección de caja en Drawer, más 390 px. Verificado por verificador independiente: S1–S7 PASS."
+    }
+  }
 }

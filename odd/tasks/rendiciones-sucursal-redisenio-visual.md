@@ -1,6 +1,6 @@
 # Rediseño de Rendiciones de sucursal (bandeja, detalle y selectores de período)
 
-Estado: diseño (T1–T2) antes de la implementación (T3–T8); alcance limitado a las pantallas de sucursal. El rediseño de rendiciones del almacén (`#/rendiciones`) no se toca.
+Estado: implementación y verificación completas (T1–T9); publicación pendiente de decisión del humano. Alcance limitado a las pantallas de sucursal. El rediseño de rendiciones del almacén (`#/rendiciones`) no se toca.
 
 ## Specs
 
@@ -23,12 +23,12 @@ S7. La verificación cubre: rendiciones de sucursal paginadas y filtradas en el 
 - T1 | S1–S7 | route: writer | branch + this feature document | commit: docs(odd)
 - T2 | S2, S4 | route: writer (design) | sync of `design/system.md` + artboards in `design/rendiciones-sucursal/` + canvas | commit: docs(design) — done (2c24323, 1d21fb4)
 - T3 | S5 | route: writer | API: paged branch rendiciones history endpoint + tests | commit: feat(closings) — done (5d1eaf6)
-- T4 | S3, S5 | route: writer | branch rendiciones tray (dense table, search, status filters, pager 25/50/100) | commit: feat(web)
-- T5 | S2, S6 | route: writer | `#/rendicion` detail redesign with decision aside | commit: feat(web)
-- T6 | S4, S5 | route: writer | searchable period picker modal for `#/caja` and `#/metricas` | commit: feat(web)
-- T7 | S4 | route: writer | rejection of proposal and of correction in `ConfirmModal`; cash movement correction in `Drawer` | commit: feat(web)
-- T8 | S2, S7 | route: writer | 390 px layout and accessibility | commit: feat(web)
-- T9 | S7 | route: verifier | e2e verification and ODD close | commit: docs(odd)
+- T4 | S3, S5 | route: writer | branch rendiciones tray (dense table, search, status filters, pager 25/50/100) | commit: feat(web) — done (e551ff2)
+- T5 | S2, S6 | route: writer | `#/rendicion` detail redesign with decision aside | commit: feat(web) — done (f459fcd)
+- T6 | S4, S5 | route: writer | searchable period picker modal for `#/caja` and `#/metricas` | commit: feat(web) — done (f7e7c3c)
+- T7 | S4 | route: writer | rejection of proposal and of correction in `ConfirmModal`; cash movement correction in `Drawer` | commit: feat(web) — done (d872f22)
+- T8 | S2, S7 | route: writer | 390 px layout and accessibility | commit: feat(web) — done (7ae4999)
+- T9 | S7 | route: verifier | e2e verification and ODD close | commit: docs(odd) — done (83de02e e2e, e587bac correcciones)
 
 ## Log
 
@@ -59,3 +59,20 @@ L6 (evidencia de commits):
 - T2 → 2c24323 (re-sync del sistema de diseño) y 1d21fb4 (artboards, design.json, layout.json, handoffs.json con chosen = null).
 - T3 → 5d1eaf6 (`GET /api/closings/branch-history`: page_size exactamente 25/50/100, status incluido correction_pending, búsqueda literal en el servidor, status_counts, cut_at DESC + id DESC, autorización sólo de sucursal, `apps/api/docs/closings.md` actualizado; tests Go RED→GREEN, `./scripts/test-pg-fixture.sh run -- go -C apps/api test ./internal/httpapi ./internal/closings` PASS (314.837s + 72.320s), go vet y go build PASS).
 - Riesgo de carga de revisión: 4 commits, ~3965 líneas autoradas hasta ahora; sólo el commit de T3 es de 1143 líneas (por encima de la porción de ~400 líneas) — se registra que la forma de entrega se decide al publicar.
+
+L7 (evidencia de commits de implementación):
+
+- T4 → e551ff2 (bandeja de sucursal + cliente `branch-history` + montaje en `#/rendicion`; 1 443 líneas; `App.test.tsx` adaptado).
+- T5 → f459fcd (panel lateral de detalle rediseñado: saldos apilados, pestañas, decisión arriba).
+- T6 → f7e7c3c (`PeriodPicker` compartido con búsqueda; `#/caja` y `#/metricas`).
+- T7 → d872f22 (rechazos de propuesta y corrección en `ConfirmModal`; corrección de movimiento de caja en `Drawer`).
+- T8 → 7ae4999 (390/320 px, filtros colapsables, detalle a pantalla completa, accesibilidad).
+- T9 e2e → 83de02e (adaptación de los e2e de sucursal al montaje nuevo + `branch-tray.spec.ts` + period picker specs, corridos contra stack real).
+- Correcciones tras verificación independiente → e587bac (B1 stream de invalidación en vivo; B2 búsqueda por número `N`/`#N` y copy honesto; overlays compartidos con `.ui-overlay-adaptive` opt-in).
+
+L8 (veredicto de verificación independiente): S1–S7 PASS.
+
+- Evidencia: `npx vitest run src/features/closing src/shared src/app` 1290 passed; consumidores no pedidos del overlay, 102 files / 3965 passed con 1 archivo skipped preexistente; corridas Go con fixture `closings 127.806s` + `httpapi 337.460s` ok; e2e `e2e/closings e2e/cash e2e/metrics` 52 tests, 51 passed, 1 skipped preexistente (`metrics-consolidated/opens-the-screen.spec.ts:100`); 390/320 px medidos sin desborde horizontal.
+- Dos bloqueantes encontrados y corregidos antes del PASS: B1 (stream de invalidación en vivo perdido) y B2 (la búsqueda prometía lo que el servidor no hacía). Asesoramiento resuelto: reglas compartidas de overlay acotadas con opt-in.
+
+L9 (nota de carga de revisión): 13 commits, ~8 967 líneas autoradas en la rama de la feature; la forma de entrega (un solo PR o slices encadenados) es decisión del humano al publicar; nada fue pusheado y no se creó ningún PR.
