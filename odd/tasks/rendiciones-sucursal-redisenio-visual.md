@@ -1,0 +1,50 @@
+# Rediseño de Rendiciones de sucursal (bandeja, detalle y selectores de período)
+
+Estado: diseño (T1–T2) antes de la implementación (T3–T8); alcance limitado a las pantallas de sucursal. El rediseño de rendiciones del almacén (`#/rendiciones`) no se toca.
+
+## Specs
+
+S1. Sólo pantallas de sucursal: `#/rendicion`, y las pantallas de sucursal que el rediseño alcance (`#/caja`, `#/metricas` en su selector de período); el rediseño de rendiciones del almacén (`#/rendiciones`, `SettlementsScreen` → `ClosingWorkspace`) queda intacto. Pedido del humano, verbatim: «solo de las sucursales, en almacen ya esta rediseniado».
+
+S2. Todas las pantallas de rendiciones de la sucursal se rediseñan con la skill `/skill:design-taste-frontend`; los artboards viven bajo `design/rendiciones-sucursal/`. Pedido del humano, verbatim: «quiero rediseniar de nuevo con la skill /skill:design-taste-frontend, todas las pantallas correspondientes a "rendiciones" en sucursal».
+
+S3. La interfaz debe estar optimizada para 50–100+ rendiciones (filas densas, búsqueda, filtros, paginado y teclado donde aplique). Pedido del humano, verbatim: «en "rendiciones" va haber de muchisimas baterias como ser 100 o 50 asi que la interfaz tiene que estar optimizada para eso».
+
+S4. Evaluar qué pantallas pueden convertirse en modal o drawer y qué mejoras de UX/UI aplican; el resultado concreto son el selector de período en modal con búsqueda (S5), los rechazos en `ConfirmModal` y la corrección de movimientos de caja en `Drawer` (T7). Pedido del humano, verbatim: «Tambien valorar si hay pantallas que pueden convertirse en modal, algo que se pueda mejorar para tener UX UI».
+
+S5. Alcance elegido por el humano (L2), verbatim: «Bandeja de sucursal + detalle (incluye API): Nueva lista densa de rendiciones de la sucursal (búsqueda, filtros por estado, paginado 25/50/100) con endpoint backend de historial de sucursal, más el rediseño de #/rendicion como detalle y el selector de período en modal con búsqueda.» Esto es: bandeja de rendiciones de la sucursal con búsqueda, filtros de estado y páginas 25/50/100 respaldada por un endpoint nuevo de historial de sucursal; `#/rendicion` rediseñada como detalle; y el selector de período de `#/caja` y `#/metricas` reemplazado por un modal con búsqueda.
+
+S6. Los contratos del servidor para decidir una rendición quedan como están (aceptar, rechazar con motivo obligatorio, decisión de corrección, estado congelado de sucursal) y ninguna cifra de dinero ni kilogramo se agrega a otra rendición; la bandeja del almacén y `GET /api/closings/board` no cambian.
+
+S7. La verificación cubre: rendiciones de sucursal paginadas y filtradas en el servidor contra el servidor real, ausencia de regresiones en las decisiones de aceptar/rechazar/corrección, y el diseño angosto a 390 px.
+
+## Tasks
+
+- T1 | S1–S7 | route: writer | branch + this feature document | commit: docs(odd)
+- T2 | S2, S4 | route: writer (design) | sync of `design/system.md` + artboards in `design/rendiciones-sucursal/` + canvas | commit: docs(design)
+- T3 | S5 | route: writer | API: paged branch rendiciones history endpoint + tests | commit: feat(closings)
+- T4 | S3, S5 | route: writer | branch rendiciones tray (dense table, search, status filters, pager 25/50/100) | commit: feat(web)
+- T5 | S2, S6 | route: writer | `#/rendicion` detail redesign with decision aside | commit: feat(web)
+- T6 | S4, S5 | route: writer | searchable period picker modal for `#/caja` and `#/metricas` | commit: feat(web)
+- T7 | S4 | route: writer | rejection of proposal and of correction in `ConfirmModal`; cash movement correction in `Drawer` | commit: feat(web)
+- T8 | S2, S7 | route: writer | 390 px layout and accessibility | commit: feat(web)
+- T9 | S7 | route: verifier | e2e verification and ODD close | commit: docs(odd)
+
+## Log
+
+L1 (pedido del humano, verbatim):
+
+«si te pones al dia con los redisenios de UI, pero ahora quiero rediseniar de nuevo con la skill /skill:design-taste-frontend, todas las pantallas correspondientes a "rendiciones" en sucursal. Y tambien valorar si hay pantallas que pueden convertirse en modal, algo que se pueda mejorar para tener UX UI, ten en cuenta que en "rendiciones" va haber de muchisimas baterias como ser 100 o 50 asi que la interfaz tiene que estar optimizada para eso. Entonces exploremos y veamos como esta organizado "rendiciones" en el sucursal primero
+
+solo de las sucursales, en almacen ya esta rediseniado»
+
+L2 (decisión de alcance del humano, 2026-12-19, verbatim): «Bandeja de sucursal + detalle (incluye API): Nueva lista densa de rendiciones de la sucursal (búsqueda, filtros por estado, paginado 25/50/100) con endpoint backend de historial de sucursal, más el rediseño de #/rendicion como detalle y el selector de período en modal con búsqueda.»
+
+L3 (exploración registrada):
+
+- Rutas: `#/rendiciones` es sólo del almacén (`ClosingWorkspace`, `apps/web/src/features/closing/ui.tsx`, ~2277 líneas), `apps/web/src/app/routes.ts:180-185`, `apps/web/src/app/screens.tsx:129-132`; ya rediseñada en `design/rendiciones-almacen/` (tablero `03-bandeja-de-rendiciones.html` implementado). `#/rendicion` es sólo de sucursal (`SettlementDecisionScreen` → `ClosingDecision`, `apps/web/src/features/closing/ClosingDecision.tsx`, 830 líneas), `apps/web/src/app/routes.ts:186-190`, `apps/web/src/app/screens.tsx:134-137`. `#/caja` (`routes.ts:231`, `screens.tsx:169`, `apps/web/src/features/closing/Cash.tsx`) y `#/metricas` (`routes.ts:238`, `screens.tsx:173`, `apps/web/src/features/closing/Metrics.tsx`) también son de sucursal.
+- Sin bandeja ni historial de rendiciones en sucursal: `ClosingDecision` llama `api.history(request.branch, 1, 25)` y elige la fila viva o si no la más nueva (`ClosingDecision.tsx:138-143`); no hay lista de rendiciones de la sucursal en la UI. El cliente expone `history(branch, page, pageSize)` (`apps/web/src/features/closing/api.ts:1446-1452`, `closingHistoryPath` en `api.ts:1272`) y `board(page, pageSize, status?)` sólo para almacén (`api.ts:1455-1464`, `closingBoardPath` en `api.ts:1286`); las rutas Go (`apps/api/internal/httpapi/closings.go:203-231`) registran colección (`closingsCollectionPath`), `closingsBoardPath` y detalle, pero ningún endpoint de historial filtrado por estado y paginado propio de la sucursal.
+- Selectores de período sin búsqueda: `<select id="cash-period">` sobre las ventanas publicadas (`Cash.tsx:464-478`) y `<select id="metrics-period">` sobre los períodos publicados (`Metrics.tsx:408-419`). En caja, el libro trunca a los 500 movimientos más nuevos con aviso visible (`Cash.tsx:612-615`).
+- Corrección y rechazo en línea: la corrección de un movimiento de caja se hace en el rail con un formulario en línea (`Cash.tsx:632-659`); el rechazo de la propuesta (`ClosingDecision.tsx:789-800`) y el de una corrección (`ClosingDecision.tsx:456-467`) se despliegan en línea con su motivo.
+- Primitivas compartidas de superposición: `Drawer` (`apps/web/src/shared/ui/Drawer.tsx:30`), `ConfirmModal` (`apps/web/src/shared/ui/ConfirmModal.tsx:21`), `Pager` (`apps/web/src/shared/ui/Pager.tsx:8`), `useDialogFocus` (`apps/web/src/shared/ui/useDialogFocus.ts:10`) y `overlay.css` (`.ui-drawer` `min(440px, 100%)` en `overlay.css:8`, `.ui-drawer-wide` en `:13`, `.ui-modal` `min(400px, 100%)` en `:29`).
+- `design/system.md` desactualizado respecto de los artboards de diciembre: cabecera con sync 2026-11-23 (`design/system.md:3`), última sección de sync 2026-12-04 (`design/system.md:341`), último toque 2026-12-16 (`274c391`); sus fuentes siguen nombrando `apps/web/src/closings.css` y `apps/web/src/catalog-prices.css` (`design/system.md:14-20`) aunque el CSS vive en `apps/web/src/features/closing/closings.css` y `apps/web/src/shared/catalog-prices.css`, y no hay referencias a `features/` en el documento.
