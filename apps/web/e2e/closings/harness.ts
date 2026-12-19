@@ -352,6 +352,50 @@ export async function closingHistory(session: Session, branch: number,
     closings: answer.closings.map(withFund) };
 }
 
+/** Una fila de la bandeja de la sucursal (`GET /api/closings/branch-history`): su estado y su marca. */
+export interface BranchHistoryRow {
+  readonly id: number;
+  readonly branch_location_id: number;
+  readonly branch_name: string;
+  readonly status: ClosingStatus;
+  readonly period_start: string;
+  readonly cut_at: string;
+  readonly closed_at: string | null;
+  readonly pending_correction: boolean;
+}
+
+/** Los totales por estado que la bandeja publica para sus chips, sobre el alcance de la búsqueda. */
+export interface BranchHistoryCounts {
+  readonly open: number;
+  readonly proposed: number;
+  readonly rejected: number;
+  readonly closed: number;
+  readonly correction_pending: number;
+}
+
+/** Una página de la bandeja de la sucursal, con el total filtrado y los conteos de los chips. */
+export interface BranchHistoryPage {
+  readonly page: number;
+  readonly page_size: number;
+  readonly total_closings: number;
+  readonly status_counts: BranchHistoryCounts;
+  readonly closings: readonly BranchHistoryRow[];
+}
+
+/** Una página de la bandeja de la sucursal, con su filtro de estado y su búsqueda del servidor. */
+export async function branchHistory(session: Session, branch: number,
+  query: { readonly page?: number; readonly pageSize?: number;
+    readonly status?: string; readonly search?: string } = {}): Promise<BranchHistoryPage> {
+  const page = query.page ?? 1;
+  const pageSize = query.pageSize ?? 25;
+  let path = `/api/closings/branch-history?branch_location_id=${branch}&page=${page}&page_size=${pageSize}`;
+  if (query.status !== undefined) path += `&status=${encodeURIComponent(query.status)}`;
+  if (query.search !== undefined && query.search !== '') {
+    path += `&search=${encodeURIComponent(query.search)}`;
+  }
+  return read<BranchHistoryPage>(session, path);
+}
+
 /** El documento entero de una rendición, que es lo que cada operación vuelve a publicar. */
 export async function closingDocument(session: Session, id: number): Promise<ClosingDocument> {
   return withFund(await read<RawDocument>(session, `/api/closings/${id}`));
@@ -775,10 +819,35 @@ export async function openWarehouseSettlement(page: Page, name = knownBranchName
   await selectBranch(page, name);
 }
 
-/** La pantalla de la sucursal: la única rendición que puede decidir es la suya. */
-export async function openBranchDecision(page: Page): Promise<void> {
+/**
+ * La bandeja de la sucursal (S3, S5): `#/rendicion` monta la lista densa de sus rendiciones. Es el
+ * punto de partida de la pantalla de sucursal; el detalle se abre al lado, o a pantalla completa en
+ * el ancho angosto.
+ */
+export async function openBranchTray(page: Page): Promise<void> {
   await page.goto('/#/rendicion');
-  await expect(page.getByRole('heading', { level: 1, name: `Rendición de cuentas · ${knownBranchName}` }))
+  await expect(page.getByRole('heading', { level: 1, name: 'Rendiciones de la sucursal', exact: true }))
+    .toBeVisible();
+  await expect(page.getByText('SUCURSAL / RENDICIONES')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: `Bandeja de ${knownBranchName}`, exact: true }))
+    .toBeVisible();
+}
+
+/**
+ * La pantalla de la sucursal: la bandeja y, seleccionada, la rendición que la sucursal decide. Con el
+ * id de la rendición la prueba elige su fila como el operador; sin id deja que la bandeja seleccione
+ * la más reciente, que es la que trae el documento vivo.
+ */
+export async function openBranchDecision(page: Page, closingId?: number): Promise<void> {
+  await openBranchTray(page);
+  if (closingId !== undefined) {
+    const row = page.getByRole('button', { name: `Abrir rendición #${closingId}`, exact: true });
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.branch-detail-loading')).toHaveCount(0);
+  }
+  await expect(page.getByRole('heading', { level: 2, name: `Rendición de cuentas · ${knownBranchName}` }))
     .toBeVisible();
   await expect(page.getByText('SUCURSAL / RENDICIÓN DE CUENTAS')).toBeVisible();
 }

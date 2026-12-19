@@ -124,7 +124,7 @@ test('el Almacén corrige una línea de materiales y el acta firmada queda intac
       storageState: branchBSession });
     try {
       const branchPage = await branchContext.newPage();
-      await openBranchDecision(branchPage);
+      await openBranchDecision(branchPage, closed.id);
       await expect(statusTag(branchPage, 'Cerrada')).toBeVisible();
       await branchPage.getByRole('tab', { name: /^Correcciones/ }).click();
       const pendingPanel = pendingCorrectionPanel(branchPage);

@@ -34,7 +34,7 @@ test('la sucursal acepta la corrección de un cierre y el documento queda con el
       { reason, payload: { counted_cash: wire(corrected) } });
     expect(pending.status).toBe('proposed');
 
-    await openBranchDecision(page);
+    await openBranchDecision(page, closed.id);
     await expect(statusTag(page, 'Cerrada')).toBeVisible();
     // La corrección vive en su propia pestaña desde que la pantalla las separó (S16).
     await page.getByRole('tab', { name: /^Correcciones/ }).click();

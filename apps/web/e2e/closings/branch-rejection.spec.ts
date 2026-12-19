@@ -26,7 +26,7 @@ test('la sucursal rechaza la propuesta con su motivo y el cierre vuelve al Almac
     expect(proposed.status).toBe('proposed');
     const motive = uniqueText('Faltó contar la bodega');
 
-    await openBranchDecision(page);
+    await openBranchDecision(page, proposed.id);
     const answer = page.locator('section[aria-labelledby="closing-decision-answer"]');
     await answer.getByRole('button', { name: 'Rechazar la propuesta' }).click();
 

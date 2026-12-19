@@ -25,7 +25,7 @@ test('la sucursal acepta la propuesta, cierra la rendición y la existencia qued
     expect(proposed.status).toBe('proposed');
     const stockBefore = await stockOf(warehouse, knownBranchId);
 
-    await openBranchDecision(page);
+    await openBranchDecision(page, proposed.id);
     await expect(statusTag(page, 'Propuesta a la sucursal')).toBeVisible();
 
     // El acto: la sucursal acepta y cierra.
