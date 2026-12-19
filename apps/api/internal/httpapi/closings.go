@@ -54,6 +54,11 @@ const (
 	// every settlement with its count differences and cash difference. It is a literal path
 	// beside {id}, so it is never read as a settlement id and never captured by its detail route.
 	closingsBoardPath = closingsCollectionPath + "/board"
+	// closingsBranchHistoryPath is the branch-scoped history of the branch tray (S5): one
+	// newest-first page of one branch's rendiciones with server-side status filtering, pending
+	// correction marker, literal search and per-status chip totals. It is a literal path beside
+	// {id} like the warehouse board, so it is never read as a settlement id.
+	closingsBranchHistoryPath = closingsCollectionPath + "/branch-history"
 	// closingsCommissionPath is the commission rate of one branch. Its path is longer than a
 	// settlement id, so it can never be read as one nor collide with the literal suffix of a
 	// settlement operation.
@@ -204,6 +209,7 @@ func (a *API) closingRoutes(store *closings.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(closingsCollectionPath, a.closingCollection(store))
 	mux.HandleFunc(closingsBoardPath, a.closingBoard(store))
+	mux.HandleFunc(closingsBranchHistoryPath, a.closingBranchHistory(store))
 	mux.HandleFunc(closingsCommissionPath, a.closingSettings(store))
 	mux.HandleFunc(closingsCommissionsPath, a.closingCommissions(store))
 	mux.HandleFunc(closingsExpensesPath, a.closingExpenses(store))
@@ -3254,6 +3260,217 @@ func closingPageRecord(page closings.Page) (closingPageDTO, error) {
 	}
 	return closingPageDTO{Page: page.Page, PageSize: page.PageSize,
 		TotalClosings: page.TotalClosings, Closings: rows}, nil
+}
+
+// closingBranchHistoryQuery is the branch tray's history query: the branch is mandatory, the page
+// contract admits exactly 25, 50 and 100 rows, the status admits the four real states plus the
+// pending correction marker, and the search is the canonical decoded free text.
+type closingBranchHistoryQuery struct {
+	BranchID int64
+	Page     int
+	PageSize int
+	Status   string
+	Search   string
+}
+
+// closingBranchHistoryMaxSearch is the free-text bound of the branch tray's search.
+const closingBranchHistoryMaxSearch = 128
+
+// closingBranchHistoryPageSize admits exactly the 25, 50 and 100 rows per page of the branch tray.
+func closingBranchHistoryPageSize(size int64) bool {
+	return size == 25 || size == 50 || size == 100
+}
+
+// closingBranchHistoryQueryOf reads the branch history query: branch_location_id, page, page_size,
+// status and search, each at most once and in its canonical spelling. Numeric parameters stay raw
+// so an encoded digit is still not a number; only the free-text search is decoded. Unknown keys,
+// duplicates, empty values, malformed escapes, encoding aliases and values outside the contract
+// are rejections, never defaults.
+func closingBranchHistoryQueryOf(raw string) (closingBranchHistoryQuery, error) {
+	query := closingBranchHistoryQuery{Page: 1, PageSize: closingDefaultPageSize}
+	values, err := closingListQueryValues(raw)
+	if err != nil {
+		return query, closings.ErrInvalid
+	}
+	for key, value := range values {
+		switch key {
+		case "branch_location_id":
+			branch, err := closingPathID(value, closings.MaxBranchID)
+			if err != nil || branch < closingsFirstBranch {
+				return closingBranchHistoryQuery{}, closings.ErrInvalid
+			}
+			query.BranchID = branch
+		case "page":
+			page, err := closingPathID(value, closingMaxPage)
+			if err != nil {
+				return closingBranchHistoryQuery{}, closings.ErrInvalid
+			}
+			query.Page = int(page)
+		case "page_size":
+			size, err := closingPathID(value, 100)
+			if err != nil || !closingBranchHistoryPageSize(size) {
+				return closingBranchHistoryQuery{}, closings.ErrInvalid
+			}
+			query.PageSize = int(size)
+		case "status":
+			if !closings.ValidBranchHistoryStatus(value) || value == "" {
+				return closingBranchHistoryQuery{}, closings.ErrInvalid
+			}
+			query.Status = value
+		case "search":
+			decoded, err := url.QueryUnescape(value)
+			if err != nil || !utf8.ValidString(decoded) || strings.ContainsRune(decoded, 0) ||
+				decoded == "" || strings.TrimSpace(decoded) != decoded ||
+				utf8.RuneCountInString(decoded) > closingBranchHistoryMaxSearch {
+				return closingBranchHistoryQuery{}, closings.ErrInvalid
+			}
+			query.Search = decoded
+		default:
+			return closingBranchHistoryQuery{}, closings.ErrInvalid
+		}
+	}
+	// The branch is mandatory: this read is one branch's own history and never a listing of
+	// every branch at once.
+	if query.BranchID == 0 || query.Page < 1 || query.Page > closingMaxPage {
+		return closingBranchHistoryQuery{}, closings.ErrInvalid
+	}
+	return query, nil
+}
+
+// closingBranchHistoryRowDTO is one lightweight row of the branch history (S5): the identity and
+// period of the settlement, its state and the pending-correction marker the tray's chips and rows
+// read. The count sheet, the material sheet and the rounds belong to the single read.
+type closingBranchHistoryRowDTO struct {
+	ID                int64   `json:"id"`
+	BranchLocationID  int64   `json:"branch_location_id"`
+	BranchName        string  `json:"branch_name"`
+	Status            string  `json:"status"`
+	PeriodStart       string  `json:"period_start"`
+	CutAt             string  `json:"cut_at"`
+	ClosedAt          *string `json:"closed_at"`
+	PendingCorrection bool    `json:"pending_correction"`
+}
+
+// closingBranchHistoryStatusCountsDTO is the total of the branch's history by status for the tray's
+// filter chips. correction_pending is the orthogonal marker count beside the four real states.
+type closingBranchHistoryStatusCountsDTO struct {
+	Open              int64 `json:"open"`
+	Proposed          int64 `json:"proposed"`
+	Rejected          int64 `json:"rejected"`
+	Closed            int64 `json:"closed"`
+	CorrectionPending int64 `json:"correction_pending"`
+}
+
+// closingBranchHistoryDTO is one newest-first page of one branch's rendiciones, its filtered total
+// and the per-status totals of the search scope.
+type closingBranchHistoryDTO struct {
+	Page          int                                 `json:"page"`
+	PageSize      int                                 `json:"page_size"`
+	TotalClosings int64                               `json:"total_closings"`
+	StatusCounts  closingBranchHistoryStatusCountsDTO `json:"status_counts"`
+	Closings      []closingBranchHistoryRowDTO        `json:"closings"`
+}
+
+// closingBranchHistoryRecord admits only a complete branch history page: the branch tray's page
+// contract, non-negative totals, newest-first order with the id tiebreaker and rows whose identity,
+// period, state, closure and pending marker agree with the settlement vertical.
+func closingBranchHistoryRecord(page closings.BranchHistoryPage) (closingBranchHistoryDTO, error) {
+	unavailable := func() (closingBranchHistoryDTO, error) {
+		return closingBranchHistoryDTO{}, closings.ErrUnavailable
+	}
+	counts := page.StatusCounts
+	if page.Page < 1 || page.Page > closingMaxPage || page.TotalClosings < 0 ||
+		!closingBranchHistoryPageSize(int64(page.PageSize)) || len(page.Closings) > page.PageSize ||
+		(len(page.Closings) > 0 &&
+			int64(page.Page-1)*int64(page.PageSize)+int64(len(page.Closings)) > page.TotalClosings) ||
+		counts.Open < 0 || counts.Proposed < 0 || counts.Rejected < 0 || counts.Closed < 0 ||
+		counts.CorrectionPending < 0 {
+		return unavailable()
+	}
+	rows := make([]closingBranchHistoryRowDTO, 0, len(page.Closings))
+	for index, row := range page.Closings {
+		if row.ID < 1 || row.BranchID < closingsFirstBranch || row.BranchID > closings.MaxBranchID ||
+			row.BranchName == "" || !closingText(row.BranchName) || !row.Status.Valid() ||
+			(row.PendingCorrection && row.Status != closings.StatusClosed) {
+			return unavailable()
+		}
+		periodStart, ok := closingMoment(row.PeriodStart)
+		if !ok {
+			return unavailable()
+		}
+		cutAt, ok := closingMoment(row.CutAt)
+		if !ok || row.CutAt.Before(row.PeriodStart) {
+			return unavailable()
+		}
+		var closedAt *string
+		if row.Status == closings.StatusClosed {
+			if row.ClosedAt == nil {
+				return unavailable()
+			}
+			moment, ok := closingMoment(*row.ClosedAt)
+			if !ok {
+				return unavailable()
+			}
+			closedAt = &moment
+		} else if row.ClosedAt != nil {
+			return unavailable()
+		}
+		if index > 0 {
+			previous := page.Closings[index-1]
+			if previous.CutAt.Before(row.CutAt) ||
+				(previous.CutAt.Equal(row.CutAt) && previous.ID <= row.ID) {
+				return unavailable()
+			}
+		}
+		rows = append(rows, closingBranchHistoryRowDTO{ID: row.ID,
+			BranchLocationID: row.BranchID, BranchName: row.BranchName, Status: string(row.Status),
+			PeriodStart: periodStart, CutAt: cutAt, ClosedAt: closedAt,
+			PendingCorrection: row.PendingCorrection})
+	}
+	return closingBranchHistoryDTO{Page: page.Page, PageSize: page.PageSize,
+		TotalClosings: page.TotalClosings,
+		StatusCounts: closingBranchHistoryStatusCountsDTO{Open: counts.Open,
+			Proposed: counts.Proposed, Rejected: counts.Rejected, Closed: counts.Closed,
+			CorrectionPending: counts.CorrectionPending},
+		Closings: rows}, nil
+}
+
+// closingBranchHistory serves the branch tray's history (S5): a read-only GET over one branch's
+// rendiciones with the tray's page contract, server-side status filter (including the pending
+// correction marker), literal search and per-status chip totals. The store enforces the same
+// branch scope as the existing history: a branch reads only its own and the warehouse reads any.
+func (a *API) closingBranchHistory(store *closings.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !method(w, r, http.MethodGet) {
+			return
+		}
+		actor, ok := a.inventoryIdentity(w, r)
+		if !ok {
+			return
+		}
+		if r.URL.RawQuery == "" && r.URL.ForceQuery {
+			failure(w, 400, "invalid_request")
+			return
+		}
+		query, err := closingBranchHistoryQueryOf(r.URL.RawQuery)
+		if err != nil {
+			closingFailure(w, err)
+			return
+		}
+		page, err := store.BranchHistory(r.Context(), actor, closings.BranchHistoryQuery{
+			BranchID: query.BranchID, Page: query.Page, PageSize: query.PageSize,
+			Status: query.Status, Search: query.Search})
+		if err != nil {
+			closingFailure(w, err)
+			return
+		}
+		record, err := closingBranchHistoryRecord(page)
+		if err != nil {
+			closingFailure(w, err)
+			return
+		}
+		respond(w, 200, record)
+	}
 }
 
 // closingBoard serves the warehouse board across branches (S12): a read-only GET with the page

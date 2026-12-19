@@ -543,6 +543,225 @@ func (s *Store) Board(ctx context.Context, actor auth.Identity, status *Status, 
 	return result, nil
 }
 
+// BranchHistoryStatusCorrectionPending is the marker status the branch tray filters by: it is not a
+// stored state of the settlement, it selects the closed settlements that hold a correction waiting
+// for the branch's decision.
+const BranchHistoryStatusCorrectionPending = "correction_pending"
+
+// BranchHistoryStatusCounts is the total of the branch's history by status for the tray's filter
+// chips. CorrectionPending is the orthogonal marker count -- a closed settlement with a proposed
+// correction is also counted in Closed -- so every chip can read its total from one response.
+type BranchHistoryStatusCounts struct {
+	Open              int64
+	Proposed          int64
+	Rejected          int64
+	Closed            int64
+	CorrectionPending int64
+}
+
+// BranchHistoryRow is one lightweight row of the branch history: the identity and period of the
+// settlement, its state and whether it holds a correction waiting for the branch. It never unfolds
+// the count sheet, the material sheet or the rounds of the document.
+type BranchHistoryRow struct {
+	ID                int64
+	BranchID          int64
+	BranchName        string
+	Status            Status
+	PeriodStart       time.Time
+	CutAt             time.Time
+	ClosedAt          *time.Time
+	PendingCorrection bool
+}
+
+// BranchHistoryPage is one newest-first page of one branch's rendiciones, its filtered total and
+// the status totals of the search scope.
+type BranchHistoryPage struct {
+	Page          int
+	PageSize      int
+	TotalClosings int64
+	StatusCounts  BranchHistoryStatusCounts
+	Closings      []BranchHistoryRow
+}
+
+// BranchHistoryQuery is the branch-scoped history read: the branch to read, the page contract of
+// the branch tray (25, 50 and 100), the optional status filter and the optional literal search.
+type BranchHistoryQuery struct {
+	BranchID int64
+	Page     int
+	PageSize int
+	Status   string
+	Search   string
+}
+
+// ValidBranchHistoryStatus admits the optional status filter: absent, of the four real states of
+// the settlement or the pending correction marker.
+func ValidBranchHistoryStatus(status string) bool {
+	if status == "" || status == BranchHistoryStatusCorrectionPending {
+		return true
+	}
+	return Status(status).Valid()
+}
+
+// validBranchHistoryPageSize admits exactly the 25, 50 and 100 rows per page of the branch tray.
+func validBranchHistoryPageSize(pageSize int) bool {
+	return pageSize == 25 || pageSize == 50 || pageSize == 100
+}
+
+// validBranchHistorySearch admits the optional literal search: valid UTF-8, no NUL, at most 128
+// characters and canonical once trimmed, so a blank or padded search is never silently rewritten.
+func validBranchHistorySearch(search string) bool {
+	if search == "" {
+		return true
+	}
+	return validText(search, 128) && strings.TrimSpace(search) == search
+}
+
+func validBranchHistoryQuery(query BranchHistoryQuery) bool {
+	return query.BranchID >= firstBranchID && query.BranchID <= MaxBranchID &&
+		query.Page >= 1 && query.Page <= 1_000_000 &&
+		validBranchHistoryPageSize(query.PageSize) &&
+		ValidBranchHistoryStatus(query.Status) && validBranchHistorySearch(query.Search)
+}
+
+// branchHistorySearch is the literal search over the rendition's own identifying text and period:
+// the branch name and observation, the ISO date of each period instant and the database's own text
+// spelling of the instants, so a date fragment or a note finds the settlement without loading the
+// page first.
+const branchHistorySearch = `(l.name ILIKE $2 ESCAPE '\' OR c.observation ILIKE $2 ESCAPE '\'
+  OR to_char(c.period_start AT TIME ZONE 'UTC','YYYY-MM-DD') ILIKE $2 ESCAPE '\'
+  OR to_char(c.cut_at AT TIME ZONE 'UTC','YYYY-MM-DD') ILIKE $2 ESCAPE '\'
+  OR (c.closed_at IS NOT NULL AND to_char(c.closed_at AT TIME ZONE 'UTC','YYYY-MM-DD') ILIKE $2 ESCAPE '\')
+  OR c.period_start::text ILIKE $2 ESCAPE '\' OR c.cut_at::text ILIKE $2 ESCAPE '\'
+  OR (c.closed_at IS NOT NULL AND c.closed_at::text ILIKE $2 ESCAPE '\'))`
+
+// closingLiteralPattern escapes the wildcards of a literal search, so `%` and `_` match themselves.
+func closingLiteralPattern(search string) string {
+	if search == "" {
+		return ""
+	}
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search) + "%"
+}
+
+// BranchHistory reads one newest-first page of one branch's rendiciones with the branch tray's
+// server-side filters: the real status or the pending correction marker, and a literal search over
+// the rendition's own text and period. A branch reads only its own history and the warehouse reads
+// any branch, exactly like the existing branch history; an unknown branch does not exist and a
+// retired one is refused by name. The rows are read straight from the header and the pending marker
+// is one EXISTS per row, so the page never unfolds a whole settlement document.
+func (s *Store) BranchHistory(ctx context.Context, actor auth.Identity, query BranchHistoryQuery) (BranchHistoryPage, error) {
+	if ctx == nil || s == nil || s.pool == nil {
+		return BranchHistoryPage{}, ErrUnavailable
+	}
+	if !validBranchHistoryQuery(query) {
+		return BranchHistoryPage{}, ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := checkAccount(ctx, s.pool, actor); err != nil {
+		return BranchHistoryPage{}, err
+	}
+	if !warehouseAdmin(actor) && int64(actor.Location.ID) != query.BranchID {
+		return BranchHistoryPage{}, ErrForbidden
+	}
+	if err := checkBranch(ctx, s.pool, query.BranchID); err != nil {
+		return BranchHistoryPage{}, err
+	}
+	pattern := closingLiteralPattern(query.Search)
+	result := BranchHistoryPage{Page: query.Page, PageSize: query.PageSize,
+		Closings: make([]BranchHistoryRow, 0, query.PageSize)}
+	// One aggregate yields every status chip total of the search scope, independent of the selected
+	// status filter, so the tray never asks a second request per chip.
+	if err := s.pool.QueryRow(ctx, `SELECT
+  count(*) FILTER (WHERE c.status='open'),
+  count(*) FILTER (WHERE c.status='proposed'),
+  count(*) FILTER (WHERE c.status='rejected'),
+  count(*) FILTER (WHERE c.status='closed'),
+  count(*) FILTER (WHERE c.status='closed' AND EXISTS (
+    SELECT 1 FROM closing_corrections correction
+    WHERE correction.closing_id=c.id AND correction.status='proposed'))
+ FROM branch_closings c JOIN locations l ON l.id=c.branch_location_id
+ WHERE c.branch_location_id=$1 AND ($2::text='' OR `+branchHistorySearch+`)`,
+		int16(query.BranchID), pattern).Scan(&result.StatusCounts.Open,
+		&result.StatusCounts.Proposed, &result.StatusCounts.Rejected,
+		&result.StatusCounts.Closed, &result.StatusCounts.CorrectionPending); err != nil {
+		return BranchHistoryPage{}, fail(ctx)
+	}
+	switch query.Status {
+	case "":
+		result.TotalClosings = result.StatusCounts.Open + result.StatusCounts.Proposed +
+			result.StatusCounts.Rejected + result.StatusCounts.Closed
+	case BranchHistoryStatusCorrectionPending:
+		result.TotalClosings = result.StatusCounts.CorrectionPending
+	default:
+		switch Status(query.Status) {
+		case StatusOpen:
+			result.TotalClosings = result.StatusCounts.Open
+		case StatusProposed:
+			result.TotalClosings = result.StatusCounts.Proposed
+		case StatusRejected:
+			result.TotalClosings = result.StatusCounts.Rejected
+		case StatusClosed:
+			result.TotalClosings = result.StatusCounts.Closed
+		}
+	}
+	var filter *string
+	if query.Status != "" {
+		value := query.Status
+		filter = &value
+	}
+	rows, err := s.pool.Query(ctx, `SELECT c.id,c.branch_location_id,l.name,c.status,
+  c.period_start,c.cut_at,c.closed_at,
+  EXISTS (SELECT 1 FROM closing_corrections correction
+    WHERE correction.closing_id=c.id AND correction.status='proposed')
+ FROM branch_closings c JOIN locations l ON l.id=c.branch_location_id
+ WHERE c.branch_location_id=$1 AND ($2::text='' OR `+branchHistorySearch+`)
+   AND ($3::text IS NULL
+     OR ($3::text='correction_pending' AND EXISTS (
+       SELECT 1 FROM closing_corrections correction
+       WHERE correction.closing_id=c.id AND correction.status='proposed'))
+     OR ($3::text<>'correction_pending' AND c.status=$3))
+ ORDER BY c.cut_at DESC, c.id DESC LIMIT $4 OFFSET $5`,
+		int16(query.BranchID), pattern, filter, query.PageSize,
+		int64(query.Page-1)*int64(query.PageSize))
+	if err != nil {
+		return BranchHistoryPage{}, fail(ctx)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row BranchHistoryRow
+		var statusText string
+		if err := rows.Scan(&row.ID, &row.BranchID, &row.BranchName, &statusText,
+			&row.PeriodStart, &row.CutAt, &row.ClosedAt, &row.PendingCorrection); err != nil {
+			return BranchHistoryPage{}, fail(ctx)
+		}
+		row.Status = Status(statusText)
+		if row.ID < 1 || row.BranchID < firstBranchID || row.BranchID > MaxBranchID ||
+			row.BranchName == "" || !row.Status.Valid() ||
+			row.PeriodStart.IsZero() || row.CutAt.IsZero() || row.CutAt.Before(row.PeriodStart) ||
+			(row.PendingCorrection && row.Status != StatusClosed) {
+			return BranchHistoryPage{}, ErrUnavailable
+		}
+		if row.Status == StatusClosed {
+			if row.ClosedAt == nil {
+				return BranchHistoryPage{}, ErrUnavailable
+			}
+		} else if row.ClosedAt != nil {
+			return BranchHistoryPage{}, ErrUnavailable
+		}
+		if previous := len(result.Closings) - 1; previous >= 0 &&
+			(result.Closings[previous].CutAt.Before(row.CutAt) ||
+				(result.Closings[previous].CutAt.Equal(row.CutAt) &&
+					result.Closings[previous].ID <= row.ID)) {
+			return BranchHistoryPage{}, ErrUnavailable
+		}
+		result.Closings = append(result.Closings, row)
+	}
+	if rows.Err() != nil {
+		return BranchHistoryPage{}, fail(ctx)
+	}
+	return result, nil
+}
+
 // validHistoryPage admits the read contract's page: one to a million, with one of the frozen page
 // sizes of every history of this installation.
 func validHistoryPage(page, pageSize int) bool {
