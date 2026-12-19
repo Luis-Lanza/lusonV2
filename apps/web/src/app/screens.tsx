@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import AccountAdministration from '../features/admin/AccountAdministration';
+import BranchClosings from '../features/closing/BranchClosings';
 import Cash from '../features/closing/Cash';
 import CashCategories from '../features/closing/CashCategories';
 import CatalogBatteries from '../features/catalog/CatalogBatteries';
@@ -7,7 +8,6 @@ import CatalogOtherProducts from '../features/catalog/CatalogOtherProducts';
 import CatalogPrices from '../features/catalog/CatalogPrices';
 import CatalogSectionBoundary from '../features/catalog/CatalogSectionBoundary';
 import CatalogSuppliers from '../features/catalog/CatalogSuppliers';
-import ClosingDecision from '../features/closing/ClosingDecision';
 import ClosingWorkspace from '../features/closing/ui';
 import Ledger from '../features/ledger/ui';
 import Metrics from '../features/closing/Metrics';
@@ -132,7 +132,7 @@ export function SettlementsScreen({ context }: ScreenProps) {
 }
 
 export function SettlementDecisionScreen({ context }: ScreenProps) {
-  return <ClosingDecision key={`decision-${context.transferOwner}`} csrf={context.csrf}
+  return <BranchClosings key={`rendiciones-sucursal-${context.transferOwner}`} csrf={context.csrf}
     branch={context.identity.location.id} branchName={context.identity.location.name} />;
 }
 

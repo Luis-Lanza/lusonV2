@@ -36,6 +36,12 @@ export interface ClosingDecisionProps {
   /** The branch of the session itself: it is the only settlement this screen can reach. */
   branch: number;
   branchName: string;
+  /**
+   * The document the tray already read for its selected row (S5). When supplied the screen
+   * describes that document directly instead of reading the branch history again; the branch
+   * decision screen mounted on its own keeps reading its history exactly as before.
+   */
+  initialClosing?: Closing;
   fetcher?: typeof globalThis.fetch;
 }
 
@@ -68,11 +74,15 @@ function materialQuantityText(unit: ClosingMaterialUnit, milli: bigint): string 
  * motive and applies nothing. Every round stays legible, and outside `proposed` the screen is
  * read-only and says why.
  */
-export default function ClosingDecision({ csrf, branch, branchName, fetcher = globalThis.fetch }: ClosingDecisionProps) {
+export default function ClosingDecision({
+  csrf, branch, branchName, initialClosing, fetcher = globalThis.fetch,
+}: ClosingDecisionProps) {
   const api = useMemo(() => createClosingAPI(fetcher), [fetcher]);
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
+  const seeded = initialClosing !== undefined;
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'empty' | 'error'>(
+    seeded ? 'ready' : 'loading');
   const [revision, setRevision] = useState(0);
-  const [closing, setClosing] = useState<Closing | null>(null);
+  const [closing, setClosing] = useState<Closing | null>(initialClosing ?? null);
   // The two tabs are navigation over one document, never two decisions (S10).
   const [tab, setTab] = useState<ClosingTab>('caja');
   const [motive, setMotive] = useState('');
@@ -107,11 +117,16 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
   // The settlement the warehouse opens or proposes arrives on the branch's own stream (058): the
   // screen reads its history and its document again instead of waiting for a reload, so the notice
   // of the frozen branch and the acceptance appear in place (S10).
-  useEffect(() => subscribeClosingInvalidation(() => {
-    if (!mounted.current || lifetime.current.signal.aborted) return;
-    if (answering.current) { waiting.current = true; return; }
-    setRevision(value => value + 1);
-  }), []);
+  useEffect(() => {
+    // A document the tray supplied is read and refreshed by the tray itself; the standalone
+    // decision screen keeps following the branch stream as it always did.
+    if (seeded) return;
+    return subscribeClosingInvalidation(() => {
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      if (answering.current) { waiting.current = true; return; }
+      setRevision(value => value + 1);
+    });
+  }, [seeded]);
 
   // A hint that arrived while the branch was answering is applied as soon as the answer is out of the
   // way -- the motive cleared or the request finished -- exactly once, so a settlement the warehouse
@@ -128,6 +143,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
   // is a new read of the branch's own history and a repaint is none.
   const request = useMemo(() => ({ branch, generation: revision }), [branch, revision]);
   useEffect(() => {
+    if (seeded) return;
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     setPhase('loading'); setProblem(''); setStatus('');
@@ -157,7 +173,7 @@ export default function ClosingDecision({ csrf, branch, branchName, fetcher = gl
       }
     })();
     return () => controller.abort();
-  }, [api, request]);
+  }, [api, request, seeded]);
 
   function apply(document: Closing) {
     setClosing(document);

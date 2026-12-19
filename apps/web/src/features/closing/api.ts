@@ -10,7 +10,8 @@
 import { LosslessNumber, parse as parseJSON } from 'lossless-json';
 import { parseInventory, queryURL, validSearch, type Inventory } from '../../domains/model';
 import {
-  canonicalCorrectionBody, closingCataloguePageParams, closingCataloguePageSize, closingCents,
+  canonicalCorrectionBody, closingBranchHistoryPageSizes, closingBranchHistoryStatuses,
+  closingCataloguePageParams, closingCataloguePageSize, closingCents,
   closingCountRequestLines, closingDecisionPayload,
   closingEvidenceTypes, closingMaterialMilli, closingMaterialQuantityIsCanonical,
   closingMaterialUnitOf, closingMovementKinds,
@@ -18,7 +19,10 @@ import {
   closingMaxID, closingMaxMaterialID, closingMaxPage, closingPageSizes,
   closingRail, closingSignedCents, closingStatuses,
   closingFirstBranch, closingMaxBranch,
-  type Closing, type ClosingBoardPage, type ClosingBoardRow, type ClosingCataloguePage,
+  type Closing, type ClosingBoardPage, type ClosingBoardRow,
+  type ClosingBranchHistoryCounts, type ClosingBranchHistoryPage, type ClosingBranchHistoryRow,
+  type ClosingBranchHistoryStatus,
+  type ClosingCataloguePage,
   type ClosingCatalogueVariant, type ClosingCorrection,
   type ClosingCorrectionEffect, type ClosingCorrectionKind,
   type ClosingCorrectionPayload, type ClosingCorrectionQuantity, type ClosingCorrectionStatus,
@@ -1114,6 +1118,75 @@ export function parseClosingPage(raw: string): ClosingPage {
   return Object.freeze({ page, page_size, total_closings, closings: Object.freeze(closings) });
 }
 
+const branchHistoryRowKeys = ['id', 'branch_location_id', 'branch_name', 'status',
+  'period_start', 'cut_at', 'closed_at', 'pending_correction'] as const;
+const branchHistoryCountKeys = ['open', 'proposed', 'rejected', 'closed',
+  'correction_pending'] as const;
+
+/**
+ * One row of the branch tray history (S5): identity, branch, state and instants with the same
+ * shapes the settlement document publishes, plus the pending-correction marker that is true only
+ * on a closed settlement waiting for the branch's answer. A row is read whole and nothing else.
+ */
+function branchHistoryRow(value: unknown): ClosingBranchHistoryRow {
+  const record = fields(value, branchHistoryRowKeys);
+  const id = integer(record.id, 1, Number.MAX_SAFE_INTEGER);
+  const branch_location_id = integer(record.branch_location_id, closingFirstBranch, closingMaxBranch);
+  const branch_name = text(record.branch_name);
+  const state = status(record.status);
+  const period_start = timestamp(record.period_start);
+  const cut_at = timestamp(record.cut_at);
+  if (Date.parse(cut_at) < Date.parse(period_start)) return invalidResponse();
+  const closed_at = optionalTimestamp(record.closed_at);
+  if ((state === 'closed') !== (closed_at !== null)) return invalidResponse();
+  if (typeof record.pending_correction !== 'boolean') return invalidResponse();
+  if (record.pending_correction && state !== 'closed') return invalidResponse();
+  return Object.freeze({ id, branch_location_id, branch_name, status: state,
+    period_start, cut_at, closed_at, pending_correction: record.pending_correction });
+}
+
+/**
+ * Parses one newest-first page of one branch's history (S5): the frozen 25/50/100 page contract,
+ * the per-status totals of the search scope and every lightweight row validated on its own, in the
+ * cut-at/id order the endpoint promises.
+ */
+export function parseClosingBranchHistoryPage(raw: string): ClosingBranchHistoryPage {
+  const record = fields(decode(raw), ['page', 'page_size', 'total_closings', 'status_counts',
+    'closings']);
+  const page = integer(record.page, 1, closingMaxPage);
+  const page_size = integer(record.page_size, 25, 100);
+  if (!closingBranchHistoryPageSizes.includes(page_size)) return invalidResponse();
+  const total_closings = integer(record.total_closings, 0, Number.MAX_SAFE_INTEGER);
+  const countsRecord = fields(record.status_counts, branchHistoryCountKeys);
+  const counts = {
+    open: integer(countsRecord.open, 0, Number.MAX_SAFE_INTEGER),
+    proposed: integer(countsRecord.proposed, 0, Number.MAX_SAFE_INTEGER),
+    rejected: integer(countsRecord.rejected, 0, Number.MAX_SAFE_INTEGER),
+    closed: integer(countsRecord.closed, 0, Number.MAX_SAFE_INTEGER),
+    correction_pending: integer(countsRecord.correction_pending, 0, Number.MAX_SAFE_INTEGER),
+  } as ClosingBranchHistoryCounts;
+  if (!Array.isArray(record.closings) || record.closings.length > page_size) {
+    return invalidResponse();
+  }
+  if (record.closings.length > 0
+    && (page - 1) * page_size + record.closings.length > total_closings) {
+    return invalidResponse();
+  }
+  let previousCut = Number.POSITIVE_INFINITY;
+  let previousID = Number.POSITIVE_INFINITY;
+  const closings = record.closings.map(entry => {
+    const row = branchHistoryRow(entry);
+    const cut = Date.parse(row.cut_at);
+    // Newest first by cut instant, the newer settlement first when two share one instant.
+    if (cut > previousCut || (cut === previousCut && row.id > previousID)) return invalidResponse();
+    previousCut = cut;
+    previousID = row.id;
+    return row;
+  });
+  return Object.freeze({ page, page_size, total_closings,
+    status_counts: Object.freeze(counts), closings: Object.freeze(closings) });
+}
+
 const boardRowKeys = ['id', 'branch_location_id', 'branch_name', 'status', 'period_start',
   'cut_at', 'closed_at', 'count_differences', 'cash_difference'] as const;
 
@@ -1273,6 +1346,33 @@ export function closingHistoryPath(branch: number, page: number, pageSize: numbe
   const scope = branchID(branch);
   if (!validClosingHistoryQuery(page, pageSize)) return invalidPayload();
   return `/api/closings?branch_location_id=${scope}&page=${page}&page_size=${pageSize}`;
+}
+
+export function validClosingBranchHistoryQuery(page: number, pageSize: number,
+  status?: ClosingBranchHistoryStatus): boolean {
+  return Number.isInteger(page) && page >= 1 && page <= closingMaxPage
+    && Number.isInteger(pageSize) && closingBranchHistoryPageSizes.includes(pageSize)
+    && (status === undefined || closingBranchHistoryStatuses.includes(status));
+}
+
+/**
+ * The branch tray's history query (S5): the branch is mandatory, the page contract is 25/50/100
+ * and both filters are optional and token-exact. The search travels trimmed and never blank.
+ */
+export function closingBranchHistoryPath(branch: number, page: number, pageSize: number,
+  status?: ClosingBranchHistoryStatus, search?: string): string {
+  const scope = branchID(branch);
+  if (!validClosingBranchHistoryQuery(page, pageSize, status)) return invalidPayload();
+  let path = `/api/closings/branch-history?branch_location_id=${scope}&page=${page}&page_size=${pageSize}`;
+  if (status !== undefined) path += `&status=${status}`;
+  if (search !== undefined && search !== '') {
+    if (typeof search !== 'string' || search.trim() !== search || search === ''
+      || !validSearch(search)) {
+      return invalidPayload();
+    }
+    path += `&search=${encodeURIComponent(search)}`;
+  }
+  return path;
 }
 
 export function validClosingBoardQuery(page: number, pageSize: number,
@@ -1448,6 +1548,24 @@ export function createClosingAPI(fetch: typeof globalThis.fetch = globalThis.fet
       try { path = closingHistoryPath(branch, page, pageSize); } catch { throw new ClosingAPIError('invalid_request', null); }
       const parsed = await send('GET', path, 200, parseClosingPage, null, '', signal);
       if (parsed.page !== page || parsed.page_size !== pageSize) throw new ClosingAPIError('invalid_response', 200);
+      return parsed;
+    },
+
+    /**
+     * One branch's own tray history (S5): one newest-first page of its rendiciones with the
+     * server-side status filter, literal search and per-status chip totals.
+     */
+    async branchHistory(branch: number, page: number, pageSize: number,
+      status?: ClosingBranchHistoryStatus, search?: string,
+      signal?: AbortSignal): Promise<ClosingBranchHistoryPage> {
+      let path: string;
+      try { path = closingBranchHistoryPath(branch, page, pageSize, status, search); }
+      catch { throw new ClosingAPIError('invalid_request', null); }
+      const parsed = await send('GET', path, 200, parseClosingBranchHistoryPage, null, '', signal);
+      if (parsed.page !== page || parsed.page_size !== pageSize
+        || parsed.closings.some(row => row.branch_location_id !== branch)) {
+        throw new ClosingAPIError('invalid_response', 200);
+      }
       return parsed;
     },
 
