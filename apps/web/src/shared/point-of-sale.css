@@ -103,6 +103,9 @@
 .pos-message button { min-width: 44px; min-height: 44px; border-color: var(--muted); }
 /* Cart and settlement: always beside the catalogue on wide counters. */
 .pos-cart { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }
+/* The sticky rail opens a stacking context: while its unit drawer is open, raise the rail
+   above the fixed application header so the drawer backdrop and controls receive the pointer. */
+.pos-cart:has(> .ui-overlay-backdrop) { z-index: 61; }
 .pos-lines { display: grid; gap: 0; }
 .pos-line { display: grid; gap: 6px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
 .pos-line:last-child { border-bottom: 0; }

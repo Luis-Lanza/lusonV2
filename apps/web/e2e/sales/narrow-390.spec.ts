@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   addBattery, arrangeCustomer, arrangeSale, arrangeSellableBattery, branchA, chargeButton, chargeDialog,
   closeSaleDetail, closeUnitEditor, counterCart, expect, fillCustomer, findBattery, historyRow,
@@ -33,6 +33,14 @@ const boxOf = (element: Element): Box => {
   return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
     width: rect.width, height: rect.height };
 };
+
+/** Waits for the shared overlay's finite entrance animation to finish before measuring geometry. */
+async function settled(locator: Locator): Promise<void> {
+  await locator.evaluate(async element => {
+    await Promise.all(element.getAnimations().map(animation => animation.finished));
+    return true;
+  });
+}
 
 async function documentOverflow(page: Page): Promise<{ htmlClient: number; htmlScroll: number; bodyClient: number; bodyScroll: number }> {
   return page.evaluate(() => ({
@@ -130,6 +138,7 @@ async function assertPos(page: Page, api: Sessions, width: number, height: numbe
   const serial = uniqueSerial('ANG');
   await writeSerial(page, battery, serial);
   const drawer = await openUnitEditor(page, battery);
+  await settled(drawer);
   const drawerBox = await drawer.boundingBox();
   expect(drawerBox).not.toBeNull();
   expect(drawerBox!.width, 'el drawer de unidad no ocupa el ancho angosto').toBeGreaterThanOrEqual(width - 1);
@@ -162,6 +171,7 @@ async function assertPos(page: Page, api: Sessions, width: number, height: numbe
   await charge.click();
   const confirm = chargeDialog(page);
   await expect(confirm).toBeVisible();
+  await settled(confirm);
   await assertNoOverflow(page, width);
   const confirmBox = await confirm.boundingBox();
   expect(confirmBox).not.toBeNull();
@@ -256,6 +266,7 @@ async function assertHistory(page: Page, api: Sessions, width: number, height: n
 
   // El detalle se abre a pantalla completa en el drawer lateral y sus líneas se apilan sin scroll.
   const drawer = await openSaleDetail(page, sale.sequence);
+  await settled(drawer);
   const drawerBox = await drawer.boundingBox();
   expect(drawerBox).not.toBeNull();
   expect(drawerBox!.x).toBeGreaterThanOrEqual(-0.5);
@@ -279,6 +290,7 @@ async function assertHistory(page: Page, api: Sessions, width: number, height: n
   const modal = page.getByRole('dialog', { name: `Devolver la venta #${sale.sequence}` });
   await expect(modal).toBeVisible();
   await expect(modal.getByRole('button', { name: 'Devolver la venta entera' })).toBeVisible();
+  await settled(modal);
   await assertNoOverflow(page, width);
   const modalBox = await modal.boundingBox();
   expect(modalBox).not.toBeNull();

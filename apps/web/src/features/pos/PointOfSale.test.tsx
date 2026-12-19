@@ -1086,6 +1086,11 @@ describe('T8 narrow layout and accessibility (S2)', () => {
     expect(narrow).toMatch(/\.point-of-sale \.ui-(drawer|modal) :is\(button, input, select, textarea\)[^{]*\{[^}]*min-height:\s*44px/);
   });
 
+  it('raises the sticky cart rail above the fixed header while its drawer is open', () => {
+    const sheet = styles();
+    expect(sheet).toMatch(/\.pos-cart:has\(> \.ui-overlay-backdrop\)\s*\{[^}]*z-index:\s*61/);
+  });
+
   it('keeps a visible focus ring, flips it on wine-filled actions, and honours reduced motion', () => {
     const sheet = styles();
     expect(sheet).toMatch(/\.point-of-sale :is\(button, input, select, textarea, a\):focus-visible\s*\{[^}]*outline:\s*2px solid var\(--wine\)/);
