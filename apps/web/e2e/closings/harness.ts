@@ -498,12 +498,38 @@ export interface CashDraft {
   readonly contributed_cash: string;
   readonly closing_cash: string | null;
   readonly observation: string;
+  /** El borrador opcional del sobre: lo contado y lo que queda en el fondo de compras (S5, S6). */
+  readonly purchase_fund_counted?: string | null;
+  readonly purchase_fund_cash?: string | null;
 }
 
 /** El borrador de la caja: lo que el Almacén contó, el aporte, el fondo y la observación. */
 export async function saveCashDraft(warehouse: Session, id: number,
   draft: CashDraft): Promise<ClosingDocument> {
-  return withFund(await send<RawDocument>(warehouse, 'post', `/api/closings/${id}/cash`, draft, 200));
+  const body = {
+    counted_cash: draft.counted_cash,
+    contributed_cash: draft.contributed_cash,
+    closing_cash: draft.closing_cash,
+    observation: draft.observation,
+    ...(draft.purchase_fund_counted !== undefined
+      ? { purchase_fund_counted: draft.purchase_fund_counted } : {}),
+    ...(draft.purchase_fund_cash !== undefined
+      ? { purchase_fund_cash: draft.purchase_fund_cash } : {}),
+  };
+  return withFund(await send<RawDocument>(warehouse, 'post', `/api/closings/${id}/cash`, body, 200));
+}
+
+/** Una línea contada de la planilla de stock: la variante y su entero de unidades. */
+export interface ClosingStockCount {
+  readonly variant_id: number;
+  readonly counted_quantity: number;
+}
+
+/** El conteo de la planilla de stock: lo contado del corte, línea por línea, y nada más. */
+export async function countStock(warehouse: Session, id: number,
+  lines: readonly ClosingStockCount[]): Promise<ClosingDocument> {
+  return withFund(await send<RawDocument>(warehouse, 'post', `/api/closings/${id}/count`,
+    { lines }, 200));
 }
 
 /**
@@ -757,6 +783,74 @@ export async function arrangeUsedPurchase(warehouse: Session, branch: Session,
     paid_transfer: '0.00',
   }, 201);
   return model;
+}
+
+/** Los centavos de una compra de chatarra: kilogramos con tres decimales por precio del kilo, redondeo half up. */
+function scrapAmountCents(kg: string, pricePerKg: string): number {
+  const match = /^(0|[1-9]\d*)\.(\d{3})$/.exec(kg);
+  if (match === null) throw new Error(`kilogramos fuera de su forma canónica: ${kg}`);
+  const kgMilli = BigInt(match[1]) * 1000n + BigInt(match[2]);
+  const priceCents = BigInt(centsOf(pricePerKg));
+  return Number((kgMilli * priceCents + 500n) / 1000n);
+}
+
+export interface ArrangedMaterialPurchase {
+  readonly model: string;
+  readonly materialId: number;
+  readonly materialName: string;
+  readonly usedUnits: number;
+  readonly usedUnitPrice: string;
+  readonly scrapKg: string;
+  readonly scrapPricePerKg: string;
+  readonly total: string;
+}
+
+/**
+ * Compra en un solo documento una usada de un modelo propio de la corrida y chatarra de un material,
+ * sembrando en el sobre del fondo de compras lo que falte para pagarla. Así el período tiene hechos
+ * reales de materiales en las dos unidades —unidades y kilogramos— y la planilla del cierre los publica.
+ */
+export async function arrangeMaterialPurchase(warehouse: Session, branch: Session,
+  branchId: number, options: {
+    readonly usedUnits?: number;
+    readonly usedUnitPrice?: string;
+    readonly materialId?: number;
+    readonly scrapKg?: string;
+    readonly scrapPricePerKg?: string;
+  } = {}): Promise<ArrangedMaterialPurchase> {
+  const model = `T9${stamp()}`;
+  const usedUnits = options.usedUnits ?? 1;
+  const usedUnitPrice = options.usedUnitPrice ?? '25000.00';
+  const materialId = options.materialId ?? 1;
+  const scrapKg = options.scrapKg ?? '12.500';
+  const scrapPricePerKg = options.scrapPricePerKg ?? '8000.00';
+  const totalCents = usedUnits * centsOf(usedUnitPrice) + scrapAmountCents(scrapKg, scrapPricePerKg);
+  const held = centsOf(await fundBalance(warehouse, branchId));
+  if (held < totalCents) {
+    await seedBranchFunds({
+      branchId, openingCash: '0.00', purchaseFund: wire(totalCents - held),
+      actorAccountId: warehouse.accountId,
+    });
+  }
+  const created = await send<{
+    readonly id: number;
+    readonly scrap_lines: readonly { readonly material_id: number; readonly name: string }[];
+  }>(branch, 'post', '/api/purchases', {
+    operation_key: `t9-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    note: '',
+    used_lines: [{ model, quantity: usedUnits, unit_price: usedUnitPrice }],
+    scrap_lines: [{ material_id: materialId, kg: scrapKg, price_per_kg: scrapPricePerKg }],
+    paid_cash: wire(totalCents),
+    paid_transfer: '0.00',
+  }, 201);
+  const scrap = created.scrap_lines.find(line => line.material_id === materialId);
+  if (scrap === undefined) {
+    throw new Error(`la compra #${created.id} no publicó la línea de chatarra ${materialId}`);
+  }
+  return {
+    model, materialId, materialName: scrap.name, usedUnits, usedUnitPrice,
+    scrapKg, scrapPricePerKg, total: wire(totalCents),
+  };
 }
 
 // ---------------------------------------------------------------------------------
