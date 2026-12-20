@@ -517,6 +517,40 @@ describe('the shelf of the quotation screen', () => {
     expect(screen.getByLabelText('Polaridad')).toHaveValue('');
   });
 
+  it('words the scope claim with the type filter, counters, search and battery filters', async () => {
+    const h = harness();
+    await branchScreen(h);
+    expect(screen.getByText(/El filtro por tipo/)).toHaveTextContent(
+      'El filtro por tipo, los contadores, la búsqueda y los filtros de batería (marca, capacidad y polaridad) '
+      + 'cubren todo el catálogo de Sucursal A, no sólo la página visible.');
+  });
+
+  it('words the empty state truthfully for battery-filter-only results while keeping the search wording', async () => {
+    const h = harness({ catalog: url => {
+      const query = new URL(url, 'http://localhost').searchParams;
+      if (query.get('brand') || query.get('search')) {
+        return catalogReply(url, [], 0, { battery: 0, other: 0 });
+      }
+      return catalogReply(url, [item()], 1, { battery: 1, other: 0 });
+    } });
+    await branchScreen(h, ['CAR']);
+    fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'CAR' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?brand=CAR&page=1&page_size=25'));
+    expect(await screen.findByText('Sin resultados para los filtros de batería (marca, capacidad y polaridad). '
+      + 'Probá ampliar la marca, la capacidad o la polaridad.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
+    expect(screen.queryByText(/Sin resultados para esta búsqueda/)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Buscar en el catálogo'), { target: { value: 'zzz' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?search=zzz&brand=CAR&page=1&page_size=25'));
+    expect(await screen.findByText('Sin resultados para esta búsqueda.')).toBeInTheDocument();
+    const empty = document.querySelector('.proformas-empty') as HTMLElement;
+    expect(within(empty).queryByText(/filtros de batería/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Limpiar búsqueda' })).toBeInTheDocument();
+  });
+
   it('keeps the chosen capacity selectable when the new page no longer holds it', async () => {
     const h = harness({ catalog: url => {
       const query = new URL(url, 'http://localhost').searchParams;

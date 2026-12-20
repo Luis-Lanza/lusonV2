@@ -186,6 +186,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   const totalOfCart = quoteTotal(cart);
   const unitsOfCart = quoteCount(cart);
   const branchName = quoted?.name ?? location.name;
+  const batteryFiltered = brand !== '' || capacity !== '' || polarity !== '';
 
   // The preview of the expiry: the document's own date is the server's clock, so this is a preview.
   const days = ((): number | null => {
@@ -377,7 +378,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           {warehouse && quoted !== null && <button type="button" className="proformas-quiet" disabled={busy}
             onClick={changeBranch}>Cambiar la sucursal</button>}
         </div>
-        <p className="proformas-scope proformas-scope-compact">El filtro por tipo, los contadores y la búsqueda cubren <strong>todo el catálogo de {branchName}</strong>, no sólo la página visible.</p>
+        <p className="proformas-scope proformas-scope-compact">El filtro por tipo, los contadores, la búsqueda y los filtros de batería (marca, capacidad y polaridad) cubren <strong>todo el catálogo de {branchName}</strong>, no sólo la página visible.</p>
         <div className="proformas-catalog-filters">
           <fieldset className="proformas-tabs" aria-label="Filtrar por tipo de producto">
             {kindTabs.map(option => <button type="button" key={option.value} aria-pressed={tab === option.value}
@@ -473,13 +474,14 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button>
         </p>}
         {state.phase === 'ready' && total === 0 && <div className="proformas-empty">
-          <p className="proformas-message">{search === '' && tab === 'all'
-            && brand === '' && capacity === '' && polarity === ''
+          <p className="proformas-message">{search === '' && tab === 'all' && !batteryFiltered
             ? `${branchName} no tiene productos en su lista.`
-            : `Sin resultados para esta búsqueda${tab === 'all' ? '' : tab === 'battery' ? ' en Baterías' : ' en Otros productos'}.`}</p>
+            : search === '' && batteryFiltered
+              ? `Sin resultados para los filtros de batería (marca, capacidad y polaridad)${tab === 'all' ? '' : tab === 'battery' ? ' en Baterías' : ' en Otros productos'}. Probá ampliar la marca, la capacidad o la polaridad.`
+              : `Sin resultados para esta búsqueda${tab === 'all' ? '' : tab === 'battery' ? ' en Baterías' : ' en Otros productos'}.`}</p>
           {search !== '' && <button type="button" disabled={busy}
             onClick={() => { setPageNumber(1); setSearch(''); }}>Limpiar búsqueda</button>}
-          {search === '' && (brand !== '' || capacity !== '' || polarity !== '')
+          {search === '' && batteryFiltered
             && <button type="button" disabled={busy}
               onClick={() => { setPageNumber(1); setBrand(''); setCapacity(''); setPolarity(''); }}>Limpiar filtros</button>}
         </div>}
