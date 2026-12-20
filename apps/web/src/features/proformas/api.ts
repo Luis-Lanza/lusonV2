@@ -6,7 +6,7 @@ import { createHttp, csrfTokenIsValid } from '../../shared/http';
 import {
   defaultQuotePageSize, maxQuoteID, maxQuoteLines, maxQuotePage, maxQuoteQuantity, maxValidDays,
   minValidDays, quoteCatalogAdmittedPageSizes, quotePageSizes, validQuoteSearch,
-  type CreateQuoteInput, type QuoteHistoryQuery, type QuoteKind, type QuotePolarity, type QuoteStatus,
+  type CreateQuoteInput, type QuoteHistoryQuery, type QuoteKind, type QuoteStatus,
   type VoidQuoteInput,
 } from './model';
 
@@ -67,8 +67,6 @@ export interface QuoteCatalogItem {
   readonly brand: string;
   /** The canonical capacity decimal of a battery; null for another product. */
   readonly capacity_ah: string | null;
-  /** The sorted polarity codes the entry holds; empty for another product. */
-  readonly polarities: readonly ('L' | 'R')[];
   readonly priced: boolean;
   readonly suggested_price: string | null;
   readonly min_price: string | null;
@@ -103,8 +101,6 @@ export interface QuoteCatalogQuery {
   readonly brand: string;
   /** The capacity decimal; empty is «todas». */
   readonly capacity: string;
-  /** L or R; empty is «todas». */
-  readonly polarity: QuotePolarity;
   readonly page: number;
   readonly page_size: number;
 }
@@ -319,29 +315,12 @@ function canonicalCapacity(value: unknown): string {
   return value;
 }
 
-function catalogPolarities(value: unknown, kind: QuoteKind): readonly ('L' | 'R')[] {
-  if (!Array.isArray(value)) return invalidResponse();
-  if (kind === 'other') {
-    if (value.length !== 0) return invalidResponse();
-    return Object.freeze([]);
-  }
-  if (value.length < 1 || value.length > 2) return invalidResponse();
-  const codes: ('L' | 'R')[] = [];
-  for (const [index, candidate] of value.entries()) {
-    if (candidate !== 'L' && candidate !== 'R') return invalidResponse();
-    if (index > 0 && candidate <= codes[index - 1]) return invalidResponse();
-    codes.push(candidate);
-  }
-  return Object.freeze(codes);
-}
-
 export function validQuoteCatalogQuery(query: QuoteCatalogQuery): boolean {
   if (typeof query.search !== 'string' || !validQuoteSearch(query.search)) return false;
   if (query.kind !== null && query.kind !== 'battery' && query.kind !== 'other') return false;
   if (typeof query.brand !== 'string' || !validQuoteSearch(query.brand)) return false;
   if (typeof query.capacity !== 'string'
     || (query.capacity !== '' && !validCatalogCapacity(query.capacity))) return false;
-  if (query.polarity !== '' && query.polarity !== 'L' && query.polarity !== 'R') return false;
   try { quoteBranch(query.branch); } catch { return false; }
   return Number.isInteger(query.page) && query.page >= 1 && query.page <= maxQuotePage
     && Number.isInteger(query.page_size) && quoteCatalogAdmittedPageSizes.includes(query.page_size);
@@ -364,7 +343,6 @@ export function quoteCatalogPath(query: QuoteCatalogQuery): string {
   if (query.kind !== null) params.set('kind', query.kind);
   if (query.brand !== '') params.set('brand', query.brand);
   if (query.capacity !== '') params.set('capacity', query.capacity);
-  if (query.polarity !== '') params.set('polarity', query.polarity);
   params.set('page', String(query.page));
   params.set('page_size', String(query.page_size));
   return '/api/proformas/catalog?' + params.toString();
@@ -407,7 +385,7 @@ export function quoteSheetPath(id: number): string {
 /** One entry of the branch catalogue: a pair, or the honest absence of both amounts. */
 function catalogItem(value: unknown): QuoteCatalogItem {
   const record = fields(value, ['catalog_entry_id', 'kind', 'name', 'detail', 'brand', 'capacity_ah',
-    'polarities', 'priced', 'suggested_price', 'min_price', 'available']);
+    'priced', 'suggested_price', 'min_price', 'available']);
   const catalog_entry_id = integer(record.catalog_entry_id, 1, maxQuoteID);
   const kind = quoteKindOf(record.kind);
   const brand = optionalText(record.brand, 128);
@@ -415,7 +393,6 @@ function catalogItem(value: unknown): QuoteCatalogItem {
   const capacity_ah = kind === 'other'
     ? (record.capacity_ah === null ? null : invalidResponse())
     : canonicalCapacity(record.capacity_ah);
-  const polarities = catalogPolarities(record.polarities, kind);
   if (typeof record.priced !== 'boolean') return invalidResponse();
   let suggested_price: string | null = null;
   let min_price: string | null = null;
@@ -429,7 +406,7 @@ function catalogItem(value: unknown): QuoteCatalogItem {
   }
   return Object.freeze({
     catalog_entry_id, kind, name: text(record.name), detail: text(record.detail),
-    brand, capacity_ah, polarities, priced: record.priced, suggested_price, min_price,
+    brand, capacity_ah, priced: record.priced, suggested_price, min_price,
     // A free quantity is a whole number and never a negative one; zero is a real answer.
     available: integer(record.available, 0, Number.MAX_SAFE_INTEGER),
   });
@@ -815,7 +792,7 @@ export function createProformasAPI(fetch: typeof globalThis.fetch = globalThis.f
       }
       // Any battery filter makes the matched set battery-only: the other counter is zero and
       // no row of another kind can appear, whatever kind the query asked for.
-      const batteryOnly = query.brand !== '' || query.capacity !== '' || query.polarity !== '';
+      const batteryOnly = query.brand !== '' || query.capacity !== '';
       if (batteryOnly && (page.counts.other !== 0
         || page.items.some(item => item.kind !== 'battery'))) {
         throw new ProformasAPIError('invalid_response', 200);

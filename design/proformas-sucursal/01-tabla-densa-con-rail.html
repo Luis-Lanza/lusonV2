@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Dirección 01 para el mostrador de proformas de sucursal: tabla densa de catálogo con filtro por tipo, búsqueda y filtros de batería (marca, capacidad y polaridad) en todo el catálogo, pager 25/50/100 y la cotización en un rail lateral de 400 px.">
+<meta name="description" content="Dirección 01 para el mostrador de proformas de sucursal: tabla densa de catálogo con filtro por tipo, búsqueda y filtros de batería (marca y capacidad) en todo el catálogo, pager 25/50/100 y la cotización en un rail lateral de 400 px.">
 <title>Proformas · Dirección 01 · Tabla densa con rail · Luson</title>
 <style>
 *{box-sizing:border-box}
@@ -82,7 +82,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
 .search-label{display:grid;gap:6px}
 .search-label input{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
 .search-hint{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none;line-height:1.45}
-.secondary-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-width:0}
+.secondary-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
 .secondary-filters select{width:100%;min-height:44px;padding:8px 10px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
 .filter-toggle{display:none}
 .table-wrap{max-height:560px;overflow:auto;border:1px solid var(--border);border-radius:4px;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page);min-width:0}
@@ -192,7 +192,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
   <section class="dir-note" aria-label="Nota de la dirección 01">
     <div class="row"><span class="tag">Dirección 01</span><p class="dir-title">Tabla densa con rail</p></div>
     <p><strong>Estrategia:</strong> el catálogo es una tabla densa de filas de 44 px que ocupa el ancho y la cotización vive en un rail fijo de 400 px. <strong>Tradeoff:</strong> es lo más rápido para recorrer 100+ baterías sin perder la cotización de vista; el costo es que el rail angosto muestra pocas líneas de una proforma de 190 y obliga a desplazarlo.</p>
-    <p><strong>Semántica del catálogo:</strong> el filtro por tipo, los contadores, la búsqueda y los filtros de batería (marca, capacidad y polaridad) cubren todo el catálogo, no la página cargada. <code>GET /api/proformas/catalog</code> acepta <code>kind</code>, <code>brand</code>, <code>capacity</code>, <code>polarity</code>, contadores por tipo y páginas 25/50/100: la UI pide cada página al servidor y nunca filtra sólo la página visible.</p>
+    <p><strong>Semántica del catálogo:</strong> el filtro por tipo, los contadores, la búsqueda y los filtros de batería (marca y capacidad) cubren todo el catálogo, no la página cargada. <code>GET /api/proformas/catalog</code> acepta <code>kind</code>, <code>brand</code>, <code>capacity</code>, contadores por tipo y páginas 25/50/100: la UI pide cada página al servidor y nunca filtra sólo la página visible.</p>
   </section>
 
   <p class="crumb">Sucursal / Proformas / Cotización</p>
@@ -210,7 +210,6 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
         </div>
         <span class="tag" data-page-tag>Página 1 de 3</span>
       </div>
-      <p class="scope-note">El filtro por tipo, los contadores, la búsqueda y los filtros de batería (marca, capacidad y polaridad) cubren <strong>todo el catálogo de Sopocachi</strong>, no sólo la página visible. Un producto sin precio se muestra igual, con su acción deshabilitada.</p>
       <div class="filters">
         <fieldset class="kinds" aria-label="Filtrar por tipo de producto">
           <button type="button" data-kind-tab="all" aria-pressed="true">Todas · <span data-count="all">128</span></button>
@@ -221,7 +220,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
           <input id="catalog-search" type="search" placeholder="Marca, modelo o capacidad" autocomplete="off" data-catalog-search aria-describedby="catalog-search-hint">
           <span class="search-hint" id="catalog-search-hint">Busca en marca, modelo o nombre de todo el catálogo; el servidor devuelve la página de coincidencias.</span>
         </label>
-        <button type="button" class="filter-toggle" data-filter-toggle aria-expanded="false" aria-controls="catalog-secondary-filters">Filtros (3)</button>
+        <button type="button" class="filter-toggle" data-filter-toggle aria-expanded="false" aria-controls="catalog-secondary-filters">Filtros (2)</button>
         <div class="secondary-filters" id="catalog-secondary-filters" data-open="false" data-battery-filters>
           <label for="catalog-brand">Marca
             <select id="catalog-brand" data-catalog-brand>
@@ -253,13 +252,6 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
               <option value="220">220 Ah</option>
             </select>
           </label>
-          <label for="catalog-polarity">Polaridad
-            <select id="catalog-polarity" data-catalog-polarity>
-              <option value="">Todas</option>
-              <option value="L">Izquierda [L]</option>
-              <option value="R">Derecha [R]</option>
-            </select>
-          </label>
         </div>
       </div>
 
@@ -268,73 +260,73 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
           <caption class="sr-only">Catálogo de la sucursal Sopocachi, con precio sugerido, stock disponible y acción para agregar cada producto a la proforma</caption>
           <thead><tr><th scope="col">Producto</th><th scope="col" class="num">Sugerido</th><th scope="col" class="num">Stock</th><th scope="col">Acción</th></tr></thead>
           <tbody data-rows>
-            <tr data-entry data-kind="battery" data-brand="LUSON" data-capacity="100" data-polarity="L R" data-search="luson 12v 100ah agm agm 100 ah">
+            <tr data-entry data-kind="battery" data-brand="LUSON" data-capacity="100" data-search="luson 12v 100ah agm agm 100 ah">
               <td><span class="prod"><strong>LUSON · 12V 100Ah AGM</strong><small>Batería · AGM · 100 Ah</small></span></td>
               <td class="num price">Bs 520.000,00</td>
               <td class="num stock">8 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="LUSON" data-capacity="75" data-polarity="L" data-search="luson 12v 75ah 75 ah">
+            <tr data-entry data-kind="battery" data-brand="LUSON" data-capacity="75" data-search="luson 12v 75ah 75 ah">
               <td><span class="prod"><strong>LUSON · 12V 75Ah</strong><small>Batería · 75 Ah</small></span></td>
               <td class="num price">Bs 390.000,00</td>
               <td class="num stock">15 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="LUSON" data-capacity="7" data-polarity="L R" data-search="luson 12v 7ah 7 ah">
+            <tr data-entry data-kind="battery" data-brand="LUSON" data-capacity="7" data-search="luson 12v 7ah 7 ah">
               <td><span class="prod"><strong>LUSON · 12V 7Ah</strong><small>Batería · 7 Ah</small></span></td>
               <td class="num price">Bs 42.000,00</td>
               <td class="num stock">60 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="CAR" data-capacity="35" data-polarity="L R" data-search="car ns40zl 35 ah">
+            <tr data-entry data-kind="battery" data-brand="CAR" data-capacity="35" data-search="car ns40zl 35 ah">
               <td><span class="prod"><strong>CAR · NS40ZL</strong><small>Batería · 35 Ah</small></span></td>
               <td class="num price">Bs 96.000,00</td>
               <td class="num stock">12 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="TOYO" data-capacity="45" data-polarity="L" data-search="toyo ns60l 45 ah">
+            <tr data-entry data-kind="battery" data-brand="TOYO" data-capacity="45" data-search="toyo ns60l 45 ah">
               <td><span class="prod"><strong>TOYO · NS60L</strong><small>Batería · 45 Ah</small></span></td>
               <td class="num price">Bs 118.000,00</td>
               <td class="num stock">7 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="VOLTA" data-capacity="120" data-polarity="L R" data-search="volta n120 120 ah">
+            <tr data-entry data-kind="battery" data-brand="VOLTA" data-capacity="120" data-search="volta n120 120 ah">
               <td><span class="prod"><strong>VOLTA · N120</strong><small>Batería · 120 Ah</small></span></td>
               <td class="num price">Bs 620.000,00</td>
               <td class="num stock">3 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="ULTRA" data-capacity="150" data-polarity="L R" data-search="ultra 12v 150ah agm 150 ah">
+            <tr data-entry data-kind="battery" data-brand="ULTRA" data-capacity="150" data-search="ultra 12v 150ah agm 150 ah">
               <td><span class="prod"><strong>ULTRA · 12V 150Ah AGM</strong><small>Batería · AGM · 150 Ah</small></span></td>
               <td class="num price">Bs 780.000,00</td>
               <td class="num stock">4 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="LUSON" data-capacity="200" data-polarity="L" data-search="luson 12v 200ah agm 200 ah">
+            <tr data-entry data-kind="battery" data-brand="LUSON" data-capacity="200" data-search="luson 12v 200ah agm 200 ah">
               <td><span class="prod"><strong>LUSON · 12V 200Ah AGM</strong><small>Batería · AGM · 200 Ah</small></span></td>
               <td class="num price">Bs 1.150.000,00</td>
               <td class="num stock">2 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="BOSCH" data-capacity="90" data-polarity="L R" data-search="bosch s4 90d 90 ah">
+            <tr data-entry data-kind="battery" data-brand="BOSCH" data-capacity="90" data-search="bosch s4 90d 90 ah">
               <td><span class="prod"><strong>BOSCH · S4 90D</strong><small>Batería · 90 Ah · sin stock hoy, igual se puede cotizar</small></span></td>
               <td class="num price">Bs 480.000,00</td>
               <td class="num stock">0 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="HYBRID" data-capacity="35" data-polarity="L" data-search="hybrid ns40zl 35 ah">
+            <tr data-entry data-kind="battery" data-brand="HYBRID" data-capacity="35" data-search="hybrid ns40zl 35 ah">
               <td><span class="prod"><strong>HYBRID · NS40ZL</strong><small>Batería · 35 Ah</small><small class="blocked" id="no-price-hybrid">Sin precio en Sopocachi. No se puede cotizar hasta que el Almacén lo cargue.</small></span></td>
               <td class="num price muted-price">Bs —</td>
               <td class="num stock">4 disp.</td>
               <td><button type="button" class="row-add" disabled aria-describedby="no-price-hybrid">Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="MOTO" data-capacity="9" data-polarity="L" data-search="moto 12v 9ah 9 ah">
+            <tr data-entry data-kind="battery" data-brand="MOTO" data-capacity="9" data-search="moto 12v 9ah 9 ah">
               <td><span class="prod"><strong>MOTO · 12V 9Ah</strong><small>Batería · 9 Ah</small></span></td>
               <td class="num price">Bs 58.000,00</td>
               <td class="num stock">9 disp.</td>
               <td><button type="button" class="primary row-add" data-add>Agregar a la proforma</button></td>
             </tr>
-            <tr data-entry data-kind="battery" data-brand="CICLO PROFUNDO" data-capacity="220" data-polarity="L R" data-search="ciclo profundo 12v 220ah agm 220 ah">
+            <tr data-entry data-kind="battery" data-brand="CICLO PROFUNDO" data-capacity="220" data-search="ciclo profundo 12v 220ah agm 220 ah">
               <td><span class="prod"><strong>CICLO PROFUNDO · 12V 220Ah AGM</strong><small>Batería · AGM · 220 Ah</small></span></td>
               <td class="num price">Bs 1.650.000,00</td>
               <td class="num stock">1 disp.</td>
@@ -381,7 +373,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
       </div>
 
       <div class="empty-state" data-no-results hidden>
-        <p><b>Sin resultados con el término y los filtros actuales.</b> Se mantienen el término, el filtro de tipo y los filtros de batería; probá ampliar la marca, la capacidad o la polaridad, o limpiá la búsqueda.</p>
+        <p><b>Sin resultados con el término y los filtros actuales.</b> Se mantienen el término, el filtro de tipo y los filtros de batería; probá ampliar la marca o la capacidad, o limpiá la búsqueda.</p>
         <button type="button" data-clear-search>Limpiar búsqueda</button>
       </div>
 
@@ -399,7 +391,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
           <button type="button" aria-label="Página siguiente" data-next>Siguiente <span>›</span></button>
         </div>
       </nav>
-      <p class="api-note"><strong>Contrato del catálogo:</strong> <strong>25/50/100</strong> productos por página, filtro <code>kind</code>, filtros de batería <code>brand</code>, <code>capacity</code> y <code>polarity</code> (sólo baterías, como Punto de venta) y contadores <code>battery</code>/<code>other</code> de todo el catálogo bajo la misma búsqueda y filtros. MARCA, CAPACIDAD y POLARIDAD se ocultan y limpian en «Otros productos».</p>
+      <p class="api-note"><strong>Contrato del catálogo:</strong> <strong>25/50/100</strong> productos por página, filtro <code>kind</code>, filtros de batería <code>brand</code> y <code>capacity</code> (sólo baterías, como Punto de venta) y contadores <code>battery</code>/<code>other</code> de todo el catálogo bajo la misma búsqueda y filtros. MARCA y CAPACIDAD se ocultan y limpian en «Otros productos».</p>
     </section>
 
     <aside class="rail" aria-labelledby="quote-title">
@@ -567,7 +559,6 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
   var next = root.querySelector('[data-next]');
   var brandSelect = root.querySelector('[data-catalog-brand]');
   var capacitySelect = root.querySelector('[data-catalog-capacity]');
-  var polaritySelect = root.querySelector('[data-catalog-polarity]');
   var batteryFilters = root.querySelector('[data-battery-filters]');
   var filterToggle = root.querySelector('[data-filter-toggle]');
   var totals = { all: 128, battery: 84, other: 44 };
@@ -612,13 +603,11 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
     var query = (search.value || '').trim().toLowerCase();
     var brandValue = brandSelect.value;
     var capacityValue = capacitySelect.value;
-    var polarityValue = polaritySelect.value;
     var visible = 0;
     rows.forEach(function(row){
       var batteryMatch = kind === 'other' || (
         (brandValue === '' || row.dataset.brand === brandValue)
-        && (capacityValue === '' || row.dataset.capacity === capacityValue)
-        && (polarityValue === '' || (row.dataset.polarity || '').split(' ').indexOf(polarityValue) !== -1));
+        && (capacityValue === '' || row.dataset.capacity === capacityValue));
       var show = (kind === 'all' || row.dataset.kind === kind)
         && (query === '' || row.dataset.search.indexOf(query) !== -1) && batteryMatch;
       row.hidden = !show;
@@ -639,7 +628,6 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
     if (other) {
       brandSelect.value = '';
       capacitySelect.value = '';
-      polaritySelect.value = '';
     }
   }
   tabs.forEach(function(tab){
@@ -653,7 +641,6 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
   });
   brandSelect.addEventListener('change', function(){ page = 1; apply(); });
   capacitySelect.addEventListener('change', function(){ page = 1; apply(); });
-  polaritySelect.addEventListener('change', function(){ page = 1; apply(); });
   filterToggle.addEventListener('click', function(){
     var open = filterToggle.getAttribute('aria-expanded') !== 'true';
     filterToggle.setAttribute('aria-expanded', String(open));

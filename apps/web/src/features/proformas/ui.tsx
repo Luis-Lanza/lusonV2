@@ -6,9 +6,9 @@ import {
   addQuoted, belowSuggested, belowSuggestedAmount, changeQuotedQuantity, defaultQuotePageSize,
   defaultValidDays, emptyQuoteCustomer, lineSubtotal, maxQuoteLines, parseValidDays, prepareQuote,
   proformaDay, quoteCapacityOptions, quoteCatalogPageSizes, quoteCount, quoteMinimumQuantityMessage,
-  quotePolarityOptions, quotePriceFloorMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage,
+  quotePriceFloorMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage,
   removeQuoted, setQuotedPrice, setQuotedQuantity, validityWindow,
-  type QuotableEntry, type QuoteCart, type QuoteCustomer, type QuoteKind, type QuoteLine, type QuotePolarity,
+  type QuotableEntry, type QuoteCart, type QuoteCustomer, type QuoteKind, type QuoteLine,
 } from './model';
 import {
   ProformasAPIError, branchPricingUnavailable, createProformasAPI, proformasErrorMessages,
@@ -90,7 +90,6 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   const [tab, setTab] = useState<KindTab>('all');
   const [brand, setBrand] = useState('');
   const [capacity, setCapacity] = useState('');
-  const [polarity, setPolarity] = useState<QuotePolarity>('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(defaultQuotePageSize);
@@ -148,10 +147,10 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   const catalogRequest = useMemo(() => ({
     open: quotedID !== null,
     // A clerk reads its own branch and never names one; the warehouse names the branch it quotes.
-    query: { branch: warehouse ? quotedID : null, search, kind: kindQuery, brand, capacity, polarity,
+    query: { branch: warehouse ? quotedID : null, search, kind: kindQuery, brand, capacity,
       page: pageNumber, page_size: pageSize },
     generation: revision,
-  }), [warehouse, quotedID, search, kindQuery, brand, capacity, polarity, pageNumber, pageSize, revision]);
+  }), [warehouse, quotedID, search, kindQuery, brand, capacity, pageNumber, pageSize, revision]);
   useEffect(() => {
     if (!catalogRequest.open) return;
     const controller = new AbortController();
@@ -186,7 +185,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   const totalOfCart = quoteTotal(cart);
   const unitsOfCart = quoteCount(cart);
   const branchName = quoted?.name ?? location.name;
-  const batteryFiltered = brand !== '' || capacity !== '' || polarity !== '';
+  const batteryFiltered = brand !== '' || capacity !== '';
 
   // The preview of the expiry: the document's own date is the server's clock, so this is a preview.
   const days = ((): number | null => {
@@ -215,13 +214,13 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
     // The prices, the minimums and the lines belong to the branch: changing it starts over.
     setChosen(branch); setCart([]); setDrafts({}); setProblem('');
     setPageNumber(1); setSearch(''); setTab('all');
-    setBrand(''); setCapacity(''); setPolarity('');
+    setBrand(''); setCapacity('');
   }
   function chooseTab(next: KindTab) {
     setPageNumber(1); setTab(next);
-    // The brand, the capacity and the polarity are the battery's: other products start without
-    // them instead of carrying a stale filter, exactly like the point of sale.
-    if (next === 'other') { setBrand(''); setCapacity(''); setPolarity(''); }
+    // The brand and the capacity are the battery's: other products start without them instead
+    // of carrying a stale filter, exactly like the point of sale.
+    if (next === 'other') { setBrand(''); setCapacity(''); }
   }
   function changeBranch() {
     if (busy) return;
@@ -378,7 +377,6 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           {warehouse && quoted !== null && <button type="button" className="proformas-quiet" disabled={busy}
             onClick={changeBranch}>Cambiar la sucursal</button>}
         </div>
-        <p className="proformas-scope proformas-scope-compact">El filtro por tipo, los contadores, la búsqueda y los filtros de batería (marca, capacidad y polaridad) cubren <strong>todo el catálogo de {branchName}</strong>, no sólo la página visible.</p>
         <div className="proformas-catalog-filters">
           <fieldset className="proformas-tabs" aria-label="Filtrar por tipo de producto">
             {kindTabs.map(option => <button type="button" key={option.value} aria-pressed={tab === option.value}
@@ -395,7 +393,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           {tab !== 'other' && <>
             <button type="button" className="proformas-filter-toggle" aria-expanded={filtersOpen}
               aria-controls="proformas-secondary-filters" disabled={busy}
-              onClick={() => setFiltersOpen(value => !value)}>Filtros (3)</button>
+              onClick={() => setFiltersOpen(value => !value)}>Filtros (2)</button>
             <div id="proformas-secondary-filters" className="proformas-secondary-filters"
               data-open={filtersOpen ? 'true' : 'false'}>
               <label htmlFor="proformas-brand">Marca
@@ -410,14 +408,6 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
                   onChange={event => { setPageNumber(1); setCapacity(event.target.value); }}>
                   <option value="">Todas</option>
                   {capacities.map(value => <option key={value} value={value}>{`${value} Ah`}</option>)}
-                </select>
-              </label>
-              <label htmlFor="proformas-polarity">Polaridad
-                <select id="proformas-polarity" value={polarity} disabled={busy}
-                  onChange={event => { setPageNumber(1); setPolarity(event.target.value as QuotePolarity); }}>
-                  <option value="">Todas</option>
-                  {quotePolarityOptions.map(option =>
-                    <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
             </div>
@@ -477,13 +467,13 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           <p className="proformas-message">{search === '' && tab === 'all' && !batteryFiltered
             ? `${branchName} no tiene productos en su lista.`
             : search === '' && batteryFiltered
-              ? `Sin resultados para los filtros de batería (marca, capacidad y polaridad)${tab === 'all' ? '' : tab === 'battery' ? ' en Baterías' : ' en Otros productos'}. Probá ampliar la marca, la capacidad o la polaridad.`
+              ? `Sin resultados para los filtros de batería (marca y capacidad)${tab === 'all' ? '' : tab === 'battery' ? ' en Baterías' : ' en Otros productos'}. Probá ampliar la marca o la capacidad.`
               : `Sin resultados para esta búsqueda${tab === 'all' ? '' : tab === 'battery' ? ' en Baterías' : ' en Otros productos'}.`}</p>
           {search !== '' && <button type="button" disabled={busy}
             onClick={() => { setPageNumber(1); setSearch(''); }}>Limpiar búsqueda</button>}
           {search === '' && batteryFiltered
             && <button type="button" disabled={busy}
-              onClick={() => { setPageNumber(1); setBrand(''); setCapacity(''); setPolarity(''); }}>Limpiar filtros</button>}
+              onClick={() => { setPageNumber(1); setBrand(''); setCapacity(''); }}>Limpiar filtros</button>}
         </div>}
         <nav className="pager" aria-label="Paginación del catálogo de la cotización">
           <span className="range" aria-live="polite">{state.page

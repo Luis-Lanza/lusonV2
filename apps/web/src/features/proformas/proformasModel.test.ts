@@ -6,9 +6,10 @@ import {
   quoteVoidMotiveMessage, quoteVoidNoteMessage, quoteVoidMotiveRequired, quotePriceFloorMessage, setQuotedPrice,
   setQuotedQuantity, validityPassed, validityWindow, voidMotiveLabel, quoteStatusLabel,
   quoteCatalogAdmittedPageSizes, quoteCatalogPageSizes, quotePageSizes,
-  quoteCapacityOptions, quotePolarityOptions,
+  quoteCapacityOptions,
   type QuotableEntry, type QuoteLine,
 } from './model';
+import * as model from './model';
 import { formatMoney, moneyCents, typedMoney } from '../../domains/pointOfSaleModel';
 
 const entry = (overrides: Partial<QuotableEntry> = {}): QuotableEntry => ({
@@ -210,11 +211,8 @@ describe('the catalogue filters of the quotation screen', () => {
     expect(quoteCapacityOptions([], '')).toEqual([]);
   });
 
-  it('offers the same fixed L/R polarity labels Punto de venta uses', () => {
-    expect(quotePolarityOptions).toEqual([
-      { value: 'L', label: 'Izquierda [L]' },
-      { value: 'R', label: 'Derecha [R]' },
-    ]);
+  it('offers no polarity helper: the quote desk filters only by brand and capacity', () => {
+    expect('quotePolarityOptions' in model).toBe(false);
   });
 });
 

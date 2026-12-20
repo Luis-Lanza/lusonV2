@@ -11,17 +11,17 @@ const json = (body: unknown, status = 200) => new Response(
 
 const item = (overrides: Record<string, unknown> = {}) => ({
   catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL', detail: '35 Ah',
-  brand: 'CAR', capacity_ah: '35', polarities: ['L', 'R'],
+  brand: 'CAR', capacity_ah: '35',
   priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12, ...overrides,
 });
 const unpriced = {
   catalog_entry_id: 5, kind: 'battery', name: 'HYBRID · BT54L', detail: '54 Ah',
-  brand: 'HYBRID', capacity_ah: '54', polarities: ['L'],
+  brand: 'HYBRID', capacity_ah: '54',
   priced: false, suggested_price: null, min_price: null, available: 4,
 };
 const product = {
   catalog_entry_id: 9, kind: 'other', name: 'Agua acidulada', detail: 'Envase 1 L',
-  brand: '', capacity_ah: null, polarities: [],
+  brand: '', capacity_ah: null,
   priced: true, suggested_price: '1500.00', min_price: '1200.00', available: 24,
 };
 const countsOf = (items: readonly Record<string, unknown>[]) => ({
@@ -462,11 +462,11 @@ describe('the shelf of the quotation screen', () => {
       .toBe('/api/proformas/catalog?search=agua&kind=other&page=1&page_size=25'));
   });
 
-  it('offers MARCA, CAPACIDAD and POLARIDAD on both and battery tabs, hidden and cleared for other products', async () => {
+  it('offers MARCA and CAPACIDAD on both and battery tabs, hidden and cleared for other products', async () => {
     const h = harness({ catalog: url => {
       const query = new URL(url, 'http://localhost').searchParams;
       const kind = query.get('kind');
-      const battery = ['brand', 'capacity', 'polarity'].some(key => query.get(key));
+      const battery = ['brand', 'capacity'].some(key => query.get(key));
       if (kind === 'other') return catalogReply(url, battery ? [] : [product], battery ? 0 : 1,
         battery ? { battery: 1, other: 0 } : { battery: 0, other: 1 });
       if (battery) return catalogReply(url, [item()], 1, { battery: 1, other: 0 });
@@ -475,13 +475,11 @@ describe('the shelf of the quotation screen', () => {
     await branchScreen(h, ['CAR', 'HYBRID', 'LUSON']);
     const brand = screen.getByLabelText('Marca') as HTMLSelectElement;
     const capacity = screen.getByLabelText('Capacidad') as HTMLSelectElement;
-    const polarity = screen.getByLabelText('Polaridad') as HTMLSelectElement;
     expect(Array.from(brand.options).map(option => option.value))
       .toEqual(['', 'CAR', 'HYBRID', 'LUSON']);
     expect(Array.from(capacity.options).map(option => option.textContent))
       .toEqual(['Todas', '35 Ah', '54 Ah']);
-    expect(Array.from(polarity.options).map(option => [option.value, option.textContent]))
-      .toEqual([['', 'Todas'], ['L', 'Izquierda [L]'], ['R', 'Derecha [R]']]);
+    expect(screen.queryByLabelText('Polaridad')).not.toBeInTheDocument();
 
     fireEvent.change(brand, { target: { value: 'CAR' } });
     await waitFor(() => expect(h.reads().at(-1)?.url)
@@ -489,14 +487,12 @@ describe('the shelf of the quotation screen', () => {
     fireEvent.change(screen.getByLabelText('Capacidad'), { target: { value: '35' } });
     await waitFor(() => expect(h.reads().at(-1)?.url)
       .toBe('/api/proformas/catalog?brand=CAR&capacity=35&page=1&page_size=25'));
-    fireEvent.change(screen.getByLabelText('Polaridad'), { target: { value: 'R' } });
-    await waitFor(() => expect(h.reads().at(-1)?.url)
-      .toBe('/api/proformas/catalog?brand=CAR&capacity=35&polarity=R&page=1&page_size=25'));
+    expect(h.reads().at(-1)?.url).not.toContain('polarity');
 
     // Switching to batteries keeps the battery filters.
     fireEvent.click(screen.getByRole('button', { name: 'Baterías · 1' }));
     await waitFor(() => expect(h.reads().at(-1)?.url)
-      .toBe('/api/proformas/catalog?kind=battery&brand=CAR&capacity=35&polarity=R&page=1&page_size=25'));
+      .toBe('/api/proformas/catalog?kind=battery&brand=CAR&capacity=35&page=1&page_size=25'));
     expect(screen.getByLabelText('Marca')).toBeInTheDocument();
 
     // Switching to other products hides them and clears the stale battery filters from the request.
@@ -505,8 +501,7 @@ describe('the shelf of the quotation screen', () => {
       .toBe('/api/proformas/catalog?kind=other&page=1&page_size=25'));
     await waitFor(() => expect(screen.queryByLabelText('Marca')).not.toBeInTheDocument());
     expect(screen.queryByLabelText('Capacidad')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Polaridad')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Filtros (3)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Filtros (2)' })).not.toBeInTheDocument();
 
     // Going back starts the battery filters empty instead of restoring the stale ones.
     fireEvent.click(screen.getByRole('button', { name: /^Todas · / }));
@@ -514,15 +509,15 @@ describe('the shelf of the quotation screen', () => {
       .toBe('/api/proformas/catalog?page=1&page_size=25'));
     await waitFor(() => expect(screen.getByLabelText('Marca')).toHaveValue(''));
     expect(screen.getByLabelText('Capacidad')).toHaveValue('');
-    expect(screen.getByLabelText('Polaridad')).toHaveValue('');
   });
 
-  it('words the scope claim with the type filter, counters, search and battery filters', async () => {
+  it('renders no scope claim under Qué cotizar', async () => {
     const h = harness();
     await branchScreen(h);
-    expect(screen.getByText(/El filtro por tipo/)).toHaveTextContent(
-      'El filtro por tipo, los contadores, la búsqueda y los filtros de batería (marca, capacidad y polaridad) '
-      + 'cubren todo el catálogo de Sucursal A, no sólo la página visible.');
+    expect(screen.getByRole('heading', { name: 'Qué cotizar' })).toBeInTheDocument();
+    expect(screen.queryByText(/El filtro por tipo/)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('no sólo la página visible');
+    expect(document.body.textContent).not.toContain('cubren todo el catálogo');
   });
 
   it('words the empty state truthfully for battery-filter-only results while keeping the search wording', async () => {
@@ -537,11 +532,27 @@ describe('the shelf of the quotation screen', () => {
     fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'CAR' } });
     await waitFor(() => expect(h.reads().at(-1)?.url)
       .toBe('/api/proformas/catalog?brand=CAR&page=1&page_size=25'));
-    expect(await screen.findByText('Sin resultados para los filtros de batería (marca, capacidad y polaridad). '
-      + 'Probá ampliar la marca, la capacidad o la polaridad.')).toBeInTheDocument();
+    expect(await screen.findByText('Sin resultados para los filtros de batería (marca y capacidad). '
+      + 'Probá ampliar la marca o la capacidad.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Limpiar filtros' })).toBeInTheDocument();
     expect(screen.queryByText(/Sin resultados para esta búsqueda/)).not.toBeInTheDocument();
 
+    // The Baterías tab keeps its suffix on the filter-only empty state.
+    fireEvent.click(screen.getByRole('button', { name: /^Baterías · / }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?kind=battery&brand=CAR&page=1&page_size=25'));
+    expect(await screen.findByText('Sin resultados para los filtros de batería (marca y capacidad) en Baterías. '
+      + 'Probá ampliar la marca o la capacidad.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?kind=battery&page=1&page_size=25'));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Todas · / }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?page=1&page_size=25'));
+    fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'CAR' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?brand=CAR&page=1&page_size=25'));
     fireEvent.change(screen.getByLabelText('Buscar en el catálogo'), { target: { value: 'zzz' } });
     await waitFor(() => expect(h.reads().at(-1)?.url)
       .toBe('/api/proformas/catalog?search=zzz&brand=CAR&page=1&page_size=25'));
@@ -556,7 +567,7 @@ describe('the shelf of the quotation screen', () => {
       const query = new URL(url, 'http://localhost').searchParams;
       const capacity = query.get('capacity');
       if (capacity !== null) return catalogReply(url, [item({ catalog_entry_id: 7, name: 'TOYO · NS60',
-        brand: 'TOYO', capacity_ah: '60', polarities: ['L'] })], 1, { battery: 1, other: 0 });
+        brand: 'TOYO', capacity_ah: '60' })], 1, { battery: 1, other: 0 });
       return catalogReply(url, [item(), unpriced], 30, { battery: 30, other: 0 });
     } });
     await branchScreen(h);
@@ -574,7 +585,7 @@ describe('the shelf of the quotation screen', () => {
   it('returns to page 1 whenever a battery filter changes and carries every filter in the read', async () => {
     const h = harness({ catalog: url => {
       const query = new URL(url, 'http://localhost').searchParams;
-      const battery = ['brand', 'capacity', 'polarity'].some(key => query.get(key));
+      const battery = ['brand', 'capacity'].some(key => query.get(key));
       if (battery) return catalogReply(url, [item()], 84, { battery: 84, other: 0 });
       return catalogReply(url, [item(), product], 128, { battery: 84, other: 44 });
     } });
@@ -596,29 +607,26 @@ describe('the shelf of the quotation screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
     await waitFor(() => expect(h.reads().at(-1)?.url)
       .toBe('/api/proformas/catalog?brand=CAR&capacity=35&page=2&page_size=25'));
-
-    fireEvent.change(screen.getByLabelText('Polaridad'), { target: { value: 'R' } });
-    await waitFor(() => expect(h.reads().at(-1)?.url)
-      .toBe('/api/proformas/catalog?brand=CAR&capacity=35&polarity=R&page=1&page_size=25'));
   });
 
-  it('folds the battery filters behind the Filtros (3) disclosure on narrow widths', async () => {
+  it('folds the battery filters behind the Filtros (2) disclosure on narrow widths', async () => {
     const h = harness();
     await branchScreen(h, ['CAR']);
-    const toggle = screen.getByRole('button', { name: 'Filtros (3)' });
+    const toggle = screen.getByRole('button', { name: 'Filtros (2)' });
+    expect(screen.queryByRole('button', { name: 'Filtros (3)' })).not.toBeInTheDocument();
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(toggle).toHaveAttribute('aria-controls', 'proformas-secondary-filters');
     const filters = document.getElementById('proformas-secondary-filters')!;
     expect(filters).toHaveAttribute('data-open', 'false');
     expect(within(filters).getByLabelText('Marca')).toBeInTheDocument();
     expect(within(filters).getByLabelText('Capacidad')).toBeInTheDocument();
-    expect(within(filters).getByLabelText('Polaridad')).toBeInTheDocument();
+    expect(within(filters).queryByLabelText('Polaridad')).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(filters).toHaveAttribute('data-open', 'true');
-    fireEvent.change(within(filters).getByLabelText('Polaridad'), { target: { value: 'R' } });
+    fireEvent.change(within(filters).getByLabelText('Capacidad'), { target: { value: '35' } });
     await waitFor(() => expect(h.reads().at(-1)?.url)
-      .toBe('/api/proformas/catalog?polarity=R&page=1&page_size=25'));
+      .toBe('/api/proformas/catalog?capacity=35&page=1&page_size=25'));
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(filters).toHaveAttribute('data-open', 'false');

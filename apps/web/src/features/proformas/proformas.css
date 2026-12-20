@@ -30,7 +30,6 @@
   font-size: 12.5px; line-height: 1.55; }
 .proformas-note strong, .proformas-scope strong { font-weight: 700; }
 .proformas-scope small { display: block; margin-top: 4px; color: var(--wine); font-size: 12px; line-height: 1.5; }
-.proformas-scope-compact { padding: 8px 10px; font-size: 12px; }
 
 /* The warehouse's first step: one pressable cell per branch, each naming its own list. */
 .proformas-bands { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px;
@@ -63,7 +62,7 @@
   text-transform: none; line-height: 1.45; }
 .proformas-catalog-filters { display: grid; gap: 10px; min-width: 0; }
 .proformas-filter-toggle { display: none; }
-.proformas-secondary-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+.proformas-secondary-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
   min-width: 0; }
 .proformas-secondary-filters label { display: grid; gap: 6px; min-width: 0; color: var(--muted);
   font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
@@ -282,7 +281,7 @@
   .proformas-validity input { width: 100%; max-width: 160px; }
 
   /* The secondary battery filters fold behind the 44px disclosure so the catalogue table keeps
-     the widow width; opening it stacks the three selects without sideways scroll. */
+     the widow width; opening it stacks the two selects without sideways scroll. */
   .proformas-filter-toggle {
     display: inline-flex; align-items: center; justify-content: center; width: 100%;
     min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 4px;
