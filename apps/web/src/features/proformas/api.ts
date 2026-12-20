@@ -5,8 +5,9 @@ import { centsToMoney, moneyCents } from '../../shared/money';
 import { createHttp, csrfTokenIsValid } from '../../shared/http';
 import {
   defaultQuotePageSize, maxQuoteID, maxQuoteLines, maxQuotePage, maxQuoteQuantity, maxValidDays,
-  minValidDays, quotePageSizes, validQuoteSearch,
-  type CreateQuoteInput, type QuoteHistoryQuery, type QuoteKind, type QuoteStatus, type VoidQuoteInput,
+  minValidDays, quoteCatalogAdmittedPageSizes, quotePageSizes, validQuoteSearch,
+  type CreateQuoteInput, type QuoteHistoryQuery, type QuoteKind, type QuoteStatus,
+  type VoidQuoteInput,
 } from './model';
 
 /**
@@ -62,6 +63,10 @@ export interface QuoteCatalogItem {
   readonly kind: QuoteKind;
   readonly name: string;
   readonly detail: string;
+  /** The exact battery brand; empty for another product. */
+  readonly brand: string;
+  /** The canonical capacity decimal of a battery; null for another product. */
+  readonly capacity_ah: string | null;
   readonly priced: boolean;
   readonly suggested_price: string | null;
   readonly min_price: string | null;
@@ -72,10 +77,17 @@ export interface QuoteCatalogItem {
   readonly available: number;
 }
 
+/** The per-kind counters of the whole catalogue under the same search, ignoring kind and paging. */
+export interface QuoteCatalogCounts {
+  readonly battery: number;
+  readonly other: number;
+}
+
 export interface QuoteCatalogPage {
   readonly page: number;
   readonly page_size: number;
   readonly total: number;
+  readonly counts: QuoteCatalogCounts;
   readonly items: readonly QuoteCatalogItem[];
 }
 
@@ -83,6 +95,12 @@ export interface QuoteCatalogPage {
 export interface QuoteCatalogQuery {
   readonly branch: number | null;
   readonly search: string;
+  /** The kind filter applied by the server; absent reads both kinds and their whole counters. */
+  readonly kind: QuoteKind | null;
+  /** Exact battery brand; empty is «todas». Any battery filter narrows the set to batteries. */
+  readonly brand: string;
+  /** The capacity decimal; empty is «todas». */
+  readonly capacity: string;
   readonly page: number;
   readonly page_size: number;
 }
@@ -252,10 +270,10 @@ function proformaNumber(value: unknown, origin: number): string {
   return raw;
 }
 
-function pageOf(record: Record<string, unknown>): { page: number; page_size: number } {
+function pageOf(record: Record<string, unknown>, pageSizes: readonly number[]): { page: number; page_size: number } {
   const page = integer(record.page, 1, maxQuotePage);
-  const page_size = integer(record.page_size, 10, 50);
-  if (!quotePageSizes.includes(page_size)) return invalidResponse();
+  const page_size = integer(record.page_size, 10, 100);
+  if (!pageSizes.includes(page_size)) return invalidResponse();
   return { page, page_size };
 }
 
@@ -274,11 +292,38 @@ function quoteBranch(value: number | null): number | null {
   return value;
 }
 
+const catalogCapacityPattern = /^[0-9]+(\.[0-9]{1,6})?$/;
+
+/** Mirrors the server's ParseDecimal: a positive decimal with at most six integral and six fraction digits. */
+function validCatalogCapacity(value: string): boolean {
+  if (!catalogCapacityPattern.test(value)) return false;
+  const [whole = '', fraction = ''] = value.split('.');
+  const normalizedWhole = whole.replace(/^0+/, '') || '0';
+  const normalizedFraction = fraction.replace(/0+$/, '');
+  if (normalizedWhole.length > 6) return false;
+  return !(normalizedWhole === '0' && normalizedFraction === '');
+}
+
+/** A battery capacity on the wire is the canonical positive decimal the server publishes. */
+function canonicalCapacity(value: unknown): string {
+  if (typeof value !== 'string' || !validCatalogCapacity(value)) return invalidResponse();
+  const [whole = '', fraction = ''] = value.split('.');
+  const normalizedWhole = whole.replace(/^0+/, '') || '0';
+  const normalizedFraction = fraction.replace(/0+$/, '');
+  const canonical = normalizedFraction === '' ? normalizedWhole : `${normalizedWhole}.${normalizedFraction}`;
+  if (canonical !== value) return invalidResponse();
+  return value;
+}
+
 export function validQuoteCatalogQuery(query: QuoteCatalogQuery): boolean {
   if (typeof query.search !== 'string' || !validQuoteSearch(query.search)) return false;
+  if (query.kind !== null && query.kind !== 'battery' && query.kind !== 'other') return false;
+  if (typeof query.brand !== 'string' || !validQuoteSearch(query.brand)) return false;
+  if (typeof query.capacity !== 'string'
+    || (query.capacity !== '' && !validCatalogCapacity(query.capacity))) return false;
   try { quoteBranch(query.branch); } catch { return false; }
   return Number.isInteger(query.page) && query.page >= 1 && query.page <= maxQuotePage
-    && Number.isInteger(query.page_size) && quotePageSizes.includes(query.page_size);
+    && Number.isInteger(query.page_size) && quoteCatalogAdmittedPageSizes.includes(query.page_size);
 }
 
 export function validQuoteHistoryQuery(query: QuoteHistoryQuery): boolean {
@@ -295,6 +340,9 @@ export function quoteCatalogPath(query: QuoteCatalogQuery): string {
   const params = new URLSearchParams();
   if (query.branch !== null) params.set('branch', String(query.branch));
   if (query.search !== '') params.set('search', query.search);
+  if (query.kind !== null) params.set('kind', query.kind);
+  if (query.brand !== '') params.set('brand', query.brand);
+  if (query.capacity !== '') params.set('capacity', query.capacity);
   params.set('page', String(query.page));
   params.set('page_size', String(query.page_size));
   return '/api/proformas/catalog?' + params.toString();
@@ -336,9 +384,15 @@ export function quoteSheetPath(id: number): string {
 
 /** One entry of the branch catalogue: a pair, or the honest absence of both amounts. */
 function catalogItem(value: unknown): QuoteCatalogItem {
-  const record = fields(value, ['catalog_entry_id', 'kind', 'name', 'detail', 'priced',
-    'suggested_price', 'min_price', 'available']);
+  const record = fields(value, ['catalog_entry_id', 'kind', 'name', 'detail', 'brand', 'capacity_ah',
+    'priced', 'suggested_price', 'min_price', 'available']);
   const catalog_entry_id = integer(record.catalog_entry_id, 1, maxQuoteID);
+  const kind = quoteKindOf(record.kind);
+  const brand = optionalText(record.brand, 128);
+  if (kind === 'battery' ? brand === '' : brand !== '') return invalidResponse();
+  const capacity_ah = kind === 'other'
+    ? (record.capacity_ah === null ? null : invalidResponse())
+    : canonicalCapacity(record.capacity_ah);
   if (typeof record.priced !== 'boolean') return invalidResponse();
   let suggested_price: string | null = null;
   let min_price: string | null = null;
@@ -351,8 +405,8 @@ function catalogItem(value: unknown): QuoteCatalogItem {
     return invalidResponse();
   }
   return Object.freeze({
-    catalog_entry_id, kind: quoteKindOf(record.kind), name: text(record.name), detail: text(record.detail),
-    priced: record.priced, suggested_price, min_price,
+    catalog_entry_id, kind, name: text(record.name), detail: text(record.detail),
+    brand, capacity_ah, priced: record.priced, suggested_price, min_price,
     // A free quantity is a whole number and never a negative one; zero is a real answer.
     available: integer(record.available, 0, Number.MAX_SAFE_INTEGER),
   });
@@ -360,9 +414,14 @@ function catalogItem(value: unknown): QuoteCatalogItem {
 
 /** Parses one page of the quoted branch's catalogue: entries ascending, priced or not. */
 export function parseQuoteCatalogPage(raw: string): QuoteCatalogPage {
-  const record = fields(decode(raw), ['page', 'page_size', 'total', 'items']);
-  const { page, page_size } = pageOf(record);
+  const record = fields(decode(raw), ['page', 'page_size', 'total', 'counts', 'items']);
+  const { page, page_size } = pageOf(record, quoteCatalogAdmittedPageSizes);
   const total = integer(record.total, 0, Number.MAX_SAFE_INTEGER);
+  const rawCounts = fields(record.counts, ['battery', 'other']);
+  const battery = integer(rawCounts.battery, 0, Number.MAX_SAFE_INTEGER);
+  const other = integer(rawCounts.other, 0, Number.MAX_SAFE_INTEGER);
+  if (BigInt(total) > BigInt(battery) + BigInt(other)) return invalidResponse();
+  const counts: QuoteCatalogCounts = Object.freeze({ battery, other });
   if (!Array.isArray(record.items)) return invalidResponse();
   fitsPage(record.items.length, page, page_size, total);
   let previous = 0;
@@ -372,7 +431,7 @@ export function parseQuoteCatalogPage(raw: string): QuoteCatalogPage {
     previous = item.catalog_entry_id;
     return item;
   });
-  return Object.freeze({ page, page_size, total, items: Object.freeze(items) });
+  return Object.freeze({ page, page_size, total, counts, items: Object.freeze(items) });
 }
 
 function quoteCustomer(value: unknown): QuoteCustomerRecord {
@@ -498,7 +557,7 @@ function quoteSummary(value: unknown): QuoteSummary {
 /** Parses one page of the history: newest first, one count and one page. */
 export function parseQuotePage(raw: string): QuotePage {
   const record = fields(decode(raw), ['page', 'page_size', 'total', 'proformas']);
-  const { page, page_size } = pageOf(record);
+  const { page, page_size } = pageOf(record, quotePageSizes);
   const total = integer(record.total, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.proformas)) return invalidResponse();
   fitsPage(record.proformas.length, page, page_size, total);
@@ -730,6 +789,23 @@ export function createProformasAPI(fetch: typeof globalThis.fetch = globalThis.f
       const page = await get(path, 200, parseQuoteCatalogPage, signal);
       if (page.page !== query.page || page.page_size !== query.page_size) {
         throw new ProformasAPIError('invalid_response', 200);
+      }
+      // Any battery filter makes the matched set battery-only: the other counter is zero and
+      // no row of another kind can appear, whatever kind the query asked for.
+      const batteryOnly = query.brand !== '' || query.capacity !== '';
+      if (batteryOnly && (page.counts.other !== 0
+        || page.items.some(item => item.kind !== 'battery'))) {
+        throw new ProformasAPIError('invalid_response', 200);
+      }
+      if (query.kind === null) {
+        if (BigInt(page.total) !== BigInt(page.counts.battery) + BigInt(page.counts.other)) {
+          throw new ProformasAPIError('invalid_response', 200);
+        }
+      } else {
+        if (page.total !== page.counts[query.kind]
+          || page.items.some(item => item.kind !== query.kind)) {
+          throw new ProformasAPIError('invalid_response', 200);
+        }
       }
       return page;
     },

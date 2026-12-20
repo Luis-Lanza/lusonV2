@@ -581,21 +581,31 @@ func proformaPageWire(t *testing.T, w *httptest.ResponseRecorder) proformaPageDT
 	return page
 }
 
-// proformaCatalogWire admits only the frozen catalogue shape: four page keys and seven item
-// keys, with canonical money or null and no stock of its own -- a quote reserves nothing, so the
-// catalogue of a quotation screen is not the point-of-sale catalogue.
+// proformaCatalogWire admits only the frozen catalogue shape: five page keys, the two per-kind
+// counters and ten item keys, with canonical money or null and no stock of its own -- a quote
+// reserves nothing, so the catalogue of a quotation screen is not the point-of-sale catalogue.
 func proformaCatalogWire(t *testing.T, w *httptest.ResponseRecorder) proformaCatalogPageDTO {
 	t.Helper()
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("catalogue response mismatch: status=%d body=%s", w.Code, w.Body.String())
 	}
 	var top map[string]json.RawMessage
-	if json.Unmarshal(w.Body.Bytes(), &top) != nil || len(top) != 4 {
+	if json.Unmarshal(w.Body.Bytes(), &top) != nil || len(top) != 5 {
 		t.Fatal("catalogue whitelist changed")
 	}
-	for _, key := range []string{"page", "page_size", "total", "items"} {
+	for _, key := range []string{"page", "page_size", "total", "counts", "items"} {
 		if _, ok := top[key]; !ok {
 			t.Fatalf("catalogue whitelist incomplete: %s", key)
+		}
+	}
+	var counts map[string]json.RawMessage
+	if json.Unmarshal(top["counts"], &counts) != nil || len(counts) != 2 {
+		t.Fatal("catalogue counts whitelist changed")
+	}
+	for _, key := range []string{"battery", "other"} {
+		var count int64
+		if raw, ok := counts[key]; !ok || json.Unmarshal(raw, &count) != nil || count < 0 {
+			t.Fatalf("catalogue count %s must be a non-negative integer: %s", key, counts[key])
 		}
 	}
 	var items []map[string]json.RawMessage
@@ -603,14 +613,17 @@ func proformaCatalogWire(t *testing.T, w *httptest.ResponseRecorder) proformaCat
 		t.Fatal("catalogue items are not an array")
 	}
 	for _, item := range items {
-		if len(item) != 8 {
+		if len(item) != 10 {
 			t.Fatalf("catalogue item whitelist changed: %s", item)
 		}
 		for _, key := range []string{"catalog_entry_id", "kind", "name", "detail", "priced",
-			"suggested_price", "min_price", "available"} {
+			"suggested_price", "min_price", "available", "brand", "capacity_ah"} {
 			if _, ok := item[key]; !ok {
 				t.Fatalf("catalogue item whitelist incomplete: %s", key)
 			}
+		}
+		if _, ok := item["polarities"]; ok {
+			t.Fatalf("a catalogue item must carry no polarities key: %s", item)
 		}
 		// The availability is a count of pieces the branch has free right now: informational,
 		// never a reservation, and never negative.
@@ -622,6 +635,27 @@ func proformaCatalogWire(t *testing.T, w *httptest.ResponseRecorder) proformaCat
 		if json.Unmarshal(item["kind"], &kind) != nil ||
 			(kind != string(catalog.BatteryKind) && kind != string(catalog.OtherKind)) {
 			t.Fatalf("a catalogue entry is a battery or an other product: %s", item["kind"])
+		}
+		var brand string
+		if json.Unmarshal(item["brand"], &brand) != nil {
+			t.Fatal("brand must be a string")
+		}
+		if kind == string(catalog.BatteryKind) {
+			if brand == "" || string(item["capacity_ah"]) == "null" {
+				t.Fatalf("a battery must publish brand and capacity: %s", item)
+			}
+			var capacity string
+			if json.Unmarshal(item["capacity_ah"], &capacity) != nil {
+				t.Fatalf("capacity_ah must be canonical decimal text: %s", item["capacity_ah"])
+			}
+			parsed, err := catalog.ParseDecimal(capacity)
+			if err != nil || parsed != catalog.Decimal(capacity) {
+				t.Fatalf("capacity_ah must be canonical decimal text: %s", item["capacity_ah"])
+			}
+		} else {
+			if brand != "" || string(item["capacity_ah"]) != "null" {
+				t.Fatalf("an other product carries no battery option fields: %s", item)
+			}
 		}
 		var priced bool
 		if json.Unmarshal(item["priced"], &priced) != nil {
@@ -884,6 +918,149 @@ func TestProformaHTTPIsolation(t *testing.T) {
 	}
 }
 
+// TestProformaHTTPCatalogKindCountsAndHundredPerPage pins S8 on the wire: kind filters the page
+// and its paging total, the per-kind counters answer the whole catalogue under the search, and
+// page_size admits 100 beside 10/25/50 without changing any refusal.
+func TestProformaHTTPCatalogKindCountsAndHundredPerPage(t *testing.T) {
+	f := proformaFixture(t)
+	for _, name := range []string{"Agua acidulada", "Traba de batería"} {
+		if _, err := f.p.Exec(f.ctx, `INSERT INTO catalog_entries(kind,name) VALUES('other',$1)`, name); err != nil {
+			t.Fatalf("the other product fixture failed: %v", err)
+		}
+	}
+	all := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page_size=100", "")))
+	if all.PageSize != 100 || all.Total != 97 || len(all.Items) != 97 ||
+		all.Counts.Battery != 95 || all.Counts.Other != 2 {
+		t.Fatalf("page_size=100 must page and count the whole catalogue: %+v", all)
+	}
+	for _, size := range []int{10, 25, 50} {
+		page := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/proformas/catalog?page_size=%d", size), "")))
+		if page.PageSize != size || page.Total != 97 || len(page.Items) != size ||
+			page.Counts.Battery != 95 || page.Counts.Other != 2 {
+			t.Fatalf("page_size=%d must stay published: %+v", size, page)
+		}
+	}
+	other := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=other&page_size=10", "")))
+	if other.Total != 2 || len(other.Items) != 2 || other.Counts.Battery != 95 || other.Counts.Other != 2 {
+		t.Fatalf("kind=other must filter the page and keep whole-catalogue counts: %+v", other)
+	}
+	for _, item := range other.Items {
+		if item.Kind != catalog.OtherKind {
+			t.Fatalf("kind=other must keep only other products: %+v", item)
+		}
+	}
+	battery := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=battery&page=10&page_size=10", "")))
+	if battery.Total != 95 || len(battery.Items) != 5 || battery.Counts.Battery != 95 || battery.Counts.Other != 2 {
+		t.Fatalf("kind=battery must page its own total: %+v", battery)
+	}
+	searched := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=battery&search=agua&page_size=10", "")))
+	if searched.Total != 0 || len(searched.Items) != 0 || searched.Counts.Battery != 0 || searched.Counts.Other != 1 {
+		t.Fatalf("the counters must honour the search and ignore kind and paging: %+v", searched)
+	}
+	found := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?search=agua&page_size=10", "")))
+	if found.Total != 1 || len(found.Items) != 1 || found.Counts.Battery != 0 || found.Counts.Other != 1 {
+		t.Fatalf("the search must count its kinds: %+v", found)
+	}
+	// An unknown kind, an empty or repeated kind or a size above 100 is the same invalid request
+	// as any other malformed query.
+	for _, query := range []string{"kind=agua", "kind=Battery", "kind=all", "kind=battery&kind=other", "page_size=101"} {
+		f.rejected(t, f.request(2, "GET", "/api/proformas/catalog?"+query, ""), 400, "invalid_request")
+	}
+}
+
+// TestProformaHTTPCatalogFiltersBrandAndCapacity pins S10 on the wire: brand and capacity filter
+// the page and its total as battery-only filters, the counters honour them while ignoring kind
+// and paging, the item carries its option fields, malformed values are the same invalid request
+// as any other query, polarity is refused as any other unknown key, and the paper route stays
+// untouched.
+func TestProformaHTTPCatalogFiltersBrandAndCapacity(t *testing.T) {
+	f := proformaFixture(t)
+	var product, single int64
+	if err := f.p.QueryRow(f.ctx, `INSERT INTO catalog_entries(kind,name) VALUES('other','Agua acidulada') RETURNING id`).Scan(&product); err != nil {
+		t.Fatalf("the other product fixture failed: %v", err)
+	}
+	if err := f.p.QueryRow(f.ctx, `INSERT INTO catalog_entries(kind,brand,model,capacity_ah)
+ VALUES('battery','ZZTEST','ONE',12.5) RETURNING id`).Scan(&single); err != nil {
+		t.Fatalf("the 12.5 battery fixture failed: %v", err)
+	}
+	// Brand is exact and battery-only, and every row publishes its brand and canonical capacity.
+	brand := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?brand=CAR&page_size=100", "")))
+	if brand.Total != 12 || len(brand.Items) != 12 || brand.Counts.Battery != 12 || brand.Counts.Other != 0 {
+		t.Fatalf("brand must filter to the brand's batteries: %+v", brand)
+	}
+	for _, item := range brand.Items {
+		if item.Brand != "CAR" || item.Kind != catalog.BatteryKind ||
+			item.Capacity == nil || *item.Capacity == "" {
+			t.Fatalf("the brand rows must publish their brand and capacity: %+v", item)
+		}
+	}
+	// kind=other under a battery filter matches nothing; the counters still answer the battery
+	// filter, so counts.other is zero.
+	otherFiltered := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=other&brand=CAR", "")))
+	if otherFiltered.Total != 0 || len(otherFiltered.Items) != 0 ||
+		otherFiltered.Counts.Battery != 12 || otherFiltered.Counts.Other != 0 {
+		t.Fatalf("kind=other under a battery filter must be empty with battery-only counts: %+v", otherFiltered)
+	}
+	// Capacity is numeric equality with canonicalisation like the point of sale, and the brand
+	// and capacity filters combine with each other and with the search.
+	combined := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?brand=CAR&capacity=035", "")))
+	if combined.Total != 1 || len(combined.Items) != 1 || combined.Counts.Battery != 1 || combined.Counts.Other != 0 {
+		t.Fatalf("brand and capacity must combine: %+v", combined)
+	}
+	item := combined.Items[0]
+	if item.Kind != catalog.BatteryKind || item.Brand != "CAR" || item.Capacity == nil ||
+		*item.Capacity != "35" {
+		t.Fatalf("the filtered item must publish its canonical capacity: %+v", item)
+	}
+	fractional := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?capacity=6.500&page_size=100", "")))
+	if fractional.Total != 2 || fractional.Counts.Battery != 2 || fractional.Counts.Other != 0 {
+		t.Fatalf("capacity=6.500 must match the 6.5 Ah batteries: %+v", fractional)
+	}
+	for _, row := range fractional.Items {
+		if row.Capacity == nil || *row.Capacity != "6.5" {
+			t.Fatalf("the capacity must be published in canonical text: %+v", row)
+		}
+	}
+	searched := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?search=ZZTEST", "")))
+	if searched.Total != 1 || len(searched.Items) != 1 || searched.Counts.Battery != 1 || searched.Counts.Other != 0 {
+		t.Fatalf("the search must answer the matching battery: %+v", searched)
+	}
+	if row := searched.Items[0]; row.CatalogEntryID != single || row.Brand != "ZZTEST" ||
+		row.Capacity == nil || *row.Capacity != "12.5" {
+		t.Fatalf("the battery row must publish its brand and capacity: %+v", row)
+	}
+	// An other product keeps empty battery fields and still answers its own search.
+	productWire := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?search=agua", "")))
+	if productWire.Total != 1 || productWire.Counts.Battery != 0 || productWire.Counts.Other != 1 {
+		t.Fatalf("the product search must count its own kind: %+v", productWire)
+	}
+	if row := productWire.Items[0]; row.CatalogEntryID != product || row.Kind != catalog.OtherKind ||
+		row.Brand != "" || row.Capacity != nil {
+		t.Fatalf("an other product carries no battery option fields: %+v", row)
+	}
+	// Invalid capacity and brand values, duplicates, polarity and unknown keys are all the same
+	// invalid request as any other malformed query, and they write nothing.
+	for _, query := range []string{
+		"capacity=6,5", "capacity=abc", "capacity=0", "capacity=-1", "capacity=",
+		"polarity=L", "polarity=R", "polarity=X", "polarity=l", "polarity=LR", "polarity=",
+		"brand=CAR&brand=TOYO", "brand=", "brand=" + strings.Repeat("a", 129),
+		"brand=CAR&owner=2",
+	} {
+		f.rejected(t, f.request(2, "GET", "/api/proformas/catalog?"+query, ""), 400, "invalid_request")
+	}
+	// S5: the catalogue filters leave the paper intact: a quote still downloads its Carta PDF.
+	entry := f.entryOf(t, 1)
+	f.price(t, entry, "85000", "96000", 2)
+	created := proformaIssuedWire(t, f.serve(t, f.request(2, "POST", "/api/proformas",
+		proformaBody(entry, 1, "96000.00"))))
+	paper := f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/proformas/%d/proforma.pdf", created.ID), ""))
+	if paper.Code != 200 || paper.Header().Get("Content-Type") != "application/pdf" ||
+		!bytes.HasPrefix(paper.Body.Bytes(), []byte("%PDF")) ||
+		!bytes.Contains(paper.Body.Bytes(), []byte(created.Number)) {
+		t.Fatalf("the paper must stay untouched: status=%d type=%q", paper.Code, paper.Header().Get("Content-Type"))
+	}
+}
+
 // TestProformaHTTPCatalog pins S3 and S10 on the wire: a clerk reads the catalogue of its own
 // branch with that branch's prices, the entries it holds no price for appear once with no
 // amounts, the warehouse must name the active branch it quotes, and the search and the pages are
@@ -1076,6 +1253,57 @@ func TestProformaHTTPHistory(t *testing.T) {
 	quoted := proformaPageWire(t, f.serve(t, f.request(1, "GET", "/api/proformas?branch=3", "")))
 	if quoted.Total != 1 || quoted.Proformas[0].ID != other.ID {
 		t.Fatalf("the warehouse must filter by the quoted branch: %+v", quoted)
+	}
+}
+
+// TestProformaHTTPHistoryDocumentSearch pins S11 over the history route: the search finds the
+// document/CI by its digits even when the operator types punctuation or spaces, keeps the
+// literal number, name and phone search, and a punctuation-only search matches nothing.
+func TestProformaHTTPHistoryDocumentSearch(t *testing.T) {
+	f := proformaFixture(t)
+	entry := f.entryOf(t, 1)
+	f.price(t, entry, "85000", "96000", 2)
+	issue := func(name, phone, document string) int64 {
+		body := fmt.Sprintf(`{"customer":{"name":%q,"phone":%q,"document":%q},`+
+			`"lines":[{"catalog_entry_id":%d,"quantity":1,"unit_price":"96000.00"}]}`,
+			name, phone, document, entry)
+		return proformaIssuedWire(t, f.serve(t, f.request(2, "POST", "/api/proformas", body))).ID
+	}
+	ci := issue("Cliente CI", "55511111", "CI 7890123 CB")
+	nit := issue("Cliente NIT", "55522222", "NIT 1023456789")
+	blank := issue("Cliente Sin Documento", "55533333", "")
+	for _, tc := range []struct {
+		search string
+		want   int64
+	}{
+		{"7890123", ci},
+		{"78.901.23", ci},
+		{"CI 7890123", ci},
+		{"ci-7890123-cb", ci},
+		{"1023456789", nit},
+		{"1023.456.789", nit},
+	} {
+		target := "/api/proformas?search=" + url.QueryEscape(tc.search)
+		found := proformaPageWire(t, f.serve(t, f.request(2, "GET", target, "")))
+		if found.Total != 1 || len(found.Proformas) != 1 || found.Proformas[0].ID != tc.want {
+			t.Fatalf("document search %q must answer %d: %+v", tc.search, tc.want, found)
+		}
+	}
+	if none := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("."), ""))); none.Total != 0 {
+		t.Fatalf("a punctuation-only search must match nothing: %+v", none)
+	}
+	if none := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("%"), ""))); none.Total != 0 {
+		t.Fatalf("a wildcard in the search stays a literal: %+v", none)
+	}
+	// Number, name and phone literal searches keep working exactly as before.
+	if byNumber := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("PF-2-000001"), ""))); byNumber.Total != 1 || byNumber.Proformas[0].ID != ci {
+		t.Fatalf("the number literal search must answer its document: %+v", byNumber)
+	}
+	if byName := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("Cliente NIT"), ""))); byName.Total != 1 || byName.Proformas[0].ID != nit {
+		t.Fatalf("the name literal search must answer its document: %+v", byName)
+	}
+	if byPhone := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("55533333"), ""))); byPhone.Total != 1 || byPhone.Proformas[0].ID != blank {
+		t.Fatalf("the phone literal search must answer its document: %+v", byPhone)
 	}
 }
 

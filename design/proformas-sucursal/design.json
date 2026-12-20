@@ -1,0 +1,42 @@
+{
+  "title": "Proformas de sucursal: mostrador, historial y estados para 50–100+ baterías",
+  "brief": "Rediseño de las pantallas de sucursal #/proformas y #/proformas/historial (S1–S6): tres direcciones estructuralmente distintas para un catálogo de cientos de variantes con filtro por tipo y contadores sobre todo el catálogo (propuesta de contrato: kind y page_size 25/50/100 frente al 10/25/50 actual), búsqueda, y la proforma de hasta 190 líneas con cantidad, precio unitario, quitar, totales, cliente, validez 1–365 días (15 por defecto), emisión y estado emitido con número y «Descargar PDF». Incluye un tablero de estados superpuestos con la decisión S3 de qué bloques pasan a modal o drawer (detalle del historial, anulación con motivo 1–200 y nota ≤500, confirmación de emisión, selector de catálogo) y cuáles se quedan en la página, la pantalla de historial con búsqueda/estado/pager 10/25/50, y versiones angostas a 390 px. El papel/PDF no se toca (S5).",
+  "feature": "odd/tasks/proformas-sucursal-redisenio-visual.md",
+  "artboards": [
+    {
+      "file": "01-tabla-densa-con-rail.html",
+      "title": "Dirección 01 · Tabla densa con rail",
+      "tradeoff": "El catálogo es una tabla densa de filas de 44 px que ocupa el ancho y la cotización vive en un rail fijo de 400 px. Es lo más rápido para recorrer 100+ baterías sin perder la cotización de vista; el costo es que el rail angosto muestra pocas líneas de una proforma de 190 y obliga a desplazarlo.",
+      "width": 1440,
+      "height": 1700
+    },
+    {
+      "file": "02-documento-en-hoja-con-cargador.html",
+      "title": "Dirección 02 · Documento en hoja con cargador arriba",
+      "tradeoff": "El catálogo es una banda superior compacta con scroll acotado y el documento de la proforma ocupa todo el ancho como planilla editable, con cliente, validez y emisión juntos a la derecha. La proforma larga se lee como hoja y el total queda a la vista; el costo es que ver 50 filas del catálogo obliga a desplazar su banda.",
+      "width": 1440,
+      "height": 1820
+    },
+    {
+      "file": "03-documento-con-cajon-de-catalogo.html",
+      "title": "Dirección 03 · Documento con cajón de catálogo",
+      "tradeoff": "El documento es la hoja central y el catálogo vive en un cajón lateral de 480 px que se abre con «Agregar productos», con búsqueda, filtro por tipo, contadores del catálogo completo y pager. El documento manda y la proforma se lee de corrido; el costo es que el cajón es más angosto que una tabla ancha y cargar 50–100 baterías de golpe es más lento.",
+      "width": 1440,
+      "height": 1440
+    },
+    {
+      "file": "04-estados-superpuestos.html",
+      "title": "Estados superpuestos y decisión de overlays",
+      "tradeoff": "Reúne en un tablero la familia de overlays (selector de catálogo en drawer, detalle del historial en drawer, anulación y confirmación de emisión en ConfirmModal, resultado emitido), la decisión S3 explícita de qué bloque pasa a modal o drawer y cuál se queda en la página, la pantalla de historial con búsqueda/estado/pager 10/25/50 y los estados vacíos, de carga y de error. Es una referencia de estados con datos fijos, no un flujo completo en uso.",
+      "width": 1440,
+      "height": 3600
+    },
+    {
+      "file": "05-angosto-390.html",
+      "title": "Mostrador e historial a 390 px",
+      "tradeoff": "Las direcciones colapsan a una columna: catálogo e historial en filas-card, la cotización debajo y el detalle del historial en drawer a pantalla completa. Se pierde la comparación lado a lado y el primer desplazamiento es largo; a cambio, nada se desborda ni se superpone y cada control mide al menos 44 px.",
+      "width": 390,
+      "height": 3900
+    }
+  ]
+}

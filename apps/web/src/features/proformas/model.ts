@@ -31,7 +31,11 @@ export const maxVoidMotive = 200;
 export const maxVoidNote = 500;
 /** The history search: a literal substring, never a wildcard. */
 export const maxQuoteSearch = 128;
+/** The history keeps its 10/25/50 pager; the catalogue offers 25/50/100 over the additive 100. */
 export const quotePageSizes: readonly number[] = [10, 25, 50];
+export const quoteCatalogPageSizes: readonly number[] = [25, 50, 100];
+/** The sizes the catalogue contract admits, including the older 10 beside the 25/50/100. */
+export const quoteCatalogAdmittedPageSizes: readonly number[] = [10, 25, 50, 100];
 export const defaultQuotePageSize = 25;
 export const maxQuotePage = 1_000_000;
 export const maxQuoteID = 2_147_483_647;
@@ -81,6 +85,18 @@ export interface QuotableEntry {
   readonly priced: boolean;
   readonly suggested_price: string | null;
   readonly min_price: string | null;
+}
+
+/**
+ * The capacity options of the current catalogue page: the battery capacities the page holds, sorted
+ * numerically, keeping the chosen value even when the new page no longer holds it (like the till).
+ */
+export function quoteCapacityOptions(
+  items: readonly { readonly capacity_ah: string | null }[], selected: string,
+): readonly string[] {
+  const present = [...new Set(items.flatMap(item => item.capacity_ah === null ? [] : [item.capacity_ah]))];
+  if (selected !== '' && !present.includes(selected)) present.push(selected);
+  return present.sort((left, right) => Number(left) - Number(right));
 }
 
 /** One line of the quotation in progress: the entry, its quantity and the stated price. */

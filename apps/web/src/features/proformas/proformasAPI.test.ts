@@ -16,12 +16,14 @@ const json = (body: unknown, status = 200) => new Response(
 
 const catalogItem = (overrides: Record<string, unknown> = {}) => ({
   catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL', detail: '35 Ah',
+  brand: 'CAR', capacity_ah: '35',
   priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12, ...overrides,
 });
 const catalogBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  page: 1, page_size: 10, total: 2, items: [
+  page: 1, page_size: 10, total: 2, counts: { battery: 2, other: 0 }, items: [
     catalogItem(),
     { catalog_entry_id: 3, kind: 'battery', name: 'HYBRID · BT54L', detail: '54 Ah',
+      brand: 'HYBRID', capacity_ah: '54',
       priced: false, suggested_price: null, min_price: null, available: 4 },
   ], ...overrides,
 });
@@ -59,32 +61,74 @@ const pageBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
 
 describe('the paths of the contract', () => {
   it('names the quoted branch only for the warehouse and never for a clerk', () => {
-    expect(quoteCatalogPath({ branch: null, search: '', page: 1, page_size: 10 }))
+    const blank = { brand: '', capacity: '' } as const;
+    expect(quoteCatalogPath({ branch: null, search: '', kind: null, ...blank, page: 1, page_size: 10 }))
       .toBe('/api/proformas/catalog?page=1&page_size=10');
-    expect(quoteCatalogPath({ branch: 3, search: 'car', page: 2, page_size: 25 }))
-      .toBe('/api/proformas/catalog?branch=3&search=car&page=2&page_size=25');
-    expect(() => quoteCatalogPath({ branch: 1, search: '', page: 1, page_size: 10 })).toThrow();
-    expect(() => quoteCatalogPath({ branch: 2, search: 'x'.repeat(129), page: 1, page_size: 10 })).toThrow();
+    expect(quoteCatalogPath({ branch: 3, search: 'car', kind: 'battery', ...blank, page: 2, page_size: 100 }))
+      .toBe('/api/proformas/catalog?branch=3&search=car&kind=battery&page=2&page_size=100');
+    expect(quoteCatalogPath({ branch: null, search: '', kind: 'other', ...blank, page: 1, page_size: 25 }))
+      .toBe('/api/proformas/catalog?kind=other&page=1&page_size=25');
+    expect(() => quoteCatalogPath({ branch: 1, search: '', kind: null, ...blank, page: 1, page_size: 10 })).toThrow();
+    expect(() => quoteCatalogPath({ branch: 2, search: 'x'.repeat(129), kind: null, ...blank, page: 1, page_size: 10 })).toThrow();
     expect(quoteHistoryPath({ status: 'voided', branch: 3, search: '', page: 1, page_size: 25 }))
       .toBe('/api/proformas?status=voided&branch=3&page=1&page_size=25');
     expect(quoteHistoryPath({ status: '', branch: null, search: '', page: 1, page_size: 25 }))
       .toBe('/api/proformas?page=1&page_size=25');
-    expect(validQuoteCatalogQuery({ branch: 1, search: '', page: 1, page_size: 10 })).toBe(false);
+    expect(validQuoteCatalogQuery({ branch: 1, search: '', kind: null, ...blank, page: 1, page_size: 10 })).toBe(false);
+    expect(validQuoteCatalogQuery({ branch: null, search: '', kind: 'battery', ...blank, page: 1, page_size: 100 })).toBe(true);
+    expect(validQuoteCatalogQuery({ branch: null, search: '', kind: 'other', ...blank, page: 1, page_size: 10 })).toBe(true);
+    expect(validQuoteCatalogQuery({ branch: null, search: '', kind: 'other', ...blank, page: 1, page_size: 101 })).toBe(false);
+    expect(validQuoteCatalogQuery({ branch: null, search: '', kind: 'bad' as never, ...blank, page: 1, page_size: 25 })).toBe(false);
     expect(validQuoteHistoryQuery({ status: 'expired' as never, branch: null, search: '', page: 1, page_size: 25 }))
       .toBe(false);
+    expect(validQuoteHistoryQuery({ status: '', branch: null, search: '', page: 1, page_size: 100 })).toBe(false);
     expect(quoteDetailPath(12)).toBe('/api/proformas/12');
     expect(quoteVoidPath(12)).toBe('/api/proformas/12/void');
     expect(quoteSheetPath(12)).toBe('/api/proformas/12/proforma.pdf');
     expect(() => quoteDetailPath(0)).toThrow();
   });
+
+  it('carries the battery filters brand and capacity only when they are stated and never a polarity', () => {
+    expect(quoteCatalogPath({ branch: null, search: '', kind: null, brand: 'CAR', capacity: '35',
+      page: 1, page_size: 25 }))
+      .toBe('/api/proformas/catalog?brand=CAR&capacity=35&page=1&page_size=25');
+    // One filter alone is enough and kind=other still travels as asked: the server decides it matches nothing.
+    expect(quoteCatalogPath({ branch: 2, search: '', kind: 'other', brand: '', capacity: '6.5',
+      page: 1, page_size: 25 }))
+      .toBe('/api/proformas/catalog?branch=2&kind=other&capacity=6.5&page=1&page_size=25');
+    // Empty values are absent, exactly like Punto de venta.
+    expect(quoteCatalogPath({ branch: null, search: '', kind: null, brand: '', capacity: '',
+      page: 1, page_size: 25 }))
+      .toBe('/api/proformas/catalog?page=1&page_size=25');
+    // The retired polarity parameter never reaches the path, even from a stale caller.
+    const retired = quoteCatalogPath({ branch: null, search: '', kind: null, brand: '', capacity: '',
+      page: 1, page_size: 25, polarity: 'R' } as never);
+    expect(retired).toBe('/api/proformas/catalog?page=1&page_size=25');
+    expect(retired).not.toContain('polarity');
+    const base = { branch: null, search: '', kind: null, page: 1, page_size: 25 } as const;
+    expect(validQuoteCatalogQuery({ ...base, brand: 'CAR', capacity: '6.5' })).toBe(true);
+    expect(validQuoteCatalogQuery({ ...base, brand: 'x'.repeat(129), capacity: '' })).toBe(false);
+    expect(validQuoteCatalogQuery({ ...base, brand: 'CAR\0', capacity: '' })).toBe(false);
+    expect(validQuoteCatalogQuery({ ...base, brand: '', capacity: '35' })).toBe(true);
+    expect(validQuoteCatalogQuery({ ...base, brand: '', capacity: '6.500' })).toBe(true);
+    expect(validQuoteCatalogQuery({ ...base, brand: '', capacity: '035' })).toBe(true);
+    expect(validQuoteCatalogQuery({ ...base, brand: '', capacity: '0' })).toBe(false);
+    expect(validQuoteCatalogQuery({ ...base, brand: '', capacity: '0.000' })).toBe(false);
+    expect(validQuoteCatalogQuery({ ...base, brand: '', capacity: 'abc' })).toBe(false);
+    expect(validQuoteCatalogQuery({ ...base, brand: '', capacity: '35.1234567' })).toBe(false);
+    expect(() => quoteCatalogPath({ ...base, brand: 'CAR', capacity: '0' })).toThrow();
+  });
 });
 
 describe('decoding the catalogue of the quoted branch', () => {
-  it('admits one page of entries, priced or not', () => {
+  it('admits one page of entries, priced or not, with the per-kind counters of the search', () => {
     const page: QuoteCatalogPage = parseQuoteCatalogPage(catalogBody());
     expect(page.total).toBe(2);
+    expect(page.counts).toEqual({ battery: 2, other: 0 });
     expect(page.items[0]).toEqual({ catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL',
-      detail: '35 Ah', priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12 });
+      detail: '35 Ah', brand: 'CAR', capacity_ah: '35',
+      priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12 });
+    expect(page.items[0]).not.toHaveProperty('polarities');
     expect(page.items[1].priced).toBe(false);
     expect(page.items[1].suggested_price).toBeNull();
     expect(page.items[1].min_price).toBeNull();
@@ -101,6 +145,58 @@ describe('decoding the catalogue of the quoted branch', () => {
       catalogItem({ catalog_entry_id: 3, name: 'TOYO · NS60L', available: 120 })] }));
     expect(page.items[0].available).toBe(0);
     expect(page.items[1].available).toBe(120);
+  });
+
+  it('admits page_size 100 beside the published 10/25/50 and decodes the whole-search counters', () => {
+    const page = parseQuoteCatalogPage(catalogBody({
+      page: 1, page_size: 100, total: 128, counts: { battery: 84, other: 44 },
+      items: [catalogItem()],
+    }));
+    expect(page.page_size).toBe(100);
+    expect(page.counts).toEqual({ battery: 84, other: 44 });
+    // The additive contract kept the older page sizes admitted.
+    expect(parseQuoteCatalogPage(catalogBody({ page_size: 25, total: 2 })).page_size).toBe(25);
+    expect(parseQuoteCatalogPage(catalogBody({ page_size: 50, total: 2 })).page_size).toBe(50);
+  });
+
+  it('refuses counters that are absent, malformed or contradict the total', () => {
+    const missing = JSON.stringify({ page: 1, page_size: 10, total: 2, items: [catalogItem()] });
+    expect(() => parseQuoteCatalogPage(missing)).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ counts: { battery: 2, other: 0, all: 2 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ counts: { battery: 2 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ counts: { battery: -1, other: 3 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ counts: { battery: '2', other: 0 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ total: 3, counts: { battery: 2, other: 0 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ page_size: 101 }))).toThrow();
+  });
+
+  it('decodes the option fields of a battery and the empty ones of another product, without polarities', () => {
+    const product = { catalog_entry_id: 9, kind: 'other', name: 'Agua acidulada', detail: 'Envase 1 L',
+      brand: '', capacity_ah: null,
+      priced: true, suggested_price: '1500.00', min_price: '1200.00', available: 24 };
+    const page = parseQuoteCatalogPage(catalogBody({ total: 2, counts: { battery: 1, other: 1 },
+      items: [catalogItem(), product] }));
+    expect(page.items[0].brand).toBe('CAR');
+    expect(page.items[0].capacity_ah).toBe('35');
+    expect(page.items[0]).not.toHaveProperty('polarities');
+    expect(page.items[1].brand).toBe('');
+    expect(page.items[1].capacity_ah).toBeNull();
+    expect(page.items[1]).not.toHaveProperty('polarities');
+    // A battery states its brand, a canonical positive decimal and no polarity field at all.
+    const { brand: _noBrand, ...withoutBrand } = catalogItem();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [withoutBrand] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ brand: '' })] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ capacity_ah: null })] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ capacity_ah: '035' })] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ capacity_ah: '35.0' })] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ capacity_ah: '0' })] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [catalogItem({ capacity_ah: 35 })] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ items: [{ ...catalogItem(), polarities: ['L'] }] }))).toThrow();
+    // An other product carries none of the battery options.
+    expect(() => parseQuoteCatalogPage(catalogBody({ total: 1, counts: { battery: 0, other: 1 },
+      items: [{ ...product, brand: 'CAR' }] }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ total: 1, counts: { battery: 0, other: 1 },
+      items: [{ ...product, capacity_ah: '35' }] }))).toThrow();
   });
 
   it('refuses a page that contradicts itself', () => {
@@ -364,10 +460,75 @@ describe('the price list of every branch the warehouse may quote', () => {
 
 describe('the reads', () => {
   it('refuses a page that does not answer the query it asked for', async () => {
-    const h = harness(() => json({ page: 2, page_size: 10, total: 1, items: [] }));
-    await expect(h.api.catalog({ branch: null, search: '', page: 1, page_size: 10 }))
+    const h = harness(() => json({ page: 2, page_size: 10, total: 1, counts: { battery: 1, other: 0 }, items: [] }));
+    const query = { branch: null, search: '', kind: null, brand: '', capacity: '',
+      page: 1, page_size: 10 } as const;
+    await expect(h.api.catalog(query))
       .rejects.toMatchObject({ code: 'invalid_response' });
     expect(h.calls[0].url).toBe('/api/proformas/catalog?page=1&page_size=10');
+  });
+
+  it('reads a kind-filtered catalogue page and holds its total to the counters', async () => {
+    const h = harness(url => {
+      const query = new URL(url, 'http://localhost').searchParams;
+      return json(catalogBody({
+        page: Number(query.get('page') ?? '1'), page_size: Number(query.get('page_size') ?? '10'),
+        total: 84, counts: { battery: 84, other: 44 }, items: [catalogItem()],
+      }));
+    });
+    const page = await h.api.catalog({ branch: null, search: 'car', kind: 'battery', brand: '', capacity: '',
+      page: 1, page_size: 100 });
+    expect(h.calls[0].url).toBe('/api/proformas/catalog?search=car&kind=battery&page=1&page_size=100');
+    expect(page.counts).toEqual({ battery: 84, other: 44 });
+    // With kind, the total must equal that kind's counter; without kind, it is the sum of both.
+    const wrongKind = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 1, counts: { battery: 0, other: 44 }, items: [catalogItem({ kind: 'other' })] })));
+    await expect(wrongKind.api.catalog({ branch: null, search: '', kind: 'battery', brand: '', capacity: '',
+      page: 1, page_size: 25 }))
+      .rejects.toMatchObject({ code: 'invalid_response' });
+    const unbalanced = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 1, counts: { battery: 84, other: 44 }, items: [catalogItem()] })));
+    await expect(unbalanced.api.catalog({ branch: null, search: '', kind: null, brand: '', capacity: '',
+      page: 1, page_size: 25 }))
+      .rejects.toMatchObject({ code: 'invalid_response' });
+  });
+
+  it('mirrors the battery-only contract of brand and capacity filters in counts and total', async () => {
+    const h = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 2, counts: { battery: 2, other: 0 },
+      items: [catalogItem(), catalogItem({ catalog_entry_id: 3, name: 'TOYO · NS60', brand: 'TOYO', capacity_ah: '60' })],
+    })));
+    const page = await h.api.catalog({ branch: null, search: '', kind: null, brand: '', capacity: '35',
+      page: 1, page_size: 25 });
+    expect(page.counts).toEqual({ battery: 2, other: 0 });
+    expect(page.total).toBe(2);
+    expect(h.calls[0].url).toBe('/api/proformas/catalog?capacity=35&page=1&page_size=25');
+    expect(h.calls[0].url).not.toContain('polarity');
+    // Any battery filter keeps counts.other at zero and the rows battery-only, even with kind absent.
+    const otherCount = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 2, counts: { battery: 2, other: 1 },
+      items: [catalogItem(), catalogItem({ catalog_entry_id: 3 })] })));
+    await expect(otherCount.api.catalog({ branch: null, search: '', kind: null, brand: 'CAR',
+      capacity: '', page: 1, page_size: 25 })).rejects.toMatchObject({ code: 'invalid_response' });
+    const otherRow = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 1, counts: { battery: 1, other: 0 },
+      items: [{ catalog_entry_id: 9, kind: 'other', name: 'Agua acidulada', detail: 'Envase 1 L',
+        brand: '', capacity_ah: null, priced: true, suggested_price: '1500.00',
+        min_price: '1200.00', available: 24 }] })));
+    await expect(otherRow.api.catalog({ branch: null, search: '', kind: null, brand: 'CAR',
+      capacity: '', page: 1, page_size: 25 })).rejects.toMatchObject({ code: 'invalid_response' });
+    // kind=other with a battery filter is a legitimate empty page: the counters still answer batteries.
+    const emptyOther = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 0, counts: { battery: 2, other: 0 }, items: [] })));
+    const empty = await emptyOther.api.catalog({ branch: null, search: '', kind: 'other', brand: 'CAR',
+      capacity: '', page: 1, page_size: 25 });
+    expect(empty.total).toBe(0);
+    expect(empty.counts).toEqual({ battery: 2, other: 0 });
+    // Without a battery filter the base sum rule still holds: total is the sum of both counters.
+    const sum = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 3, counts: { battery: 2, other: 1 }, items: [catalogItem()] })));
+    await expect(sum.api.catalog({ branch: null, search: '', kind: null, brand: '', capacity: '',
+      page: 1, page_size: 25 })).resolves.toMatchObject({ total: 3 });
   });
 
   it('reads one document and one history page with their own messages', async () => {

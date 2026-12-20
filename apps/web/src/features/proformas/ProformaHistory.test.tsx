@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ProformaHistory from './ProformaHistory';
@@ -76,6 +77,13 @@ async function historyScreen(h: ReturnType<typeof harness>, options: { warehouse
     branch="Sucursal A" fetcher={h.fetcher} />);
   await screen.findByRole('button', { name: 'Ver la proforma PF-2-000012' });
 }
+async function openDetail(number: string) {
+  fireEvent.click(screen.getByRole('button', { name: `Ver la proforma ${number}` }));
+  const drawer = await screen.findByRole('dialog', { name: number });
+  await within(drawer).findByRole('heading', { name: number });
+  return drawer;
+}
+const voidModal = () => screen.getByRole('dialog', { name: 'Anular esta proforma' });
 
 describe('the history of the quote documents', () => {
   it('lists number, issue, branch, client, total, expiry and state, with the annulled struck', async () => {
@@ -96,6 +104,9 @@ describe('the history of the quote documents', () => {
     expect(document.querySelectorAll('.proformas-col-when').length).toBe(3);
     expect(document.querySelectorAll('.proformas-col-branch').length).toBe(3);
     expect(document.querySelectorAll('.proformas-col-expires').length).toBe(3);
+    // The history keeps its own pager of 10/25/50.
+    const select = screen.getByLabelText('Proformas por página') as HTMLSelectElement;
+    expect(Array.from(select.options).map(option => option.value)).toEqual(['10', '25', '50']);
   });
 
   it('filters by the server status, by the literal search and, only for the warehouse, by branch', async () => {
@@ -122,22 +133,93 @@ describe('the history of the quote documents', () => {
     await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/proformas?page=1&page_size=25'));
   });
 
-  it('reads the selected document beside the list, with its lines, total and PDF', async () => {
+  it('composes the history filters as one row with the wide search naming document and CI', async () => {
     const h = harness();
     await historyScreen(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' }));
-    await screen.findByRole('heading', { name: 'PF-2-000012' });
+    const filters = document.querySelector('.proformas-filters') as HTMLElement;
+    const search = screen.getByLabelText('Buscar proforma') as HTMLInputElement;
+    expect(search).toHaveAttribute('id', 'proformas-history-search');
+    expect(search).toHaveAttribute('aria-label', 'Buscar proforma');
+    expect(search).toHaveAttribute('placeholder', 'Número, cliente, teléfono o CI');
+    expect(search.maxLength).toBe(128);
+    const searchLabel = search.closest('label') as HTMLElement;
+    expect(searchLabel).toHaveClass('proformas-history-search');
+    expect(searchLabel).toHaveTextContent('Buscar proforma');
+    const hint = screen.getByText('Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.');
+    expect(hint).toHaveClass('proformas-search-hint');
+    // The hint is a note below the filter row, outside the row and outside the search label (S12).
+    expect(hint.tagName).toBe('P');
+    expect(filters.contains(hint)).toBe(false);
+    expect(searchLabel.contains(hint)).toBe(false);
+    expect(filters.nextElementSibling).toBe(hint);
+    // One bar: the status tabs first, then the search growing beside them; a clerk has no branch select.
+    expect(filters.children).toHaveLength(2);
+    expect(filters.children[0]).toHaveClass('proformas-tabs');
+    expect(filters.children[0].querySelectorAll('button')).toHaveLength(3);
+    expect(filters.children[1]).toBe(searchLabel);
+    expect(screen.queryByLabelText('Para qué sucursal')).not.toBeInTheDocument();
+  });
+
+  it('returns to page 1 when the status or the search changes', async () => {
+    const h = harness({ page: url => {
+      const page = Number(new URL(url, 'http://localhost').searchParams.get('page') ?? '1');
+      return json(JSON.stringify({ page, page_size: 25, total: 60, proformas: [summary()] }));
+    } });
+    await historyScreen(h);
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/proformas?page=2&page_size=25'));
+    fireEvent.click(screen.getByRole('button', { name: 'Vigentes' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas?status=issued&page=1&page_size=25'));
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas?status=issued&page=2&page_size=25'));
+    fireEvent.change(screen.getByLabelText('Buscar proforma'), { target: { value: 'Ana' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas?status=issued&search=Ana&page=1&page_size=25'));
+  });
+
+  it('keeps the warehouse branch select beside the tabs and the wide search', async () => {
+    const h = harness();
+    await historyScreen(h, { warehouse: true });
+    const filters = document.querySelector('.proformas-filters') as HTMLElement;
+    const searchLabel = screen.getByLabelText('Buscar proforma').closest('label') as HTMLElement;
+    const branchLabel = screen.getByLabelText('Para qué sucursal').closest('label') as HTMLElement;
+    expect(branchLabel).toHaveClass('proformas-history-branch');
+    expect(filters.children).toHaveLength(3);
+    expect(filters.children[0]).toHaveClass('proformas-tabs');
+    expect(filters.children[1]).toBe(searchLabel);
+    expect(filters.children[2]).toBe(branchLabel);
+  });
+
+  it('opens the selected document in a lateral drawer, with its facts, lines, total and PDF', async () => {
+    const h = harness();
+    await historyScreen(h);
+    const drawer = await openDetail('PF-2-000012');
     expect(h.calls.some(call => call.url === '/api/proformas/12')).toBe(true);
-    expect(screen.getByText('2 × CAR · NS40ZL')).toBeInTheDocument();
-    expect(screen.getByText('4 × Agua acidulada')).toBeInTheDocument();
-    expect(screen.getByText(/Bs 96.000,00 cada uno · mínimo Bs 85.000,00/)).toBeInTheDocument();
-    expect(screen.getByText('Total cotizado').closest('.proformas-total')).toHaveTextContent('Bs 224.000,00');
-    const link = screen.getByRole('link', { name: 'Descargar PDF' });
+    expect(drawer).toHaveClass('ui-drawer');
+    expect(drawer).toHaveAttribute('aria-modal', 'true');
+    expect(screen.queryByRole('complementary', { name: 'Detalle de la proforma' })).not.toBeInTheDocument();
+    expect(within(drawer).getByText(/Detalle de la proforma/)).toBeInTheDocument();
+    expect(within(drawer).getByText('2 × CAR · NS40ZL')).toBeInTheDocument();
+    expect(within(drawer).getByText('4 × Agua acidulada')).toBeInTheDocument();
+    expect(within(drawer).getByText(/Bs 96.000,00 cada uno · mínimo Bs 85.000,00/)).toBeInTheDocument();
+    expect(within(drawer).getByText('Total cotizado').closest('.proformas-total')).toHaveTextContent('Bs 224.000,00');
+    const link = within(drawer).getByRole('link', { name: 'Descargar PDF' });
     expect(link).toHaveAttribute('href', '/api/proformas/12/proforma.pdf');
     expect(screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('annuls once with its motive, states one message and keeps the document visible', async () => {
+  it('closes the drawer with its own close control and returns to the list', async () => {
+    const h = harness();
+    await historyScreen(h);
+    const drawer = await openDetail('PF-2-000012');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Cerrar el detalle de la proforma' }));
+    expect(screen.queryByRole('dialog', { name: 'PF-2-000012' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('annuls once with its motive in a ConfirmModal, states one message and keeps the document visible', async () => {
     let annulled = false;
     const h = harness({
       page: () => json(pageBody(annulled
@@ -146,16 +228,17 @@ describe('the history of the quote documents', () => {
       void: () => { annulled = true; return json(JSON.stringify({ proforma: voidedDocument() })); },
     });
     await historyScreen(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' }));
-    await screen.findByRole('heading', { name: 'PF-2-000012' });
-    fireEvent.click(screen.getByRole('button', { name: 'Anular' }));
+    const drawer = await openDetail('PF-2-000012');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Anular' }));
+    const modal = voidModal();
+    expect(within(modal).getByRole('group', { name: 'Anular esta proforma' })).toBeInTheDocument();
     // The motive is mandatory: an empty one is refused before anything leaves the screen.
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar anulación' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Escribí el motivo de la anulación.');
+    fireEvent.click(within(modal).getByRole('button', { name: 'Confirmar anulación' }));
+    expect(within(modal).getByRole('alert')).toHaveTextContent('Escribí el motivo de la anulación.');
     expect(h.writes()).toHaveLength(0);
-    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: '  El cliente no compró  ' } });
-    fireEvent.change(screen.getByLabelText('Nota (opcional)'), { target: { value: ' Volvió al día siguiente ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar anulación' }));
+    fireEvent.change(within(modal).getByLabelText('Motivo'), { target: { value: '  El cliente no compró  ' } });
+    fireEvent.change(within(modal).getByLabelText('Nota (opcional)'), { target: { value: ' Volvió al día siguiente ' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Confirmar anulación' }));
     const outcome = await screen.findByText(/Sigue en el historial y su PDF se descarga igual/);
     expect(outcome).toHaveTextContent(
       'Proforma PF-2-000012 anulada: El cliente no compró. Sigue en el historial y su PDF se descarga igual.');
@@ -170,12 +253,40 @@ describe('the history of the quote documents', () => {
       expect(String(h.writes()[0].init.body)).not.toContain(forbidden);
     }
     expect(new Headers(h.writes()[0].init.headers).get('X-CSRF-Token')).toBe(csrf);
-    // The document stays visible and struck, with its motive, and it offers no second annulment.
+    // The modal closes and the drawer stays closed after the annulment; the row is struck.
+    expect(screen.queryByRole('dialog', { name: 'Anular esta proforma' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'PF-2-000012' })).not.toBeInTheDocument();
     await waitFor(() => expect(rowOf('PF-2-000012')).toHaveClass('voided'));
     expect(within(rowOf('PF-2-000012')).getByText('Motivo: El cliente no compró')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Descargar PDF' })).toHaveAttribute('href', '/api/proformas/12/proforma.pdf');
+    // Reopening the same row shows the voided facts and keeps the PDF available, with no second annulment.
+    fireEvent.click(screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' }));
+    const reopened = await screen.findByRole('dialog', { name: 'PF-2-000012' });
+    expect(within(reopened).getByRole('heading', { level: 3, name: 'Anulada' })).toBeInTheDocument();
+    expect(within(reopened).getByText('El cliente no compró')).toBeInTheDocument();
+    expect(within(reopened).getByText('Volvió al día siguiente')).toBeInTheDocument();
+    expect(within(reopened).getByRole('link', { name: 'Descargar PDF' }))
+      .toHaveAttribute('href', '/api/proformas/12/proforma.pdf');
+    expect(within(reopened).queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
     expect(h.writes()).toHaveLength(1);
+  });
+
+  it('cancels the annulment modal without writing, closes the drawer and reopens the issued document', async () => {
+    const h = harness();
+    await historyScreen(h);
+    const trigger = screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' });
+    const drawer = await openDetail('PF-2-000012');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Anular' }));
+    const modal = voidModal();
+    fireEvent.change(within(modal).getByLabelText('Motivo'), { target: { value: 'A medias' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog', { name: 'Anular esta proforma' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'PF-2-000012' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(h.writes()).toHaveLength(0);
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole('dialog', { name: 'PF-2-000012' });
+    expect(within(reopened).getByRole('button', { name: 'Anular' })).toBeInTheDocument();
   });
 
   it('confirms exactly once while the annulment is in flight', async () => {
@@ -183,13 +294,15 @@ describe('the history of the quote documents', () => {
     const held = new Promise<void>(resolve => { release = resolve; });
     const h = harness({ void: async () => { await held; return json(JSON.stringify({ proforma: voidedDocument() })); } });
     await historyScreen(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' }));
-    await screen.findByRole('heading', { name: 'PF-2-000012' });
-    fireEvent.click(screen.getByRole('button', { name: 'Anular' }));
-    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'El cliente no compró' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar anulación' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar anulación' }));
+    const drawer = await openDetail('PF-2-000012');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Anular' }));
+    const modal = voidModal();
+    fireEvent.change(within(modal).getByLabelText('Motivo'), { target: { value: 'El cliente no compró' } });
+    const confirm = within(modal).getByRole('button', { name: 'Confirmar anulación' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
     await waitFor(() => expect(h.writes()).toHaveLength(1));
+    expect(voidModal()).toHaveAttribute('aria-busy', 'true');
     release!();
     await screen.findAllByText('Anulada');
     expect(h.writes()).toHaveLength(1);
@@ -198,14 +311,14 @@ describe('the history of the quote documents', () => {
   it('refuses an annulled answer that does not repeat the motive, and keeps the form', async () => {
     const h = harness({ void: () => json(JSON.stringify({ proforma: voidedDocument({ void_motive: 'otra cosa' }) })) });
     await historyScreen(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' }));
-    await screen.findByRole('heading', { name: 'PF-2-000012' });
-    fireEvent.click(screen.getByRole('button', { name: 'Anular' }));
-    fireEvent.change(screen.getByLabelText('Motivo'), { target: { value: 'El cliente no compró' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirmar anulación' }));
+    const drawer = await openDetail('PF-2-000012');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Anular' }));
+    const modal = voidModal();
+    fireEvent.change(within(modal).getByLabelText('Motivo'), { target: { value: 'El cliente no compró' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Confirmar anulación' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'La respuesta del servidor no es válida. No pudimos confirmar la proforma.');
-    expect(screen.getByLabelText('Motivo')).toHaveValue('El cliente no compró');
+    expect(within(voidModal()).getByLabelText('Motivo')).toHaveValue('El cliente no compró');
     expect(screen.queryByText(/anulada:/i)).not.toBeInTheDocument();
   });
 
@@ -215,11 +328,38 @@ describe('the history of the quote documents', () => {
       lines: [line({ quantity: 1, subtotal: '96000.00' })],
       void_motive: 'El cliente no compró', void_note: 'Volvió al día siguiente' })) });
     await historyScreen(h);
-    fireEvent.click(screen.getByRole('button', { name: 'Ver la proforma PF-2-000009' }));
-    await screen.findByRole('heading', { name: 'PF-2-000009' });
+    const drawer = await openDetail('PF-2-000009');
     expect(screen.getAllByText('Anulada').length).toBeGreaterThan(0);
-    expect(screen.getByText('El cliente no compró')).toBeInTheDocument();
-    expect(screen.getByText('Volvió al día siguiente')).toBeInTheDocument();
+    expect(within(drawer).getByRole('heading', { level: 3, name: 'Anulada' })).toBeInTheDocument();
+    expect(within(drawer).getByText('El cliente no compró')).toBeInTheDocument();
+    expect(within(drawer).getByText('Volvió al día siguiente')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the narrow history row facts and the single-column layout rules', () => {
+    const styles = readFileSync(`${import.meta.dirname}/proformas.css`, 'utf8');
+    expect(styles).toMatch(/@media\s*\(max-width:\s*1100px\)[\s\S]*?\.proformas-history-layout[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-col-when[\s\S]*?display:\s*none/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-col-branch[\s\S]*?display:\s*none/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-col-expires[\s\S]*?display:\s*none/);
+    expect(styles).toMatch(/\.proformas-history-row\s+td\s*\{[^}]*height:\s*44px/);
+    // The filter bar is one wrapping row: tabs, a wide search that grows to 560px and, for the
+    // warehouse, a 220px branch select; it stacks in one full-width column at 767.
+    expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*display:\s*flex/);
+    expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*align-items:\s*(?:flex-)?end/);
+    // The tabs fieldset resets the browser defaults so its bottom edge aligns with the 44px search.
+    expect(styles).toMatch(/\.proformas-tabs\s*\{[^}]*margin:\s*0/);
+    expect(styles).toMatch(/\.proformas-tabs\s*\{[^}]*padding:\s*0/);
+    expect(styles).toMatch(/\.proformas-tabs\s*\{[^}]*border:\s*0/);
+    expect(styles).toMatch(/\.proformas-tabs\s*\{[^}]*min-inline-size:\s*0/);
+    expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-search\s*\{[^}]*flex:\s*1 1 320px/);
+    expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-search\s*\{[^}]*max-width:\s*560px/);
+    expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-branch\s*\{[^}]*flex:\s*0 1 220px/);
+    expect(styles).toMatch(/\.proformas-filters\s+input,\s*\.proformas-filters\s+select\s*\{[^}]*min-height:\s*44px/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-filters\s*\{[^}]*flex-direction:\s*column/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-filters\s+\.proformas-history-search[^{]*\{[^}]*width:\s*100%[^}]*max-width:\s*none/);
+    // The hint sits outside the row as a note, so it never stretches the row or shifts its baseline.
+    expect(styles).toMatch(/\.proformas-filters\s*\+\s*\.proformas-search-hint\s*\{[^}]*margin:\s*0/);
   });
 });

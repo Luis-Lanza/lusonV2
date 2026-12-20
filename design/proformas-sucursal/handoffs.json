@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-tabla-densa-con-rail.html",
+  "handoffs": {
+    "01-tabla-densa-con-rail.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-20T16:59:41.833Z",
+      "startedAt": null,
+      "implementedAt": "2026-12-20T18:31:39.930Z",
+      "feature": "odd/tasks/proformas-sucursal-redisenio-visual.md",
+      "note": "Implementado en la rama feat/proformas-sucursal-redisenio-visual (commits eff42ad, fb022d6, 8256c0c): tabla densa con kind/contadores y pager 25/50/100, rail de 400px con líneas en scroll, ConfirmModal de emisión, Drawer de detalle y ConfirmModal de anulación. Papel/PDF intacto. Sin preview levantado."
+    }
+  }
+}

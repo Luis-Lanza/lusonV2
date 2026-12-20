@@ -5,8 +5,11 @@ import {
   quoteEmptyMessage, quoteMinimumQuantityMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage,
   quoteVoidMotiveMessage, quoteVoidNoteMessage, quoteVoidMotiveRequired, quotePriceFloorMessage, setQuotedPrice,
   setQuotedQuantity, validityPassed, validityWindow, voidMotiveLabel, quoteStatusLabel,
+  quoteCatalogAdmittedPageSizes, quoteCatalogPageSizes, quotePageSizes,
+  quoteCapacityOptions,
   type QuotableEntry, type QuoteLine,
 } from './model';
+import * as model from './model';
 import { formatMoney, moneyCents, typedMoney } from '../../domains/pointOfSaleModel';
 
 const entry = (overrides: Partial<QuotableEntry> = {}): QuotableEntry => ({
@@ -185,6 +188,31 @@ describe('the annulment the operator states', () => {
     expect(prepareVoidQuote('x'.repeat(201), '')).toEqual({ ok: false, message: quoteVoidMotiveMessage });
     expect(prepareVoidQuote('Motivo', 'x'.repeat(501))).toEqual({ ok: false, message: quoteVoidNoteMessage });
     expect(prepareVoidQuote('Motivo', '')).toMatchObject({ ok: true });
+  });
+});
+
+describe('the paging of the catalogue and the history', () => {
+  it('offers 25/50/100 for the catalogue while the history keeps 10/25/50', () => {
+    expect(quoteCatalogPageSizes).toEqual([25, 50, 100]);
+    expect(quoteCatalogAdmittedPageSizes).toEqual([10, 25, 50, 100]);
+    expect(quotePageSizes).toEqual([10, 25, 50]);
+  });
+});
+
+describe('the catalogue filters of the quotation screen', () => {
+  it('derives the capacity options of the page numerically and keeps a chosen value that left it', () => {
+    expect(quoteCapacityOptions([
+      { capacity_ah: '100' }, { capacity_ah: '35' }, { capacity_ah: null },
+      { capacity_ah: '6.5' }, { capacity_ah: '35' },
+    ], '')).toEqual(['6.5', '35', '100']);
+    // A capacity the operator chose stays selectable even when the current page holds none of it.
+    expect(quoteCapacityOptions([{ capacity_ah: '35' }, { capacity_ah: null }], '54'))
+      .toEqual(['35', '54']);
+    expect(quoteCapacityOptions([], '')).toEqual([]);
+  });
+
+  it('offers no polarity helper: the quote desk filters only by brand and capacity', () => {
+    expect('quotePolarityOptions' in model).toBe(false);
   });
 });
 

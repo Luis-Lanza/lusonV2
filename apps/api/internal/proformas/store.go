@@ -3,6 +3,7 @@ package proformas
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -286,15 +287,24 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 		_ = tx.Rollback(cleanup)
 	}()
 	args := []any{origin, q.QuotedBranchLocationID, q.Status, literalPattern(q.Search)}
-	if tx.QueryRow(ctx, "SELECT count(*)"+listFilter, args...).Scan(&result.Total) != nil {
+	filter := listFilter
+	// The normalized document predicate is appended only when the search carries at least
+	// one ASCII alphanumeric, so a punctuation-only search never matches every row through it.
+	if needle := documentNeedle(q.Search); needle != "" {
+		args = append(args, needle)
+		filter += documentFilter
+	}
+	filter += ")"
+	if tx.QueryRow(ctx, "SELECT count(*)"+filter, args...).Scan(&result.Total) != nil {
 		return Page{}, fail(ctx)
 	}
+	limit := len(args) + 1
 	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
 	rows, err := tx.Query(ctx, `SELECT p.id,p.number,p.origin_location_id,o.name,
   p.quoted_branch_location_id,b.name,p.customer_name,p.total::text,p.status,p.void_motive,
   p.issued_at,p.valid_until,
-  (SELECT count(*) FROM proforma_lines l WHERE l.proforma_id=p.id)`+listFilter+
-		` ORDER BY p.issued_at DESC,p.id DESC LIMIT $5 OFFSET $6`, args...)
+  (SELECT count(*) FROM proforma_lines l WHERE l.proforma_id=p.id)`+filter+
+		fmt.Sprintf(` ORDER BY p.issued_at DESC,p.id DESC LIMIT $%d OFFSET $%d`, limit, limit+1), args...)
 	if err != nil {
 		return Page{}, fail(ctx)
 	}
@@ -341,7 +351,13 @@ const listFilter = ` FROM proformas p
  AND ($2::bigint=0 OR p.quoted_branch_location_id=$2)
  AND ($3='' OR p.status=$3)
  AND ($4='' OR p.number ILIKE $4 ESCAPE '\' OR p.customer_name ILIKE $4 ESCAPE '\'
-  OR p.customer_phone ILIKE $4 ESCAPE '\' OR p.customer_document ILIKE $4 ESCAPE '\')`
+  OR p.customer_phone ILIKE $4 ESCAPE '\' OR p.customer_document ILIKE $4 ESCAPE '\'`
+
+// documentFilter is the punctuation-insensitive document/CI predicate, appended inside the
+// literal search disjunction only when the normalized needle is non-empty. Both sides are
+// reduced to ASCII alphanumerics uppercased, and the needle carries only alphanumerics, so it
+// can never introduce a LIKE wildcard.
+const documentFilter = ` OR regexp_replace(upper(coalesce(p.customer_document, '')), '[^0-9A-Z]', '', 'g') LIKE '%'||$5||'%'`
 
 // Void annuls one quote, keeping the document and its lines visible as annulled with the
 // motive the operator stated. The warehouse administrator annuls any document; a branch
@@ -683,8 +699,16 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 		defer done()
 		_ = tx.Rollback(cleanup)
 	}()
-	args := []any{branch, literalPattern(q.Search)}
-	if tx.QueryRow(ctx, "SELECT count(*)"+catalogFilter, args...).Scan(&result.Total) != nil {
+	// The counters honour the same search and battery filters as the rows while ignoring the
+	// kind filter and the page, so the tabs answer the whole catalogue the current filters name.
+	// The filtered total and the rows both apply the kind when one was stated.
+	args := []any{branch, literalPattern(q.Search), string(q.Kind), q.Brand,
+		capacityArg(q.Capacity)}
+	if tx.QueryRow(ctx, `SELECT
+  count(*) FILTER (WHERE ($3='' OR e.kind=$3)),
+  count(*) FILTER (WHERE e.kind='battery'),
+  count(*) FILTER (WHERE e.kind='other')`+catalogFilter, args...).
+		Scan(&result.Total, &result.BatteryCount, &result.OtherCount) != nil {
 		return CatalogPage{}, fail(ctx)
 	}
 	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
@@ -693,7 +717,8 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
   coalesce(p.min_price::text,''),
   coalesce((SELECT sum(b.available) FROM catalog_variants v
    JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=$1
-   WHERE v.catalog_entry_id=e.id),0)`+catalogFilter+` ORDER BY e.id LIMIT $3 OFFSET $4`, args...)
+   WHERE v.catalog_entry_id=e.id),0)`+catalogFilter+
+		` AND ($3='' OR e.kind=$3) ORDER BY e.id LIMIT $6 OFFSET $7`, args...)
 	if err != nil {
 		return CatalogPage{}, fail(ctx)
 	}
@@ -772,8 +797,8 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 		}
 		switch item.Kind {
 		case catalog.BatteryKind:
-			// A battery is quoted as the battery it is: brand, model and capacity, with no
-			// polarity, because the branch price belongs to the battery.
+			// A battery is quoted as the battery it is: brand, model and capacity, with its brand
+			// and capacity as option fields because the branch price belongs to the battery.
 			if row.brand == "" || row.model == "" || row.capacity == nil || row.name != "" {
 				return CatalogPage{}, ErrUnavailable
 			}
@@ -783,8 +808,11 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 			}
 			item.Name = catalog.BatteryName(row.brand, row.model)
 			item.Detail = string(capacity) + " Ah"
+			item.Brand = row.brand
+			item.Capacity = capacity
 		case catalog.OtherKind:
-			// An other product is its free name and the summary of its typed fields.
+			// An other product is its free name and the summary of its typed fields, with empty
+			// battery option fields.
 			if row.name == "" || row.capacity != nil || row.brand != "" || row.model != "" {
 				return CatalogPage{}, ErrUnavailable
 			}
@@ -804,13 +832,27 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 // catalogFilter is shared by the count and the page, so both answer the same question. The
 // branch is the read scope, the search is a literal substring of the identity of the entry, and
 // the pair is joined through the branch: an entry without a price row there is still one row,
-// with no pair at all, because the branch must show it blocked instead of hiding it.
+// with no pair at all, because the branch must show it blocked instead of hiding it. The brand
+// and capacity filters are the point of sale's battery filters: any one of them narrows the set
+// to batteries, brand is exact equality and capacity is numeric equality.
 const catalogFilter = ` FROM catalog_entries e
  LEFT JOIN branch_prices p ON p.catalog_entry_id=e.id AND p.branch_location_id=$1
  WHERE ($2='' OR e.brand ILIKE $2 ESCAPE '\' OR e.model ILIKE $2 ESCAPE '\'
   OR e.name ILIKE $2 ESCAPE '\')
+ AND ($4='' OR e.brand=$4)
+ AND ($5::numeric IS NULL OR e.capacity_ah=$5::numeric)
+ AND (($4='' AND $5::numeric IS NULL) OR e.kind='battery')
  AND e.kind IN ('battery','other')
  AND e.deleted_at IS NULL`
+
+// capacityArg turns the optional capacity filter into a nullable numeric parameter, so an
+// absent filter never casts an empty string.
+func capacityArg(capacity catalog.Decimal) any {
+	if capacity == "" {
+		return nil
+	}
+	return string(capacity)
+}
 
 // lineRefusal publishes the refusal of one line insert. The database's LV114 names the entry it
 // refused but not the floor it compared against, so the floor is read back from the quoted
@@ -845,6 +887,23 @@ func literalPattern(search string) string {
 		return ""
 	}
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search) + "%"
+}
+
+// documentNeedle reduces a search term to ASCII alphanumerics uppercased, the same shape the
+// stored document is reduced to for the punctuation-insensitive predicate. A term of only
+// punctuation or spaces has an empty needle, which skips the normalized predicate entirely.
+func documentNeedle(search string) string {
+	var b strings.Builder
+	for i := 0; i < len(search); i++ {
+		c := search[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'A' && c <= 'Z':
+			b.WriteByte(c)
+		case c >= 'a' && c <= 'z':
+			b.WriteByte(c - 'a' + 'A')
+		}
+	}
+	return b.String()
 }
 
 // mapFailure publishes the database's own decision and nothing else: SQLSTATE is the only
