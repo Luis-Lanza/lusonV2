@@ -3,6 +3,7 @@ package proformas
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -286,15 +287,24 @@ func (s *Store) List(ctx context.Context, actor auth.Identity, q ListQuery) (Pag
 		_ = tx.Rollback(cleanup)
 	}()
 	args := []any{origin, q.QuotedBranchLocationID, q.Status, literalPattern(q.Search)}
-	if tx.QueryRow(ctx, "SELECT count(*)"+listFilter, args...).Scan(&result.Total) != nil {
+	filter := listFilter
+	// The normalized document predicate is appended only when the search carries at least
+	// one ASCII alphanumeric, so a punctuation-only search never matches every row through it.
+	if needle := documentNeedle(q.Search); needle != "" {
+		args = append(args, needle)
+		filter += documentFilter
+	}
+	filter += ")"
+	if tx.QueryRow(ctx, "SELECT count(*)"+filter, args...).Scan(&result.Total) != nil {
 		return Page{}, fail(ctx)
 	}
+	limit := len(args) + 1
 	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
 	rows, err := tx.Query(ctx, `SELECT p.id,p.number,p.origin_location_id,o.name,
   p.quoted_branch_location_id,b.name,p.customer_name,p.total::text,p.status,p.void_motive,
   p.issued_at,p.valid_until,
-  (SELECT count(*) FROM proforma_lines l WHERE l.proforma_id=p.id)`+listFilter+
-		` ORDER BY p.issued_at DESC,p.id DESC LIMIT $5 OFFSET $6`, args...)
+  (SELECT count(*) FROM proforma_lines l WHERE l.proforma_id=p.id)`+filter+
+		fmt.Sprintf(` ORDER BY p.issued_at DESC,p.id DESC LIMIT $%d OFFSET $%d`, limit, limit+1), args...)
 	if err != nil {
 		return Page{}, fail(ctx)
 	}
@@ -341,7 +351,13 @@ const listFilter = ` FROM proformas p
  AND ($2::bigint=0 OR p.quoted_branch_location_id=$2)
  AND ($3='' OR p.status=$3)
  AND ($4='' OR p.number ILIKE $4 ESCAPE '\' OR p.customer_name ILIKE $4 ESCAPE '\'
-  OR p.customer_phone ILIKE $4 ESCAPE '\' OR p.customer_document ILIKE $4 ESCAPE '\')`
+  OR p.customer_phone ILIKE $4 ESCAPE '\' OR p.customer_document ILIKE $4 ESCAPE '\'`
+
+// documentFilter is the punctuation-insensitive document/CI predicate, appended inside the
+// literal search disjunction only when the normalized needle is non-empty. Both sides are
+// reduced to ASCII alphanumerics uppercased, and the needle carries only alphanumerics, so it
+// can never introduce a LIKE wildcard.
+const documentFilter = ` OR regexp_replace(upper(coalesce(p.customer_document, '')), '[^0-9A-Z]', '', 'g') LIKE '%'||$5||'%'`
 
 // Void annuls one quote, keeping the document and its lines visible as annulled with the
 // motive the operator stated. The warehouse administrator annuls any document; a branch
@@ -871,6 +887,23 @@ func literalPattern(search string) string {
 		return ""
 	}
 	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(search) + "%"
+}
+
+// documentNeedle reduces a search term to ASCII alphanumerics uppercased, the same shape the
+// stored document is reduced to for the punctuation-insensitive predicate. A term of only
+// punctuation or spaces has an empty needle, which skips the normalized predicate entirely.
+func documentNeedle(search string) string {
+	var b strings.Builder
+	for i := 0; i < len(search); i++ {
+		c := search[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'A' && c <= 'Z':
+			b.WriteByte(c)
+		case c >= 'a' && c <= 'z':
+			b.WriteByte(c - 'a' + 'A')
+		}
+	}
+	return b.String()
 }
 
 // mapFailure publishes the database's own decision and nothing else: SQLSTATE is the only

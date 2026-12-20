@@ -174,7 +174,7 @@ the document are all refused.
 |---|---|
 | `status` | `issued` or `voided`; absent lists both |
 | `branch` | the **quoted** branch (`2..32767`). The warehouse filters with it; a clerk may repeat its own branch and naming another one is `403 forbidden`. |
-| `search` | a literal substring of the number or of the client's name, phone or document, at most `128` characters. `%` and `_` are literals, never wildcards. |
+| `search` | a literal substring of the number or of the client's name, phone or document, at most `128` characters. `%` and `_` are literals, never wildcards. The client's document/CI is also matched ignoring punctuation, spaces and case, so «78.901.23» finds «CI 7890123 CB» and «1023.456.789» finds «NIT 1023456789»; a search of only punctuation or spaces never matches by that normalized rule. |
 | `page` | `1..1000000`, default `1` |
 | `page_size` | `10`, `25` or `50`, default `25` |
 

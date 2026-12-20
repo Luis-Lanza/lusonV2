@@ -1256,6 +1256,57 @@ func TestProformaHTTPHistory(t *testing.T) {
 	}
 }
 
+// TestProformaHTTPHistoryDocumentSearch pins S11 over the history route: the search finds the
+// document/CI by its digits even when the operator types punctuation or spaces, keeps the
+// literal number, name and phone search, and a punctuation-only search matches nothing.
+func TestProformaHTTPHistoryDocumentSearch(t *testing.T) {
+	f := proformaFixture(t)
+	entry := f.entryOf(t, 1)
+	f.price(t, entry, "85000", "96000", 2)
+	issue := func(name, phone, document string) int64 {
+		body := fmt.Sprintf(`{"customer":{"name":%q,"phone":%q,"document":%q},`+
+			`"lines":[{"catalog_entry_id":%d,"quantity":1,"unit_price":"96000.00"}]}`,
+			name, phone, document, entry)
+		return proformaIssuedWire(t, f.serve(t, f.request(2, "POST", "/api/proformas", body))).ID
+	}
+	ci := issue("Cliente CI", "55511111", "CI 7890123 CB")
+	nit := issue("Cliente NIT", "55522222", "NIT 1023456789")
+	blank := issue("Cliente Sin Documento", "55533333", "")
+	for _, tc := range []struct {
+		search string
+		want   int64
+	}{
+		{"7890123", ci},
+		{"78.901.23", ci},
+		{"CI 7890123", ci},
+		{"ci-7890123-cb", ci},
+		{"1023456789", nit},
+		{"1023.456.789", nit},
+	} {
+		target := "/api/proformas?search=" + url.QueryEscape(tc.search)
+		found := proformaPageWire(t, f.serve(t, f.request(2, "GET", target, "")))
+		if found.Total != 1 || len(found.Proformas) != 1 || found.Proformas[0].ID != tc.want {
+			t.Fatalf("document search %q must answer %d: %+v", tc.search, tc.want, found)
+		}
+	}
+	if none := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("."), ""))); none.Total != 0 {
+		t.Fatalf("a punctuation-only search must match nothing: %+v", none)
+	}
+	if none := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("%"), ""))); none.Total != 0 {
+		t.Fatalf("a wildcard in the search stays a literal: %+v", none)
+	}
+	// Number, name and phone literal searches keep working exactly as before.
+	if byNumber := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("PF-2-000001"), ""))); byNumber.Total != 1 || byNumber.Proformas[0].ID != ci {
+		t.Fatalf("the number literal search must answer its document: %+v", byNumber)
+	}
+	if byName := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("Cliente NIT"), ""))); byName.Total != 1 || byName.Proformas[0].ID != nit {
+		t.Fatalf("the name literal search must answer its document: %+v", byName)
+	}
+	if byPhone := proformaPageWire(t, f.serve(t, f.request(2, "GET", "/api/proformas?search="+url.QueryEscape("55533333"), ""))); byPhone.Total != 1 || byPhone.Proformas[0].ID != blank {
+		t.Fatalf("the phone literal search must answer its document: %+v", byPhone)
+	}
+}
+
 // TestProformaHTTPPDF pins the download of S2: the rendered Carta as application/pdf with the
 // stable file name of its own number, its content length and the bytes of a real PDF.
 func TestProformaHTTPPDF(t *testing.T) {

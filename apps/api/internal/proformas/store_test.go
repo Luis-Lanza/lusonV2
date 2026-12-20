@@ -893,6 +893,72 @@ func TestStoreList(t *testing.T) {
 	}
 }
 
+// TestStoreListSearchesDocumentIgnoringPunctuation proves the history finds a client by the
+// document/CI however the operator types its punctuation and spaces, while an empty document is
+// never matched by the normalized rule and a punctuation-only search matches nothing.
+func TestStoreListSearchesDocumentIgnoringPunctuation(t *testing.T) {
+	ctx, _, store := fixture(t)
+	withCustomer := func(name, phone, document string) proformas.CreateInput {
+		input := branchQuote(0)
+		input.Customer = proformas.Customer{Name: name, Phone: phone, Document: document}
+		return input
+	}
+	ci, err := store.Create(ctx, clerk(2), withCustomer("Cliente CI", "55511111", "CI 7890123 CB"))
+	if err != nil {
+		t.Fatalf("the CI quote must be issued: %v", err)
+	}
+	nit, err := store.Create(ctx, clerk(2), withCustomer("Cliente NIT", "55522222", "NIT 1023456789"))
+	if err != nil {
+		t.Fatalf("the NIT quote must be issued: %v", err)
+	}
+	blank, err := store.Create(ctx, clerk(2), withCustomer("Cliente Sin Documento", "55533333", ""))
+	if err != nil {
+		t.Fatalf("the quote without document must be issued: %v", err)
+	}
+	for _, tc := range []struct {
+		search string
+		want   int64
+	}{
+		{"7890123", ci.ID},
+		{"78.901.23", ci.ID},
+		{"CI 7890123", ci.ID},
+		{"ci-7890123-cb", ci.ID},
+		{"1023456789", nit.ID},
+		{"1023.456.789", nit.ID},
+	} {
+		found, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 25, Search: tc.search})
+		if err != nil || found.Total != 1 || len(found.Proformas) != 1 || found.Proformas[0].ID != tc.want {
+			t.Fatalf("document search %q must answer %d: %v/%+v", tc.search, tc.want, err, found)
+		}
+	}
+	// A punctuation-only search matches nothing through the document rule (and must not crash
+	// or match every row), and the document without digits is never matched by a digit search.
+	if none, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 25, Search: "."}); err != nil || none.Total != 0 {
+		t.Fatalf("a punctuation-only search must match nothing: %v/%+v", err, none)
+	}
+	if none, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 25, Search: "999999999"}); err != nil || none.Total != 0 {
+		t.Fatalf("the empty document must not match a digit search: %v/%+v", err, none)
+	}
+	// The literal predicates keep answering number, client name and phone exactly as before, and
+	// an empty search returns everything.
+	if byNumber, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 25, Search: ci.Number}); err != nil ||
+		byNumber.Total != 1 || byNumber.Proformas[0].ID != ci.ID {
+		t.Fatalf("the number literal search must answer its document: %v/%+v", err, byNumber)
+	}
+	if byName, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 25, Search: "Cliente NIT"}); err != nil ||
+		byName.Total != 1 || byName.Proformas[0].ID != nit.ID {
+		t.Fatalf("the name literal search must answer its document: %v/%+v", err, byName)
+	}
+	if byPhone, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 25, Search: "55533333"}); err != nil ||
+		byPhone.Total != 1 || byPhone.Proformas[0].ID != blank.ID {
+		t.Fatalf("the phone literal search must answer its document: %v/%+v", err, byPhone)
+	}
+	if all, err := store.List(ctx, clerk(2), proformas.ListQuery{Page: 1, PageSize: 25}); err != nil ||
+		all.Total != 3 || len(all.Proformas) != 3 {
+		t.Fatalf("the empty search must return every document: %v/%+v", err, all)
+	}
+}
+
 // TestStoreAuthorities proves the two authorities of S1 and nothing else: the two
 // admitted identities issue quotes, and every other identity is refused.
 func TestStoreAuthorities(t *testing.T) {
