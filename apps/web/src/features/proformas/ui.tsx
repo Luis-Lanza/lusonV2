@@ -5,10 +5,10 @@ import { formatMoney, moneyCents, typedMoney } from '../../shared/money';
 import {
   addQuoted, belowSuggested, belowSuggestedAmount, changeQuotedQuantity, defaultQuotePageSize,
   defaultValidDays, emptyQuoteCustomer, lineSubtotal, maxQuoteLines, parseValidDays, prepareQuote,
-  proformaDay, quoteCatalogPageSizes, quoteCount, quoteMinimumQuantityMessage,
-  quotePriceFloorMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage, removeQuoted,
-  setQuotedPrice, setQuotedQuantity, validityWindow,
-  type QuotableEntry, type QuoteCart, type QuoteCustomer, type QuoteKind, type QuoteLine,
+  proformaDay, quoteCapacityOptions, quoteCatalogPageSizes, quoteCount, quoteMinimumQuantityMessage,
+  quotePolarityOptions, quotePriceFloorMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage,
+  removeQuoted, setQuotedPrice, setQuotedQuantity, validityWindow,
+  type QuotableEntry, type QuoteCart, type QuoteCustomer, type QuoteKind, type QuoteLine, type QuotePolarity,
 } from './model';
 import {
   ProformasAPIError, branchPricingUnavailable, createProformasAPI, proformasErrorMessages,
@@ -56,6 +56,8 @@ export interface ProformasProps {
   warehouse?: boolean;
   /** The active branches a warehouse may quote. It never offers the warehouse itself. */
   branches?: readonly { readonly id: number; readonly name: string }[];
+  /** The catalogue brands the session publishes; the MARCA filter offers them verbatim. */
+  brands?: readonly string[];
   fetcher?: typeof globalThis.fetch;
 }
 
@@ -68,7 +70,7 @@ export interface ProformasProps {
  * client and the lines, and the number, the minimum, the subtotal, the total, the status and the
  * actor are the database's and the session's.
  */
-export default function Proformas({ csrf, location, warehouse = false, branches = [],
+export default function Proformas({ csrf, location, warehouse = false, branches = [], brands = [],
   fetcher = globalThis.fetch }: ProformasProps) {
   const api = useMemo(() => createProformasAPI(fetcher), [fetcher]);
   const branchList = useMemo(() => branches.filter(branch => branch.id > 1), [branches]);
@@ -86,6 +88,10 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
 
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<KindTab>('all');
+  const [brand, setBrand] = useState('');
+  const [capacity, setCapacity] = useState('');
+  const [polarity, setPolarity] = useState<QuotePolarity>('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState(defaultQuotePageSize);
   const [revision, setRevision] = useState(0);
@@ -142,10 +148,10 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   const catalogRequest = useMemo(() => ({
     open: quotedID !== null,
     // A clerk reads its own branch and never names one; the warehouse names the branch it quotes.
-    query: { branch: warehouse ? quotedID : null, search, kind: kindQuery,
+    query: { branch: warehouse ? quotedID : null, search, kind: kindQuery, brand, capacity, polarity,
       page: pageNumber, page_size: pageSize },
     generation: revision,
-  }), [warehouse, quotedID, search, kindQuery, pageNumber, pageSize, revision]);
+  }), [warehouse, quotedID, search, kindQuery, brand, capacity, polarity, pageNumber, pageSize, revision]);
   useEffect(() => {
     if (!catalogRequest.open) return;
     const controller = new AbortController();
@@ -168,6 +174,9 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   }, [api, catalogRequest]);
 
   const items = state.page?.items ?? [];
+  const capacities = useMemo(
+    () => tab === 'other' ? [] : quoteCapacityOptions(items, capacity),
+    [items, capacity, tab]);
   const total = state.page?.total ?? 0;
   const counts = state.page?.counts ?? { battery: 0, other: 0 };
   const firstRow = state.page && items.length > 0 ? (state.page.page - 1) * state.page.page_size + 1 : 0;
@@ -205,6 +214,13 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
     // The prices, the minimums and the lines belong to the branch: changing it starts over.
     setChosen(branch); setCart([]); setDrafts({}); setProblem('');
     setPageNumber(1); setSearch(''); setTab('all');
+    setBrand(''); setCapacity(''); setPolarity('');
+  }
+  function chooseTab(next: KindTab) {
+    setPageNumber(1); setTab(next);
+    // The brand, the capacity and the polarity are the battery's: other products start without
+    // them instead of carrying a stale filter, exactly like the point of sale.
+    if (next === 'other') { setBrand(''); setCapacity(''); setPolarity(''); }
   }
   function changeBranch() {
     if (busy) return;
@@ -362,18 +378,50 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
             onClick={changeBranch}>Cambiar la sucursal</button>}
         </div>
         <p className="proformas-scope proformas-scope-compact">El filtro por tipo, los contadores y la búsqueda cubren <strong>todo el catálogo de {branchName}</strong>, no sólo la página visible.</p>
-        <fieldset className="proformas-tabs" aria-label="Filtrar por tipo de producto">
-          {kindTabs.map(option => <button type="button" key={option.value} aria-pressed={tab === option.value}
-            disabled={busy} onClick={() => { setPageNumber(1); setTab(option.value); }}>
-            {`${option.label} · ${kindCount(option.value)}`}
-          </button>)}
-        </fieldset>
-        <label className="proformas-search" htmlFor="proformas-search">Buscar en el catálogo
-          <input id="proformas-search" aria-label="Buscar en el catálogo" type="search" value={search}
-            disabled={busy} placeholder="Marca, modelo o capacidad"
-            onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
-          <span className="proformas-search-hint">Busca en marca, modelo o nombre de todo el catálogo; el servidor devuelve la página de coincidencias.</span>
-        </label>
+        <div className="proformas-catalog-filters">
+          <fieldset className="proformas-tabs" aria-label="Filtrar por tipo de producto">
+            {kindTabs.map(option => <button type="button" key={option.value} aria-pressed={tab === option.value}
+              disabled={busy} onClick={() => chooseTab(option.value)}>
+              {`${option.label} · ${kindCount(option.value)}`}
+            </button>)}
+          </fieldset>
+          <label className="proformas-search" htmlFor="proformas-search">Buscar en el catálogo
+            <input id="proformas-search" aria-label="Buscar en el catálogo" type="search" value={search}
+              disabled={busy} placeholder="Marca, modelo o capacidad"
+              onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
+            <span className="proformas-search-hint">Busca en marca, modelo o nombre de todo el catálogo; el servidor devuelve la página de coincidencias.</span>
+          </label>
+          {tab !== 'other' && <>
+            <button type="button" className="proformas-filter-toggle" aria-expanded={filtersOpen}
+              aria-controls="proformas-secondary-filters" disabled={busy}
+              onClick={() => setFiltersOpen(value => !value)}>Filtros (3)</button>
+            <div id="proformas-secondary-filters" className="proformas-secondary-filters"
+              data-open={filtersOpen ? 'true' : 'false'}>
+              <label htmlFor="proformas-brand">Marca
+                <select id="proformas-brand" value={brand} disabled={busy}
+                  onChange={event => { setPageNumber(1); setBrand(event.target.value); }}>
+                  <option value="">Todas</option>
+                  {brands.map(value => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </label>
+              <label htmlFor="proformas-capacity">Capacidad
+                <select id="proformas-capacity" value={capacity} disabled={busy}
+                  onChange={event => { setPageNumber(1); setCapacity(event.target.value); }}>
+                  <option value="">Todas</option>
+                  {capacities.map(value => <option key={value} value={value}>{`${value} Ah`}</option>)}
+                </select>
+              </label>
+              <label htmlFor="proformas-polarity">Polaridad
+                <select id="proformas-polarity" value={polarity} disabled={busy}
+                  onChange={event => { setPageNumber(1); setPolarity(event.target.value as QuotePolarity); }}>
+                  <option value="">Todas</option>
+                  {quotePolarityOptions.map(option =>
+                    <option key={option.value} value={option.value}>{option.label}</option>)}
+                </select>
+              </label>
+            </div>
+          </>}
+        </div>
         {items.length > 0 && <section className="proformas-table-wrap proformas-catalog-wrap"
           aria-label={`Catálogo de ${branchName}`}>
           <table className="proformas-table proformas-catalog-table">
@@ -426,10 +474,14 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
         </p>}
         {state.phase === 'ready' && total === 0 && <div className="proformas-empty">
           <p className="proformas-message">{search === '' && tab === 'all'
+            && brand === '' && capacity === '' && polarity === ''
             ? `${branchName} no tiene productos en su lista.`
             : `Sin resultados para esta búsqueda${tab === 'all' ? '' : tab === 'battery' ? ' en Baterías' : ' en Otros productos'}.`}</p>
           {search !== '' && <button type="button" disabled={busy}
             onClick={() => { setPageNumber(1); setSearch(''); }}>Limpiar búsqueda</button>}
+          {search === '' && (brand !== '' || capacity !== '' || polarity !== '')
+            && <button type="button" disabled={busy}
+              onClick={() => { setPageNumber(1); setBrand(''); setCapacity(''); setPolarity(''); }}>Limpiar filtros</button>}
         </div>}
         <nav className="pager" aria-label="Paginación del catálogo de la cotización">
           <span className="range" aria-live="polite">{state.page

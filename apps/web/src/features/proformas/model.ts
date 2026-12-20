@@ -14,6 +14,9 @@ import {
 } from '../../shared/money';
 
 export type QuoteKind = 'battery' | 'other';
+/** The polarity filter of the catalogue: empty is «todas» and L/R are the two codes the catalogue stores. */
+export type QuotePolarity = '' | 'L' | 'R';
+export type QuotePolarityCode = Exclude<QuotePolarity, ''>;
 
 // ---------------------------------------------------------------------------------
 // The frozen bounds of the contract
@@ -85,6 +88,25 @@ export interface QuotableEntry {
   readonly priced: boolean;
   readonly suggested_price: string | null;
   readonly min_price: string | null;
+}
+
+/** The fixed polarity options of the catalogue, labelled exactly as Punto de venta labels them. */
+export const quotePolarityOptions: readonly { readonly value: QuotePolarityCode; readonly label: string }[] =
+  Object.freeze([
+    Object.freeze({ value: 'L', label: 'Izquierda [L]' }),
+    Object.freeze({ value: 'R', label: 'Derecha [R]' }),
+  ]);
+
+/**
+ * The capacity options of the current catalogue page: the battery capacities the page holds, sorted
+ * numerically, keeping the chosen value even when the new page no longer holds it (like the till).
+ */
+export function quoteCapacityOptions(
+  items: readonly { readonly capacity_ah: string | null }[], selected: string,
+): readonly string[] {
+  const present = [...new Set(items.flatMap(item => item.capacity_ah === null ? [] : [item.capacity_ah]))];
+  if (selected !== '' && !present.includes(selected)) present.push(selected);
+  return present.sort((left, right) => Number(left) - Number(right));
 }
 
 /** One line of the quotation in progress: the entry, its quantity and the stated price. */

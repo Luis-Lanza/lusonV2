@@ -61,6 +61,15 @@
   color: #242124; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .proformas-search-hint { color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0;
   text-transform: none; line-height: 1.45; }
+.proformas-catalog-filters { display: grid; gap: 10px; min-width: 0; }
+.proformas-filter-toggle { display: none; }
+.proformas-secondary-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  min-width: 0; }
+.proformas-secondary-filters label { display: grid; gap: 6px; min-width: 0; color: var(--muted);
+  font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.proformas-secondary-filters select { width: 100%; min-height: 44px; padding: 10px 12px;
+  border-color: var(--muted); color: #242124; font-size: 13px; font-weight: 400; letter-spacing: 0;
+  text-transform: none; }
 
 /* Dense tables: sticky 40px heads, 44px rows, tabular figures and a bounded scroll region. */
 .proformas-table-wrap { min-width: 0; overflow: auto; border: 1px solid var(--border); border-radius: 4px;
@@ -272,6 +281,19 @@
   .proformas-issued-actions { grid-template-columns: minmax(0, 1fr); }
   .proformas-validity input { width: 100%; max-width: 160px; }
 
+  /* The secondary battery filters fold behind the 44px disclosure so the catalogue table keeps
+     the widow width; opening it stacks the three selects without sideways scroll. */
+  .proformas-filter-toggle {
+    display: inline-flex; align-items: center; justify-content: center; width: 100%;
+    min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 4px;
+    background: #fff; color: var(--wine); font-size: 12px; font-weight: 600;
+  }
+  .proformas-filter-toggle:not(:disabled):hover { background: var(--tint); }
+  .proformas-secondary-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px;
+    width: 100%; min-width: 0; }
+  .proformas-secondary-filters[data-open="false"] { display: none; }
+  .proformas-secondary-filters > label { max-width: none; }
+
   /* The dense catalogue turns into stacked card rows at 390: no sideways scroll, every
      action at least 44px tall and the full product identity readable. */
   .proformas-catalog-wrap { max-height: none; overflow: visible; border: 0; border-radius: 0; }
@@ -290,7 +312,8 @@
   .proformas-catalog-table td.proformas-col-stock { grid-area: stock; text-align: right; }
   .proformas-catalog-table td.proformas-col-action { grid-area: action; }
   .proformas-catalog-table .proformas-row-add { width: 100%; min-height: 44px; }
-  .proformas-row-add, .proformas-tabs button, .proformas-remove { min-height: 44px; }
+  .proformas-row-add, .proformas-tabs button, .proformas-remove, .proformas-filter-toggle,
+  .proformas-secondary-filters select { min-height: 44px; }
 
   /* A 390px history keeps the number, the client, the total and the state visible: the issue
      moment, the quoted branch and the expiry are the three facts that leave the row. */

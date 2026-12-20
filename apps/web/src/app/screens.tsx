@@ -152,7 +152,7 @@ export function SalesHistoryScreen({ context }: ScreenProps) {
 export function ProformasScreen({ context }: ScreenProps) {
   return <Proformas key={`proformas-${context.warehouse ? context.adminOwner : context.transferOwner}`}
     csrf={context.csrf} location={context.identity.location} warehouse={context.warehouse}
-    branches={context.metadata?.locations ?? []} />;
+    branches={context.metadata?.locations ?? []} brands={context.metadata?.brands ?? []} />;
 }
 
 export function ProformaHistoryScreen({ context }: ScreenProps) {
