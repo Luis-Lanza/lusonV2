@@ -268,7 +268,6 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
           <input ref={searchRef} id="proformas-history-search" aria-label="Buscar proforma" type="search" value={search}
             disabled={busy} placeholder="Número, cliente, teléfono o CI" maxLength={maxQuoteSearch}
             onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
-          <span className="proformas-search-hint">Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.</span>
         </label>
         {warehouse && <label className="proformas-history-branch" htmlFor="proformas-history-branch">Para qué sucursal
           <select id="proformas-history-branch" value={branchFilter === null ? '' : String(branchFilter)}
@@ -282,6 +281,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
           </select>
         </label>}
       </div>
+      <p className="proformas-search-hint">Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.</p>
       {rows.length > 0 && <section className="proformas-table-wrap proformas-history-wrap"
         aria-label="Lista de proformas emitidas">
         <table className="proformas-table proformas-history-table">

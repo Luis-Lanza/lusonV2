@@ -49,7 +49,8 @@
   align-items: start; min-width: 0; }
 .proformas-rail { position: sticky; top: 16px; display: grid; gap: 12px; min-width: 0; }
 .proformas-rail .proformas-panel { padding: 20px; gap: 12px; }
-.proformas-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.proformas-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0;
+  min-inline-size: 0; }
 .proformas-tabs button { min-height: 44px; padding: 8px 12px; border-color: var(--border); color: var(--muted);
   font-size: 12px; font-weight: 500; }
 .proformas-tabs button[aria-pressed="true"] { background: var(--tint); border-color: var(--wine);
@@ -60,6 +61,9 @@
   color: #242124; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .proformas-search-hint { color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0;
   text-transform: none; line-height: 1.45; overflow-wrap: anywhere; }
+/* The history hint is a note after the filter row, not a cell in it: the panel's 16px gap
+   separates it without stretching the row or moving the tabs' baseline. */
+.proformas-filters + .proformas-search-hint { display: block; margin: 0; }
 .proformas-catalog-filters { display: grid; gap: 10px; min-width: 0; }
 .proformas-filter-toggle { display: none; }
 .proformas-secondary-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
@@ -169,7 +173,7 @@
 .proformas-danger:hover:not(:disabled) { background: #fff0f0; }
 
 /* History: the dense list, its filters and the drawer detail. */
-.proformas-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; min-width: 0; }
+.proformas-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; min-width: 0; }
 .proformas-filters .proformas-tabs { flex: 0 1 auto; min-width: 0; }
 .proformas-filters .proformas-history-search { flex: 1 1 320px; max-width: 560px; min-width: 0; }
 .proformas-filters .proformas-history-branch { flex: 0 1 220px; min-width: 0; }

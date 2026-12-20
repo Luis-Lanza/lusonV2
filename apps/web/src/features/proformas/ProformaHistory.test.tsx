@@ -145,14 +145,38 @@ describe('the history of the quote documents', () => {
     const searchLabel = search.closest('label') as HTMLElement;
     expect(searchLabel).toHaveClass('proformas-history-search');
     expect(searchLabel).toHaveTextContent('Buscar proforma');
-    expect(screen.getByText('Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.'))
-      .toBeInTheDocument();
+    const hint = screen.getByText('Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.');
+    expect(hint).toHaveClass('proformas-search-hint');
+    // The hint is a note below the filter row, outside the row and outside the search label (S12).
+    expect(hint.tagName).toBe('P');
+    expect(filters.contains(hint)).toBe(false);
+    expect(searchLabel.contains(hint)).toBe(false);
+    expect(filters.nextElementSibling).toBe(hint);
     // One bar: the status tabs first, then the search growing beside them; a clerk has no branch select.
     expect(filters.children).toHaveLength(2);
     expect(filters.children[0]).toHaveClass('proformas-tabs');
     expect(filters.children[0].querySelectorAll('button')).toHaveLength(3);
     expect(filters.children[1]).toBe(searchLabel);
     expect(screen.queryByLabelText('Para qué sucursal')).not.toBeInTheDocument();
+  });
+
+  it('returns to page 1 when the status or the search changes', async () => {
+    const h = harness({ page: url => {
+      const page = Number(new URL(url, 'http://localhost').searchParams.get('page') ?? '1');
+      return json(JSON.stringify({ page, page_size: 25, total: 60, proformas: [summary()] }));
+    } });
+    await historyScreen(h);
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/proformas?page=2&page_size=25'));
+    fireEvent.click(screen.getByRole('button', { name: 'Vigentes' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas?status=issued&page=1&page_size=25'));
+    fireEvent.click(screen.getByRole('button', { name: 'Página siguiente' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas?status=issued&page=2&page_size=25'));
+    fireEvent.change(screen.getByLabelText('Buscar proforma'), { target: { value: 'Ana' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas?status=issued&search=Ana&page=1&page_size=25'));
   });
 
   it('keeps the warehouse branch select beside the tabs and the wide search', async () => {
@@ -323,12 +347,19 @@ describe('the history of the quote documents', () => {
     // warehouse, a 220px branch select; it stacks in one full-width column at 767.
     expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*display:\s*flex/);
     expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*flex-wrap:\s*wrap/);
-    expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*align-items:\s*end/);
+    expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*align-items:\s*(?:flex-)?end/);
+    // The tabs fieldset resets the browser defaults so its bottom edge aligns with the 44px search.
+    expect(styles).toMatch(/\.proformas-tabs\s*\{[^}]*margin:\s*0/);
+    expect(styles).toMatch(/\.proformas-tabs\s*\{[^}]*padding:\s*0/);
+    expect(styles).toMatch(/\.proformas-tabs\s*\{[^}]*border:\s*0/);
+    expect(styles).toMatch(/\.proformas-tabs\s*\{[^}]*min-inline-size:\s*0/);
     expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-search\s*\{[^}]*flex:\s*1 1 320px/);
     expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-search\s*\{[^}]*max-width:\s*560px/);
     expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-branch\s*\{[^}]*flex:\s*0 1 220px/);
     expect(styles).toMatch(/\.proformas-filters\s+input,\s*\.proformas-filters\s+select\s*\{[^}]*min-height:\s*44px/);
     expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-filters\s*\{[^}]*flex-direction:\s*column/);
     expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-filters\s+\.proformas-history-search[^{]*\{[^}]*width:\s*100%[^}]*max-width:\s*none/);
+    // The hint sits outside the row as a note, so it never stretches the row or shifts its baseline.
+    expect(styles).toMatch(/\.proformas-filters\s*\+\s*\.proformas-search-hint\s*\{[^}]*margin:\s*0/);
   });
 });

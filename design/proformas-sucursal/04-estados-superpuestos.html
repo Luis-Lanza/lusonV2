@@ -95,8 +95,8 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
 .history-title-row h3{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
 .history-title-row p{font-size:13px;color:var(--muted);margin-top:4px;max-width:85ch}
 .history-title-row p strong{color:var(--ink)}
-.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;min-width:0}
-.kinds{display:flex;flex-wrap:wrap;gap:6px}
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;min-width:0}
+.kinds{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;border:0;min-inline-size:0}
 .kinds button{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 12px;border:1px solid var(--border);color:var(--muted);font-size:12px;font-weight:500}
 .kinds button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine);color:var(--wine);font-weight:600}
 .search-label{display:grid;gap:4px;flex:1 1 280px;min-width:0}
@@ -104,6 +104,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
 .filters .search-label{flex:1 1 320px;max-width:560px}
 .search-label input{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
 .search-hint{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none;line-height:1.4;overflow-wrap:anywhere}
+.filters + .search-hint{display:block;margin:0}
 .table-wrap{overflow:auto;border:1px solid var(--border);border-radius:4px;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page);min-width:0}
 .history-wrap{max-height:430px}
 .history-table{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -357,9 +358,9 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
           </fieldset>
           <label class="search-label" for="history-search">Buscar proforma
             <input id="history-search" aria-label="Buscar proforma" type="search" placeholder="Número, cliente, teléfono o CI" autocomplete="off" data-history-search aria-describedby="history-search-hint">
-            <span class="search-hint" id="history-search-hint">Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.</span>
           </label>
         </div>
+        <p class="search-hint" id="history-search-hint">Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.</p>
         <div class="table-wrap history-wrap" role="region" aria-label="Lista de proformas emitidas" tabindex="0">
           <table class="history-table">
             <caption class="sr-only">Proformas de Sopocachi, de la más nueva a la más vieja, con emisión, cliente, total, vencimiento y estado</caption>
