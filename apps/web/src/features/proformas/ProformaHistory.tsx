@@ -43,6 +43,16 @@ const voidMotives: readonly string[] = [
   'La proforma venció antes de la venta',
 ];
 
+/** Restores focus after a dialog exits to the row trigger, then the search box, then the heading. */
+function focusAfterDialogClose(number: string | null, searchBox: HTMLInputElement | null,
+  heading: HTMLHeadingElement | null) {
+  const row = number === null ? null
+    : document.querySelector<HTMLButtonElement>(`button[aria-label="Ver la proforma ${number}"]`);
+  if (row !== null && row.isConnected && !row.disabled) { row.focus(); return; }
+  if (searchBox !== null && !searchBox.disabled) { searchBox.focus(); return; }
+  heading?.focus();
+}
+
 export interface ProformaHistoryProps {
   /** The session token an annulment is stated with: the mutation guard requires it. */
   csrf?: string;
@@ -84,6 +94,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
   const mounted = useRef(true);
   const pending = useRef(false);
   const voidWasOpen = useRef(false);
+  const voidFocusAfterRead = useRef<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -101,14 +112,20 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
     if (voiding) { voidWasOpen.current = true; return; }
     if (!voidWasOpen.current) return;
     voidWasOpen.current = false;
-    const number = open?.detail?.number ?? null;
-    const row = number === null ? null
-      : document.querySelector<HTMLButtonElement>(`button[aria-label="Ver la proforma ${number}"]`);
-    if (row !== null && row.isConnected && !row.disabled) { row.focus(); return; }
-    const searchBox = searchRef.current;
-    if (searchBox !== null && !searchBox.disabled) { searchBox.focus(); return; }
-    headingRef.current?.focus();
+    // A successful annulment re-reads the list and may remove the row: wait for that read to
+    // settle before choosing the final focus target instead of focusing a row about to unmount.
+    if (voidFocusAfterRead.current !== null) return;
+    focusAfterDialogClose(open?.detail?.number ?? null, searchRef.current, headingRef.current);
   }, [voiding, open]);
+
+  // Once the post-annulment read settles, focus the surviving row or the documented fallback.
+  useEffect(() => {
+    if (state.phase === 'loading') return;
+    const number = voidFocusAfterRead.current;
+    if (number === null) return;
+    voidFocusAfterRead.current = null;
+    focusAfterDialogClose(number, searchRef.current, headingRef.current);
+  }, [state]);
 
   // The page of quotes this screen reads: the query of the history and the generation that asked for it again.
   // A void replaces the answer, so the same query is asked under a new generation instead of being served from
@@ -173,6 +190,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
   function startVoid() {
     if (busy || csrf === '' || open?.detail == null || open.detail.status !== 'issued') return;
     // One overlay at a time: closing the drawer unmounts its focus trap before the modal mounts.
+    voidFocusAfterRead.current = null;
     setDrawerOpen(false);
     setVoiding(true); setMotive(''); setNote(''); setProblem(''); setOutcome('');
   }
@@ -192,6 +210,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
     try {
       const annulled = await api.voidQuote(document.id, prepared.input, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
+      voidFocusAfterRead.current = annulled.number;
       setOpen({ id: annulled.id, phase: 'ready', detail: annulled, problem: '' });
       setDrawerOpen(false);
       setVoiding(false); setMotive(''); setNote(''); setProblem('');

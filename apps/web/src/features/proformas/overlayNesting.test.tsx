@@ -51,7 +51,9 @@ function harness(options: { page?: (url: string) => Response | Promise<Response>
     if (detailMatch) return options.detail?.(Number(detailMatch[1])) ?? json(documentJSON());
     throw new Error('Unexpected mocked URL: ' + url);
   });
-  return { fetcher, calls, writes: () => calls.filter(call => call.url.endsWith('/void')) };
+  return { fetcher, calls,
+    reads: () => calls.filter(call => call.url.startsWith('/api/proformas?')),
+    writes: () => calls.filter(call => call.url.endsWith('/void')) };
 }
 
 const rowButton = (number = 'PF-2-000012') => screen.getByRole('button', { name: `Ver la proforma ${number}` });
@@ -169,6 +171,7 @@ describe('the history overlays never nest', () => {
     const modal = await openAnnulmentModal();
     fireEvent.change(within(modal).getByLabelText('Motivo'), { target: { value: 'El cliente no compró' } });
     fireEvent.change(within(modal).getByLabelText('Nota (opcional)'), { target: { value: 'Volvió al día siguiente' } });
+    const readsBefore = h.reads().length;
     fireEvent.click(within(modal).getByRole('button', { name: 'Confirmar anulación' }));
 
     expect(await screen.findByText(
@@ -177,8 +180,10 @@ describe('the history overlays never nest', () => {
     expect(screen.queryByRole('dialog', { name: 'Anular esta proforma' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'PF-2-000012' })).not.toBeInTheDocument();
     expect(h.writes()).toHaveLength(1);
+    await waitFor(() => expect(h.reads().length).toBeGreaterThan(readsBefore));
     await waitFor(() => expect(rowOf()).toHaveClass('voided'));
     expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+    expect(rowButton()).toHaveFocus();
 
     fireEvent.click(rowButton());
     const reopened = await screen.findByRole('dialog', { name: 'PF-2-000012' });
@@ -187,6 +192,32 @@ describe('the history overlays never nest', () => {
     expect(within(reopened).getByText('Volvió al día siguiente')).toBeInTheDocument();
     expect(within(reopened).getByRole('link', { name: 'Descargar PDF' }))
       .toHaveAttribute('href', '/api/proformas/12/proforma.pdf');
+  });
+
+  it('moves focus to the search box when a valid annulment empties the filtered page', async () => {
+    let annulled = false;
+    const h = harness({
+      page: url => {
+        const query = new URL(url, 'http://localhost').searchParams;
+        return json(pageBody(query.get('status') === 'issued' && annulled ? [] : [summary()]));
+      },
+      void: () => { annulled = true; return json(JSON.stringify({ proforma: voidedDocument({ void_note: '' }) })); },
+    });
+    await historyScreen(h);
+    fireEvent.click(screen.getByRole('button', { name: 'Vigentes' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url).toContain('status=issued'));
+    expect(rowButton()).toBeInTheDocument();
+    const modal = await openAnnulmentModal();
+    fireEvent.change(within(modal).getByLabelText('Motivo'), { target: { value: 'El cliente no compró' } });
+    fireEvent.click(within(modal).getByRole('button', { name: 'Confirmar anulación' }));
+    expect(await screen.findByText(
+      'Proforma PF-2-000012 anulada: El cliente no compró. Sigue en el historial y su PDF se descarga igual.'))
+      .toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Ver la proforma PF-2-000012' }))
+      .not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog', { name: 'Anular esta proforma' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'PF-2-000012' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Buscar proforma')).toHaveFocus();
   });
 
   it('keeps the modal open with its refusal message when the void is refused', async () => {
