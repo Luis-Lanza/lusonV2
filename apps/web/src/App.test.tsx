@@ -5,6 +5,7 @@ import App from './App';
 import { catalogSectionFailureMessage } from './features/catalog/CatalogSectionBoundary';
 import { identityOf } from './domains/model';
 import { useInventory } from './useInventory';
+import PeriodPicker from './shared/ui/PeriodPicker';
 
 const csrf = 'c'.repeat(43);
 // The creation screen asks the catalogue kind before it reads anything: every flow
@@ -2480,10 +2481,18 @@ describe('branch settlement decision', () => {
   };
   const settlementJSON = (body: unknown) =>
     new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const branchHistoryPage = () => ({
+    page: 1, page_size: 25, total_closings: 1,
+    status_counts: { open: 0, proposed: 1, rejected: 0, closed: 0, correction_pending: 0 },
+    closings: [{ id: settlement.id, branch_location_id: settlement.branch_location_id,
+      branch_name: settlement.branch_name, status: settlement.status,
+      period_start: settlement.period_start, cut_at: settlement.cut_at,
+      closed_at: settlement.closed_at, pending_correction: false }],
+  });
   const branchSetup = () => setup(branchSession, url => {
-    if (url.startsWith('/api/closings?')) return Promise.resolve(settlementJSON({
-      page: 1, page_size: 25, total_closings: 1,
-      closings: [{ ...settlement, count_lines: [], rounds: [] }] }));
+    if (url.startsWith('/api/closings/branch-history?')) {
+      return Promise.resolve(settlementJSON(branchHistoryPage()));
+    }
     if (url === '/api/closings/1') return Promise.resolve(settlementJSON(settlement));
     return undefined;
   });
@@ -2495,16 +2504,18 @@ describe('branch settlement decision', () => {
     render(<App />); await inventory();
     const navigation = screen.getByRole('navigation', { name: 'Navegación principal' });
     fireEvent.click(within(navigation).getByRole('button', { name: 'Rendición de cuentas' }));
+    expect(await screen.findByRole('heading', { name: 'Bandeja de Sucursal A' })).toBeInTheDocument();
     await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal A' });
     expect(window.location.hash).toBe('#/rendicion');
     expect(screen.getByText('Luson Rendición de cuentas')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Rendición de cuentas' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('region', { name: 'Resultados de inventario' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Abrir rendición #1' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(screen.getByRole('region', { name: 'Tu decisión' }))
       .getByRole('button', { name: 'Aceptar y cerrar la rendición' })).toBeEnabled();
-    // The branch reads only its own history: the branch of the session, never a chosen one.
+    // The branch reads only its own tray history: the branch of the session, never a chosen one.
     expect(closingCalls(mock).some(([url]) =>
-      String(url) === '/api/closings?branch_location_id=2&page=1&page_size=25')).toBe(true);
+      String(url) === '/api/closings/branch-history?branch_location_id=2&page=1&page_size=25')).toBe(true);
     expect(closingCalls(mock).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 
@@ -2512,10 +2523,12 @@ describe('branch settlement decision', () => {
     window.history.replaceState(null, '', '/#/rendicion');
     const mock = branchSetup();
     render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Bandeja de Sucursal A' })).toBeInTheDocument();
     await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal A' });
     expect(window.location.hash).toBe('#/rendicion');
     expect(screen.getByText('Luson Rendición de cuentas')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Rendición de cuentas' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Abrir rendición #1' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(await screen.findByRole('region', { name: 'Tu decisión' }))
       .getByRole('button', { name: 'Aceptar y cerrar la rendición' })).toBeEnabled();
     expect(closingCalls(mock).some(([, init]) => init?.method === 'POST')).toBe(false);
@@ -2538,18 +2551,21 @@ describe('branch settlement decision', () => {
     let current: typeof session | typeof anonymous = branchSession;
     const mock = setup(branchSession, url => {
       if (url === '/api/auth/validate') return Promise.resolve(response(current));
-      if (url.startsWith('/api/closings?')) return Promise.resolve(settlementJSON({
-        page: 1, page_size: 25, total_closings: 1, closings: [{ ...settlement, count_lines: [], rounds: [] }] }));
+      if (url.startsWith('/api/closings/branch-history?')) {
+        return Promise.resolve(settlementJSON(branchHistoryPage()));
+      }
       if (url === '/api/closings/1') return Promise.resolve(settlementJSON(settlement));
       return undefined;
     });
     render(<App />);
+    await screen.findByRole('heading', { name: 'Bandeja de Sucursal A' });
     await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal A' });
     await waitFor(() => expect(AppSource.instances).toHaveLength(1));
     current = session;
     await act(async () => { AppSource.instances[0].emit('error'); });
     await inventory();
     expect(window.location.hash).toBe('#/inventario');
+    expect(screen.queryByRole('heading', { name: 'Bandeja de Sucursal A' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Rendición de cuentas · Sucursal A' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Tu decisión' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Resultados de inventario' })).toBeInTheDocument();
@@ -2560,11 +2576,13 @@ describe('branch settlement decision', () => {
     const mock = branchSetup();
     render(<App />); await inventory();
     fireEvent.click(screen.getByRole('button', { name: 'Rendición de cuentas' }));
+    expect(await screen.findByRole('heading', { name: 'Bandeja de Sucursal A' })).toBeInTheDocument();
     await screen.findByRole('heading', { name: 'Rendición de cuentas · Sucursal A' });
     fireEvent.click(screen.getByRole('link', { name: 'Inventario' }));
     await inventory();
     expect(window.location.hash).toBe('#/inventario');
     expect(screen.getByRole('link', { name: 'Inventario' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('heading', { name: 'Bandeja de Sucursal A' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Rendición de cuentas · Sucursal A' })).not.toBeInTheDocument();
     expect(closingCalls(mock).some(([, init]) => init?.method === 'POST')).toBe(false);
   });
@@ -2575,6 +2593,31 @@ describe('branch settlement decision', () => {
     expect(screen.queryByRole('button', { name: 'Rendición de cuentas' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Tu decisión' })).not.toBeInTheDocument();
     expect(closingCalls(mock)).toHaveLength(0);
+  });
+});
+
+describe('narrow period picker dialog (T8)', () => {
+  it('keeps the dialog named, its close glyph decorative and its result announced', () => {
+    render(<PeriodPicker id="test-period" value="live" options={[
+      { token: 'live', label: 'En curso', description: 'En vivo', tag: 'Actual' },
+      { token: '4', label: 'Rendición #4', description: '1 nov → 12 nov', tag: 'Cerrada' },
+    ]} onChange={() => {}} />);
+    const trigger = screen.getByRole('button', { name: /Período/ });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    expect(dialog).toHaveClass('ui-modal', 'ui-period-modal');
+    const titleId = dialog.getAttribute('aria-labelledby');
+    expect(titleId).toBeTruthy();
+    expect(document.getElementById(titleId!)).toHaveTextContent('Elegir período');
+    expect(dialog.querySelector('.ui-period-body')).not.toBeNull();
+    expect(dialog.querySelector('.ui-modal-actions')).not.toBeNull();
+    const close = within(dialog).getByRole('button', { name: 'Cerrar' });
+    expect(close.querySelector('[aria-hidden="true"]')?.textContent).toBe('×');
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'Mostrando 2 de 2 períodos');
+    fireEvent.change(within(dialog).getByLabelText('Buscar período'), { target: { value: 'zzz' } });
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Sin coincidencias para «zzz»');
   });
 });
 

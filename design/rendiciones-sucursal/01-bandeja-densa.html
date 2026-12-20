@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Dirección A, Bandeja densa con detalle lateral: bandeja de las 128 rendiciones de Sopocachi con búsqueda, filtros por estado real y páginas de 25/50/100; al elegir una fila la rendición se abre en el panel lateral con saldos, pestañas, paneles de lectura, decisión y rondas.">
+<title>Rendiciones · Bandeja densa con detalle lateral · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,h4,p,dl,dd,dt,ul,ol,fieldset{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600;line-height:1.35}
+h4{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background-color .15s ease,border-color .15s ease,transform .1s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.reject-toggle{border-color:var(--short-border);color:var(--short-ink);font-weight:600;background:var(--surface)}
+button.reject-toggle:hover{background:var(--short-bg)}
+button.danger{border-color:var(--short-ink);color:var(--short-ink);font-weight:600;background:var(--surface)}
+button.danger:hover{background:var(--short-bg)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+.is-focused{outline:2px solid var(--wine);outline-offset:3px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+textarea{min-height:64px;resize:vertical}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+[hidden]{display:none!important}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:20;overflow-y:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav.links{display:grid;gap:4px;margin-top:12px}
+nav.links button{text-align:left;justify-content:flex-start;border:0;padding:10px 12px;font-size:12px;min-height:44px;font-weight:500;background:transparent;border-radius:0;color:var(--ink)}
+nav.links button.active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border);margin-top:12px}
+.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:15}
+.top strong{font-size:18px;font-weight:600}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 32px 40px;max-width:1600px;min-width:0;display:grid;gap:16px}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.page-head h1{margin-top:4px}
+.page-head p{color:var(--muted);font-size:13px;max-width:78ch;margin-top:4px}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.tag.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.tag.frozen{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
+.tag.period{font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--page);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.pill.wine{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
+.pill.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.pill.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.pill.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px 18px;box-shadow:0 1px 2px #2421240D;min-width:0;display:grid;gap:12px}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 12px}
+.panel-head h3{color:var(--ink);font-size:14px;font-weight:600}
+.panel-head .tag{margin-left:auto}
+.seg{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.seg button{min-height:44px;padding:8px 12px;font-size:12px;border-color:var(--border);color:var(--muted);display:inline-flex;align-items:center;gap:6px}
+.seg button b{font-variant-numeric:tabular-nums;font-size:11px;font-weight:700;color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+.seg button[aria-pressed="true"] b{color:var(--wine)}
+.table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:4px;min-width:0}
+table{border-collapse:collapse;width:100%;font-size:13px}
+caption{text-align:left;color:var(--muted);font-size:12px;padding:8px 10px}
+th{text-align:left;background:var(--page);color:var(--muted);font-size:11px;letter-spacing:.03em;text-transform:uppercase;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;font-weight:600}
+td{padding:6px 10px;border-bottom:1px solid var(--border);vertical-align:middle;height:44px}
+tbody tr:last-child td{border-bottom:0}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.nowrap{white-space:nowrap}
+.neg{color:var(--short-ink)}
+.pos{color:var(--ok-ink)}
+.mixed{color:var(--warn-ink)}
+.zero{color:var(--muted)}
+.tray-table-wrap{overflow:auto;max-height:60vh;border:1px solid var(--border);border-radius:4px;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page);border-top:0}
+table.tray{min-width:660px;table-layout:fixed}
+table.tray th{position:sticky;top:0;z-index:2;background:var(--page);height:40px;padding:0 10px}
+table.tray td{height:44px;padding:0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+table.tray .tag{padding:2px 6px;font-size:10.5px;line-height:1.2}
+table.tray .pill{padding:2px 8px;line-height:1.2}
+table.tray tr{height:44px}
+table.tray tbody tr.selected td{background:var(--tint)}
+table.tray tbody tr.selected td:first-child{box-shadow:inset 3px 0 0 var(--wine)}
+table.tray tbody tr:hover td{background:var(--page)}
+table.tray tbody tr.selected:hover td{background:var(--tint)}
+table.tray th:nth-child(1){width:33%}table.tray th:nth-child(2){width:24%}table.tray th:nth-child(3){width:27%}table.tray th:nth-child(4){width:16%}
+.rend-link{border:0;background:transparent;display:flex;align-items:center;gap:8px;justify-content:flex-start;min-height:44px;padding:0;text-align:left;white-space:nowrap;overflow:hidden;font-size:12px;color:var(--ink)}
+.rend-link:hover{background:transparent;color:var(--wine)}
+.rend-link .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine)}
+.rend-period{color:var(--ink);font-size:12px;font-variant-numeric:tabular-nums}
+.wait-cell .wait-sub{display:block;color:var(--muted);font-size:10px;line-height:12px;margin-top:0}
+.last-cell{font-size:12px;font-variant-numeric:tabular-nums}
+.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--page);border:1px solid var(--border);border-radius:4px;font-size:12px;color:var(--muted)}
+.pager b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager .page-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pager .page-controls button{border-color:var(--border);color:var(--muted);padding:6px 10px;font-size:12px;min-height:36px}
+.pager .page-controls button:hover:not(:disabled){background:var(--tint);color:var(--wine)}
+.pager .page-controls .current-page{display:inline-flex;align-items:center;justify-content:center;padding:7px 10px;background:var(--wine);color:var(--surface);font-weight:700;border-radius:3px;font-variant-numeric:tabular-nums}
+.pager .page-controls label{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--muted)}
+.pager .page-controls select{width:auto;min-height:36px;padding:5px 8px;font-size:12px}
+.help{color:var(--muted);font-size:12px;line-height:1.5}
+.help b{color:var(--ink);font-weight:600}
+.detail-view,.doc-pair{display:grid;gap:12px;min-width:0}
+.eyebrow{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.detail-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.detail-head h2{font-size:18px;margin-top:2px}
+.detail-lede{font-size:12px;color:var(--muted);line-height:1.5;margin-top:4px;max-width:68ch}
+.scope{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.scope small{flex-basis:100%}
+.balances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
+.balance{display:grid;gap:4px;text-align:left;min-height:44px;padding:10px 12px;background:var(--surface);border:1px solid var(--border);border-radius:4px;white-space:normal}
+.balance:hover{background:var(--page)}
+.balance small{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.balance strong{font-size:16px;font-variant-numeric:tabular-nums;line-height:1.25}
+.balance strong.mixed{font-size:14px}
+.balance em{color:var(--muted);font-size:12px;font-style:normal;line-height:16px;font-variant-numeric:tabular-nums}
+.balance[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)}
+.balance[aria-pressed="true"] small{color:var(--wine)}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;border-bottom:1px solid var(--border);min-width:0}
+.tab{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 12px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap;transition:background-color .15s ease,color .15s ease}
+.tab:hover{background:var(--tint);color:var(--wine)}
+.tab:active{transform:none}
+.tab[aria-selected="true"]{background:var(--tint);color:var(--wine);font-weight:600;border-bottom-color:var(--wine)}
+.tab:focus-visible{outline-offset:-3px}
+.tab-marker{display:inline-block;padding:2px 6px;border-radius:999px;background:var(--short-bg);border:1px solid var(--short-border);color:var(--short-ink);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tab-panel{display:grid;gap:12px;min-width:0}
+.tab-panel[hidden]{display:none}
+.subgroup{display:grid;gap:8px;min-width:0}
+.summary{display:grid;min-width:0}
+.summary>div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px dashed var(--border);font-size:13px}
+.summary>div:last-child{border-bottom:0}
+.summary dt{color:var(--muted);font-size:12px}
+.summary dt small{font-size:11px;margin-left:4px}
+.summary dd{font-weight:600;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.summary .total{padding-top:10px}
+.summary .total dt,.summary .total dd{font-size:15px;font-weight:700;color:var(--ink)}
+.difference-name{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--short-ink);margin-left:6px}
+.expenses{display:grid;gap:6px;margin-top:4px}
+.expenses ul{list-style:none;padding:0;display:grid;gap:6px}
+.expenses li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:8px 10px;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
+.expense-motive{font-weight:600;font-size:13px}
+.expenses li small{grid-column:1}
+.expenses li strong{grid-column:2;grid-row:1/span 2;align-self:center;font-size:13px}
+.mat-block{border:1px solid var(--border);border-radius:4px;overflow:hidden;min-width:0}
+.mat-table{margin:0}
+.mat-table th{background:var(--page);padding:8px 10px}
+.mat-table td{padding:6px 10px;height:44px}
+.mat-table caption{text-align:left;color:var(--ink);font-size:12px;font-weight:600;padding:8px 10px;background:var(--surface);border-bottom:1px solid var(--border)}
+.mat-table tfoot td{background:var(--page);font-weight:700;border-bottom:0}
+.mat-table tfoot td:first-child{color:var(--muted);font-size:12px;font-weight:600}
+.decision-panel{gap:10px}
+.decision-actions{display:grid;gap:10px}
+.decision-actions p{color:var(--muted);font-size:13px;line-height:1.5}
+.decision-actions button{min-height:44px}
+.decision-actions small{line-height:1.5}
+.decision-note{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--border)}
+.decision-note p{color:var(--muted);font-size:12px;line-height:1.5}
+.decision-note b{color:var(--ink)}
+.read-note p{color:var(--muted);font-size:13px;line-height:1.5}
+.read-note b{color:var(--ink)}
+.round-motive{border-left:2px solid var(--wine);background:var(--tint);padding:8px 12px;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.rounds{list-style:none;padding:0;display:grid;gap:10px}
+.rounds li{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--border);border-radius:4px;background:var(--page);font-size:13px}
+.round-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.rounds small{font-size:11px;line-height:16px}
+.correction-panel .decision-actions{padding-top:4px}
+.preview td,.preview th{white-space:nowrap}
+.overlay{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:24px;background:rgb(36 33 36 / 45%)}
+.modal{display:flex;flex-direction:column;width:min(400px,100%);max-width:100%;max-height:92vh;gap:16px;padding:24px;background:var(--surface);border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);overflow:auto;outline:none}
+.modal h2{font-size:18px}
+.modal-body{display:grid;gap:12px;color:var(--muted);font-size:13px;line-height:1.6;min-width:0}
+.modal-body p{margin:0}
+.modal-summary{background:var(--page);border:1px solid var(--border);border-radius:4px;padding:0 10px}
+.modal-summary>div{padding:7px 0}
+.modal-summary dd{color:var(--ink);font-size:12.5px}
+.motive-field{display:grid;gap:6px}
+.motive-field label{color:var(--short-ink)}
+.motive-field textarea{border-color:var(--short-border);min-height:84px}
+.motive-field small{color:var(--short-ink);font-size:11px;line-height:1.5}
+.modal-status{min-height:18px;color:var(--wine);font-weight:600;font-size:12px}
+.modal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px;border:0;padding:0;min-width:0}
+.modal-actions button{min-height:44px}
+@media (max-width:767px){.modal{padding:16px}.modal-actions button{flex:1 1 100%}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+.split-a{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:16px;align-items:start;min-width:0}
+.tray{padding:16px 16px 14px;gap:12px}
+.tray .panel-head p{max-width:74ch}
+.tray-controls{display:grid;gap:10px}
+.tray-controls label{max-width:420px}
+.detail-a{min-width:0}
+.detail-a .detail-view{gap:10px}
+.detail-a .panel{padding:12px}
+.detail-a .balances{grid-template-columns:minmax(0,1fr);gap:6px}
+.detail-a .balance{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;padding:6px 10px;min-height:44px}
+.detail-a .balance strong{font-size:14px;line-height:18px}
+.detail-a .balance strong.mixed{font-size:12.5px}
+.detail-a .balance em{flex-basis:100%;font-size:11px;line-height:14px}
+.detail-a .balance small{font-size:11px;line-height:14px}
+.detail-a .summary>div{padding:5px 0;font-size:12.5px}
+.detail-a .summary .total dt,.detail-a .summary .total dd{font-size:14px}
+.detail-a .mat-table{font-size:12px}
+.detail-a .mat-table th,.detail-a .mat-table td{padding:5px 6px}
+.detail-a .mat-table td{height:36px}
+.detail-a .detail-head h2{font-size:17px}
+.detail-a .panel-head small.muted{flex-basis:100%}
+@media (max-width:1279px){.split-a{grid-template-columns:minmax(0,1fr) 380px}}
+@media (max-width:1100px){.split-a{grid-template-columns:minmax(0,1fr)}}
+</style></head>
+<body><a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral"><div><div class="brand"><span class="logo">L</span><div><strong>Luson</strong><small>Sucursal</small></div></div><nav class="links" aria-label="Navegación principal"><button type="button">Inventario</button><button type="button">Transferencias</button><button type="button">Ingresos</button><button type="button">Punto de venta</button><button type="button">Historial de ventas</button><button type="button">Proformas</button><button type="button">Compras</button><button type="button">Caja</button><button type="button">Métricas</button><button type="button" class="active" aria-current="page">Rendición de cuentas</button></nav></div><div class="identity"><strong>Sopocachi</strong><small>Sucursal · Cuenta #12</small></div></aside>
+<header class="top"><strong>Rendiciones</strong><span>Sopocachi / Bandeja de la sucursal</span></header>
+<main id="main">
+  <div class="page-head"><div><p class="crumb">Sucursal / Rendiciones</p><h1>Rendiciones de la sucursal</h1><p>Las rendiciones de Sopocachi, de la más reciente a la más vieja. Elegí una fila y la rendición se abre al lado para decidir sin salir de la bandeja.</p></div><span class="tag">128 rendiciones · 2 esperan tu decisión</span></div>
+  <div class="split-a">
+    <section class="panel tray" data-tray-scope aria-labelledby="tray-title">
+      <div class="panel-head"><div><h2 id="tray-title">Bandeja de Sopocachi</h2><p class="help">128 rendiciones: 127 cerradas y 1 propuesta a la sucursal. 2 esperan tu decisión, la propuesta #128 y la corrección de #127.</p></div><span class="tag">Página 1 de 6</span></div>
+      <div class="tray-controls"><label for="a-q">Buscar en la bandeja<input id="a-q" class="is-focused" type="search" placeholder="Número, período o estado" autocomplete="off"></label><div class="seg" role="group" aria-label="Filtrar por estado"><button type="button" data-estado="all" aria-pressed="true">Todas <b>128</b></button><button type="button" data-estado="open" aria-pressed="false">Abierta <b>0</b></button><button type="button" data-estado="proposed" aria-pressed="false">Propuesta a la sucursal <b>1</b></button><button type="button" data-estado="rejected" aria-pressed="false">Devuelta por la sucursal <b>0</b></button><button type="button" data-estado="closed" aria-pressed="false">Cerrada <b>127</b></button></div></div>
+      <div class="tray-table-wrap"><table class="tray"><caption>Rendiciones de Sopocachi · página de 25 filas sobre 128; el estado y la búsqueda filtran la bandeja completa en el servidor.</caption><thead><tr><th scope="col">Rendición</th><th scope="col">Estado</th><th scope="col">Para vos</th><th scope="col">Última acción</th></tr></thead><tbody>
+<tr data-closing="128" data-estado="proposed" data-search="128 12 nov 2026 → 12 dic 2026 propuesta a la sucursal espera tu decisión " class="selected"><td><button type="button" class="rend-link" aria-pressed="true" aria-label="Abrir rendición #128"><span class="code">#128</span><span class="rend-period">12 nov 2026 → 12 dic 2026</span></button></td><td><span class="pill wine">Propuesta a la sucursal</span></td><td class="wait-cell"><span class="tag frozen">Espera tu decisión</span></td><td class="muted last-cell">15 dic · 18:05</td></tr>
+<tr data-closing="127" data-estado="closed" data-search="127 12 oct 2026 → 12 nov 2026 cerrada espera tu decisión corrección pendiente" class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #127"><span class="code">#127</span><span class="rend-period">12 oct 2026 → 12 nov 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Espera tu decisión</span><small class="wait-sub">Corrección pendiente</small></td><td class="muted last-cell">16 nov · 11:05</td></tr>
+<tr data-closing="126" data-estado="closed" data-search="126 12 sep 2026 → 12 oct 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #126"><span class="code">#126</span><span class="rend-period">12 sep 2026 → 12 oct 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">13 dic · 11:02</td></tr>
+<tr data-closing="125" data-estado="closed" data-search="125 12 ago 2026 → 12 sep 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #125"><span class="code">#125</span><span class="rend-period">12 ago 2026 → 12 sep 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">13 dic · 09:10</td></tr>
+<tr data-closing="124" data-estado="closed" data-search="124 12 jul 2026 → 12 ago 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #124"><span class="code">#124</span><span class="rend-period">12 jul 2026 → 12 ago 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">12 dic · 10:31</td></tr>
+<tr data-closing="123" data-estado="closed" data-search="123 12 jun 2026 → 12 jul 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #123"><span class="code">#123</span><span class="rend-period">12 jun 2026 → 12 jul 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">12 dic · 08:04</td></tr>
+<tr data-closing="122" data-estado="closed" data-search="122 12 may 2026 → 12 jun 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #122"><span class="code">#122</span><span class="rend-period">12 may 2026 → 12 jun 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">11 dic · 12:20</td></tr>
+<tr data-closing="121" data-estado="closed" data-search="121 12 abr 2026 → 12 may 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #121"><span class="code">#121</span><span class="rend-period">12 abr 2026 → 12 may 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">11 dic · 09:05</td></tr>
+<tr data-closing="120" data-estado="closed" data-search="120 12 mar 2026 → 12 abr 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #120"><span class="code">#120</span><span class="rend-period">12 mar 2026 → 12 abr 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">10 dic · 16:42</td></tr>
+<tr data-closing="119" data-estado="closed" data-search="119 12 feb 2026 → 12 mar 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #119"><span class="code">#119</span><span class="rend-period">12 feb 2026 → 12 mar 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">10 dic · 09:50</td></tr>
+<tr data-closing="118" data-estado="closed" data-search="118 12 ene 2026 → 12 feb 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #118"><span class="code">#118</span><span class="rend-period">12 ene 2026 → 12 feb 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">09 dic · 09:15</td></tr>
+<tr data-closing="117" data-estado="closed" data-search="117 12 dic 2025 → 12 ene 2026 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #117"><span class="code">#117</span><span class="rend-period">12 dic 2025 → 12 ene 2026</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">08 dic · 11:20</td></tr>
+<tr data-closing="116" data-estado="closed" data-search="116 12 nov 2025 → 12 dic 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #116"><span class="code">#116</span><span class="rend-period">12 nov 2025 → 12 dic 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">08 dic · 10:05</td></tr>
+<tr data-closing="115" data-estado="closed" data-search="115 12 oct 2025 → 12 nov 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #115"><span class="code">#115</span><span class="rend-period">12 oct 2025 → 12 nov 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">07 dic · 12:00</td></tr>
+<tr data-closing="114" data-estado="closed" data-search="114 12 sep 2025 → 12 oct 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #114"><span class="code">#114</span><span class="rend-period">12 sep 2025 → 12 oct 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">06 dic · 09:30</td></tr>
+<tr data-closing="113" data-estado="closed" data-search="113 12 ago 2025 → 12 sep 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #113"><span class="code">#113</span><span class="rend-period">12 ago 2025 → 12 sep 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">05 dic · 11:12</td></tr>
+<tr data-closing="112" data-estado="closed" data-search="112 12 jul 2025 → 12 ago 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #112"><span class="code">#112</span><span class="rend-period">12 jul 2025 → 12 ago 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">04 dic · 10:05</td></tr>
+<tr data-closing="111" data-estado="closed" data-search="111 12 jun 2025 → 12 jul 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #111"><span class="code">#111</span><span class="rend-period">12 jun 2025 → 12 jul 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">03 dic · 09:42</td></tr>
+<tr data-closing="110" data-estado="closed" data-search="110 12 may 2025 → 12 jun 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #110"><span class="code">#110</span><span class="rend-period">12 may 2025 → 12 jun 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">02 dic · 11:30</td></tr>
+<tr data-closing="109" data-estado="closed" data-search="109 12 abr 2025 → 12 may 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #109"><span class="code">#109</span><span class="rend-period">12 abr 2025 → 12 may 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">01 dic · 10:18</td></tr>
+<tr data-closing="108" data-estado="closed" data-search="108 12 mar 2025 → 12 abr 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #108"><span class="code">#108</span><span class="rend-period">12 mar 2025 → 12 abr 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">30 nov · 09:55</td></tr>
+<tr data-closing="107" data-estado="closed" data-search="107 12 feb 2025 → 12 mar 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #107"><span class="code">#107</span><span class="rend-period">12 feb 2025 → 12 mar 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">29 nov · 11:04</td></tr>
+<tr data-closing="106" data-estado="closed" data-search="106 12 ene 2025 → 12 feb 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #106"><span class="code">#106</span><span class="rend-period">12 ene 2025 → 12 feb 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">28 nov · 10:02</td></tr>
+<tr data-closing="105" data-estado="closed" data-search="105 12 dic 2024 → 12 ene 2025 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #105"><span class="code">#105</span><span class="rend-period">12 dic 2024 → 12 ene 2025</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">27 nov · 09:40</td></tr>
+<tr data-closing="104" data-estado="closed" data-search="104 12 nov 2024 → 12 dic 2024 cerrada sin acciones " class=""><td><button type="button" class="rend-link" aria-pressed="false" aria-label="Abrir rendición #104"><span class="code">#104</span><span class="rend-period">12 nov 2024 → 12 dic 2024</span></button></td><td><span class="pill ">Cerrada</span></td><td class="wait-cell"><span class="tag frozen">Sin acciones</span></td><td class="muted last-cell">26 nov · 11:15</td></tr>
+      </tbody></table></div>
+      <div class="pager" aria-label="Paginación de la bandeja"><span class="range" id="tray-range">Mostrando <b>1–25</b> de <b>128</b> rendiciones</span><div class="page-controls"><label>Por página<select id="tray-size" aria-label="Rendiciones por página"><option value="25" selected>25</option><option value="50">50</option><option value="100">100</option></select></label><button type="button" id="tray-prev" disabled>Página anterior</button><span class="current-page" aria-current="page">1</span><button type="button" id="tray-next">Siguiente página</button></div></div>
+      <p class="help">La más reciente queda arriba. La fila con <span class="tag frozen">Espera tu decisión</span> lleva el filete vino y abre la rendición que necesita tu respuesta.</p>
+    </section>
+    <aside class="detail-a" aria-label="Detalle de la rendición seleccionada">
+      <article class="detail-view" data-closing="128"><header class="detail-head"><div><p class="eyebrow">SUCURSAL · RENDICIÓN DE CUENTAS</p><h2 id="a-128-title">Rendición #128 · Sopocachi</h2><p class="detail-lede">El Almacén cuenta y propone. Vos aceptás y cerrás, o rechazás con el motivo. Nada se aplica hasta que aceptes.</p></div><span class="tag frozen">Propuesta a la sucursal</span></header><div class="scope" aria-label="Alcance de la rendición"><span class="tag period">12 nov 2026 → 12 dic 2026</span><span class="tag frozen">Sucursal congelada</span><span class="tag">Propuesta 2 de 2</span><small class="muted">Sucursal Sopocachi · sólo la rendición de esta sucursal</small></div><div class="balances" role="group" aria-label="Saldos de la rendición"><button type="button" class="balance" data-tab="caja" aria-pressed="true"><small>Caja operativa</small><strong class="neg">− Bs 35,00</strong><em>contada 6.980,00 · esperada 7.015,00</em></button><button type="button" class="balance" data-tab="chatarra" aria-pressed="false"><small>Fondo de compras</small><strong class="neg">− Bs 4,00</strong><em>contado 375,00 · esperado 379,00</em></button><button type="button" class="balance" data-tab="chatarra" aria-pressed="false"><small>Materiales</small><strong class="mixed">2 cuentas con diferencia</strong><em>baterías usadas − 1 unidad · chatarra − 4,300 kg</em></button></div><section class="panel decision-panel" aria-labelledby="a-128-dec-title"><header class="panel-head"><h3 id="a-128-dec-title">Tu decisión</h3><span class="muted">Propuesta 2</span></header><div class="decision-actions"><p>Podés aceptar y cerrar, o rechazar y explicar qué está mal. El Almacén corrige y vuelve a proponer las veces que haga falta.</p><button type="button" class="primary" data-action="accept">Aceptar y cerrar la rendición</button><button type="button" class="reject-toggle" data-opens-modal="reject-proposal">Rechazar la propuesta</button><small class="muted">El motivo del rechazo es obligatorio: se pide en el modal antes de enviar.</small></div><section class="decision-note"><h4>Mientras no aceptes</h4><p>La sucursal <b>no puede vender ni cargar gastos</b>. Si hay algo mal, rechazá cuanto antes: la rendición sigue abierta hasta que la aceptes.</p></section></section><div class="tabs" role="tablist" aria-label="Rendición"><button type="button" role="tab" id="a-128-tab-caja" data-tab="caja" aria-selected="true" aria-controls="a-128-panel-caja" tabindex="0">Caja <span class="tab-marker">− Bs 35,00</span></button><button type="button" role="tab" id="a-128-tab-chatarra" data-tab="chatarra" aria-selected="false" aria-controls="a-128-panel-chatarra" tabindex="-1">Chatarra <span class="tab-marker">2 con diferencia</span></button></div><div class="tab-panel" role="tabpanel" id="a-128-panel-caja" data-tabpanel="caja" aria-labelledby="a-128-tab-caja"><section class="panel" aria-labelledby="a-128-caja-changes-title"><header class="panel-head"><h3 id="a-128-caja-changes-title">Qué cambia si aceptás</h3><span class="tag warn">2 diferencias de stock</span></header><div class="table-wrap"><table><caption class="sr-only">Existencias que cambian al aceptar</caption><thead><tr><th scope="col">Batería</th><th scope="col" class="num">Sistema</th><th scope="col" class="num">Contado</th><th scope="col" class="num">Queda en</th></tr></thead><tbody><tr><td>Bosch S4 · 45 Ah · L</td><td class="num">12</td><td class="num">12</td><td class="num zero">12</td></tr><tr><td>Bosch Power · 110 Ah · R</td><td class="num">9</td><td class="num">8</td><td class="num neg">8</td></tr><tr><td>Bosch Blue · 60 Ah · L</td><td class="num">14</td><td class="num">13</td><td class="num neg">13</td></tr></tbody></table></div><p class="help">El resto del stock no cambia. Al aceptar, las existencias del sistema quedan <b>exactamente iguales a lo que se contó en el local</b>.</p></section><section class="panel" aria-labelledby="a-128-caja-cash-title"><header class="panel-head"><h3 id="a-128-caja-cash-title">Caja y pago</h3></header><dl class="summary"><div class=""><dt>Fondo heredado</dt><dd>Bs 800,00</dd></div><div class=""><dt>Ventas en efectivo</dt><dd>Bs 6.430,00</dd></div><div class=""><dt>Gastos cargados</dt><dd>− Bs 215,00</dd></div><div class="total"><dt>Caja esperada</dt><dd>Bs 7.015,00</dd></div><div class=""><dt>Caja contada</dt><dd>Bs 6.980,00</dd></div><div class="neg"><dt>Diferencia</dt><dd>− Bs 35,00 <span class="tag short">FALTANTE</span></dd></div><div class=""><dt>Ventas sobre precio de venta</dt><dd>Bs 32.480,00</dd></div><div class=""><dt>Comisión del período <small>4,50 %</small></dt><dd>Bs 1.461,60</dd></div><div class="total"><dt>Fondo que queda en la caja</dt><dd>Bs 900,00</dd></div></dl><p class="help">La comisión se calcula sobre todo lo vendido en el período, también lo cobrado por QR: no depende de cómo se pagó. Se informa aparte y no se descuenta de la caja. La diferencia de caja queda registrada tal cual: no se borra al cerrar y no se reparte.</p><div class="expenses"><h4>Gastos del período</h4><ul><li><span class="expense-motive">Limpieza del mostrador</span><small class="muted">Detergente y escoba para el local</small><strong class="num neg">− Bs 215,00</strong></li></ul></div><div class="subgroup"><h4>Electrónico · fuera de la caja</h4><dl class="summary"><div><dt>Tarjeta</dt><dd>Bs 3.240,00</dd></div><div><dt>Transferencia</dt><dd>Bs 1.180,00</dd></div><div><dt>QR</dt><dd>Bs 2.760,00</dd></div></dl><small class="muted">Ese dinero no está en la caja física: se informa y no se suma a ninguna igualdad de caja.</small></div></section><section class="panel" aria-labelledby="a-128-caja-obs-title"><header class="panel-head"><h3 id="a-128-caja-obs-title">Observación del Almacén</h3></header><p class="round-motive">Faltan dos baterías que el encargado dice haber vendido sin registrar.</p></section></div><div class="tab-panel" role="tabpanel" id="a-128-panel-chatarra" data-tabpanel="chatarra" aria-labelledby="a-128-tab-chatarra" hidden><section class="panel" aria-labelledby="a-128-chat-fund-title"><header class="panel-head"><h3 id="a-128-chat-fund-title">Fondo de compras</h3><span class="muted">Sobre aparte de la caja</span></header><dl class="summary"><div class=""><dt>Saldo heredado</dt><dd>Bs 2.000,00</dd></div><div class=""><dt>Compras del período</dt><dd>− Bs 1.621,00</dd></div><div class=""><dt>Fondo esperado</dt><dd>Bs 379,00</dd></div><div class=""><dt>Fondo contado</dt><dd>Bs 375,00</dd></div><div class="total neg"><dt>Diferencia</dt><dd>− Bs 4,00 <span class="tag short">FALTANTE</span></dd></div></dl><small class="muted">El fondo de compras vive en un sobre aparte de la caja operativa: se cuenta por separado, ninguna venta lo alimenta y no entra en la comisión ni en ninguna igualdad de la caja.</small><div class="subgroup"><h4>Si aceptás</h4><dl class="summary"><div class="total"><dt>Tu fondo de compras arranca con</dt><dd>Bs 1.500,00</dd></div></dl><small class="muted">Al aceptar, el monto nuevo pasa a ser tu fondo de compras: abre el período siguiente y el Almacén se lleva todo lo que contó en el sobre.</small></div></section><section class="panel" aria-labelledby="a-128-chat-mat-title"><header class="panel-head"><h3 id="a-128-chat-mat-title">Materiales rendidos</h3><span class="tag warn">2 diferencias</span><small class="muted">No editable desde la sucursal</small></header><p class="help">La estantería arranca en cero: la rendición anterior se llevó todo, así que lo que debe haber es exactamente lo comprado en este período.</p><div class="mat-block"><table class="mat-table"><caption>Baterías usadas · unidades por modelo</caption><thead><tr><th scope="col">Modelo</th><th scope="col" class="num">Compradas</th><th scope="col" class="num">Contadas</th><th scope="col" class="num">Dif.</th></tr></thead><tbody><tr><td>24F-45</td><td class="num">6</td><td class="num">6</td><td class="num zero">—</td></tr><tr><td>27-60</td><td class="num">12</td><td class="num">12</td><td class="num zero">—</td></tr><tr><td>31-100</td><td class="num">9</td><td class="num">8</td><td class="num neg">−1</td></tr></tbody><tfoot><tr><td>Total</td><td class="num">27</td><td class="num">26</td><td class="num neg">−1</td></tr></tfoot></table></div><div class="mat-block"><table class="mat-table"><caption>Chatarra · kilogramos por material</caption><thead><tr><th scope="col">Material</th><th scope="col" class="num">Comprados</th><th scope="col" class="num">Contados</th><th scope="col" class="num">Dif.</th></tr></thead><tbody><tr><td>Cobre</td><td class="num">12,400 kg</td><td class="num">12,400 kg</td><td class="num zero">—</td></tr><tr><td>Aluminio</td><td class="num">8,750 kg</td><td class="num">8,750 kg</td><td class="num zero">—</td></tr><tr><td>Plomo</td><td class="num">84,500 kg</td><td class="num">80,200 kg</td><td class="num neg">−4,300</td></tr><tr><td>Bronce</td><td class="num">3,100 kg</td><td class="num">3,100 kg</td><td class="num zero">—</td></tr></tbody><tfoot><tr><td>Total</td><td class="num">108,750 kg</td><td class="num">104,450 kg</td><td class="num neg">−4,300</td></tr></tfoot></table></div><div class="subgroup"><h4>Si aceptás</h4><dl class="summary"><div><dt>Usadas que se lleva el Almacén</dt><dd>26</dd></div><div><dt>Chatarra que se lleva el Almacén</dt><dd>104,450 kg</dd></div><div class="total"><dt>Queda en tu estantería</dt><dd>cero</dd></div></dl><small class="muted">Se lleva todo lo contado: 26 usadas y 104,450 kg de chatarra. Se lleva todo lo contado: la sucursal queda en cero y la próxima rendición arranca limpia.</small></div></section></div><section class="panel rounds-panel" aria-labelledby="a-128-rounds-title"><header class="panel-head"><h3 id="a-128-rounds-title">Rondas de esta rendición</h3></header><ol class="rounds"><li><div class="round-head"><strong>Propuesta 1</strong><span class="tag short">Rechazada</span></div><small class="muted">Enviada por Cuenta #1 el 12 dic 2026, 16:44</small><small class="muted">Rechazada por Cuenta #12 el 13 dic 2026, 09:10</small><p class="round-motive">El fondo de compras no coincide con lo contado en el sobre: faltan Bs 4,00 y una batería del 31-100.</p></li><li><div class="round-head"><strong>Propuesta 2</strong><span class="tag warn">Por decidir</span></div><small class="muted">Enviada por Cuenta #1 el 15 dic 2026, 18:05</small></li></ol></section></article>
+      <article class="detail-view" data-closing="127" hidden><header class="detail-head"><div><p class="eyebrow">SUCURSAL · RENDICIÓN DE CUENTAS</p><h2 id="a-127-title">Rendición #127 · Sopocachi</h2><p class="detail-lede">El Almacén cuenta y propone. Vos aceptás y cerrás, o rechazás con el motivo. Nada se aplica hasta que aceptes.</p></div><span class="tag ">Cerrada</span></header><div class="scope" aria-label="Alcance de la rendición"><span class="tag period">12 oct 2026 → 12 nov 2026</span><span class="tag">Propuesta 1 de 1</span><small class="muted">Sucursal Sopocachi · sólo la rendición de esta sucursal</small></div><div class="balances" role="group" aria-label="Saldos de la rendición"><button type="button" class="balance" data-tab="caja" aria-pressed="false"><small>Caja operativa</small><strong class="neg">− Bs 35,00</strong><em>contada 8.085,00 · esperada 8.120,00</em></button><button type="button" class="balance" data-tab="chatarra" aria-pressed="false"><small>Fondo de compras</small><strong class="zero">Sin diferencia</strong><em>contado 460,00 · esperado 460,00</em></button><button type="button" class="balance" data-tab="chatarra" aria-pressed="false"><small>Materiales</small><strong class="neg">− 3,200 kg</strong><em>Chatarra · 1 de 4 con diferencia</em></button></div><div class="tabs" role="tablist" aria-label="Rendición"><button type="button" role="tab" id="a-127-tab-caja" data-tab="caja" aria-selected="false" aria-controls="a-127-panel-caja" tabindex="-1">Caja <span class="tab-marker">− Bs 35,00</span></button><button type="button" role="tab" id="a-127-tab-chatarra" data-tab="chatarra" aria-selected="false" aria-controls="a-127-panel-chatarra" tabindex="-1">Chatarra <span class="tab-marker">1 con diferencia</span></button><button type="button" role="tab" id="a-127-tab-correcciones" data-tab="correcciones" aria-selected="true" aria-controls="a-127-panel-correcciones" tabindex="0">Correcciones <span class="tab-marker">Corrección pendiente</span></button></div><div class="tab-panel" role="tabpanel" id="a-127-panel-caja" data-tabpanel="caja" aria-labelledby="a-127-tab-caja" hidden><section class="panel" aria-labelledby="a-127-caja-changes-title"><header class="panel-head"><h3 id="a-127-caja-changes-title">Qué cambia si aceptás</h3><span class="tag ok">Sin diferencias de stock</span></header><p class="help">La propuesta no cambia ninguna existencia.</p></section><section class="panel" aria-labelledby="a-127-caja-cash-title"><header class="panel-head"><h3 id="a-127-caja-cash-title">Caja y pago</h3></header><dl class="summary"><div class=""><dt>Fondo heredado</dt><dd>Bs 1.100,00</dd></div><div class=""><dt>Ventas en efectivo</dt><dd>Bs 7.230,00</dd></div><div class=""><dt>Gastos cargados</dt><dd>− Bs 210,00</dd></div><div class="total"><dt>Caja esperada</dt><dd>Bs 8.120,00</dd></div><div class=""><dt>Caja contada</dt><dd>Bs 8.085,00</dd></div><div class="neg"><dt>Diferencia</dt><dd>− Bs 35,00 <span class="tag short">FALTANTE</span></dd></div><div class=""><dt>Ventas sobre precio de venta</dt><dd>Bs 36.180,00</dd></div><div class=""><dt>Comisión del período <small>4,50 %</small></dt><dd>Bs 1.628,10</dd></div><div class="total"><dt>Fondo que queda en la caja</dt><dd>Bs 1.000,00</dd></div></dl><p class="help">La comisión se calcula sobre todo lo vendido en el período, también lo cobrado por QR: no depende de cómo se pagó. Se informa aparte y no se descuenta de la caja. La diferencia de caja queda registrada tal cual: no se borra al cerrar y no se reparte.</p><div class="expenses"><h4>Gastos del período</h4><ul><li><span class="expense-motive">Flete y limpieza</span><small class="muted">Traslado del mostrador a la sucursal</small><strong class="num neg">− Bs 210,00</strong></li></ul></div><div class="subgroup"><h4>Electrónico · fuera de la caja</h4><dl class="summary"><div><dt>Tarjeta</dt><dd>Bs 3.610,00</dd></div><div><dt>Transferencia</dt><dd>Bs 1.420,00</dd></div><div><dt>QR</dt><dd>Bs 2.980,00</dd></div></dl><small class="muted">Ese dinero no está en la caja física: se informa y no se suma a ninguna igualdad de caja.</small></div></section></div><div class="tab-panel" role="tabpanel" id="a-127-panel-chatarra" data-tabpanel="chatarra" aria-labelledby="a-127-tab-chatarra" hidden><section class="panel" aria-labelledby="a-127-chat-fund-title"><header class="panel-head"><h3 id="a-127-chat-fund-title">Fondo de compras</h3><span class="muted">Sobre aparte de la caja</span></header><dl class="summary"><div class=""><dt>Saldo heredado</dt><dd>Bs 2.200,00</dd></div><div class=""><dt>Compras del período</dt><dd>− Bs 1.740,00</dd></div><div class=""><dt>Fondo esperado</dt><dd>Bs 460,00</dd></div><div class=""><dt>Fondo contado</dt><dd>Bs 460,00</dd></div><div class="total zero"><dt>Diferencia</dt><dd>Sin diferencia</dd></div></dl><small class="muted">El fondo de compras vive en un sobre aparte de la caja operativa: se cuenta por separado, ninguna venta lo alimenta y no entra en la comisión ni en ninguna igualdad de la caja.</small><div class="subgroup"><h4>Si aceptás</h4><dl class="summary"><div class="total"><dt>Tu fondo de compras arranca con</dt><dd>Bs 1.100,00</dd></div></dl><small class="muted">Al aceptar, el monto nuevo pasa a ser tu fondo de compras: abre el período siguiente y el Almacén se lleva todo lo que contó en el sobre.</small></div></section><section class="panel" aria-labelledby="a-127-chat-mat-title"><header class="panel-head"><h3 id="a-127-chat-mat-title">Materiales rendidos</h3><span class="tag warn">1 diferencia</span><small class="muted">No editable desde la sucursal</small></header><p class="help">La estantería arranca en cero: la rendición anterior se llevó todo, así que lo que debe haber es exactamente lo comprado en este período.</p><div class="mat-block"><table class="mat-table"><caption>Baterías usadas · unidades por modelo</caption><thead><tr><th scope="col">Modelo</th><th scope="col" class="num">Compradas</th><th scope="col" class="num">Contadas</th><th scope="col" class="num">Dif.</th></tr></thead><tbody><tr><td>24F-45</td><td class="num">5</td><td class="num">5</td><td class="num zero">—</td></tr><tr><td>27-60</td><td class="num">10</td><td class="num">10</td><td class="num zero">—</td></tr></tbody><tfoot><tr><td>Total</td><td class="num">15</td><td class="num">15</td><td class="num neg">—</td></tr></tfoot></table></div><div class="mat-block"><table class="mat-table"><caption>Chatarra · kilogramos por material</caption><thead><tr><th scope="col">Material</th><th scope="col" class="num">Comprados</th><th scope="col" class="num">Contados</th><th scope="col" class="num">Dif.</th></tr></thead><tbody><tr><td>Cobre</td><td class="num">11,200 kg</td><td class="num">11,200 kg</td><td class="num zero">—</td></tr><tr><td>Aluminio</td><td class="num">7,500 kg</td><td class="num">7,500 kg</td><td class="num zero">—</td></tr><tr><td>Plomo</td><td class="num">70,400 kg</td><td class="num">67,200 kg</td><td class="num neg">−3,200</td></tr><tr><td>Bronce</td><td class="num">2,900 kg</td><td class="num">2,900 kg</td><td class="num zero">—</td></tr></tbody><tfoot><tr><td>Total</td><td class="num">92,000 kg</td><td class="num">88,800 kg</td><td class="num neg">−3,200</td></tr></tfoot></table></div><div class="subgroup"><h4>Si aceptás</h4><dl class="summary"><div><dt>Usadas que se lleva el Almacén</dt><dd>15</dd></div><div><dt>Chatarra que se lleva el Almacén</dt><dd>88,800 kg</dd></div><div class="total"><dt>Queda en tu estantería</dt><dd>cero</dd></div></dl><small class="muted">Se lleva todo lo contado: 15 usadas y 88,800 kg de chatarra. Se lleva todo lo contado: la sucursal queda en cero y la próxima rendición arranca limpia.</small></div></section></div><div class="tab-panel" role="tabpanel" id="a-127-panel-correcciones" data-tabpanel="correcciones" aria-labelledby="a-127-tab-correcciones"><section class="panel correction-panel" aria-labelledby="a-127-corr-title"><header class="panel-head"><h3 id="a-127-corr-title">Corrección pendiente</h3><span class="tag warn">Espera la decisión de la sucursal</span><small class="muted">Nada se aplica hasta que la aceptes.</small></header><p class="round-motive">El plomo se pesó incompleto y la caja contada se transcribió sin el vuelto de Bs 35,00: ambos vuelven al número del acta.</p><small class="muted">Propuesta por Cuenta #3 el 16 nov 2026, 11:05</small><div class="table-wrap"><table class="preview"><caption class="sr-only">Qué cambiaría la corrección si la aceptás</caption><thead><tr><th scope="col">Concepto</th><th scope="col" class="num">Ahora</th><th scope="col" class="num">Quedaría</th><th scope="col" class="num">Cambio</th></tr></thead><tbody><tr><td>Caja contada</td><td class="num">Bs 8.085,00</td><td class="num">Bs 8.120,00</td><td class="num pos">+ Bs 35,00</td></tr><tr><td>Comisión del período</td><td class="num">Bs 1.628,10</td><td class="num">Bs 1.628,10</td><td class="num zero">Bs 0,00</td></tr><tr><td>Fondo que queda en la caja</td><td class="num">Bs 1.000,00</td><td class="num">Bs 1.000,00</td><td class="num zero">Bs 0,00</td></tr><tr><td>Plomo</td><td class="num">67,200 kg</td><td class="num">70,400 kg</td><td class="num pos">+ 3,200 kg</td></tr></tbody></table></div><dl class="summary correction-summary"><div class=""><dt>Caja esperada</dt><dd>Bs 8.120,00</dd></div><div class=""><dt>Caja contada con la corrección</dt><dd>Bs 8.120,00</dd></div><div class="zero"><dt>Diferencia</dt><dd><span>Bs 0,00</span><span class="difference-name">Sin diferencia</span></dd></div><div class=""><dt>Comisión del período</dt><dd>Bs 1.628,10</dd></div><div class="total"><dt>Fondo que queda en la caja</dt><dd>Bs 1.000,00</dd></div><div class="total"><dt>Te llevás al Almacén</dt><dd>Bs 7.120,00</dd></div></dl><div class="decision-actions"><button type="button" class="primary" data-action="accept-correction">Aceptar la corrección</button><button type="button" class="reject-toggle" data-opens-modal="reject-correction">Rechazar la corrección</button><small class="muted">El motivo del rechazo de la corrección es obligatorio: se pide en el modal antes de enviar.</small></div></section></div><section class="panel decision-panel read-note" aria-labelledby="a-127-dec-title"><header class="panel-head"><h3 id="a-127-dec-title">Tu decisión</h3></header><p>Esta rendición ya está cerrada: el Almacén no puede reabrirla. La corrección pendiente se decide en la pestaña <b>Correcciones</b>.</p></section><section class="panel rounds-panel" aria-labelledby="a-127-rounds-title"><header class="panel-head"><h3 id="a-127-rounds-title">Rondas de esta rendición</h3></header><ol class="rounds"><li><div class="round-head"><strong>Propuesta 1</strong><span class="tag ok">Aceptada</span></div><small class="muted">Enviada por Cuenta #3 el 12 nov 2026, 17:10</small><small class="muted">Aceptada por Cuenta #12 el 13 nov 2026, 09:40</small></li></ol></section></article>
+    </aside>
+  </div>
+</main>
+<div class="overlay" id="reject-proposal-modal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="reject-proposal-modal-title"><h2 id="reject-proposal-modal-title">Rechazar la propuesta · Rendición #128</h2><div class="modal-body"><p>El rechazo devuelve la rendición al Almacén y la sucursal sigue congelada. Nada se aplica hasta que el Almacén corrija y vuelva a proponer.</p><dl class="summary modal-summary"><div class=""><dt>Período</dt><dd>12 nov 2026 → 12 dic 2026</dd></div><div class="neg"><dt>Caja operativa</dt><dd>− Bs 35,00</dd></div><div class="neg"><dt>Fondo de compras</dt><dd>− Bs 4,00</dd></div><div class=""><dt>Materiales</dt><dd>2 cuentas con diferencia</dd></div></dl><div class="motive-field"><label for="reject-proposal-motive">Motivo del rechazo</label><textarea id="reject-proposal-motive" rows="3" required aria-describedby="reject-proposal-motive-help"></textarea><small id="reject-proposal-motive-help">Es obligatorio: sin motivo no se puede rechazar la propuesta. Queda guardado con tu cuenta y la fecha, y nada se aplica hasta que aceptes.</small></div><p class="modal-status" role="status" data-modal-status></p></div><fieldset class="modal-actions"><button type="button" data-close-modal>Cancelar</button><button type="button" class="danger" data-submit-reject disabled>Enviar rechazo al Almacén</button></fieldset></section></div><div class="overlay" id="reject-correction-modal" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="reject-correction-modal-title"><h2 id="reject-correction-modal-title">Rechazar la corrección · Rendición #127</h2><div class="modal-body"><p>El rechazo deja la rendición cerrada tal como está: la corrección no se aplica y nada cambia.</p><dl class="summary modal-summary"><div class=""><dt>Período</dt><dd>12 oct 2026 → 12 nov 2026</dd></div><div class=""><dt>Caja contada</dt><dd>Bs 8.085,00 → Bs 8.120,00</dd></div><div class=""><dt>Plomo</dt><dd>67,200 kg → 70,400 kg</dd></div></dl><div class="motive-field"><label for="reject-correction-motive">Motivo del rechazo de la corrección</label><textarea id="reject-correction-motive" rows="3" required aria-describedby="reject-correction-motive-help"></textarea><small id="reject-correction-motive-help">Es obligatorio: sin motivo no se puede rechazar la corrección. Nada se aplica mientras no la aceptes.</small></div><p class="modal-status" role="status" data-modal-status></p></div><fieldset class="modal-actions"><button type="button" data-close-modal>Cancelar</button><button type="button" class="danger" data-submit-reject disabled>Enviar rechazo de la corrección</button></fieldset></section></div>
+<script>
+(function(){
+  document.querySelectorAll('.detail-view, .doc-pair').forEach(function(view){
+    var tabs=Array.prototype.slice.call(view.querySelectorAll('[role="tab"]'));
+    var panels=Array.prototype.slice.call(view.querySelectorAll('[role="tabpanel"]'));
+    function activate(name){
+      tabs.forEach(function(t){var on=t.getAttribute('data-tab')===name;t.setAttribute('aria-selected',on?'true':'false');t.tabIndex=on?0:-1;});
+      panels.forEach(function(p){p.hidden=p.getAttribute('data-tabpanel')!==name;});
+      view.querySelectorAll('.balance').forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-tab')===name?'true':'false');});
+    }
+    tabs.forEach(function(t,i){
+      t.addEventListener('click',function(){activate(t.getAttribute('data-tab'));});
+      t.addEventListener('keydown',function(e){
+        if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;e.preventDefault();
+        var next=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];next.focus();activate(next.getAttribute('data-tab'));
+      });
+    });
+    view.querySelectorAll('.balance').forEach(function(b){b.addEventListener('click',function(){activate(b.getAttribute('data-tab'));});});
+  });
+  function closeModal(o){o.hidden=true;}
+  document.querySelectorAll('[data-opens-modal]').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var o=document.getElementById(btn.getAttribute('data-opens-modal')+'-modal');if(!o)return;
+      o.hidden=false;var ta=o.querySelector('textarea');if(ta)ta.focus();
+    });
+  });
+  document.querySelectorAll('.overlay').forEach(function(o){
+    o.addEventListener('click',function(e){if(e.target===o)closeModal(o);});
+    o.querySelectorAll('[data-close-modal]').forEach(function(b){b.addEventListener('click',function(){closeModal(o);});});
+    var ta=o.querySelector('textarea'),submit=o.querySelector('[data-submit-reject]');
+    if(ta&&submit){ta.addEventListener('input',function(){var ok=ta.value.trim().length>0;submit.disabled=!ok;var s=o.querySelector('[data-modal-status]');if(s)s.textContent=ok?'El motivo está escrito: el rechazo se puede enviar.':'';});}
+  });
+  document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;document.querySelectorAll('.overlay:not([hidden])').forEach(closeModal);});
+  function wireTray(scope){
+    if(!scope)return;
+    var seg=Array.prototype.slice.call(scope.querySelectorAll('.seg button[data-estado]'));
+    var search=scope.querySelector('input[type="search"]');
+    var trs=Array.prototype.slice.call(scope.querySelectorAll('table.tray tbody tr'));
+    var range=scope.querySelector('.range');
+    var totalFor={all:128,open:0,proposed:1,rejected:0,closed:127};var current='all';
+    function render(){
+      var term=search?search.value.trim().toLowerCase():'';
+      var visible=trs.filter(function(row){
+        var okState=current==='all'||row.getAttribute('data-estado')===current;
+        var okTerm=!term||row.getAttribute('data-search').indexOf(term)!==-1;
+        var show=okState&&okTerm;row.hidden=!show;return show;
+      });
+      if(range){
+        if(current==='all'&&term==='')range.innerHTML='Mostrando <b>1–25</b> de <b>128</b> rendiciones';
+        else range.innerHTML='Mostrando <b>1–'+visible.length+'</b> de <b>'+(term?visible.length:totalFor[current])+'</b> rendiciones';
+      }
+    }
+    seg.forEach(function(btn){btn.addEventListener('click',function(){current=btn.getAttribute('data-estado');seg.forEach(function(b){b.setAttribute('aria-pressed',b===btn?'true':'false');});render();});});
+    if(search)search.addEventListener('input',render);
+  }
+  document.querySelectorAll('[data-tray-scope]').forEach(wireTray);
+  // row selection for A and B
+  var trayRows=Array.prototype.slice.call(document.querySelectorAll('table.tray tbody tr'));
+  trayRows.forEach(function(row){
+    var btn=row.querySelector('.rend-link');if(!btn)return;
+    btn.addEventListener('click',function(){
+      var id=row.getAttribute('data-closing');
+      var target=document.querySelector('.detail-view[data-closing="'+id+'"], .doc-pair[data-closing="'+id+'"]');
+      if(!target)return;
+      trayRows.forEach(function(r){var on=r===row;r.classList.toggle('selected',on);var b=r.querySelector('.rend-link');if(b)b.setAttribute('aria-pressed',on?'true':'false');});
+      document.querySelectorAll('.detail-view, .doc-pair').forEach(function(v){v.hidden=v.getAttribute('data-closing')!==id;});
+    });
+  });
+})();
+</script></body></html>

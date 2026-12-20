@@ -15,10 +15,11 @@
   padding: 20px 24px; border-bottom: 1px solid var(--border); }
 .ui-drawer-head h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .ui-drawer-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.ui-drawer-close { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0 10px;
+.ui-drawer-close, .ui-modal-close { flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0 10px;
   border: 1px solid var(--border); border-radius: 4px; background: #fff; color: var(--muted);
   font-size: 16px; line-height: 1; }
-.ui-drawer-close:not(:disabled):hover { background: var(--tint); color: var(--wine); }
+.ui-drawer-close:not(:disabled):hover, .ui-modal-close:not(:disabled):hover {
+  background: var(--tint); color: var(--wine); }
 .ui-drawer-body { flex: 1; min-height: 0; overflow: auto; padding: 24px; display: grid; gap: 16px;
   align-content: start; }
 .ui-drawer-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px;
@@ -29,6 +30,9 @@
 .ui-modal { display: flex; flex-direction: column; width: min(400px, 100%); max-width: 100%;
   max-height: 92dvh; min-width: 0; gap: 16px; padding: 24px; background: #fff; border-radius: 6px;
   box-shadow: 0 16px 48px rgb(0 0 0 / 20%); overflow: auto; outline: none; }
+.ui-modal-head { display: flex; flex: 0 0 auto; align-items: flex-start; justify-content: space-between;
+  gap: 12px; min-width: 0; }
+.ui-modal-head h2 { min-width: 0; }
 .ui-modal h2 { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .ui-modal-body { display: grid; gap: 12px; color: var(--muted); font-size: 13px; line-height: 1.6;
   overflow-wrap: anywhere; }
@@ -38,6 +42,12 @@
 .ui-modal-actions button { min-height: 44px; }
 .ui-modal-danger { border-color: #991515; color: #991515; font-weight: 600; }
 .ui-modal-danger:hover:not(:disabled) { background: #FFF0F0; border-color: #991515; color: #991515; }
+
+/* Opt-in layout for the branch rendiciones overlays: a scrollable body with the actions pinned,
+   stacked actions and a full-width panel at 767px. Default overlays keep the master family. */
+.ui-modal.ui-overlay-adaptive { overflow: hidden; }
+.ui-modal.ui-overlay-adaptive .ui-modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.ui-modal.ui-overlay-adaptive .ui-modal-actions { flex: 0 0 auto; }
 
 .ui-drawer :is(button, input, select, textarea):focus-visible,
 .ui-modal :is(button, input, select, textarea):focus-visible {
@@ -51,6 +61,11 @@
   .ui-modal-backdrop { padding: 12px; }
   .ui-modal { padding: 16px; }
   .ui-modal-actions button { flex: 1 1 100%; }
+  .ui-drawer.ui-overlay-adaptive .ui-drawer-foot { flex-direction: column; align-items: stretch; }
+  .ui-drawer.ui-overlay-adaptive .ui-drawer-foot button { width: 100%; flex: 1 1 auto; }
+  .ui-modal.ui-overlay-adaptive { width: 100%; }
+  .ui-modal.ui-overlay-adaptive .ui-modal-actions { flex-direction: column; align-items: stretch; }
+  .ui-modal.ui-overlay-adaptive .ui-modal-actions button { width: 100%; flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .ui-drawer { animation: ui-drawer-in .18s ease-out; }

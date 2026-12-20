@@ -352,6 +352,50 @@ export async function closingHistory(session: Session, branch: number,
     closings: answer.closings.map(withFund) };
 }
 
+/** Una fila de la bandeja de la sucursal (`GET /api/closings/branch-history`): su estado y su marca. */
+export interface BranchHistoryRow {
+  readonly id: number;
+  readonly branch_location_id: number;
+  readonly branch_name: string;
+  readonly status: ClosingStatus;
+  readonly period_start: string;
+  readonly cut_at: string;
+  readonly closed_at: string | null;
+  readonly pending_correction: boolean;
+}
+
+/** Los totales por estado que la bandeja publica para sus chips, sobre el alcance de la búsqueda. */
+export interface BranchHistoryCounts {
+  readonly open: number;
+  readonly proposed: number;
+  readonly rejected: number;
+  readonly closed: number;
+  readonly correction_pending: number;
+}
+
+/** Una página de la bandeja de la sucursal, con el total filtrado y los conteos de los chips. */
+export interface BranchHistoryPage {
+  readonly page: number;
+  readonly page_size: number;
+  readonly total_closings: number;
+  readonly status_counts: BranchHistoryCounts;
+  readonly closings: readonly BranchHistoryRow[];
+}
+
+/** Una página de la bandeja de la sucursal, con su filtro de estado y su búsqueda del servidor. */
+export async function branchHistory(session: Session, branch: number,
+  query: { readonly page?: number; readonly pageSize?: number;
+    readonly status?: string; readonly search?: string } = {}): Promise<BranchHistoryPage> {
+  const page = query.page ?? 1;
+  const pageSize = query.pageSize ?? 25;
+  let path = `/api/closings/branch-history?branch_location_id=${branch}&page=${page}&page_size=${pageSize}`;
+  if (query.status !== undefined) path += `&status=${encodeURIComponent(query.status)}`;
+  if (query.search !== undefined && query.search !== '') {
+    path += `&search=${encodeURIComponent(query.search)}`;
+  }
+  return read<BranchHistoryPage>(session, path);
+}
+
 /** El documento entero de una rendición, que es lo que cada operación vuelve a publicar. */
 export async function closingDocument(session: Session, id: number): Promise<ClosingDocument> {
   return withFund(await read<RawDocument>(session, `/api/closings/${id}`));
@@ -454,12 +498,38 @@ export interface CashDraft {
   readonly contributed_cash: string;
   readonly closing_cash: string | null;
   readonly observation: string;
+  /** El borrador opcional del sobre: lo contado y lo que queda en el fondo de compras (S5, S6). */
+  readonly purchase_fund_counted?: string | null;
+  readonly purchase_fund_cash?: string | null;
 }
 
 /** El borrador de la caja: lo que el Almacén contó, el aporte, el fondo y la observación. */
 export async function saveCashDraft(warehouse: Session, id: number,
   draft: CashDraft): Promise<ClosingDocument> {
-  return withFund(await send<RawDocument>(warehouse, 'post', `/api/closings/${id}/cash`, draft, 200));
+  const body = {
+    counted_cash: draft.counted_cash,
+    contributed_cash: draft.contributed_cash,
+    closing_cash: draft.closing_cash,
+    observation: draft.observation,
+    ...(draft.purchase_fund_counted !== undefined
+      ? { purchase_fund_counted: draft.purchase_fund_counted } : {}),
+    ...(draft.purchase_fund_cash !== undefined
+      ? { purchase_fund_cash: draft.purchase_fund_cash } : {}),
+  };
+  return withFund(await send<RawDocument>(warehouse, 'post', `/api/closings/${id}/cash`, body, 200));
+}
+
+/** Una línea contada de la planilla de stock: la variante y su entero de unidades. */
+export interface ClosingStockCount {
+  readonly variant_id: number;
+  readonly counted_quantity: number;
+}
+
+/** El conteo de la planilla de stock: lo contado del corte, línea por línea, y nada más. */
+export async function countStock(warehouse: Session, id: number,
+  lines: readonly ClosingStockCount[]): Promise<ClosingDocument> {
+  return withFund(await send<RawDocument>(warehouse, 'post', `/api/closings/${id}/count`,
+    { lines }, 200));
 }
 
 /**
@@ -715,6 +785,74 @@ export async function arrangeUsedPurchase(warehouse: Session, branch: Session,
   return model;
 }
 
+/** Los centavos de una compra de chatarra: kilogramos con tres decimales por precio del kilo, redondeo half up. */
+function scrapAmountCents(kg: string, pricePerKg: string): number {
+  const match = /^(0|[1-9]\d*)\.(\d{3})$/.exec(kg);
+  if (match === null) throw new Error(`kilogramos fuera de su forma canónica: ${kg}`);
+  const kgMilli = BigInt(match[1]) * 1000n + BigInt(match[2]);
+  const priceCents = BigInt(centsOf(pricePerKg));
+  return Number((kgMilli * priceCents + 500n) / 1000n);
+}
+
+export interface ArrangedMaterialPurchase {
+  readonly model: string;
+  readonly materialId: number;
+  readonly materialName: string;
+  readonly usedUnits: number;
+  readonly usedUnitPrice: string;
+  readonly scrapKg: string;
+  readonly scrapPricePerKg: string;
+  readonly total: string;
+}
+
+/**
+ * Compra en un solo documento una usada de un modelo propio de la corrida y chatarra de un material,
+ * sembrando en el sobre del fondo de compras lo que falte para pagarla. Así el período tiene hechos
+ * reales de materiales en las dos unidades —unidades y kilogramos— y la planilla del cierre los publica.
+ */
+export async function arrangeMaterialPurchase(warehouse: Session, branch: Session,
+  branchId: number, options: {
+    readonly usedUnits?: number;
+    readonly usedUnitPrice?: string;
+    readonly materialId?: number;
+    readonly scrapKg?: string;
+    readonly scrapPricePerKg?: string;
+  } = {}): Promise<ArrangedMaterialPurchase> {
+  const model = `T9${stamp()}`;
+  const usedUnits = options.usedUnits ?? 1;
+  const usedUnitPrice = options.usedUnitPrice ?? '25000.00';
+  const materialId = options.materialId ?? 1;
+  const scrapKg = options.scrapKg ?? '12.500';
+  const scrapPricePerKg = options.scrapPricePerKg ?? '8000.00';
+  const totalCents = usedUnits * centsOf(usedUnitPrice) + scrapAmountCents(scrapKg, scrapPricePerKg);
+  const held = centsOf(await fundBalance(warehouse, branchId));
+  if (held < totalCents) {
+    await seedBranchFunds({
+      branchId, openingCash: '0.00', purchaseFund: wire(totalCents - held),
+      actorAccountId: warehouse.accountId,
+    });
+  }
+  const created = await send<{
+    readonly id: number;
+    readonly scrap_lines: readonly { readonly material_id: number; readonly name: string }[];
+  }>(branch, 'post', '/api/purchases', {
+    operation_key: `t9-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    note: '',
+    used_lines: [{ model, quantity: usedUnits, unit_price: usedUnitPrice }],
+    scrap_lines: [{ material_id: materialId, kg: scrapKg, price_per_kg: scrapPricePerKg }],
+    paid_cash: wire(totalCents),
+    paid_transfer: '0.00',
+  }, 201);
+  const scrap = created.scrap_lines.find(line => line.material_id === materialId);
+  if (scrap === undefined) {
+    throw new Error(`la compra #${created.id} no publicó la línea de chatarra ${materialId}`);
+  }
+  return {
+    model, materialId, materialName: scrap.name, usedUnits, usedUnitPrice,
+    scrapKg, scrapPricePerKg, total: wire(totalCents),
+  };
+}
+
 // ---------------------------------------------------------------------------------
 // El navegador: las dos pantallas del cierre, con sus etiquetas y sus roles
 // ---------------------------------------------------------------------------------
@@ -775,10 +913,35 @@ export async function openWarehouseSettlement(page: Page, name = knownBranchName
   await selectBranch(page, name);
 }
 
-/** La pantalla de la sucursal: la única rendición que puede decidir es la suya. */
-export async function openBranchDecision(page: Page): Promise<void> {
+/**
+ * La bandeja de la sucursal (S3, S5): `#/rendicion` monta la lista densa de sus rendiciones. Es el
+ * punto de partida de la pantalla de sucursal; el detalle se abre al lado, o a pantalla completa en
+ * el ancho angosto.
+ */
+export async function openBranchTray(page: Page): Promise<void> {
   await page.goto('/#/rendicion');
-  await expect(page.getByRole('heading', { level: 1, name: `Rendición de cuentas · ${knownBranchName}` }))
+  await expect(page.getByRole('heading', { level: 1, name: 'Rendiciones de la sucursal', exact: true }))
+    .toBeVisible();
+  await expect(page.getByText('SUCURSAL / RENDICIONES')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: `Bandeja de ${knownBranchName}`, exact: true }))
+    .toBeVisible();
+}
+
+/**
+ * La pantalla de la sucursal: la bandeja y, seleccionada, la rendición que la sucursal decide. Con el
+ * id de la rendición la prueba elige su fila como el operador; sin id deja que la bandeja seleccione
+ * la más reciente, que es la que trae el documento vivo.
+ */
+export async function openBranchDecision(page: Page, closingId?: number): Promise<void> {
+  await openBranchTray(page);
+  if (closingId !== undefined) {
+    const row = page.getByRole('button', { name: `Abrir rendición #${closingId}`, exact: true });
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(row).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.branch-detail-loading')).toHaveCount(0);
+  }
+  await expect(page.getByRole('heading', { level: 2, name: `Rendición de cuentas · ${knownBranchName}` }))
     .toBeVisible();
   await expect(page.getByText('SUCURSAL / RENDICIÓN DE CUENTAS')).toBeVisible();
 }

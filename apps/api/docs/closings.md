@@ -76,6 +76,9 @@ evidence of an assignment; the database refuses a different actor with its own S
 * **Reading** a settlement is the warehouse's for every branch and the branch's for its own;
   a settlement of another branch is `404 not_found`, exactly like another branch's documents.
   The commission rate of a branch is read by the warehouse and by that branch only.
+* **Reading the branch tray history** (`GET /api/closings/branch-history`) follows the same
+  branch scope as the existing branch history (`GET /api/closings`): a branch reads only its own
+  branch, another branch is `403 forbidden`, and the warehouse keeps reading any branch.
 * **Administering the motive catalogue** — listing it, creating a motive, renaming one, archiving one
   and reactivating one — is the warehouse administrator's alone: account `1` at location `1` with a
   completed password change. A branch session is `403 forbidden` on every `/api/admin/cash-categories`
@@ -92,6 +95,7 @@ route takes an actor, a location or a role from JSON.
 | `/api/closings` | GET | 200 with one newest-first page of one branch's settlements |
 | `/api/closings` | POST | 201 with the opened settlement |
 | `/api/closings/board` | GET | 200 with one newest-first page of every branch's settlements |
+| `/api/closings/branch-history` | GET | 200 with one newest-first page of one branch's settlements for the branch tray, with server-side status filter, search and per-status totals |
 | `/api/closings/branches/{branch}/commission` | GET | 200 with the configured percentage |
 | `/api/closings/branches/{branch}/commission` | POST | 200 with the written percentage |
 | `/api/closings/branches/commissions` | GET | 200 with every configured commission, its author and its moment |
@@ -122,10 +126,14 @@ for the book of the drawer and for one settlement, `POST` for each operation, `G
 of one pay-out, `GET, POST` for the administration's catalogue and `POST` for each of its writes). Every mutation
 requires the usual same-origin session cookie, `Origin`, `Sec-Fetch-Site` and `X-CSRF-Token`;
 every read requires the session only. A query string is not part of any route here except the
-branch history (`GET /api/closings`), the warehouse board (`GET /api/closings/board`) and the book
-of the drawer (`GET /api/closings/cash-ledger`), where it is the query itself: on every other route
-`?page=1` and a bare `?` are `400 invalid_request`. The board's page, page size and optional status
-are judged by the same token-exact rules as the branch history.
+branch history (`GET /api/closings`), the warehouse board (`GET /api/closings/board`), the branch
+tray history (`GET /api/closings/branch-history`) and the book of the drawer
+(`GET /api/closings/cash-ledger`), where it is the query itself: on every other route `?page=1`
+and a bare `?` are `400 invalid_request`. The board's page, page size and optional status are
+judged by the same token-exact rules as the branch history; the branch tray history adds its own
+page sizes (25, 50 and 100), status filter (including the pending correction marker) and literal
+search (including the settlement's own id when the query is a number or `#` plus a number), all
+judged token-exactly.
 
 `{id}`, `{branch}` and `{correction}` admit only canonical positive integers: `01`, `+1`, `0`,
 `1.0`, `abc` and an integer outside the column range are `400 invalid_request`, never a cleaned
@@ -144,7 +152,9 @@ prefix of its own, so it is never confused with the branch read nor with the set
 id either, and `count`, `materials` and `cash` are the same kind of literal suffix, which is why the
 three sheets of a settlement are never confused with a document id. `board` is the same kind of
 literal path beside `{id}`: it is the cross-branch board, never a settlement id, and `/api/closings/board/`
-is `404 not_found`, never a redirect. The decision of a correction is
+is `404 not_found`, never a redirect. `branch-history` is the same kind of literal path for the
+branch tray history, never a settlement id, and `/api/closings/branch-history/` is `404 not_found`,
+never a redirect. The decision of a correction is
 named by the correction's **own** id:
 `corrections/{correction}/decision`. The branch decides the correction the database locked, and
 the settlement it belongs to is stated in its body, so no route has to guess which document the
@@ -1346,12 +1356,88 @@ of it without a second request per settlement. A row of a corrected settlement t
 the corrected drawer with `"corrections":[]`; the document of that settlement is where the deltas
 are.
 
+## Branch history for the branch tray
+
+The branch tray reads its rendiciones through one branch-scoped history endpoint (S5): a
+newest-first page of one branch's settlements with server-side pagination, status filtering (the
+four real states plus the pending correction marker), literal search and per-status chip totals.
+It is additive: the existing branch history (`GET /api/closings`) and the warehouse board
+(`GET /api/closings/board`) keep their own query, scope, shape and behavior unchanged.
+
+```
+GET /api/closings/branch-history?branch_location_id=2&page=1&page_size=25&status=closed&search=marzo
+```
+
+The query keys are each optional except `branch_location_id`, at most once, and in their canonical
+spelling; parameter order is irrelevant.
+
+* `branch_location_id` is mandatory: this read is **one branch's own history**, never a listing of
+  every branch at once. It is a canonical branch id from 2 to 32767.
+* `page` is a canonical integer from 1 to 1000000 and defaults to 1.
+* `page_size` is exactly one of `25`, `50` or `100` and defaults to 25. Unlike the legacy branch
+  history and the warehouse board, `10` is not admitted here.
+* `status` is optional and one of the four real settlement states (`open`, `proposed`, `rejected`,
+  `closed`) or the marker `correction_pending`. `correction_pending` is not a stored state: it
+  selects closed settlements that hold a correction with status `proposed`, waiting for the branch's
+  decision.
+* `search` is optional free text, URL-decoded, valid UTF-8, trimmed, 1 to 128 characters and never
+  containing NUL. It matches literally (wildcards `%` and `_` match themselves) against the
+  settlement's own identifying text and period: `branch_name`, `observation`, the UTC ISO date
+  (`YYYY-MM-DD`) of `period_start`, `cut_at` and `closed_at`, and the database's own text spelling
+  of those instants. When the whole search is a positive decimal number or `#` followed by one
+  (for example `1` or `#1`), it also matches exactly the settlement whose own `id` is that number,
+  so searching the row number the tray prints finds its rendition while the literal text and
+  period matching above still applies. The match runs in the database over the branch's history,
+  never over a loaded page.
+* The query is token-exact: repeated parameters, unknown keys (`branch`, `pageSize`), empty values,
+  a bare `?`, a non-canonical integer (`01`, `%31`, `+1`), a value above the bound, a status outside
+  the admitted set or a padded/blank/overlong search are all `400 invalid_request`. Parameter
+  decoding aliases on numeric or status parameters are refused the same way.
+
+```json
+{"page":1,"page_size":25,"total_closings":2,
+ "status_counts":{"open":1,"proposed":0,"rejected":0,"closed":1,"correction_pending":1},
+ "closings":[
+  {"id":2,"branch_location_id":2,"branch_name":"Sucursal A","status":"open",
+   "period_start":"2026-03-23T18:30:00Z","cut_at":"2026-04-23T18:30:00Z","closed_at":null,
+   "pending_correction":false},
+  {"id":1,"branch_location_id":2,"branch_name":"Sucursal A","status":"closed",
+   "period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z",
+   "closed_at":"2026-03-23T18:31:10Z","pending_correction":true}]}
+```
+
+* Each page row publishes exactly `id`, `branch_location_id`, `branch_name`, `status`,
+  `period_start`, `cut_at`, `closed_at` and `pending_correction`. The identity, branch, state and
+  instants keep the exact shapes and serialization of the settlement document: `closed_at` is an RFC
+  3339 instant in UTC only once the settlement is `closed` and `null` before. `pending_correction` is
+  a JSON boolean that is `true` only on a closed settlement with a correction whose status is
+  `proposed`, and `false` otherwise. The row is read straight from the settlement headers plus one
+  pending-correction check per row, never from a full settlement document; the count sheet, material
+  sheet, expenses, rounds and corrections belong to `GET /api/closings/{id}`.
+* Rows are ordered by the **cut instant, newest first**, with the newer settlement id first when two
+  share one instant (`cut_at DESC, id DESC`), so paging with a stable `page_size` never repeats or
+  skips a settlement.
+* `total_closings` counts every settlement that matches the requested status filter and search,
+  independent of the requested page, so a page beyond the last one is an empty `closings` array
+  (`[]`) with the filtered total still stated. `status_counts` publishes one total per status for the
+  search scope (`open`, `proposed`, `rejected`, `closed`, `correction_pending`), independent of the
+  selected `status` filter, so the tray's filter chips need no second request. `correction_pending`
+  is orthogonal: a closed settlement with a proposed correction is counted in both `closed` and
+  `correction_pending`.
+* Authorization matches the existing branch history: a branch identity reads only its own branch's
+  history, and naming another branch is `403 forbidden`; the warehouse keeps the access the existing
+  closing contract grants it and reads any branch. An anonymous caller is `401 unauthenticated`, an
+  unknown branch is `404 not_found`, a retired branch is `409 branch_retired`, and only `GET` is
+  served (`405 method_not_allowed` with `Allow: GET` on any other method). Every refusal writes
+  nothing.
+
 ## Warehouse board
 
 The warehouse board is the lightweight index across every branch that the warehouse screen reads
 (S12): one newest-first page of settlements with the branch name, the count differences of each
 count sheet and the cash difference each settlement document reports. It is additive: the existing
-branch history (`GET /api/closings`) keeps its own query, scope, shape and behavior unchanged.
+branch history (`GET /api/closings`) and the branch tray history
+(`GET /api/closings/branch-history`) keep their own query, scope, shape and behavior unchanged.
 
 ```
 GET /api/closings/board?page=1&page_size=25&status=open
@@ -1407,7 +1493,7 @@ about instead of a generic code.
 
 | Status | Code | Companion key | Meaning |
 |---|---|---|---|
-| 400 | `invalid_request` | — | Malformed body or framing, a body that did not arrive complete, an unknown or duplicate key, an empty, padded or non-canonical motive label, a non-canonical amount, percentage, id, branch, page or instant, an inadmissible query (including the warehouse board's page, page size and status), a query string outside the history, the warehouse board and the book of the drawer, a window that ends before it starts, a body above 32 KiB, or a corrected material sheet that is not the sheet's own list: a repeated key, an order the sheet never states, a quantity of the wrong scale, or a key the closed settlement's sheet does not carry (migration 078, S2, S5) |
+| 400 | `invalid_request` | — | Malformed body or framing, a body that did not arrive complete, an unknown or duplicate key, an empty, padded or non-canonical motive label, a non-canonical amount, percentage, id, branch, page or instant, an inadmissible query (including the warehouse board's page, page size and status, and the branch tray history's page, page size, status and search), a query string outside the history, the branch tray history, the warehouse board and the book of the drawer, a window that ends before it starts, a body above 32 KiB, or a corrected material sheet that is not the sheet's own list: a repeated key, an order the sheet never states, a quantity of the wrong scale, or a key the closed settlement's sheet does not carry (migration 078, S2, S5) |
 | 400 | `correction_target_invalid` | — | A correction of the drawer names a movement it may not answer: an unknown one, one of another branch, another correction, the transfer of a settlement, a movement of a period a closure already signed, or the `devolucion` of a sale — a return's money is undone by another return document and never by a correction (082, LC030) |
 | 400 | `category_required` | — | An expense states no motive, and the motive is mandatory (LC033) |
 | 400 | `category_unknown` | — | The motive of an expense is not one the closed list offers, or it is archived (LC033) |
@@ -1418,7 +1504,7 @@ about instead of a generic code.
 | 400 | `evidence_dimensions` | — | The uploaded image is above 6000×6000 pixels |
 | 400 | `evidence_not_applicable` | — | A receipt was uploaded on a kind that carries none: only a `gasto` carries one |
 | 401 | `unauthenticated` | — | No session |
-| 403 | `forbidden` | — | The caller is not the actor of this operation (branch on a warehouse route including the warehouse board, branch on a catalogue administration route, warehouse on an expense, warehouse or another branch on a decision) |
+| 403 | `forbidden` | — | The caller is not the actor of this operation (branch on a warehouse route including the warehouse board, branch reading another branch's history or branch tray history, branch on a catalogue administration route, warehouse on an expense, warehouse or another branch on a decision) |
 | 404 | `not_found` | — | No such settlement for this caller, no setting for that branch, or an aliased path |
 | 404 | `category_unknown` | — | The administration named a motive the catalogue does not hold |
 | 409 | `settlement_live` | `branch_location_id`, `closing_id` | The branch already has a live settlement, named by the refusal; only one exists at a time |

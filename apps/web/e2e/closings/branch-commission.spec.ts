@@ -59,7 +59,7 @@ test('la sucursal lee su comisión del período con los gastos y los movimientos
     // La caja esperada es la identidad del servidor: fondo heredado + ventas en efectivo + movimientos.
     expect(opening + cashSales + effective).toBe(expected);
 
-    await openBranchDecision(page);
+    await openBranchDecision(page, proposed.id);
     // La sección es la de la sucursal y su hash propio la restaura.
     await expect(page.getByRole('button', { name: 'Rendición de cuentas' }))
       .toHaveAttribute('aria-current', 'page');

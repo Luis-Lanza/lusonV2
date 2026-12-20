@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Dirección A a 390 px: bandeja de rendiciones de Sopocachi en una columna con búsqueda, filtros colapsados, filas densas y pager 25/50/100; el detalle ocupa toda la pantalla con saldos, pestañas, paneles, decisión y rondas, y todos los controles miden 44 px.">
+<title>Rendiciones · Angosto 390 px · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,p,dl,dd,dt,ul,ol{margin:0}
+h1{font-size:18px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:16px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600;line-height:1.35}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:11px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background-color .15s ease,border-color .15s ease,transform .1s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.reject-toggle{border-color:var(--short-border);color:var(--short-ink);font-weight:600}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+.is-focused{outline:2px solid var(--wine);outline-offset:3px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+textarea{min-height:72px;resize:vertical}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:8px}
+.phone{width:100%;max-width:390px;margin:0 auto;min-height:100vh;background:var(--page);position:relative;overflow-x:hidden;border-left:1px solid var(--border);border-right:1px solid var(--border)}
+.m-top{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.m-brand{display:flex;align-items:center;gap:8px}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:16px}
+.m-brand strong{display:block;font-size:13px;line-height:16px}
+.m-brand small{display:block;font-size:11px;line-height:14px}
+.m-main{padding:12px 16px 28px;display:grid;gap:12px;min-width:0}
+.screen{display:grid;gap:12px;min-width:0}
+.screen-label{font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding-bottom:4px;border-bottom:1px dashed var(--border)}
+.screen-sep{height:8px;background:var(--page);border-top:1px dashed var(--border);border-bottom:1px dashed var(--border)}
+.heading{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.heading h2{font-size:18px;margin-top:2px}
+.heading p{margin-top:2px}
+.tag{display:inline-block;padding:3px 7px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:10.5px;font-weight:600;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.tag.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.tag.frozen{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
+.tag.period{font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:var(--page);color:var(--muted);font-size:10.5px;font-weight:600;white-space:nowrap}
+.pill.wine{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
+.pill.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px;box-shadow:0 1px 2px #2421240D;display:grid;gap:10px;min-width:0}
+.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.panel-head h3{font-size:13px;font-weight:600}
+.help{font-size:11.5px;color:var(--muted);line-height:1.5}
+.help b{color:var(--ink);font-weight:600}
+.filter-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600;color:var(--ink);padding:10px 12px;min-height:44px}
+.filter-toggle span[aria-hidden]{color:var(--muted)}
+.m-filters{display:grid;gap:8px;min-width:0}
+.seg{display:grid;gap:6px}
+.seg button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;font-size:12px;border-color:var(--border);color:var(--muted);font-weight:500}
+.seg button b{font-variant-numeric:tabular-nums;font-size:11px;font-weight:700;color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;box-shadow:inset 0 0 0 1px var(--wine)}
+.seg button[aria-pressed="true"] b{color:var(--wine)}
+.wait-banner{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--wine);border-radius:4px}
+.wait-banner span:last-child{font-size:12px;color:var(--ink)}
+.m-list{display:grid;gap:6px}
+.m-row{width:100%;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;padding:8px 10px;min-height:64px;border:1px solid var(--border);background:var(--surface);white-space:normal;font-size:12px;align-content:center}
+.m-row:hover{background:var(--page)}
+.m-row.selected{background:var(--tint);border-color:var(--wine);box-shadow:inset 3px 0 0 var(--wine)}
+.m-row .line1{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden}
+.m-row .line1 .code{flex:0 0 auto}
+.m-row .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;font-weight:600;color:var(--wine)}
+.m-row .period{font-size:11px;font-variant-numeric:tabular-nums;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 auto}
+.m-row .pill{justify-self:end}
+.m-row .line2{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.m-row .line2 .wait-sub{font-size:10.5px}
+.pager{display:grid;gap:8px;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.pager-info{font-size:11.5px;color:var(--muted)}
+.pager-info b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager-controls{display:grid;gap:8px}
+.pager-controls label{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--muted)}
+.pager-controls select{width:96px;min-height:44px;padding:8px 10px;font-size:12px}
+.pager-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pager-buttons button{flex:1 1 auto;min-height:44px;padding:8px 10px;font-size:12px;border-color:var(--border);color:var(--muted)}
+.pager-buttons .current-page{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:8px;background:var(--wine);color:var(--surface);font-weight:700;border-radius:4px;font-size:12px;font-variant-numeric:tabular-nums}
+.m-detail-head{display:grid;gap:8px}
+.back-btn{justify-self:start;min-height:44px;padding:8px 10px;font-size:12px;font-weight:600;color:var(--wine);border-color:var(--border);background:var(--surface)}
+.m-detail-title{display:grid;gap:2px}
+.eyebrow{font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.m-detail-title h2{font-size:18px}
+.m-scope{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.balances{display:grid;gap:6px;min-width:0}
+.balance{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;text-align:left;min-height:44px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:4px;white-space:normal}
+.balance small{font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.balance strong{font-size:14px;font-variant-numeric:tabular-nums;line-height:18px}
+.balance strong.mixed{font-size:12.5px}
+.balance em{flex-basis:100%;font-size:11px;line-height:15px;font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.balance[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)}
+.balance[aria-pressed="true"] small{color:var(--wine)}
+.neg{color:var(--short-ink)} .pos{color:var(--ok-ink)} .mixed{color:var(--warn-ink)} .zero{color:var(--muted)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);overflow-x:auto;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)}
+.tab{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:10px 12px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:12px;font-weight:500;white-space:nowrap;flex:0 0 auto}
+.tab[aria-selected="true"]{background:var(--tint);color:var(--wine);font-weight:600;border-bottom-color:var(--wine)}
+.tab-marker{display:inline-block;padding:2px 6px;border-radius:999px;background:var(--short-bg);border:1px solid var(--short-border);color:var(--short-ink);font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.tab-panel{display:grid;gap:10px;min-width:0}
+.summary{display:grid}
+.summary>div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 0;border-bottom:1px dashed var(--border);font-size:12.5px}
+.summary>div:last-child{border-bottom:0}
+.summary dt{color:var(--muted);font-size:11.5px}
+.summary dt small{font-size:10.5px;margin-left:4px}
+.summary dd{font-weight:600;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.summary .total{padding-top:8px}
+.summary .total dt,.summary .total dd{font-size:14px;font-weight:700;color:var(--ink)}
+.change-list{display:grid;gap:6px}
+.change-row{display:grid;gap:4px;padding:8px 10px;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
+.change-row .name{font-size:12px;font-weight:600}
+.change-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.change-metrics span{display:grid;gap:2px;font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.change-metrics b{font-size:12px;font-variant-numeric:tabular-nums;color:var(--ink);font-weight:600;letter-spacing:0;text-transform:none}
+.change-metrics b.neg{color:var(--short-ink)}
+.motive-note{border-left:2px solid var(--wine);background:var(--tint);padding:8px 10px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.mat-table{display:grid;gap:6px}
+.mat-title{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.mat-line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px}
+.mat-line:last-child{border-bottom:0}
+.mat-line span:first-child{font-weight:600}
+.mat-line .vals{font-variant-numeric:tabular-nums;color:var(--muted);font-size:11px;text-align:right}
+.mat-line .vals b{color:var(--ink);font-weight:600}
+.mat-line .vals b.neg{color:var(--short-ink)}
+.decision-panel{gap:8px;border-color:var(--wine);box-shadow:inset 3px 0 0 var(--wine),0 1px 2px #2421240D}
+.decision-panel p{font-size:12px;color:var(--muted);line-height:1.5}
+.decision-actions{display:grid;gap:8px}
+.decision-actions button{width:100%;min-height:44px}
+.rounds{list-style:none;padding:0;display:grid;gap:8px}
+.rounds li{display:grid;gap:4px;padding:10px;border:1px solid var(--border);border-radius:4px;background:var(--page);font-size:12px}
+.round-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rounds small{font-size:10.5px;line-height:15px}
+.bottom-note{font-size:11.5px;color:var(--muted);line-height:1.5;padding-bottom:12px}
+.bottom-note b{color:var(--ink)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style></head>
+<body><a class="skip" href="#main">Ir al contenido</a>
+<div class="phone">
+  <header class="m-top">
+    <div class="m-brand"><span class="logo">L</span><div><strong>Rendiciones</strong><small>Sopocachi · Cuenta #12</small></div></div>
+    <span class="tag frozen">2 esperan</span>
+  </header>
+  <main class="m-main" id="main">
+    <section class="screen" aria-labelledby="m-tray-title">
+      <div class="screen-label">Bandeja · 390 px</div>
+      <div class="heading"><div><h2 id="m-tray-title">Bandeja de rendiciones</h2><p class="muted">128 rendiciones · 127 cerradas · 1 propuesta a la sucursal</p></div></div>
+      <label for="m-q">Buscar rendición<input id="m-q" class="is-focused" type="search" placeholder="Número, período o estado" autocomplete="off"></label>
+      <div class="m-filters">
+        <button type="button" class="filter-toggle" id="m-filter-toggle" aria-expanded="false" aria-controls="m-filter-panel">Filtros · Todas (128) <span aria-hidden="true">▾</span></button>
+        <div class="seg" id="m-filter-panel" role="group" aria-label="Filtrar por estado" hidden>
+          <button type="button" data-estado="all" aria-pressed="true">Todas <b>128</b></button>
+          <button type="button" data-estado="open" aria-pressed="false">Abierta <b>0</b></button>
+          <button type="button" data-estado="proposed" aria-pressed="false">Propuesta a la sucursal <b>1</b></button>
+          <button type="button" data-estado="rejected" aria-pressed="false">Devuelta por la sucursal <b>0</b></button>
+          <button type="button" data-estado="closed" aria-pressed="false">Cerrada <b>127</b></button>
+        </div>
+      </div>
+      <div class="wait-banner"><span class="tag frozen">Espera tu decisión</span><span>2 rendiciones: la propuesta #128 y la corrección de #127.</span></div>
+      <div class="m-list" role="list" aria-label="Rendiciones de Sopocachi">
+        <button type="button" class="m-row selected" role="listitem" aria-pressed="true"><span class="line1"><span class="code">#128</span><span class="period">12 nov 2026 → 12 dic 2026</span></span><span class="pill wine">Propuesta a la sucursal</span><span class="line2"><span class="tag frozen">Espera tu decisión</span><span>15 dic · 18:05</span></span></button>
+        <button type="button" class="m-row" role="listitem" aria-pressed="false"><span class="line1"><span class="code">#127</span><span class="period">12 oct 2026 → 12 nov 2026</span></span><span class="pill">Cerrada</span><span class="line2"><span class="tag frozen">Espera tu decisión</span><span class="wait-sub">Corrección pendiente</span><span>16 nov · 11:05</span></span></button>
+        <button type="button" class="m-row" role="listitem" aria-pressed="false"><span class="line1"><span class="code">#126</span><span class="period">12 sep 2026 → 12 oct 2026</span></span><span class="pill">Cerrada</span><span class="line2">Sin acciones<span>13 dic · 11:02</span></span></button>
+        <button type="button" class="m-row" role="listitem" aria-pressed="false"><span class="line1"><span class="code">#125</span><span class="period">12 ago 2026 → 12 sep 2026</span></span><span class="pill">Cerrada</span><span class="line2">Sin acciones<span>13 dic · 09:10</span></span></button>
+        <button type="button" class="m-row" role="listitem" aria-pressed="false"><span class="line1"><span class="code">#124</span><span class="period">12 jul 2026 → 12 ago 2026</span></span><span class="pill">Cerrada</span><span class="line2">Sin acciones<span>12 dic · 10:31</span></span></button>
+        <button type="button" class="m-row" role="listitem" aria-pressed="false"><span class="line1"><span class="code">#123</span><span class="period">12 jun 2026 → 12 jul 2026</span></span><span class="pill">Cerrada</span><span class="line2">Sin acciones<span>12 dic · 08:04</span></span></button>
+        <button type="button" class="m-row" role="listitem" aria-pressed="false"><span class="line1"><span class="code">#122</span><span class="period">12 may 2026 → 12 jun 2026</span></span><span class="pill">Cerrada</span><span class="line2">Sin acciones<span>11 dic · 12:20</span></span></button>
+        <button type="button" class="m-row" role="listitem" aria-pressed="false"><span class="line1"><span class="code">#121</span><span class="period">12 abr 2026 → 12 may 2026</span></span><span class="pill">Cerrada</span><span class="line2">Sin acciones<span>11 dic · 09:05</span></span></button>
+      </div>
+      <div class="pager" aria-label="Paginación de la bandeja">
+        <span class="pager-info">Mostrando <b>1–25</b> de <b>128</b> rendiciones</span>
+        <div class="pager-controls">
+          <label>Por página<select id="m-size" aria-label="Rendiciones por página"><option value="25" selected>25</option><option value="50">50</option><option value="100">100</option></select></label>
+          <div class="pager-buttons"><button type="button" disabled>Página anterior</button><span class="current-page" aria-current="page">1</span><button type="button">Siguiente página</button></div>
+        </div>
+      </div>
+      <p class="help">La fila con <span class="tag frozen">Espera tu decisión</span> abre la rendición que necesita tu respuesta; al tocarla, el detalle ocupa toda la pantalla y la bandeja queda atrás.</p>
+    </section>
+
+    <div class="screen-sep" aria-hidden="true"></div>
+
+    <section class="screen" aria-labelledby="m-detail-title">
+      <div class="screen-label">Detalle a pantalla completa · 390 px</div>
+      <header class="m-detail-head">
+        <button type="button" class="back-btn">← Rendiciones</button>
+        <div class="m-detail-title"><p class="eyebrow">Rendición #128</p><h2 id="m-detail-title">Propuesta a la sucursal</h2><small class="muted">12 nov 2026 → 12 dic 2026</small></div>
+      </header>
+      <div class="m-scope"><span class="tag frozen">Sucursal congelada</span><span class="tag period">Propuesta 2 de 2</span></div>
+      <div class="balances" role="group" aria-label="Saldos de la rendición">
+        <button type="button" class="balance" data-tab="caja" aria-pressed="true"><small>Caja operativa</small><strong class="neg">− Bs 35,00</strong><em>contada 6.980,00 · esperada 7.015,00</em></button>
+        <button type="button" class="balance" data-tab="chatarra" aria-pressed="false"><small>Fondo de compras</small><strong class="neg">− Bs 4,00</strong><em>contado 375,00 · esperado 379,00</em></button>
+        <button type="button" class="balance" data-tab="chatarra" aria-pressed="false"><small>Materiales</small><strong class="mixed">2 cuentas con diferencia</strong><em>baterías usadas − 1 unidad · chatarra − 4,300 kg</em></button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Rendición">
+        <button type="button" class="tab" role="tab" data-tab="caja" aria-selected="true">Caja <span class="tab-marker">− Bs 35,00</span></button>
+        <button type="button" class="tab" role="tab" data-tab="chatarra" aria-selected="false">Chatarra <span class="tab-marker">2 con diferencia</span></button>
+      </div>
+      <div class="tab-panel" data-tabpanel="caja">
+        <section class="panel">
+          <div class="panel-head"><h3>Qué cambia si aceptás</h3><span class="tag warn">2 diferencias de stock</span></div>
+          <div class="change-list">
+            <div class="change-row"><span class="name">Bosch S4 · 45 Ah · L</span><div class="change-metrics"><span>Sistema<b>12</b></span><span>Contado<b>12</b></span><span>Queda en<b>12</b></span></div></div>
+            <div class="change-row"><span class="name">Bosch Power · 110 Ah · R</span><div class="change-metrics"><span>Sistema<b>9</b></span><span>Contado<b>8</b></span><span>Queda en<b class="neg">8</b></span></div></div>
+            <div class="change-row"><span class="name">Bosch Blue · 60 Ah · L</span><div class="change-metrics"><span>Sistema<b>14</b></span><span>Contado<b>13</b></span><span>Queda en<b class="neg">13</b></span></div></div>
+          </div>
+          <p class="help">El resto del stock no cambia. Al aceptar, las existencias del sistema quedan <b>exactamente iguales a lo que se contó en el local</b>.</p>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h3>Caja y pago</h3></div>
+          <dl class="summary">
+            <div><dt>Fondo heredado</dt><dd>Bs 800,00</dd></div>
+            <div><dt>Ventas en efectivo</dt><dd>Bs 6.430,00</dd></div>
+            <div><dt>Gastos cargados</dt><dd>− Bs 215,00</dd></div>
+            <div class="total"><dt>Caja esperada</dt><dd>Bs 7.015,00</dd></div>
+            <div><dt>Caja contada</dt><dd>Bs 6.980,00</dd></div>
+            <div><dt>Diferencia</dt><dd class="neg">− Bs 35,00 <span class="tag short">FALTANTE</span></dd></div>
+            <div><dt>Ventas sobre precio de venta</dt><dd>Bs 32.480,00</dd></div>
+            <div><dt>Comisión del período <small>4,50 %</small></dt><dd>Bs 1.461,60</dd></div>
+            <div class="total"><dt>Fondo que queda en la caja</dt><dd>Bs 900,00</dd></div>
+          </dl>
+          <div class="motive-note">La comisión se calcula sobre todo lo vendido en el período, también lo cobrado por QR: no depende de cómo se pagó. Se informa aparte y no se descuenta de la caja. La diferencia de caja queda registrada tal cual: no se borra al cerrar y no se reparte.</div>
+          <div class="mat-title">Gastos del período</div>
+          <div class="mat-line"><span>Limpieza del mostrador<br><small class="muted">Detergente y escoba para el local</small></span><span class="vals"><b>− Bs 215,00</b></span></div>
+          <div class="mat-title">Electrónico · fuera de la caja</div>
+          <dl class="summary">
+            <div><dt>Tarjeta</dt><dd>Bs 3.240,00</dd></div>
+            <div><dt>Transferencia</dt><dd>Bs 1.180,00</dd></div>
+            <div><dt>QR</dt><dd>Bs 2.760,00</dd></div>
+          </dl>
+          <small class="muted">Ese dinero no está en la caja física: se informa y no se suma a ninguna igualdad de caja.</small>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h3>Observación del Almacén</h3></div>
+          <p class="motive-note">Faltan dos baterías que el encargado dice haber vendido sin registrar.</p>
+        </section>
+      </div>
+      <div class="tab-panel" data-tabpanel="chatarra" hidden>
+        <section class="panel">
+          <div class="panel-head"><h3>Fondo de compras</h3><span class="muted">Sobre aparte de la caja</span></div>
+          <dl class="summary">
+            <div><dt>Saldo heredado</dt><dd>Bs 2.000,00</dd></div>
+            <div><dt>Compras del período</dt><dd>− Bs 1.621,00</dd></div>
+            <div><dt>Fondo esperado</dt><dd>Bs 379,00</dd></div>
+            <div><dt>Fondo contado</dt><dd>Bs 375,00</dd></div>
+            <div class="total"><dt>Diferencia</dt><dd class="neg">− Bs 4,00 <span class="tag short">FALTANTE</span></dd></div>
+          </dl>
+          <small class="muted">El fondo de compras vive en un sobre aparte de la caja operativa: se cuenta por separado, ninguna venta lo alimenta y no entra en la comisión ni en ninguna igualdad de la caja.</small>
+          <div class="panel-head" style="margin-top:4px"><h3>Si aceptás</h3></div>
+          <dl class="summary"><div class="total"><dt>Tu fondo de compras arranca con</dt><dd>Bs 1.500,00</dd></div></dl>
+          <small class="muted">Al aceptar, el monto nuevo pasa a ser tu fondo de compras: abre el período siguiente y el Almacén se lleva todo lo que contó en el sobre.</small>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h3>Materiales rendidos</h3><span class="tag warn">2 diferencias</span></div>
+          <small class="muted">No editable desde la sucursal</small>
+          <p class="help">La estantería arranca en cero: la rendición anterior se llevó todo, así que lo que debe haber es exactamente lo comprado en este período.</p>
+          <div class="mat-table">
+            <div class="mat-title">Baterías usadas · unidades por modelo</div>
+            <div class="mat-line"><span>24F-45</span><span class="vals">Compradas <b>6</b> · Contadas <b>6</b> · Dif. <b>—</b></span></div>
+            <div class="mat-line"><span>27-60</span><span class="vals">Compradas <b>12</b> · Contadas <b>12</b> · Dif. <b>—</b></span></div>
+            <div class="mat-line"><span>31-100</span><span class="vals">Compradas <b>9</b> · Contadas <b>8</b> · Dif. <b class="neg">−1</b></span></div>
+            <div class="mat-line"><span>Total</span><span class="vals">Compradas <b>27</b> · Contadas <b>26</b> · Dif. <b class="neg">−1</b></span></div>
+          </div>
+          <div class="mat-table">
+            <div class="mat-title">Chatarra · kilogramos por material</div>
+            <div class="mat-line"><span>Cobre</span><span class="vals">Comprados <b>12,400</b> · Contados <b>12,400</b> · Dif. <b>—</b></span></div>
+            <div class="mat-line"><span>Aluminio</span><span class="vals">Comprados <b>8,750</b> · Contados <b>8,750</b> · Dif. <b>—</b></span></div>
+            <div class="mat-line"><span>Plomo</span><span class="vals">Comprados <b>84,500</b> · Contados <b>80,200</b> · Dif. <b class="neg">−4,300</b></span></div>
+            <div class="mat-line"><span>Bronce</span><span class="vals">Comprados <b>3,100</b> · Contados <b>3,100</b> · Dif. <b>—</b></span></div>
+            <div class="mat-line"><span>Total</span><span class="vals">Comprados <b>108,750</b> · Contados <b>104,450</b> · Dif. <b class="neg">−4,300</b></span></div>
+          </div>
+          <div class="panel-head" style="margin-top:4px"><h3>Si aceptás</h3></div>
+          <dl class="summary">
+            <div><dt>Usadas que se lleva el Almacén</dt><dd>26</dd></div>
+            <div><dt>Chatarra que se lleva el Almacén</dt><dd>104,450 kg</dd></div>
+            <div class="total"><dt>Queda en tu estantería</dt><dd>cero</dd></div>
+          </dl>
+          <small class="muted">Se lleva todo lo contado: 26 usadas y 104,450 kg de chatarra. Se lleva todo lo contado: la sucursal queda en cero y la próxima rendición arranca limpia.</small>
+        </section>
+      </div>
+      <section class="panel decision-panel">
+        <div class="panel-head"><h3>Tu decisión</h3><span class="muted">Propuesta 2</span></div>
+        <p>Podés aceptar y cerrar, o rechazar y explicar qué está mal. El Almacén corrige y vuelve a proponer las veces que haga falta.</p>
+        <div class="decision-actions">
+          <button type="button" class="primary">Aceptar y cerrar la rendición</button>
+          <button type="button" class="reject-toggle">Rechazar la propuesta</button>
+        </div>
+        <small class="muted">El motivo del rechazo es obligatorio: se pide en el modal antes de enviar.</small>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h3>Rondas de esta rendición</h3></div>
+        <ol class="rounds">
+          <li><div class="round-head"><strong>Propuesta 1</strong><span class="tag short">Rechazada</span></div><small class="muted">Enviada por Cuenta #1 el 12 dic 2026, 16:44</small><small class="muted">Rechazada por Cuenta #12 el 13 dic 2026, 09:10</small><p class="motive-note">El fondo de compras no coincide con lo contado en el sobre: faltan Bs 4,00 y una batería del 31-100.</p></li>
+          <li><div class="round-head"><strong>Propuesta 2</strong><span class="tag warn">Por decidir</span></div><small class="muted">Enviada por Cuenta #1 el 15 dic 2026, 18:05</small></li>
+        </ol>
+      </section>
+      <p class="bottom-note">Mientras no aceptes, la sucursal <b>no puede vender ni cargar gastos</b>. Si hay algo mal, rechazá cuanto antes: la rendición sigue abierta hasta que la aceptes.</p>
+    </section>
+  </main>
+</div>
+<script>
+(function(){
+  var toggle=document.getElementById('m-filter-toggle');
+  var panel=document.getElementById('m-filter-panel');
+  if(toggle&&panel){
+    toggle.addEventListener('click',function(){
+      var next=panel.hidden;panel.hidden=!next;toggle.setAttribute('aria-expanded',next?'true':'false');
+      toggle.innerHTML='Filtros · '+(next?'Propuesta a la sucursal (1)':'Todas (128)')+' <span aria-hidden="true">'+(next?'▴':'▾')+'</span>';
+    });
+  }
+  var tabs=Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  var panels=Array.prototype.slice.call(document.querySelectorAll('.tab-panel'));
+  function activate(name){
+    tabs.forEach(function(t){var on=t.getAttribute('data-tab')===name;t.setAttribute('aria-selected',on?'true':'false');});
+    panels.forEach(function(p){p.hidden=p.getAttribute('data-tabpanel')!==name;});
+    document.querySelectorAll('.balance').forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-tab')===name?'true':'false');});
+  }
+  tabs.forEach(function(t){t.addEventListener('click',function(){activate(t.getAttribute('data-tab'));});});
+  document.querySelectorAll('.balance').forEach(function(b){b.addEventListener('click',function(){activate(b.getAttribute('data-tab'));});});
+})();
+</script></body></html>

@@ -1,6 +1,7 @@
 import {
-  branchA, contractFigures, expect, expectSamePeriod, metricsAnswer, openMetrics, openingOf, periodSelect,
-  periodToken, provenanceText, selectPeriod, shownFigures, stamp, test, type MetricsPeriod,
+  branchA, closePeriodPicker, contractFigures, expect, expectSamePeriod, metricsAnswer, openMetrics, openPeriodPicker,
+  openingOf, periodToken, periodTrigger, provenanceText, selectPeriod, shownFigures, stamp, test,
+  type MetricsPeriod,
 } from './harness';
 
 /**
@@ -40,10 +41,16 @@ test('la sucursal elige un período del selector y la pantalla muestra el perío
 
       // El selector ofrece exactamente los períodos que el contrato publica, en su orden, y ninguno más.
       await openMetrics(page);
-      await expect(periodSelect(page).locator('option'))
+      const trigger = periodTrigger(page);
+      await expect(trigger).toHaveAttribute('data-period-token', periodToken(opening), { timeout: 3_000 });
+      const dialog = await openPeriodPicker(page);
+      const options = dialog.locator('[role="option"]');
+      await expect(options.locator('strong'))
         .toHaveText(periods.map(period => period.label), { timeout: 3_000 });
-      await expect(periodSelect(page).locator('option')).toHaveCount(periods.length, { timeout: 3_000 });
-      await expect(periodSelect(page)).toHaveValue(periodToken(opening), { timeout: 3_000 });
+      await expect(options).toHaveCount(periods.length, { timeout: 3_000 });
+      expect(await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-period-token'))))
+        .toEqual(periods.map(period => periodToken(period)));
+      await closePeriodPicker(page);
 
       const token = pickOther(periods, periodToken(opening));
       if (token === null) {
@@ -51,7 +58,7 @@ test('la sucursal elige un período del selector y la pantalla muestra el perío
         // historial. La ventana desde el último corte no existe sin un cierre y el servidor la rechaza con
         // su propio código; la pantalla no ofrece un período que el contrato no publique (S4, S7).
         expect(periods.map(period => period.kind)).toEqual(['all']);
-        await expect(periodSelect(page).locator('option')).toHaveText([opening.label]);
+        await expect(trigger).toHaveAttribute('data-period-token', periodToken(opening));
         await expect(stamp(page)).toHaveText('Todo el historial de la sucursal');
         const refused = await branch.request.get('/api/metrics?period=current');
         expect(refused.status()).toBe(404);
@@ -65,13 +72,13 @@ test('la sucursal elige un período del selector y la pantalla muestra el perío
       const answer = await metricsAnswer(branch, token);
       await expectSamePeriod(page, answer, shownFigures, contractFigures);
       expect(periodToken(answer.period)).toBe(token);
-      await expect(periodSelect(page)).toHaveValue(token);
+      await expect(periodTrigger(page)).toHaveAttribute('data-period-token', token);
       await expect(stamp(page)).toHaveText(provenanceText(answer));
 
       // Y la elección no queda pegada: volver al período de apertura es otro acto del mismo selector.
       const home = periodToken(opening);
       await selectPeriod(page, home);
-      await expect(periodSelect(page)).toHaveValue(home);
+      await expect(periodTrigger(page)).toHaveAttribute('data-period-token', home);
       await expect(stamp(page)).toHaveText(provenanceText(await metricsAnswer(branch, home)));
     }).toPass({ timeout: 75_000, intervals: [250, 1_000, 2_500] });
   });

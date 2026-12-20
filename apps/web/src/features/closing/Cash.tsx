@@ -4,6 +4,8 @@ import {
   closingSignedText,
 } from './model';
 import TransferDate from '../../shared/TransferDate';
+import PeriodPicker, { periodDayText } from '../../shared/ui/PeriodPicker';
+import Drawer from '../../shared/ui/Drawer';
 import { centsToMoney, moneyText, parseTypedMoney } from '../../shared/money';
 import { createMetricsAPI, metricsPeriodToken, MetricsAPIError, type MetricsPeriod } from '../../shared/metricsAPI';
 import { subscribeCatalogueInvalidation } from '../../useInventory';
@@ -12,6 +14,7 @@ import {
   cashLedgerUnavailable, cashWrittenKinds, createCashAPI, type CashCategory, type CashLedger,
   type CashLedgerEntry, type CashMovementInput, type CashWrittenKind,
 } from './cashAPI';
+import './closings.css';
 
 export interface CashProps {
   /** The token every write of the screen carries; a read never uses it. */
@@ -140,7 +143,6 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
   const [correctionReason, setCorrectionReason] = useState('');
   const [correctionProblem, setCorrectionProblem] = useState('');
   const amountInput = useRef<HTMLInputElement>(null);
-  const correctionInput = useRef<HTMLInputElement>(null);
 
   // The closed list of motives is read when the screen loads and again on every invalidation of the
   // catalogue, with its own state: an expense cannot be registered without it, while an aporte and a
@@ -243,23 +245,6 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     })();
     return () => controller.abort();
   }, [api, ledgerRequest]);
-
-  useEffect(() => {
-    if (correcting !== null) correctionInput.current?.focus();
-  }, [correcting]);
-
-  // Esc closes the correction: it is the other way out of the panel, and it never writes.
-  useEffect(() => {
-    if (correcting === null) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setCorrecting(null);
-      setCorrectionProblem('');
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [correcting]);
 
   const book = state.book;
   /** Whether an expense can be recorded at all: the list offers at least one motive to pick. */
@@ -401,8 +386,8 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     }
   }
 
-  async function submitCorrection(event: FormEvent) {
-    event.preventDefault();
+  async function submitCorrection(event?: FormEvent) {
+    event?.preventDefault();
     if (busy || correcting === null) return;
     setCorrectionProblem(''); setNotice('');
     const typed = typedCents(correctionAmount);
@@ -414,6 +399,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       await api.correct({ corrects_id: correcting.id, amount: centsToMoney(typed.cents),
         description: motive }, csrf);
       setCorrecting(null); setCorrectionAmount(''); setCorrectionReason('');
+      setCorrectionProblem('');
       setNotice(`Corrección registrada para el movimiento #${correcting.id}.`);
       setRevision(value => value + 1);
     } catch (error) {
@@ -429,6 +415,12 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     setCorrectionReason('');
     setCorrectionProblem('');
     setFormProblem(''); setNotice('');
+  }
+
+  function closeCorrection() {
+    if (busy) return;
+    setCorrecting(null);
+    setCorrectionProblem('');
   }
 
   // The census of the list: one count per kind the book publishes, the return of a sale included, so the
@@ -448,6 +440,16 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       movementCount(kinds.correccion, 'corrección', 'correcciones'),
       movementCount(kinds.devolucion, 'devolución', 'devoluciones'),
     ].filter(note => note !== null).join(' · ') || 'sin movimientos en el período';
+  const liveOption = { token: 'live', label: 'En curso · desde el último corte',
+    description: 'En vivo hasta el próximo corte', tag: chosen === null ? 'Actual' : undefined,
+    keywords: 'en curso actual live' };
+  const periodOptions = windows.map(period => {
+    const from = periodDayText(period.from);
+    const to = periodDayText(period.to);
+    return { token: metricsPeriodToken(period), label: period.label,
+      description: from === '' && to === '' ? 'Período cerrado' : `${from} → ${to}`, tag: 'Cerrada',
+      keywords: [period.label, from, to, period.from ?? '', period.to ?? ''].join(' ') };
+  });
 
   return <section className="cash-workspace" aria-labelledby="cash-title">
     <header className="cash-heading">
@@ -460,23 +462,19 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     </header>
 
     <fieldset className="cash-period" aria-label="Período del libro">
-      <div className="cash-period-field">
-        <label htmlFor="cash-period">Período</label>
-        <select id="cash-period" value={chosen === null ? 'live' : selection}
-          disabled={state.phase === 'loading'}
-          onChange={event => {
-            const picked = event.target.value;
-            // Only a window this server published can be asked for.
-            if (picked !== 'live' && !windows.some(period => metricsPeriodToken(period) === picked)) return;
-            // The correction belongs to the row of the window on screen: changing the window closes it.
-            setCorrecting(null);
-            setSelection(picked);
-          }}>
-          <option value="live">En curso · desde el último corte</option>
-          {windows.map(period => <option key={metricsPeriodToken(period)}
-            value={metricsPeriodToken(period)}>{period.label}</option>)}
-        </select>
-      </div>
+      <PeriodPicker id="cash-period" label="Período"
+        value={chosen === null ? 'live' : selection}
+        pinned={liveOption} options={periodOptions}
+        disabled={state.phase === 'loading'} title="Elegir período"
+        subtitle={`Caja operativa · ${branch}`}
+        onChange={picked => {
+          // Only a window this server published can be asked for.
+          if (picked !== 'live' && !windows.some(period => metricsPeriodToken(period) === picked)) return;
+          // The correction belongs to the row of the window on screen: changing the window closes it.
+          setCorrecting(null);
+          setCorrectionProblem('');
+          setSelection(picked);
+        }} />
       <p className="cash-provenance">
         <span className="cash-dot" aria-hidden="true" />
         {chosen === null ? 'En vivo · el cajón se mueve hasta el próximo corte'
@@ -629,35 +627,7 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
                 </p>
                 <p>Cuando la rendición se cierre vas a poder volver a registrar.</p>
               </div>
-              : correcting !== null
-                ? <form className="cash-form" role="group"
-                  aria-label={`Corrección del movimiento #${correcting.id}`}
-                  onSubmit={event => void submitCorrection(event)}>
-                  <h3 className="cash-form-title">{`Corregir el movimiento #${correcting.id}`}</h3>
-                  <dl className="cash-correction-facts">
-                    <div><dt>Movimiento</dt>
-                      <dd>{`${cashKindLabels[correcting.kind]} · ${moneyText(correcting.amount_cents)}`}</dd></div>
-                    <div><dt>Queda por corregir</dt>
-                      <dd>{`Quedan ${moneyText(remainingOf(correcting))} de ${moneyText(correcting.amount_cents)} por corregir.`}</dd></div>
-                  </dl>
-                  <label htmlFor="cash-correction-amount">Monto de la corrección</label>
-                  <input ref={correctionInput} id="cash-correction-amount" inputMode="decimal"
-                    value={correctionAmount} disabled={busy}
-                    onChange={event => setCorrectionAmount(event.target.value)} />
-                  <label htmlFor="cash-correction-reason">Motivo de la corrección</label>
-                  <textarea id="cash-correction-reason" value={correctionReason} disabled={busy}
-                    onChange={event => setCorrectionReason(event.target.value)} />
-                  <p className="cash-note">
-                    El movimiento original no se edita: se responde con otro del signo contrario y el
-                    tope es lo que todavía falta corregir.
-                  </p>
-                  {correctionProblem !== '' && <p role="alert" className="cash-problem">{correctionProblem}</p>}
-                  <div className="cash-actions">
-                    <button type="button" disabled={busy} onClick={() => setCorrecting(null)}>Cancelar</button>
-                    <button type="submit" className="primary" disabled={busy}>Registrar corrección</button>
-                  </div>
-                </form>
-                : <form className="cash-form" onSubmit={event => void submitMovement(event)}>
+              : <form className="cash-form" onSubmit={event => void submitMovement(event)}>
                   <fieldset className="cash-kinds" aria-label="Tipo de movimiento">
                     {cashWrittenKinds.map(option => <button key={option} type="button"
                       aria-pressed={kind === option} disabled={busy}
@@ -760,6 +730,40 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
         </aside>
       </div>
     </>}
+
+    {correcting !== null && <Drawer open onClose={closeCorrection} busy={busy}
+      title={`Corregir el movimiento #${correcting.id}`}
+      subtitle={`Caja · ${branch} · ${chosen === null ? 'En curso' : chosen.label}`}
+      closeLabel="Cerrar" initialFocusSelector="#cash-correction-amount"
+      panelId="cash-correction-drawer" className="cash-correction-drawer ui-overlay-adaptive"
+      footer={<>
+        <button type="button" disabled={busy} onClick={closeCorrection}>Cancelar</button>
+        <button type="button" className="primary" disabled={busy}
+          onClick={() => void submitCorrection()}>Registrar corrección</button>
+      </>}>
+      <form id="cash-correction-form" className="cash-form"
+        role="group" aria-label={`Corrección del movimiento #${correcting.id}`}
+        onSubmit={event => void submitCorrection(event)}>
+        <dl className="cash-correction-facts">
+          <div><dt>Movimiento</dt>
+            <dd>{`${cashKindLabels[correcting.kind]} · ${moneyText(correcting.amount_cents)}`}</dd></div>
+          <div><dt>Queda por corregir</dt>
+            <dd>{`Quedan ${moneyText(remainingOf(correcting))} de ${moneyText(correcting.amount_cents)} por corregir.`}</dd></div>
+        </dl>
+        <label htmlFor="cash-correction-amount">Monto de la corrección</label>
+        <input id="cash-correction-amount" inputMode="decimal"
+          value={correctionAmount} disabled={busy}
+          onChange={event => setCorrectionAmount(event.target.value)} />
+        <label htmlFor="cash-correction-reason">Motivo de la corrección</label>
+        <textarea id="cash-correction-reason" value={correctionReason} disabled={busy}
+          onChange={event => setCorrectionReason(event.target.value)} />
+        <p className="cash-note">
+          El movimiento original no se edita: se responde con otro del signo contrario y el
+          tope es lo que todavía falta corregir.
+        </p>
+        {correctionProblem !== '' && <p role="alert" className="cash-problem">{correctionProblem}</p>}
+      </form>
+    </Drawer>}
 
     <p className="cash-footnote">
       El fondo de compras se ve en Métricas y se repone en cada rendición. Es otra caja: las compras de

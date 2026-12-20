@@ -23,7 +23,7 @@ test('la sucursal lee la propuesta del Almacén y qué cambia si la acepta', asy
   const proposed = await arrangedProposal(warehouse, branch, knownBranchId);
   expect(proposed.status).toBe('proposed');
 
-  await openBranchDecision(page);
+  await openBranchDecision(page, proposed.id);
   await expect(statusTag(page, 'Propuesta a la sucursal')).toBeVisible();
   await expect(page.getByText('Sucursal congelada')).toBeVisible();
 

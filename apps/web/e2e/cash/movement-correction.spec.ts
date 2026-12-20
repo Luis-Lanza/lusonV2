@@ -45,8 +45,8 @@ test('el operador corrige un movimiento con otro del signo contrario', async ({ 
 
   // El acto: abrir la corrección de esa fila con su botón.
   await original.getByRole('button', { name: `Corregir el movimiento #${id}` }).click();
-  const panel = page.getByRole('group', { name: `Corrección del movimiento #${id}` });
-  await expect(panel.getByRole('heading', { level: 3 })).toHaveText(`Corregir el movimiento #${id}`);
+  const panel = page.getByRole('dialog', { name: `Corregir el movimiento #${id}` });
+  await expect(panel.getByRole('heading', { level: 2 })).toHaveText(`Corregir el movimiento #${id}`);
   await expect(panel).toContainText(`Gasto · ${moneyText(amount.cents)}`);
   await expect(panel).toContainText(
     `Quedan ${moneyText(amount.cents)} de ${moneyText(amount.cents)} por corregir.`);

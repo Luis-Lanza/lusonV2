@@ -2915,3 +2915,109 @@ export function closingCorrectionDeltaText(cents: bigint): string {
 export function closingCorrectionQuantityDeltaText(delta: number): string {
   return closingQuantityText(delta);
 }
+
+// ---------------------------------------------------------------------------------
+// The branch tray: one branch's own rendiciones (S3, S5)
+// ---------------------------------------------------------------------------------
+
+/** The page sizes the branch tray admits: 25, 50 or 100 rows, never 10 (S5). */
+export const closingBranchHistoryPageSizes: readonly number[] = Object.freeze([25, 50, 100]);
+export const closingBranchHistoryDefaultPageSize = 25;
+
+/** The four real states plus the pending-correction marker the branch tray filters on (S5). */
+export type ClosingBranchHistoryStatus = ClosingStatus | 'correction_pending';
+export const closingBranchHistoryStatuses: readonly ClosingBranchHistoryStatus[] =
+  Object.freeze([...closingStatuses, 'correction_pending']);
+
+/** One row of the branch's tray: identity, period, state and the pending-correction marker. */
+export interface ClosingBranchHistoryRow {
+  readonly id: number;
+  readonly branch_location_id: number;
+  readonly branch_name: string;
+  readonly status: ClosingStatus;
+  readonly period_start: string;
+  readonly cut_at: string;
+  readonly closed_at: string | null;
+  readonly pending_correction: boolean;
+}
+
+/** The per-status totals of the search scope; `correction_pending` is orthogonal to `closed`. */
+export interface ClosingBranchHistoryCounts {
+  readonly open: number;
+  readonly proposed: number;
+  readonly rejected: number;
+  readonly closed: number;
+  readonly correction_pending: number;
+}
+
+/** One newest-first page of one branch's rendiciones with its filtered total and chip totals. */
+export interface ClosingBranchHistoryPage {
+  readonly page: number;
+  readonly page_size: number;
+  readonly total_closings: number;
+  readonly status_counts: ClosingBranchHistoryCounts;
+  readonly closings: readonly ClosingBranchHistoryRow[];
+}
+
+export type ClosingBranchHistoryFilter = 'all' | ClosingBranchHistoryStatus;
+
+/** One chip of the branch tray: its filter, its Spanish label and its count. */
+export interface ClosingBranchHistoryStatusGroup {
+  readonly filter: ClosingBranchHistoryFilter;
+  readonly label: string;
+  readonly count: number;
+}
+
+const branchCountKeys = ['open', 'proposed', 'rejected', 'closed', 'correction_pending'] as const;
+
+/**
+ * The six chips of the tray — Todas plus the four states and the pending-correction marker — with
+ * their counts from `status_counts`. `Todas` is the sum of the four real states and never adds the
+ * orthogonal correction marker to it (S5).
+ */
+export function closingBranchHistoryStatusGroups(
+  counts: ClosingBranchHistoryCounts): readonly ClosingBranchHistoryStatusGroup[] {
+  if (!counts || typeof counts !== 'object' || Array.isArray(counts)
+    || Object.keys(counts).length !== branchCountKeys.length
+    || branchCountKeys.some(key => !Object.hasOwn(counts, key))
+    || branchCountKeys.some(key => !Number.isInteger(counts[key]) || counts[key] < 0)) {
+    throw new Error('Los conteos por estado no son válidos.');
+  }
+  const total = closingStatuses.reduce((sum, status) => sum + counts[status], 0);
+  const groups: ClosingBranchHistoryStatusGroup[] = [
+    { filter: 'all', label: closingBoardAllStatusesLabel, count: total },
+    ...closingStatuses.map(status => ({ filter: status,
+      label: closingStatusLabels[status], count: counts[status] })),
+    { filter: 'correction_pending', label: closingPendingCorrectionMarker,
+      count: counts.correction_pending },
+  ];
+  return Object.freeze(groups.map(group => Object.freeze(group)));
+}
+
+/** The row waits for the branch: a proposed settlement or a closed one with a pending correction. */
+export function closingBranchAwaitsDecision(
+  row: Pick<ClosingBranchHistoryRow, 'status' | 'pending_correction'>): boolean {
+  return row.status === 'proposed' || row.pending_correction;
+}
+
+export const closingBranchWaitingMarker = 'Espera tu decisión';
+export const closingBranchNoActionMarker = 'Sin acciones';
+
+const branchActionFormat = new Intl.DateTimeFormat('es-BO', {
+  timeZone: 'America/La_Paz', day: '2-digit', month: 'short',
+  hour: '2-digit', minute: '2-digit', hour12: false,
+});
+
+/** `15 dic · 18:05`: the closure when it exists, the cut instant otherwise. */
+export function closingBranchLastActionText(
+  row: Pick<ClosingBranchHistoryRow, 'closed_at' | 'cut_at'>): string {
+  const value = row.closed_at ?? row.cut_at;
+  if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) {
+    return 'Fecha no disponible';
+  }
+  const parts = branchActionFormat.formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find(entry => entry.type === type)?.value ?? '';
+  const month = part('month').replace('.', '');
+  return `${part('day')} ${month} · ${part('hour')}:${part('minute')}`;
+}

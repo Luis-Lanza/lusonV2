@@ -158,12 +158,20 @@ function setup(route: Route = defaultRoutes, current: Route = () => json(current
   return { fetch, calls };
 }
 
-/** Chooses one period of the selector the server published. */
+/** Chooses one period of the picker the server published. */
 async function selectPeriod(token: string) {
-  const select = await screen.findByLabelText('Período') as HTMLSelectElement;
-  await waitFor(() => expect(within(select).getAllByRole('option').length).toBeGreaterThan(1));
-  fireEvent.change(select, { target: { value: token } });
-  await waitFor(() => expect(select.value).toBe(token));
+  fireEvent.click(await screen.findByRole('button', { name: /Período/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
+  const option = await waitFor(() => {
+    const found = within(dialog).getAllByRole('option')
+      .find(candidate => candidate.getAttribute('data-period-token') === token);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  fireEvent.click(option);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('button', { name: /Período/ }))
+    .toHaveAttribute('data-period-token', token));
 }
 
 const panel = (name: string) => screen.getByRole('region', { name });
@@ -177,18 +185,24 @@ describe('branch metrics screen', () => {
     await waitFor(() => expect(calls()).toEqual(['/api/metrics?period=current']));
     expect(await screen.findByText(/se mueve con cada venta/)).toBeInTheDocument();
     expect(screen.getByText(/Desde el corte del/)).toBeInTheDocument();
-    const first = screen.getByLabelText('Período') as HTMLSelectElement;
-    expect(first.value).toBe('current');
+    const trigger = screen.getByRole('button', { name: /Período/ });
+    expect(trigger).toHaveAttribute('data-period-token', 'current');
+    expect(trigger).toHaveTextContent('Desde el último corte');
+
+    // Only a period this server published can be asked for, in the server's own order.
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    const offered = within(dialog).getAllByRole('option')
+      .map(option => option.getAttribute('data-period-token'));
+    expect(offered).toEqual(['current', '4', '3', 'all']);
+    expect(within(dialog).queryByText('Rendición #999')).not.toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     await selectPeriod('4');
     expect(calls()).toEqual(['/api/metrics?period=current', '/api/metrics?period=4']);
     // Where the numbers come from, in words, under the title (S6).
     expect(await screen.findByText(/Números al cierre del/)).toBeInTheDocument();
-
-    // Only a period this server published can be asked for, in the server's own order.
-    const select = screen.getByLabelText('Período') as HTMLSelectElement;
-    const offered = within(select).getAllByRole('option').map(option => (option as HTMLOptionElement).value);
-    expect(offered).toEqual(['current', '4', '3', 'all']);
   });
 
   it('opens on the whole history, with no error, when the branch has no window', async () => {
@@ -199,7 +213,9 @@ describe('branch metrics screen', () => {
       .toEqual(['/api/metrics?period=current', '/api/metrics?period=all']));
     expect(await screen.findByText('Todo el historial de la sucursal')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect((screen.getByLabelText('Período') as HTMLSelectElement).value).toBe('all');
+    const trigger = screen.getByRole('button', { name: /Período/ });
+    expect(trigger).toHaveAttribute('data-period-token', 'all');
+    expect(trigger).toHaveTextContent('Todo el historial');
   });
 
   it('states the period in four figures and keeps no prose of the acta', async () => {
@@ -543,8 +559,7 @@ describe('branch metrics screen', () => {
   it('switches to another published period and refetches with that exact token', async () => {
     const { calls } = setup();
     await selectPeriod('4');
-    const select = screen.getByLabelText('Período') as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: '3' } });
+    await selectPeriod('3');
     await waitFor(() => expect(calls()).toContain('/api/metrics?period=3'));
     expect(await screen.findByText('10 ventas')).toBeInTheDocument();
   });
@@ -558,13 +573,19 @@ describe('branch metrics screen', () => {
       if (token === 'all') return json(historyBody({ periods: windowPeriods }));
       return json(settlementBody({ periods: windowPeriods }));
     });
+    await waitFor(() => expect(calls()).toContain('/api/metrics?period=current'));
+    const trigger = await screen.findByRole('button', { name: /Período/ });
+    expect(trigger).toHaveAttribute('data-period-token', 'current');
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    expect(within(dialog).getByRole('option', { name: /Desde el último corte/ })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
+      .toEqual(['current', '4', '3', 'all']);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await selectPeriod('current');
     // The window is the first period the selector offers, and asking for it asks for `current`.
     await waitFor(() => expect(calls()).toContain('/api/metrics?period=current'));
-    const select = screen.getByLabelText('Período') as HTMLSelectElement;
-    expect(within(select).getByRole('option', { name: 'Desde el último corte' })).toBeInTheDocument();
-    expect(within(select).getAllByRole('option').map(option => (option as HTMLOptionElement).value))
-      .toEqual(['current', '4', '3', 'all']);
 
     // The money of the window, its ranking and its shelf; the accounts say the acta is missing (S8).
     const figures = panel('Lo que dejó el período');
