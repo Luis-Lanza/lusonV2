@@ -5,6 +5,7 @@ import {
   quoteEmptyMessage, quoteMinimumQuantityMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage,
   quoteVoidMotiveMessage, quoteVoidNoteMessage, quoteVoidMotiveRequired, quotePriceFloorMessage, setQuotedPrice,
   setQuotedQuantity, validityPassed, validityWindow, voidMotiveLabel, quoteStatusLabel,
+  quoteCatalogAdmittedPageSizes, quoteCatalogPageSizes, quotePageSizes,
   type QuotableEntry, type QuoteLine,
 } from './model';
 import { formatMoney, moneyCents, typedMoney } from '../../domains/pointOfSaleModel';
@@ -185,6 +186,14 @@ describe('the annulment the operator states', () => {
     expect(prepareVoidQuote('x'.repeat(201), '')).toEqual({ ok: false, message: quoteVoidMotiveMessage });
     expect(prepareVoidQuote('Motivo', 'x'.repeat(501))).toEqual({ ok: false, message: quoteVoidNoteMessage });
     expect(prepareVoidQuote('Motivo', '')).toMatchObject({ ok: true });
+  });
+});
+
+describe('the paging of the catalogue and the history', () => {
+  it('offers 25/50/100 for the catalogue while the history keeps 10/25/50', () => {
+    expect(quoteCatalogPageSizes).toEqual([25, 50, 100]);
+    expect(quoteCatalogAdmittedPageSizes).toEqual([10, 25, 50, 100]);
+    expect(quotePageSizes).toEqual([10, 25, 50]);
   });
 });
 

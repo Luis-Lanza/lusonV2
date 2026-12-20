@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import TransferDate from '../../shared/TransferDate';
+import ConfirmModal from '../../shared/ui/ConfirmModal';
+import Drawer from '../../shared/ui/Drawer';
 import { formatMoney, moneyCents } from '../../shared/money';
 import {
-  defaultQuotePageSize, maxQuoteSearch, maxVoidMotive, maxVoidNote, prepareVoidQuote, proformaDay,
-  quotePageSizes, quoteStatusLabel, validityPassed, voidMotiveLabel,
+  defaultQuotePageSize, maxQuoteLines, maxQuoteSearch, maxVoidMotive, maxVoidNote, prepareVoidQuote,
+  proformaDay, quotePageSizes, quoteStatusLabel, validityPassed, voidMotiveLabel,
   type QuoteStatusFilter,
 } from './model';
 import {
@@ -55,9 +57,9 @@ export interface ProformaHistoryProps {
 }
 
 /**
- * The history of the quote documents: the list, its filters, the selected document beside it,
- * the A4 download and the annulment with its motive. An annulled quote stays in the list,
- * struck, with its motive readable; it never disappears (S14).
+ * The history of the quote documents: the dense list, its server filters, the selected document
+ * in a lateral drawer, the A4 download and the annulment with its motive in a confirmation modal.
+ * An annulled quote stays in the list, struck, with its motive readable; it never disappears (S14).
  */
 export default function ProformaHistory({ csrf = '', warehouse = false, branches = [],
   branch = 'esta sucursal', onNew, fetcher = globalThis.fetch }: ProformaHistoryProps) {
@@ -139,6 +141,12 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
     void read(summary.id);
   }
 
+  function closeDetail() {
+    if (busy) return;
+    setOpen(null);
+    setVoiding(false); setMotive(''); setNote(''); setProblem('');
+  }
+
   function startVoid() {
     if (busy || csrf === '') return;
     setVoiding(true); setMotive(''); setNote(''); setProblem(''); setOutcome('');
@@ -180,6 +188,10 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
   const lastRow = state.page && rows.length > 0 ? firstRow + rows.length - 1 : 0;
   const detail = open?.phase === 'ready' ? open.detail : null;
   const selected = open?.id ?? null;
+  const emittedBy = detail === null ? ''
+    : detail.origin_location_id === detail.quoted_branch_location_id
+      ? `Emitida por ${detail.origin_name}`
+      : `Emitida por ${detail.origin_name} para ${detail.quoted_branch_name}`;
 
   return <section className="proformas" aria-labelledby="proformas-history-title">
     <header className="proformas-heading">
@@ -192,197 +204,225 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
       {onNew !== undefined && <button type="button" className="primary proformas-new" onClick={onNew}>Nueva proforma</button>}
     </header>
 
-    <div className="proformas-history-layout">
-      <section className="proformas-panel" aria-labelledby="proformas-list-title" aria-busy={state.phase === 'loading'}>
-        <div className="proformas-panel-head">
-          <div>
-            <h2 id="proformas-list-title">Proformas emitidas</h2>
-            <p className="proformas-hint">{`${total} ${total === 1 ? 'proforma' : 'proformas'} · elegí el número para leer el detalle al costado`}</p>
-          </div>
-          <span className="proformas-tag">{state.phase === 'ready' ? `${rows.length} en esta página` : 'Historial'}</span>
+    <section className="proformas-panel" aria-labelledby="proformas-list-title" aria-busy={state.phase === 'loading'}>
+      <div className="proformas-panel-head">
+        <div>
+          <h2 id="proformas-list-title">Proformas emitidas</h2>
+          <p className="proformas-hint">{`${total} ${total === 1 ? 'proforma' : 'proformas'} · elegí el número para abrir el detalle en un drawer lateral`}</p>
         </div>
-        <div className="proformas-filters">
-          <fieldset className="proformas-tabs" aria-label="Filtrar por estado">
-            {statusTabs.map(tab => <button type="button" key={tab.value || 'all'} aria-pressed={status === tab.value}
-              disabled={busy} onClick={() => { setPageNumber(1); setStatus(tab.value); }}>
-              {tab.label}
-            </button>)}
-          </fieldset>
-          <label htmlFor="proformas-history-search">Buscar proforma
-            <input id="proformas-history-search" type="search" value={search} disabled={busy}
-              placeholder="Número o cliente" maxLength={maxQuoteSearch}
-              onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
-          </label>
-          {warehouse && <label htmlFor="proformas-history-branch">Para qué sucursal
-            <select id="proformas-history-branch" value={branchFilter === null ? '' : String(branchFilter)}
-              disabled={busy}
-              onChange={event => {
-                setPageNumber(1);
-                setBranchFilter(event.target.value === '' ? null : Number(event.target.value));
-              }}>
-              <option value="">Todas</option>
-              {branchList.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
-            </select>
-          </label>}
-        </div>
-        {rows.length > 0 && <div className="proformas-table-wrap">
-          <table className="proformas-table">
-            <caption className="sr-only">Proformas de la sesión, de la más nueva a la más vieja</caption>
-            <thead><tr>
-              <th scope="col">Número</th>
-              <th scope="col" className="proformas-col-when">Emitida</th>
-              <th scope="col" className="proformas-col-branch">Para</th>
-              <th scope="col">Cliente</th>
-              <th scope="col" className="num">Total</th>
-              <th scope="col" className="proformas-col-expires">Vence</th>
-              <th scope="col">Estado</th>
-            </tr></thead>
-            <tbody>{rows.map(row => {
-              const selectedRow = selected === row.id;
-              const annulled = row.status === 'voided';
-              const motive = voidMotiveLabel(row.void_motive);
-              const expired = !annulled && validityPassed(row.valid_until);
-              return <tr key={row.id} className={'proformas-history-row' + (annulled ? ' voided' : '')
-                + (selectedRow ? ' active' : '')}
-                data-proforma-id={row.id}>
-                <td data-label="Número">
-                  <button type="button" className="proformas-doc" aria-pressed={selectedRow}
-                    aria-label={`Ver la proforma ${row.number}`} disabled={busy} onClick={() => select(row)}>
-                    {row.number}
-                  </button>
-                  {annulled && motive !== '' && <small className="proformas-motive">{motive}</small>}
-                </td>
-                <td data-label="Emitida" className="proformas-col-when"><TransferDate value={row.issued_at} /></td>
-                <td data-label="Para" className="proformas-col-branch">
-                  {row.quoted_branch_name}
-                  {row.origin_location_id !== row.quoted_branch_location_id && row.origin_name !== ''
-                    && <small>{row.origin_name}</small>}
-                </td>
-                <td data-label="Cliente">{row.customer_name}</td>
-                <td data-label="Total" className="num">{formatMoney(moneyCents(row.total))}</td>
-                <td data-label="Vence" className="proformas-col-expires">{proformaDay(row.valid_until)}</td>
-                <td data-label="Estado">
-                  <span className={'proformas-pill' + (annulled ? '' : ' ok')}>{quoteStatusLabel(row.status)}</span>
-                  {expired && <small className="proformas-expired">Venció</small>}
-                </td>
-              </tr>;
-            })}</tbody>
-          </table>
-        </div>}
-        {state.phase === 'loading' && <p className="proformas-message" role="status">Consultando el historial de proformas…</p>}
-        {state.phase === 'error' && <p className="proformas-message" role="alert">{state.problem}
-          <button type="button" onClick={() => setRevision(value => value + 1)}>Reintentar historial</button>
-        </p>}
-        {state.phase === 'ready' && rows.length === 0 && <p className="proformas-message">
+        <span className="proformas-tag">{state.phase === 'ready' ? `${rows.length} en esta página` : 'Historial'}</span>
+      </div>
+      <div className="proformas-filters">
+        <fieldset className="proformas-tabs" aria-label="Filtrar por estado">
+          {statusTabs.map(tab => <button type="button" key={tab.value || 'all'} aria-pressed={status === tab.value}
+            disabled={busy} onClick={() => { setPageNumber(1); setStatus(tab.value); }}>
+            {tab.label}
+          </button>)}
+        </fieldset>
+        <label htmlFor="proformas-history-search">Buscar proforma
+          <input id="proformas-history-search" aria-label="Buscar proforma" type="search" value={search}
+            disabled={busy} placeholder="Número o cliente" maxLength={maxQuoteSearch}
+            onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
+          <span className="proformas-search-hint">Busca en número, cliente, teléfono o documento de todo el historial; no esconde filas cargadas.</span>
+        </label>
+        {warehouse && <label htmlFor="proformas-history-branch">Para qué sucursal
+          <select id="proformas-history-branch" value={branchFilter === null ? '' : String(branchFilter)}
+            disabled={busy}
+            onChange={event => {
+              setPageNumber(1);
+              setBranchFilter(event.target.value === '' ? null : Number(event.target.value));
+            }}>
+            <option value="">Todas</option>
+            {branchList.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+          </select>
+        </label>}
+      </div>
+      {rows.length > 0 && <section className="proformas-table-wrap proformas-history-wrap"
+        aria-label="Lista de proformas emitidas">
+        <table className="proformas-table proformas-history-table">
+          <caption className="sr-only">Proformas de la sesión, de la más nueva a la más vieja</caption>
+          <thead><tr>
+            <th scope="col">Número</th>
+            <th scope="col" className="proformas-col-when">Emitida</th>
+            <th scope="col" className="proformas-col-branch">Para</th>
+            <th scope="col">Cliente</th>
+            <th scope="col" className="num">Total</th>
+            <th scope="col" className="proformas-col-expires">Vence</th>
+            <th scope="col">Estado</th>
+          </tr></thead>
+          <tbody>{rows.map(row => {
+            const selectedRow = selected === row.id;
+            const annulled = row.status === 'voided';
+            const motive = voidMotiveLabel(row.void_motive);
+            const expired = !annulled && validityPassed(row.valid_until);
+            return <tr key={row.id} className={'proformas-history-row' + (annulled ? ' voided' : '')
+              + (selectedRow ? ' active' : '')} data-proforma-id={row.id}>
+              <td data-label="Número">
+                <button type="button" className="proformas-doc" aria-pressed={selectedRow}
+                  aria-haspopup="dialog" aria-label={`Ver la proforma ${row.number}`} disabled={busy}
+                  onClick={() => select(row)}>
+                  {row.number}
+                </button>
+                {annulled && motive !== '' && <small className="proformas-motive">{motive}</small>}
+              </td>
+              <td data-label="Emitida" className="proformas-col-when"><TransferDate value={row.issued_at} /></td>
+              <td data-label="Para" className="proformas-col-branch">
+                {row.quoted_branch_name}
+                {row.origin_location_id !== row.quoted_branch_location_id && row.origin_name !== ''
+                  && <small>{row.origin_name}</small>}
+              </td>
+              <td data-label="Cliente">{row.customer_name}</td>
+              <td data-label="Total" className="num">{formatMoney(moneyCents(row.total))}</td>
+              <td data-label="Vence" className="proformas-col-expires">{proformaDay(row.valid_until)}</td>
+              <td data-label="Estado">
+                <span className={'proformas-pill' + (annulled ? '' : ' ok')}>{quoteStatusLabel(row.status)}</span>
+                {expired && <small className="proformas-expired">Venció</small>}
+              </td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </section>}
+      {state.phase === 'loading' && <p className="proformas-message" role="status">Consultando el historial de proformas…</p>}
+      {state.phase === 'error' && <p className="proformas-message" role="alert">{state.problem}
+        <button type="button" onClick={() => setRevision(value => value + 1)}>Reintentar historial</button>
+      </p>}
+      {state.phase === 'ready' && rows.length === 0 && <div className="proformas-empty">
+        <p className="proformas-message">
           {status === '' && search === '' && branchFilter === null
             ? 'Todavía no hay proformas emitidas.'
             : 'Sin proformas para esta consulta.'}
-        </p>}
-        {outcome !== '' && <p className="proformas-outcome" role="status" aria-live="polite">{outcome}</p>}
-        <nav className="pager" aria-label="Paginación del historial de proformas">
-          <span className="range" aria-live="polite">{state.page
-            ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> proformas</>
-            : 'Sin resultados cargados.'}</span>
-          <div className="page-controls">
-            <label htmlFor="proformas-history-page-size">Proformas por página</label>
-            <select id="proformas-history-page-size" value={pageSize}
-              onChange={event => {
-                const next = Number(event.target.value);
-                if (quotePageSizes.includes(next)) { setPageNumber(1); setPageSize(next); }
-              }}>{quotePageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
-            <button type="button" aria-label="Página anterior" disabled={pageNumber <= 1}
-              onClick={() => setPageNumber(value => Math.max(1, value - 1))}>‹<span>Anterior</span></button>
-            <span className="current-page" aria-current="page">{pageNumber}</span>
-            <button type="button" aria-label="Página siguiente"
-              disabled={state.page === null || pageNumber * pageSize >= total}
-              onClick={() => setPageNumber(value => value + 1)}><span>Siguiente</span>›</button>
-          </div>
-        </nav>
-      </section>
+        </p>
+        {(status !== '' || search !== '' || branchFilter !== null) && state.phase === 'ready' &&
+          <button type="button" disabled={busy} onClick={() => {
+            setPageNumber(1); setStatus(''); setSearch(''); setBranchFilter(null);
+          }}>Limpiar filtros</button>}
+      </div>}
+      <nav className="pager" aria-label="Paginación del historial de proformas">
+        <span className="range" aria-live="polite">{state.page
+          ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> proformas</>
+          : 'Sin resultados cargados.'}</span>
+        <div className="page-controls">
+          <label htmlFor="proformas-history-page-size">Proformas por página</label>
+          <select id="proformas-history-page-size" value={pageSize}
+            onChange={event => {
+              const next = Number(event.target.value);
+              if (quotePageSizes.includes(next)) { setPageNumber(1); setPageSize(next); }
+            }}>{quotePageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
+          <button type="button" aria-label="Página anterior" disabled={pageNumber <= 1}
+            onClick={() => setPageNumber(value => Math.max(1, value - 1))}>‹<span>Anterior</span></button>
+          <span className="current-page" aria-current="page">{pageNumber}</span>
+          <button type="button" aria-label="Página siguiente"
+            disabled={state.page === null || pageNumber * pageSize >= total}
+            onClick={() => setPageNumber(value => value + 1)}><span>Siguiente</span>›</button>
+        </div>
+      </nav>
+    </section>
 
-      <aside className="proformas-detail" aria-label="Detalle de la proforma">
-        {open === null && <section className="proformas-panel">
-          <h2 className="proformas-detail-title">Detalle</h2>
-          <p className="proformas-hint">Elegí el número de una proforma de la lista para leer su detalle, descargar su PDF o anularla.</p>
-        </section>}
-        {open !== null && <section className="proformas-panel" aria-labelledby="proformas-detail-number"
-          aria-busy={open.phase === 'loading'}>
-          {open.phase === 'loading' && <p className="proformas-message" role="status">Consultando la proforma…</p>}
-          {open.phase === 'error' && <p className="proformas-message" role="alert">{open.problem}
-            <button type="button" onClick={() => void read(open.id)}>Reintentar proforma</button>
-          </p>}
-          {detail !== null && <>
-            <div className="proformas-detail-head">
+    <Drawer open={open !== null} onClose={closeDetail} busy={busy}
+      panelId="proformas-detail-drawer" className="proformas-detail-drawer"
+      closeLabel="Cerrar el detalle de la proforma"
+      title={detail?.number ?? 'Detalle de la proforma'}
+      subtitle={detail === null ? undefined : emittedBy}
+      footer={detail === null ? undefined : <>
+        {detail.status === 'issued' && csrf !== '' &&
+          <button type="button" className="proformas-danger" disabled={busy} onClick={startVoid}>Anular</button>}
+        <a className="primary proformas-pdf" href={quoteSheetPath(detail.id)} download>Descargar PDF</a>
+      </>}>
+      {open !== null && open.phase === 'loading' &&
+        <p className="proformas-message" role="status">Consultando la proforma…</p>}
+      {open !== null && open.phase === 'error' &&
+        <p className="proformas-message" role="alert">{open.problem}
+          <button type="button" onClick={() => void read(open.id)}>Reintentar proforma</button>
+        </p>}
+      {detail !== null && <>
+        <h3 className="proformas-detail-title">Detalle de la proforma</h3>
+        <div className="proformas-detail-status">
+          <span className="proformas-hint">Documento de la sucursal</span>
+          <span className={'proformas-pill' + (detail.status === 'voided' ? '' : ' ok')}>
+            {quoteStatusLabel(detail.status)}
+          </span>
+        </div>
+        <dl className="proformas-facts">
+          <div><dt>Emitida</dt><dd><TransferDate value={detail.issued_at} /></dd></div>
+          <div><dt>Vence</dt><dd>{proformaDay(detail.valid_until)}</dd></div>
+          <div><dt>Cliente</dt><dd>{detail.customer.name}</dd></div>
+          <div><dt>Documento</dt><dd>{detail.customer.document === '' ? '—' : detail.customer.document}</dd></div>
+          {detail.customer.phone !== '' && <div><dt>Teléfono</dt><dd>{detail.customer.phone}</dd></div>}
+          <div><dt>Líneas</dt><dd>{`${detail.lines.length} de ${maxQuoteLines}`}</dd></div>
+        </dl>
+        <div className="proformas-detail-lines-block">
+          <div className="proformas-detail-lines-head">
+            <h3>Líneas</h3>
+            <small>{`${detail.lines.length} ${detail.lines.length === 1 ? 'línea' : 'líneas'}`}</small>
+          </div>
+          <section className="proformas-detail-lines"
+            aria-label={`Líneas de la proforma ${detail.number}`}>
+            {detail.lines.map(line => <div className="proformas-detail-line" key={line.ordinal}>
               <div>
-                <h2 id="proformas-detail-number" className="proformas-doc-static">{detail.number}</h2>
-                <p className="proformas-hint">{detail.origin_location_id === detail.quoted_branch_location_id
-                  ? `Emitida por ${detail.origin_name}`
-                  : `Emitida por ${detail.origin_name} para ${detail.quoted_branch_name}`}</p>
+                <b>{`${line.quantity} × ${line.name}`}</b>
+                <small>{`${formatMoney(moneyCents(line.unit_price))} cada uno · mínimo ${formatMoney(moneyCents(line.min_price))}`}</small>
               </div>
-              <span className={'proformas-pill' + (detail.status === 'voided' ? '' : ' ok')}>
-                {quoteStatusLabel(detail.status)}
-              </span>
-            </div>
-            <dl className="proformas-facts">
-              <div><dt>Emitida</dt><dd><TransferDate value={detail.issued_at} /></dd></div>
-              <div><dt>Vence</dt><dd>{proformaDay(detail.valid_until)}</dd></div>
-              <div><dt>Cliente</dt><dd>{detail.customer.name}</dd></div>
-              <div><dt>Documento</dt><dd>{detail.customer.document === '' ? '—' : detail.customer.document}</dd></div>
-              {detail.customer.phone !== '' && <div><dt>Teléfono</dt><dd>{detail.customer.phone}</dd></div>}
-            </dl>
-            <div className="proformas-detail-lines">{detail.lines.map(line =>
-              <div className="proformas-detail-line" key={line.ordinal}>
-                <div>
-                  <b>{`${line.quantity} × ${line.name}`}</b>
-                  <small>{`${formatMoney(moneyCents(line.unit_price))} cada uno · mínimo ${formatMoney(moneyCents(line.min_price))}`}</small>
-                </div>
-                <span className="proformas-num">{formatMoney(moneyCents(line.subtotal))}</span>
-              </div>)}</div>
-            <div className="proformas-total"><span>Total cotizado</span>
-              <b>{formatMoney(moneyCents(detail.total))}</b></div>
-            {detail.status === 'voided' && <div className="proformas-voided-facts">
-              <h3>Anulada</h3>
-              <p>{detail.void_motive}</p>
-              {detail.void_note !== '' && <small>{detail.void_note}</small>}
-              <small>{detail.voided_at === null ? '' : <>El <TransferDate value={detail.voided_at} /></>}
-                {detail.voided_by_account_id === null ? '' : ` · cuenta #${detail.voided_by_account_id}`}</small>
-            </div>}
-            <div className="proformas-detail-actions">
-              <a className="primary proformas-pdf" href={quoteSheetPath(detail.id)} download>Descargar PDF</a>
-              {detail.status === 'issued' && csrf !== '' && !voiding &&
-                <button type="button" className="proformas-danger" disabled={busy}
-                  onClick={startVoid}>Anular</button>}
-            </div>
-            {detail.status === 'issued' && csrf === '' &&
-              <p className="proformas-hint">Sin la sesión activa no se puede anular: volvé a iniciar sesión.</p>}
-            {voiding && detail.status === 'issued' && <fieldset className="proformas-void-block" aria-labelledby="proformas-void-title">
-              <h3 id="proformas-void-title">Anular esta proforma</h3>
-              <p>Queda anulada y sigue en el historial con su motivo. No se borra nada.</p>
-              <label htmlFor="proformas-void-motive">Motivo
-                <input id="proformas-void-motive" list="proformas-void-motives" value={motive} disabled={busy}
-                  maxLength={maxVoidMotive} autoComplete="off"
-                  onChange={event => { setMotive(event.target.value); setProblem(''); }} />
-              </label>
-              <datalist id="proformas-void-motives">
-                {voidMotives.map(value => <option key={value} value={value} />)}
-              </datalist>
-              <label htmlFor="proformas-void-note">Nota (opcional)
-                <textarea id="proformas-void-note" value={note} disabled={busy} maxLength={maxVoidNote}
-                  placeholder="Qué pasó, para quien la lea después"
-                  onChange={event => { setNote(event.target.value); setProblem(''); }} />
-              </label>
-              <p className="proformas-hint">{`El motivo es obligatorio: entre 1 y ${maxVoidMotive} caracteres. La nota lleva hasta ${maxVoidNote}.`}</p>
-              <div className="proformas-void-buttons">
-                <button type="button" className="proformas-danger" disabled={busy}
-                  onClick={() => void confirmVoid()}>Confirmar anulación</button>
-                <button type="button" disabled={busy} onClick={cancelVoid}>Cancelar</button>
-              </div>
-            </fieldset>}
-            {problem !== '' && <p className="proformas-status" role="alert">{problem}</p>}
-            {busy && <p className="proformas-status" role="status">Anulando la proforma…</p>}
-          </>}
-        </section>}
-      </aside>
-    </div>
+              <span className="proformas-num">{formatMoney(moneyCents(line.subtotal))}</span>
+            </div>)}
+          </section>
+        </div>
+        <div className="proformas-total"><span>Total cotizado</span>
+          <b>{formatMoney(moneyCents(detail.total))}</b></div>
+        {detail.status === 'voided' && <div className="proformas-voided-facts">
+          <h3>Anulada</h3>
+          <p>{detail.void_motive}</p>
+          {detail.void_note !== '' && <small>{detail.void_note}</small>}
+          <small>{detail.voided_at === null ? '' : <>El <TransferDate value={detail.voided_at} /></>}
+            {detail.voided_by_account_id === null ? '' : ` · cuenta #${detail.voided_by_account_id}`}</small>
+        </div>}
+        {outcome !== '' && <p className="proformas-outcome" role="status" aria-live="polite">{outcome}</p>}
+        {detail.status === 'issued' && csrf === '' &&
+          <p className="proformas-hint">Sin la sesión activa no se puede anular: volvé a iniciar sesión.</p>}
+        <p className="proformas-hint">La proforma no es comprobante de venta: no cobra, no entrega y no reserva stock.</p>
+      </>}
+    </Drawer>
+
+    <ConfirmModal open={voiding && detail !== null && detail.status === 'issued'} onClose={cancelVoid}
+      title="Anular esta proforma" busy={busy} className="proformas-void-modal" panelId="proformas-void-dialog"
+      initialFocusSelector="#proformas-void-motive"
+      actions={<>
+        <button type="button" disabled={busy} onClick={cancelVoid}>Cancelar</button>
+        <button type="button" className="proformas-danger" disabled={busy}
+          onClick={() => void confirmVoid()}>Confirmar anulación</button>
+      </>}>
+      {detail !== null && <>
+        <p className="proformas-confirm-sub">
+          {`${detail.number} · ${detail.customer.name} · ${formatMoney(moneyCents(detail.total))}`}
+        </p>
+        <p>Queda anulada y sigue en el historial con su motivo. No se borra nada.</p>
+        <fieldset className="proformas-void-block proformas-void-fields" aria-label="Anular esta proforma">
+          <label htmlFor="proformas-void-motive">
+            <span className="proformas-void-head">
+              <span>Motivo</span>
+              <span className="proformas-count">{`${motive.length}/${maxVoidMotive}`}</span>
+            </span>
+            <input id="proformas-void-motive" aria-label="Motivo" list="proformas-void-motives"
+              value={motive} disabled={busy}
+              maxLength={maxVoidMotive} autoComplete="off"
+              onChange={event => { setMotive(event.target.value); setProblem(''); }} />
+          </label>
+          <datalist id="proformas-void-motives">
+            {voidMotives.map(value => <option key={value} value={value} />)}
+          </datalist>
+          <label htmlFor="proformas-void-note">
+            <span className="proformas-void-head">
+              <span>Nota (opcional)</span>
+              <span className="proformas-count">{`${note.length}/${maxVoidNote}`}</span>
+            </span>
+            <textarea id="proformas-void-note" aria-label="Nota (opcional)" value={note} disabled={busy}
+              maxLength={maxVoidNote} placeholder="Qué pasó, para quien la lea después"
+              onChange={event => { setNote(event.target.value); setProblem(''); }} />
+          </label>
+          <p className="proformas-hint">{`El motivo es obligatorio: entre 1 y ${maxVoidMotive} caracteres. La nota lleva hasta ${maxVoidNote}.`}</p>
+          {problem !== '' && <p className="proformas-status" role="alert">{problem}</p>}
+          {busy && <p className="proformas-status" role="status">Anulando la proforma…</p>}
+        </fieldset>
+      </>}
+    </ConfirmModal>
   </section>;
 }

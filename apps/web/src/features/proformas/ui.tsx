@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import ConfirmModal from '../../shared/ui/ConfirmModal';
 import { maxCustomerDocument, maxCustomerName, maxCustomerPhone } from '../../domains/pointOfSaleModel';
 import { formatMoney, moneyCents, typedMoney } from '../../shared/money';
 import {
   addQuoted, belowSuggested, belowSuggestedAmount, changeQuotedQuantity, defaultQuotePageSize,
-  defaultValidDays, emptyQuoteCustomer, lineSubtotal, maxQuoteLines, parseValidDays, prepareQuote, proformaDay,
-  quoteCount, quoteMinimumQuantityMessage,
-  quotePageSizes, quotePriceFloorMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage, removeQuoted,
+  defaultValidDays, emptyQuoteCustomer, lineSubtotal, maxQuoteLines, parseValidDays, prepareQuote,
+  proformaDay, quoteCatalogPageSizes, quoteCount, quoteMinimumQuantityMessage,
+  quotePriceFloorMessage, quoteQuantityMessage, quoteTotal, quoteValidityMessage, removeQuoted,
   setQuotedPrice, setQuotedQuantity, validityWindow,
   type QuotableEntry, type QuoteCart, type QuoteCustomer, type QuoteKind, type QuoteLine,
 } from './model';
@@ -41,6 +42,11 @@ export function pricedLabel(priced: number): string {
   return priced === 1 ? '1 producto con precio' : `${priced} productos con precio`;
 }
 
+const kindNoun = (tab: KindTab, total: number): string =>
+  tab === 'battery' ? (total === 1 ? 'batería' : 'baterías')
+    : tab === 'other' ? (total === 1 ? 'otro producto' : 'otros productos')
+      : (total === 1 ? 'producto' : 'productos');
+
 export interface ProformasProps {
   /** The session fence: the parent remounts the section per session. */
   csrf: string;
@@ -54,8 +60,9 @@ export interface ProformasProps {
 }
 
 /**
- * The quote screen: the branch catalogue on the left and the quotation on the right. A branch
- * clerk quotes its own list; the warehouse first chooses the branch whose prices it prints.
+ * The quote screen: the branch catalogue in a dense table on the left and the quotation in a
+ * sticky rail on the right. A branch clerk quotes its own list; the warehouse first chooses the
+ * branch whose prices it prints.
  *
  * The screen decides nothing the server decides: the body names the branch, the validity, the
  * client and the lines, and the number, the minimum, the subtotal, the total, the status and the
@@ -90,6 +97,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   const [validity, setValidity] = useState(String(defaultValidDays));
   const [problem, setProblem] = useState('');
   const [issued, setIssued] = useState<QuoteDocument | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const lifetime = useRef(new AbortController());
@@ -128,16 +136,16 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
     return () => controller.abort();
   }, [api, warehouse, pricingRequest]);
 
-  // The catalogue of the quoted branch: nothing at all until a branch is chosen.
-  // The catalogue of the quoted branch, described once per branch and generation: a write replaces the answer,
-  // so the same branch is read under a new generation instead of being served from the one before, and a repaint
-  // builds neither.
+  // The catalogue of the quoted branch: nothing at all until a branch is chosen. The kind is a
+  // server filter, so the counts always answer the whole catalogue under the current search.
+  const kindQuery: QuoteKind | null = tab === 'all' ? null : tab;
   const catalogRequest = useMemo(() => ({
     open: quotedID !== null,
     // A clerk reads its own branch and never names one; the warehouse names the branch it quotes.
-    query: { branch: warehouse ? quotedID : null, search, page: pageNumber, page_size: pageSize },
+    query: { branch: warehouse ? quotedID : null, search, kind: kindQuery,
+      page: pageNumber, page_size: pageSize },
     generation: revision,
-  }), [warehouse, quotedID, search, pageNumber, pageSize, revision]);
+  }), [warehouse, quotedID, search, kindQuery, pageNumber, pageSize, revision]);
   useEffect(() => {
     if (!catalogRequest.open) return;
     const controller = new AbortController();
@@ -161,11 +169,11 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
 
   const items = state.page?.items ?? [];
   const total = state.page?.total ?? 0;
-  const shown = tab === 'all' ? items : items.filter(item => item.kind === tab);
+  const counts = state.page?.counts ?? { battery: 0, other: 0 };
   const firstRow = state.page && items.length > 0 ? (state.page.page - 1) * state.page.page_size + 1 : 0;
   const lastRow = state.page && items.length > 0 ? firstRow + items.length - 1 : 0;
   const kindCount = (kind: KindTab): number =>
-    kind === 'all' ? items.length : items.filter(item => item.kind === kind).length;
+    kind === 'all' ? counts.battery + counts.other : counts[kind];
   const totalOfCart = quoteTotal(cart);
   const unitsOfCart = quoteCount(cart);
   const branchName = quoted?.name ?? location.name;
@@ -200,7 +208,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
   }
   function changeBranch() {
     if (busy) return;
-    setChosen(null); setCart([]); setDrafts({}); setProblem(''); setIssued(null);
+    setChosen(null); setCart([]); setDrafts({}); setProblem(''); setIssued(null); setConfirming(false);
   }
 
   function add(entry: QuotableEntry) {
@@ -254,10 +262,19 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
     return proformasErrorMessages[code] ?? proformasErrorMessages.invalid_response;
   }
 
+  /** Opens the confirmation modal only after the same client-side admission as before. */
+  function openEmitConfirm() {
+    if (busy || pending.current || quoted === null || issued !== null) return;
+    const prepared = prepareQuote(cart, customer, days ?? 0, quoted.id);
+    if (!prepared.ok) { setProblem(prepared.message); return; }
+    setProblem('');
+    setConfirming(true);
+  }
+
   async function emit() {
     if (busy || pending.current || quoted === null) return;
     const prepared = prepareQuote(cart, customer, days ?? 0, quoted.id);
-    if (!prepared.ok) { setProblem(prepared.message); return; }
+    if (!prepared.ok) { setProblem(prepared.message); setConfirming(false); return; }
     pending.current = true; setBusy(true); setProblem('');
     try {
       const document = await api.create(prepared.input, csrf, lifetime.current.signal);
@@ -272,7 +289,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
       setProblem(refusal(failure));
     } finally {
       pending.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) { setBusy(false); setConfirming(false); }
     }
   }
 
@@ -281,9 +298,6 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
     : cart.length === 0 ? 'Agregá productos del catálogo para cotizar.'
       : days === null ? quoteValidityMessage
         : '';
-  const catalogueHint = state.phase === 'ready' && shown.length === 0 && items.length > 0
-    ? `Esta página no trae ${tab === 'battery' ? 'baterías' : 'otros productos'}: cambiá de página o buscá otro término.`
-    : '';
 
   if (warehouse && quoted === null) {
     return <section className="proformas" aria-labelledby="proformas-title">
@@ -334,7 +348,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
       <h1 id="proformas-title">Nueva proforma</h1>
       <p>{warehouse
         ? `Cotizás para ${branchName} con su lista de precios: no se crea una lista del Almacén. El mínimo de cada línea es el de esa sucursal.`
-        : `Se cotiza con los precios de ${branchName} y no por debajo del mínimo de cada producto.`}</p>
+        : `Se cotiza con los precios de ${branchName} y no por debajo del mínimo de cada producto. La proforma no descuenta stock: la mercadería se reserva recién cuando se vende.`}</p>
     </header>
 
     <div className="proformas-layout">
@@ -347,67 +361,87 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           {warehouse && quoted !== null && <button type="button" className="proformas-quiet" disabled={busy}
             onClick={changeBranch}>Cambiar la sucursal</button>}
         </div>
+        <p className="proformas-scope proformas-scope-compact">El filtro por tipo, los contadores y la búsqueda cubren <strong>todo el catálogo de {branchName}</strong>, no sólo la página visible.</p>
         <fieldset className="proformas-tabs" aria-label="Filtrar por tipo de producto">
           {kindTabs.map(option => <button type="button" key={option.value} aria-pressed={tab === option.value}
-            disabled={busy} onClick={() => setTab(option.value)}>
+            disabled={busy} onClick={() => { setPageNumber(1); setTab(option.value); }}>
             {`${option.label} · ${kindCount(option.value)}`}
           </button>)}
         </fieldset>
         <label className="proformas-search" htmlFor="proformas-search">Buscar en el catálogo
-          <input id="proformas-search" type="search" value={search} disabled={busy}
-            placeholder="Marca, modelo, capacidad o producto"
+          <input id="proformas-search" aria-label="Buscar en el catálogo" type="search" value={search}
+            disabled={busy} placeholder="Marca, modelo o capacidad"
             onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
+          <span className="proformas-search-hint">Busca en marca, modelo o nombre de todo el catálogo; el servidor devuelve la página de coincidencias.</span>
         </label>
-        {shown.length > 0 && <div className="proformas-cards">{shown.map(entry => {
-          const reasonID = `proformas-noprice-${entry.catalog_entry_id}`;
-          return <article className={'proformas-card' + (entry.priced ? '' : ' unpriced')} key={entry.catalog_entry_id}
-            data-catalog-entry-id={entry.catalog_entry_id} data-kind={entry.kind}>
-            <h3>{entry.name}</h3>
-            <div className="proformas-meta">
-              {entry.kind === 'other'
-                ? <span className="proformas-tag">Otro producto</span>
-                : <span className="proformas-tag">{entry.detail}</span>}
-              {entry.priced && entry.min_price !== null &&
-                <span className="proformas-tag">{`Mín. ${formatMoney(moneyCents(entry.min_price))}`}</span>}
-            </div>
-            {entry.kind === 'other' && entry.detail !== entry.name &&
-              <p className="proformas-hint">{entry.detail}</p>}
-            <div className="proformas-figures">
-              <span className="proformas-price">{entry.priced && entry.suggested_price !== null
-                ? formatMoney(moneyCents(entry.suggested_price)) : 'Bs —'}</span>
-              <span className="proformas-stock">{`${entry.available} disp.`}</span>
-            </div>
-            {/* The free quantity is information, never a hold: nothing was reserved and the card
-                is still quotable at zero, exactly like the artboard. */}
-            {entry.priced && entry.available === 0 && <p className="proformas-hint">
-              {`Hoy no hay disponibles en ${branchName}. Igual se puede cotizar.`}
-            </p>}
-            {!entry.priced && <p className="proformas-banner" id={reasonID}>
-              {`Sin precio en ${branchName}. No se puede cotizar hasta que el Almacén lo cargue.`}</p>}
-            <button type="button" className="primary" disabled={!entry.priced || busy || issued !== null}
-              aria-describedby={entry.priced ? undefined : reasonID}
-              onClick={() => add(entry)}>Agregar a la proforma</button>
-          </article>;
-        })}</div>}
+        {items.length > 0 && <section className="proformas-table-wrap proformas-catalog-wrap"
+          aria-label={`Catálogo de ${branchName}`}>
+          <table className="proformas-table proformas-catalog-table">
+            <caption className="sr-only">{`Catálogo de ${branchName}, con precio sugerido, stock disponible y acción para agregar cada producto a la proforma`}</caption>
+            <thead><tr>
+              <th scope="col">Producto</th>
+              <th scope="col" className="num">Sugerido</th>
+              <th scope="col" className="num">Stock</th>
+              <th scope="col">Acción</th>
+            </tr></thead>
+            <tbody>{items.map(entry => {
+              const reasonID = `proformas-noprice-${entry.catalog_entry_id}`;
+              return <tr key={entry.catalog_entry_id}
+                className={entry.priced ? undefined : 'unpriced'}
+                data-catalog-entry-id={entry.catalog_entry_id} data-kind={entry.kind}>
+                <td data-label="Producto" className="proformas-col-product">
+                  <span className="proformas-prod">
+                    <strong>{entry.name}</strong>
+                    <small>{entry.kind === 'other' ? `Otro producto · ${entry.detail}` : `Batería · ${entry.detail}`}</small>
+                    {!entry.priced && <small className="proformas-banner" id={reasonID}>
+                      {`Sin precio en ${branchName}. No se puede cotizar hasta que el Almacén lo cargue.`}</small>}
+                    {/* The free quantity is information, never a hold: nothing was reserved and the row
+                        is still quotable at zero, exactly like the artboard. */}
+                    {entry.priced && entry.available === 0 && <small className="proformas-stock-note">
+                      {`Hoy no hay disponibles en ${branchName}. Igual se puede cotizar.`}</small>}
+                  </span>
+                </td>
+                <td data-label="Sugerido" className="num proformas-col-price">
+                  <span className="proformas-price">{entry.priced && entry.suggested_price !== null
+                    ? formatMoney(moneyCents(entry.suggested_price)) : 'Bs —'}</span>
+                </td>
+                <td data-label="Stock" className="num proformas-col-stock">
+                  <span className="proformas-stock">{`${entry.available} disp.`}</span>
+                  {entry.priced && entry.min_price !== null &&
+                    <small className="proformas-min">{`Mín. ${formatMoney(moneyCents(entry.min_price))}`}</small>}
+                </td>
+                <td data-label="Acción" className="proformas-col-action">
+                  <button type="button" className="primary proformas-row-add"
+                    disabled={!entry.priced || busy || issued !== null}
+                    aria-describedby={entry.priced ? undefined : reasonID}
+                    onClick={() => add(entry)}>Agregar a la proforma</button>
+                </td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </section>}
         {state.phase === 'loading' && <p className="proformas-message" role="status">Consultando el catálogo de {branchName}…</p>}
         {state.phase === 'error' && <p className="proformas-message" role="alert">{state.problem}
           <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)}>Reintentar catálogo</button>
         </p>}
-        {state.phase === 'ready' && total === 0 && <p className="proformas-message">
-          {search === '' ? `${branchName} no tiene productos en su lista.` : 'Sin resultados para esta búsqueda.'}
-        </p>}
-        {catalogueHint !== '' && <p className="proformas-hint">{catalogueHint}</p>}
+        {state.phase === 'ready' && total === 0 && <div className="proformas-empty">
+          <p className="proformas-message">{search === '' && tab === 'all'
+            ? `${branchName} no tiene productos en su lista.`
+            : `Sin resultados para esta búsqueda${tab === 'all' ? '' : tab === 'battery' ? ' en Baterías' : ' en Otros productos'}.`}</p>
+          {search !== '' && <button type="button" disabled={busy}
+            onClick={() => { setPageNumber(1); setSearch(''); }}>Limpiar búsqueda</button>}
+        </div>}
         <nav className="pager" aria-label="Paginación del catálogo de la cotización">
           <span className="range" aria-live="polite">{state.page
-            ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> productos</>
+            ? <>Mostrando <strong>{firstRow}–{lastRow}</strong> de <strong>{total}</strong> {kindNoun(tab, total)}</>
             : 'Sin resultados cargados.'}</span>
           <div className="page-controls">
             <label htmlFor="proformas-page-size">Productos por página</label>
             <select id="proformas-page-size" value={pageSize} disabled={busy}
               onChange={event => {
                 const next = Number(event.target.value);
-                if (quotePageSizes.includes(next)) { setPageNumber(1); setPageSize(next); }
-              }}>{quotePageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
+                if (quoteCatalogPageSizes.includes(next)) { setPageNumber(1); setPageSize(next); }
+              }}>{quoteCatalogPageSizes.map(value => <option key={value} value={value}>{value}</option>)}</select>
             <button type="button" aria-label="Página anterior" disabled={busy || pageNumber <= 1}
               onClick={() => setPageNumber(value => Math.max(1, value - 1))}>‹<span>Anterior</span></button>
             <span className="current-page" aria-current="page">{pageNumber}</span>
@@ -418,49 +452,56 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
         </nav>
       </section>
 
-      <aside className="proformas-rail" aria-labelledby="proformas-cart-title">
+      <aside className="proformas-rail" aria-labelledby={issued === null ? 'proformas-cart-title' : 'proformas-issued-title'}>
         {issued === null
           ? <section className="proformas-panel">
             <div className="proformas-panel-head">
-              <h2 id="proformas-cart-title">Cotización en curso</h2>
+              <div>
+                <h2 id="proformas-cart-title">Cotización en curso</h2>
+                <p className="proformas-hint">Precios y mínimos de esta sucursal</p>
+              </div>
               <span className="proformas-tag">{`${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'}`}</span>
             </div>
             {warehouse && <div className="proformas-scope">
               <strong>{`Cotizando para ${branchName}`}</strong>
               <small>Precios y mínimos de esa sucursal, tal como están hoy.</small>
             </div>}
-            <div className="proformas-lines">{cart.map(line => {
-              const draft = draftFor(line);
-              const adjusted = belowSuggested(line);
-              return <div className="proformas-line" key={line.catalog_entry_id}
-                data-catalog-entry-id={line.catalog_entry_id}>
-                <div className="proformas-line-head">
-                  <div><strong>{line.name}</strong><small>{line.detail}</small></div>
-                  <span className="proformas-num">{formatMoney(lineSubtotal(line))}</span>
-                </div>
-                <div className="proformas-line-controls">
-                  <div className="proformas-qty">
-                    <button type="button" aria-label={`Restar una unidad de ${line.name}`} disabled={busy}
-                      onClick={() => step(line, -1)}>−</button>
-                    <input aria-label={`Cantidad de ${line.name}`} inputMode="numeric" value={draft.quantity}
-                      disabled={busy} onChange={event => typeQuantity(line, event.target.value)} />
-                    <button type="button" aria-label={`Sumar una unidad de ${line.name}`} disabled={busy}
-                      onClick={() => step(line, 1)}>+</button>
+            {cart.length > 0 && <section className="proformas-lines-wrap"
+              aria-label={`Líneas de la cotización, ${cart.length} en total`}>
+              <div className="proformas-lines">{cart.map(line => {
+                const draft = draftFor(line);
+                const adjusted = belowSuggested(line);
+                return <div className="proformas-line" key={line.catalog_entry_id}
+                  data-catalog-entry-id={line.catalog_entry_id}>
+                  <div className="proformas-line-head">
+                    <div><strong>{line.name}</strong><small>{line.detail}</small></div>
+                    <span className="proformas-num">{formatMoney(lineSubtotal(line))}</span>
                   </div>
-                  <label htmlFor={`proformas-price-${line.catalog_entry_id}`}>Precio unit.
-                    <input id={`proformas-price-${line.catalog_entry_id}`}
-                      aria-label={`Precio unitario de ${line.name}`} inputMode="decimal" value={draft.price}
-                      disabled={busy} onChange={event => typePrice(line, event.target.value)} />
-                  </label>
-                </div>
-                <span className={'proformas-floor' + (adjusted ? ' adjusted' : '')}>
-                  {`Mínimo autorizado ${formatMoney(line.min_price_cents)}`}
-                  {adjusted && ` · ${formatMoney(belowSuggestedAmount(line))} por debajo del sugerido`}
-                </span>
-                <button type="button" className="proformas-remove" aria-label={`Quitar ${line.name}`}
-                  disabled={busy} onClick={() => remove(line.catalog_entry_id)}>Quitar</button>
-              </div>;
-            })}</div>
+                  <div className="proformas-line-controls">
+                    <div className="proformas-qty">
+                      <button type="button" aria-label={`Restar una unidad de ${line.name}`} disabled={busy}
+                        onClick={() => step(line, -1)}>−</button>
+                      <input aria-label={`Cantidad de ${line.name}`} inputMode="numeric" value={draft.quantity}
+                        disabled={busy} onChange={event => typeQuantity(line, event.target.value)} />
+                      <button type="button" aria-label={`Sumar una unidad de ${line.name}`} disabled={busy}
+                        onClick={() => step(line, 1)}>+</button>
+                    </div>
+                    <label htmlFor={`proformas-price-${line.catalog_entry_id}`}>Precio unit.
+                      <input id={`proformas-price-${line.catalog_entry_id}`}
+                        aria-label={`Precio unitario de ${line.name}`} inputMode="decimal" value={draft.price}
+                        disabled={busy} onChange={event => typePrice(line, event.target.value)} />
+                    </label>
+                    <button type="button" className="proformas-remove" aria-label={`Quitar ${line.name}`}
+                      disabled={busy} onClick={() => remove(line.catalog_entry_id)}>Quitar</button>
+                  </div>
+                  <span className={'proformas-floor' + (adjusted ? ' adjusted' : '')}>
+                    {`Mínimo autorizado ${formatMoney(line.min_price_cents)}`}
+                    {adjusted && ` · ${formatMoney(belowSuggestedAmount(line))} por debajo del sugerido`}
+                  </span>
+                </div>;
+              })}</div>
+            </section>}
+            <p className="proformas-hint">{`Recortá o ampliá la cotización: las líneas se desplazan dentro del rail y el límite de una proforma es ${maxQuoteLines} líneas.`}</p>
             <div className="proformas-totals">
               <div className="proformas-row"><span className="proformas-hint">{`${unitsOfCart} ${unitsOfCart === 1 ? 'unidad' : 'unidades'}`}</span>
                 <span className="proformas-hint">{`${cart.length} de ${maxQuoteLines} líneas`}</span></div>
@@ -488,6 +529,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
                 <input id="proformas-validity" inputMode="numeric" value={validity} disabled={busy}
                   onChange={event => { setValidity(event.target.value); setProblem(''); }} />
               </label>
+              <p className="proformas-range-note">Entre 1 y 365 días · por defecto 15.</p>
               <div className="proformas-dates">
                 <span>Se emite hoy <b>{validityPreview === null ? '—' : validityPreview.issued}</b></span>
                 <span>Vence <b>{validityPreview === null ? '—' : validityPreview.expires}</b></span>
@@ -499,7 +541,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
               proforma sigue diciendo lo mismo hasta que vence. Emitir no reserva nada: la mercadería se reserva
               recién cuando se vende.</p>
             <button type="button" className="primary proformas-emit" disabled={emitDisabled}
-              onClick={() => void emit()}>Emitir proforma y descargar PDF</button>
+              onClick={openEmitConfirm}>Emitir proforma y descargar PDF</button>
             {problem !== '' && <p className="proformas-status" role="alert">{problem}</p>}
             {hint !== '' && problem === '' && <p className="proformas-status" role="status" aria-live="polite">{hint}</p>}
           </section>
@@ -520,5 +562,25 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
           </section>}
       </aside>
     </div>
+
+    <ConfirmModal open={confirming} onClose={() => { if (!busy) setConfirming(false); }}
+      title="Emitir proforma" busy={busy} className="proformas-emit-modal" panelId="proformas-emit-dialog"
+      actions={<>
+        <button type="button" disabled={busy} onClick={() => setConfirming(false)}>Cancelar</button>
+        <button type="button" className="primary proformas-confirm-emit" disabled={busy}
+          onClick={() => void emit()}>Emitir proforma y descargar PDF</button>
+      </>}>
+      <p className="proformas-confirm-sub">Revisá el resumen antes de emitir: la proforma se numera y queda en el historial.</p>
+      <dl className="proformas-confirm-summary">
+        <div><dt>Para</dt><dd>{branchName}</dd></div>
+        <div><dt>Cliente</dt><dd>{customer.name.trim() === '' ? '—' : customer.name}</dd></div>
+        <div><dt>Documento</dt><dd>{customer.document.trim() === '' ? '—' : customer.document}</dd></div>
+        <div><dt>Líneas</dt><dd>{`${cart.length} (máximo ${maxQuoteLines})`}</dd></div>
+        <div><dt>Validez</dt><dd>{`${days ?? 0} días · vence ${validityPreview?.expires ?? '—'}`}</dd></div>
+        <div className="proformas-confirm-total"><dt>Total cotizado</dt><dd>{formatMoney(totalOfCart)}</dd></div>
+      </dl>
+      <p className="proformas-hint">Los precios quedan congelados al emitir. Emitir no reserva stock: no cobra, no entrega y no descuenta. La descarga del PDF se inicia al confirmar.</p>
+      {busy && <p className="proformas-status" role="status">Emitiendo la proforma…</p>}
+    </ConfirmModal>
   </section>;
 }

@@ -19,7 +19,7 @@ const catalogItem = (overrides: Record<string, unknown> = {}) => ({
   priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12, ...overrides,
 });
 const catalogBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  page: 1, page_size: 10, total: 2, items: [
+  page: 1, page_size: 10, total: 2, counts: { battery: 2, other: 0 }, items: [
     catalogItem(),
     { catalog_entry_id: 3, kind: 'battery', name: 'HYBRID · BT54L', detail: '54 Ah',
       priced: false, suggested_price: null, min_price: null, available: 4 },
@@ -59,19 +59,26 @@ const pageBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
 
 describe('the paths of the contract', () => {
   it('names the quoted branch only for the warehouse and never for a clerk', () => {
-    expect(quoteCatalogPath({ branch: null, search: '', page: 1, page_size: 10 }))
+    expect(quoteCatalogPath({ branch: null, search: '', kind: null, page: 1, page_size: 10 }))
       .toBe('/api/proformas/catalog?page=1&page_size=10');
-    expect(quoteCatalogPath({ branch: 3, search: 'car', page: 2, page_size: 25 }))
-      .toBe('/api/proformas/catalog?branch=3&search=car&page=2&page_size=25');
-    expect(() => quoteCatalogPath({ branch: 1, search: '', page: 1, page_size: 10 })).toThrow();
-    expect(() => quoteCatalogPath({ branch: 2, search: 'x'.repeat(129), page: 1, page_size: 10 })).toThrow();
+    expect(quoteCatalogPath({ branch: 3, search: 'car', kind: 'battery', page: 2, page_size: 100 }))
+      .toBe('/api/proformas/catalog?branch=3&search=car&kind=battery&page=2&page_size=100');
+    expect(quoteCatalogPath({ branch: null, search: '', kind: 'other', page: 1, page_size: 25 }))
+      .toBe('/api/proformas/catalog?kind=other&page=1&page_size=25');
+    expect(() => quoteCatalogPath({ branch: 1, search: '', kind: null, page: 1, page_size: 10 })).toThrow();
+    expect(() => quoteCatalogPath({ branch: 2, search: 'x'.repeat(129), kind: null, page: 1, page_size: 10 })).toThrow();
     expect(quoteHistoryPath({ status: 'voided', branch: 3, search: '', page: 1, page_size: 25 }))
       .toBe('/api/proformas?status=voided&branch=3&page=1&page_size=25');
     expect(quoteHistoryPath({ status: '', branch: null, search: '', page: 1, page_size: 25 }))
       .toBe('/api/proformas?page=1&page_size=25');
-    expect(validQuoteCatalogQuery({ branch: 1, search: '', page: 1, page_size: 10 })).toBe(false);
+    expect(validQuoteCatalogQuery({ branch: 1, search: '', kind: null, page: 1, page_size: 10 })).toBe(false);
+    expect(validQuoteCatalogQuery({ branch: null, search: '', kind: 'battery', page: 1, page_size: 100 })).toBe(true);
+    expect(validQuoteCatalogQuery({ branch: null, search: '', kind: 'other', page: 1, page_size: 10 })).toBe(true);
+    expect(validQuoteCatalogQuery({ branch: null, search: '', kind: 'other', page: 1, page_size: 101 })).toBe(false);
+    expect(validQuoteCatalogQuery({ branch: null, search: '', kind: 'bad' as never, page: 1, page_size: 25 })).toBe(false);
     expect(validQuoteHistoryQuery({ status: 'expired' as never, branch: null, search: '', page: 1, page_size: 25 }))
       .toBe(false);
+    expect(validQuoteHistoryQuery({ status: '', branch: null, search: '', page: 1, page_size: 100 })).toBe(false);
     expect(quoteDetailPath(12)).toBe('/api/proformas/12');
     expect(quoteVoidPath(12)).toBe('/api/proformas/12/void');
     expect(quoteSheetPath(12)).toBe('/api/proformas/12/proforma.pdf');
@@ -80,9 +87,10 @@ describe('the paths of the contract', () => {
 });
 
 describe('decoding the catalogue of the quoted branch', () => {
-  it('admits one page of entries, priced or not', () => {
+  it('admits one page of entries, priced or not, with the per-kind counters of the search', () => {
     const page: QuoteCatalogPage = parseQuoteCatalogPage(catalogBody());
     expect(page.total).toBe(2);
+    expect(page.counts).toEqual({ battery: 2, other: 0 });
     expect(page.items[0]).toEqual({ catalog_entry_id: 1, kind: 'battery', name: 'CAR · NS40ZL',
       detail: '35 Ah', priced: true, suggested_price: '96000.00', min_price: '85000.00', available: 12 });
     expect(page.items[1].priced).toBe(false);
@@ -101,6 +109,29 @@ describe('decoding the catalogue of the quoted branch', () => {
       catalogItem({ catalog_entry_id: 3, name: 'TOYO · NS60L', available: 120 })] }));
     expect(page.items[0].available).toBe(0);
     expect(page.items[1].available).toBe(120);
+  });
+
+  it('admits page_size 100 beside the published 10/25/50 and decodes the whole-search counters', () => {
+    const page = parseQuoteCatalogPage(catalogBody({
+      page: 1, page_size: 100, total: 128, counts: { battery: 84, other: 44 },
+      items: [catalogItem()],
+    }));
+    expect(page.page_size).toBe(100);
+    expect(page.counts).toEqual({ battery: 84, other: 44 });
+    // The additive contract kept the older page sizes admitted.
+    expect(parseQuoteCatalogPage(catalogBody({ page_size: 25, total: 2 })).page_size).toBe(25);
+    expect(parseQuoteCatalogPage(catalogBody({ page_size: 50, total: 2 })).page_size).toBe(50);
+  });
+
+  it('refuses counters that are absent, malformed or contradict the total', () => {
+    const missing = JSON.stringify({ page: 1, page_size: 10, total: 2, items: [catalogItem()] });
+    expect(() => parseQuoteCatalogPage(missing)).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ counts: { battery: 2, other: 0, all: 2 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ counts: { battery: 2 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ counts: { battery: -1, other: 3 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ counts: { battery: '2', other: 0 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ total: 3, counts: { battery: 2, other: 0 } }))).toThrow();
+    expect(() => parseQuoteCatalogPage(catalogBody({ page_size: 101 }))).toThrow();
   });
 
   it('refuses a page that contradicts itself', () => {
@@ -364,10 +395,32 @@ describe('the price list of every branch the warehouse may quote', () => {
 
 describe('the reads', () => {
   it('refuses a page that does not answer the query it asked for', async () => {
-    const h = harness(() => json({ page: 2, page_size: 10, total: 1, items: [] }));
-    await expect(h.api.catalog({ branch: null, search: '', page: 1, page_size: 10 }))
+    const h = harness(() => json({ page: 2, page_size: 10, total: 1, counts: { battery: 1, other: 0 }, items: [] }));
+    await expect(h.api.catalog({ branch: null, search: '', kind: null, page: 1, page_size: 10 }))
       .rejects.toMatchObject({ code: 'invalid_response' });
     expect(h.calls[0].url).toBe('/api/proformas/catalog?page=1&page_size=10');
+  });
+
+  it('reads a kind-filtered catalogue page and holds its total to the counters', async () => {
+    const h = harness(url => {
+      const query = new URL(url, 'http://localhost').searchParams;
+      return json(catalogBody({
+        page: Number(query.get('page') ?? '1'), page_size: Number(query.get('page_size') ?? '10'),
+        total: 84, counts: { battery: 84, other: 44 }, items: [catalogItem()],
+      }));
+    });
+    const page = await h.api.catalog({ branch: null, search: 'car', kind: 'battery', page: 1, page_size: 100 });
+    expect(h.calls[0].url).toBe('/api/proformas/catalog?search=car&kind=battery&page=1&page_size=100');
+    expect(page.counts).toEqual({ battery: 84, other: 44 });
+    // With kind, the total must equal that kind's counter; without kind, it is the sum of both.
+    const wrongKind = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 1, counts: { battery: 0, other: 44 }, items: [catalogItem({ kind: 'other' })] })));
+    await expect(wrongKind.api.catalog({ branch: null, search: '', kind: 'battery', page: 1, page_size: 25 }))
+      .rejects.toMatchObject({ code: 'invalid_response' });
+    const unbalanced = harness(() => json(catalogBody({
+      page: 1, page_size: 25, total: 1, counts: { battery: 84, other: 44 }, items: [catalogItem()] })));
+    await expect(unbalanced.api.catalog({ branch: null, search: '', kind: null, page: 1, page_size: 25 }))
+      .rejects.toMatchObject({ code: 'invalid_response' });
   });
 
   it('reads one document and one history page with their own messages', async () => {

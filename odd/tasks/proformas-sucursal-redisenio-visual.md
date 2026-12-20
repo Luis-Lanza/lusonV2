@@ -27,9 +27,9 @@ S9. Overlays (L4), verbatim: «Drawer detalle + modal anular y emitir». El deta
 | ID | Specs | Route | Commit |
 |----|-------|-------|--------|
 | T1 | — | parent (tracking): este documento + espejo Engram + todo | en este documento |
-| T2 | S2, S3, S4, S5, S6 | writer `gentle-ai-worker`: direcciones 01–03, 04 estados superpuestos, 05 angosto 390, `design.json` en `design/proformas-sucursal/` | commit de diseño (ver abajo) |
-| T3a | S8, S5 | writer `gentle-ai-worker`: API aditiva del catálogo (`kind`, contadores por tipo, `page_size` 100) + docs + tests Go; papel/PDF intacto | pendiente |
-| T3b | S7, S9, S1–S4, S6 | writer `gentle-ai-worker`: pantallas de sucursal — mostrador con tabla densa + rail, drawer de detalle, modales de anulación y emisión; tests web y e2e | pendiente (depende de T3a) |
+| T2 | S2, S3, S4, S5, S6 | writer `gentle-ai-worker` (foreground): direcciones 01–03, 04 estados superpuestos, 05 angosto 390, `design.json` en `design/proformas-sucursal/` | `1cad618` (diseño + doc; slice propio de revisión: los cinco HTML de artboards pesan ~3,4k líneas) |
+| T3a | S8, S5 | writer `gentle-ai-worker`: API aditiva del catálogo (`kind`, contadores por tipo, `page_size` 100) + docs + tests Go; papel/PDF intacto | `2ce5c58` — RED: `make test-pg-pkg PKG=./internal/proformas` falló con `all.BatteryCount undefined` y `unknown field Kind`; GREEN: `./internal/proformas` `ok … 7.915s`, `./internal/httpapi` `ok … 347.704s`; spot check del padre `make test-pg-pkg PKG=./internal/proformas` rc=0 `ok … 11.212s`; `git diff --name-only` sólo los 6 archivos permitidos y ninguna línea de `proformaSheet`/`proforma.Render`/`paper.` |
+| T3b | S7, S9, S1–S4, S6 | writer `gentle-ai-worker`: pantallas de sucursal — mostrador con tabla densa + rail, drawer de detalle, modales de anulación y emisión; tests web y e2e | pendiente (depende de T3a, ya en `2ce5c58`) |
 | T4 | S1–S9 | verificación + cierre | pendiente |
 
 ## Log

@@ -5,7 +5,7 @@ import { centsToMoney, moneyCents } from '../../shared/money';
 import { createHttp, csrfTokenIsValid } from '../../shared/http';
 import {
   defaultQuotePageSize, maxQuoteID, maxQuoteLines, maxQuotePage, maxQuoteQuantity, maxValidDays,
-  minValidDays, quotePageSizes, validQuoteSearch,
+  minValidDays, quoteCatalogAdmittedPageSizes, quotePageSizes, validQuoteSearch,
   type CreateQuoteInput, type QuoteHistoryQuery, type QuoteKind, type QuoteStatus, type VoidQuoteInput,
 } from './model';
 
@@ -72,10 +72,17 @@ export interface QuoteCatalogItem {
   readonly available: number;
 }
 
+/** The per-kind counters of the whole catalogue under the same search, ignoring kind and paging. */
+export interface QuoteCatalogCounts {
+  readonly battery: number;
+  readonly other: number;
+}
+
 export interface QuoteCatalogPage {
   readonly page: number;
   readonly page_size: number;
   readonly total: number;
+  readonly counts: QuoteCatalogCounts;
   readonly items: readonly QuoteCatalogItem[];
 }
 
@@ -83,6 +90,8 @@ export interface QuoteCatalogPage {
 export interface QuoteCatalogQuery {
   readonly branch: number | null;
   readonly search: string;
+  /** The kind filter applied by the server; absent reads both kinds and their whole counters. */
+  readonly kind: QuoteKind | null;
   readonly page: number;
   readonly page_size: number;
 }
@@ -252,10 +261,10 @@ function proformaNumber(value: unknown, origin: number): string {
   return raw;
 }
 
-function pageOf(record: Record<string, unknown>): { page: number; page_size: number } {
+function pageOf(record: Record<string, unknown>, pageSizes: readonly number[]): { page: number; page_size: number } {
   const page = integer(record.page, 1, maxQuotePage);
-  const page_size = integer(record.page_size, 10, 50);
-  if (!quotePageSizes.includes(page_size)) return invalidResponse();
+  const page_size = integer(record.page_size, 10, 100);
+  if (!pageSizes.includes(page_size)) return invalidResponse();
   return { page, page_size };
 }
 
@@ -276,9 +285,10 @@ function quoteBranch(value: number | null): number | null {
 
 export function validQuoteCatalogQuery(query: QuoteCatalogQuery): boolean {
   if (typeof query.search !== 'string' || !validQuoteSearch(query.search)) return false;
+  if (query.kind !== null && query.kind !== 'battery' && query.kind !== 'other') return false;
   try { quoteBranch(query.branch); } catch { return false; }
   return Number.isInteger(query.page) && query.page >= 1 && query.page <= maxQuotePage
-    && Number.isInteger(query.page_size) && quotePageSizes.includes(query.page_size);
+    && Number.isInteger(query.page_size) && quoteCatalogAdmittedPageSizes.includes(query.page_size);
 }
 
 export function validQuoteHistoryQuery(query: QuoteHistoryQuery): boolean {
@@ -295,6 +305,7 @@ export function quoteCatalogPath(query: QuoteCatalogQuery): string {
   const params = new URLSearchParams();
   if (query.branch !== null) params.set('branch', String(query.branch));
   if (query.search !== '') params.set('search', query.search);
+  if (query.kind !== null) params.set('kind', query.kind);
   params.set('page', String(query.page));
   params.set('page_size', String(query.page_size));
   return '/api/proformas/catalog?' + params.toString();
@@ -360,9 +371,14 @@ function catalogItem(value: unknown): QuoteCatalogItem {
 
 /** Parses one page of the quoted branch's catalogue: entries ascending, priced or not. */
 export function parseQuoteCatalogPage(raw: string): QuoteCatalogPage {
-  const record = fields(decode(raw), ['page', 'page_size', 'total', 'items']);
-  const { page, page_size } = pageOf(record);
+  const record = fields(decode(raw), ['page', 'page_size', 'total', 'counts', 'items']);
+  const { page, page_size } = pageOf(record, quoteCatalogAdmittedPageSizes);
   const total = integer(record.total, 0, Number.MAX_SAFE_INTEGER);
+  const rawCounts = fields(record.counts, ['battery', 'other']);
+  const battery = integer(rawCounts.battery, 0, Number.MAX_SAFE_INTEGER);
+  const other = integer(rawCounts.other, 0, Number.MAX_SAFE_INTEGER);
+  if (BigInt(total) > BigInt(battery) + BigInt(other)) return invalidResponse();
+  const counts: QuoteCatalogCounts = Object.freeze({ battery, other });
   if (!Array.isArray(record.items)) return invalidResponse();
   fitsPage(record.items.length, page, page_size, total);
   let previous = 0;
@@ -372,7 +388,7 @@ export function parseQuoteCatalogPage(raw: string): QuoteCatalogPage {
     previous = item.catalog_entry_id;
     return item;
   });
-  return Object.freeze({ page, page_size, total, items: Object.freeze(items) });
+  return Object.freeze({ page, page_size, total, counts, items: Object.freeze(items) });
 }
 
 function quoteCustomer(value: unknown): QuoteCustomerRecord {
@@ -498,7 +514,7 @@ function quoteSummary(value: unknown): QuoteSummary {
 /** Parses one page of the history: newest first, one count and one page. */
 export function parseQuotePage(raw: string): QuotePage {
   const record = fields(decode(raw), ['page', 'page_size', 'total', 'proformas']);
-  const { page, page_size } = pageOf(record);
+  const { page, page_size } = pageOf(record, quotePageSizes);
   const total = integer(record.total, 0, Number.MAX_SAFE_INTEGER);
   if (!Array.isArray(record.proformas)) return invalidResponse();
   fitsPage(record.proformas.length, page, page_size, total);
@@ -730,6 +746,16 @@ export function createProformasAPI(fetch: typeof globalThis.fetch = globalThis.f
       const page = await get(path, 200, parseQuoteCatalogPage, signal);
       if (page.page !== query.page || page.page_size !== query.page_size) {
         throw new ProformasAPIError('invalid_response', 200);
+      }
+      if (query.kind === null) {
+        if (BigInt(page.total) !== BigInt(page.counts.battery) + BigInt(page.counts.other)) {
+          throw new ProformasAPIError('invalid_response', 200);
+        }
+      } else {
+        if (page.total !== page.counts[query.kind]
+          || page.items.some(item => item.kind !== query.kind)) {
+          throw new ProformasAPIError('invalid_response', 200);
+        }
       }
       return page;
     },

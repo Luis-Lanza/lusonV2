@@ -31,7 +31,11 @@ export const maxVoidMotive = 200;
 export const maxVoidNote = 500;
 /** The history search: a literal substring, never a wildcard. */
 export const maxQuoteSearch = 128;
+/** The history keeps its 10/25/50 pager; the catalogue offers 25/50/100 over the additive 100. */
 export const quotePageSizes: readonly number[] = [10, 25, 50];
+export const quoteCatalogPageSizes: readonly number[] = [25, 50, 100];
+/** The sizes the catalogue contract admits, including the older 10 beside the 25/50/100. */
+export const quoteCatalogAdmittedPageSizes: readonly number[] = [10, 25, 50, 100];
 export const defaultQuotePageSize = 25;
 export const maxQuotePage = 1_000_000;
 export const maxQuoteID = 2_147_483_647;

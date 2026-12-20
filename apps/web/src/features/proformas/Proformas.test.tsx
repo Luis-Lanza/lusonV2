@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import Proformas, { pricedLabel } from './ui';
@@ -20,9 +21,21 @@ const product = {
   catalog_entry_id: 9, kind: 'other', name: 'Agua acidulada', detail: 'Envase 1 L',
   priced: true, suggested_price: '1500.00', min_price: '1200.00', available: 24,
 };
-const catalogBody = (items: readonly unknown[] = [item(), unpriced, product], total = 3) => JSON.stringify({
-  page: 1, page_size: 25, total, items,
+const countsOf = (items: readonly Record<string, unknown>[]) => ({
+  battery: items.filter(entry => entry.kind === 'battery').length,
+  other: items.filter(entry => entry.kind === 'other').length,
 });
+const catalogBody = (items: readonly unknown[] = [item(), unpriced, product], total = items.length,
+  counts = countsOf(items as readonly Record<string, unknown>[]), page = 1, pageSize = 25) => JSON.stringify({
+  page, page_size: pageSize, total, counts, items,
+});
+/** One catalogue answer matching the page and page size the screen actually asked for. */
+const catalogReply = (url: string, items: readonly unknown[], total: number,
+  counts: { readonly battery: number; readonly other: number }) => {
+  const query = new URL(url, 'http://localhost').searchParams;
+  return json(catalogBody(items, total, counts, Number(query.get('page') ?? '1'),
+    Number(query.get('page_size') ?? '25')));
+};
 
 /** The document the server echoes for the quotation the screen sent. */
 const issuedBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({ proforma: {
@@ -75,7 +88,10 @@ function harness(options: { catalog?: (url: string) => Response | Promise<Respon
     writes: () => calls.filter(call => call.url === '/api/proformas') };
 }
 
-const cardOf = (title: string) => screen.getByRole('heading', { name: title }).closest('article') as HTMLElement;
+const rowOf = (title: string) => {
+  const catalog = document.querySelector('.proformas-catalog-wrap') as HTMLElement;
+  return within(catalog).getByText(title, { exact: true }).closest('tr') as HTMLElement;
+};
 const lineOf = (name: string) => screen.getByLabelText(`Cantidad de ${name}`).closest('.proformas-line') as HTMLElement;
 function type(input: HTMLElement, value: string) {
   fireEvent.change(input, { target: { value } });
@@ -85,13 +101,17 @@ function completeClient() {
   type(screen.getByLabelText('Teléfono'), '381 555 0198');
   type(screen.getByLabelText('Documento'), '27.884.310');
 }
-const emit = () => screen.getByRole('button', { name: 'Emitir proforma y descargar PDF' });
+const emitButton = () => screen.getByRole('button', { name: 'Emitir proforma y descargar PDF' });
+const emitDialog = () => screen.getByRole('dialog', { name: 'Emitir proforma' });
 const add = (title: string) =>
-  fireEvent.click(within(cardOf(title)).getByRole('button', { name: 'Agregar a la proforma' }));
+  fireEvent.click(within(rowOf(title)).getByRole('button', { name: 'Agregar a la proforma' }));
+function confirmEmit() {
+  fireEvent.click(within(emitDialog()).getByRole('button', { name: 'Emitir proforma y descargar PDF' }));
+}
 
 async function branchScreen(h: ReturnType<typeof harness>) {
   render(<Proformas csrf={csrf} location={{ id: 2, name: 'Sucursal A' }} fetcher={h.fetcher} />);
-  await screen.findByRole('heading', { name: 'CAR · NS40ZL' });
+  await screen.findByText('CAR · NS40ZL');
 }
 async function warehouseScreen(h: ReturnType<typeof harness>) {
   render(<Proformas csrf={csrf} location={{ id: 1, name: 'Almacén Central' }} warehouse branches={branches}
@@ -129,6 +149,34 @@ describe('the branch quotation screen', () => {
     expect(screen.getByText('Total cotizado').closest('.proformas-row')).toHaveTextContent('Bs 192.000,00');
   });
 
+  it('renders the catalogue as a dense table instead of cards and gives every row its add action', async () => {
+    const h = harness();
+    await branchScreen(h);
+    expect(screen.getByRole('table', { name: /Catálogo de Sucursal A/ })).toBeInTheDocument();
+    expect(document.querySelector('.proformas-cards')).toBeNull();
+    expect(document.querySelectorAll('.proformas-catalog-table tbody tr')).toHaveLength(3);
+    for (const name of ['CAR · NS40ZL', 'HYBRID · BT54L', 'Agua acidulada']) {
+      expect(within(rowOf(name)).getByRole('button', { name: 'Agregar a la proforma' })).toBeInTheDocument();
+    }
+    const styles = readFileSync(`${import.meta.dirname}/proformas.css`, 'utf8');
+    expect(styles).toMatch(/\.proformas-catalog-table\s+td\s*\{[^}]*height:\s*44px/);
+  });
+
+  it('keeps the quote rail labelled, sticky and 400px wide with the lines in their own scroll region', async () => {
+    const h = harness();
+    await branchScreen(h);
+    const rail = screen.getByRole('complementary', { name: 'Cotización en curso' });
+    expect(rail).toHaveClass('proformas-rail');
+    add('CAR · NS40ZL');
+    const region = screen.getByRole('region', { name: 'Líneas de la cotización, 1 en total' });
+    expect(region).toHaveClass('proformas-lines-wrap');
+    expect(within(region).getByText('CAR · NS40ZL')).toBeInTheDocument();
+    const styles = readFileSync(`${import.meta.dirname}/proformas.css`, 'utf8');
+    expect(styles).toMatch(/\.proformas-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+400px/);
+    expect(styles).toMatch(/\.proformas-rail\s*\{[^}]*position:\s*sticky/);
+    expect(styles).toMatch(/\.proformas-lines-wrap\s*\{[^}]*overflow:\s*auto/);
+  });
+
   it('keeps the branch floor: a lower price is refused and the line keeps its own', async () => {
     const h = harness();
     await branchScreen(h);
@@ -154,32 +202,33 @@ describe('the branch quotation screen', () => {
   });
 
   it('shows the free quantity beside the price, and a three-digit one as it comes', async () => {
-    const h = harness({ catalog: () => json(catalogBody([item(), product], 3)) });
+    const h = harness({ catalog: () => json(catalogBody([item(), product], 2)) });
     await branchScreen(h);
-    expect(within(cardOf('CAR · NS40ZL')).getByText('12 disp.')).toBeInTheDocument();
-    expect(within(cardOf('Agua acidulada')).getByText('24 disp.')).toBeInTheDocument();
+    expect(within(rowOf('CAR · NS40ZL')).getByText('12 disp.')).toBeInTheDocument();
+    expect(within(rowOf('Agua acidulada')).getByText('24 disp.')).toBeInTheDocument();
   });
 
   it('prints a three-digit free quantity without grouping it as money', async () => {
     const h = harness({ catalog: () => json(catalogBody([item({ available: 120 })], 1)) });
     await branchScreen(h);
-    expect(within(cardOf('CAR · NS40ZL')).getByText('120 disp.')).toBeInTheDocument();
+    expect(within(rowOf('CAR · NS40ZL')).getByText('120 disp.')).toBeInTheDocument();
   });
 
   it('still quotes an entry the branch has none of today, and says so without a hold', async () => {
     const h = harness({ catalog: () => json(catalogBody([item({ available: 0 })], 1)) });
     await branchScreen(h);
-    const card = cardOf('CAR · NS40ZL');
-    expect(within(card).getByText('0 disp.')).toBeInTheDocument();
-    expect(within(card).getByText('Hoy no hay disponibles en Sucursal A. Igual se puede cotizar.')).toBeInTheDocument();
+    const row = rowOf('CAR · NS40ZL');
+    expect(within(row).getByText('0 disp.')).toBeInTheDocument();
+    expect(within(row).getByText('Hoy no hay disponibles en Sucursal A. Igual se puede cotizar.')).toBeInTheDocument();
     // The free quantity is information, never a reservation of the goods.
-    expect(within(card).queryByText(/reserv|apart|guard/i)).not.toBeInTheDocument();
-    const addButton = within(card).getByRole('button', { name: 'Agregar a la proforma' });
+    expect(within(row).queryByText(/reserv|apart|guard/i)).not.toBeInTheDocument();
+    const addButton = within(row).getByRole('button', { name: 'Agregar a la proforma' });
     expect(addButton).toBeEnabled();
     fireEvent.click(addButton);
     expect((screen.getByLabelText('Cantidad de CAR · NS40ZL') as HTMLInputElement).value).toBe('1');
     completeClient();
-    fireEvent.click(emit());
+    fireEvent.click(emitButton());
+    confirmEmit();
     expect(await screen.findByText('PF-2-000012')).toBeInTheDocument();
     expect(sentBody(h.writes()[0].init).lines).toEqual([
       { catalog_entry_id: 1, quantity: 1, unit_price: '96000.00' }]);
@@ -188,20 +237,43 @@ describe('the branch quotation screen', () => {
   it('refuses an entry the branch holds no price for, in words instead of a zero', async () => {
     const h = harness();
     await branchScreen(h);
-    const card = cardOf('HYBRID · BT54L');
-    expect(within(card).getByText('Sin precio en Sucursal A. No se puede cotizar hasta que el Almacén lo cargue.'))
+    const row = rowOf('HYBRID · BT54L');
+    expect(within(row).getByText('Sin precio en Sucursal A. No se puede cotizar hasta que el Almacén lo cargue.'))
       .toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'Agregar a la proforma' })).toBeDisabled();
-    expect(within(card).getByText('Bs —')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Agregar a la proforma' })).toBeDisabled();
+    expect(within(row).getByText('Bs —')).toBeInTheDocument();
   });
 
-  it('issues once and replaces the working state with the number and its download', async () => {
+  it('asks confirmation before emitting and cancels without sending', async () => {
+    const h = harness();
+    await branchScreen(h);
+    add('CAR · NS40ZL');
+    completeClient();
+    fireEvent.click(emitButton());
+    const dialog = emitDialog();
+    expect(dialog).toBeVisible();
+    expect(within(dialog).getByText(/Marta Giménez/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/27\.884\.310/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/15 días/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/1 línea|1 \(máximo 190\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Bs 96.000,00')).toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog', { name: 'Emitir proforma' })).not.toBeInTheDocument();
+    expect(h.writes()).toHaveLength(0);
+    expect(screen.getByLabelText('Cliente')).toHaveValue('Marta Giménez');
+  });
+
+  it('issues once after confirmation and replaces the working state with the number and its download', async () => {
     const h = harness();
     await branchScreen(h);
     add('CAR · NS40ZL');
     completeClient();
     expect(screen.getByText('Se emite hoy').closest('.proformas-dates')).toHaveTextContent(/Vence/);
-    fireEvent.click(emit());
+    fireEvent.click(emitButton());
+    expect(emitDialog()).toBeVisible();
+    expect(h.writes()).toHaveLength(0);
+    confirmEmit();
     const issued = await screen.findByText('PF-2-000012');
     expect(issued).toBeInTheDocument();
     const link = screen.getByRole('link', { name: 'Descargar PDF' });
@@ -210,6 +282,7 @@ describe('the branch quotation screen', () => {
     // The working state is replaced, not duplicated, and the body carries nothing the server decides.
     expect(screen.queryByRole('button', { name: 'Emitir proforma y descargar PDF' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Cantidad de CAR · NS40ZL')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Emitir proforma' })).not.toBeInTheDocument();
     const body = sentBody(h.writes()[0].init);
     expect(body).toEqual({
       branch_id: 2, valid_days: 15,
@@ -228,7 +301,7 @@ describe('the branch quotation screen', () => {
     expect(screen.getByText('Vence').closest('.proformas-dates')).not.toHaveTextContent('—');
     type(screen.getByLabelText('Válida por (días)'), '0');
     expect(screen.getByText(quoteValidityMessage)).toBeInTheDocument();
-    expect(emit()).toBeDisabled();
+    expect(emitButton()).toBeDisabled();
     expect(h.writes()).toHaveLength(0);
   });
 
@@ -239,12 +312,14 @@ describe('the branch quotation screen', () => {
     await branchScreen(h);
     add('CAR · NS40ZL');
     completeClient();
-    fireEvent.click(emit());
+    fireEvent.click(emitButton());
+    confirmEmit();
     expect(await screen.findByRole('alert'))
       .toHaveTextContent('CAR · NS40ZL: El precio no puede quedar por debajo del mínimo de la sucursal Bs 85.000,00. No se registró nada.');
     expect(h.writes()).toHaveLength(1);
     // The screen is still working: the cart and the client are the operator's.
     expect(screen.getByLabelText('Cliente')).toHaveValue('Marta Giménez');
+    expect(screen.queryByRole('dialog', { name: 'Emitir proforma' })).not.toBeInTheDocument();
   });
 
   it('never confirms twice while one quotation is in flight', async () => {
@@ -254,9 +329,12 @@ describe('the branch quotation screen', () => {
     await branchScreen(h);
     add('CAR · NS40ZL');
     completeClient();
-    fireEvent.click(emit());
-    fireEvent.click(emit());
+    fireEvent.click(emitButton());
+    const confirm = within(emitDialog()).getByRole('button', { name: 'Emitir proforma y descargar PDF' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
     await waitFor(() => expect(h.writes()).toHaveLength(1));
+    expect(emitDialog()).toHaveAttribute('aria-busy', 'true');
     release!();
     await screen.findByText('PF-2-000012');
     expect(h.writes()).toHaveLength(1);
@@ -268,7 +346,8 @@ describe('the branch quotation screen', () => {
     await branchScreen(h);
     add('CAR · NS40ZL');
     completeClient();
-    fireEvent.click(emit());
+    fireEvent.click(emitButton());
+    confirmEmit();
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'La respuesta del servidor no es válida. No pudimos confirmar la proforma.');
     expect(screen.queryByText('PF-2-000012')).not.toBeInTheDocument();
@@ -293,7 +372,7 @@ describe('the warehouse quotation screen', () => {
     expect(h.reads()[0].url).toBe('/api/proformas/catalog?branch=2&page=1&page_size=25');
     expect(screen.getByText('Cotizando para Sucursal A')).toBeInTheDocument();
     expect(screen.getByText('PF-1-…')).toBeInTheDocument();
-    expect(emit()).toBeDisabled();
+    expect(emitButton()).toBeDisabled();
     expect(pricedLabel(0)).toBe('Sin precios cargados: no se puede cotizar todavía');
     expect(pricedLabel(1)).toBe('1 producto con precio');
   });
@@ -309,7 +388,8 @@ describe('the warehouse quotation screen', () => {
     await screen.findByRole('heading', { name: 'Catálogo de Sucursal B' });
     add('CAR · NS40ZL');
     completeClient();
-    fireEvent.click(emit());
+    fireEvent.click(emitButton());
+    confirmEmit();
     // The document is the warehouse's own series, and it names the branch whose prices it prints.
     expect(await screen.findByText('PF-1-000007')).toBeInTheDocument();
     expect(screen.getByText('Emitida por Almacén Central')).toBeInTheDocument();
@@ -342,21 +422,61 @@ describe('the warehouse quotation screen', () => {
 });
 
 describe('the shelf of the quotation screen', () => {
-  it('maps both kinds into one page of cards and keeps the page count honest', async () => {
-    const h = harness({ catalog: () => json(catalogBody([item(), product], 60)) });
+  it('filters by kind on the server and counts the whole catalogue under the current search', async () => {
+    const h = harness({ catalog: url => {
+      const kind = new URL(url, 'http://localhost').searchParams.get('kind');
+      const items = kind === 'battery' ? [item()] : kind === 'other' ? [product] : [item(), product];
+      return catalogReply(url, items, kind === 'battery' ? 84 : kind === 'other' ? 44 : 128,
+        { battery: 84, other: 44 });
+    } });
     await branchScreen(h);
-    expect(screen.getByRole('button', { name: 'Todas · 2' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Otros productos · 1' }));
-    expect(screen.getByRole('heading', { name: 'Agua acidulada' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'CAR · NS40ZL' })).not.toBeInTheDocument();
-    expect(screen.getByText(/60 productos en la lista/)).toBeInTheDocument();
-    // A kind this page does not carry states it instead of showing an empty wall.
-    const h2 = harness({ catalog: () => json(catalogBody([item()], 1)) });
-    render(<Proformas csrf={csrf} location={{ id: 2, name: 'Sucursal A' }} fetcher={h2.fetcher} />);
-    await screen.findByRole('heading', { name: 'CAR · NS40ZL' });
-    fireEvent.click(screen.getByRole('button', { name: 'Otros productos · 0' }));
-    expect(screen.getByText('Esta página no trae otros productos: cambiá de página o buscá otro término.'))
-      .toBeInTheDocument();
+    // The tabs count the whole catalogue, not the two rows of this page.
+    expect(screen.getByRole('button', { name: 'Todas · 128' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Baterías · 84' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Otros productos · 44' })).toBeInTheDocument();
+    expect(h.reads()[0].url).toBe('/api/proformas/catalog?page=1&page_size=25');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Baterías · 84' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?kind=battery&page=1&page_size=25'));
+    await waitFor(() => expect(screen.queryByText('Agua acidulada')).not.toBeInTheDocument());
+    expect(rowOf('CAR · NS40ZL')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Baterías · 84' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Otros productos · 44' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?kind=other&page=1&page_size=25'));
+    await waitFor(() => expect(rowOf('Agua acidulada')).toBeInTheDocument());
+    expect(screen.queryByText('CAR · NS40ZL')).not.toBeInTheDocument();
+
+    // A search keeps the chosen kind and asks the server for the new counters.
+    fireEvent.change(screen.getByLabelText('Buscar en el catálogo'), { target: { value: 'agua' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?search=agua&kind=other&page=1&page_size=25'));
+  });
+
+  it('pages 25/50/100 with the filtered total of the server', async () => {
+    const h = harness({ catalog: url => {
+      const kind = new URL(url, 'http://localhost').searchParams.get('kind');
+      return catalogReply(url, [item()], kind === 'battery' ? 84 : 128, { battery: 84, other: 44 });
+    } });
+    await branchScreen(h);
+    const select = screen.getByLabelText('Productos por página') as HTMLSelectElement;
+    expect(Array.from(select.options).map(option => option.value)).toEqual(['25', '50', '100']);
+    expect(select).toHaveValue('25');
+    expect(screen.getByRole('navigation', { name: 'Paginación del catálogo de la cotización' }))
+      .toHaveTextContent('Mostrando 1–1 de 128');
+
+    fireEvent.change(select, { target: { value: '100' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?page=1&page_size=100'));
+    expect(screen.getByLabelText('Productos por página')).toHaveValue('100');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Baterías · 84' }));
+    await waitFor(() => expect(h.reads().at(-1)?.url)
+      .toBe('/api/proformas/catalog?kind=battery&page=1&page_size=100'));
+    await waitFor(() => expect(screen.getByRole('navigation', { name: 'Paginación del catálogo de la cotización' }))
+      .toHaveTextContent('Mostrando 1–1 de 84'));
   });
 
   it('states a catalogue it could not read and offers the retry', async () => {
@@ -365,5 +485,15 @@ describe('the shelf of the quotation screen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No se pudo consultar el catálogo de la sucursal. Revisá la conexión e intentá de nuevo.');
     expect(screen.getByRole('button', { name: 'Reintentar catálogo' })).toBeInTheDocument();
+  });
+
+  it('stacks the desk to one column and keeps 44px targets at 1100 and 767', () => {
+    const styles = readFileSync(`${import.meta.dirname}/proformas.css`, 'utf8');
+    expect(styles).toMatch(/@media\s*\(max-width:\s*1100px\)[\s\S]*?\.proformas-layout[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*1100px\)[\s\S]*?\.proformas-rail\s*\{[^}]*position:\s*static/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-client\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-catalog-table/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?min-height:\s*44px/);
+    expect(styles).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   });
 });

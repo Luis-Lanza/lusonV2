@@ -80,6 +80,7 @@ interface CatalogPage {
   readonly page: number;
   readonly page_size: number;
   readonly total: number;
+  readonly counts: { readonly battery: number; readonly other: number };
   readonly items: readonly CatalogItem[];
 }
 
@@ -341,9 +342,9 @@ export async function openQuoteScreen(page: Page): Promise<void> {
   await expect(quoteRail(page)).toBeVisible();
 }
 
-/** La tarjeta de una entrada del catálogo, por la entrada que publica: nunca por su lugar en la grilla. */
+/** La fila de la tabla densa del catálogo, por la entrada que publica: nunca por su lugar en la tabla. */
 export function entryCard(page: Page, entryID: number): Locator {
-  return page.locator(`article[data-catalog-entry-id="${entryID}"]`);
+  return page.locator(`tr[data-catalog-entry-id="${entryID}"]`);
 }
 
 /**
@@ -357,7 +358,7 @@ export async function findEntry(page: Page, entry: { readonly catalogEntryId: nu
   const card = entryCard(page, entry.catalogEntryId);
   await expect(card).toBeVisible();
   if (entry.name !== undefined) {
-    await expect(card.getByRole('heading', { level: 3, name: entry.name })).toBeVisible();
+    await expect(card.getByText(entry.name, { exact: true })).toBeVisible();
   }
   return card;
 }
@@ -418,6 +419,9 @@ export function issuedNumber(page: Page): Locator {
  */
 export async function emitQuote(page: Page): Promise<{ readonly number: string; readonly sheet: Locator }> {
   await quoteRail(page).getByRole('button', { name: 'Emitir proforma y descargar PDF' }).click();
+  const confirmation = page.getByRole('dialog', { name: 'Emitir proforma' });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole('button', { name: 'Emitir proforma y descargar PDF' }).click();
   const sheet = issuedSheet(page);
   await expect(sheet).toBeVisible();
   const number = issuedNumber(page);
@@ -483,9 +487,9 @@ export async function findQuote(page: Page, number: string): Promise<Locator> {
   return row;
 }
 
-/** El detalle al costado de la lista: el documento, sus líneas, su PDF y su anulación. */
+/** El detalle en el drawer lateral: el documento, sus líneas, su PDF y su anulación. */
 export function quoteDetail(page: Page): Locator {
-  return page.getByRole('complementary', { name: 'Detalle de la proforma' });
+  return page.locator('#proformas-detail-drawer');
 }
 
 export async function openQuoteDetail(page: Page, number: string): Promise<Locator> {
@@ -502,7 +506,9 @@ export async function openQuoteDetail(page: Page, number: string): Promise<Locat
 export async function voidQuote(page: Page, number: string, motive: string, note = ''): Promise<Locator> {
   const detail = await openQuoteDetail(page, number);
   await detail.getByRole('button', { name: 'Anular' }).click();
-  const block = detail.getByRole('group', { name: 'Anular esta proforma' });
+  const modal = page.getByRole('dialog', { name: 'Anular esta proforma' });
+  await expect(modal).toBeVisible();
+  const block = modal.getByRole('group', { name: 'Anular esta proforma' });
   await expect(block).toBeVisible();
   await block.getByLabel('Motivo').fill(motive);
   if (note !== '') await block.getByLabel('Nota (opcional)').fill(note);
