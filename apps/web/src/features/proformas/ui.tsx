@@ -579,7 +579,7 @@ export default function Proformas({ csrf, location, warehouse = false, branches 
         <div><dt>Validez</dt><dd>{`${days ?? 0} días · vence ${validityPreview?.expires ?? '—'}`}</dd></div>
         <div className="proformas-confirm-total"><dt>Total cotizado</dt><dd>{formatMoney(totalOfCart)}</dd></div>
       </dl>
-      <p className="proformas-hint">Los precios quedan congelados al emitir. Emitir no reserva stock: no cobra, no entrega y no descuenta. La descarga del PDF se inicia al confirmar.</p>
+      <p className="proformas-hint">Los precios quedan congelados al emitir. Emitir no reserva stock: no cobra, no entrega y no descuenta. Al confirmar se emite la proforma y queda listo el enlace «Descargar PDF».</p>
       {busy && <p className="proformas-status" role="status">Emitiendo la proforma…</p>}
     </ConfirmModal>
   </section>;

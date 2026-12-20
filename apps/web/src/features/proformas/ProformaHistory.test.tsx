@@ -194,26 +194,40 @@ describe('the history of the quote documents', () => {
       expect(String(h.writes()[0].init.body)).not.toContain(forbidden);
     }
     expect(new Headers(h.writes()[0].init.headers).get('X-CSRF-Token')).toBe(csrf);
-    // The modal closes, the document stays visible and struck, with its motive, and it offers no second annulment.
+    // The modal closes and the drawer stays closed after the annulment; the row is struck.
     expect(screen.queryByRole('dialog', { name: 'Anular esta proforma' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'PF-2-000012' })).not.toBeInTheDocument();
     await waitFor(() => expect(rowOf('PF-2-000012')).toHaveClass('voided'));
     expect(within(rowOf('PF-2-000012')).getByText('Motivo: El cliente no compró')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Descargar PDF' })).toHaveAttribute('href', '/api/proformas/12/proforma.pdf');
+    // Reopening the same row shows the voided facts and keeps the PDF available, with no second annulment.
+    fireEvent.click(screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' }));
+    const reopened = await screen.findByRole('dialog', { name: 'PF-2-000012' });
+    expect(within(reopened).getByRole('heading', { level: 3, name: 'Anulada' })).toBeInTheDocument();
+    expect(within(reopened).getByText('El cliente no compró')).toBeInTheDocument();
+    expect(within(reopened).getByText('Volvió al día siguiente')).toBeInTheDocument();
+    expect(within(reopened).getByRole('link', { name: 'Descargar PDF' }))
+      .toHaveAttribute('href', '/api/proformas/12/proforma.pdf');
+    expect(within(reopened).queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
     expect(h.writes()).toHaveLength(1);
   });
 
-  it('cancels the annulment modal without writing and keeps the issued document', async () => {
+  it('cancels the annulment modal without writing, closes the drawer and reopens the issued document', async () => {
     const h = harness();
     await historyScreen(h);
+    const trigger = screen.getByRole('button', { name: 'Ver la proforma PF-2-000012' });
     const drawer = await openDetail('PF-2-000012');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Anular' }));
     const modal = voidModal();
     fireEvent.change(within(modal).getByLabelText('Motivo'), { target: { value: 'A medias' } });
     fireEvent.click(within(modal).getByRole('button', { name: 'Cancelar' }));
     expect(screen.queryByRole('dialog', { name: 'Anular esta proforma' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'PF-2-000012' })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
     expect(h.writes()).toHaveLength(0);
-    expect(within(drawer).getByRole('button', { name: 'Anular' })).toBeInTheDocument();
+    fireEvent.click(trigger);
+    const reopened = await screen.findByRole('dialog', { name: 'PF-2-000012' });
+    expect(within(reopened).getByRole('button', { name: 'Anular' })).toBeInTheDocument();
   });
 
   it('confirms exactly once while the annulment is in flight', async () => {

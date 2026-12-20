@@ -73,6 +73,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<HistoryState>({ phase: 'loading', page: null, problem: quoteHistoryUnavailable });
   const [open, setOpen] = useState<OpenDocument | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [voiding, setVoiding] = useState(false);
   const [motive, setMotive] = useState('');
   const [note, setNote] = useState('');
@@ -82,6 +83,9 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
   const lifetime = useRef(new AbortController());
   const mounted = useRef(true);
   const pending = useRef(false);
+  const voidWasOpen = useRef(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     mounted.current = true;
@@ -89,6 +93,22 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
     lifetime.current = flight;
     return () => { mounted.current = false; flight.abort(); };
   }, []);
+
+  // The drawer closes before the annulment modal opens, following the POS history pattern: only
+  // one dialog owns the keyboard at a time. When the modal exits, focus returns to the row button
+  // that opened the document, or to the history search box if that row is gone after a re-read.
+  useEffect(() => {
+    if (voiding) { voidWasOpen.current = true; return; }
+    if (!voidWasOpen.current) return;
+    voidWasOpen.current = false;
+    const number = open?.detail?.number ?? null;
+    const row = number === null ? null
+      : document.querySelector<HTMLButtonElement>(`button[aria-label="Ver la proforma ${number}"]`);
+    if (row !== null && row.isConnected && !row.disabled) { row.focus(); return; }
+    const searchBox = searchRef.current;
+    if (searchBox !== null && !searchBox.disabled) { searchBox.focus(); return; }
+    headingRef.current?.focus();
+  }, [voiding, open]);
 
   // The page of quotes this screen reads: the query of the history and the generation that asked for it again.
   // A void replaces the answer, so the same query is asked under a new generation instead of being served from
@@ -137,18 +157,23 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
   function select(summary: QuoteSummary) {
     if (busy) return;
     setVoiding(false); setMotive(''); setNote(''); setProblem(''); setOutcome('');
-    if (open?.id === summary.id) return;
+    if (drawerOpen && open?.id === summary.id) return;
+    setDrawerOpen(true);
+    if (open?.id === summary.id && open.phase !== 'error') return;
     void read(summary.id);
   }
 
   function closeDetail() {
     if (busy) return;
+    setDrawerOpen(false);
     setOpen(null);
     setVoiding(false); setMotive(''); setNote(''); setProblem('');
   }
 
   function startVoid() {
-    if (busy || csrf === '') return;
+    if (busy || csrf === '' || open?.detail == null || open.detail.status !== 'issued') return;
+    // One overlay at a time: closing the drawer unmounts its focus trap before the modal mounts.
+    setDrawerOpen(false);
     setVoiding(true); setMotive(''); setNote(''); setProblem(''); setOutcome('');
   }
 
@@ -168,7 +193,8 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
       const annulled = await api.voidQuote(document.id, prepared.input, csrf, lifetime.current.signal);
       if (!mounted.current || lifetime.current.signal.aborted) return;
       setOpen({ id: annulled.id, phase: 'ready', detail: annulled, problem: '' });
-      setVoiding(false); setMotive(''); setNote('');
+      setDrawerOpen(false);
+      setVoiding(false); setMotive(''); setNote(''); setProblem('');
       setOutcome(`Proforma ${annulled.number} anulada: ${annulled.void_motive}. Sigue en el historial y su PDF se descarga igual.`);
       // The list is read again, so the row states the annulment the server persisted (S14).
       setRevision(value => value + 1);
@@ -187,7 +213,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
   const firstRow = state.page && rows.length > 0 ? (state.page.page - 1) * state.page.page_size + 1 : 0;
   const lastRow = state.page && rows.length > 0 ? firstRow + rows.length - 1 : 0;
   const detail = open?.phase === 'ready' ? open.detail : null;
-  const selected = open?.id ?? null;
+  const selected = drawerOpen && open !== null ? open.id : null;
   const emittedBy = detail === null ? ''
     : detail.origin_location_id === detail.quoted_branch_location_id
       ? `Emitida por ${detail.origin_name}`
@@ -196,7 +222,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
   return <section className="proformas" aria-labelledby="proformas-history-title">
     <header className="proformas-heading">
       <small>{warehouse ? 'ALMACÉN / PROFORMAS' : 'SUCURSAL / PROFORMAS'}</small>
-      <h1 id="proformas-history-title">Historial de proformas</h1>
+      <h1 ref={headingRef} tabIndex={-1} id="proformas-history-title">Historial de proformas</h1>
       <p>{warehouse
         ? 'Desde acá el Almacén ve las proformas de todas las sucursales. Una sucursal ve sólo las suyas. Una proforma anulada no se borra: queda en la lista con su motivo.'
         : `Las proformas de ${branch}, de la más nueva a la más vieja. Una proforma anulada no se borra: queda en la lista con su motivo.`}
@@ -220,7 +246,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
           </button>)}
         </fieldset>
         <label htmlFor="proformas-history-search">Buscar proforma
-          <input id="proformas-history-search" aria-label="Buscar proforma" type="search" value={search}
+          <input ref={searchRef} id="proformas-history-search" aria-label="Buscar proforma" type="search" value={search}
             disabled={busy} placeholder="Número o cliente" maxLength={maxQuoteSearch}
             onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
           <span className="proformas-search-hint">Busca en número, cliente, teléfono o documento de todo el historial; no esconde filas cargadas.</span>
@@ -282,6 +308,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
           })}</tbody>
         </table>
       </section>}
+      {outcome !== '' && <p className="proformas-outcome" role="status" aria-live="polite">{outcome}</p>}
       {state.phase === 'loading' && <p className="proformas-message" role="status">Consultando el historial de proformas…</p>}
       {state.phase === 'error' && <p className="proformas-message" role="alert">{state.problem}
         <button type="button" onClick={() => setRevision(value => value + 1)}>Reintentar historial</button>
@@ -318,7 +345,7 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
       </nav>
     </section>
 
-    <Drawer open={open !== null} onClose={closeDetail} busy={busy}
+    <Drawer open={drawerOpen && open !== null} onClose={closeDetail} busy={busy}
       panelId="proformas-detail-drawer" className="proformas-detail-drawer"
       closeLabel="Cerrar el detalle de la proforma"
       title={detail?.number ?? 'Detalle de la proforma'}
@@ -375,7 +402,6 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
           <small>{detail.voided_at === null ? '' : <>El <TransferDate value={detail.voided_at} /></>}
             {detail.voided_by_account_id === null ? '' : ` · cuenta #${detail.voided_by_account_id}`}</small>
         </div>}
-        {outcome !== '' && <p className="proformas-outcome" role="status" aria-live="polite">{outcome}</p>}
         {detail.status === 'issued' && csrf === '' &&
           <p className="proformas-hint">Sin la sesión activa no se puede anular: volvé a iniciar sesión.</p>}
         <p className="proformas-hint">La proforma no es comprobante de venta: no cobra, no entrega y no reserva stock.</p>

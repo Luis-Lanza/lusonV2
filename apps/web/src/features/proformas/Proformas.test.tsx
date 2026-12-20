@@ -257,6 +257,9 @@ describe('the branch quotation screen', () => {
     expect(within(dialog).getByText(/15 días/)).toBeInTheDocument();
     expect(within(dialog).getByText(/1 línea|1 \(máximo 190\)/)).toBeInTheDocument();
     expect(within(dialog).getByText('Bs 96.000,00')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Al confirmar se emite la proforma y queda listo el enlace «Descargar PDF»/))
+      .toBeInTheDocument();
+    expect(within(dialog).queryByText(/La descarga del PDF se inicia al confirmar/)).not.toBeInTheDocument();
     expect(h.writes()).toHaveLength(0);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     expect(screen.queryByRole('dialog', { name: 'Emitir proforma' })).not.toBeInTheDocument();

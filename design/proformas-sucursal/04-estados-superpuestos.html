@@ -531,7 +531,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
 
       <article class="overlay-card" aria-labelledby="card-void">
         <h3 id="card-void">Anulación · ConfirmModal con motivo 1–200 y nota ≤500</h3>
-        <p class="cap"><strong>Pasa a modal</strong> desde el fieldset inline: motivo obligatorio (input con sugerencias), nota opcional con tope 500, contador visible y confirmación roja que se deshabilita si falta el motivo. No se borra nada; el PDF se descarga igual.</p>
+        <p class="cap"><strong>Pasa a modal</strong> desde el fieldset inline: motivo obligatorio (input con sugerencias), nota opcional con tope 500, contador visible y confirmación roja que valida al pulsarla: si falta el motivo muestra «Escribí el motivo de la anulación.» y no envía nada. No se borra nada; el PDF se descarga igual.</p>
         <div class="stage">
           <div class="ghost" aria-hidden="true"><i class="head"></i><i class="sm"></i><div class="gtable"><i></i><i></i><i></i><i></i></div></div>
           <div class="scrim" aria-hidden="true"></div>
@@ -562,7 +562,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
                   </label>
                 </div>
                 <p class="hint" id="void-helper">El motivo es obligatorio: entre 1 y 200 caracteres. La nota lleva hasta 500.</p>
-                <p class="field-reason" data-motive-reason role="alert" hidden>Escribí el motivo de la anulación: entre 1 y 200 caracteres.</p>
+                <p class="field-reason" data-motive-reason role="alert" hidden>Escribí el motivo de la anulación.</p>
                 <p class="status-note" data-void-status role="status" aria-live="polite"></p>
               </div>
               <div class="modal-actions">
@@ -595,7 +595,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
                   <div><dt>Validez</dt><dd>15 días · vence 21/12/2026</dd></div>
                   <div class="total"><dt>Total cotizado</dt><dd>Bs 7.684.500,00</dd></div>
                 </dl>
-                <p class="scope-note compact">Los precios quedan congelados al emitir. Emitir no reserva stock: no cobra, no entrega y no descuenta. La descarga del PDF se inicia al confirmar.</p>
+                <p class="scope-note compact">Los precios quedan congelados al emitir. Emitir no reserva stock: no cobra, no entrega y no descuenta. Al confirmar se emite la proforma y queda listo el enlace «Descargar PDF».</p>
               </div>
               <div class="modal-actions">
                 <button type="button" style="min-height:44px">Cancelar</button>
@@ -821,13 +821,19 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
       motiveCounter.textContent = motive.value.length + '/200';
       noteCounter.textContent = note.value.length + '/500';
       var isEmpty = trimmed === '';
-      confirm.disabled = isEmpty;
       reason.hidden = !isEmpty;
       if (!isEmpty) statusLine.textContent = '';
     }
     motive.addEventListener('input', refreshVoid);
     note.addEventListener('input', refreshVoid);
     confirm.addEventListener('click', function(){
+      if (motive.value.trim() === '') {
+        reason.hidden = false;
+        statusLine.textContent = '';
+        motive.focus();
+        return;
+      }
+      reason.hidden = true;
       statusLine.textContent = 'Demostración: Confirmar anulación envía motivo y nota; el detalle pasa a Anulada y el PDF se descarga igual.';
     });
     cancel.addEventListener('click', function(){

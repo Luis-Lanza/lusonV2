@@ -338,15 +338,17 @@ test('el historial conserva número, cliente, total y estado a 767 y a 390 px, s
       const annul = quoteDetail(page).getByRole('button', { name: 'Anular' });
       await expect(annul).toBeEnabled();
       const annulBox = await expectInsideViewport(annul, `el botón de anular a ${width}px`);
+      await expectNothingScrollsSideways(quoteDetail(page), `el detalle de ${number} a ${width}px`);
 
-      // El bloque de la anulación es un ConfirmModal: entra entero y la pantalla sigue sin moverse de costado.
+      // El bloque de la anulación es un ConfirmModal: el drawer se cierra antes de abrirlo, el
+      // modal entra entero y la pantalla sigue sin moverse de costado.
       await annul.click();
       const annulModal = page.getByRole('dialog', { name: 'Anular esta proforma' });
       await expect(annulModal).toBeVisible();
+      await expect(quoteDetail(page)).toHaveCount(0);
       await expect(annulModal.getByRole('group', { name: 'Anular esta proforma' })).toBeVisible();
       const opened = await expectNoSidewaysScroll(page, 'el historial con la anulación abierta', width);
       await expectNothingScrollsSideways(annulModal, `el modal de anulación de ${number} a ${width}px`);
-      await expectNothingScrollsSideways(quoteDetail(page), `el detalle de ${number} a ${width}px`);
 
       note(`historial a ${width}px: scrollingElement scrollWidth=${history.scrollWidth} `
         + `clientWidth=${history.clientWidth}; fila ${Math.round(rowBox.left)}..${Math.round(rowBox.right)}px de `

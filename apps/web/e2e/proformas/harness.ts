@@ -515,7 +515,13 @@ export async function voidQuote(page: Page, number: string, motive: string, note
   await block.getByRole('button', { name: 'Confirmar anulación' }).click();
   await expect(page.getByRole('status').filter({ hasText: `Proforma ${number} anulada` }))
     .toHaveText(`Proforma ${number} anulada: ${motive}. Sigue en el historial y su PDF se descarga igual.`);
-  return detail;
+  // The annulment modal closed the detail drawer: reopen the same row to read the voided facts (S9).
+  await expect(modal).toHaveCount(0);
+  await expect(quoteDetail(page)).toHaveCount(0);
+  await page.getByRole('button', { name: `Ver la proforma ${number}`, exact: true }).click();
+  const reopened = quoteDetail(page);
+  await expect(reopened.getByRole('heading', { level: 2, name: number })).toBeVisible();
+  return reopened;
 }
 
 // ---------------------------------------------------------------------------------
