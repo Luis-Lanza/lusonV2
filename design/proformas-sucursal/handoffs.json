@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-tabla-densa-con-rail.html",
+  "handoffs": {
+    "01-tabla-densa-con-rail.html": {
+      "status": "sent",
+      "queued": false,
+      "sentAt": "2026-12-20T16:59:41.833Z",
+      "startedAt": null,
+      "implementedAt": null,
+      "feature": "odd/tasks/proformas-sucursal-redisenio-visual.md"
+    }
+  }
+}

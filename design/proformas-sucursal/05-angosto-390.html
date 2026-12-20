@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=390, initial-scale=1">
+<meta name="description" content="Versiones angostas a 390 px del mostrador de proformas y del historial de sucursal: una columna, catálogo e historial en filas-card, controles de 44 px, sin scroll horizontal y sin superposiciones.">
+<title>Proformas · Angosto 390 px · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--reject-border:#CCAAAA;
+--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;--skeleton:#F2EEF0}
+html{background:#F8F6F4}
+body{margin:0 auto;width:390px;max-width:100%;background:var(--page);color:var(--ink);overflow-wrap:anywhere}
+h1,h2,h3,h4,p,dl,dd,dt,ul,ol,fieldset,legend,table{margin:0}
+fieldset{border:0;padding:0;min-width:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h3{font-size:18px;font-weight:600;line-height:1.35}
+h4{font-size:14px;font-weight:600;line-height:1.35}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;max-width:100%;white-space:normal;transition:background-color .15s ease,border-color .15s ease,transform .10s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary,a.primary{background:var(--wine);border:1px solid var(--wine);color:var(--surface);font-weight:600}
+a.primary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 12px;border-radius:4px;text-decoration:none;font-size:13px;max-width:100%}
+button.primary:hover,a.primary:hover{background:var(--hover)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible,a.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.skip{position:absolute;top:-100px;left:8px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:8px}
+.dir-note{display:grid;gap:6px;padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border);border-left:3px solid var(--wine)}
+.dir-note .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dir-note h2{font-size:14px;letter-spacing:0}
+.dir-note p{font-size:12px;color:var(--muted);line-height:1.5}
+.dir-note p strong{color:var(--ink);font-weight:600}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.chip{display:inline-block;padding:3px 10px;background:var(--tint);border-radius:999px;color:var(--wine);font-size:11.5px;font-weight:600;white-space:nowrap}
+.pill{display:inline-block;padding:3px 10px;border:1px solid var(--border);border-radius:999px;background:var(--page);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.pill.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-ink)}
+.mob-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:8px;min-width:0}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:6px 8px;font-weight:700;font-size:16px;line-height:1}
+.brand strong{color:var(--wine);font-size:16px}
+.brand small{display:block;font-size:11px}
+.mob-head .where{font-size:11px;color:var(--muted);text-align:right;line-height:1.35}
+.screen{padding:12px 16px 24px;display:grid;gap:12px;min-width:0}
+.screen-sep{display:flex;align-items:center;gap:8px;padding:16px 16px 0;background:var(--page)}
+.screen-sep span{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.screen-sep i{flex:1;height:1px;background:var(--border);display:block}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{display:grid;gap:4px}
+.heading p{color:var(--muted);font-size:12.5px;line-height:1.55}
+.heading p strong{color:var(--ink)}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 1px 2px #2421240D;padding:16px;display:grid;gap:12px;align-content:start;min-width:0}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.panel-head h3{font-size:18px}
+.panel-head h4{font-size:12px;color:var(--muted);font-weight:400;line-height:1.45}
+.hint{color:var(--muted);font-size:12px;line-height:1.5}
+.scope-note{padding:8px 10px;background:var(--tint);border-radius:4px;color:var(--wine);font-size:12px;line-height:1.5}
+.scope-note strong{font-weight:700}
+.kinds{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.kinds button{display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:8px 10px;border:1px solid var(--border);color:var(--muted);font-size:11.5px;font-weight:500;background:var(--surface)}
+.kinds button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine);color:var(--wine);font-weight:600}
+.search-label{display:grid;gap:4px}
+.search-label input{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
+.search-hint{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none;line-height:1.4}
+.cat-list{list-style:none;padding:0;display:grid;gap:8px;min-width:0}
+.cat-card{border:1px solid var(--border);border-radius:4px;background:var(--surface);padding:10px;display:grid;gap:8px;min-width:0}
+.cat-card.unpriced{background:var(--page);border-style:dashed}
+.cat-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px;min-width:0}
+.cat-name{display:grid;gap:2px;min-width:0}
+.cat-name strong{font-size:12.5px;font-weight:600}
+.cat-name small{font-size:11px;color:var(--muted)}
+.cat-name .blocked{color:var(--short-ink);font-size:11px;line-height:1.4;font-weight:400;letter-spacing:0;text-transform:none}
+.cat-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;min-width:0}
+.cat-price{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cat-price.muted-price{color:var(--muted);font-size:15px}
+.cat-stock{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cat-card button{width:100%;min-height:44px}
+.empty-state{display:grid;gap:10px;justify-items:start;padding:12px;border:1px dashed var(--border);border-radius:4px;background:var(--page)}
+.empty-state p{font-size:12.5px;color:var(--muted)}
+.empty-state p b{color:var(--ink)}
+.empty-state button{min-height:44px;border-color:var(--muted)}
+.pager{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;background:var(--page);border:1px solid var(--border);border-radius:4px;min-width:0}
+.pager .range{font-size:11.5px;color:var(--muted);flex:1 1 100%}
+.pager .range strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.page-controls{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0;width:100%}
+.page-controls label{font-size:10.5px;letter-spacing:.04em}
+.page-controls select{width:auto;min-height:44px;padding:8px 22px 8px 8px;font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
+.page-controls button{min-height:44px;padding:8px 10px;font-size:11.5px}
+.page-controls .pages{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;min-width:0}
+.page-controls .pages button{min-width:44px;min-height:44px;padding:8px;font-variant-numeric:tabular-nums}
+.page-controls .current-page{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:8px;background:var(--wine);color:var(--surface);border-radius:4px;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.date-range{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;color:var(--muted);font-size:12px}
+.date-range b{color:var(--ink);font-variant-numeric:tabular-nums}
+.range-note{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none;line-height:1.45}
+.lines-wrap{max-height:310px;overflow:auto;border:1px solid var(--border);border-radius:4px;background:var(--page);scrollbar-width:thin;scrollbar-color:var(--muted) var(--page);min-width:0}
+.lines{list-style:none;padding:8px;display:grid;gap:8px}
+.line{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:10px;display:grid;gap:6px;min-width:0}
+.line-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.line-name{min-width:0}
+.line-name strong{display:block;font-size:12.5px;font-weight:600}
+.line-name small{display:block;font-size:11px;margin-top:2px;color:var(--muted)}
+.line-total{font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.line-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:end;min-width:0}
+.line-controls label{font-size:10px;letter-spacing:.03em;gap:3px}
+.line-controls input{min-height:44px;padding:6px;font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink);font-variant-numeric:tabular-nums;text-align:right}
+.qty{display:inline-flex;align-items:center}
+.qty button{min-width:44px;min-height:44px;padding:0;line-height:1;border-radius:4px 0 0 4px}
+.qty button:last-child{border-radius:0 4px 4px 0}
+.qty input{width:44px;min-height:44px;padding:4px;border-radius:0;border-left:0;border-right:0;text-align:center;font-size:12px}
+.remove{min-height:44px;padding:6px 8px;border-color:var(--border);color:var(--muted);font-size:11.5px}
+.floor{font-size:11px;color:var(--muted);line-height:1.4}
+.floor.adjusted{color:var(--warn-ink)}
+.totals{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--border);font-variant-numeric:tabular-nums}
+.totals-meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;color:var(--muted);font-size:12px}
+.grand{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px;font-size:20px;font-weight:700;color:var(--wine)}
+.client{display:grid;gap:8px;min-width:0}
+.client input,.validity input{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
+.validity{display:grid;gap:6px;min-width:0}
+.validity input{width:120px}
+.emit{width:100%;min-height:44px}
+.status{min-height:20px;color:var(--wine);font-size:12px;line-height:1.5}
+.issued{background:var(--ok-bg);border:1px solid var(--ok-border);border-radius:4px;padding:14px;display:grid;gap:8px;min-width:0}
+.issued-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.issued h4{color:var(--ok-ink);font-size:14px;font-weight:600}
+.issued-number{color:var(--wine);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.issued small{color:var(--ok-ink);font-size:12px;line-height:1.5;font-weight:400}
+.issued-actions{display:grid;gap:8px}
+.issued .quiet{min-height:44px;padding:8px 12px;border-color:var(--ok-border);color:var(--wine);font-size:12px;font-weight:600;background:var(--surface)}
+.history-list{list-style:none;padding:0;display:grid;gap:8px;min-width:0}
+.hist-card{border:1px solid var(--border);border-radius:4px;background:var(--surface);padding:10px;display:grid;gap:6px;min-width:0}
+.hist-card.voided{background:var(--page)}
+.hist-card.active{background:var(--tint);box-shadow:inset 3px 0 0 var(--wine)}
+.hist-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;min-width:0}
+.doc-link{display:inline-flex;align-items:center;min-height:44px;padding:4px 6px;border:0;background:none;color:var(--wine);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;text-align:left}
+.doc-link:hover{background:var(--tint)}
+.hist-card.voided .doc-link{color:var(--muted);text-decoration:line-through}
+.hist-main{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px;min-width:0}
+.hist-client{font-size:13px;font-weight:600}
+.hist-total{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.hist-meta{font-size:11.5px;color:var(--muted);line-height:1.4}
+.hist-motive{font-size:11.5px;color:var(--muted);line-height:1.4}
+.new-btn{width:100%;min-height:44px}
+.divider{height:1px;background:var(--border);display:block;margin:4px 0}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body><a class="skip" href="#main">Ir al contenido</a>
+<h1 class="sr-only">Proformas e historial de sucursal a 390 px</h1>
+<section class="dir-note" aria-label="Nota de la versión angosta">
+  <div class="row"><span class="tag">390 px</span><h2>Mostrador e historial en una columna</h2></div>
+  <p><strong>Estrategia:</strong> las tres direcciones colapsan a una columna: el catálogo y el historial se vuelven filas-card, la cotización queda debajo y el detalle del historial se abre en drawer a pantalla completa (ver tablero 04). <strong>Tradeoff:</strong> se pierde la comparación lado a lado y el primer desplazamiento es largo; a cambio, nada se desborda ni se superpone y cada control mide al menos 44 px. El catálogo propone 25/50/100 (la API hoy publica 10/25/50); el historial usa 10/25/50.</p>
+</section>
+
+<div class="mob-head">
+  <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Sucursal</small></div></div>
+  <span class="where">Sopocachi<br>Cuenta #12</span>
+</div>
+
+<div class="screen-sep"><span>Mostrador · #/proformas</span><i></i></div>
+<main id="main" aria-label="Mostrador e historial de proformas a 390 px">
+<div class="screen" aria-label="Mostrador de proformas">
+  <p class="crumb">Sucursal / Proformas</p>
+  <div class="heading">
+    <h2>Nueva proforma</h2>
+    <p>Se cotiza con los precios de Sopocachi y no por debajo del mínimo de cada producto. <strong>No descuenta stock.</strong></p>
+  </div>
+
+  <section class="panel" aria-labelledby="catalog-title">
+    <div class="panel-head">
+      <div>
+        <h3 id="catalog-title">Qué cotizar</h3>
+        <h4><span data-count-hint>128 productos en la lista · 50 en esta página</span></h4>
+      </div>
+      <span class="tag" data-page-tag>Página 1 de 3</span>
+    </div>
+    <p class="scope-note">Filtro por tipo, contadores y búsqueda sobre <strong>todo el catálogo</strong>, no sólo esta página.</p>
+    <fieldset class="kinds" aria-label="Filtrar por tipo de producto">
+      <button type="button" data-kind-tab="all" aria-pressed="true">Todas · 128</button>
+      <button type="button" data-kind-tab="battery" aria-pressed="false">Baterías · 84</button>
+      <button type="button" data-kind-tab="other" aria-pressed="false">Otros productos · 44</button>
+    </fieldset>
+    <label class="search-label" for="m-catalog-search">Buscar en el catálogo
+      <input id="m-catalog-search" type="search" placeholder="Marca, modelo o capacidad" autocomplete="off" data-catalog-search aria-describedby="m-search-hint">
+      <span class="search-hint" id="m-search-hint">Busca en todo el catálogo; el servidor devuelve las coincidencias.</span>
+    </label>
+
+    <ul class="cat-list" data-rows>
+      <li class="cat-card" data-entry data-kind="battery" data-search="luson 12v 100ah agm agm 100 ah">
+        <div class="cat-top">
+          <span class="cat-name"><strong>LUSON · 12V 100Ah AGM</strong><small>AGM · 100 Ah</small></span>
+          <span class="tag">Batería</span>
+        </div>
+        <div class="cat-row"><span class="cat-price">Bs 520.000,00</span><span class="cat-stock">8 disp. · Mín. Bs 470.000,00</span></div>
+        <button type="button" class="primary">Agregar a la proforma</button>
+      </li>
+      <li class="cat-card" data-entry data-kind="battery" data-search="luson 12v 75ah 75 ah">
+        <div class="cat-top">
+          <span class="cat-name"><strong>LUSON · 12V 75Ah</strong><small>75 Ah</small></span>
+          <span class="tag">Batería</span>
+        </div>
+        <div class="cat-row"><span class="cat-price">Bs 390.000,00</span><span class="cat-stock">15 disp. · Mín. Bs 350.000,00</span></div>
+        <button type="button" class="primary">Agregar a la proforma</button>
+      </li>
+      <li class="cat-card" data-entry data-kind="battery" data-search="luson 12v 7ah 7 ah">
+        <div class="cat-top">
+          <span class="cat-name"><strong>LUSON · 12V 7Ah</strong><small>7 Ah</small></span>
+          <span class="tag">Batería</span>
+        </div>
+        <div class="cat-row"><span class="cat-price">Bs 42.000,00</span><span class="cat-stock">60 disp. · Mín. Bs 38.000,00</span></div>
+        <button type="button" class="primary">Agregar a la proforma</button>
+      </li>
+      <li class="cat-card unpriced" data-entry data-kind="battery" data-search="hybrid ns40zl 35 ah">
+        <div class="cat-top">
+          <span class="cat-name"><strong>HYBRID · NS40ZL</strong><small>35 Ah</small><small class="blocked" id="m-no-price">Sin precio en Sopocachi. No se puede cotizar hasta que el Almacén lo cargue.</small></span>
+          <span class="tag">Batería</span>
+        </div>
+        <div class="cat-row"><span class="cat-price muted-price">Bs —</span><span class="cat-stock">4 disp.</span></div>
+        <button type="button" disabled aria-describedby="m-no-price">Agregar a la proforma</button>
+      </li>
+      <li class="cat-card" data-entry data-kind="other" data-search="agua acidulada envase 1 l">
+        <div class="cat-top">
+          <span class="cat-name"><strong>Agua acidulada</strong><small>Envase 1 L</small></span>
+          <span class="tag">Otro producto</span>
+        </div>
+        <div class="cat-row"><span class="cat-price">Bs 8.000,00</span><span class="cat-stock">24 disp. · Mín. Bs 7.000,00</span></div>
+        <button type="button" class="primary">Agregar a la proforma</button>
+      </li>
+      <li class="cat-card" data-entry data-kind="other" data-search="cargador 12v 10a">
+        <div class="cat-top">
+          <span class="cat-name"><strong>Cargador 12V 10A</strong><small>Cargador de taller</small></span>
+          <span class="tag">Otro producto</span>
+        </div>
+        <div class="cat-row"><span class="cat-price">Bs 185.000,00</span><span class="cat-stock">5 disp. · Mín. Bs 165.000,00</span></div>
+        <button type="button" class="primary">Agregar a la proforma</button>
+      </li>
+    </ul>
+
+    <div class="empty-state" data-no-results hidden>
+      <p><b>Sin resultados para esta búsqueda.</b> Se mantienen el término y el filtro; probá otra marca o modelo.</p>
+      <button type="button" data-clear-search>Limpiar búsqueda</button>
+    </div>
+
+    <nav class="pager" aria-label="Paginación del catálogo de la cotización">
+      <span class="range" data-range aria-live="polite">Mostrando <strong>1–50</strong> de <strong>128</strong> productos</span>
+      <div class="page-controls">
+        <label for="m-catalog-page-size">Por página</label>
+        <select id="m-catalog-page-size" data-page-size>
+          <option value="25">25</option>
+          <option value="50" selected>50</option>
+          <option value="100">100</option>
+        </select>
+        <button type="button" aria-label="Página anterior" data-prev disabled>‹ <span>Anterior</span></button>
+        <span class="pages" data-pages aria-label="Páginas del catálogo"></span>
+        <button type="button" aria-label="Página siguiente" data-next>Siguiente <span>›</span></button>
+      </div>
+    </nav>
+    <p class="hint">Propuesta de contrato: 25/50/100 por página y filtro <code>kind</code> con contadores del servidor; hoy la API publica 10/25/50.</p>
+  </section>
+
+  <section class="panel" aria-labelledby="quote-title">
+    <div class="panel-head">
+      <div>
+        <h3 id="quote-title">Cotización en curso</h3>
+        <h4>Sopocachi · precios y mínimos de esta sucursal</h4>
+      </div>
+      <span class="chip">64 líneas</span>
+    </div>
+    <div class="lines-wrap" role="region" aria-label="Líneas de la cotización, 64 en total" tabindex="0">
+      <ul class="lines">
+        <li class="line">
+          <div class="line-head"><span class="line-name"><strong>LUSON · 12V 100Ah AGM</strong><small>AGM · 100 Ah</small></span><span class="line-total">Bs 1.040.000,00</span></div>
+          <div class="line-controls">
+            <div class="qty" role="group" aria-label="Cantidad de LUSON 12V 100Ah AGM">
+              <button type="button" aria-label="Restar una unidad de LUSON 12V 100Ah AGM">−</button>
+              <input aria-label="Cantidad de LUSON 12V 100Ah AGM" inputmode="numeric" value="2">
+              <button type="button" aria-label="Sumar una unidad de LUSON 12V 100Ah AGM">+</button>
+            </div>
+            <label for="m-line-price-1">Precio unit.<input id="m-line-price-1" inputmode="decimal" value="520.000,00"></label>
+            <button type="button" class="remove" aria-label="Quitar LUSON 12V 100Ah AGM">Quitar</button>
+          </div>
+          <p class="floor">Mínimo autorizado Bs 470.000,00</p>
+        </li>
+        <li class="line">
+          <div class="line-head"><span class="line-name"><strong>LUSON · 12V 75Ah</strong><small>75 Ah</small></span><span class="line-total">Bs 1.560.000,00</span></div>
+          <div class="line-controls">
+            <div class="qty" role="group" aria-label="Cantidad de LUSON 12V 75Ah">
+              <button type="button" aria-label="Restar una unidad de LUSON 12V 75Ah">−</button>
+              <input aria-label="Cantidad de LUSON 12V 75Ah" inputmode="numeric" value="4">
+              <button type="button" aria-label="Sumar una unidad de LUSON 12V 75Ah">+</button>
+            </div>
+            <label for="m-line-price-2">Precio unit.<input id="m-line-price-2" inputmode="decimal" value="390.000,00"></label>
+            <button type="button" class="remove" aria-label="Quitar LUSON 12V 75Ah">Quitar</button>
+          </div>
+          <p class="floor">Mínimo autorizado Bs 350.000,00</p>
+        </li>
+        <li class="line">
+          <div class="line-head"><span class="line-name"><strong>TOYO · NS60L</strong><small>45 Ah</small></span><span class="line-total">Bs 300.000,00</span></div>
+          <div class="line-controls">
+            <div class="qty" role="group" aria-label="Cantidad de TOYO NS60L">
+              <button type="button" aria-label="Restar una unidad de TOYO NS60L">−</button>
+              <input aria-label="Cantidad de TOYO NS60L" inputmode="numeric" value="3">
+              <button type="button" aria-label="Sumar una unidad de TOYO NS60L">+</button>
+            </div>
+            <label for="m-line-price-3">Precio unit.<input id="m-line-price-3" inputmode="decimal" value="100.000,00"></label>
+            <button type="button" class="remove" aria-label="Quitar TOYO NS60L">Quitar</button>
+          </div>
+          <p class="floor adjusted">Mínimo autorizado Bs 100.000,00 · Bs 18.000,00 por debajo del sugerido</p>
+        </li>
+      </ul>
+    </div>
+    <p class="hint">Muestra las primeras líneas de <strong>64</strong>; el límite de la proforma es <strong>190 líneas</strong>. Desplazá la lista para ver el resto.</p>
+    <div class="totals">
+      <div class="totals-meta"><span>213 unidades</span><span>64 de 190 líneas</span></div>
+      <div class="grand"><span>Total cotizado</span><span>Bs 7.684.500,00</span></div>
+    </div>
+    <div class="client">
+      <label for="m-customer-name">Cliente<input id="m-customer-name" value="Ana Pérez" maxlength="120" autocomplete="off"></label>
+      <label for="m-customer-phone">Teléfono<input id="m-customer-phone" inputmode="tel" value="712 345 67" maxlength="40"></label>
+      <label for="m-customer-document">Documento<input id="m-customer-document" value="CI 4829301 LP" maxlength="40"></label>
+    </div>
+    <div class="validity">
+      <label for="m-validity">Válida por (días)<input id="m-validity" inputmode="numeric" value="15"></label>
+      <p class="range-note">Entre 1 y 365 días · por defecto 15.</p>
+      <div class="date-range"><span>Se emite hoy <b>06/12/2026</b></span><span>Vence <b>21/12/2026</b></span></div>
+    </div>
+    <p class="scope-note">Los precios quedan congelados al emitir. Emitir no reserva nada: la mercadería se reserva recién cuando se vende.</p>
+    <button type="button" class="primary emit">Emitir proforma y descargar PDF</button>
+    <p class="status" role="status">Listo para emitir. Todavía no se emitió nada.</p>
+
+    <section class="issued" aria-labelledby="m-issued-title">
+      <div class="issued-head">
+        <div><h4 id="m-issued-title">Proforma emitida</h4><small>Última emitida · 10:42</small></div>
+        <span class="pill ok">Emitida</span>
+      </div>
+      <span class="issued-number">PF-2-000011</span>
+      <small>Ana Pérez · Bs 7.684.500,00 · vence 21/12/2026</small>
+      <small>La proforma no es comprobante de venta: no cobra, no entrega y no reserva stock.</small>
+      <div class="issued-actions">
+        <a class="primary" href="/api/proformas/11/proforma.pdf" download>Descargar PDF</a>
+        <button type="button" class="quiet">Nueva proforma</button>
+      </div>
+    </section>
+  </section>
+</div>
+
+<div class="screen-sep"><span>Historial · #/proformas/historial</span><i></i></div>
+<section class="screen" aria-labelledby="m-history-title">
+  <p class="crumb">Sucursal / Proformas</p>
+  <div class="heading">
+    <h2 id="m-history-title">Historial de proformas</h2>
+    <p>Las proformas de Sopocachi, de la más nueva a la más vieja. Una anulada no se borra: queda con su motivo. <strong>No es comprobante de venta.</strong></p>
+  </div>
+  <button type="button" class="primary new-btn">Nueva proforma</button>
+
+  <section class="panel" aria-labelledby="m-list-title" id="m-history">
+    <div class="panel-head">
+      <div>
+        <h3 id="m-list-title">Proformas emitidas</h3>
+        <h4 data-history-hint>312 proformas · la búsqueda y el estado corren en el servidor</h4>
+      </div>
+      <span class="tag">10/25/50</span>
+    </div>
+    <fieldset class="kinds" aria-label="Filtrar proformas por estado">
+      <button type="button" data-status-tab="" aria-pressed="true">Todas</button>
+      <button type="button" data-status-tab="issued" aria-pressed="false">Vigentes</button>
+      <button type="button" data-status-tab="voided" aria-pressed="false">Anuladas</button>
+    </fieldset>
+    <label class="search-label" for="m-history-search">Buscar proforma
+      <input id="m-history-search" type="search" placeholder="Número o cliente" autocomplete="off" data-history-search aria-describedby="m-history-hint">
+      <span class="search-hint" id="m-history-hint">Busca en número, cliente, teléfono o documento de todo el historial.</span>
+    </label>
+
+    <ul class="history-list">
+      <li class="hist-card active" data-history-row data-status="issued" data-search="pf-2-000312 ana pérez 712 345 67 ci 4829301 lp">
+        <div class="hist-top">
+          <button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000312">PF-2-000312</button>
+          <span class="pill ok">Vigente</span>
+        </div>
+        <div class="hist-main"><span class="hist-client">Ana Pérez</span><span class="hist-total">Bs 7.684.500,00</span></div>
+        <p class="hist-meta">Emitida 06/12/2026 · vence 21/12/2026 · 64 líneas</p>
+      </li>
+      <li class="hist-card" data-history-row data-status="issued" data-search="pf-2-000311 ramiro quispe 705 118 42 ci 3920147 lp">
+        <div class="hist-top">
+          <button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000311">PF-2-000311</button>
+          <span class="pill ok">Vigente</span>
+        </div>
+        <div class="hist-main"><span class="hist-client">Ramiro Quispe</span><span class="hist-total">Bs 1.482.000,00</span></div>
+        <p class="hist-meta">Emitida 06/12/2026 · vence 21/12/2026 · 3 líneas</p>
+      </li>
+      <li class="hist-card voided" data-history-row data-status="voided" data-search="pf-2-000309 carlos gutiérrez se cotizó mal un precio">
+        <div class="hist-top">
+          <button type="button" class="doc-link" aria-label="Ver la proforma anulada PF-2-000309">PF-2-000309</button>
+          <span class="pill">Anulada</span>
+        </div>
+        <div class="hist-main"><span class="hist-client">Carlos Gutiérrez</span><span class="hist-total">Bs 520.000,00</span></div>
+        <p class="hist-meta">Emitida 05/12/2026 · vence 20/12/2026</p>
+        <p class="hist-motive">Motivo: Se cotizó mal un precio</p>
+      </li>
+      <li class="hist-card" data-history-row data-status="issued" data-search="pf-2-000305 jorge arce 704 127 39 ci 2910475 lp">
+        <div class="hist-top">
+          <button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000305">PF-2-000305</button>
+          <span class="pill ok">Vigente</span>
+        </div>
+        <div class="hist-main"><span class="hist-client">Jorge Arce</span><span class="hist-total">Bs 264.000,00</span></div>
+        <p class="hist-meta">Emitida 02/12/2026 · vence 17/12/2026 · <span style="color:var(--warn-ink);font-weight:600">Venció</span></p>
+      </li>
+    </ul>
+
+    <div class="empty-state" data-history-empty hidden>
+      <p><b>Sin proformas para esta consulta.</b> Se conservan estado y búsqueda.</p>
+      <button type="button" data-history-clear>Limpiar filtros</button>
+    </div>
+
+    <nav class="pager" aria-label="Paginación del historial de proformas">
+      <span class="range" data-history-range aria-live="polite">Mostrando <strong>1–25</strong> de <strong>312</strong> proformas</span>
+      <div class="page-controls">
+        <label for="m-history-page-size">Por página</label>
+        <select id="m-history-page-size" data-history-size>
+          <option value="10">10</option>
+          <option value="25" selected>25</option>
+          <option value="50">50</option>
+        </select>
+        <button type="button" aria-label="Página anterior" data-history-prev disabled>‹ <span>Anterior</span></button>
+        <span class="pages" data-history-pages aria-label="Páginas del historial"></span>
+        <button type="button" aria-label="Página siguiente" data-history-next>Siguiente <span>›</span></button>
+      </div>
+    </nav>
+    <p class="hint">Tocá el número para abrir el detalle en drawer a pantalla completa: ahí se descarga el PDF y se anula con motivo (1–200) y nota opcional (hasta 500).</p>
+  </section>
+</section>
+</main>
+
+<script>
+(function(){
+  var main = document.querySelector('#main');
+  var tabs = main.querySelectorAll('[data-kind-tab]');
+  var rows = main.querySelectorAll('[data-entry]');
+  var search = main.querySelector('[data-catalog-search]');
+  var clear = main.querySelector('[data-clear-search]');
+  var noResults = main.querySelector('[data-no-results]');
+  var range = main.querySelector('[data-range]');
+  var countHint = main.querySelector('[data-count-hint]');
+  var pageTag = main.querySelector('[data-page-tag]');
+  var pageSize = main.querySelector('[data-page-size]');
+  var pages = main.querySelector('[data-pages]');
+  var prev = main.querySelector('[data-prev]');
+  var next = main.querySelector('[data-next]');
+  var totals = { all: 128, battery: 84, other: 44 };
+  var names = { all: 'productos', battery: 'baterías', other: 'otros productos' };
+  var kind = 'all';
+  var page = 1;
+
+  function totalPages(){
+    return Math.max(1, Math.ceil(totals[kind] / Number(pageSize.value)));
+  }
+  function render(){
+    var query = (search.value || '').trim().toLowerCase();
+    var visible = 0;
+    rows.forEach(function(row){
+      var show = (kind === 'all' || row.dataset.kind === kind) && (query === '' || row.dataset.search.indexOf(query) !== -1);
+      row.hidden = !show;
+      if (show) visible++;
+    });
+    noResults.hidden = visible > 0;
+    var count = totalPages();
+    if (page > count) page = count;
+    var size = Number(pageSize.value);
+    var total = totals[kind];
+    if (query !== '') {
+      range.textContent = visible + ' coincidencia' + (visible === 1 ? '' : 's') + ' en la muestra · la búsqueda corre en todo el catálogo';
+    } else {
+      range.innerHTML = 'Mostrando <strong>' + ((page - 1) * size + 1) + '–' + Math.min(page * size, total) + '</strong> de <strong>' + total + '</strong> ' + names[kind];
+    }
+    pageTag.textContent = visible === 0 ? 'Sin resultados' : 'Página ' + page + ' de ' + count;
+    countHint.textContent = total + ' ' + (kind === 'all' ? 'productos' : kind === 'battery' ? 'baterías' : 'otros productos') + ' en la lista · ' + Math.min(size, total) + ' en esta página';
+    var buttons = '';
+    for (var i = 1; i <= count; i++) {
+      if (i === page) buttons += '<span class="current-page" aria-current="page">' + i + '</span>';
+      else buttons += '<button type="button" aria-label="Página ' + i + '" data-page="' + i + '">' + i + '</button>';
+    }
+    pages.innerHTML = buttons;
+    prev.disabled = page <= 1;
+    next.disabled = page >= count;
+  }
+  tabs.forEach(function(tab){
+    tab.addEventListener('click', function(){
+      kind = tab.dataset.kindTab;
+      page = 1;
+      tabs.forEach(function(other){ other.setAttribute('aria-pressed', String(other === tab)); });
+      render();
+    });
+  });
+  search.addEventListener('input', function(){ page = 1; render(); });
+  clear.addEventListener('click', function(){ search.value = ''; page = 1; render(); search.focus(); });
+  pageSize.addEventListener('change', function(){ page = 1; render(); });
+  pages.addEventListener('click', function(event){
+    var button = event.target.closest('[data-page]');
+    if (!button) return;
+    page = Number(button.dataset.page) || 1;
+    render();
+  });
+  prev.addEventListener('click', function(){ if (page > 1) { page--; render(); } });
+  next.addEventListener('click', function(){ if (page < totalPages()) { page++; render(); } });
+  render();
+
+  var history = document.querySelector('#m-history');
+  var hTabs = history.querySelectorAll('[data-status-tab]');
+  var hRows = history.querySelectorAll('[data-history-row]');
+  var hSearch = history.querySelector('[data-history-search]');
+  var hClear = history.querySelector('[data-history-clear]');
+  var hEmpty = history.querySelector('[data-history-empty]');
+  var hRange = history.querySelector('[data-history-range]');
+  var hHint = history.querySelector('[data-history-hint]');
+  var hSize = history.querySelector('[data-history-size]');
+  var hPages = history.querySelector('[data-history-pages]');
+  var hPrev = history.querySelector('[data-history-prev]');
+  var hNext = history.querySelector('[data-history-next]');
+  var hTotals = { '': 312, issued: 289, voided: 23 };
+  var hStatus = '';
+  var hPage = 1;
+
+  function hCount(){ return Math.max(1, Math.ceil(hTotals[hStatus] / Number(hSize.value))); }
+  function hRender(){
+    var query = (hSearch.value || '').trim().toLowerCase();
+    var visible = 0;
+    hRows.forEach(function(row){
+      var matchStatus = hStatus === '' || row.dataset.status === hStatus;
+      var matchQuery = query === '' || row.dataset.search.indexOf(query) !== -1;
+      row.hidden = !(matchStatus && matchQuery);
+      if (matchStatus && matchQuery) visible++;
+    });
+    hEmpty.hidden = visible > 0;
+    var count = hCount();
+    if (hPage > count) hPage = count;
+    var size = Number(hSize.value);
+    var total = hTotals[hStatus];
+    hHint.textContent = total + ' proformas · página ' + hPage + ' de ' + count + ' · búsqueda y estado en el servidor';
+    if (query !== '') {
+      hRange.textContent = visible + ' coincidencia' + (visible === 1 ? '' : 's') + ' en la muestra · la búsqueda corre en todo el historial';
+    } else {
+      hRange.innerHTML = 'Mostrando <strong>' + ((hPage - 1) * size + 1) + '–' + Math.min(hPage * size, total) + '</strong> de <strong>' + total + '</strong> proformas';
+    }
+    var buttons = '';
+    for (var i = 1; i <= Math.min(count, 8); i++) {
+      if (i === hPage) buttons += '<span class="current-page" aria-current="page">' + i + '</span>';
+      else buttons += '<button type="button" aria-label="Página ' + i + '" data-history-page="' + i + '">' + i + '</button>';
+    }
+    if (count > 8) buttons += '<span class="hint">… ' + count + '</span>';
+    hPages.innerHTML = buttons;
+    hPrev.disabled = hPage <= 1;
+    hNext.disabled = hPage >= count;
+  }
+  hTabs.forEach(function(tab){
+    tab.addEventListener('click', function(){
+      hStatus = tab.dataset.statusTab;
+      hPage = 1;
+      hTabs.forEach(function(other){ other.setAttribute('aria-pressed', String(other === tab)); });
+      hRender();
+    });
+  });
+  hSearch.addEventListener('input', function(){ hPage = 1; hRender(); });
+  hClear.addEventListener('click', function(){
+    hSearch.value = '';
+    hStatus = '';
+    hPage = 1;
+    hTabs.forEach(function(tab){ tab.setAttribute('aria-pressed', String(tab.dataset.statusTab === '')); });
+    hRender();
+  });
+  hSize.addEventListener('change', function(){ hPage = 1; hRender(); });
+  hPages.addEventListener('click', function(event){
+    var button = event.target.closest('[data-history-page]');
+    if (!button) return;
+    hPage = Number(button.dataset.historyPage) || 1;
+    hRender();
+  });
+  hPrev.addEventListener('click', function(){ if (hPage > 1) { hPage--; hRender(); } });
+  hNext.addEventListener('click', function(){ if (hPage < hCount()) { hPage++; hRender(); } });
+  hRender();
+})();
+</script>
+</body>
+</html>

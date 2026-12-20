@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Estados superpuestos de Proformas de sucursal y decisión S3: qué bloques pasan a modal o drawer (detalle del historial, anulación con motivo y nota, confirmación de emisión, selector de catálogo) y cuáles se quedan en la página, con la pantalla de historial, sus filtros de servidor, pager 10/25/50 y estados vacíos y de error.">
+<title>Proformas · Estados superpuestos y decisión de overlays · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;
+--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--reject-border:#CCAAAA;
+--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;--skeleton:#F2EEF0;--wine-border:#D9B3C1}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,h4,p,dl,dd,dt,ul,ol,fieldset,legend,table{margin:0}
+fieldset{border:0;padding:0;min-width:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:18px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600;line-height:1.35}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background-color .15s ease,border-color .15s ease,transform .10s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary,a.primary{background:var(--wine);border:1px solid var(--wine);color:var(--surface);font-weight:600}
+a.primary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 12px;border-radius:4px;text-decoration:none;font-size:13px;transition:background-color .15s ease,border-color .15s ease,transform .10s ease}
+button.primary:hover,a.primary:hover{background:var(--hover)}
+button.danger{background:var(--short-bg);border:1px solid var(--reject-border);color:var(--short-ink);font-weight:600}
+button.danger:hover{background:var(--short-border)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible,a.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+.is-focused{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+textarea{min-height:64px;resize:vertical}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:100;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:20;overflow-y:auto}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav.links{display:grid;gap:4px;margin-top:12px}
+nav.links a{display:flex;align-items:center;min-height:44px;padding:10px 12px;text-decoration:none;color:var(--ink);font-size:12px;font-weight:500;border-left:2px solid transparent}
+nav.links a:hover{background:var(--tint)}
+nav.links a.active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border);margin-top:12px}
+.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:15}
+.top strong{font-size:18px;font-weight:600}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
+.dir-note{display:grid;gap:6px;padding:12px 14px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--wine);border-radius:0 4px 4px 0;box-shadow:0 1px 2px #2421240D;margin-bottom:16px;max-width:1180px}
+.dir-note .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.dir-note .dir-title{font-size:14px;font-weight:600;line-height:1.35}
+.dir-note p{font-size:12.5px;color:var(--muted);max-width:118ch}
+.dir-note p strong{color:var(--ink);font-weight:600}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.heading{margin:8px 0 16px;max-width:90ch}
+.heading p{color:var(--muted);font-size:13px;margin-top:4px}
+.heading p strong{color:var(--ink)}
+.board{display:grid;gap:16px;max-width:1180px;min-width:0}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D;padding:24px;display:grid;gap:16px;align-content:start;min-width:0}
+.panel-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0}
+.panel-head h2{font-size:18px}
+.hint{color:var(--muted);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.hint strong{color:var(--ink)}
+.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.chip{display:inline-block;padding:3px 10px;background:var(--tint);border-radius:999px;color:var(--wine);font-size:11.5px;font-weight:600;white-space:nowrap}
+.pill{display:inline-block;padding:3px 10px;border:1px solid var(--border);border-radius:999px;background:var(--page);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.pill.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-ink)}
+.pill.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-ink)}
+.pill.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink)}
+.scope-note{padding:10px 12px;background:var(--tint);border-radius:4px;color:var(--wine);font-size:12.5px;line-height:1.55}
+.scope-note strong{font-weight:700}
+.scope-note.compact{font-size:12px;padding:8px 10px}
+/* Decision table */
+.decision-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.decision-table th{background:var(--page);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;text-align:left;padding:0 10px;height:40px;border-bottom:1px solid var(--border);white-space:nowrap}
+.decision-table td{padding:10px;border-bottom:1px solid var(--border);vertical-align:top;line-height:1.5}
+.decision-table tr:last-child td{border-bottom:0}
+.decision-table td:first-child{font-weight:600;white-space:nowrap;width:190px}
+.decision-table td:nth-child(2){color:var(--muted);width:170px}
+.decision-table td:nth-child(3){width:310px}
+.decision-table .stay{color:var(--ok-ink);font-weight:600}
+.decision-table .move{color:var(--wine);font-weight:600}
+/* History mock */
+.history-frame{display:grid;gap:14px;min-width:0}
+.history-title-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
+.history-title-row h3{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+.history-title-row p{font-size:13px;color:var(--muted);margin-top:4px;max-width:85ch}
+.history-title-row p strong{color:var(--ink)}
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;min-width:0}
+.kinds{display:flex;flex-wrap:wrap;gap:6px}
+.kinds button{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 12px;border:1px solid var(--border);color:var(--muted);font-size:12px;font-weight:500}
+.kinds button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine);color:var(--wine);font-weight:600}
+.search-label{display:grid;gap:4px;flex:1 1 280px;min-width:0}
+.search-label input{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
+.search-hint{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none;line-height:1.4}
+.table-wrap{overflow:auto;border:1px solid var(--border);border-radius:4px;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page);min-width:0}
+.history-wrap{max-height:430px}
+.history-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.history-table th{position:sticky;top:0;z-index:2;background:var(--page);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;text-align:left;padding:0 10px;height:40px;border-bottom:1px solid var(--border);white-space:nowrap}
+.history-table td{padding:6px 10px;height:44px;border-bottom:1px solid var(--border);vertical-align:middle;white-space:nowrap}
+.history-table tr:last-child td{border-bottom:0}
+.history-table tbody tr:hover td{background:var(--page)}
+.history-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.history-table tr.active td{background:var(--tint)}
+.history-table tr.active td:first-child{box-shadow:inset 3px 0 0 var(--wine)}
+.history-table tr.voided td{color:var(--muted)}
+.doc-link{display:inline-flex;align-items:center;min-height:44px;padding:4px 6px;border:0;background:none;color:var(--wine);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;text-align:left}
+.doc-link:hover{background:var(--tint)}
+.history-table tr.voided .doc-link{color:var(--muted);text-decoration:line-through}
+.history-table small{display:block;font-size:11px;color:var(--muted);line-height:1.35;white-space:normal;max-width:200px}
+.history-table .expired{color:var(--warn-ink);font-size:11px;font-weight:600;display:block;margin-top:2px}
+.pager{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.pager .range{font-size:12px;color:var(--muted);flex:1 1 230px}
+.pager .range strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.page-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.page-controls label{font-size:11px;letter-spacing:.04em}
+.page-controls select{width:auto;min-height:44px;padding:8px 28px 8px 10px;font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
+.page-controls button{min-height:44px;padding:8px 10px;font-size:12px}
+.page-controls .pages{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
+.page-controls .pages button{min-width:44px;min-height:44px;padding:8px 10px;font-variant-numeric:tabular-nums}
+.page-controls .current-page{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:8px 10px;background:var(--wine);color:var(--surface);border-radius:4px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.page-controls .ellipsis{padding:0 4px;color:var(--muted);font-size:12px}
+.empty-state{display:grid;gap:10px;justify-items:start;padding:14px;border:1px dashed var(--border);border-radius:4px;background:var(--page)}
+.empty-state p{font-size:13px;color:var(--muted)}
+.empty-state p b{color:var(--ink)}
+.empty-state button{min-height:44px;border-color:var(--muted)}
+/* Overlay cards */
+.overlay-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;max-width:1180px}
+.overlay-card{background:var(--surface);border:1px solid var(--border);border-radius:4px;box-shadow:0 1px 2px #2421240D;padding:16px;display:grid;gap:10px;min-width:0}
+.overlay-card.wide{grid-column:1/-1}
+.overlay-card h3{font-size:16px;font-weight:600}
+.overlay-card .cap{color:var(--muted);font-size:12px;line-height:1.55}
+.overlay-card .cap strong{color:var(--ink)}
+.stage{position:relative;height:660px;background:var(--page);border:1px solid var(--border);border-radius:4px;overflow:hidden;min-width:0}
+.stage.tall{height:700px}
+.stage.short{height:340px;display:flex;align-items:center;justify-content:center;padding:20px}
+.stage.auto{height:auto;padding:14px}
+.ghost{position:absolute;inset:0;padding:16px;display:grid;gap:10px;align-content:start}
+.ghost i{display:block;height:32px;background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.ghost i.sm{height:18px;width:42%}
+.ghost i.head{height:26px;width:64%;background:var(--tint);border-color:var(--wine-border)}
+.ghost .gtable{display:grid;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.ghost .gtable i{height:38px;border:0;border-radius:0;background:var(--surface)}
+.scrim{position:absolute;inset:0;background:rgb(36 33 36 / 45%)}
+.modal-wrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;z-index:2}
+.modal{display:flex;flex-direction:column;width:min(400px,100%);max-height:96%;gap:14px;padding:24px;background:var(--surface);border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);overflow:auto}
+.modal h2{font-size:18px}
+.modal-sub{color:var(--muted);font-size:12px;line-height:1.5;margin-top:4px}
+.modal-body{display:grid;gap:12px;color:var(--muted);font-size:13px;line-height:1.6;min-width:0}
+.modal-body p{margin:0}
+.modal-summary{display:grid;background:var(--page);border:1px solid var(--border);border-radius:4px;padding:0 10px;min-width:0}
+.modal-summary>div{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:7px 0;border-bottom:1px dashed var(--border);font-size:12.5px}
+.modal-summary>div:last-child{border-bottom:0}
+.modal-summary dt{color:var(--muted);font-size:12px}
+.modal-summary dd{margin:0;color:var(--ink);font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.modal-summary .total dd{color:var(--wine);font-size:20px;font-weight:700}
+.modal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+.modal-actions button,.modal-actions a{min-height:44px}
+.field-head{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.field-head .counter{font-size:11px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.void-field label{color:var(--short-ink)}
+.void-field textarea{border-color:var(--reject-border);min-height:84px}
+.void-field input{border-color:var(--muted)}
+.field-reason{color:var(--short-ink);font-size:12px;line-height:1.45}
+.status-note{min-height:18px;color:var(--wine);font-size:12px;font-weight:600}
+/* Drawer */
+.drawer{position:absolute;top:0;right:0;bottom:0;width:min(440px,100%);background:var(--surface);border-left:1px solid var(--border);box-shadow:0 20px 50px #24212433;display:flex;flex-direction:column;overflow:hidden;z-index:2;outline:none}
+.drawer-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid var(--border)}
+.drawer-head h2{margin:0;font-size:18px;font-weight:600;line-height:1.35}
+.drawer-head p{margin:4px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
+.drawer-close{flex-shrink:0;min-width:44px;min-height:44px;padding:0 10px;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--muted);font-size:16px;line-height:1}
+.drawer-close:hover{background:var(--tint);color:var(--wine)}
+.drawer-body{flex:1;min-height:0;overflow:auto;padding:24px;display:grid;gap:14px;align-content:start;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)}
+.drawer-foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;padding:16px 24px;border-top:1px solid var(--border);background:var(--page)}
+.drawer-foot button,.drawer-foot a{min-height:44px}
+.doc-code{color:var(--wine);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.drawer-head h2.doc-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:16px;font-weight:700;color:var(--wine);line-height:1.35}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0;padding:12px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.facts dt{color:var(--muted);font-size:11px;letter-spacing:.04em;text-transform:uppercase}
+.facts dd{margin:3px 0 0;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.detail-lines{display:grid;gap:8px}
+.detail-line{display:flex;justify-content:space-between;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--border);font-size:12.5px}
+.detail-line b{overflow-wrap:anywhere;font-weight:600}
+.detail-line small{display:block;margin-top:2px;font-size:11px;color:var(--muted)}
+.detail-total{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.detail-total span{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.detail-total b{color:var(--wine);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+/* Picker inside drawer */
+.pick-list{list-style:none;padding:0;display:grid;gap:8px}
+.pick{border:1px solid var(--border);border-radius:4px;padding:10px;display:grid;gap:8px;min-width:0}
+.pick-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;min-width:0}
+.pick-name{display:grid;gap:2px;min-width:0}
+.pick-name strong{font-size:12.5px;font-weight:600}
+.pick-name small{font-size:11px;color:var(--muted)}
+.pick-body{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.pick-figures{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;min-width:0}
+.pick-price{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pick-stock{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pick .row-add{min-height:44px;padding:8px 10px;font-size:11.5px;white-space:nowrap}
+/* Result */
+.issued{background:var(--ok-bg);border:1px solid var(--ok-border);border-radius:4px;padding:16px;display:grid;gap:8px;min-width:0;width:100%;max-width:520px}
+.issued-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.issued h2{color:var(--ok-ink);font-size:14px;font-weight:600}
+.issued-number{color:var(--wine);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.issued small{color:var(--ok-ink);font-size:12px;line-height:1.55;font-weight:400}
+.issued-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:2px}
+.issued .quiet{min-height:44px;padding:8px 12px;border-color:var(--ok-border);color:var(--wine);font-size:12px;font-weight:600;background:var(--surface)}
+/* State grid */
+.state-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;min-width:0}
+.state-card{background:var(--page);border:1px solid var(--border);border-radius:4px;padding:14px;display:grid;gap:10px;align-content:start;min-width:0}
+.state-card h4{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.state-body{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:12px;display:grid;gap:8px;min-width:0}
+.state-body p{font-size:12.5px;line-height:1.5;color:var(--muted)}
+.state-body p b{color:var(--ink)}
+.state-body .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+.state-body button{min-height:44px}
+.state-empty{border-style:dashed;background:var(--page);display:grid;gap:8px;justify-items:start;padding:12px;border-radius:4px}
+.state-empty p{font-size:12.5px;color:var(--muted)}
+.state-empty p b{color:var(--ink)}
+.problem{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;border:1px solid var(--short-border);border-radius:4px;background:var(--short-bg);color:var(--short-ink);font-size:12.5px;line-height:1.5}
+.problem button{min-height:44px;color:var(--short-ink);border-color:var(--reject-border);background:var(--surface)}
+.status-line{padding:10px 12px;background:var(--tint);border-radius:4px;color:var(--wine);font-size:12px;line-height:1.5}
+.skeleton{display:grid;gap:8px}
+.skeleton span{display:block;height:14px;border-radius:3px;background:var(--skeleton)}
+.skeleton span:nth-child(1){width:46%}.skeleton span:nth-child(2){width:88%}.skeleton span:nth-child(3){width:72%}.skeleton span:nth-child(4){width:60%}
+@keyframes received-skeleton-pulse{0%,100%{opacity:1}50%{opacity:.55}}
+@media(prefers-reduced-motion:no-preference){.skeleton span{animation:received-skeleton-pulse 1.4s ease-in-out infinite}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+@media(max-width:1200px){.overlay-grid{grid-template-columns:minmax(0,1fr)}.state-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:767px){aside.nav{display:none}.top{left:0;padding:0 16px}main{margin-left:0;padding:72px 16px 32px}.panel{padding:16px}.state-grid{grid-template-columns:minmax(0,1fr)}.drawer{width:100%;border-left:0}.drawer-head,.drawer-body,.drawer-foot{padding:16px}.drawer-foot button,.drawer-foot a{flex:1 1 100%}.modal{padding:16px}.modal-actions button,.modal-actions a{flex:1 1 100%}.facts{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body><a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Gestión de inventario</small></div></div>
+    <nav class="links" aria-label="Navegación principal">
+      <a href="#/inventario">Inventario</a>
+      <a href="#/transferencias">Transferencias</a>
+      <a href="#/ingresos">Ingresos</a>
+      <a href="#/punto-de-venta">Punto de venta</a>
+      <a href="#/historial-de-ventas">Historial de ventas</a>
+      <a class="active" aria-current="page" href="#/proformas">Proformas</a>
+      <a href="#/proformas/historial">Historial de proformas</a>
+      <a href="#/compras">Compras</a>
+      <a href="#/caja">Caja</a>
+      <a href="#/metricas">Métricas</a>
+    </nav>
+  </div>
+  <div class="identity"><strong>Sopocachi</strong><small>Sucursal · Cuenta #12</small></div>
+</aside>
+<header class="top"><strong>Proformas</strong><span>Sopocachi / Estados superpuestos</span></header>
+<main id="main">
+  <section class="dir-note" aria-label="Nota del tablero de estados">
+    <div class="row"><span class="tag">Estados · S3</span><p class="dir-title">Familia de overlays y decisión de bloques</p></div>
+    <p><strong>Estrategia:</strong> un solo tablero reúne las pantallas superpuestas del mostrador y del historial, más la decisión explícita de qué bloque de hoy pasa a modal o drawer y cuál se queda en la página. <strong>Tradeoff:</strong> es una referencia de estados con datos fijos, no un flujo completo en uso; cada pieza usa las primitivas de <code>overlay.css</code> (modal de 400 px, drawer de 440 px, fondo <code>rgb(36 33 36 / 45%)</code>, foco visible y movimiento apagado con <code>prefers-reduced-motion</code>).</p>
+    <p><strong>Semántica del catálogo en el cajón:</strong> el filtro por tipo y los contadores cubren todo el catálogo, no la página cargada. La propuesta es sumar <code>kind</code>, totales por tipo y <code>page_size=100</code> al contrato (hoy publica 10/25/50); el historial ya pagina y filtra en el servidor con 10/25/50.</p>
+  </section>
+
+  <p class="crumb">Sucursal / Proformas / Estados superpuestos</p>
+  <div class="heading">
+    <h1>Estados superpuestos y decisión de overlays</h1>
+    <p>Qué bloque de hoy pasa a modal o drawer, cuál se queda en la página y por qué; la pantalla de historial con búsqueda, estado y pager de servidor; y los estados vacíos, de error, de carga y de emisión. <strong>El papel no se toca (S5):</strong> «Descargar PDF» sigue apuntando a <code>/api/proformas/{id}/proforma.pdf</code> y la descarga queda igual.</p>
+  </div>
+
+  <div class="board">
+    <section class="panel" aria-labelledby="decision-title">
+      <div class="panel-head">
+        <div>
+          <h2 id="decision-title">Decisión S3 · qué bloque pasa a overlay y qué se queda en la página</h2>
+          <p class="hint">Cada fila nombra el bloque que hoy vive inline en <code>ui.tsx</code> o <code>ProformaHistory.tsx</code>, la decisión propuesta y la razón.</p>
+        </div>
+        <span class="tag">7 bloques evaluados · S3</span>
+      </div>
+      <table class="decision-table">
+        <caption class="sr-only">Decisión de qué bloques de proformas pasan a modal o drawer y cuáles se quedan en la página</caption>
+        <thead><tr><th scope="col">Bloque de hoy</th><th scope="col">Hoy</th><th scope="col">Propuesta</th><th scope="col">Razón</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>Selector de catálogo</td>
+            <td>Tarjetas inline en <code>#/proformas</code></td>
+            <td><span class="stay">Se queda en página</span> en 01 y 02 (tabla o banda densa, con scroll). En 03 es <span class="move">drawer lateral</span> de 480 px con búsqueda, tipo, contadores y pager.</td>
+            <td>Escanear 50–100+ baterías y agregar muchas seguidas necesita filas densas y el documento a la vista; un modal esconde el contexto. El drawer sólo gana cuando el documento es la pantalla y el catálogo se consulta a demanda.</td>
+          </tr>
+          <tr>
+            <td>Cotización en curso</td>
+            <td>Rail inline de 380 px</td>
+            <td><span class="stay">Se queda en la página</span> siempre, como documento (<code>COTIZACIÓN EN CURSO</code>).</td>
+            <td>Es el documento que se está armando: líneas, total, cliente, validez y emitir deben verse mientras se elige. Un overlay taparía el objeto de trabajo.</td>
+          </tr>
+          <tr>
+            <td>Detalle del historial</td>
+            <td>Aside fijo de 380 px</td>
+            <td><span class="move">Pasa a drawer lateral</span> de 440 px (100% en 390), con foco atrapado y retorno al número que lo abrió.</td>
+            <td>La lista necesita el ancho para 10/25/50 filas; el drawer conserva el contexto de la lista sin restar una columna fija y en angosto ocupa toda la pantalla.</td>
+          </tr>
+          <tr>
+            <td>Anulación (motivo y nota)</td>
+            <td>Fieldset inline dentro del detalle</td>
+            <td><span class="move">Pasa a ConfirmModal</span> de 400 px: motivo obligatorio 1–200, nota opcional ≤500, confirmación con acción roja.</td>
+            <td>Es irreversible sobre un documento numerado: el modal concentra la atención, exige motivo no vacío, cancela con Escape y devuelve foco a «Anular». No se anula a ciegas ni de paso.</td>
+          </tr>
+          <tr>
+            <td>Confirmación de emisión</td>
+            <td>Botón directo, sin confirmar</td>
+            <td><span class="move">Pasa a ConfirmModal</span> de 400 px con resumen de cliente, validez, líneas (hasta 190) y total.</td>
+            <td>La emisión numera y congela precios: conviene revisar antes del POST y recordar que no reserva stock. Evita emitir por un teclado accidental.</td>
+          </tr>
+          <tr>
+            <td>Resultado emitido</td>
+            <td>Reemplaza el rail inline</td>
+            <td><span class="stay">Se queda en la página</span>: reemplaza el bloque de cotización con número y «Descargar PDF».</td>
+            <td>Es el estado siguiente y la descarga es la acción principal; abrir otro overlay sumaría un clic sin ninguna decisión.</td>
+          </tr>
+          <tr>
+            <td>Búsqueda, filtros y pager</td>
+            <td>Inline junto a la lista</td>
+            <td><span class="stay">Se quedan en la página</span>, junto a resultados, con total real y filtro activo.</td>
+            <td>Deben estar siempre a mano y decir qué parte del catálogo o historial miran; moverlos a un modal suma fricción a cada consulta.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel" aria-labelledby="history-title" id="history">
+      <div class="panel-head">
+        <div>
+          <h2 id="history-title">Historial de proformas · <code>#/proformas/historial</code></h2>
+          <p class="hint">Lista densa con búsqueda y filtro de estado resueltos en el servidor, pager 10/25/50 y el detalle en drawer (tarjeta siguiente) con su anulación en modal. Una proforma anulada no se borra: queda con su motivo.</p>
+        </div>
+      </div>
+      <div class="history-frame">
+        <div class="history-title-row">
+          <div>
+            <small style="letter-spacing:.04em;text-transform:uppercase;font-weight:600">Sucursal / Proformas</small>
+            <h3>Historial de proformas</h3>
+            <p>Las proformas de Sopocachi, de la más nueva a la más vieja. Una proforma anulada no se borra: queda en la lista con su motivo. Una proforma no es comprobante de venta: no cobra, no entrega y no reserva stock.</p>
+          </div>
+          <button type="button" class="primary" style="min-height:44px">Nueva proforma</button>
+        </div>
+        <div class="filters">
+          <fieldset class="kinds" aria-label="Filtrar proformas por estado">
+            <button type="button" data-status-tab="" aria-pressed="true">Todas</button>
+            <button type="button" data-status-tab="issued" aria-pressed="false">Vigentes</button>
+            <button type="button" data-status-tab="voided" aria-pressed="false">Anuladas</button>
+          </fieldset>
+          <label class="search-label" for="history-search">Buscar proforma
+            <input id="history-search" type="search" placeholder="Número o cliente" autocomplete="off" data-history-search aria-describedby="history-search-hint">
+            <span class="search-hint" id="history-search-hint">Busca en número, cliente, teléfono o documento de todo el historial; no esconde filas cargadas.</span>
+          </label>
+        </div>
+        <div class="table-wrap history-wrap" role="region" aria-label="Lista de proformas emitidas" tabindex="0">
+          <table class="history-table">
+            <caption class="sr-only">Proformas de Sopocachi, de la más nueva a la más vieja, con emisión, cliente, total, vencimiento y estado</caption>
+            <thead><tr><th scope="col">Número</th><th scope="col">Emitida</th><th scope="col">Cliente</th><th scope="col" class="num">Total</th><th scope="col">Vence</th><th scope="col">Estado</th></tr></thead>
+            <tbody>
+              <tr class="active" data-history-row data-status="issued" data-search="pf-2-000312 pf-2-000312 ana pérez 712 345 67 ci 4829301 lp">
+                <td><button type="button" class="doc-link" aria-pressed="true" aria-label="Ver la proforma PF-2-000312">PF-2-000312</button></td>
+                <td>06/12/2026</td><td>Ana Pérez</td><td class="num">Bs 7.684.500,00</td><td>21/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000311 ramiro quispe 705 118 42 ci 3920147 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000311">PF-2-000311</button></td>
+                <td>06/12/2026</td><td>Ramiro Quispe</td><td class="num">Bs 1.482.000,00</td><td>21/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000310 jhovana mamani 789 220 15 ci 5104832 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000310">PF-2-000310</button></td>
+                <td>05/12/2026</td><td>Jhovana Mamani</td><td class="num">Bs 936.000,00</td><td>20/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+              <tr class="voided" data-history-row data-status="voided" data-search="pf-2-000309 carlos gutiérrez 720 441 90 ci 2841903 lp se cotizó mal un precio">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma anulada PF-2-000309">PF-2-000309</button><small>Motivo: Se cotizó mal un precio</small></td>
+                <td>05/12/2026</td><td>Carlos Gutiérrez</td><td class="num">Bs 520.000,00</td><td>20/12/2026</td><td><span class="pill">Anulada</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000308 lucía flores 761 503 28 ci 4510287 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000308">PF-2-000308</button></td>
+                <td>04/12/2026</td><td>Lucía Flores</td><td class="num">Bs 2.310.000,00</td><td>19/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000307 mario choque 798 310 64 ci 3671209 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000307">PF-2-000307</button></td>
+                <td>04/12/2026</td><td>Mario Choque</td><td class="num">Bs 348.000,00</td><td>19/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000306 verónica calani 715 880 12 ci 4902166 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000306">PF-2-000306</button></td>
+                <td>03/12/2026</td><td>Verónica Calani</td><td class="num">Bs 1.040.000,00</td><td>18/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000305 jorge arce 704 127 39 ci 2910475 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000305">PF-2-000305</button></td>
+                <td>02/12/2026</td><td>Jorge Arce</td><td class="num">Bs 264.000,00</td><td>17/12/2026</td><td><span class="pill ok">Vigente</span><span class="expired">Venció</span></td>
+              </tr>
+              <tr class="voided" data-history-row data-status="voided" data-search="pf-2-000304 rosa camacho 782 614 03 ci 3184502 lp el cliente no la aceptó">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma anulada PF-2-000304">PF-2-000304</button><small>Motivo: El cliente no la aceptó</small></td>
+                <td>02/12/2026</td><td>Rosa Camacho</td><td class="num">Bs 780.000,00</td><td>17/12/2026</td><td><span class="pill">Anulada</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000303 diego ticona 733 402 51 ci 4290631 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000303">PF-2-000303</button></td>
+                <td>01/12/2026</td><td>Diego Ticona</td><td class="num">Bs 1.650.000,00</td><td>16/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000302 elena vargas 758 990 24 ci 4029817 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000302">PF-2-000302</button></td>
+                <td>01/12/2026</td><td>Elena Vargas</td><td class="num">Bs 192.000,00</td><td>16/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+              <tr data-history-row data-status="issued" data-search="pf-2-000301 pablo mendoza 790 115 67 ci 4812390 lp">
+                <td><button type="button" class="doc-link" aria-label="Ver la proforma PF-2-000301">PF-2-000301</button></td>
+                <td>30/11/2026</td><td>Pablo Mendoza</td><td class="num">Bs 374.000,00</td><td>15/12/2026</td><td><span class="pill ok">Vigente</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="empty-state" data-history-empty hidden>
+          <p><b>Sin proformas para esta consulta.</b> Se conservan el estado y la búsqueda; ampliá el filtro o limpiá la búsqueda.</p>
+          <button type="button" data-history-clear>Limpiar filtros</button>
+        </div>
+        <nav class="pager" aria-label="Paginación del historial de proformas">
+          <span class="range" data-history-range aria-live="polite">Mostrando <strong>1–25</strong> de <strong>312</strong> proformas</span>
+          <div class="page-controls">
+            <label for="history-page-size">Proformas por página</label>
+            <select id="history-page-size" data-history-size>
+              <option value="10">10</option>
+              <option value="25" selected>25</option>
+              <option value="50">50</option>
+            </select>
+            <button type="button" aria-label="Página anterior" data-history-prev disabled>‹ <span>Anterior</span></button>
+            <span class="pages" data-history-pages aria-label="Páginas del historial"></span>
+            <button type="button" aria-label="Página siguiente" data-history-next>Siguiente <span>›</span></button>
+          </div>
+        </nav>
+        <p class="hint">Búsqueda, estado y pager se resuelven en el servidor: <code>GET /api/proformas</code> publica 10/25/50 (defecto 25) y devuelve el total real de la consulta junto con la página. El número abre el detalle en drawer (tarjeta siguiente).</p>
+      </div>
+    </section>
+
+    <div class="overlay-grid">
+      <article class="overlay-card" aria-labelledby="card-picker">
+        <h3 id="card-picker">Selector de catálogo · drawer lateral</h3>
+        <p class="cap"><strong>Propuesto en la dirección 03</strong> (y para el Almacén que elige la lista de una sucursal): drawer de 440 px con búsqueda, tipo, contadores sobre todo el catálogo y pager. No reemplaza la tabla de 01/02 porque ahí el catálogo es la tarea principal.</p>
+        <div class="stage">
+          <div class="ghost" aria-hidden="true"><i class="head"></i><i></i><i class="sm"></i><div class="gtable"><i></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="scrim" aria-hidden="true"></div>
+          <div class="drawer" role="group" aria-label="Selector de catálogo en drawer">
+            <div class="drawer-head">
+              <div><h2>Qué cotizar</h2><p>128 productos · 50 en esta página · cajón abierto</p></div>
+              <button type="button" class="drawer-close" aria-label="Cerrar el selector de catálogo">×</button>
+            </div>
+            <div class="drawer-body">
+              <p class="scope-note compact">El filtro y los contadores cubren <strong>todo el catálogo de Sopocachi</strong>, no sólo la página visible.</p>
+              <fieldset class="kinds" aria-label="Filtrar por tipo de producto">
+                <button type="button" aria-pressed="true">Todas · 128</button>
+                <button type="button" aria-pressed="false">Baterías · 84</button>
+                <button type="button" aria-pressed="false">Otros productos · 44</button>
+              </fieldset>
+              <label class="search-label" for="picker-search">Buscar en el catálogo
+                <input id="picker-search" type="search" placeholder="Marca, modelo o capacidad" autocomplete="off">
+                <span class="search-hint">Busca en marca, modelo o nombre de todo el catálogo.</span>
+              </label>
+              <ul class="pick-list">
+                <li class="pick">
+                  <div class="pick-head"><span class="pick-name"><strong>LUSON · 12V 100Ah AGM</strong><small>AGM · 100 Ah · Batería</small></span><span class="tag">Batería</span></div>
+                  <div class="pick-body"><div class="pick-figures"><span class="pick-price">Bs 520.000,00</span><span class="pick-stock">8 disp. · Mín. Bs 470.000,00</span></div><button type="button" class="primary row-add">Agregar a la proforma</button></div>
+                </li>
+                <li class="pick">
+                  <div class="pick-head"><span class="pick-name"><strong>LUSON · 12V 75Ah</strong><small>75 Ah · Batería</small></span><span class="tag">Batería</span></div>
+                  <div class="pick-body"><div class="pick-figures"><span class="pick-price">Bs 390.000,00</span><span class="pick-stock">15 disp. · Mín. Bs 350.000,00</span></div><button type="button" class="primary row-add">Agregar a la proforma</button></div>
+                </li>
+                <li class="pick">
+                  <div class="pick-head"><span class="pick-name"><strong>Agua acidulada</strong><small>Envase 1 L · Otro producto</small></span><span class="tag">Otro producto</span></div>
+                  <div class="pick-body"><div class="pick-figures"><span class="pick-price">Bs 8.000,00</span><span class="pick-stock">24 disp. · Mín. Bs 7.000,00</span></div><button type="button" class="primary row-add">Agregar a la proforma</button></div>
+                </li>
+              </ul>
+              <nav class="pager" aria-label="Paginación del catálogo en el drawer">
+                <span class="range">Mostrando <strong>1–50</strong> de <strong>128</strong> productos</span>
+                <div class="page-controls">
+                  <label for="picker-size">Por página</label>
+                  <select id="picker-size"><option>25</option><option selected>50</option><option>100</option></select>
+                  <button type="button" aria-label="Página anterior" disabled>‹</button>
+                  <span class="pages"><span class="current-page" aria-current="page">1</span><button type="button" aria-label="Página 2">2</button><button type="button" aria-label="Página 3">3</button></span>
+                  <button type="button" aria-label="Página siguiente">›</button>
+                </div>
+              </nav>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="overlay-card" aria-labelledby="card-detail">
+        <h3 id="card-detail">Detalle del historial · drawer lateral</h3>
+        <p class="cap"><strong>Pasa a drawer</strong> desde el aside fijo de 380 px: el drawer da el mismo contexto sin restar ancho a la tabla y en 390 ocupa toda la pantalla. Atrapa foco, Escape cierra y el foco vuelve al número que lo abrió.</p>
+        <div class="stage tall">
+          <div class="ghost" aria-hidden="true"><i class="head"></i><i class="sm"></i><div class="gtable"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="scrim" aria-hidden="true"></div>
+          <div class="drawer" role="group" aria-label="Detalle de la proforma PF-2-000312 en drawer">
+            <div class="drawer-head">
+              <div><h2 class="doc-code">PF-2-000312</h2><p>Emitida por Sopocachi · 06/12/2026 10:42</p></div>
+              <button type="button" class="drawer-close" aria-label="Cerrar el detalle de la proforma">×</button>
+            </div>
+            <div class="drawer-body">
+              <div class="row" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="hint">Documento de la sucursal</span><span class="pill ok">Vigente</span></div>
+              <dl class="facts">
+                <div><dt>Emitida</dt><dd>06/12/2026</dd></div>
+                <div><dt>Vence</dt><dd>21/12/2026</dd></div>
+                <div><dt>Cliente</dt><dd>Ana Pérez</dd></div>
+                <div><dt>Documento</dt><dd>CI 4829301 LP</dd></div>
+                <div><dt>Teléfono</dt><dd>712 345 67</dd></div>
+                <div><dt>Líneas</dt><dd>64 de 190</dd></div>
+              </dl>
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px"><h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600">Líneas</h3><small>64 líneas · scroll</small></div>
+                <div class="detail-lines" role="region" aria-label="Líneas de la proforma PF-2-000312" tabindex="0" style="max-height:176px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)">
+                  <div class="detail-line"><div><b>2 × LUSON · 12V 100Ah AGM</b><small>Bs 520.000,00 cada uno · mínimo Bs 470.000,00</small></div><span class="num">Bs 1.040.000,00</span></div>
+                  <div class="detail-line"><div><b>4 × LUSON · 12V 75Ah</b><small>Bs 390.000,00 cada uno · mínimo Bs 350.000,00</small></div><span class="num">Bs 1.560.000,00</span></div>
+                  <div class="detail-line"><div><b>12 × LUSON · 12V 7Ah</b><small>Bs 42.000,00 cada uno · mínimo Bs 38.000,00</small></div><span class="num">Bs 504.000,00</span></div>
+                  <div class="detail-line"><div><b>3 × TOYO · NS60L</b><small>Bs 100.000,00 cada uno · mínimo Bs 100.000,00</small></div><span class="num">Bs 300.000,00</span></div>
+                </div>
+              </div>
+              <div class="detail-total"><span>Total cotizado</span><b>Bs 7.684.500,00</b></div>
+              <p class="hint">La proforma no es comprobante de venta: no cobra, no entrega y no reserva stock.</p>
+            </div>
+            <div class="drawer-foot">
+              <button type="button" class="danger" style="min-height:44px">Anular</button>
+              <a class="primary" href="/api/proformas/312/proforma.pdf" download>Descargar PDF</a>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="overlay-card" aria-labelledby="card-void">
+        <h3 id="card-void">Anulación · ConfirmModal con motivo 1–200 y nota ≤500</h3>
+        <p class="cap"><strong>Pasa a modal</strong> desde el fieldset inline: motivo obligatorio (input con sugerencias), nota opcional con tope 500, contador visible y confirmación roja que se deshabilita si falta el motivo. No se borra nada; el PDF se descarga igual.</p>
+        <div class="stage">
+          <div class="ghost" aria-hidden="true"><i class="head"></i><i class="sm"></i><div class="gtable"><i></i><i></i><i></i><i></i></div></div>
+          <div class="scrim" aria-hidden="true"></div>
+          <div class="modal-wrap">
+            <div class="modal" id="void-modal" role="group" aria-label="Modal de anulación de proforma">
+              <div>
+                <h2>Anular esta proforma</h2>
+                <p class="modal-sub">PF-2-000312 · Ana Pérez · Bs 7.684.500,00</p>
+              </div>
+              <div class="modal-body">
+                <p>Queda anulada y sigue en el historial con su motivo. No se borra nada.</p>
+                <div class="void-field">
+                  <label for="void-motive">
+                    <span class="field-head"><span>Motivo</span><span class="counter" data-motive-counter>22/200</span></span>
+                    <input id="void-motive" list="void-motives" value="Se cotizó mal un precio" maxlength="200" autocomplete="off" data-void-motive aria-describedby="void-helper">
+                  </label>
+                  <datalist id="void-motives">
+                    <option value="El cliente no la aceptó"></option>
+                    <option value="Se cotizó mal un precio"></option>
+                    <option value="Se cargaron productos equivocados"></option>
+                    <option value="La proforma venció antes de la venta"></option>
+                  </datalist>
+                </div>
+                <div class="void-field">
+                  <label for="void-note">
+                    <span class="field-head"><span>Nota (opcional)</span><span class="counter" data-note-counter>72/500</span></span>
+                    <textarea id="void-note" maxlength="500" data-void-note aria-describedby="void-helper">Se cargó la lista anterior; se emite de nuevo con el precio correcto.</textarea>
+                  </label>
+                </div>
+                <p class="hint" id="void-helper">El motivo es obligatorio: entre 1 y 200 caracteres. La nota lleva hasta 500.</p>
+                <p class="field-reason" data-motive-reason role="alert" hidden>Escribí el motivo de la anulación: entre 1 y 200 caracteres.</p>
+                <p class="status-note" data-void-status role="status" aria-live="polite"></p>
+              </div>
+              <div class="modal-actions">
+                <button type="button" data-void-cancel style="min-height:44px">Cancelar</button>
+                <button type="button" class="danger" data-void-confirm style="min-height:44px">Confirmar anulación</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="overlay-card" aria-labelledby="card-emit">
+        <h3 id="card-emit">Confirmación de emisión · ConfirmModal con resumen</h3>
+        <p class="cap"><strong>Pasa a modal</strong> aunque hoy emite directo: resume cliente, líneas (máx. 190), validez, total y el aviso de que no reserva stock antes de numerar y congelar precios. Confirmar ejecuta el mismo POST y la descarga de siempre.</p>
+        <div class="stage">
+          <div class="ghost" aria-hidden="true"><i class="head"></i><i class="sm"></i><div class="gtable"><i></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="scrim" aria-hidden="true"></div>
+          <div class="modal-wrap">
+            <div class="modal" role="group" aria-label="Modal de confirmación de emisión">
+              <div>
+                <h2>Emitir proforma</h2>
+                <p class="modal-sub">Revisá el resumen antes de emitir: la proforma se numera y queda en el historial.</p>
+              </div>
+              <div class="modal-body">
+                <dl class="modal-summary">
+                  <div><dt>Para</dt><dd>Sopocachi</dd></div>
+                  <div><dt>Cliente</dt><dd>Ana Pérez</dd></div>
+                  <div><dt>Documento</dt><dd>CI 4829301 LP</dd></div>
+                  <div><dt>Líneas</dt><dd>64 (máximo 190)</dd></div>
+                  <div><dt>Validez</dt><dd>15 días · vence 21/12/2026</dd></div>
+                  <div class="total"><dt>Total cotizado</dt><dd>Bs 7.684.500,00</dd></div>
+                </dl>
+                <p class="scope-note compact">Los precios quedan congelados al emitir. Emitir no reserva stock: no cobra, no entrega y no descuenta. La descarga del PDF se inicia al confirmar.</p>
+              </div>
+              <div class="modal-actions">
+                <button type="button" style="min-height:44px">Cancelar</button>
+                <button type="button" class="primary" style="min-height:44px">Emitir proforma y descargar PDF</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="overlay-card" aria-labelledby="card-result">
+        <h3 id="card-result">Resultado emitido · se queda en la página</h3>
+        <p class="cap"><strong>Se queda en página</strong>: reemplaza el bloque de cotización con el número, el vencimiento y «Descargar PDF» como acción principal. No hay otro overlay. El foco visible se muestra en el enlace principal.</p>
+        <div class="stage short">
+          <section class="issued" aria-label="Proforma emitida">
+            <div class="issued-head">
+              <div><h2>Proforma emitida</h2><small>Emitida por Sopocachi · 10:42</small></div>
+              <span class="pill ok">Emitida</span>
+            </div>
+            <span class="issued-number">PF-2-000012</span>
+            <small>Ana Pérez · Bs 7.684.500,00 · vence 21/12/2026</small>
+            <div class="issued-actions">
+              <a class="primary is-focused" href="/api/proformas/12/proforma.pdf" download>Descargar PDF</a>
+              <button type="button" class="quiet">Nueva proforma</button>
+            </div>
+            <small style="color:#047857">La proforma no es comprobante de venta: no cobra, no entrega y no reserva stock.</small>
+          </section>
+        </div>
+      </article>
+
+      <article class="overlay-card" aria-labelledby="card-noscope">
+        <h3 id="card-noscope">Qué no cambia · el papel queda intacto (S5)</h3>
+        <p class="cap"><strong>Descarga y PDF sin cambios:</strong> el enlace «Descargar PDF» sigue siendo <code>/api/proformas/{id}/proforma.pdf</code> y se descarga igual desde el resultado emitido y desde el detalle del historial, incluso si la proforma está anulada. No se toca <code>apps/api/internal/proforma/</code>, <code>apps/api/internal/paper/</code>, <code>design/proformas/04-proforma-a4.html</code> ni el endpoint del PDF.</p>
+        <div class="stage auto">
+          <div class="scope-note compact"><strong>Regla de la familia:</strong> los modales y drawers son la misma primitiva de <code>overlay.css</code> (modal 400 px; drawer 440 px; fondo atenuado; foco atrapado y devuelto; Escape cierra; movimiento apagado con <code>prefers-reduced-motion</code>). Los bloques que se quedan en la página conservan su lugar junto al trabajo y nunca se duplican dentro de un overlay.</div>
+        </div>
+      </article>
+
+      <article class="overlay-card wide" aria-labelledby="card-states">
+        <h3 id="card-states">Estados vacíos, sin resultados, de carga y de error</h3>
+        <p class="cap">Cada estado conserva lo que el operador escribió y ofrece la salida que corresponde. El vacío del catálogo es distinto de una búsqueda sin coincidencias; el error dice si se registró algo y ofrece reintentar; el estado sin precio explica por qué el botón está deshabilitado.</p>
+        <div class="state-grid">
+          <div class="state-card">
+            <h4>Catálogo · sin resultados</h4>
+            <div class="state-empty">
+              <p><b>Sin resultados para «tornillo» en Baterías.</b> Se mantienen el término y el filtro de tipo.</p>
+              <button type="button" style="min-height:44px">Limpiar búsqueda</button>
+            </div>
+          </div>
+          <div class="state-card">
+            <h4>Catálogo · vacío</h4>
+            <div class="state-empty">
+              <p><b>Sopocachi no tiene productos en su lista.</b> La sucursal no tiene catálogo cargado: el Almacén carga productos y precios.</p>
+            </div>
+          </div>
+          <div class="state-card">
+            <h4>Producto sin precio</h4>
+            <div class="state-body">
+              <p><b>HYBRID · NS40ZL</b> · 35 Ah · 4 disp.</p>
+              <p>Bs —</p>
+              <p id="state-noprice" style="color:var(--short-ink)">Sin precio en Sopocachi. No se puede cotizar hasta que el Almacén lo cargue.</p>
+              <button type="button" disabled aria-describedby="state-noprice" style="min-height:44px">Agregar a la proforma</button>
+            </div>
+          </div>
+          <div class="state-card">
+            <h4>Error con reintento</h4>
+            <div class="problem">
+              <p>No se pudo consultar el catálogo de la sucursal. Revisá la conexión e intentá de nuevo.</p>
+              <button type="button" style="min-height:44px">Reintentar catálogo</button>
+            </div>
+            <div class="problem">
+              <p>No se pudo consultar el historial de proformas. Revisá la conexión e intentá de nuevo.</p>
+              <button type="button" style="min-height:44px">Reintentar historial</button>
+            </div>
+          </div>
+          <div class="state-card">
+            <h4>Cargando</h4>
+            <div class="state-body">
+              <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+              <p role="status">Consultando el catálogo de Sopocachi…</p>
+            </div>
+          </div>
+          <div class="state-card">
+            <h4>Historial · vacío y sin resultados</h4>
+            <div class="state-empty">
+              <p><b>Todavía no hay proformas emitidas.</b> Se emite la primera desde «Nueva proforma».</p>
+            </div>
+            <div class="state-empty">
+              <p><b>Sin proformas para esta consulta.</b> Se conservan estado y búsqueda.</p>
+              <button type="button" style="min-height:44px">Limpiar filtros</button>
+            </div>
+          </div>
+          <div class="state-card">
+            <h4>Límite de líneas</h4>
+            <div class="state-body">
+              <div class="row"><span class="chip">190 de 190 líneas</span><span class="tag">Máximo</span></div>
+              <p><b>Una proforma lleva como máximo 190 líneas.</b> Para sumar otra, quitá una línea de la cotización.</p>
+            </div>
+          </div>
+          <div class="state-card">
+            <h4>Refusal al emitir</h4>
+            <div class="problem">
+              <p>El precio no puede quedar por debajo del mínimo de la sucursal Bs 85.000,00. No se registró nada.</p>
+            </div>
+            <div class="problem">
+              <p>La proforma ya fue anulada: se anula una sola vez y nunca se borra. No se registró nada.</p>
+            </div>
+          </div>
+          <div class="state-card">
+            <h4>Anulación confirmada</h4>
+            <div class="state-body">
+              <p class="status-line" role="status" style="margin:0">Proforma PF-2-000312 anulada: Se cotizó mal un precio. Sigue en el historial y su PDF se descarga igual.</p>
+              <div class="row"><span class="pill">Anulada</span><a class="primary" href="/api/proformas/312/proforma.pdf" download style="min-height:44px">Descargar PDF</a></div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+  </div>
+</main>
+<script>
+(function(){
+  var root = document.querySelector('#history');
+  var tabs = root.querySelectorAll('[data-status-tab]');
+  var rows = root.querySelectorAll('[data-history-row]');
+  var search = root.querySelector('[data-history-search]');
+  var range = root.querySelector('[data-history-range]');
+  var empty = root.querySelector('[data-history-empty]');
+  var clear = root.querySelector('[data-history-clear]');
+  var pageSize = root.querySelector('[data-history-size]');
+  var pages = root.querySelector('[data-history-pages]');
+  var prev = root.querySelector('[data-history-prev]');
+  var next = root.querySelector('[data-history-next]');
+  var totals = { '': 312, issued: 289, voided: 23 };
+  var status = '';
+  var page = 1;
+
+  function pageCount(){
+    return Math.max(1, Math.ceil(totals[status] / Number(pageSize.value)));
+  }
+  function render(){
+    var query = (search.value || '').trim().toLowerCase();
+    var visible = 0;
+    rows.forEach(function(row){
+      var matchStatus = status === '' || row.dataset.status === status;
+      var matchQuery = query === '' || row.dataset.search.indexOf(query) !== -1;
+      row.hidden = !(matchStatus && matchQuery);
+      if (matchStatus && matchQuery) visible++;
+    });
+    empty.hidden = visible > 0;
+    var count = pageCount();
+    if (page > count) page = count;
+    var size = Number(pageSize.value);
+    var total = totals[status];
+    if (query !== '') {
+      range.textContent = visible + ' coincidencia' + (visible === 1 ? '' : 's') + ' en la muestra · la búsqueda corre en todo el historial';
+    } else {
+      var start = (page - 1) * size + 1;
+      var end = Math.min(page * size, total);
+      range.innerHTML = 'Mostrando <strong>' + start + '–' + end + '</strong> de <strong>' + total + '</strong> proformas';
+    }
+    var list = [];
+    if (count <= 6) {
+      for (var j = 1; j <= count; j++) list.push(j);
+    } else {
+      list.push(1);
+      var from = Math.max(2, page - 1);
+      var to = Math.min(count - 1, page + 1);
+      if (from > 2) list.push('…');
+      for (var k = from; k <= to; k++) list.push(k);
+      if (to < count - 1) list.push('…');
+      list.push(count);
+    }
+    var html = '';
+    list.forEach(function(item){
+      if (item === '…') html += '<span class="ellipsis" aria-hidden="true">…</span>';
+      else if (item === page) html += '<span class="current-page" aria-current="page">' + item + '</span>';
+      else html += '<button type="button" aria-label="Página ' + item + '" data-history-page="' + item + '">' + item + '</button>';
+    });
+    pages.innerHTML = html;
+    prev.disabled = page <= 1;
+    next.disabled = page >= count;
+  }
+  tabs.forEach(function(tab){
+    tab.addEventListener('click', function(){
+      status = tab.dataset.statusTab;
+      page = 1;
+      tabs.forEach(function(other){ other.setAttribute('aria-pressed', String(other === tab)); });
+      render();
+    });
+  });
+  search.addEventListener('input', function(){ page = 1; render(); });
+  clear.addEventListener('click', function(){
+    search.value = '';
+    status = '';
+    page = 1;
+    tabs.forEach(function(tab){ tab.setAttribute('aria-pressed', String(tab.dataset.statusTab === '')); });
+    render();
+  });
+  pageSize.addEventListener('change', function(){ page = 1; render(); });
+  pages.addEventListener('click', function(event){
+    var button = event.target.closest('[data-history-page]');
+    if (!button) return;
+    page = Number(button.dataset.historyPage) || 1;
+    render();
+  });
+  prev.addEventListener('click', function(){ if (page > 1) { page--; render(); } });
+  next.addEventListener('click', function(){ if (page < pageCount()) { page++; render(); } });
+  render();
+
+  var modal = document.querySelector('#void-modal');
+  if (modal) {
+    var motive = modal.querySelector('[data-void-motive]');
+    var note = modal.querySelector('[data-void-note]');
+    var motiveCounter = modal.querySelector('[data-motive-counter]');
+    var noteCounter = modal.querySelector('[data-note-counter]');
+    var reason = modal.querySelector('[data-motive-reason]');
+    var confirm = modal.querySelector('[data-void-confirm]');
+    var statusLine = modal.querySelector('[data-void-status]');
+    var cancel = modal.querySelector('[data-void-cancel]');
+    function refreshVoid(){
+      var trimmed = motive.value.trim();
+      motiveCounter.textContent = motive.value.length + '/200';
+      noteCounter.textContent = note.value.length + '/500';
+      var isEmpty = trimmed === '';
+      confirm.disabled = isEmpty;
+      reason.hidden = !isEmpty;
+      if (!isEmpty) statusLine.textContent = '';
+    }
+    motive.addEventListener('input', refreshVoid);
+    note.addEventListener('input', refreshVoid);
+    confirm.addEventListener('click', function(){
+      statusLine.textContent = 'Demostración: Confirmar anulación envía motivo y nota; el detalle pasa a Anulada y el PDF se descarga igual.';
+    });
+    cancel.addEventListener('click', function(){
+      statusLine.textContent = 'Cancelar cierra el modal y devuelve el foco a «Anular».';
+    });
+    refreshVoid();
+  }
+})();
+</script>
+</body>
+</html>
