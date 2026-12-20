@@ -133,6 +133,41 @@ describe('the history of the quote documents', () => {
     await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/proformas?page=1&page_size=25'));
   });
 
+  it('composes the history filters as one row with the wide search naming document and CI', async () => {
+    const h = harness();
+    await historyScreen(h);
+    const filters = document.querySelector('.proformas-filters') as HTMLElement;
+    const search = screen.getByLabelText('Buscar proforma') as HTMLInputElement;
+    expect(search).toHaveAttribute('id', 'proformas-history-search');
+    expect(search).toHaveAttribute('aria-label', 'Buscar proforma');
+    expect(search).toHaveAttribute('placeholder', 'Número, cliente, teléfono o CI');
+    expect(search.maxLength).toBe(128);
+    const searchLabel = search.closest('label') as HTMLElement;
+    expect(searchLabel).toHaveClass('proformas-history-search');
+    expect(searchLabel).toHaveTextContent('Buscar proforma');
+    expect(screen.getByText('Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.'))
+      .toBeInTheDocument();
+    // One bar: the status tabs first, then the search growing beside them; a clerk has no branch select.
+    expect(filters.children).toHaveLength(2);
+    expect(filters.children[0]).toHaveClass('proformas-tabs');
+    expect(filters.children[0].querySelectorAll('button')).toHaveLength(3);
+    expect(filters.children[1]).toBe(searchLabel);
+    expect(screen.queryByLabelText('Para qué sucursal')).not.toBeInTheDocument();
+  });
+
+  it('keeps the warehouse branch select beside the tabs and the wide search', async () => {
+    const h = harness();
+    await historyScreen(h, { warehouse: true });
+    const filters = document.querySelector('.proformas-filters') as HTMLElement;
+    const searchLabel = screen.getByLabelText('Buscar proforma').closest('label') as HTMLElement;
+    const branchLabel = screen.getByLabelText('Para qué sucursal').closest('label') as HTMLElement;
+    expect(branchLabel).toHaveClass('proformas-history-branch');
+    expect(filters.children).toHaveLength(3);
+    expect(filters.children[0]).toHaveClass('proformas-tabs');
+    expect(filters.children[1]).toBe(searchLabel);
+    expect(filters.children[2]).toBe(branchLabel);
+  });
+
   it('opens the selected document in a lateral drawer, with its facts, lines, total and PDF', async () => {
     const h = harness();
     await historyScreen(h);
@@ -284,5 +319,16 @@ describe('the history of the quote documents', () => {
     expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-col-branch[\s\S]*?display:\s*none/);
     expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-col-expires[\s\S]*?display:\s*none/);
     expect(styles).toMatch(/\.proformas-history-row\s+td\s*\{[^}]*height:\s*44px/);
+    // The filter bar is one wrapping row: tabs, a wide search that grows to 560px and, for the
+    // warehouse, a 220px branch select; it stacks in one full-width column at 767.
+    expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*display:\s*flex/);
+    expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(styles).toMatch(/\.proformas-filters\s*\{[^}]*align-items:\s*end/);
+    expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-search\s*\{[^}]*flex:\s*1 1 320px/);
+    expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-search\s*\{[^}]*max-width:\s*560px/);
+    expect(styles).toMatch(/\.proformas-filters\s+\.proformas-history-branch\s*\{[^}]*flex:\s*0 1 220px/);
+    expect(styles).toMatch(/\.proformas-filters\s+input,\s*\.proformas-filters\s+select\s*\{[^}]*min-height:\s*44px/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-filters\s*\{[^}]*flex-direction:\s*column/);
+    expect(styles).toMatch(/@media\s*\(max-width:\s*767px\)[\s\S]*?\.proformas-filters\s+\.proformas-history-search[^{]*\{[^}]*width:\s*100%[^}]*max-width:\s*none/);
   });
 });

@@ -100,8 +100,10 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
 .kinds button{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 12px;border:1px solid var(--border);color:var(--muted);font-size:12px;font-weight:500}
 .kinds button[aria-pressed="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine);color:var(--wine);font-weight:600}
 .search-label{display:grid;gap:4px;flex:1 1 280px;min-width:0}
+.filters .kinds{flex:0 1 auto;min-width:0}
+.filters .search-label{flex:1 1 320px;max-width:560px}
 .search-label input{font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
-.search-hint{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none;line-height:1.4}
+.search-hint{font-size:11px;color:var(--muted);font-weight:400;letter-spacing:0;text-transform:none;line-height:1.4;overflow-wrap:anywhere}
 .table-wrap{overflow:auto;border:1px solid var(--border);border-radius:4px;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page);min-width:0}
 .history-wrap{max-height:430px}
 .history-table{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -236,7 +238,7 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
 @media(prefers-reduced-motion:no-preference){.skeleton span{animation:received-skeleton-pulse 1.4s ease-in-out infinite}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 @media(max-width:1200px){.overlay-grid{grid-template-columns:minmax(0,1fr)}.state-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:767px){aside.nav{display:none}.top{left:0;padding:0 16px}main{margin-left:0;padding:72px 16px 32px}.panel{padding:16px}.state-grid{grid-template-columns:minmax(0,1fr)}.drawer{width:100%;border-left:0}.drawer-head,.drawer-body,.drawer-foot{padding:16px}.drawer-foot button,.drawer-foot a{flex:1 1 100%}.modal{padding:16px}.modal-actions button,.modal-actions a{flex:1 1 100%}.facts{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:767px){aside.nav{display:none}.top{left:0;padding:0 16px}main{margin-left:0;padding:72px 16px 32px}.panel{padding:16px}.state-grid{grid-template-columns:minmax(0,1fr)}.drawer{width:100%;border-left:0}.drawer-head,.drawer-body,.drawer-foot{padding:16px}.drawer-foot button,.drawer-foot a{flex:1 1 100%}.modal{padding:16px}.modal-actions button,.modal-actions a{flex:1 1 100%}.facts{grid-template-columns:minmax(0,1fr)}.filters{flex-direction:column;align-items:stretch}.filters .kinds,.filters .search-label{flex:1 1 auto;width:100%;max-width:none}.filters .kinds button{flex:1 1 auto}}
 </style>
 </head>
 <body><a class="skip" href="#main">Ir al contenido</a>
@@ -354,8 +356,8 @@ main{margin-left:240px;padding:80px 24px 40px 40px;max-width:1600px;min-width:0}
             <button type="button" data-status-tab="voided" aria-pressed="false">Anuladas</button>
           </fieldset>
           <label class="search-label" for="history-search">Buscar proforma
-            <input id="history-search" type="search" placeholder="Número o cliente" autocomplete="off" data-history-search aria-describedby="history-search-hint">
-            <span class="search-hint" id="history-search-hint">Busca en número, cliente, teléfono o documento de todo el historial; no esconde filas cargadas.</span>
+            <input id="history-search" aria-label="Buscar proforma" type="search" placeholder="Número, cliente, teléfono o CI" autocomplete="off" data-history-search aria-describedby="history-search-hint">
+            <span class="search-hint" id="history-search-hint">Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.</span>
           </label>
         </div>
         <div class="table-wrap history-wrap" role="region" aria-label="Lista de proformas emitidas" tabindex="0">

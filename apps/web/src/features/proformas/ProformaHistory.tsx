@@ -264,13 +264,13 @@ export default function ProformaHistory({ csrf = '', warehouse = false, branches
             {tab.label}
           </button>)}
         </fieldset>
-        <label htmlFor="proformas-history-search">Buscar proforma
+        <label className="proformas-history-search" htmlFor="proformas-history-search">Buscar proforma
           <input ref={searchRef} id="proformas-history-search" aria-label="Buscar proforma" type="search" value={search}
-            disabled={busy} placeholder="Número o cliente" maxLength={maxQuoteSearch}
+            disabled={busy} placeholder="Número, cliente, teléfono o CI" maxLength={maxQuoteSearch}
             onChange={event => { setPageNumber(1); setSearch(event.target.value); }} />
-          <span className="proformas-search-hint">Busca en número, cliente, teléfono o documento de todo el historial; no esconde filas cargadas.</span>
+          <span className="proformas-search-hint">Busca en número, cliente, teléfono o documento (CI/NIT) de todo el historial; no esconde filas cargadas.</span>
         </label>
-        {warehouse && <label htmlFor="proformas-history-branch">Para qué sucursal
+        {warehouse && <label className="proformas-history-branch" htmlFor="proformas-history-branch">Para qué sucursal
           <select id="proformas-history-branch" value={branchFilter === null ? '' : String(branchFilter)}
             disabled={busy}
             onChange={event => {

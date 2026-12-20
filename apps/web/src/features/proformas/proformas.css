@@ -59,7 +59,7 @@
 .proformas-search input { width: 100%; min-height: 44px; padding: 10px 12px; border-color: var(--muted);
   color: #242124; font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .proformas-search-hint { color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0;
-  text-transform: none; line-height: 1.45; }
+  text-transform: none; line-height: 1.45; overflow-wrap: anywhere; }
 .proformas-catalog-filters { display: grid; gap: 10px; min-width: 0; }
 .proformas-filter-toggle { display: none; }
 .proformas-secondary-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
@@ -169,8 +169,10 @@
 .proformas-danger:hover:not(:disabled) { background: #fff0f0; }
 
 /* History: the dense list, its filters and the drawer detail. */
-.proformas-filters { display: grid; grid-template-columns: minmax(0, 1fr) 220px 180px; gap: 12px;
-  align-items: end; min-width: 0; }
+.proformas-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; min-width: 0; }
+.proformas-filters .proformas-tabs { flex: 0 1 auto; min-width: 0; }
+.proformas-filters .proformas-history-search { flex: 1 1 320px; max-width: 560px; min-width: 0; }
+.proformas-filters .proformas-history-branch { flex: 0 1 220px; min-width: 0; }
 .proformas-filters label { display: grid; gap: 6px; min-width: 0; color: var(--muted); font-size: 11px;
   font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
 .proformas-filters input, .proformas-filters select { width: 100%; min-height: 44px; padding: 10px 12px;
@@ -267,13 +269,15 @@
 @media (max-width: 1100px) {
   .proformas-layout, .proformas-history-layout { grid-template-columns: minmax(0, 1fr); }
   .proformas-rail { position: static; }
-  .proformas-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .proformas-filters .proformas-tabs { grid-column: 1 / -1; }
 }
 @media (max-width: 767px) {
   .proformas-panel, .proformas-rail .proformas-panel { padding: 16px; border-radius: 8px; }
   .proformas-bands { grid-template-columns: minmax(0, 1fr); }
-  .proformas-filters { grid-template-columns: minmax(0, 1fr); }
+  .proformas-filters { flex-direction: column; align-items: stretch; }
+  .proformas-filters .proformas-tabs,
+  .proformas-filters .proformas-history-search,
+  .proformas-filters .proformas-history-branch { flex: 1 1 auto; width: 100%; max-width: none; }
+  .proformas-filters .proformas-tabs button { flex: 1 1 auto; }
   .proformas-line-controls { grid-template-columns: minmax(0, 1fr); }
   .proformas-client { grid-template-columns: minmax(0, 1fr); }
   .proformas-client label:first-child { grid-column: auto; }
