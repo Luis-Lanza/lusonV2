@@ -113,6 +113,9 @@ const (
 	MaxVoidNote         = 500
 	MaxPage             = 1_000_000
 	DefaultPageSize     = 25
+	// CatalogMaxPageSize is the largest page the catalogue admits: 100 joins the published
+	// 10/25/50 without widening the history's own page contract.
+	CatalogMaxPageSize = 100
 	// MinValidDays, MaxValidDays and DefaultValidDays are the life of a quote: a quote
 	// without an expiry means nothing because the prices change, so it always has one.
 	MinValidDays     = 1
@@ -317,11 +320,13 @@ type Page struct {
 }
 
 // CatalogQuery is the frozen filter of the branch catalogue: a literal search over the
-// identity of the entry and one page. The branch is deliberately not part of it, because the
-// actor decides which catalogue it reads -- a clerk reads its own and the warehouse names the
-// branch it quotes -- so a query can never widen the scope of a session.
+// identity of the entry, an optional kind (battery or other, empty for every kind) and one page.
+// The branch is deliberately not part of it, because the actor decides which catalogue it reads
+// -- a clerk reads its own and the warehouse names the branch it quotes -- so a query can never
+// widen the scope of a session.
 type CatalogQuery struct {
 	Search   string
+	Kind     catalog.Kind
 	Page     int
 	PageSize int
 }
@@ -348,12 +353,15 @@ type CatalogItem struct {
 	Available           int64
 }
 
-// CatalogPage is one page of the branch catalogue plus the total the same filter counted.
+// CatalogPage is one page of the branch catalogue plus the total the same filter counted, and
+// the per-kind counters of the whole catalogue under the same search (ignoring kind and paging).
 type CatalogPage struct {
-	Page     int
-	PageSize int
-	Total    int64
-	Items    []CatalogItem
+	Page         int
+	PageSize     int
+	Total        int64
+	BatteryCount int64
+	OtherCount   int64
+	Items        []CatalogItem
 }
 
 // VoidInput is one annulment: the motive is mandatory and the note is the operator's own
@@ -474,10 +482,21 @@ func ValidPage(page, pageSize int) bool {
 		(pageSize == 10 || pageSize == DefaultPageSize || pageSize == 50)
 }
 
-// ValidCatalogQuery admits the catalogue filter: one page of the frozen read contract and a
-// search inside the bound of this domain, so nothing else becomes a SQL parameter.
+// ValidCatalogQuery admits the catalogue filter: one page of the frozen read contract (with 100
+// beside the published 10/25/50), one of the two kinds when stated, and a search inside the bound
+// of this domain, so nothing else becomes a SQL parameter.
 func ValidCatalogQuery(q CatalogQuery) bool {
-	return ValidPage(q.Page, q.PageSize) && boundedText(q.Search, 0, maxSearch)
+	if q.Page < 1 || q.Page > MaxPage {
+		return false
+	}
+	if q.PageSize != 10 && q.PageSize != DefaultPageSize && q.PageSize != 50 &&
+		q.PageSize != CatalogMaxPageSize {
+		return false
+	}
+	if q.Kind != "" && q.Kind != catalog.BatteryKind && q.Kind != catalog.OtherKind {
+		return false
+	}
+	return boundedText(q.Search, 0, maxSearch)
 }
 
 // ValidListQuery admits the history filter. An unknown state or an impossible quoted

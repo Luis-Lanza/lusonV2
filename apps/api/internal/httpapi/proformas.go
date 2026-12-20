@@ -44,8 +44,9 @@ const (
 	// proformaMaxEntryID is the catalogue entry bound, restated so an impossible id never
 	// reaches the store.
 	proformaMaxEntryID = math.MaxInt32
-	// proformaMaxPageSize is the largest admitted page size of the read contract.
-	proformaMaxPageSize = 50
+	// proformaMaxPageSize is the largest admitted page size of the read contract: the catalogue
+	// admits 100 beside the published 10/25/50, while the history keeps refusing above 50.
+	proformaMaxPageSize = 100
 )
 
 // NewWithProformas mounts the quote document on a handler built by the composed verticals.
@@ -458,9 +459,10 @@ func proformaListQuery(raw string) (proformas.ListQuery, error) {
 	return query, nil
 }
 
-// proformaCatalogQuery reads the catalogue query: the quoted branch, the literal search, the page
-// and the page size, each exactly once. The branch is read here and scoped there: the store gives
-// a clerk its own branch whatever the query says, and the warehouse names the branch it quotes.
+// proformaCatalogQuery reads the catalogue query: the quoted branch, the literal search, the kind,
+// the page and the page size, each exactly once. The branch is read here and scoped there: the
+// store gives a clerk its own branch whatever the query says, and the warehouse names the branch
+// it quotes.
 func proformaCatalogQuery(raw string) (int64, proformas.CatalogQuery, error) {
 	query := proformas.CatalogQuery{Page: 1, PageSize: proformas.DefaultPageSize}
 	branch := int64(0)
@@ -481,6 +483,8 @@ func proformaCatalogQuery(raw string) (int64, proformas.CatalogQuery, error) {
 				return 0, query, proformas.ErrInvalid
 			}
 			query.Search = value.decoded
+		case "kind":
+			query.Kind = catalog.Kind(value.decoded)
 		case "page":
 			n, err := canonicalAdjustmentInteger(value.raw, proformas.MaxPage)
 			if err != nil {
@@ -607,11 +611,20 @@ type proformaCatalogItemDTO struct {
 	Available int64 `json:"available"`
 }
 
-// proformaCatalogPageDTO is one page of the catalogue plus the total the same filter counted.
+// proformaCatalogCountsDTO is the per-kind counter of the whole catalogue under the same search
+// as the rows, ignoring the kind filter and the page so the tabs answer the current search.
+type proformaCatalogCountsDTO struct {
+	Battery int64 `json:"battery"`
+	Other   int64 `json:"other"`
+}
+
+// proformaCatalogPageDTO is one page of the catalogue plus the total the same filter counted and
+// the per-kind counters of the whole catalogue under the search.
 type proformaCatalogPageDTO struct {
 	Page     int                      `json:"page"`
 	PageSize int                      `json:"page_size"`
 	Total    int64                    `json:"total"`
+	Counts   proformaCatalogCountsDTO `json:"counts"`
 	Items    []proformaCatalogItemDTO `json:"items"`
 }
 
@@ -623,7 +636,12 @@ func proformaCatalogRecord(page proformas.CatalogPage) (proformaCatalogPageDTO, 
 	unavailable := func() (proformaCatalogPageDTO, error) {
 		return proformaCatalogPageDTO{}, proformas.ErrUnavailable
 	}
-	if !proformas.ValidPage(page.Page, page.PageSize) || page.Total < 0 ||
+	if page.Page < 1 || page.Page > proformas.MaxPage ||
+		(page.PageSize != 10 && page.PageSize != proformas.DefaultPageSize &&
+			page.PageSize != 50 && page.PageSize != proformas.CatalogMaxPageSize) ||
+		page.Total < 0 || page.BatteryCount < 0 || page.OtherCount < 0 ||
+		page.BatteryCount > math.MaxInt64-page.OtherCount ||
+		page.Total > page.BatteryCount+page.OtherCount ||
 		len(page.Items) > page.PageSize ||
 		// A page beyond the last one is legitimately empty; a page with rows must still fit
 		// inside the reported total.
@@ -661,7 +679,8 @@ func proformaCatalogRecord(page proformas.CatalogPage) (proformaCatalogPageDTO, 
 		items = append(items, record)
 	}
 	return proformaCatalogPageDTO{Page: page.Page, PageSize: page.PageSize, Total: page.Total,
-		Items: items}, nil
+		Counts: proformaCatalogCountsDTO{Battery: page.BatteryCount, Other: page.OtherCount},
+		Items:  items}, nil
 }
 
 // proformaMoneyText renders integer cents as the canonical two-decimal text this contract
@@ -1140,11 +1159,13 @@ func proformaUserName(ctx context.Context, name AccountName, accountID int64) st
 
 // proformaCatalog serves the sellable catalogue of the branch being quoted: every entry with the
 // branch's suggested price and minimum, how much of it that branch has free right now, and the
-// entries it holds no price for once, with `priced: false` and no amounts. The branch comes from
-// the session and never from the query: a clerk reads its own branch whatever it names, and the
-// warehouse must name the active branch it quotes because it keeps no list of its own. The
-// availability is a read: no route refuses a quote for a zero, because a quote reserves nothing
-// and quoting something the shelf is out of today is legitimate.
+// entries it holds no price for once, with `priced: false` and no amounts. The optional kind
+// filter narrows the page and its total, while the per-kind counters keep answering the whole
+// catalogue under the same search. The branch comes from the session and never from the query:
+// a clerk reads its own branch whatever it names, and the warehouse must name the active branch
+// it quotes because it keeps no list of its own. The availability is a read: no route refuses a
+// quote for a zero, because a quote reserves nothing and quoting something the shelf is out of
+// today is legitimate.
 func (a *API) proformaCatalog(store *proformas.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !method(w, r, http.MethodGet) {

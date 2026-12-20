@@ -408,6 +408,77 @@ func TestStoreCatalogReadsAProductByItsOwnIdentity(t *testing.T) {
 	}
 }
 
+// TestStoreCatalogFiltersKindCountsAndAcceptsHundredPerPage proves the additive catalogue
+// contract: kind filters the page and the paging total, the per-kind counters answer the whole
+// catalogue under the same search while ignoring kind and paging, and page_size admits 100
+// beside the published 10/25/50 without widening the old bounds.
+func TestStoreCatalogFiltersKindCountsAndAcceptsHundredPerPage(t *testing.T) {
+	ctx, p, store := fixture(t)
+	for _, name := range []string{"Agua acidulada", "Traba de batería"} {
+		if _, err := p.Exec(ctx, `INSERT INTO catalog_entries(kind,name) VALUES('other',$1)`, name); err != nil {
+			t.Fatalf("the other product fixture failed: %v", err)
+		}
+	}
+	all, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100})
+	if err != nil {
+		t.Fatalf("the catalogue must page a hundred entries: %v", err)
+	}
+	if all.PageSize != 100 || all.Total != 97 || all.BatteryCount != 95 || all.OtherCount != 2 ||
+		len(all.Items) != 97 {
+		t.Fatalf("the catalogue must count every kind over the whole catalogue: %+v", all)
+	}
+	// Each existing page size is still admitted alongside 100.
+	for _, size := range []int{10, 25, 50, 100} {
+		want := size
+		if want > 97 {
+			want = 97
+		}
+		page, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: size})
+		if err != nil || page.PageSize != size || page.Total != 97 || len(page.Items) != want ||
+			page.BatteryCount != 95 || page.OtherCount != 2 {
+			t.Fatalf("page_size=%d must still be admitted: %v/%+v", size, err, page)
+		}
+	}
+	other, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Kind: catalog.OtherKind})
+	if err != nil || other.Total != 2 || len(other.Items) != 2 ||
+		other.BatteryCount != 95 || other.OtherCount != 2 {
+		t.Fatalf("kind=other must page and count only the other products: %v/%+v", err, other)
+	}
+	for _, item := range other.Items {
+		if item.Kind != catalog.OtherKind {
+			t.Fatalf("kind=other must keep only other products: %+v", item)
+		}
+	}
+	battery, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 10, PageSize: 10, Kind: catalog.BatteryKind})
+	if err != nil || battery.Total != 95 || len(battery.Items) != 5 ||
+		battery.BatteryCount != 95 || battery.OtherCount != 2 {
+		t.Fatalf("kind=battery must page its own total: %v/%+v", err, battery)
+	}
+	for _, item := range battery.Items {
+		if item.Kind != catalog.BatteryKind {
+			t.Fatalf("kind=battery must keep only batteries: %+v", item)
+		}
+	}
+	// The counters answer the same search as the rows, ignoring kind and paging.
+	searched, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Search: "agua", Kind: catalog.BatteryKind})
+	if err != nil || searched.Total != 0 || len(searched.Items) != 0 ||
+		searched.BatteryCount != 0 || searched.OtherCount != 1 {
+		t.Fatalf("the counters must honour the search and ignore kind: %v/%+v", err, searched)
+	}
+	found, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Search: "agua"})
+	if err != nil || found.Total != 1 || len(found.Items) != 1 ||
+		found.BatteryCount != 0 || found.OtherCount != 1 {
+		t.Fatalf("the unfiltered search must count its kinds: %v/%+v", err, found)
+	}
+	// The frozen page bounds stay: 100 is the top and an unknown kind never reaches SQL.
+	if _, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 101}); !errors.Is(err, proformas.ErrInvalid) {
+		t.Fatalf("a page size above 100 must be refused, got %v", err)
+	}
+	if _, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Kind: catalog.Kind("agua")}); !errors.Is(err, proformas.ErrInvalid) {
+		t.Fatalf("an unknown kind must be refused, got %v", err)
+	}
+}
+
 // TestStoreCatalogPublishesTheBranchesAvailability proves the availability of the catalogue is
 // a read of the quoted branch's own shelf: the free quantity of the entry summed over its
 // variants, reduced by what the branch reserved, unaffected by another branch's movement, zero

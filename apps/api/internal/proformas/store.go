@@ -683,8 +683,15 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 		defer done()
 		_ = tx.Rollback(cleanup)
 	}()
-	args := []any{branch, literalPattern(q.Search)}
-	if tx.QueryRow(ctx, "SELECT count(*)"+catalogFilter, args...).Scan(&result.Total) != nil {
+	// The counters honour the same search as the rows while ignoring the kind filter and the
+	// page, so the tabs answer the whole catalogue the current search names. The filtered total
+	// and the rows both apply the kind when one was stated.
+	args := []any{branch, literalPattern(q.Search), string(q.Kind)}
+	if tx.QueryRow(ctx, `SELECT
+  count(*) FILTER (WHERE ($3='' OR e.kind=$3)),
+  count(*) FILTER (WHERE e.kind='battery'),
+  count(*) FILTER (WHERE e.kind='other')`+catalogFilter, args...).
+		Scan(&result.Total, &result.BatteryCount, &result.OtherCount) != nil {
 		return CatalogPage{}, fail(ctx)
 	}
 	args = append(args, int64(q.PageSize), int64(q.Page-1)*int64(q.PageSize))
@@ -693,7 +700,7 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
   coalesce(p.min_price::text,''),
   coalesce((SELECT sum(b.available) FROM catalog_variants v
    JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=$1
-   WHERE v.catalog_entry_id=e.id),0)`+catalogFilter+` ORDER BY e.id LIMIT $3 OFFSET $4`, args...)
+   WHERE v.catalog_entry_id=e.id),0)`+catalogFilter+` AND ($3='' OR e.kind=$3) ORDER BY e.id LIMIT $4 OFFSET $5`, args...)
 	if err != nil {
 		return CatalogPage{}, fail(ctx)
 	}

@@ -581,21 +581,31 @@ func proformaPageWire(t *testing.T, w *httptest.ResponseRecorder) proformaPageDT
 	return page
 }
 
-// proformaCatalogWire admits only the frozen catalogue shape: four page keys and seven item
-// keys, with canonical money or null and no stock of its own -- a quote reserves nothing, so the
-// catalogue of a quotation screen is not the point-of-sale catalogue.
+// proformaCatalogWire admits only the frozen catalogue shape: five page keys, the two per-kind
+// counters and seven item keys, with canonical money or null and no stock of its own -- a quote
+// reserves nothing, so the catalogue of a quotation screen is not the point-of-sale catalogue.
 func proformaCatalogWire(t *testing.T, w *httptest.ResponseRecorder) proformaCatalogPageDTO {
 	t.Helper()
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json" {
 		t.Fatalf("catalogue response mismatch: status=%d body=%s", w.Code, w.Body.String())
 	}
 	var top map[string]json.RawMessage
-	if json.Unmarshal(w.Body.Bytes(), &top) != nil || len(top) != 4 {
+	if json.Unmarshal(w.Body.Bytes(), &top) != nil || len(top) != 5 {
 		t.Fatal("catalogue whitelist changed")
 	}
-	for _, key := range []string{"page", "page_size", "total", "items"} {
+	for _, key := range []string{"page", "page_size", "total", "counts", "items"} {
 		if _, ok := top[key]; !ok {
 			t.Fatalf("catalogue whitelist incomplete: %s", key)
+		}
+	}
+	var counts map[string]json.RawMessage
+	if json.Unmarshal(top["counts"], &counts) != nil || len(counts) != 2 {
+		t.Fatal("catalogue counts whitelist changed")
+	}
+	for _, key := range []string{"battery", "other"} {
+		var count int64
+		if raw, ok := counts[key]; !ok || json.Unmarshal(raw, &count) != nil || count < 0 {
+			t.Fatalf("catalogue count %s must be a non-negative integer: %s", key, counts[key])
 		}
 	}
 	var items []map[string]json.RawMessage
@@ -881,6 +891,56 @@ func TestProformaHTTPIsolation(t *testing.T) {
 	after := proformaWire(t, f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/proformas/%d", created.ID), "")))
 	if after.Status != string(proformas.StatusIssued) || after.VoidMotive != "" {
 		t.Fatalf("a refused annulment must leave the quote live: %+v", after)
+	}
+}
+
+// TestProformaHTTPCatalogKindCountsAndHundredPerPage pins S8 on the wire: kind filters the page
+// and its paging total, the per-kind counters answer the whole catalogue under the search, and
+// page_size admits 100 beside 10/25/50 without changing any refusal.
+func TestProformaHTTPCatalogKindCountsAndHundredPerPage(t *testing.T) {
+	f := proformaFixture(t)
+	for _, name := range []string{"Agua acidulada", "Traba de batería"} {
+		if _, err := f.p.Exec(f.ctx, `INSERT INTO catalog_entries(kind,name) VALUES('other',$1)`, name); err != nil {
+			t.Fatalf("the other product fixture failed: %v", err)
+		}
+	}
+	all := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page_size=100", "")))
+	if all.PageSize != 100 || all.Total != 97 || len(all.Items) != 97 ||
+		all.Counts.Battery != 95 || all.Counts.Other != 2 {
+		t.Fatalf("page_size=100 must page and count the whole catalogue: %+v", all)
+	}
+	for _, size := range []int{10, 25, 50} {
+		page := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/proformas/catalog?page_size=%d", size), "")))
+		if page.PageSize != size || page.Total != 97 || len(page.Items) != size ||
+			page.Counts.Battery != 95 || page.Counts.Other != 2 {
+			t.Fatalf("page_size=%d must stay published: %+v", size, page)
+		}
+	}
+	other := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=other&page_size=10", "")))
+	if other.Total != 2 || len(other.Items) != 2 || other.Counts.Battery != 95 || other.Counts.Other != 2 {
+		t.Fatalf("kind=other must filter the page and keep whole-catalogue counts: %+v", other)
+	}
+	for _, item := range other.Items {
+		if item.Kind != catalog.OtherKind {
+			t.Fatalf("kind=other must keep only other products: %+v", item)
+		}
+	}
+	battery := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=battery&page=10&page_size=10", "")))
+	if battery.Total != 95 || len(battery.Items) != 5 || battery.Counts.Battery != 95 || battery.Counts.Other != 2 {
+		t.Fatalf("kind=battery must page its own total: %+v", battery)
+	}
+	searched := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=battery&search=agua&page_size=10", "")))
+	if searched.Total != 0 || len(searched.Items) != 0 || searched.Counts.Battery != 0 || searched.Counts.Other != 1 {
+		t.Fatalf("the counters must honour the search and ignore kind and paging: %+v", searched)
+	}
+	found := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?search=agua&page_size=10", "")))
+	if found.Total != 1 || len(found.Items) != 1 || found.Counts.Battery != 0 || found.Counts.Other != 1 {
+		t.Fatalf("the search must count its kinds: %+v", found)
+	}
+	// An unknown kind, an empty or repeated kind or a size above 100 is the same invalid request
+	// as any other malformed query.
+	for _, query := range []string{"kind=agua", "kind=Battery", "kind=all", "kind=battery&kind=other", "page_size=101"} {
+		f.rejected(t, f.request(2, "GET", "/api/proformas/catalog?"+query, ""), 400, "invalid_request")
 	}
 }
 

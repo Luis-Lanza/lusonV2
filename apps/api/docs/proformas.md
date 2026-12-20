@@ -294,14 +294,16 @@ price and the minimum a quote can never go under (S10).
 |---|---|
 | `branch` | the **quoted** branch (`2..32767`). The warehouse must name it: it keeps no list of its own. A clerk leaves it out, and naming one changes nothing — a clerk is always scoped to its own branch. |
 | `search` | a literal substring of the identity of the entry (brand, model or name), at most `128` characters. `%` and `_` are literals. |
+| `kind` | `battery` or `other`. Absent returns both kinds; with `kind`, `items` and `total` describe only that kind. Any other value is `400 invalid_request`. |
 | `page` | `1..1000000`, default `1` |
-| `page_size` | `10`, `25` or `50`, default `25` |
+| `page_size` | `10`, `25`, `50` or `100`, default `25` |
 
 ```json
 {
   "page": 1,
   "page_size": 25,
   "total": 95,
+  "counts": {"battery": 84, "other": 11},
   "items": [
     {"catalog_entry_id": 1, "kind": "battery", "name": "CAR · NS40ZL", "detail": "35 Ah",
      "priced": true, "suggested_price": "96000.00", "min_price": "85000.00", "available": 4},
@@ -311,6 +313,14 @@ price and the minimum a quote can never go under (S10).
 }
 ```
 
+- `kind` filters the page and its total, so with `kind=other` the pager counts only other
+  products. The filter never changes the counters below.
+- `counts` answers the **whole catalogue under the same `search`** as the rows, ignoring `kind`
+  and paging: `counts.battery` and `counts.other` are the battery and other-product counts the
+  tabs show for the current search. Without `kind`, `total` is their sum; with `kind`, `total`
+  equals the matching counter.
+- `page_size` admits `100` beside the already published `10`, `25` and `50`; no existing value was
+  removed, and any other size (including `101`) is still refused.
 - One row per **catalogue entry**, never per variant: a quote prices the battery or the
   product, so a battery appears once and never once per polarity.
 - An entry the quoted branch holds **no price for** appears **once** with `priced: false` and
