@@ -683,10 +683,11 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 		defer done()
 		_ = tx.Rollback(cleanup)
 	}()
-	// The counters honour the same search as the rows while ignoring the kind filter and the
-	// page, so the tabs answer the whole catalogue the current search names. The filtered total
-	// and the rows both apply the kind when one was stated.
-	args := []any{branch, literalPattern(q.Search), string(q.Kind)}
+	// The counters honour the same search and battery filters as the rows while ignoring the
+	// kind filter and the page, so the tabs answer the whole catalogue the current filters name.
+	// The filtered total and the rows both apply the kind when one was stated.
+	args := []any{branch, literalPattern(q.Search), string(q.Kind), q.Brand,
+		capacityArg(q.Capacity), q.Polarity}
 	if tx.QueryRow(ctx, `SELECT
   count(*) FILTER (WHERE ($3='' OR e.kind=$3)),
   count(*) FILTER (WHERE e.kind='battery'),
@@ -700,7 +701,10 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
   coalesce(p.min_price::text,''),
   coalesce((SELECT sum(b.available) FROM catalog_variants v
    JOIN inventory_balances b ON b.variant_id=v.id AND b.location_id=$1
-   WHERE v.catalog_entry_id=e.id),0)`+catalogFilter+` AND ($3='' OR e.kind=$3) ORDER BY e.id LIMIT $4 OFFSET $5`, args...)
+   WHERE v.catalog_entry_id=e.id),0),
+  ARRAY(SELECT v.polarity FROM catalog_variants v
+   WHERE v.catalog_entry_id=e.id AND v.polarity IS NOT NULL ORDER BY v.polarity)`+catalogFilter+
+		` AND ($3='' OR e.kind=$3) ORDER BY e.id LIMIT $7 OFFSET $8`, args...)
 	if err != nil {
 		return CatalogPage{}, fail(ctx)
 	}
@@ -715,13 +719,14 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 		suggested, minimum string
 		capacity           *string
 		available          int64
+		polarities         []string
 	}
 	selected := make([]listed, 0, q.PageSize)
 	products := make([]int32, 0, q.PageSize)
 	for rows.Next() {
 		var row listed
 		if rows.Scan(&row.entry, &row.kind, &row.brand, &row.model, &row.capacity, &row.name,
-			&row.suggested, &row.minimum, &row.available) != nil {
+			&row.suggested, &row.minimum, &row.available, &row.polarities) != nil {
 			rows.Close()
 			return CatalogPage{}, fail(ctx)
 		}
@@ -779,9 +784,10 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 		}
 		switch item.Kind {
 		case catalog.BatteryKind:
-			// A battery is quoted as the battery it is: brand, model and capacity, with no
-			// polarity, because the branch price belongs to the battery.
-			if row.brand == "" || row.model == "" || row.capacity == nil || row.name != "" {
+			// A battery is quoted as the battery it is: brand, model and capacity, with its own
+			// polarity codes as option fields because the branch price belongs to the battery.
+			if row.brand == "" || row.model == "" || row.capacity == nil || row.name != "" ||
+				!validPolarities(row.polarities, true) {
 				return CatalogPage{}, ErrUnavailable
 			}
 			capacity, err := catalog.ParseDecimal(*row.capacity)
@@ -790,13 +796,19 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 			}
 			item.Name = catalog.BatteryName(row.brand, row.model)
 			item.Detail = string(capacity) + " Ah"
+			item.Brand = row.brand
+			item.Capacity = capacity
+			item.Polarities = append([]string{}, row.polarities...)
 		case catalog.OtherKind:
-			// An other product is its free name and the summary of its typed fields.
-			if row.name == "" || row.capacity != nil || row.brand != "" || row.model != "" {
+			// An other product is its free name and the summary of its typed fields, with empty
+			// battery option fields.
+			if row.name == "" || row.capacity != nil || row.brand != "" || row.model != "" ||
+				!validPolarities(row.polarities, false) {
 				return CatalogPage{}, ErrUnavailable
 			}
 			item.Name = row.name
 			item.Detail = catalog.ProductDetail(row.name, fields[int(row.entry)])
+			item.Polarities = []string{}
 		default:
 			return CatalogPage{}, ErrUnavailable
 		}
@@ -811,13 +823,50 @@ func (s *Store) Catalog(ctx context.Context, actor auth.Identity, branchID int64
 // catalogFilter is shared by the count and the page, so both answer the same question. The
 // branch is the read scope, the search is a literal substring of the identity of the entry, and
 // the pair is joined through the branch: an entry without a price row there is still one row,
-// with no pair at all, because the branch must show it blocked instead of hiding it.
+// with no pair at all, because the branch must show it blocked instead of hiding it. The brand,
+// capacity and polarity filters are the point of sale's battery filters: any one of them
+// narrows the set to batteries, brand is exact equality, capacity is numeric equality and
+// polarity matches an entry that holds a variant with that polarity.
 const catalogFilter = ` FROM catalog_entries e
  LEFT JOIN branch_prices p ON p.catalog_entry_id=e.id AND p.branch_location_id=$1
  WHERE ($2='' OR e.brand ILIKE $2 ESCAPE '\' OR e.model ILIKE $2 ESCAPE '\'
   OR e.name ILIKE $2 ESCAPE '\')
+ AND ($4='' OR e.brand=$4)
+ AND ($5::numeric IS NULL OR e.capacity_ah=$5::numeric)
+ AND ($6='' OR EXISTS (SELECT 1 FROM catalog_variants v
+  WHERE v.catalog_entry_id=e.id AND v.polarity=$6))
+ AND (($4='' AND $5::numeric IS NULL AND $6='') OR e.kind='battery')
  AND e.kind IN ('battery','other')
  AND e.deleted_at IS NULL`
+
+// capacityArg turns the optional capacity filter into a nullable numeric parameter, so an
+// absent filter never casts an empty string.
+func capacityArg(capacity catalog.Decimal) any {
+	if capacity == "" {
+		return nil
+	}
+	return string(capacity)
+}
+
+// validPolarities admits the sorted, unique L/R codes an entry holds: a battery carries at
+// least one and an other product carries none.
+func validPolarities(codes []string, battery bool) bool {
+	if !battery {
+		return len(codes) == 0
+	}
+	if len(codes) == 0 || len(codes) > 2 {
+		return false
+	}
+	for i, code := range codes {
+		if code != string(catalog.Left) && code != string(catalog.Right) {
+			return false
+		}
+		if i > 0 && code <= codes[i-1] {
+			return false
+		}
+	}
+	return true
+}
 
 // lineRefusal publishes the refusal of one line insert. The database's LV114 names the entry it
 // refused but not the floor it compared against, so the floor is read back from the quoted

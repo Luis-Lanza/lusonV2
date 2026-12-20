@@ -320,13 +320,17 @@ type Page struct {
 }
 
 // CatalogQuery is the frozen filter of the branch catalogue: a literal search over the
-// identity of the entry, an optional kind (battery or other, empty for every kind) and one page.
-// The branch is deliberately not part of it, because the actor decides which catalogue it reads
-// -- a clerk reads its own and the warehouse names the branch it quotes -- so a query can never
-// widen the scope of a session.
+// identity of the entry, an optional kind (battery or other, empty for every kind), optional
+// brand, capacity and polarity filters which are battery-only exactly like the point of sale,
+// and one page. The branch is deliberately not part of it, because the actor decides which
+// catalogue it reads -- a clerk reads its own and the warehouse names the branch it quotes --
+// so a query can never widen the scope of a session.
 type CatalogQuery struct {
 	Search   string
 	Kind     catalog.Kind
+	Brand    string
+	Capacity catalog.Decimal
+	Polarity string
 	Page     int
 	PageSize int
 }
@@ -343,10 +347,16 @@ type CatalogQuery struct {
 // for an entry with nothing free today is legitimate and is never refused for it: the number
 // tells the quoter what the shelf holds now, not what the paper holds for the client.
 type CatalogItem struct {
-	CatalogEntryID      int64
-	Kind                catalog.Kind
-	Name                string
-	Detail              string
+	CatalogEntryID int64
+	Kind           catalog.Kind
+	Name           string
+	Detail         string
+	// Brand, Capacity and Polarities are the option fields the screen needs to offer the
+	// catalogue filters: a battery carries its exact brand, canonical capacity decimal and the
+	// sorted polarity codes its variants hold; an other product carries empty values.
+	Brand               string
+	Capacity            catalog.Decimal
+	Polarities          []string
 	Priced              bool
 	SuggestedPriceCents int64
 	MinPriceCents       int64
@@ -483,8 +493,9 @@ func ValidPage(page, pageSize int) bool {
 }
 
 // ValidCatalogQuery admits the catalogue filter: one page of the frozen read contract (with 100
-// beside the published 10/25/50), one of the two kinds when stated, and a search inside the bound
-// of this domain, so nothing else becomes a SQL parameter.
+// beside the published 10/25/50), one of the two kinds when stated, a search and brand inside
+// the bound of this domain, a catalogue decimal capacity and an L/R polarity, so nothing else
+// becomes a SQL parameter.
 func ValidCatalogQuery(q CatalogQuery) bool {
 	if q.Page < 1 || q.Page > MaxPage {
 		return false
@@ -496,7 +507,18 @@ func ValidCatalogQuery(q CatalogQuery) bool {
 	if q.Kind != "" && q.Kind != catalog.BatteryKind && q.Kind != catalog.OtherKind {
 		return false
 	}
-	return boundedText(q.Search, 0, maxSearch)
+	if !boundedText(q.Search, 0, maxSearch) || !boundedText(q.Brand, 0, maxSearch) {
+		return false
+	}
+	if q.Polarity != "" && q.Polarity != string(catalog.Left) && q.Polarity != string(catalog.Right) {
+		return false
+	}
+	if q.Capacity != "" {
+		if _, err := catalog.ParseDecimal(string(q.Capacity)); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // ValidListQuery admits the history filter. An unknown state or an impossible quoted
