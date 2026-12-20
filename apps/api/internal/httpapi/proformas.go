@@ -460,10 +460,10 @@ func proformaListQuery(raw string) (proformas.ListQuery, error) {
 }
 
 // proformaCatalogQuery reads the catalogue query: the quoted branch, the literal search, the kind,
-// the brand, the capacity, the polarity, the page and the page size, each exactly once. The
-// branch is read here and scoped there: the store gives a clerk its own branch whatever the
-// query says, and the warehouse names the branch it quotes. The capacity is a catalogue decimal,
-// so a value the catalogue cannot hold never becomes one either.
+// the brand, the capacity, the page and the page size, each exactly once. The branch is read
+// here and scoped there: the store gives a clerk its own branch whatever the query says, and the
+// warehouse names the branch it quotes. The capacity is a catalogue decimal, so a value the
+// catalogue cannot hold never becomes one either.
 func proformaCatalogQuery(raw string) (int64, proformas.CatalogQuery, error) {
 	query := proformas.CatalogQuery{Page: 1, PageSize: proformas.DefaultPageSize}
 	branch := int64(0)
@@ -497,8 +497,6 @@ func proformaCatalogQuery(raw string) (int64, proformas.CatalogQuery, error) {
 				return 0, query, proformas.ErrInvalid
 			}
 			query.Capacity = capacity
-		case "polarity":
-			query.Polarity = value.decoded
 		case "page":
 			n, err := canonicalAdjustmentInteger(value.raw, proformas.MaxPage)
 			if err != nil {
@@ -516,7 +514,7 @@ func proformaCatalogQuery(raw string) (int64, proformas.CatalogQuery, error) {
 		}
 	}
 	// The store's own query contract is the final word on the page, the search, the filters, so
-	// an impossible page size, brand or polarity never becomes a SQL parameter.
+	// an impossible page size or brand never becomes a SQL parameter.
 	if !proformas.ValidCatalogQuery(query) {
 		return 0, query, proformas.ErrInvalid
 	}
@@ -616,15 +614,14 @@ type proformaCatalogItemDTO struct {
 	Kind           catalog.Kind `json:"kind"`
 	Name           string       `json:"name"`
 	Detail         string       `json:"detail"`
-	// Brand, Capacity and Polarities are the additive option fields of the catalogue filters: a
-	// battery carries its exact brand, canonical capacity decimal and the sorted polarity codes
-	// its variants hold; an other product carries the empty brand, null capacity and empty array.
-	Brand          string   `json:"brand"`
-	Capacity       *string  `json:"capacity_ah"`
-	Polarities     []string `json:"polarities"`
-	Priced         bool     `json:"priced"`
-	SuggestedPrice *string  `json:"suggested_price"`
-	MinPrice       *string  `json:"min_price"`
+	// Brand and Capacity are the additive option fields of the catalogue filters: a battery
+	// carries its exact brand and canonical capacity decimal; an other product carries the empty
+	// brand and null capacity.
+	Brand          string  `json:"brand"`
+	Capacity       *string `json:"capacity_ah"`
+	Priced         bool    `json:"priced"`
+	SuggestedPrice *string `json:"suggested_price"`
+	MinPrice       *string `json:"min_price"`
 	// Available is how much of the entry the quoted branch has free right now, summed over its
 	// variants. It is informational only: the screen says "sin stock hoy, igual se puede
 	// cotizar" and this number is what it reads, but nothing is reserved by publishing it.
@@ -677,7 +674,6 @@ func proformaCatalogRecord(page proformas.CatalogPage) (proformaCatalogPageDTO, 
 			(item.Kind != catalog.BatteryKind && item.Kind != catalog.OtherKind) ||
 			!proformaText(item.Name) || item.Name == "" || !proformaText(item.Detail) ||
 			item.Detail == "" || !proformaText(item.Brand) ||
-			!proformaPolarities(item.Polarities, item.Kind == catalog.BatteryKind) ||
 			// The availability is a count of pieces the branch has free: a negative one is not a
 			// shelf this installation can hold, so the page is not published at all.
 			item.Available < 0 {
@@ -698,12 +694,10 @@ func proformaCatalogRecord(page proformas.CatalogPage) (proformaCatalogPageDTO, 
 			}
 			text := string(item.Capacity)
 			record.Capacity = &text
-			record.Polarities = append([]string{}, item.Polarities...)
 		case catalog.OtherKind:
-			if item.Brand != "" || item.Capacity != "" || len(item.Polarities) != 0 {
+			if item.Brand != "" || item.Capacity != "" {
 				return unavailable()
 			}
-			record.Polarities = []string{}
 		}
 		if item.Priced {
 			suggested, suggestedOK := proformaMoneyText(item.SuggestedPriceCents)
@@ -720,26 +714,6 @@ func proformaCatalogRecord(page proformas.CatalogPage) (proformaCatalogPageDTO, 
 	return proformaCatalogPageDTO{Page: page.Page, PageSize: page.PageSize, Total: page.Total,
 		Counts: proformaCatalogCountsDTO{Battery: page.BatteryCount, Other: page.OtherCount},
 		Items:  items}, nil
-}
-
-// proformaPolarities admits the sorted, unique L/R polarities an entry holds: a battery carries
-// at least one and an other product carries none.
-func proformaPolarities(codes []string, battery bool) bool {
-	if !battery {
-		return len(codes) == 0
-	}
-	if len(codes) == 0 || len(codes) > 2 {
-		return false
-	}
-	for i, code := range codes {
-		if code != string(catalog.Left) && code != string(catalog.Right) {
-			return false
-		}
-		if i > 0 && code <= codes[i-1] {
-			return false
-		}
-	}
-	return true
 }
 
 // proformaMoneyText renders integer cents as the canonical two-decimal text this contract

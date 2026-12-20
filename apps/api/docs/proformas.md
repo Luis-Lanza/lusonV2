@@ -297,7 +297,6 @@ price and the minimum a quote can never go under (S10).
 | `kind` | `battery` or `other`. Absent returns both kinds; with `kind`, `items` and `total` describe only that kind. Any other value is `400 invalid_request`. |
 | `brand` | exact equality with `catalog_entries.brand`, at most `128` characters. Omitted means «todos». Battery-only, exactly like Punto de venta. |
 | `capacity` | canonical decimal parsed the way `/api/sales/sellable` parses it (`6.5`, `6.500` and `035` are the same positive decimal), compared numerically with `catalog_entries.capacity_ah`. Omitted means «todos». Battery-only. An invalid decimal is `400 invalid_request`. |
-| `polarity` | `L` or `R`; matches an entry that holds a variant with that polarity. An entry may hold both `L` and `R`; omitted means «todos». Battery-only. Any other value is `400 invalid_request`. |
 | `page` | `1..1000000`, default `1` |
 | `page_size` | `10`, `25`, `50` or `100`, default `25` |
 
@@ -309,10 +308,10 @@ price and the minimum a quote can never go under (S10).
   "counts": {"battery": 84, "other": 11},
   "items": [
     {"catalog_entry_id": 1, "kind": "battery", "name": "CAR · NS40ZL", "detail": "35 Ah",
-     "brand": "CAR", "capacity_ah": "35", "polarities": ["L", "R"],
+     "brand": "CAR", "capacity_ah": "35",
      "priced": true, "suggested_price": "96000.00", "min_price": "85000.00", "available": 4},
     {"catalog_entry_id": 3, "kind": "battery", "name": "HYBRID · NS40ZL", "detail": "35 Ah",
-     "brand": "HYBRID", "capacity_ah": "35", "polarities": ["L", "R"],
+     "brand": "HYBRID", "capacity_ah": "35",
      "priced": false, "suggested_price": null, "min_price": null, "available": 0}
   ]
 }
@@ -320,28 +319,26 @@ price and the minimum a quote can never go under (S10).
 
 - `kind` filters the page and its total, so with `kind=other` the pager counts only other
   products. The kind filter itself never changes the counters below.
-- `brand`, `capacity` and `polarity` are the same filters Punto de venta offers and are
-  **battery-only**: when any one of them is present the matched set is batteries only
-  (`e.kind='battery'`). `kind=other` with any of them matches nothing, and omitting `kind` still
-  narrows the set to matching batteries. A literal empty query value is refused as any other
-  malformed query; omitting the parameter is «todos».
-- `counts` answers the **whole catalogue under the same `search` and the same `brand`,
-  `capacity` and `polarity` filters** as the rows, ignoring `kind` and paging: `counts.battery`
-  and `counts.other` are the counts the tabs show for the current search and battery filters.
-  With any battery-only filter set, `counts.other` is `0` and `counts.battery` is the matching
+- `brand` and `capacity` are the same filters Punto de venta offers and are **battery-only**:
+  when either one is present the matched set is batteries only (`e.kind='battery'`).
+  `kind=other` with either of them matches nothing, and omitting `kind` still narrows the set to
+  matching batteries. A literal empty query value is refused as any other malformed query;
+  omitting the parameter is «todos».
+- `counts` answers the **whole catalogue under the same `search` and the same `brand` and
+  `capacity` filters** as the rows, ignoring `kind` and paging: `counts.battery` and
+  `counts.other` are the counts the tabs show for the current search and battery filters. With
+  either battery-only filter set, `counts.other` is `0` and `counts.battery` is the matching
   count. Without `kind`, `total` is their sum; with `kind`, `total` equals the matching counter.
 - Each item carries its option fields, additively: `brand` is the exact battery brand (empty for
-  an other product), `capacity_ah` is the canonical decimal text the catalogue stores (`"35"`,
-  `"6.5"`) and is `null` for an other product, and `polarities` is the sorted array of polarity
-  codes the entry holds (`["L"]`, `["L", "R"]`) and is `[]` for an other product. Every existing
-  field keeps its shape and meaning.
+  an other product) and `capacity_ah` is the canonical decimal text the catalogue stores (`"35"`,
+  `"6.5"`) and is `null` for an other product. Every existing field keeps its shape and meaning.
 - Every parameter appears at most once. An unknown key, a duplicate, a literal empty value, an
-  invalid `capacity` or `polarity` and an out-of-bound page or page size are
-  `400 invalid_request`, never a silently ignored default.
+  invalid `capacity` and an out-of-bound page or page size are `400 invalid_request`, never a
+  silently ignored default.
 - `page_size` admits `100` beside the already published `10`, `25` and `50`; no existing value was
   removed, and any other size (including `101`) is still refused.
 - One row per **catalogue entry**, never per variant: a quote prices the battery or the
-  product, so a battery appears once and never once per polarity.
+  product, so a battery appears once and never once per variant.
 - An entry the quoted branch holds **no price for** appears **once** with `priced: false` and
   both amounts `null`, exactly as the point-of-sale catalogue publishes a blocked variant: the
   screen shows the row with its action disabled instead of hiding it.

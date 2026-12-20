@@ -479,29 +479,23 @@ func TestStoreCatalogFiltersKindCountsAndAcceptsHundredPerPage(t *testing.T) {
 	}
 }
 
-// TestStoreCatalogFiltersBrandCapacityAndPolarity proves S10 on the catalogue read: brand is
-// exact equality, capacity is numeric equality over the canonical catalogue decimal, polarity is
-// held by a variant of the entry, the three are battery-only filters exactly like the point of
-// sale, and the per-kind counters honour them while ignoring kind and paging.
-func TestStoreCatalogFiltersBrandCapacityAndPolarity(t *testing.T) {
+// TestStoreCatalogFiltersBrandAndCapacity proves S10 on the catalogue read: brand is exact
+// equality, capacity is numeric equality over the canonical catalogue decimal, the two are
+// battery-only filters exactly like the point of sale, and the per-kind counters honour them
+// while ignoring kind and paging.
+func TestStoreCatalogFiltersBrandAndCapacity(t *testing.T) {
 	ctx, p, store := fixture(t)
-	var product, single, both int64
+	var product, first, second int64
 	if err := p.QueryRow(ctx, `INSERT INTO catalog_entries(kind,name) VALUES('other','Agua acidulada') RETURNING id`).Scan(&product); err != nil {
 		t.Fatalf("the other product fixture failed: %v", err)
 	}
 	if err := p.QueryRow(ctx, `INSERT INTO catalog_entries(kind,brand,model,capacity_ah)
- VALUES('battery','ZZTEST','ONE',12.50) RETURNING id`).Scan(&single); err != nil {
-		t.Fatalf("the single-polarity battery fixture failed: %v", err)
-	}
-	if _, err := p.Exec(ctx, `INSERT INTO catalog_variants(catalog_entry_id,polarity) VALUES($1,'L')`, single); err != nil {
-		t.Fatalf("the single-polarity variant fixture failed: %v", err)
+ VALUES('battery','ZZTEST','ONE',12.50) RETURNING id`).Scan(&first); err != nil {
+		t.Fatalf("the 12.5 battery fixture failed: %v", err)
 	}
 	if err := p.QueryRow(ctx, `INSERT INTO catalog_entries(kind,brand,model,capacity_ah)
- VALUES('battery','ZZTEST','TWO',12.500) RETURNING id`).Scan(&both); err != nil {
-		t.Fatalf("the both-polarities battery fixture failed: %v", err)
-	}
-	if _, err := p.Exec(ctx, `INSERT INTO catalog_variants(catalog_entry_id,polarity) VALUES($1,'L'),($1,'R')`, both); err != nil {
-		t.Fatalf("the both-polarities variant fixture failed: %v", err)
+ VALUES('battery','ZZTEST','TWO',12.500) RETURNING id`).Scan(&second); err != nil {
+		t.Fatalf("the second 12.5 battery fixture failed: %v", err)
 	}
 	// Brand is exact equality and battery-only: the fixture holds twelve CAR batteries and one
 	// other product, so the other product never appears and counts.other is zero.
@@ -533,71 +527,46 @@ func TestStoreCatalogFiltersBrandCapacityAndPolarity(t *testing.T) {
 		t.Fatalf("the capacity filter must match the numeric capacity: %v/%+v", err, capacity)
 	}
 	for _, item := range capacity.Items {
-		if item.Capacity != "35" || item.Brand == "" || len(item.Polarities) == 0 {
-			t.Fatalf("a capacity match must publish its brand, canonical capacity and polarities: %+v", item)
+		if item.Capacity != "35" || item.Brand == "" {
+			t.Fatalf("a capacity match must publish its brand and canonical capacity: %+v", item)
 		}
 	}
 	fractional, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Capacity: catalog.Decimal("12.500")})
 	if err != nil || fractional.Total != 2 || fractional.BatteryCount != 2 || fractional.OtherCount != 0 {
 		t.Fatalf("the fractional capacity must match numerically: %v/%+v", err, fractional)
 	}
-	// Polarity matches an entry that holds a variant with that polarity: the single-polarity
-	// fixture counts for L and not for R, while the both-polarities fixture counts for both.
-	left, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Polarity: "L"})
-	if err != nil || left.Total != 97 || len(left.Items) != 97 ||
-		left.BatteryCount != 97 || left.OtherCount != 0 {
-		t.Fatalf("polarity=L must match entries holding L, including the single-polarity one: %v/%+v", err, left)
-	}
-	right, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Polarity: "R"})
-	if err != nil || right.Total != 96 || len(right.Items) != 96 ||
-		right.BatteryCount != 96 || right.OtherCount != 0 {
-		t.Fatalf("polarity=R must exclude the single-polarity entry: %v/%+v", err, right)
-	}
-	if otherFilter, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Polarity: "L", Kind: catalog.OtherKind}); err != nil ||
-		otherFilter.Total != 0 || otherFilter.BatteryCount != 97 || otherFilter.OtherCount != 0 {
-		t.Fatalf("kind=other under a polarity must be empty with battery-only counts: %v/%+v", err, otherFilter)
-	}
 	// The battery filters combine with the search, and the new item fields let the screen offer
-	// its options: canonical capacity, exact brand and sorted polarities.
-	searched, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "ZZTEST", Polarity: "L"})
+	// its options: canonical capacity and exact brand.
+	searched, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "ZZTEST"})
 	if err != nil || searched.Total != 2 || searched.BatteryCount != 2 || searched.OtherCount != 0 {
-		t.Fatalf("the search and polarity must combine: %v/%+v", err, searched)
+		t.Fatalf("the search must answer the matching batteries: %v/%+v", err, searched)
 	}
 	items := map[int64]proformas.CatalogItem{}
 	for _, item := range searched.Items {
 		items[item.CatalogEntryID] = item
 	}
-	if got := items[single]; got.Brand != "ZZTEST" || got.Capacity != "12.5" ||
-		len(got.Polarities) != 1 || got.Polarities[0] != "L" {
-		t.Fatalf("the single-polarity entry must publish its own options: %+v", got)
+	for _, id := range []int64{first, second} {
+		if got := items[id]; got.Brand != "ZZTEST" || got.Capacity != "12.5" {
+			t.Fatalf("the battery entry must publish its brand and canonical capacity: %+v", got)
+		}
 	}
-	if got := items[both]; got.Brand != "ZZTEST" || got.Capacity != "12.5" ||
-		len(got.Polarities) != 2 || got.Polarities[0] != "L" || got.Polarities[1] != "R" {
-		t.Fatalf("the both-polarities entry must publish sorted polarities: %+v", got)
-	}
-	if onlyRight, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "ZZTEST", Polarity: "R"}); err != nil ||
-		onlyRight.Total != 1 || onlyRight.Items[0].CatalogEntryID != both {
-		t.Fatalf("the polarity filter must see only the entry holding R: %v/%+v", err, onlyRight)
-	}
-	if combined, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "NS40ZL", Brand: "CAR", Capacity: "35", Polarity: "L"}); err != nil ||
+	if combined, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "NS40ZL", Brand: "CAR", Capacity: "35"}); err != nil ||
 		combined.Total != 1 || combined.BatteryCount != 1 || combined.OtherCount != 0 {
-		t.Fatalf("the three filters must combine with the search: %v/%+v", err, combined)
+		t.Fatalf("the two filters must combine with the search: %v/%+v", err, combined)
 	}
-	// An other product keeps its empty battery fields: no brand, no capacity and no polarities.
+	// An other product keeps its empty battery fields: no brand and no capacity.
 	productPage, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "agua"})
 	if err != nil || productPage.Total != 1 || productPage.BatteryCount != 0 || productPage.OtherCount != 1 {
 		t.Fatalf("the product search must count its own kind: %v/%+v", err, productPage)
 	}
 	if item := productPage.Items[0]; item.CatalogEntryID != product || item.Brand != "" ||
-		item.Capacity != "" || len(item.Polarities) != 0 {
+		item.Capacity != "" {
 		t.Fatalf("an other product carries no battery option fields: %+v", item)
 	}
-	// Invalid brand, capacity and polarity values are refused before the database is touched.
+	// Invalid brand and capacity values are refused before the database is touched.
 	for _, q := range []proformas.CatalogQuery{
 		{Page: 1, PageSize: 10, Capacity: catalog.Decimal("0")},
 		{Page: 1, PageSize: 10, Capacity: catalog.Decimal("6,5")},
-		{Page: 1, PageSize: 10, Polarity: "X"},
-		{Page: 1, PageSize: 10, Polarity: "l"},
 		{Page: 1, PageSize: 10, Brand: strings.Repeat("a", 129)},
 	} {
 		if _, err := store.Catalog(ctx, clerk(2), 0, q); !errors.Is(err, proformas.ErrInvalid) {
