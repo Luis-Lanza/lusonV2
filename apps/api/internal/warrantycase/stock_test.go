@@ -358,3 +358,59 @@ func (f *fixture) closeBranchSettlement(t *testing.T, branch int, closing int64)
 		}
 	}
 }
+
+// TestUsedStockSubtractsWarehouseSales pins the chatarra sale term on the real used pool
+// (S11): the warehouse's available loses what its scrap sales sold, the Sold term is
+// read internally to keep the sum exact, and the five published terms keep their meaning.
+func TestUsedStockSubtractsWarehouseSales(t *testing.T) {
+	f := newFixture(t)
+	f.fund(t, 2, "1000.00")
+	f.buyUsed(t, 2, "used-stock-sales-0001", "NS60ZL", 6, "10.00", "60.00")
+	closing, _ := f.openBranchSettlement(t, 2)
+	f.closeBranchSettlement(t, 2, closing)
+
+	warehouse := stockRow(t, f.usedStock(t, 1), 1, "NS60ZL")
+	if warehouse.Delivered != 6 || warehouse.Sold != 0 || warehouse.Available != 6 {
+		t.Fatalf("the closed settlement delivers six units to the warehouse, got %s sold=%d",
+			stockText(warehouse), warehouse.Sold)
+	}
+	tx, err := f.pool.Begin(f.ctx)
+	if err != nil {
+		t.Fatalf("the sale transaction cannot start: %v", err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	var buyer, sale int64
+	if err := tx.QueryRow(f.ctx, `INSERT INTO scrap_buyers(name,contact,
+ created_by_account_id,updated_by_account_id) VALUES('Recicladora del Sur','',1,1)
+ RETURNING id`).Scan(&buyer); err != nil {
+		t.Fatalf("the buyer must be admitted: %v", err)
+	}
+	if err := tx.QueryRow(f.ctx, `INSERT INTO scrap_sales(operation_key,buyer_id,total,
+ issued_by_account_id) VALUES('warranty-stock-sale-0001',$1,32000.00,1) RETURNING id`,
+		buyer).Scan(&sale); err != nil {
+		t.Fatalf("the sale header must be admitted: %v", err)
+	}
+	if _, err := tx.Exec(f.ctx, `INSERT INTO scrap_sale_used_lines(sale_id,model,units,
+ price_per_unit) VALUES($1,'NS60ZL',4,8000.00)`, sale); err != nil {
+		t.Fatalf("the used sale line must be admitted: %v", err)
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatalf("the sale must commit: %v", err)
+	}
+	after := stockRow(t, f.usedStock(t, 1), 1, "NS60ZL")
+	if got := stockText(after); got != "1:NS60ZL:0:0:0:6:0:2" {
+		t.Fatalf("the sale subtracts from available, got %s", got)
+	}
+	if after.Sold != 4 || after.Delivered != 6 || after.Available != 2 {
+		t.Fatalf("the sale is the subtracted term while the published terms stay, got %s sold=%d",
+			stockText(after), after.Sold)
+	}
+	// The database's own function states the same sold and available terms.
+	var sold, available int64
+	if err := f.pool.QueryRow(f.ctx, `SELECT sold,available FROM used_battery_stock()
+ WHERE location_id=1 AND model='NS60ZL'`).Scan(&sold, &available); err != nil ||
+		sold != after.Sold || available != after.Available {
+		t.Fatalf("store and database disagree: %d/%d vs %+v (%v)",
+			sold, available, after, err)
+	}
+}

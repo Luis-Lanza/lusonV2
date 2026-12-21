@@ -41,7 +41,7 @@ func (s *Store) UsedStock(ctx context.Context, actor auth.Identity) ([]StockPosi
 		_ = tx.Rollback(cleanup)
 	}()
 	rows, err := tx.Query(ctx, `SELECT location_id,model,purchased,factory_returns,
-  loans_returned,delivered,loans_given,available
+  loans_returned,delivered,loans_given,sold,available
  FROM used_battery_stock() ORDER BY location_id,model COLLATE "C"`)
 	if err != nil {
 		return nil, fail(ctx)
@@ -53,7 +53,7 @@ func (s *Store) UsedStock(ctx context.Context, actor auth.Identity) ([]StockPosi
 		var location int16
 		var model string
 		if err := rows.Scan(&location, &model, &row.Purchased, &row.FactoryReturns,
-			&row.LoansReturned, &row.Delivered, &row.LoansGiven, &row.Available); err != nil {
+			&row.LoansReturned, &row.Delivered, &row.LoansGiven, &row.Sold, &row.Available); err != nil {
 			return nil, fail(ctx)
 		}
 		row.LocationID = int(location)
@@ -95,7 +95,7 @@ func validStockPosition(row StockPosition) bool {
 		return false
 	}
 	for _, term := range []int64{row.Purchased, row.FactoryReturns, row.LoansReturned, row.Delivered,
-		row.LoansGiven} {
+		row.LoansGiven, row.Sold} {
 		if term < 0 {
 			return false
 		}
@@ -108,7 +108,7 @@ func validStockPosition(row StockPosition) bool {
 // location is on -- a branch delivered it and the warehouse received it, which is the same units
 // counted once on each side.
 func stockSum(row StockPosition) int64 {
-	total := row.Purchased + row.FactoryReturns + row.LoansReturned - row.LoansGiven
+	total := row.Purchased + row.FactoryReturns + row.LoansReturned - row.LoansGiven - row.Sold
 	if row.LocationID == warehouseLocationID {
 		return total + row.Delivered
 	}

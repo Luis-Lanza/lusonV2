@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CatalogScreen } from './screens';
+import { CatalogScreen, ChatarraScreen } from './screens';
 import type { NavigationRoute, ScreenContext } from './routes';
 
 /**
@@ -62,5 +62,15 @@ describe('catalogue screen tabs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Proveedores' }));
     expect(navigate).toHaveBeenCalledWith({ section: 'catalog', screen: 'suppliers' });
     expect(motives()).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('chatarra screen mount', () => {
+  it('mounts the warehouse chatarra screen with its two section tabs', () => {
+    silentFetch();
+    render(<ChatarraScreen context={context({ section: 'chatarra' })} />);
+    expect(screen.getByRole('heading', { name: 'Chatarra y usadas' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Chatarra' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Baterías usadas' })).toBeInTheDocument();
   });
 });

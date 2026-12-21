@@ -1,0 +1,63 @@
+{
+  "title": "Chatarra y usadas en el almacén",
+  "brief": "Sección #/chatarra del administrador del almacén: saldo, historial de ingresos por rendición cerrada, compradores y ventas multilínea con vender todo y contradecdocumento",
+  "feature": "odd/tasks/chatarra-almacen.md",
+  "artboards": [
+    {
+      "file": "01-mesa-y-saldo.html",
+      "title": "Dirección A · Mesa de venta con el saldo al costado",
+      "tradeoff": "La mesa de venta manda y el saldo queda siempre a la vista en un rail de 420 px: vender todo y cargar líneas no obliga a cambiar de pantalla. El costo: los historiales quedan debajo de la mesa (hay que bajar para auditar) y el rail angosto obliga a buscar dentro de los 95 modelos de usadas.",
+      "width": 1440,
+      "height": 2490
+    },
+    {
+      "file": "02-libro-de-movimientos.html",
+      "title": "Dirección B · Libro de movimientos con el documento al lado",
+      "tradeoff": "El libro cronológico manda: ingresos de rendiciones cerradas, ventas y contradocumentos en una sola tabla filtrable, con el documento elegido desplegado en su fila y los saldos en una banda arriba. El costo: la mesa de venta queda comprimida en un rail de 420 px y el documento desplegado corta la lectura densa cuando hay que recorrer muchos movimientos.",
+      "width": 1440,
+      "height": 2467
+    },
+    {
+      "file": "03-estanteria-saldo.html",
+      "title": "Dirección C · Estantería primero: el saldo manda",
+      "tradeoff": "La banda de los 4 materiales y la tabla completa de los 95 modelos de usadas con ingresos, ventas y saldo real ocupan todo el ancho; la mesa de venta y los compradores se reparten abajo y los historiales cierran la página. El costo: para vender hay que bajar desde el saldo y el stock ya no queda a la vista mientras se escribe el documento.",
+      "width": 1440,
+      "height": 3557
+    },
+    {
+      "file": "04-dos-pestanas-y-mesa.html",
+      "title": "Dirección D · Dos pestañas y mesa liviana",
+      "tradeoff": "Saldo y listas cortas a la izquierda, mesa de venta mínima a la derecha; compradores y contradocumento en drawers. El costo: la mesa angosta no admite documentos largos y los historiales completos piden ver más.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "05-una-lista-y-hoja.html",
+      "title": "Dirección E · Una sola lista y la venta en una hoja",
+      "tradeoff": "Una columna centrada con aire: saldo en cuatro cifras, una única lista de movimientos y un solo botón principal. La venta, el documento, los compradores y el contradocumento se abren en hojas laterales sólo cuando hacen falta. El costo: vender exige un clic más y el saldo no se ve mientras se arma el documento.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "06-tabla-y-ficha.html",
+      "title": "Dirección F · Tabla limpia con ficha al costado",
+      "tradeoff": "Saldo en una fila, tabla de movimientos y ficha del documento elegido al costado; venta, compradores y contradocumento en modales centrados. El costo: vender exige abrir un modal y la ficha deja poco ancho para documentos largos.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "07-estados-superpuestos.html",
+      "title": "Dirección F · Estados superpuestos y bordes",
+      "tradeoff": "Los estados de la Dirección F en una sola mesa de muestras: venta multilínea con vender todo y errores 409/400, compradores con alta, edición y lista vacía, contradocumento con motivo obligatorio, fichas de venta y contradocumento, pantalla vacía, sin resultados, carga y error de consulta, y usadas con sus cinco términos de saldo. El costo: el tablero es largo y hay que recorrerlo o saltar entre secciones.",
+      "width": 1440,
+      "height": 5097
+    },
+    {
+      "file": "08-angosto-390.html",
+      "title": "Dirección F a 390 px · Tabla limpia en hoja completa",
+      "tradeoff": "La Dirección F en 390 px: cabecera fija con pestañas, controles a todo el ancho y áreas táctiles de 44 px, saldo en cuatro cifras, movimientos en tarjetas y modales convertidos en hojas de pantalla completa. El costo: más desplazamiento vertical y la ficha deja de estar al costado.",
+      "width": 390,
+      "height": 1325
+    }
+  ]
+}

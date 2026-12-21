@@ -142,6 +142,7 @@ const SCREENS: readonly ScreenCase[] = [
   { hash: '#/libro-de-todo', title: 'Luson Libro de todo', main: 'libro-de-todo', label: 'Libro de todo' },
   { hash: '#/negocios', title: 'Luson Negocios', main: 'negocios', label: 'Negocios' },
   { hash: '#/venta-mayorista', title: 'Luson Venta mayorista', main: 'venta-mayorista', label: 'Venta mayorista' },
+  { hash: '#/chatarra', title: 'Luson Chatarra', main: 'chatarra', label: 'Chatarra' },
   { hash: '#/auditoria-despachos', title: 'Luson Auditoría de despachos', main: 'auditoria-despachos', label: 'Auditoría de despachos' },
   { hash: '#/garantias', title: 'Luson Garantías', main: 'garantias', label: 'Garantías' },
   { hash: '#/garantias/usadas', title: 'Luson Garantías', main: 'garantias', label: 'Garantías' },
@@ -162,7 +163,7 @@ const MENU_LABELS: readonly string[] = [
   'Inventario', 'Transferencias', 'Ingresos', 'Ajustes', 'Catálogo', 'Rendiciones',
   'Rendición de cuentas', 'Punto de venta', 'Historial de ventas', 'Proformas',
   'Historial de proformas', 'Compras', 'Caja', 'Métricas', 'Métricas de sucursales', 'Negocios',
-  'Venta mayorista', 'Libro de todo', 'Auditoría de despachos', 'Garantías', 'Administración',
+  'Venta mayorista', 'Chatarra', 'Libro de todo', 'Auditoría de despachos', 'Garantías', 'Administración',
   'Mi contraseña',
 ];
 
@@ -183,7 +184,7 @@ const SHELL_IDENTITIES: readonly ShellIdentity[] = [
     identity: WAREHOUSE_ADMIN,
     nav: ['Inventario', 'Transferencias', 'Ingresos', 'Ajustes', 'Catálogo', 'Rendiciones',
       'Proformas', 'Historial de proformas', 'Métricas de sucursales', 'Negocios', 'Venta mayorista',
-      'Libro de todo', 'Auditoría de despachos', 'Garantías', 'Administración', 'Mi contraseña'],
+      'Chatarra', 'Libro de todo', 'Auditoría de despachos', 'Garantías', 'Administración', 'Mi contraseña'],
     inventory: ['#/rendicion', '#/ventas', '#/ventas/historial', '#/compras', '#/caja', '#/metricas'],
   },
   {
@@ -194,7 +195,7 @@ const SHELL_IDENTITIES: readonly ShellIdentity[] = [
       'Garantías', 'Mi contraseña'],
     inventory: ['#/ingresos', '#/ingresos/nuevo', '#/catalogo', '#/catalogo/baterias', '#/catalogo/otros-productos',
       '#/catalogo/proveedores', '#/rendiciones', '#/metricas-sucursales', '#/libro-de-todo',
-      '#/negocios', '#/venta-mayorista', '#/auditoria-despachos', '#/administracion',
+      '#/negocios', '#/venta-mayorista', '#/chatarra', '#/auditoria-despachos', '#/administracion',
       '#/administracion/sucursales'],
   },
 ];

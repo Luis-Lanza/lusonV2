@@ -45,6 +45,7 @@ const DECLARED: readonly Row[] = [
   { hash: '#/metricas-sucursales', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'metricas-sucursales' },
   { hash: '#/negocios', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'negocios' },
   { hash: '#/venta-mayorista', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'venta-mayorista' },
+  { hash: '#/chatarra', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'chatarra' },
   { hash: '#/libro-de-todo', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'libro-de-todo' },
   { hash: '#/auditoria-despachos', audience: 'warehouse', tag: 'admin', warehouseTag: null, branches: null, main: 'auditoria-despachos' },
   { hash: '#/garantias', audience: 'everyone', tag: 'transfer', warehouseTag: 'admin', branches: ['warehouse', 'branch'], main: 'garantias' },
@@ -77,7 +78,7 @@ const BRANCH: Authority = {
 // warehouse's screens, its readings, and the administrator's panel.
 const REFUSED_TO_A_BRANCH: readonly string[] = [
   '#/ingresos', '#/ingresos/nuevo', '#/catalogo', '#/catalogo/baterias', '#/catalogo/otros-productos', '#/catalogo/proveedores',
-  '#/rendiciones', '#/metricas-sucursales', '#/negocios', '#/venta-mayorista', '#/libro-de-todo',
+  '#/rendiciones', '#/metricas-sucursales', '#/negocios', '#/venta-mayorista', '#/chatarra', '#/libro-de-todo',
   '#/auditoria-despachos', '#/administracion', '#/administracion/sucursales',
 ];
 

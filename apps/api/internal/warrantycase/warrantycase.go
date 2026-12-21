@@ -407,9 +407,15 @@ type StockPosition struct {
 	Delivered int64
 	// LoansGiven is the units handed to the client of a case out of this location.
 	LoansGiven int64
-	// Available is the signed sum of the five terms: bought + returned by the factory + loans back
-	// - delivered - lent. It is the stock of the model in the location, and it may be negative for a
-	// location that lent more than it ever had, because it is a sum and never a clamp.
+	// Sold is the units of the model the warehouse sold from the chatarra vertical, net of
+	// its negative counter-documents (S11). Sales are the warehouse's only, so a branch states
+	// zero; it is read internally to keep the signed sum exact and is not a published column
+	// of the warranty HTTP read, whose shape stays unchanged.
+	Sold int64
+	// Available is the signed sum of the terms: bought + returned by the factory + loans back
+	// - delivered - lent - sold. It is the stock of the model in the location, and it may be
+	// negative for a location that lent more than it ever had, because it is a sum and never a
+	// clamp.
 	Available int64
 }
 

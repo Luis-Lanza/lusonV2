@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Dirección D, dos pestañas y mesa liviana: #/chatarra con pestañas Chatarra y Baterías usadas, saldo en cifras, listas cortas de ingresos y ventas a la izquierda y una mesa de venta mínima siempre visible a la derecha; compradores y contradocumento en drawers.">
+<title>Chatarra · Dirección D: dos pestañas y mesa liviana · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA}
+body{margin:0;background:var(--page);color:var(--ink)}
+h1,h2,h3,h4,p,dl,dd,dt,ul,ol,fieldset{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:16px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600;line-height:1.35}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:12px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background-color .15s ease,border-color .15s ease,transform .1s ease}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.secondary-strong{border-color:var(--wine);color:var(--wine);font-weight:600}
+button.secondary-strong:hover{background:var(--tint)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+textarea{min-height:84px;resize:vertical}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+input[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--short-ink);background:var(--short-bg)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+[hidden]{display:none!important}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:200;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+aside.nav{position:fixed;width:240px;inset:0 auto 0 0;background:var(--surface);border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;justify-content:space-between;z-index:30}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 16px;border-bottom:1px solid var(--border)}
+.logo{background:var(--wine);color:var(--surface);border-radius:4px;padding:8px;font-weight:700;font-size:18px;line-height:1}
+.brand strong{color:var(--wine);font-size:18px}
+.brand small{display:block}
+nav.links{display:grid;gap:4px;margin-top:16px}
+nav.links button{text-align:left;justify-content:flex-start;border:0;padding:10px 12px;font-size:12px;min-height:44px;font-weight:500;background:transparent;border-radius:0;color:var(--ink)}
+nav.links button:hover{background:var(--page)}
+nav.links button.active{background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
+.identity{padding:12px;background:var(--page);border:1px solid var(--border);margin-top:12px}
+.identity small{display:block;margin-top:6px}
+.top{position:fixed;top:0;left:240px;right:0;height:56px;background:var(--surface);border-bottom:1px solid var(--border);padding:0 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;z-index:20}
+.top strong{font-size:18px;font-weight:600;white-space:nowrap}
+.top span{color:var(--muted);font-size:12px}
+main{margin-left:240px;padding:80px 24px 12px 40px;max-width:1600px;min-width:0;display:grid;gap:8px}
+.direction{display:grid;gap:1px;background:var(--tint);border-left:2px solid var(--wine);border-radius:0 4px 4px 0;padding:5px 10px;font-size:11.5px;line-height:1.45;color:var(--wine)}
+.direction strong{font-weight:700}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.head h1{margin-top:2px}
+.head p{color:var(--muted);font-size:13px;max-width:76ch;margin-top:3px}
+.declaration{display:inline-flex;align-items:center;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);min-width:0}
+.tab{display:inline-flex;align-items:center;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);min-height:44px;padding:0 14px;font-size:13px;font-weight:500;transition:background-color .15s ease,color .15s ease}
+.tab:hover{background:var(--tint);color:var(--wine)}
+.tab:active{transform:none}
+.tab[aria-selected="true"]{background:var(--tint);color:var(--wine);font-weight:600;border-bottom-color:var(--wine)}
+.tab:focus-visible{outline-offset:-3px}
+.tabpanel{display:grid;gap:0;min-width:0}
+.tabpanel[hidden]{display:none}
+.doc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine);white-space:nowrap}
+.help{color:var(--muted);font-size:12px;line-height:1.5}
+.help b{color:var(--ink);font-weight:600}
+.tag{display:inline-block;padding:3px 7px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.tag.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--page);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.pill.wine{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
+.columns{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:32px;align-items:start;min-width:0}
+.left{display:grid;gap:10px;min-width:0}
+.block-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.block-head h2{font-size:15px}
+.block-head h3{font-size:14px}
+.block-head small{font-size:12px;color:var(--muted)}
+.figures{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:10px 0}
+.figure dt{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.figure dd{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.2;margin-top:2px}
+.figure small{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+.fig-note{font-size:11.5px;color:var(--muted);margin-top:-8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+caption{text-align:left;color:var(--muted);font-size:12px;padding:0 0 6px}
+th{text-align:left;background:transparent;color:var(--muted);font-size:11px;letter-spacing:.03em;text-transform:uppercase;padding:0 8px;height:32px;border-bottom:1px solid var(--border);white-space:nowrap;font-weight:600}
+td{padding:0 8px;height:44px;border-bottom:1px solid var(--border);vertical-align:middle;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--page)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.neg{color:var(--short-ink)}
+.pos{color:var(--ok-ink)}
+.zero{color:var(--muted)}
+td small{display:block;font-size:11px;line-height:14px;color:var(--muted);white-space:normal}
+.lines td small{white-space:nowrap}
+td .tag{font-size:10.5px;padding:2px 6px}
+.motive{display:block;font-size:11px;line-height:14px;color:var(--short-ink);white-space:normal;max-width:240px}
+.rowbtn{border:0;background:transparent;min-height:44px;padding:0 4px;font-size:12px;font-weight:600;color:var(--wine);white-space:nowrap}
+.rowbtn:hover{background:var(--tint);color:var(--wine)}
+.rowbtn:disabled{background:transparent;border:0;color:var(--disabled-ink);font-weight:400}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.pager b{color:var(--ink);font-variant-numeric:tabular-nums}
+.pager .pg-controls{display:flex;align-items:center;gap:4px}
+.pager button{border-color:var(--border);color:var(--muted);padding:0 10px;font-size:12px;min-height:44px}
+.pager button:hover:not(:disabled){background:var(--tint);color:var(--wine)}
+.pager .pg-cur{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 10px;background:var(--wine);color:var(--surface);font-weight:700;border-radius:3px;font-variant-numeric:tabular-nums}
+.sale{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:16px 18px;box-shadow:0 1px 2px #2421240D;display:grid;gap:10px;min-width:0;align-content:start}
+.sale-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sale-head h2{font-size:15px}
+.buyer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.buyer-row button{min-height:44px}
+.sale-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.sale-tools .secondary-strong{flex:1 1 190px}
+.sale-tools .help{flex:1 1 100%}
+.lines{min-width:0}
+.lines th,.lines td{padding:0 4px}
+.lines input{min-height:40px;padding:6px 6px;text-align:right;font-variant-numeric:tabular-nums;font-size:12.5px}
+.lines td{height:46px}
+.total-line{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-top:1px solid var(--border);padding-top:8px}
+.total-line dt{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.total-line dd{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.1}
+.sale .primary{width:100%}
+.sale .help{font-size:11.5px}
+.searchlabel{max-width:220px}
+.searchlabel input{min-height:44px;padding:8px 10px;font-size:12.5px}
+.tools-row{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
+.formula{font-size:11.5px;color:var(--muted);line-height:1.45;max-width:62ch}
+.mini-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;min-width:0}
+.mini-list{list-style:none;padding:0;display:grid;gap:0;border-top:1px solid var(--border)}
+.mini-list li{padding:8px 0;border-bottom:1px solid var(--border);font-size:12.5px;line-height:1.4}
+.mini-list b{font-weight:600;color:var(--ink)}
+.mini-list small{display:block;font-size:11.5px;line-height:1.4;color:var(--muted);margin-top:2px}
+.models-table td:first-child{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600}
+.models-table td{height:40px}
+.models-table th{height:32px}
+.overlay{position:fixed;inset:0;z-index:80;background:rgb(36 33 36 / 45%);display:flex;justify-content:flex-end;padding:0}
+.drawer{background:var(--surface);width:min(440px,100%);height:100%;border-left:1px solid var(--border);box-shadow:0 20px 50px #24212433;display:flex;flex-direction:column;min-height:0}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border)}
+.drawer-head h2{font-size:16px}
+.drawer-body{padding:16px 20px 24px;display:grid;gap:12px;overflow:auto;min-height:0;align-content:start}
+.drawer-body .panel-list{list-style:none;padding:0;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.drawer-body .panel-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--border)}
+.drawer-body .panel-list li:last-child{border-bottom:0}
+.drawer-body .panel-list b{font-size:13px;font-weight:600}
+.drawer-body .panel-list small{grid-column:1;font-size:11.5px;line-height:16px}
+.drawer-body .panel-list button{grid-row:1/span 2;grid-column:2}
+.buyer-form{display:grid;gap:10px;padding-top:8px;border-top:1px solid var(--border)}
+.corr-summary{list-style:none;padding:0;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.corr-summary li{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12.5px}
+.corr-summary li:last-child{border-bottom:0;background:var(--page);font-weight:700}
+.corr-form{display:grid;gap:8px}
+.motive-field textarea{border-color:var(--short-border);min-height:84px}
+.motive-field small{color:var(--short-ink);font-size:11px;line-height:1.45}
+.status{min-height:18px;color:var(--wine);font-size:12px;font-weight:600;line-height:1.45}
+.status[data-tone="error"]{color:var(--short-ink)}
+@media (max-width:1100px){.columns{grid-template-columns:minmax(0,1fr)}.figures{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:767px){
+  aside.nav{position:static;width:auto;border-right:0;border-bottom:1px solid var(--border)}
+  aside.nav .identity{display:none}
+  nav.links{display:flex;flex-wrap:wrap}
+  .top{position:static;margin-left:0;height:auto;flex-wrap:wrap;padding:12px 16px;gap:2px 12px}
+  main{margin-left:0;padding:16px}
+  .mini-grid{grid-template-columns:1fr}
+  .drawer{width:100%}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<aside class="nav" aria-label="Barra lateral">
+  <div>
+    <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Almacén</small></div></div>
+    <nav class="links" aria-label="Navegación principal">
+      <button type="button">Inventario</button>
+      <button type="button">Transferencias</button>
+      <button type="button">Ingresos</button>
+      <button type="button">Catálogo</button>
+      <button type="button">Venta mayorista</button>
+      <button type="button">Rendiciones</button>
+      <button type="button" class="active" aria-current="page">Chatarra</button>
+    </nav>
+  </div>
+  <div class="identity"><strong>almacén</strong><small>Almacén Central · Administrador</small></div>
+</aside>
+<header class="top"><strong>Chatarra y usadas</strong><span>Almacén Central / Chatarra</span></header>
+<main id="main">
+  <p class="direction"><strong>Dirección D · Dos pestañas y mesa liviana</strong><span>Saldo y listas cortas a la izquierda, mesa de venta mínima a la derecha; compradores y contradocumento en drawers. El costo: la mesa angosta no admite documentos largos y los historiales completos piden ver más.</span></p>
+  <div class="head">
+    <div>
+      <p class="crumb">Almacén / Chatarra</p>
+      <h1>Chatarra y usadas</h1>
+      <p>Saldo real del almacén y movimientos. La venta se registra en el documento <span class="doc">CH</span> y no toca la caja ni la contabilidad.</p>
+    </div>
+    <span class="declaration">Sin caja ni ledger · sólo documento</span>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="Secciones de chatarra">
+    <button type="button" class="tab" role="tab" id="tab-chatarra" aria-controls="panel-chatarra" aria-selected="true" tabindex="0">Chatarra</button>
+    <button type="button" class="tab" role="tab" id="tab-usadas" aria-controls="panel-usadas" aria-selected="false" tabindex="-1">Baterías usadas</button>
+  </div>
+
+  <section class="tabpanel" id="panel-chatarra" role="tabpanel" aria-labelledby="tab-chatarra" tabindex="0">
+    <div class="columns">
+      <div class="left">
+        <div>
+          <div class="block-head"><h2>Saldo del almacén</h2><small>3 decimales · sólo rendiciones cerradas y ventas</small></div>
+          <dl class="figures">
+            <div class="figure"><dt>Cobre</dt><dd>148,750 kg</dd><small>#128 Sucursal B: 12,500 kg</small></div>
+            <div class="figure"><dt>Aluminio</dt><dd>62,340 kg</dd><small>#128 Sucursal B: 8,750 kg</small></div>
+            <div class="figure"><dt>Plomo</dt><dd>412,800 kg</dd><small>#128 Sucursal B: 84,500 kg</small></div>
+            <div class="figure"><dt>Bronce</dt><dd>18,955 kg</dd><small>#128 Sucursal B: 3,100 kg</small></div>
+          </dl>
+        </div>
+
+        <section aria-labelledby="d-ing-title">
+          <div class="block-head"><h2 id="d-ing-title">Ingresos por rendición cerrada</h2><small>28 cierres · página 1 de 6</small></div>
+          <table>
+            <caption class="sr-only">Ingresos de chatarra por rendición cerrada, sucursal y fecha, con la cifra corregida cuando corresponde</caption>
+            <thead><tr><th scope="col">Rendición</th><th scope="col">Sucursal y cierre</th><th scope="col" class="num">Kg</th><th scope="col">Nota</th></tr></thead>
+            <tbody>
+              <tr><td><span class="doc">#128</span></td><td>Sucursal B · 15 dic 2026</td><td class="num">108,850 kg</td><td class="zero">—</td></tr>
+              <tr><td><span class="doc">#127</span></td><td>Sucursal A · 13 nov 2026</td><td class="num">92,000 kg</td><td><span class="tag warn">Corregido</span><small>Plomo 70,400 kg (era 67,200)</small></td></tr>
+              <tr><td><span class="doc">#126</span></td><td>Sucursal C · 13 nov 2026</td><td class="num">76,050 kg</td><td class="zero">—</td></tr>
+            </tbody>
+          </table>
+          <div class="pager" style="margin-top:6px">
+            <span>Mostrando <b>1–3</b> de <b>28</b> rendiciones</span>
+            <div class="pg-controls"><button type="button" disabled>Anterior</button><span class="pg-cur" aria-current="page">1</span><button type="button">Siguiente</button></div>
+          </div>
+        </section>
+
+        <section aria-labelledby="d-ven-title">
+          <div class="block-head"><h2 id="d-ven-title">Ventas</h2><small>148 ventas · 3 contradocumentos</small></div>
+          <table>
+            <caption class="sr-only">Ventas de chatarra con documento, comprador y fecha, total y acción de corrección</caption>
+            <thead><tr><th scope="col">Documento</th><th scope="col">Comprador y fecha</th><th scope="col" class="num">Total</th><th scope="col">Acción</th></tr></thead>
+            <tbody>
+              <tr><td><span class="doc">CH-000148</span></td><td>Recicladora del Sur · 15 dic 2026</td><td class="num">$ 72.600</td><td><button type="button" class="rowbtn" data-corr="CH-000148">Corregir…</button></td></tr>
+              <tr><td><span class="doc">CH-000146</span></td><td>Metales del Sur · 12 dic 2026</td><td class="num">$ 28.750</td><td><button type="button" class="rowbtn" disabled>Ya corregido</button></td></tr>
+              <tr><td><span class="doc">CH-000146-C</span></td><td><div class="motive" style="white-space:normal">Baterías Rauch · 12 dic 2026 · Contradocumento: se cargó de más, 4,000 kg de cobre no salieron.</div></td><td class="num neg">−$ 4.800</td><td><span class="tag short">Contradoc</span></td></tr>
+              <tr><td><span class="doc">CH-000001</span></td><td>Recicladora del Sur · 3 feb 2026</td><td class="num">$ 17.700</td><td><button type="button" class="rowbtn" data-corr="CH-000001">Corregir…</button></td></tr>
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      <section class="sale" aria-labelledby="d-sale-title">
+        <header class="sale-head">
+          <h2 id="d-sale-title">Nueva venta</h2>
+          <span class="doc" title="Próximo documento">CH-000149</span>
+        </header>
+        <div class="buyer-row">
+          <label for="d-buyer">Comprador
+            <select id="d-buyer">
+              <option selected>Recicladora del Sur</option>
+              <option>Metales del Sur</option>
+              <option>Baterías Rauch</option>
+              <option>Chatarrizaje Don Mateo</option>
+              <option>Fundición Andina</option>
+            </select>
+          </label>
+          <button type="button" class="quiet" data-open="buyers">Compradores</button>
+        </div>
+        <div class="sale-tools">
+          <button type="button" class="secondary-strong" id="d-fill">Vender todo lo disponible</button>
+          <p class="help" id="d-fill-note" role="status" aria-live="polite">2 líneas cargadas. El saldo no cambia hasta emitir.</p>
+        </div>
+        <table class="lines" aria-label="Líneas de la venta de chatarra">
+          <caption class="sr-only">Líneas de la venta: material, kilos a vender, precio por kilo e importe</caption>
+          <thead><tr><th scope="col">Material</th><th scope="col" class="num">Kg</th><th scope="col" class="num">Precio</th><th scope="col" class="num">Importe</th></tr></thead>
+          <tbody id="d-lines"></tbody>
+        </table>
+        <dl class="total-line"><dt>Total</dt><dd id="d-total">$ 17.700</dd></dl>
+        <button type="button" class="primary" id="d-emit">Emitir la venta y descontar stock</button>
+        <p class="help" id="d-emit-note">Se emite CH-000149 y se descuenta del saldo. Si una línea pide más de lo disponible no se guarda nada. El documento no genera caja ni asiento contable.</p>
+        <p class="status" id="d-sale-status" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+  </section>
+
+  <section class="tabpanel" id="panel-usadas" role="tabpanel" aria-labelledby="tab-usadas" tabindex="0" hidden>
+    <div class="columns">
+      <div class="left">
+        <section aria-labelledby="d-mod-title">
+          <div class="block-head"><h2 id="d-mod-title">Saldo real por modelo</h2><small data-models-summary>1.181 u · 95 modelos</small></div>
+          <div class="tools-row">
+            <p class="formula">Rendiciones cerradas + devueltas de fábrica + préstamos devueltos − préstamos dados − ventas. Es el mismo saldo que controlan los préstamos. Unidades enteras.</p>
+            <label class="searchlabel" for="d-model-search">Buscar modelo
+              <input id="d-model-search" type="search" placeholder="NS60ZL, 12N5_3B…" autocomplete="off">
+            </label>
+          </div>
+          <table class="models-table" aria-label="Saldo real de usadas por modelo">
+            <caption class="sr-only">Saldo real de baterías usadas por modelo: unidades en saldo, ingresos y ventas</caption>
+            <thead><tr><th scope="col">Modelo</th><th scope="col" class="num">Saldo (u)</th><th scope="col" class="num">Ingresos</th><th scope="col" class="num">Ventas</th></tr></thead>
+            <tbody id="d-models"></tbody>
+          </table>
+          <p class="help" id="d-models-empty" hidden>Ningún modelo coincide con la búsqueda. <button type="button" class="rowbtn" id="d-models-clear">Limpiar búsqueda</button></p>
+          <div class="pager" style="margin-top:4px">
+            <span id="d-model-range"></span>
+            <div class="pg-controls"><button type="button" id="d-prev" disabled>Anterior</button><span class="pg-cur" id="d-page-cur">1</span><button type="button" id="d-next">Siguiente</button></div>
+          </div>
+        </section>
+
+        <div class="mini-grid">
+          <section aria-labelledby="d-u-ing-title">
+            <div class="block-head"><h3 id="d-u-ing-title">Ingresos por rendición</h3><small>unidades por modelo</small></div>
+            <ul class="mini-list">
+              <li><b>#128 · Sucursal B · 15 dic 2026</b><small>NS60ZL 34 u. · 12N5_3B 12 u. · 31T-850 8 u. · 24F-600 6 u. · NS40ZL 2 u.</small></li>
+              <li><b>#127 · Sucursal A · 13 nov 2026 <span class="tag warn">Corregido</span></b><small>NS60ZL 4 u. · 12N5_3B 2 u. · 31T-850 2 u. · 24F-600 1 u. · NS40ZL 2 u. · 27-60 2 u. · 24F-45 2 u.</small></li>
+            </ul>
+          </section>
+          <section aria-labelledby="d-u-ven-title">
+            <div class="block-head"><h3 id="d-u-ven-title">Ventas por unidad</h3><small>precio por unidad</small></div>
+            <ul class="mini-list">
+              <li><b><span class="doc">CH-000147</span> · Metales del Sur · 14 dic 2026</b><small>NS60ZL 8 u. × $ 8.000 = $ 64.000 · total $ 90.000 <button type="button" class="rowbtn" data-corr="CH-000147">Corregir…</button></small></li>
+              <li><b><span class="doc">CH-000144-C</span> · Baterías Rauch · 9 dic 2026</b><small>Contradocumento: NS60ZL −2 u. × $ 8.000 = −$ 16.000 · motivo: se cargaron 2 usadas que no salieron.</small></li>
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <section class="sale" aria-labelledby="d-usable-title">
+        <header class="sale-head">
+          <h2 id="d-usable-title">Nueva venta de usadas</h2>
+          <span class="doc" title="Próximo documento">CH-000149</span>
+        </header>
+        <div class="buyer-row">
+          <label for="d-buyer-u">Comprador
+            <select id="d-buyer-u">
+              <option selected>Recicladora del Sur</option>
+              <option>Metales del Sur</option>
+              <option>Baterías Rauch</option>
+              <option>Chatarrizaje Don Mateo</option>
+              <option>Fundición Andina</option>
+            </select>
+          </label>
+          <button type="button" class="quiet" data-open="buyers">Compradores</button>
+        </div>
+        <div class="sale-tools">
+          <button type="button" class="secondary-strong" id="d-fill-u">Vender todo lo disponible</button>
+          <p class="help" id="d-fill-u-note" role="status" aria-live="polite">2 líneas cargadas. Mismo documento CH y mismos compradores que la chatarra.</p>
+        </div>
+        <table class="lines" aria-label="Líneas de la venta de usadas">
+          <caption class="sr-only">Líneas de la venta de usadas: modelo, unidades a vender, precio por unidad e importe</caption>
+          <thead><tr><th scope="col">Modelo</th><th scope="col" class="num">U.</th><th scope="col" class="num">Precio</th><th scope="col" class="num">Importe</th></tr></thead>
+          <tbody id="d-lines-u"></tbody>
+        </table>
+        <dl class="total-line"><dt>Total</dt><dd id="d-total-u">$ 38.500</dd></dl>
+        <button type="button" class="primary" id="d-emit-u">Emitir la venta y descontar stock</button>
+        <p class="help">Se emite CH-000149 y baja el saldo real de usadas. No se puede vender más de lo disponible. Sin caja ni asiento contable.</p>
+        <p class="status" id="d-sale-u-status" role="status" aria-live="polite"></p>
+      </section>
+    </div>
+  </section>
+</main>
+
+<div class="overlay" id="overlay-buyers" hidden>
+  <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="buyers-title">
+    <header class="drawer-head"><h2 id="buyers-title">Compradores</h2><button type="button" class="quiet" data-close>Volver</button></header>
+    <div class="drawer-body">
+      <p class="help">Registro propio de chatarra y usadas. La venta en curso usa el comprador elegido; editar el contacto no cambia ventas ya emitidas.</p>
+      <ul class="panel-list">
+        <li><b>Recicladora del Sur <span class="pill wine">En la venta</span></b><small>Marta Quispe · 2 555 0181 · 24 ventas</small><button type="button" class="quiet" data-edit-buyer="Recicladora del Sur">Editar</button></li>
+        <li><b>Metales del Sur</b><small>Lucía Terceros · 2 555 0119 · 33 ventas</small><button type="button" class="quiet" data-edit-buyer="Metales del Sur">Editar</button></li>
+        <li><b>Baterías Rauch</b><small>Hans Rauch · 2 555 0164 · 28 ventas</small><button type="button" class="quiet" data-edit-buyer="Baterías Rauch">Editar</button></li>
+        <li><b>Chatarrizaje Don Mateo</b><small>Mateo Quispe · 2 555 0178 · 41 ventas</small><button type="button" class="quiet" data-edit-buyer="Chatarrizaje Don Mateo">Editar</button></li>
+        <li><b>Fundición Andina</b><small>Rubén Alarcón · 2 555 0186 · 17 ventas</small><button type="button" class="quiet" data-edit-buyer="Fundición Andina">Editar</button></li>
+      </ul>
+      <form class="buyer-form" id="buyer-form" aria-labelledby="buyer-form-title">
+        <div class="block-head"><h3 id="buyer-form-title">Editar comprador</h3><button type="button" class="rowbtn" id="buyer-new">Nuevo comprador</button></div>
+        <label for="buyer-name">Nombre<input id="buyer-name" type="text" value="Recicladora del Sur" required></label>
+        <label for="buyer-contact">Contacto<input id="buyer-contact" type="text" value="Marta Quispe · 2 555 0181" required></label>
+        <div class="sale-tools"><button type="button" class="secondary-strong" id="buyer-save">Guardar cambios</button><span class="status" id="buyer-status" role="status" aria-live="polite"></span></div>
+        <p class="help" id="buyer-reason">Nombre y contacto son obligatorios para guardar.</p>
+      </form>
+    </div>
+  </section>
+</div>
+
+<div class="overlay" id="overlay-corr" hidden>
+  <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="corr-title">
+    <header class="drawer-head"><h2 id="corr-title">Contradocumento negativo · <span class="doc" id="corr-doc">CH-000148</span></h2><button type="button" class="quiet" data-close>Volver</button></header>
+    <div class="drawer-body">
+      <p class="help">Una venta no se edita ni se borra. El contradocumento niega kg o unidades e importe, restaura stock y se emite una sola vez por venta. <span id="corr-restore">Restaura 4,000 kg de Cobre y 2,000 kg de Plomo.</span></p>
+      <ul class="corr-summary" id="corr-lines"></ul>
+      <div class="corr-form">
+        <label class="motive-field" for="corr-motive">Motivo de la corrección (obligatorio)
+          <textarea id="corr-motive" rows="3" required aria-describedby="corr-motive-help"></textarea>
+          <small id="corr-motive-help">Sin motivo no se puede emitir. Queda escrito en el contradocumento y se emite una sola vez.</small>
+        </label>
+        <div class="sale-tools"><button type="button" class="secondary-strong" id="corr-submit" disabled>Emitir contradocumento</button><span class="status" id="corr-status" role="status" aria-live="polite"></span></div>
+        <p class="help" id="corr-reason">Escribí el motivo para habilitar la emisión.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+  var SCRAP=[["Cobre",148.750,1200],["Aluminio",62.340,850],["Plomo",412.800,900],["Bronce",18.955,1100]];
+  var BASE=[["NS60ZL",220,38,12000],["12N5_3B",96,24,6500],["31T-850",84,16,9800],["24F-600",52,11,8200],["NS40ZL",41,9,7400],["NS60L",38,7,10500],["N70",36,8,11200],["N50",30,6,8900],["N100",22,5,13500],["N120",14,3,15800],["N150",8,2,18500],["N200",4,1,21000],["12N7_3B",64,14,7100],["12N9_4B",33,8,7900],["27-60",45,10,8600],["24F-45",28,6,6900],["31-100",19,4,9400],["34-500",17,3,7600],["35-600",12,2,8100],["36-700",9,2,9000]];
+  var SERIES=[["NS40L",7,6400],["NS60R",6,10200],["NS60RZL",11,10800],["N40",5,6800],["N40L",4,6900],["N45",6,7300],["N55",8,8200],["N60",9,8700],["N65",5,9100],["N80",7,9900],["N90",4,10800],["N95",3,11400],["N110",4,14200],["N140",2,17200],["N180",2,20400],["N220",1,23800],["12N4_2B",5,5900],["12N6_3B",9,6700],["12N10_5B",4,7600],["12N12_5B",3,8000],["12N18_5B",2,9100],["12N24_5B",1,10500],["24F-40",4,6400],["24F-50",6,7000],["24F-55",5,7300],["24F-65",8,7600],["24F-70",4,7900],["24F-75",3,8100],["24F-80",2,8400],["27-45",6,6500],["27-55",7,6900],["27-65",5,7200],["27-70",8,7600],["27-80",4,7900],["27-90",3,8200],["27-100",2,8800],["31-500",5,6800],["31-550",4,7100],["31-600",6,7400],["31-700",5,7700],["31-750",3,8000],["31-800",4,8300],["31-900",2,8700],["31-950",1,9000],["34-400",4,6200],["34-450",5,6500],["34-550",6,6800],["34-600",4,7100],["34-650",3,7300],["34-700",2,7500],["34-750",1,7700],["35-400",5,6200],["35-450",4,6500],["35-500",6,6700],["35-550",3,6900],["35-650",4,7200],["35-700",2,7400],["35-750",1,7600],["36-500",4,6400],["36-550",3,6600],["36-600",5,6800],["36-650",2,7000],["36-750",3,7200],["36-800",1,7500],["L1",6,5900],["L2",5,6100],["L3",4,6200],["L4",3,6300],["L5",2,6400],["L6",1,6500],["R1",5,5900],["R2",4,6000],["R3",3,6100],["R4",2,6200],["R5",1,6300]];
+  var models=[];
+  BASE.forEach(function(r){models.push({name:r[0],saldo:r[1],ventas:r[2],price:r[3]});});
+  SERIES.forEach(function(r){models.push({name:r[0],saldo:r[1],ventas:Math.max(1,Math.round(r[1]/4)),price:r[2]});});
+  var totalUnits=models.reduce(function(a,m){return a+m.saldo;},0);
+  var usedTotal=models.reduce(function(a,m){return a+m.saldo*m.price;},0);
+  function fmtInt(n){return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+  function fmtNum(n,dec){var neg=n<0;n=Math.abs(n);var parts=n.toFixed(dec).split('.');parts[0]=parts[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (neg?'− ':'')+parts[0]+(dec?','+parts[1]:'');}
+  function money(n){var neg=n<0;var r=Math.round(Math.abs(n)*100)/100;var s=(Math.abs(r)%1===0)?fmtInt(r):fmtNum(r,2);return (neg?'− $ ':'$ ')+s;}
+  function kg(n){return fmtNum(n,3)+' kg';}
+  function parseN(s){if(!s)return 0;var t=String(s).trim().replace(/\s/g,'').replace(/\./g,'').replace(',','.');var v=parseFloat(t);return isNaN(v)?0:v;}
+  document.querySelectorAll('[data-models-summary]').forEach(function(el){el.textContent='1.181 u · 95 modelos';});
+
+  // tabs
+  var tabs=Array.prototype.slice.call(document.querySelectorAll('[role="tab"]'));
+  var panels=Array.prototype.slice.call(document.querySelectorAll('[role="tabpanel"]'));
+  function closeOverlays(){document.querySelectorAll('.overlay').forEach(function(o){o.hidden=true;});}
+  function activate(tab,focus){
+    tabs.forEach(function(t){var on=t===tab;t.setAttribute('aria-selected',on?'true':'false');t.tabIndex=on?0:-1;});
+    panels.forEach(function(p){p.hidden=p.id!==tab.getAttribute('aria-controls');});
+    closeOverlays();
+    if(focus)tab.focus();
+  }
+  tabs.forEach(function(tab,i){
+    tab.addEventListener('click',function(){activate(tab,false);});
+    tab.addEventListener('keydown',function(e){
+      if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft'&&e.key!=='Home'&&e.key!=='End')return;
+      e.preventDefault();
+      var next=tab;
+      if(e.key==='ArrowRight')next=tabs[(i+1)%tabs.length];
+      if(e.key==='ArrowLeft')next=tabs[(i+tabs.length-1)%tabs.length];
+      if(e.key==='Home')next=tabs[0];
+      if(e.key==='End')next=tabs[tabs.length-1];
+      activate(next,true);
+    });
+  });
+
+  // overlay open/close
+  var lastTrigger=null;
+  function openOverlay(id,trigger){
+    lastTrigger=trigger||null;
+    var o=document.getElementById(id); if(!o)return; o.hidden=false;
+    var f=o.querySelector('button, textarea, input, select');
+    if(f)f.focus();
+  }
+  function closeOverlay(o){if(!o)return;o.hidden=true;if(lastTrigger&&document.body.contains(lastTrigger))lastTrigger.focus();lastTrigger=null;}
+  document.querySelectorAll('[data-open]').forEach(function(btn){btn.addEventListener('click',function(){openOverlay('overlay-'+btn.getAttribute('data-open'),btn);});});
+  document.querySelectorAll('.overlay').forEach(function(o){
+    o.addEventListener('click',function(e){if(e.target===o)closeOverlay(o);});
+    o.querySelectorAll('[data-close]').forEach(function(b){b.addEventListener('click',function(){closeOverlay(o);});});
+  });
+  document.addEventListener('keydown',function(e){if(e.key!=='Escape')return;document.querySelectorAll('.overlay:not([hidden])').forEach(closeOverlay);});
+
+  // chatarra sale
+  var dBtn=document.getElementById('d-fill'), dBody=document.getElementById('d-lines'), dTotal=document.getElementById('d-total'), dNote=document.getElementById('d-fill-note');
+  function renderScrap(full){
+    dBody.innerHTML='';
+    var rows=full?SCRAP:[[SCRAP[0][0],12.5,SCRAP[0][2]],[SCRAP[2][0],3,SCRAP[2][2]]];
+    var total=0;
+    rows.forEach(function(r){
+      var name=r[0], qty=full?r[1]:r[1], price=full?r[2]:r[2];
+      var tr=document.createElement('tr');
+      tr.innerHTML='<td><b>'+name+'</b><small>'+kg(full?r[1]:(name==='Cobre'?SCRAP[0][1]:SCRAP[2][1]))+'</small></td>'+
+        '<td class="num"><input aria-label="Kilos de '+name+' a vender" inputmode="decimal" value="'+String(qty).replace('.',',')+'"></td>'+
+        '<td class="num"><input aria-label="Precio por kilo de '+name+'" inputmode="decimal" value="'+fmtInt(price)+'"></td>'+
+        '<td class="num amount">'+money(qty*price)+'</td>';
+      dBody.appendChild(tr);
+      total+=qty*price;
+    });
+    dTotal.textContent=money(total);
+    if(full){dNote.textContent='4 líneas cargadas con todo el saldo: 4 materiales y sus kilos disponibles. Total '+money(total)+'.';}
+    else{dNote.textContent='2 líneas cargadas. El saldo no cambia hasta emitir.';}
+    bindLineRecalc(dBody,dTotal);
+  }
+  function bindLineRecalc(body,totalEl){
+    body.querySelectorAll('input').forEach(function(inp){inp.addEventListener('input',function(){
+      var total=0;
+      body.querySelectorAll('tr').forEach(function(tr){
+        var ins=tr.querySelectorAll('input'); if(ins.length<2)return;
+        var q=parseN(ins[0].value), p=parseN(ins[1].value);
+        var amt=q*p; tr.querySelector('.amount').textContent=money(amt); total+=amt;
+      });
+      totalEl.textContent=money(total);
+    });});
+  }
+  renderScrap(false);
+  dBtn.addEventListener('click',function(){renderScrap(true);document.getElementById('d-fill-note').textContent='4 líneas cargadas: todo el saldo disponible de Cobre, Aluminio, Plomo y Bronce.';});
+  document.getElementById('d-emit').addEventListener('click',function(){
+    document.getElementById('d-sale-status').textContent='Venta CH-000149 lista para emitir con el comprador elegido. En este tablero no se descuenta stock.';
+  });
+
+  // usadas sale
+  var uBody=document.getElementById('d-lines-u'), uTotal=document.getElementById('d-total-u'), uNote=document.getElementById('d-fill-u-note');
+  function renderUsed(full){
+    uBody.innerHTML='';
+    var top=models.slice(0,3);
+    var rows=full?top.map(function(m){return [m.name,m.saldo,m.price,m.ventas];}):[['NS60ZL',4,8000,models[0].ventas],['12N5_3B',1,6500,models[1].ventas]];
+    var total=0;
+    rows.forEach(function(r){
+      var name=r[0], qty=r[1], price=r[2];
+      var tr=document.createElement('tr');
+      tr.innerHTML='<td><b>'+name+'</b><small>'+(name==='NS60ZL'?'220 u.':name==='12N5_3B'?'96 u.':'84 u.')+'</small></td>'+
+        '<td class="num"><input aria-label="Unidades de '+name+' a vender" inputmode="numeric" value="'+qty+'"></td>'+
+        '<td class="num"><input aria-label="Precio por unidad de '+name+'" inputmode="decimal" value="'+fmtInt(price)+'"></td>'+
+        '<td class="num amount">'+money(qty*price)+'</td>';
+      uBody.appendChild(tr); total+=qty*price;
+    });
+    if(full){
+      uBody.innerHTML+='<tr><td colspan="4"><small>… y los 92 modelos restantes · 95 líneas cargadas con todo el saldo real · total '+money(usedTotal)+'</small></td></tr>';
+      uTotal.textContent=money(usedTotal);
+      uNote.textContent='95 líneas cargadas: los 95 modelos de usadas con todo su saldo. La lista muestra los tres mayores; el resto queda resumido.';
+    }else{
+      uTotal.textContent=money(total);
+      uNote.textContent='2 líneas cargadas. Mismo documento CH y mismos compradores que la chatarra.';
+    }
+    bindLineRecalc(uBody,uTotal);
+  }
+  renderUsed(false);
+  document.getElementById('d-fill-u').addEventListener('click',function(){renderUsed(true);});
+  document.getElementById('d-emit-u').addEventListener('click',function(){
+    document.getElementById('d-sale-u-status').textContent='Venta CH-000149 de usadas lista para emitir. En este tablero no se descuenta stock.';
+  });
+
+  // used models table with search + paging (trimmed)
+  var state={q:'',page:1,size:5};
+  var mBody=document.getElementById('d-models'), rangeEl=document.getElementById('d-model-range'), pageCur=document.getElementById('d-page-cur'), prev=document.getElementById('d-prev'), next=document.getElementById('d-next'), emptyEl=document.getElementById('d-models-empty');
+  function filtered(){var q=state.q.trim().toLowerCase();return models.filter(function(m){return !q||m.name.toLowerCase().indexOf(q)!==-1;});}
+  function renderModels(){
+    var list=filtered();
+    var pages=Math.max(1,Math.ceil(list.length/state.size));
+    if(state.page>pages)state.page=pages;
+    var start=(state.page-1)*state.size, slice=list.slice(start,start+state.size);
+    mBody.innerHTML='';
+    slice.forEach(function(m){
+      var tr=document.createElement('tr');
+      tr.innerHTML='<td>'+m.name+'</td><td class="num"><b>'+fmtInt(m.saldo)+'</b></td><td class="num">'+fmtInt(m.saldo+m.ventas)+'</td><td class="num">'+fmtInt(m.ventas)+'</td>';
+      mBody.appendChild(tr);
+    });
+    emptyEl.hidden=list.length>0;
+    rangeEl.innerHTML=list.length?('Mostrando <b>'+(start+1)+'–'+Math.min(start+state.size,list.length)+'</b> de <b>'+list.length+'</b> modelos'):'<b>0</b> modelos';
+    pageCur.textContent=String(state.page);
+    prev.disabled=state.page<=1; next.disabled=state.page>=pages;
+  }
+  renderModels();
+  document.getElementById('d-model-search').addEventListener('input',function(e){state.q=e.target.value;state.page=1;renderModels();});
+  document.getElementById('d-models-clear').addEventListener('click',function(){var i=document.getElementById('d-model-search');i.value='';state.q='';state.page=1;renderModels();i.focus();});
+  prev.addEventListener('click',function(){state.page=Math.max(1,state.page-1);renderModels();});
+  next.addEventListener('click',function(){state.page++;renderModels();});
+
+  // buyers drawer form
+  var buyers=[["Recicladora del Sur","Marta Quispe · 2 555 0181"],["Metales del Sur","Lucía Terceros · 2 555 0119"],["Baterías Rauch","Hans Rauch · 2 555 0164"],["Chatarrizaje Don Mateo","Mateo Quispe · 2 555 0178"],["Fundición Andina","Rubén Alarcón · 2 555 0186"]];
+  var bName=document.getElementById('buyer-name'), bContact=document.getElementById('buyer-contact'), bSave=document.getElementById('buyer-save'), bStatus=document.getElementById('buyer-status'), bReason=document.getElementById('buyer-reason'), bTitle=document.getElementById('buyer-form-title');
+  function checkBuyer(){var ok=bName.value.trim().length>0&&bContact.value.trim().length>0;bSave.disabled=!ok;bReason.textContent=ok?'Nombre y contacto listos para guardar.':'Nombre y contacto son obligatorios para guardar.';}
+  bName.addEventListener('input',checkBuyer); bContact.addEventListener('input',checkBuyer);
+  document.querySelectorAll('[data-edit-buyer]').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var name=btn.getAttribute('data-edit-buyer'); var found=buyers.filter(function(b){return b[0]===name;})[0];
+      bTitle.textContent='Editar comprador'; bName.value=name; bContact.value=found?found[1]:''; bStatus.textContent=''; checkBuyer(); bName.focus();
+    });
+  });
+  document.getElementById('buyer-new').addEventListener('click',function(){bTitle.textContent='Nuevo comprador';bName.value='';bContact.value='';bStatus.textContent='';checkBuyer();bName.focus();});
+  bSave.addEventListener('click',function(){if(!bName.value.trim()||!bContact.value.trim())return;bStatus.textContent='Guardado en el registro (demostración). Se usa en las próximas ventas.';});
+  checkBuyer();
+
+  // correction drawer
+  var CORR={
+    "CH-000148":{lines:[["Cobre","−4,000 kg","$ 1.200","−$ 4.800"],["Plomo","−2,000 kg","$ 900","−$ 1.800"]],total:"−$ 6.600",restore:"Restaura 4,000 kg de Cobre y 2,000 kg de Plomo."},
+    "CH-000001":{lines:[["Cobre","−2,000 kg","$ 1.200","−$ 2.400"],["Plomo","−1,000 kg","$ 900","−$ 900"]],total:"−$ 3.300",restore:"Restaura 2,000 kg de Cobre y 1,000 kg de Plomo."},
+    "CH-000147":{lines:[["NS60ZL","−2 u.","$ 8.000","−$ 16.000"]],total:"−$ 16.000",restore:"Restaura 2 unidades NS60ZL."}
+  };
+  var corrDoc=document.getElementById('corr-doc'), corrLines=document.getElementById('corr-lines'), corrRestore=document.getElementById('corr-restore'), corrMotive=document.getElementById('corr-motive'), corrSubmit=document.getElementById('corr-submit'), corrStatus=document.getElementById('corr-status'), corrReason=document.getElementById('corr-reason');
+  document.querySelectorAll('[data-corr]').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var doc=btn.getAttribute('data-corr'), data=CORR[doc]||CORR['CH-000148'];
+      corrDoc.textContent=doc; corrLines.innerHTML='';
+      data.lines.forEach(function(l){var li=document.createElement('li');li.innerHTML='<span><b>'+l[0]+'</b> '+l[1]+' × '+l[2]+'</span><span class="neg">'+l[3]+'</span>';corrLines.appendChild(li);});
+      var liT=document.createElement('li');liT.innerHTML='<span>Total del contradocumento</span><span class="neg">'+data.total+'</span>';corrLines.appendChild(liT);
+      corrRestore.textContent=data.restore; corrMotive.value=''; corrSubmit.disabled=true; corrStatus.textContent=''; corrReason.textContent='Escribí el motivo para habilitar la emisión.'; corrSubmit.textContent='Emitir contradocumento '+doc+'-C';
+      openOverlay('overlay-corr',btn);
+    });
+  });
+  corrMotive.addEventListener('input',function(){
+    var v=corrMotive.value.trim(), ok=v.length>=10;
+    corrSubmit.disabled=!ok;
+    if(ok){corrStatus.textContent='Listo para emitir '+corrDoc.textContent+'-C.';corrReason.textContent='El motivo queda escrito en el contradocumento.';}
+    else if(v.length>0){corrStatus.textContent='';corrReason.textContent='El motivo es demasiado corto: describí qué se corrige (al menos 10 caracteres).';}
+    else{corrStatus.textContent='';corrReason.textContent='Escribí el motivo para habilitar la emisión: es obligatorio.';}
+  });
+  document.querySelectorAll('nav.links button:not(.active)').forEach(function(b){b.addEventListener('click',function(){b.blur();});});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,923 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Estados y bordes de la Dirección F para #/chatarra: venta multilínea con vender todo y errores 409/400, compradores con alta y edición, contradocumento con motivo obligatorio, fichas, pantalla vacía, búsqueda sin resultados, carga, error de consulta y usadas con sus cinco términos de saldo.">
+<title>Chatarra · Dirección F: estados superpuestos y bordes · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;--ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;--warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;--short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;--disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--page);color:var(--ink);min-width:0}
+h1,h2,h3,h4,p,dl,dd,dt,ul,ol,fieldset{margin:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3}
+h2{font-size:15px;font-weight:600;line-height:1.35}
+h3{font-size:14px;font-weight:600;line-height:1.35}
+h4{font-size:13px;font-weight:600;line-height:1.35}
+p{line-height:1.5}
+small,.muted{color:var(--muted);font-size:11.5px;line-height:1.4}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;font-size:13px;transition:background-color .15s ease,border-color .15s ease,transform .1s ease;min-width:0}
+button:hover{background:var(--tint)}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+button.secondary-strong{border-color:var(--wine);color:var(--wine);font-weight:600}
+button.secondary-strong:hover{background:var(--tint)}
+button.quiet{border-color:var(--border);color:var(--muted);padding:8px 12px;font-size:12px}
+button.quiet:hover{background:var(--tint);color:var(--wine)}
+button:disabled{color:var(--disabled-ink);border-color:var(--disabled-border);background:var(--disabled-bg);cursor:not-allowed;transform:none}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+a.btn-quiet{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--border);border-radius:4px;padding:8px 12px;font-size:12px;color:var(--muted);text-decoration:none;background:var(--surface);white-space:nowrap}
+a.btn-quiet:hover{background:var(--tint);color:var(--wine)}
+input,select,textarea{padding:10px 12px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:13px}
+textarea{min-height:88px;resize:vertical}
+label{display:grid;gap:6px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+input[aria-invalid="true"],textarea[aria-invalid="true"],select[aria-invalid="true"]{border-color:var(--short-ink);background:var(--short-bg)}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.skip{position:fixed;top:-100px;left:12px;background:var(--surface);color:var(--wine);padding:12px;z-index:200;border:1px solid var(--border);border-radius:4px}
+.skip:focus{top:12px}
+.board-top{height:56px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 32px}
+.board-brand{display:flex;align-items:center;gap:10px;color:var(--wine);font-size:14px;font-weight:600}
+.logo{display:inline-flex;align-items:center;justify-content:center;background:var(--wine);color:var(--surface);border-radius:4px;width:30px;height:30px;font-weight:700;font-size:17px;line-height:1}
+.board-top>span{font-size:12px;color:var(--muted)}
+main{max-width:1360px;margin:0 auto;padding:16px 28px 64px;display:grid;gap:18px;min-width:0}
+.direction{display:grid;gap:1px;background:var(--tint);border-left:2px solid var(--wine);border-radius:0 4px 4px 0;padding:6px 10px;font-size:11.5px;line-height:1.45;color:var(--wine)}
+.direction strong{font-weight:700}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.head h1{margin-top:2px}
+.head p{color:var(--muted);font-size:13px;margin-top:4px;max-width:960px}
+.crumb{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.declaration{display:inline-flex;align-items:center;flex:0 0 auto;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:11.5px;color:var(--muted);white-space:nowrap}
+.state-nav{display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:var(--surface);border:1px solid var(--border);border-radius:6px;box-shadow:0 1px 2px #2421240D}
+.state-nav a{display:inline-flex;align-items:center;min-height:44px;padding:6px 10px;border-radius:4px;border:1px solid transparent;font-size:12px;color:var(--muted);text-decoration:none;white-space:nowrap}
+.state-nav a:hover{background:var(--tint);color:var(--wine);border-color:var(--border)}
+.state-nav a b{color:var(--wine);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;margin-right:6px;font-weight:600}
+.state-section{display:grid;gap:10px;min-width:0;scroll-margin-top:16px}
+.sec-head{display:flex;align-items:flex-start;gap:10px;min-width:0}
+.sec-num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;color:var(--surface);background:var(--wine);border-radius:3px;padding:3px 6px;flex:0 0 auto;margin-top:2px}
+.sec-title{display:grid;gap:2px;min-width:0}
+.sec-title h2{font-size:17px;letter-spacing:-.01em}
+.sec-title p{color:var(--muted);font-size:12.5px;line-height:1.5;max-width:980px}
+.sec-tags{display:flex;flex-wrap:wrap;gap:4px;margin-left:auto;flex:0 0 auto;justify-content:flex-end}
+.doc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine);white-space:nowrap}
+.help{color:var(--muted);font-size:12px;line-height:1.5}
+.help b{color:var(--ink);font-weight:600}
+.tag{display:inline-block;padding:2px 6px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:10.5px;font-weight:600;white-space:nowrap;vertical-align:middle}
+.tag.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.tag.warn{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.tag.short{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.tag.wine{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--page);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.pill.wine{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
+.pill.ok{background:var(--ok-bg);color:var(--ok-ink);border-color:var(--ok-border)}
+.split-state{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start;min-width:0}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;min-width:0}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start;min-width:0}
+.specimen{background:var(--surface);border:1px solid var(--border);border-radius:6px;box-shadow:0 1px 2px #2421240D;padding:18px 20px;display:grid;gap:10px;min-width:0;align-content:start}
+.specimen.narrow{padding:16px}
+.specimen-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;min-width:0}
+.specimen-head h2{font-size:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.specimen-head h3{font-size:14px}
+.legend{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:14px 16px;display:grid;gap:10px;min-width:0;align-content:start}
+.legend h3{font-size:13px}
+.legend-list{list-style:none;padding:0;display:grid;gap:8px}
+.legend-list li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:11.5px;line-height:1.5;color:var(--muted)}
+.legend-list li b{color:var(--ink);font-weight:600;display:block}
+.legend .rule{display:flex;gap:8px;font-size:11.5px;line-height:1.5;color:var(--muted);padding-top:8px;border-top:1px solid var(--border)}
+.legend .rule b{color:var(--ink);font-weight:600}
+.buyer-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;min-width:0}
+.buyer-row .field-wrap{display:grid;gap:5px;min-width:0}
+.sale-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.sale-tools .help{flex:1 1 200px;min-width:0}
+.sale-tools .secondary-strong{flex:1 1 190px}
+.field-error{color:var(--short-ink);font-size:11px;font-weight:600;line-height:1.45;min-width:0}
+.notice{border:1px solid var(--border);background:var(--page);border-radius:4px;padding:8px 10px;font-size:12px;line-height:1.5;color:var(--muted);min-width:0}
+.notice b{color:var(--ink);font-weight:600}
+.notice.short{background:var(--short-bg);border-color:var(--short-border);color:var(--short-ink)}
+.notice.short b{color:var(--short-ink)}
+.notice.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-ink)}
+.notice.warn b{color:var(--warn-ink)}
+.notice.wine{background:var(--tint);border-color:#D9B3C1;color:var(--wine)}
+.notice.wine b{color:var(--wine)}
+table{border-collapse:collapse;width:100%;font-size:13px;min-width:0}
+th{text-align:left;color:var(--muted);font-size:11px;letter-spacing:.03em;text-transform:uppercase;font-weight:600;padding:0 6px;height:32px;border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:0 6px;height:46px;border-bottom:1px solid var(--border);vertical-align:middle;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.neg{color:var(--short-ink)}
+.pos{color:var(--ok-ink)}
+.lines .group-row td{height:26px;background:var(--page);font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600;border-bottom:1px solid var(--border);padding:0 6px;border-top:1px solid var(--border)}
+.lines .group-row:first-child td{border-top:0}
+.lines th{height:30px}
+.lines td{height:46px}
+.lines input{min-height:40px;padding:6px 7px;text-align:right;font-variant-numeric:tabular-nums;font-size:12.5px}
+.lines .stock{display:block;font-size:11px;color:var(--muted);line-height:1.3;white-space:normal}
+.lines .amount{font-variant-numeric:tabular-nums;font-weight:600}
+.lines .err-cell{white-space:normal;font-size:11px;line-height:1.4;padding:5px 6px;min-width:150px;max-width:245px;border-left:1px solid var(--border);color:var(--short-ink)}
+.lines .err-cell:empty{color:var(--muted)}
+.lines tr.has-error td[data-err]{background:var(--short-bg)}
+.lines tr.has-error td:first-child{box-shadow:inset 3px 0 0 var(--short-ink)}
+.err-badge{display:inline-flex;align-items:center;justify-content:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:10px;padding:1px 5px;border-radius:3px;border:1px solid var(--border);vertical-align:middle;margin-right:4px}
+.err-badge.c409{background:var(--short-bg);color:var(--short-ink);border-color:var(--short-border)}
+.err-badge.c400{background:var(--warn-bg);color:var(--warn-ink);border-color:var(--warn-border)}
+.err-badge.creq{background:var(--disabled-bg);color:var(--disabled-ink);border-color:var(--disabled-border)}
+.total-line{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-top:1px solid var(--border);padding-top:8px}
+.total-line dt{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.total-line dd{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.1}
+.footer{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap}
+.footer .primary{min-width:220px}
+.status{min-height:18px;color:var(--wine);font-size:12px;font-weight:600;line-height:1.45}
+.status[data-tone="error"]{color:var(--short-ink)}
+.detail-label{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.detail-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.detail-head .doc{font-size:14px}
+.ficha .detail-lines{border-top:1px solid var(--border)}
+.detail-lines{list-style:none;padding:0;margin-top:2px}
+.detail-lines li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px;line-height:1.4}
+.detail-lines li span:last-child{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.detail-total{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-size:14px;font-weight:700}
+.detail-total strong{font-size:21px;font-variant-numeric:tabular-nums}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+.actions button{min-height:44px}
+.motive-field textarea{border-color:var(--short-border);min-height:84px}
+.motive-field small{color:var(--short-ink);font-size:11px;line-height:1.45}
+.corr-summary{list-style:none;padding:0;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.corr-summary li{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;border-bottom:1px solid var(--border);font-size:12.5px}
+.corr-summary li:last-child{border-bottom:0;background:var(--page);font-weight:700}
+.corr-summary .neg{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.corr-form{display:grid;gap:8px}
+.screen{background:var(--surface);border:1px solid var(--border);border-radius:6px;box-shadow:0 1px 2px #2421240D;padding:14px 16px;display:grid;gap:10px;min-width:0;align-content:start}
+.screen-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.screen-head h3{font-size:14px}
+.state-label{font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.mini-tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);min-width:0}
+.mini-tab{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;font-size:12px;color:var(--muted);border-bottom:2px solid transparent}
+.mini-tab.active{background:var(--tint);color:var(--wine);border-bottom-color:var(--wine);font-weight:600}
+.screen-grid{display:grid;grid-template-columns:minmax(0,1fr) 170px;gap:14px;align-items:start;min-width:0}
+.screen-list-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.screen-list-head h4{font-size:13px}
+.screen-list-head small{font-size:11px}
+.empty-table{border:1px dashed var(--border);background:var(--page);border-radius:4px;padding:14px;display:grid;gap:8px;justify-items:start;color:var(--muted);font-size:12.5px;line-height:1.5}
+.empty-table strong{color:var(--ink);font-weight:600}
+.empty-table p{font-size:12px;line-height:1.5}
+.placeholder-detail{border-left:1px solid var(--border);padding-left:14px;display:grid;gap:6px;align-content:start;min-width:0}
+.placeholder-detail p{color:var(--muted);font-size:11.5px;line-height:1.5}
+.searchlabel{width:100%;max-width:100%;display:grid}
+.searchlabel input{min-height:44px;padding:8px 10px;font-size:12.5px}
+.state-search-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;min-width:0}
+.mini-table{border-collapse:collapse;width:100%;font-size:12.5px}
+.mini-table td{height:38px}
+.loading-wrap{background:var(--page);border:1px solid var(--border);border-radius:4px;padding:14px;display:grid;gap:10px}
+.skeleton{display:grid;gap:8px;padding-top:4px}
+.sk{height:12px;border-radius:3px;background:var(--disabled-bg);animation:pulse 1.4s ease-in-out infinite}
+.sk.w35{width:35%}.sk.w55{width:55%}.sk.w70{width:70%}.sk.w85{width:85%}.sk.w100{width:100%}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.terms{display:grid;gap:5px}
+.term{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:6px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;font-size:11.5px;line-height:1.4;color:var(--muted)}
+.term b{font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--ink)}
+.term.plus b{color:var(--ok-ink)}
+.term.minus b{color:var(--short-ink)}
+.term.total{background:var(--tint);border-color:#D9B3C1;color:var(--wine);font-weight:700}
+.term.total b{color:var(--wine);font-size:13px}
+.bal-inline{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:start;border-bottom:1px solid var(--border);padding-bottom:8px}
+.bal-inline strong{display:block;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.2}
+.bal-inline small{display:block;font-size:11px;margin-top:1px}
+.formula-line{font-size:11.5px;color:var(--muted);line-height:1.5;padding-top:2px}
+.empty-list{padding-top:8px;border-top:1px solid var(--border)}
+@media (max-width:1100px){.split-state{grid-template-columns:minmax(0,1fr)}.grid-2,.grid-3{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}.sk{animation:none!important;opacity:1!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Ir al contenido</a>
+<header class="board-top">
+  <span class="board-brand"><span class="logo" aria-hidden="true">L</span>Luson Almacén</span>
+  <span>Estados y bordes · Dirección F elegida · #/chatarra</span>
+</header>
+<main id="main">
+  <p class="direction"><strong>Dirección F · Estados superpuestos y bordes</strong><span>Los estados de la Dirección F en una sola mesa de muestras: venta multilínea con vender todo y errores 409/400, compradores con alta, edición y lista vacía, contradocumento con motivo obligatorio, fichas de venta y contradocumento, pantalla vacía, sin resultados, carga y error de consulta, y usadas con sus cinco términos de saldo. El costo: el tablero es largo y hay que recorrerlo o saltar entre secciones.</span></p>
+  <div class="head">
+    <div>
+      <p class="crumb">Almacén / Chatarra / Estados de la Dirección F</p>
+      <h1>Chatarra y usadas · estados y bordes</h1>
+      <p>Todo lo que la Dirección F muestra cuando la venta, los compradores, el contradocumento o la consulta no están en su estado feliz. La venta queda en el documento <span class="doc">CH</span>; sin caja ni contabilidad.</p>
+    </div>
+    <span class="declaration">Sin caja ni ledger</span>
+  </div>
+
+  <nav class="state-nav" aria-label="Secciones del tablero de estados">
+    <a href="#st-venta"><b>01</b>Venta multilínea</a>
+    <a href="#st-errores"><b>02</b>Errores 409 / 400</a>
+    <a href="#st-compradores"><b>03</b>Compradores</a>
+    <a href="#st-corr"><b>04</b>Contradocumento</a>
+    <a href="#st-fichas"><b>05</b>Fichas</a>
+    <a href="#st-pantalla"><b>06</b>Pantalla y consulta</a>
+    <a href="#st-usadas"><b>07</b>Baterías usadas</a>
+  </nav>
+
+  <section class="state-section" id="st-venta">
+    <header class="sec-head">
+      <span class="sec-num">01</span>
+      <div class="sec-title">
+        <h2>Venta multilínea · documento CH-000149</h2>
+        <p>Un solo modal con comprador del registro, líneas de chatarra por kg y líneas de baterías usadas por unidad, «Vender todo lo disponible», total y emisión. El saldo no cambia hasta emitir; la venta no genera caja ni asiento contable.</p>
+      </div>
+      <div class="sec-tags"><span class="tag wine">S4</span><span class="tag wine">S6</span><span class="tag wine">S7</span><span class="tag wine">S9</span></div>
+    </header>
+    <div class="split-state">
+      <section class="specimen" aria-labelledby="val-sale-title">
+        <header class="specimen-head">
+          <h2 id="val-sale-title">Registrar venta · <span class="doc">CH-000149</span></h2>
+          <a class="btn-quiet" href="#st-venta">Cerrar</a>
+        </header>
+        <p class="help">Documento multilínea: la chatarra va por kilo y las baterías usadas por unidad. Mismo documento <b>CH</b>, mismo registro de compradores y un solo total. <b>Sin caja ni ledger.</b></p>
+        <div class="buyer-row">
+          <label for="val-buyer">Comprador
+            <select id="val-buyer">
+              <option selected>Recicladora del Sur</option>
+              <option>Metales del Sur</option>
+              <option>Baterías Rauch</option>
+              <option>Chatarrizaje Don Mateo</option>
+              <option>Fundición Andina</option>
+            </select>
+          </label>
+          <button type="button" class="quiet" data-jump="st-compradores">Compradores</button>
+        </div>
+        <div class="sale-tools">
+          <button type="button" class="secondary-strong" id="val-fill">Vender todo lo disponible</button>
+          <p class="help" id="val-fill-note" role="status" aria-live="polite">4 líneas cargadas: 2 de chatarra y 2 de usadas. El saldo no cambia hasta emitir.</p>
+        </div>
+        <table class="lines" aria-label="Líneas de la venta multilínea">
+          <caption class="sr-only">Líneas de la venta con material o modelo, kilos o unidades, precio e importe</caption>
+          <thead><tr><th scope="col">Material / modelo</th><th scope="col" class="num">Kg / u.</th><th scope="col" class="num">Precio por kg / u.</th><th scope="col" class="num">Importe</th></tr></thead>
+          <tbody id="val-lines"></tbody>
+        </table>
+        <dl class="total-line"><dt>Total</dt><dd id="val-total">$ 107.700</dd></dl>
+        <div class="footer">
+          <button type="button" class="quiet" data-jump="st-venta">Cancelar</button>
+          <button type="button" class="primary" id="val-emit">Emitir la venta y descontar stock</button>
+        </div>
+        <p class="help">Se emite <b>CH-000149</b> y se descuenta del saldo. Si una línea pide más de lo disponible no se guarda nada. No toca caja ni contabilidad.</p>
+        <p class="status" id="val-status" role="status" aria-live="polite"></p>
+      </section>
+      <aside class="legend" aria-label="Reglas de la venta">
+        <h3>Qué muestra este modal</h3>
+        <ul class="legend-list">
+          <li><span class="pill wine">Comprador</span><div><b>Elegido del registro</b>Se crea o edita en Compradores. Editar el contacto no cambia ventas ya emitidas.</div></li>
+          <li><span class="pill">Chatarra</span><div><b>Material, kg, precio por kg e importe</b>Los kg usan hasta 3 decimales y se descuentan del saldo del almacén.</div></li>
+          <li><span class="pill">Usadas</span><div><b>Modelo, unidades, precio por unidad e importe</b>Se venden por unidad entera contra el saldo real de usadas; comparten documento y compradores.</div></li>
+          <li><span class="pill ok">Vender todo</span><div><b>Carga cada saldo completo</b>Agrega los 4 materiales de chatarra y los modelos de usadas disponibles. El total se recalcula antes de emitir.</div></li>
+        </ul>
+        <div class="rule"><span class="err-badge creq">CH</span><span><b>Sin caja ni ledger.</b> El dinero queda sólo en el documento de venta; no entra en caja ni en contabilidad.</span></div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="state-section" id="st-errores">
+    <header class="sec-head">
+      <span class="sec-num">02</span>
+      <div class="sec-title">
+        <h2>Venta · errores de sobreventa, escala y campos requeridos</h2>
+        <p>Los errores viven al lado de la línea que los causa. Probá con el botón <b>Guardar venta</b>: con el Cobre en 160,000 kg aparece el aviso <b>409</b> de saldo insuficiente y Guardar venta queda deshabilitado. El Aluminio trae una escala inválida (<b>400</b>) y Bronce está vacío (campo requerido).</p>
+      </div>
+      <div class="sec-tags"><span class="tag wine">S4</span><span class="tag wine">S6</span><span class="tag wine">S9</span></div>
+    </header>
+    <div class="split-state">
+      <section class="specimen" aria-labelledby="err-sale-title">
+        <header class="specimen-head">
+          <h2 id="err-sale-title">Registrar venta · <span class="doc">CH-000150</span> <span class="tag short">Validación</span></h2>
+          <a class="btn-quiet" href="#st-errores">Cerrar</a>
+        </header>
+        <div class="buyer-row">
+          <div class="field-wrap">
+            <label for="err-buyer">Comprador
+              <select id="err-buyer" aria-describedby="err-buyer-msg">
+                <option value="">Elegí un comprador…</option>
+                <option>Recicladora del Sur</option>
+                <option>Metales del Sur</option>
+                <option>Baterías Rauch</option>
+                <option>Chatarrizaje Don Mateo</option>
+                <option>Fundición Andina</option>
+              </select>
+            </label>
+            <p class="field-error" id="err-buyer-msg" data-tone="error" hidden><span class="err-badge creq">Requerido</span> Comprador requerido: elegí uno del registro o creá uno en Compradores.</p>
+          </div>
+          <button type="button" class="quiet" data-jump="st-compradores">Compradores</button>
+        </div>
+        <p class="help">Tres líneas de chatarra para mostrar los tres rechazos. El precio y el importe se recalculan al escribir; nada se guarda si algún control falla.</p>
+        <table class="lines" aria-label="Líneas de la venta con errores de validación">
+          <caption class="sr-only">Líneas de venta con errores 409 de sobreventa, 400 de escala inválida y campo requerido</caption>
+          <thead><tr><th scope="col">Material</th><th scope="col" class="num">Kg</th><th scope="col" class="num">Precio por kg</th><th scope="col" class="num">Importe</th><th scope="col">Estado</th></tr></thead>
+          <tbody id="err-lines">
+            <tr data-row="cobre" data-avail="148.750">
+              <td><b>Cobre</b><small class="stock">Saldo 148,750 kg</small></td>
+              <td class="num"><input data-qty id="err-cobre-qty" aria-label="Kilos de Cobre a vender" inputmode="decimal" value="160,000"></td>
+              <td class="num"><input data-price id="err-cobre-price" aria-label="Precio por kilo de Cobre" inputmode="decimal" value="1.200"></td>
+              <td class="num amount" data-amt>$ 192.000</td>
+              <td class="err-cell" data-err></td>
+            </tr>
+            <tr data-row="aluminio" data-avail="62.340">
+              <td><b>Aluminio</b><small class="stock">Saldo 62,340 kg</small></td>
+              <td class="num"><input data-qty id="err-aluminio-qty" aria-label="Kilos de Aluminio a vender" inputmode="decimal" value="12,5000"></td>
+              <td class="num"><input data-price id="err-aluminio-price" aria-label="Precio por kilo de Aluminio" inputmode="decimal" value="850"></td>
+              <td class="num amount" data-amt>$ 10.625</td>
+              <td class="err-cell" data-err></td>
+            </tr>
+            <tr data-row="bronce" data-avail="18.955">
+              <td><b>Bronce</b><small class="stock">Saldo 18,955 kg</small></td>
+              <td class="num"><input data-qty id="err-bronce-qty" aria-label="Kilos de Bronce a vender" inputmode="decimal" value=""></td>
+              <td class="num"><input data-price id="err-bronce-price" aria-label="Precio por kilo de Bronce" inputmode="decimal" value="1.100"></td>
+              <td class="num amount" data-amt>$ 0</td>
+              <td class="err-cell" data-err></td>
+            </tr>
+          </tbody>
+        </table>
+        <dl class="total-line"><dt>Total</dt><dd id="err-total">$ 202.625</dd></dl>
+        <div class="footer">
+          <button type="button" class="quiet" data-jump="st-venta">Cancelar</button>
+          <button type="button" class="primary" id="err-save">Guardar venta</button>
+        </div>
+        <p class="help">El servidor responde <b>409</b> si una línea pide más que el saldo disponible y <b>400</b> si la escala de kg no es válida. Mientras haya errores, <b>Guardar venta</b> queda deshabilitado y no se guarda ninguna línea.</p>
+        <p class="status" id="err-save-status" role="status" aria-live="polite"></p>
+      </section>
+      <aside class="legend" aria-label="Leyenda de errores de venta">
+        <h3>Errores que muestra la venta</h3>
+        <ul class="legend-list">
+          <li><span class="err-badge c409">409</span><div><b>Saldo insuficiente</b>Aparece al lado de la línea; Guardar venta queda deshabilitado. Ejemplo: Cobre 160,000 kg contra 148,750 kg disponibles.</div></li>
+          <li><span class="err-badge c400">400</span><div><b>Escala inválida en kg</b>Los kg admiten hasta 3 decimales. Ejemplo: 12,5000 kg tiene 4 decimales.</div></li>
+          <li><span class="err-badge creq">Requerido</span><div><b>Campos requeridos</b>Comprador elegido, material o modelo con cantidad mayor a cero, precio y motivo del contradocumento.</div></li>
+        </ul>
+        <div class="rule"><span class="err-badge creq">!</span><span><b>Todo o nada.</b> Si una línea falla, no se guarda ninguna y el saldo queda intacto. Sin caja ni asiento contable.</span></div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="state-section" id="st-compradores">
+    <header class="sec-head">
+      <span class="sec-num">03</span>
+      <div class="sec-title">
+        <h2>Compradores · alta, edición, lista vacía y validación</h2>
+        <p>El registro de compradores se crea y edita dentro de <span class="doc">#/chatarra</span>. La venta siempre elige uno del registro; el nombre es obligatorio y sin compradores no se emite ninguna venta.</p>
+      </div>
+      <div class="sec-tags"><span class="tag wine">S5</span><span class="tag wine">S9</span></div>
+    </header>
+    <div class="grid-3">
+      <section class="specimen narrow" aria-labelledby="buy-new-title">
+        <header class="specimen-head"><h3 id="buy-new-title">Nuevo comprador</h3><span class="tag wine">Alta</span></header>
+        <p class="help">Alta rápida en el registro; después queda disponible para elegir en una venta de chatarra o de usadas.</p>
+        <label for="buy-new-name">Nombre<input id="buy-new-name" type="text" value="" placeholder="Ej.: Recicladora del Sur" autocomplete="off" aria-invalid="true" aria-describedby="buy-new-name-err" required></label>
+        <p class="field-error" id="buy-new-name-err"><span class="err-badge creq">Requerido</span> Nombre requerido: escribí el nombre para guardar.</p>
+        <label for="buy-new-contact">Contacto (opcional)<input id="buy-new-contact" type="text" value="2 555 0190 · Recepción" autocomplete="off"></label>
+        <div class="sale-tools">
+          <button type="button" class="secondary-strong" id="buy-new-save" disabled>Guardar comprador</button>
+          <span class="status" id="buy-new-status" role="status" aria-live="polite"></span>
+        </div>
+        <p class="help">El nombre es obligatorio; el contacto se puede agregar después sin cambiar ventas ya emitidas.</p>
+      </section>
+
+      <section class="specimen narrow" aria-labelledby="buy-edit-title">
+        <header class="specimen-head"><h3 id="buy-edit-title">Editar comprador</h3><span class="tag wine">Edición</span></header>
+        <p class="help">Recicladora del Sur está seleccionada en la venta. Editar el contacto no cambia ventas ya emitidas.</p>
+        <label for="buy-edit-name">Nombre<input id="buy-edit-name" type="text" value="Recicladora del Sur" autocomplete="off" aria-describedby="buy-edit-name-err" required></label>
+        <p class="field-error" id="buy-edit-name-err" hidden><span class="err-badge creq">Requerido</span> Nombre requerido: escribí el nombre para guardar.</p>
+        <label for="buy-edit-contact">Contacto<input id="buy-edit-contact" type="text" value="Marta Quispe · 2 555 0181" autocomplete="off"></label>
+        <div class="sale-tools">
+          <button type="button" class="secondary-strong" id="buy-edit-save">Guardar cambios</button>
+          <span class="status" id="buy-edit-status" role="status" aria-live="polite"></span>
+        </div>
+        <p class="help">El comprador elegido en la venta lleva el pill <span class="pill wine">En la venta</span>. Los cambios aplican a nuevas ventas.</p>
+      </section>
+
+      <section class="specimen narrow" aria-labelledby="buy-empty-title">
+        <header class="specimen-head"><h3 id="buy-empty-title">Compradores</h3><span class="tag">Lista vacía</span></header>
+        <p class="help">Registro de compradores de chatarra y usadas. Se crean y editan acá; la venta elige uno.</p>
+        <div class="empty-table">
+          <strong>Todavía no hay compradores registrados.</strong>
+          <p>Sin compradores no se puede emitir una venta: creá el primero desde acá o desde Alta.</p>
+          <button type="button" class="primary" data-jump-focus="buy-new-name">Crear el primer comprador</button>
+        </div>
+        <div class="rule"><span class="err-badge creq">0</span><span style="font-size:11.5px;line-height:1.5;color:var(--muted)"><b style="color:var(--ink)">Lista vacía = venta bloqueada.</b> La validación del nombre requerido se muestra en Alta y en Edición.</span></div>
+      </section>
+    </div>
+  </section>
+
+  <section class="state-section" id="st-corr">
+    <header class="sec-head">
+      <span class="sec-num">04</span>
+      <div class="sec-title">
+        <h2>Contradocumento negativo · motivo obligatorio</h2>
+        <p>Una venta no se edita ni se borra: el contradocumento niega kg o unidades e importe, restaura stock y se emite una sola vez por venta. Sin motivo, <b>Emitir contradocumento</b> queda deshabilitado; con motivo escrito, se habilita.</p>
+      </div>
+      <div class="sec-tags"><span class="tag wine">S8</span><span class="tag wine">S9</span><span class="tag wine">S10</span></div>
+    </header>
+    <div class="split-state">
+      <section class="specimen narrow" aria-labelledby="corr-title">
+        <header class="specimen-head">
+          <h2 id="corr-title">Contradocumento negativo · <span class="doc" id="corr-doc">CH-000148</span> <span class="tag short">Contradoc</span></h2>
+          <a class="btn-quiet" href="#st-corr">Cerrar</a>
+        </header>
+        <p class="help">Una venta no se edita ni se borra: el contradocumento <b>niega kg o unidades e importe</b>, restaura stock y se emite una sola vez por venta.</p>
+        <p class="notice wine"><b>Se emite una sola vez por venta.</b> Después la venta queda corregida y no admite otro contradocumento.</p>
+        <p class="help" id="corr-restore">Restaura 4,000 kg de Cobre y 2,000 kg de Plomo al saldo del almacén.</p>
+        <ul class="corr-summary" aria-label="Líneas negativas del contradocumento">
+          <li><span><b>Cobre</b> −4,000 kg × $ 1.200</span><span class="neg">−$ 4.800</span></li>
+          <li><span><b>Plomo</b> −2,000 kg × $ 900</span><span class="neg">−$ 1.800</span></li>
+          <li><span>Total del contradocumento</span><span class="neg">−$ 6.600</span></li>
+        </ul>
+        <p class="help">En usadas el contradocumento niega unidades: <span class="doc">CH-000144-C</span> · NS60ZL −2 u. × $ 8.000 = −$ 16.000; restaura 2 unidades NS60ZL.</p>
+        <div class="corr-form">
+          <label class="motive-field" for="corr-motive">Motivo de la corrección (obligatorio)
+            <textarea id="corr-motive" rows="3" required aria-describedby="corr-help"></textarea>
+            <small id="corr-help">Sin motivo no se puede emitir. Queda escrito en el contradocumento y se emite una sola vez por venta.</small>
+          </label>
+          <div class="sale-tools">
+            <button type="button" class="secondary-strong" id="corr-submit" disabled>Emitir contradocumento CH-000148-C</button>
+            <span class="status" id="corr-status" role="status" aria-live="polite"></span>
+          </div>
+          <p class="help" id="corr-reason">Escribí el motivo para habilitar la emisión: es obligatorio.</p>
+        </div>
+      </section>
+      <aside class="legend" aria-label="Reglas del contradocumento">
+        <h3>Reglas del contradocumento</h3>
+        <ul class="legend-list">
+          <li><span class="err-badge c409">−</span><div><b>Niega, no borra</b>Resta kilos o unidades e importe del documento original; el original queda intacto en el historial.</div></li>
+          <li><span class="err-badge c409">−</span><div><b>Restaura stock</b>Los kg o unidades negados vuelven al saldo del almacén; en usadas vuelven al saldo real de usadas.</div></li>
+          <li><span class="err-badge creq">Motivo</span><div><b>Obligatorio</b>Con el motivo vacío, Emitir contradocumento queda deshabilitado. El motivo queda escrito en el contradocumento.</div></li>
+          <li><span class="err-badge c400">1×</span><div><b>Una sola vez por venta</b>Si la venta ya tiene contradocumento, figura como ya corregida y no se puede emitir otro.</div></li>
+        </ul>
+        <div class="rule"><span class="err-badge creq">CH</span><span><b>Mismo documento CH.</b> Chatarra niega kg; usadas niega unidades. El contradocumento no toca caja ni contabilidad.</span></div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="state-section" id="st-fichas">
+    <header class="sec-head">
+      <span class="sec-num">05</span>
+      <div class="sec-title">
+        <h2>Ficha del documento seleccionado · venta y contradocumento</h2>
+        <p>La ficha al costado de la tabla muestra el documento elegido. La venta conserva el ejemplo del documento <span class="doc">CH-000001</span> (S6); otra venta muestra la acción de corregir; el contradocumento muestra su motivo, su signo negativo y que ya fue corregida.</p>
+      </div>
+      <div class="sec-tags"><span class="tag wine">S2</span><span class="tag wine">S6</span><span class="tag wine">S8</span></div>
+    </header>
+    <div class="grid-3">
+      <article class="specimen narrow ficha" aria-labelledby="ficha-001-title">
+        <span class="detail-label">Ficha · venta seleccionada</span>
+        <div class="detail-head"><span class="doc">CH-000001</span><span class="tag wine">Venta</span></div>
+        <h3 id="ficha-001-title">Recicladora del Sur</h3>
+        <p class="help">3 feb 2026 · 2 líneas de chatarra</p>
+        <ul class="detail-lines">
+          <li><span><b>Cobre</b> 12,500 kg × $ 1.200</span><span>$ 15.000</span></li>
+          <li><span><b>Plomo</b> 3,000 kg × $ 900</span><span>$ 2.700</span></li>
+        </ul>
+        <p class="detail-total"><span>Total</span><strong>$ 17.700</strong></p>
+        <p class="help">Documento de ejemplo S6: <b>CH-000001 · Recicladora del Sur</b>. Sin caja ni asiento contable.</p>
+        <div class="actions"><button type="button" class="secondary-strong" data-jump-focus="corr-motive">Corregir con contradocumento</button></div>
+      </article>
+
+      <article class="specimen narrow ficha" aria-labelledby="ficha-148-title">
+        <span class="detail-label">Ficha · venta corregible</span>
+        <div class="detail-head"><span class="doc">CH-000148</span><span class="tag wine">Venta</span> <span class="pill ok">Sin contradoc</span></div>
+        <h3 id="ficha-148-title">Recicladora del Sur</h3>
+        <p class="help">15 dic 2026 · 2 líneas de chatarra</p>
+        <ul class="detail-lines">
+          <li><span><b>Cobre</b> 24,500 kg × $ 1.200</span><span>$ 29.400</span></li>
+          <li><span><b>Plomo</b> 48,000 kg × $ 900</span><span>$ 43.200</span></li>
+        </ul>
+        <p class="detail-total"><span>Total</span><strong>$ 72.600</strong></p>
+        <p class="help">La venta no se edita ni se borra: el contradocumento negativo restaura stock y se emite una sola vez con motivo obligatorio.</p>
+        <div class="actions"><button type="button" class="secondary-strong" data-jump-focus="corr-motive">Corregir con contradocumento</button></div>
+      </article>
+
+      <article class="specimen narrow ficha" aria-labelledby="ficha-146c-title">
+        <span class="detail-label">Ficha · contradocumento</span>
+        <div class="detail-head"><span class="doc">CH-000146-C</span><span class="tag short">Contradoc</span> <span class="pill">Ya corregido</span></div>
+        <h3 id="ficha-146c-title">Metales del Sur</h3>
+        <p class="help">12 dic 2026 · corrige CH-000146 · se emite una sola vez</p>
+        <ul class="detail-lines">
+          <li><span><b>Cobre</b> −4,000 kg × $ 1.200</span><span class="neg">−$ 4.800</span></li>
+        </ul>
+        <p class="detail-total"><span>Total</span><strong class="neg">−$ 4.800</strong></p>
+        <p class="help">Motivo: se cargó de más, 4,000 kg de cobre no salieron del almacén. Restaura 4,000 kg de Cobre.</p>
+        <p class="help"><b>Estado:</b> venta ya corregida. No admite otro contradocumento.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="state-section" id="st-pantalla">
+    <header class="sec-head">
+      <span class="sec-num">06</span>
+      <div class="sec-title">
+        <h2>Pantalla · sin movimientos, búsqueda sin resultados, carga y error de consulta</h2>
+        <p>Los cuatro bordes de la tabla de movimientos y de la ficha. La búsqueda se hace sobre la tabla; el estado vacío no bloquea Registrar venta, el error de consulta no toca la caja y la carga respeta <span class="doc">prefers-reduced-motion</span>.</p>
+      </div>
+      <div class="sec-tags"><span class="tag wine">S2</span><span class="tag wine">S3</span></div>
+    </header>
+    <div class="grid-2">
+      <article class="screen" aria-labelledby="state-empty-title">
+        <div class="screen-head"><h3 id="state-empty-title">Sin movimientos</h3><span class="state-label">Tabla vacía</span></div>
+        <div class="mini-tabs" aria-hidden="true"><span class="mini-tab active">Chatarra</span><span class="mini-tab">Baterías usadas</span></div>
+        <div class="screen-grid">
+          <div>
+            <div class="screen-list-head"><h4>Movimientos</h4><small>0 movimientos · página 1 de 1</small></div>
+            <div class="empty-table">
+              <strong>Todavía no hay movimientos de chatarra.</strong>
+              <p>Los ingresos aparecen cuando se cierra una rendición; las ventas, desde Registrar venta. El saldo parte en cero.</p>
+              <button type="button" class="primary" data-jump="st-venta">Registrar venta</button>
+            </div>
+          </div>
+          <aside class="placeholder-detail">
+            <span class="detail-label">Ficha</span>
+            <p>Elegí un movimiento para ver su documento, sus líneas y su total al costado.</p>
+          </aside>
+        </div>
+      </article>
+
+      <article class="screen" aria-labelledby="state-search-title">
+        <div class="screen-head"><h3 id="state-search-title">Búsqueda sin resultados</h3><span class="state-label">0 coincidencias</span></div>
+        <div class="mini-tabs" aria-hidden="true"><span class="mini-tab active">Chatarra</span><span class="mini-tab">Baterías usadas</span></div>
+        <div class="screen-grid">
+          <div>
+            <div class="screen-list-head"><h4>Movimientos</h4><small>178 movimientos · página 1 de 8</small></div>
+            <div class="state-search-row">
+              <label class="searchlabel" for="state-search">Buscar movimientos
+                <input id="state-search" type="search" value="CH-999999" autocomplete="off">
+              </label>
+            </div>
+            <div class="empty-table" id="state-search-empty" style="margin-top:8px">
+              <strong>Ningún movimiento coincide con «CH-999999».</strong>
+              <p>Probá con otro documento, comprador o sucursal. La búsqueda no cambia el saldo.</p>
+              <button type="button" class="quiet" id="state-search-clear">Limpiar búsqueda</button>
+            </div>
+            <table class="mini-table" id="state-search-sample" aria-label="Resultado de movimientos" hidden>
+              <thead><tr><th scope="col">Fecha</th><th scope="col">Documento</th><th scope="col">Origen</th><th scope="col" class="num">Valor</th></tr></thead>
+              <tbody><tr><td>15 dic 2026</td><td><span class="doc">CH-000148</span> <span class="tag wine">Venta</span></td><td>Recicladora del Sur</td><td class="num">$ 72.600</td></tr></tbody>
+            </table>
+          </div>
+          <aside class="placeholder-detail">
+            <span class="detail-label">Ficha</span>
+            <p>Sin movimiento seleccionado: limpiá la búsqueda o elegí otro documento.</p>
+          </aside>
+        </div>
+      </article>
+
+      <article class="screen" aria-busy="true" aria-labelledby="state-loading-title">
+        <div class="screen-head"><h3 id="state-loading-title">Carga</h3><span class="state-label" role="status">Cargando</span></div>
+        <div class="mini-tabs" aria-hidden="true"><span class="mini-tab active">Chatarra</span><span class="mini-tab">Baterías usadas</span></div>
+        <div class="loading-wrap">
+          <p class="help"><b>Cargando movimientos y saldo…</b> Consultando rendiciones cerradas y ventas del almacén.</p>
+          <div class="skeleton" aria-hidden="true">
+            <div class="sk w35"></div>
+            <div class="sk w100"></div>
+            <div class="sk w85"></div>
+            <div class="sk w70"></div>
+            <div class="sk w55"></div>
+          </div>
+        </div>
+        <p class="help">La tabla y la ficha muestran esqueletos hasta que responde la consulta. Con movimiento reducido, los esqueletos no pulsan.</p>
+      </article>
+
+      <article class="screen" aria-labelledby="state-error-title">
+        <div class="screen-head"><h3 id="state-error-title">Error de consulta</h3><span class="tag short">502</span></div>
+        <div class="mini-tabs" aria-hidden="true"><span class="mini-tab active">Chatarra</span><span class="mini-tab">Baterías usadas</span></div>
+        <div class="notice short" role="alert"><b>No pudimos cargar los movimientos (502).</b> El saldo y la tabla quedaron sin actualizar. No se emitió ninguna venta ni se tocó la caja.</div>
+        <div class="empty-table">
+          <strong>Sin datos para mostrar.</strong>
+          <p>El último estado conocido se conserva; reintentá la consulta antes de vender o corregir.</p>
+          <button type="button" class="secondary-strong" id="retry-btn">Reintentar</button>
+          <p class="status" id="retry-status" role="status" aria-live="polite"></p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="state-section" id="st-usadas">
+    <header class="sec-head">
+      <span class="sec-num">07</span>
+      <div class="sec-title">
+        <h2>Baterías usadas · estados donde difieren</h2>
+        <p>El saldo real del modelo se explica con sus cinco términos: <b>ingresos por rendiciones cerradas + devueltas de fábrica + préstamos devueltos − préstamos dados − ventas</b>. Las salidas son ventas por unidad entera; vacío, carga y error de consulta se ven igual que en Chatarra.</p>
+      </div>
+      <div class="sec-tags"><span class="tag wine">S9</span><span class="tag wine">S10</span><span class="tag wine">S11</span></div>
+    </header>
+    <div class="grid-2">
+      <article class="specimen" aria-labelledby="usad-terms-title">
+        <header class="specimen-head"><h3 id="usad-terms-title">Saldo real de usadas · los cinco términos del modelo</h3><span class="tag wine">S11</span></header>
+        <div class="bal-inline">
+          <div><span class="detail-label">Saldo real total</span><strong>1.181 u</strong><small>95 modelos · unidades enteras</small></div>
+          <div class="formula-line">Rendiciones cerradas + devueltas de fábrica + préstamos devueltos − préstamos dados − ventas. El mismo saldo que controlan los préstamos.</div>
+        </div>
+        <h4>NS60ZL · ejemplo de los cinco términos</h4>
+        <div class="terms" role="list" aria-label="Cinco términos del saldo real de NS60ZL">
+          <div class="term plus" role="listitem"><span>Ingresos por rendiciones cerradas</span><b>+250 u</b></div>
+          <div class="term plus" role="listitem"><span>Devueltas de fábrica</span><b>+8 u</b></div>
+          <div class="term plus" role="listitem"><span>Préstamos devueltos</span><b>+5 u</b></div>
+          <div class="term minus" role="listitem"><span>Préstamos dados</span><b>−5 u</b></div>
+          <div class="term minus" role="listitem"><span>Ventas</span><b>−38 u</b></div>
+          <div class="term total" role="listitem"><span>Saldo real de NS60ZL</span><b>220 u</b></div>
+        </div>
+        <p class="help">250 + 8 + 5 − 5 − 38 = <b>220 u</b>. Los 95 modelos usan la misma fórmula; el saldo no se edita a mano.</p>
+      </article>
+
+      <article class="specimen" aria-labelledby="usad-sale-title">
+        <header class="specimen-head"><h2 id="usad-sale-title">Registrar venta de usadas · <span class="doc">CH-000151</span> <span class="tag wine">Por unidad</span></h2></header>
+        <p class="help">Venta por unidad: modelo, unidades, precio por unidad e importe. Mismo documento <b>CH</b> y mismos compradores que la chatarra.</p>
+        <div class="buyer-row">
+          <label for="usad-buyer">Comprador
+            <select id="usad-buyer">
+              <option selected>Metales del Sur</option>
+              <option>Recicladora del Sur</option>
+              <option>Baterías Rauch</option>
+              <option>Chatarrizaje Don Mateo</option>
+              <option>Fundición Andina</option>
+            </select>
+          </label>
+          <button type="button" class="quiet" data-jump="st-compradores">Compradores</button>
+        </div>
+        <div class="sale-tools">
+          <button type="button" class="secondary-strong" id="usad-fill">Vender todo lo disponible</button>
+          <p class="help" id="usad-fill-note" role="status" aria-live="polite">2 líneas cargadas con 8 y 4 unidades. El saldo no cambia hasta emitir.</p>
+        </div>
+        <table class="lines" aria-label="Líneas de la venta de usadas">
+          <caption class="sr-only">Líneas de baterías usadas con modelo, unidades, precio por unidad e importe</caption>
+          <thead><tr><th scope="col">Modelo</th><th scope="col" class="num">Unidades</th><th scope="col" class="num">Precio por unidad</th><th scope="col" class="num">Importe</th></tr></thead>
+          <tbody id="usad-lines">
+            <tr data-avail="220">
+              <td><b>NS60ZL</b><small class="stock">Saldo 220 u.</small></td>
+              <td class="num"><input data-qty aria-label="Unidades de NS60ZL a vender" inputmode="numeric" value="8"></td>
+              <td class="num"><input data-price aria-label="Precio por unidad de NS60ZL" inputmode="decimal" value="8.000"></td>
+              <td class="num amount" data-amt>$ 64.000</td>
+            </tr>
+            <tr data-avail="96">
+              <td><b>12N5_3B</b><small class="stock">Saldo 96 u.</small></td>
+              <td class="num"><input data-qty aria-label="Unidades de 12N5_3B a vender" inputmode="numeric" value="4"></td>
+              <td class="num"><input data-price aria-label="Precio por unidad de 12N5_3B" inputmode="decimal" value="6.500"></td>
+              <td class="num amount" data-amt>$ 26.000</td>
+            </tr>
+          </tbody>
+        </table>
+        <dl class="total-line"><dt>Total</dt><dd id="usad-total">$ 90.000</dd></dl>
+        <div class="footer">
+          <button type="button" class="primary" id="usad-emit">Emitir venta y descontar stock</button>
+        </div>
+        <p class="help">La salida es venta: no hay envío a fábrica ni documento de conversión usada→chatarra. Si una línea pide más unidades que el saldo real, no se guarda nada. Sin caja ni asiento contable.</p>
+        <p class="status" id="usad-status" role="status" aria-live="polite"></p>
+      </article>
+
+      <article class="screen" aria-labelledby="usad-search-title">
+        <div class="screen-head"><h3 id="usad-search-title">Búsqueda de modelos sin resultados</h3><span class="state-label">Usadas</span></div>
+        <div class="mini-tabs" aria-hidden="true"><span class="mini-tab">Chatarra</span><span class="mini-tab active">Baterías usadas</span></div>
+        <div class="screen-list-head"><h4>Saldo por modelo</h4><small id="usad-model-count">0 de 95 modelos</small></div>
+        <label class="searchlabel" for="usad-model-search">Buscar modelo
+          <input id="usad-model-search" type="search" value="ZZZ999" autocomplete="off">
+        </label>
+        <div class="empty-table" id="usad-models-empty">
+          <strong id="usad-models-empty-title">Ningún modelo coincide con «ZZZ999».</strong>
+          <p>Probá con NS60ZL, 12N5_3B o 31T-850. La búsqueda no modifica el saldo real.</p>
+          <button type="button" class="quiet" id="usad-models-clear">Limpiar búsqueda</button>
+        </div>
+        <table class="mini-table" id="usad-models-sample" aria-label="Saldo por modelo de baterías usadas" hidden>
+          <thead><tr><th scope="col">Modelo</th><th scope="col" class="num">Saldo u.</th><th scope="col" class="num">Ingresos</th><th scope="col" class="num">Ventas</th></tr></thead>
+          <tbody>
+            <tr data-name="NS60ZL"><td><b>NS60ZL</b></td><td class="num">220</td><td class="num">258</td><td class="num">38</td></tr>
+            <tr data-name="12N5_3B"><td><b>12N5_3B</b></td><td class="num">96</td><td class="num">120</td><td class="num">24</td></tr>
+            <tr data-name="31T-850"><td><b>31T-850</b></td><td class="num">84</td><td class="num">100</td><td class="num">16</td></tr>
+          </tbody>
+        </table>
+        <p class="help">Vacío, búsqueda sin resultados, carga y error de consulta se comportan igual que en Chatarra; acá cambian las unidades y el saldo de cinco términos.</p>
+      </article>
+
+      <article class="specimen narrow ficha" aria-labelledby="usad-corr-title">
+        <span class="detail-label">Ficha · contradocumento de usadas</span>
+        <div class="detail-head"><span class="doc">CH-000144-C</span><span class="tag short">Contradoc</span> <span class="pill">Una sola vez</span></div>
+        <h3 id="usad-corr-title">Baterías Rauch</h3>
+        <p class="help">9 dic 2026 · corrige CH-000144 · se emite una sola vez</p>
+        <ul class="detail-lines">
+          <li><span><b>NS60ZL</b> −2 u. × $ 8.000</span><span class="neg">−$ 16.000</span></li>
+        </ul>
+        <p class="detail-total"><span>Total</span><strong class="neg">−$ 16.000</strong></p>
+        <p class="help">Motivo: se cargaron 2 usadas que no salieron del almacén. Restaura 2 unidades NS60ZL al saldo real de usadas.</p>
+        <p class="help"><b>Estado:</b> venta ya corregida. No admite otro contradocumento; restaura 2 unidades NS60ZL al saldo real de usadas.</p>
+        <div class="actions"><button type="button" class="secondary-strong" data-jump-focus="corr-motive">Ver reglas del contradocumento</button></div>
+      </article>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  function fmtInt(n){return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+  function fmtNum(n,dec){var neg=n<0;n=Math.abs(n);var parts=n.toFixed(dec).split('.');parts[0]=parts[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (neg?'− ':'')+parts[0]+(dec?','+parts[1]:'');}
+  function money(n){var neg=n<0;var r=Math.round(Math.abs(n)*100)/100;var s=(Math.abs(r)%1===0)?fmtInt(r):fmtNum(r,2);return (neg?'− $ ':'$ ')+s;}
+  function parseN(s){if(!s)return 0;var t=String(s).trim().replace(/\s/g,'').replace(/\./g,'').replace(',','.');var v=parseFloat(t);return isNaN(v)?0:v;}
+
+  // jump controls
+  function jumpTo(id,focusId){
+    var el=document.getElementById(id);if(!el)return;
+    if(focusId){var f=document.getElementById(focusId);if(f){f.focus({preventScroll:true});el.scrollIntoView({block:'center'});if(f.tagName==='TEXTAREA'||f.tagName==='INPUT')f.focus();return;}}
+    el.scrollIntoView({block:'start'});
+  }
+  document.querySelectorAll('[data-jump]').forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();jumpTo(b.getAttribute('data-jump'));});});
+  document.querySelectorAll('[data-jump-focus]').forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();var target=b.getAttribute('data-jump-focus');var host=document.getElementById(target);jumpTo(host&&host.closest('.state-section')?host.closest('.state-section').id:'st-venta',target);});});
+
+  // 01 valid multiline sale
+  var VAL_DEFAULT=[
+    {group:'Chatarra · por kg'},
+    {name:'Cobre',stock:'148,750 kg disponibles',qty:'12,500',price:'1.200',unit:'Kilos de Cobre a vender'},
+    {name:'Plomo',stock:'412,800 kg disponibles',qty:'3,000',price:'900',unit:'Kilos de Plomo a vender'},
+    {group:'Baterías usadas · por unidad'},
+    {name:'NS60ZL',stock:'220 u. disponibles',qty:'8',price:'8.000',unit:'Unidades de NS60ZL a vender'},
+    {name:'12N5_3B',stock:'96 u. disponibles',qty:'4',price:'6.500',unit:'Unidades de 12N5_3B a vender'}
+  ];
+  var VAL_FULL=[
+    {group:'Chatarra · por kg'},
+    {name:'Cobre',stock:'148,750 kg disponibles',qty:'148,750',price:'1.200',unit:'Kilos de Cobre a vender'},
+    {name:'Aluminio',stock:'62,340 kg disponibles',qty:'62,340',price:'850',unit:'Kilos de Aluminio a vender'},
+    {name:'Plomo',stock:'412,800 kg disponibles',qty:'412,800',price:'900',unit:'Kilos de Plomo a vender'},
+    {name:'Bronce',stock:'18,955 kg disponibles',qty:'18,955',price:'1.100',unit:'Kilos de Bronce a vender'},
+    {group:'Baterías usadas · por unidad'},
+    {name:'NS60ZL',stock:'220 u. disponibles',qty:'220',price:'8.000',unit:'Unidades de NS60ZL a vender'},
+    {name:'12N5_3B',stock:'96 u. disponibles',qty:'96',price:'6.500',unit:'Unidades de 12N5_3B a vender'}
+  ];
+  var valBody=document.getElementById('val-lines'),valTotal=document.getElementById('val-total'),valFill=document.getElementById('val-fill'),valNote=document.getElementById('val-fill-note'),valStatus=document.getElementById('val-status'),valEmit=document.getElementById('val-emit'),valBuyer=document.getElementById('val-buyer');
+  function valRecalc(){
+    var total=0;
+    valBody.querySelectorAll('tr[data-line]').forEach(function(tr){
+      var q=parseN(tr.querySelector('[data-qty]').value),p=parseN(tr.querySelector('[data-price]').value);
+      var amt=q*p;tr.querySelector('[data-amt]').textContent=money(amt);total+=amt;
+    });
+    valTotal.textContent=money(total);
+  }
+  function valRender(rows){
+    valBody.innerHTML='';
+    rows.forEach(function(r){
+      var tr=document.createElement('tr');
+      if(r.group){tr.className='group-row';tr.innerHTML='<td colspan="4">'+r.group+'</td>';}
+      else{
+        tr.setAttribute('data-line','1');
+        tr.innerHTML='<td><b>'+r.name+'</b><small class="stock">'+r.stock+'</small></td>'+
+          '<td class="num"><input data-qty aria-label="'+r.unit+'" inputmode="decimal" value="'+r.qty+'"></td>'+
+          '<td class="num"><input data-price aria-label="Precio de '+r.name+'" inputmode="decimal" value="'+r.price+'"></td>'+
+          '<td class="num amount" data-amt></td>';
+      }
+      valBody.appendChild(tr);
+    });
+    valBody.querySelectorAll('input').forEach(function(i){i.addEventListener('input',valRecalc);});
+    valRecalc();
+  }
+  valRender(VAL_DEFAULT);
+  valFill.addEventListener('click',function(){
+    valRender(VAL_FULL);
+    valNote.textContent='6 líneas cargadas con todo el saldo de los 4 materiales y los 2 modelos mayores de usadas; los 93 modelos restantes se agregan en la mesa completa.';
+    valStatus.textContent='';
+  });
+  valEmit.addEventListener('click',function(){
+    valStatus.textContent='Venta CH-000149 lista para emitir con '+valBuyer.value+' (demostración). Sin caja ni asiento contable.';
+  });
+
+  // 02 error validation
+  var errAttempted=false;
+  var errBuyer=document.getElementById('err-buyer'),errBuyerMsg=document.getElementById('err-buyer-msg'),errBody=document.getElementById('err-lines'),errTotal=document.getElementById('err-total'),errSave=document.getElementById('err-save'),errStatus=document.getElementById('err-save-status');
+  function errRecalc(){
+    var total=0;
+    errBody.querySelectorAll('tr').forEach(function(tr){
+      var q=parseN(tr.querySelector('[data-qty]').value),p=parseN(tr.querySelector('[data-price]').value);
+      var amt=q*p;tr.querySelector('[data-amt]').textContent=money(amt);total+=amt;
+    });
+    errTotal.textContent=money(total);
+  }
+  function errValidate(){
+    var anyError=!errBuyer.value.trim();
+    errBuyer.setAttribute('aria-invalid',anyError?'true':'false');
+    errBuyerMsg.hidden=!anyError;
+    errBody.querySelectorAll('tr').forEach(function(tr){
+      var inp=tr.querySelector('[data-qty]'),raw=inp.value.trim();
+      var avail=parseFloat(tr.getAttribute('data-avail'));
+      var num=raw?parseFloat(raw.replace(/\./g,'').replace(',','.')):NaN;
+      var msg='';
+      if(!raw||isNaN(num)||num<=0){
+        msg='<span class="err-badge creq">Requerido</span> Ingresá kg o unidades para esta línea.';
+      }else if(/,\d{4,}/.test(raw)){
+        msg='<span class="err-badge c400">400</span> Escala inválida: kg con hasta 3 decimales (recibí '+raw+').';
+      }else if(num>avail+0.0001){
+        msg='<span class="err-badge c409">409</span> Saldo insuficiente: pedís '+fmtNum(num,3)+' kg y hay '+fmtNum(avail,3)+' kg disponibles.';
+      }
+      var cell=tr.querySelector('[data-err]');
+      cell.innerHTML=msg;
+      tr.classList.toggle('has-error',!!msg);
+      inp.setAttribute('aria-invalid',msg?'true':'false');
+      if(msg)anyError=true;
+    });
+    if(errAttempted){
+      errSave.disabled=anyError;
+      if(!anyError){errStatus.textContent='Errores corregidos: ya se puede guardar la venta.';errStatus.removeAttribute('data-tone');}
+    }
+    return anyError;
+  }
+  errBody.addEventListener('input',function(e){
+    if(e.target&&e.target.matches('input')){errRecalc();if(errAttempted)errValidate();}
+  });
+  errBuyer.addEventListener('change',function(){if(errAttempted)errValidate();});
+  errSave.addEventListener('click',function(){
+    errAttempted=true;
+    var bad=errValidate();
+    errSave.disabled=bad;
+    if(bad){errStatus.textContent='No se guardó nada: corregí los errores marcados.';errStatus.setAttribute('data-tone','error');}
+    else{errStatus.textContent='Venta CH-000150 lista para emitir (demostración). Sin caja ni asiento contable.';errStatus.removeAttribute('data-tone');}
+  });
+  errRecalc();
+
+  // 03 buyers
+  var bnName=document.getElementById('buy-new-name'),bnErr=document.getElementById('buy-new-name-err'),bnSave=document.getElementById('buy-new-save'),bnStatus=document.getElementById('buy-new-status');
+  function checkNewBuyer(){
+    var ok=bnName.value.trim().length>0;
+    bnName.setAttribute('aria-invalid',ok?'false':'true');
+    bnErr.hidden=ok;
+    bnSave.disabled=!ok;
+  }
+  bnName.addEventListener('input',checkNewBuyer);
+  bnSave.addEventListener('click',function(){if(bnSave.disabled)return;bnStatus.textContent='Comprador guardado en el registro (demostración). Ya se puede elegir en una venta.';});
+  checkNewBuyer();
+
+  var beName=document.getElementById('buy-edit-name'),beErr=document.getElementById('buy-edit-name-err'),beSave=document.getElementById('buy-edit-save'),beStatus=document.getElementById('buy-edit-status');
+  function checkEditBuyer(){
+    var ok=beName.value.trim().length>0;
+    beName.setAttribute('aria-invalid',ok?'false':'true');
+    beErr.hidden=ok;
+    beSave.disabled=!ok;
+  }
+  beName.addEventListener('input',checkEditBuyer);
+  beSave.addEventListener('click',function(){if(beSave.disabled)return;beStatus.textContent='Cambios guardados (demostración). El contacto nuevo se usa en próximas ventas.';});
+  checkEditBuyer();
+
+  // 04 contradocumento
+  var corrMotive=document.getElementById('corr-motive'),corrSubmit=document.getElementById('corr-submit'),corrStatus=document.getElementById('corr-status'),corrReason=document.getElementById('corr-reason'),corrDoc=document.getElementById('corr-doc');
+  corrMotive.addEventListener('input',function(){
+    var v=corrMotive.value.trim(),ok=v.length>=10;corrSubmit.disabled=!ok;
+    if(ok){corrStatus.textContent='Listo para emitir '+corrDoc.textContent+'-C.';corrReason.textContent='El motivo queda escrito en el contradocumento.';}
+    else if(v.length>0){corrStatus.textContent='';corrReason.textContent='El motivo es demasiado corto: describí qué se corrige (al menos 10 caracteres).';}
+    else{corrStatus.textContent='';corrReason.textContent='Escribí el motivo para habilitar la emisión: es obligatorio.';}
+  });
+  corrSubmit.addEventListener('click',function(){
+    if(corrSubmit.disabled)return;
+    corrStatus.textContent='Contradocumento '+corrDoc.textContent+'-C emitido (demostración). Se emite una sola vez por venta; ya no admite otro.';
+    corrReason.textContent='Emitido una sola vez: la venta CH-000148 queda corregida.';
+    corrSubmit.textContent='Contradocumento emitido';
+    corrSubmit.disabled=true;
+  });
+
+  // 06 screen states
+  var stateSearch=document.getElementById('state-search'),stateEmpty=document.getElementById('state-search-empty'),stateSample=document.getElementById('state-search-sample');
+  document.getElementById('state-search-clear').addEventListener('click',function(){
+    stateSearch.value='';stateEmpty.hidden=true;stateSample.hidden=false;stateSearch.focus();
+  });
+  document.getElementById('retry-btn').addEventListener('click',function(){
+    document.getElementById('retry-status').textContent='Reintentando consulta… (demostración). Si el servidor vuelve a fallar, el error queda visible.';
+  });
+
+  // 07 usadas sale
+  var usadBody=document.getElementById('usad-lines'),usadTotal=document.getElementById('usad-total'),usadFill=document.getElementById('usad-fill'),usadNote=document.getElementById('usad-fill-note'),usadStatus=document.getElementById('usad-status'),usadEmit=document.getElementById('usad-emit');
+  function usadRecalc(){
+    var total=0;
+    usadBody.querySelectorAll('tr').forEach(function(tr){
+      var q=parseN(tr.querySelector('[data-qty]').value),p=parseN(tr.querySelector('[data-price]').value);
+      var amt=q*p;tr.querySelector('[data-amt]').textContent=money(amt);total+=amt;
+    });
+    usadTotal.textContent=money(total);
+  }
+  usadBody.addEventListener('input',function(e){if(e.target&&e.target.matches('input'))usadRecalc();});
+  usadRecalc();
+  usadFill.addEventListener('click',function(){
+    usadBody.querySelectorAll('tr').forEach(function(tr){tr.querySelector('[data-qty]').value=tr.getAttribute('data-avail');});
+    usadRecalc();
+    usadNote.textContent='2 líneas con todo el saldo de NS60ZL y 12N5_3B; los 93 modelos restantes se agregan en la mesa completa de la app.';
+    usadStatus.textContent='';
+  });
+  usadEmit.addEventListener('click',function(){
+    var buyer=document.getElementById('usad-buyer').value;
+    usadStatus.textContent='Venta CH-000151 lista para emitir con '+buyer+' (demostración). Baja el saldo real de usadas; sin caja ni asiento contable.';
+  });
+
+  // 07 usadas model search
+  var usadSearch=document.getElementById('usad-model-search'),usadEmpty=document.getElementById('usad-models-empty'),usadSample=document.getElementById('usad-models-sample'),usadCount=document.getElementById('usad-model-count'),usadEmptyTitle=document.getElementById('usad-models-empty-title');
+  function filterUsadModels(){
+    var q=usadSearch.value.trim().toLowerCase(),shown=0;
+    usadSample.querySelectorAll('tr[data-name]').forEach(function(tr){
+      var ok=!q||tr.getAttribute('data-name').toLowerCase().indexOf(q)!==-1;
+      tr.hidden=!ok;if(ok)shown++;
+    });
+    usadSample.hidden=shown===0;
+    usadEmpty.hidden=shown>0;
+    if(shown===0)usadEmptyTitle.textContent='Ningún modelo coincide con «'+(usadSearch.value.trim()||'sin texto')+'».';
+    usadCount.textContent=shown===0?'0 de 95 modelos':'Mostrando '+shown+' de 95 modelos';
+  }
+  usadSearch.addEventListener('input',filterUsadModels);
+  document.getElementById('usad-models-clear').addEventListener('click',function(){usadSearch.value='';filterUsadModels();usadSearch.focus();});
+  filterUsadModels();
+})();
+</script>
+</body>
+</html>
