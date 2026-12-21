@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	chatPaperIssuedAt = time.Date(2026, 2, 3, 10, 0, 0, 0, time.UTC)
+	chatPaperIssuedAt  = time.Date(2026, 2, 3, 10, 0, 0, 0, time.UTC)
 	chatPaperCounterAt = time.Date(2026, 2, 4, 10, 0, 0, 0, time.UTC)
 )
 
