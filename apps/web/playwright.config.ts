@@ -115,6 +115,15 @@ export default defineConfig({
       testMatch: /wholesale\/.*\.spec\.ts/,
       dependencies: ['sesiones'],
     },
+    // La chatarra y usadas del almacén (odd/tasks/chatarra-almacen.md, T6): su dueño es el
+    // administrador del almacén y cada spec arma su propia entrega por una rendición cerrada y su
+    // propio comprador, así que no necesita el piso de stock de la sucursal: depende sólo de las
+    // sesiones, y se declara antes de `flujos` para que su directorio no herede esa sesión.
+    {
+      name: 'chatarra',
+      testMatch: /chatarra\/.*\.spec\.ts/,
+      dependencies: ['sesiones'],
+    },
     // El resto del producto, un directorio por grupo de pantallas (odd/tasks/e2e-all-flows.md).
     {
       name: 'flujos',
