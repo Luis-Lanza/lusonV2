@@ -242,7 +242,7 @@ func pgError(err error) *pgconn.PgError {
 }
 
 // writeError publishes the database's own refusal of a creation or an edit. The guard
-// codes of migration 095 are the record's own rules (LM060 identity/origin, LM061 warehouse
+// codes of migration 095 are the record's own rules (LX060 identity/origin, LX061 warehouse
 // administrator admission), and the ordinary constraint codes are invalid documents.
 func writeError(ctx context.Context, err error) error {
 	if err == nil {
@@ -253,11 +253,11 @@ func writeError(ctx context.Context, err error) error {
 	}
 	if pg := pgError(err); pg != nil {
 		switch pg.Code {
-		case "LM060", "23503", "23514", "22001", "22003", "22P02":
+		case "LX060", "23503", "23514", "22001", "22003", "22P02":
 			return ErrInvalid
-		case "LM061":
+		case "LX061":
 			return ErrForbidden
-		case "LM062":
+		case "LX062":
 			return ErrConflict
 		}
 	}

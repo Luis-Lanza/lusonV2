@@ -39,7 +39,7 @@ func TestScrapBuyersSchemaStructure(t *testing.T) {
 		"CREATE FUNCTION protect_scrap_buyer() RETURNS trigger LANGUAGE plpgsql AS $$",
 		"CREATE TRIGGER protect_scrap_buyers BEFORE DELETE ON scrap_buyers",
 		"CREATE TRIGGER protect_scrap_buyers_truncate BEFORE TRUNCATE ON scrap_buyers",
-		"ERRCODE='LM060'", "ERRCODE='LM061'", "ERRCODE='LM062'",
+		"ERRCODE='LX060'", "ERRCODE='LX061'", "ERRCODE='LX062'",
 	} {
 		if !strings.Contains(sql, required) {
 			t.Errorf("the scrap buyer registry is incomplete: missing %s", required)
@@ -110,10 +110,10 @@ func TestScrapBuyersOnALiveDatabase(t *testing.T) {
 	// Only the warehouse account at location 1 may create or edit a buyer.
 	_, err := p.Exec(ctx, `INSERT INTO scrap_buyers(name,contact,created_by_account_id,updated_by_account_id)
  VALUES('Otra','',2,2)`)
-	wholesaleRefusal(t, err, "LM061")
+	wholesaleRefusal(t, err, "LX061")
 	_, err = p.Exec(ctx, `INSERT INTO scrap_buyers(name,contact,created_by_account_id,updated_by_account_id)
  VALUES('Otra','',1,2)`)
-	wholesaleRefusal(t, err, "LM061")
+	wholesaleRefusal(t, err, "LX061")
 
 	// The record is edited in place: contact and name change, updated_at is the database's
 	// clock and the origin stays exactly as it was created.
@@ -135,10 +135,10 @@ func TestScrapBuyersOnALiveDatabase(t *testing.T) {
 	}
 	// Its origin is immutable.
 	_, err = p.Exec(ctx, `UPDATE scrap_buyers SET created_at='2020-01-01T00:00:00Z' WHERE id=$1`, buyer)
-	wholesaleRefusal(t, err, "LM060")
+	wholesaleRefusal(t, err, "LX060")
 	// A branch account cannot take a buyer over.
 	_, err = p.Exec(ctx, `UPDATE scrap_buyers SET contact='otro',updated_by_account_id=2 WHERE id=$1`, buyer)
-	wholesaleRefusal(t, err, "LM061")
+	wholesaleRefusal(t, err, "LX061")
 	if got := countRows(t, ctx, p, `SELECT count(*) FROM scrap_buyers WHERE id=`+
 		itoa(buyer)+` AND contact='Lucía Terceros · 2 555 0119'`); got != 1 {
 		t.Fatal("a refused edit leaves the buyer untouched")
@@ -146,7 +146,7 @@ func TestScrapBuyersOnALiveDatabase(t *testing.T) {
 
 	// Nothing of the registry is ever deleted, with or without sales.
 	_, err = p.Exec(ctx, `DELETE FROM scrap_buyers WHERE id=$1`, buyer)
-	wholesaleRefusal(t, err, "LM062")
+	wholesaleRefusal(t, err, "LX062")
 	if _, err := p.Exec(ctx, `TRUNCATE scrap_buyers`); err == nil {
 		t.Fatal("the registry is never truncated, not even whole")
 	}

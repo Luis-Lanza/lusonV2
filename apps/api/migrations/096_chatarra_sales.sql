@@ -23,25 +23,26 @@
 -- El saldo de chatarra del almacén es sólo lo entregado por rendiciones cerradas
 -- (`closing_material_delivery.delivered_quantity`, ya con las correcciones aceptadas)
 -- menos la suma neta de las líneas de venta (las ventas positivas y los contradocumentos
--- negados tal como se guardan). Vender más de lo disponible se rechaza con LM077 nombrando
+-- negados tal como se guardan). Vender más de lo disponible se rechaza con LX077 nombrando
 -- la clave: material o modelo. El saldo de usadas extiende `used_battery_stock()` con el
 -- término `sold` del almacén, que resta de `available`; las cinco columnas publicadas
 -- conservan su forma y su significado, y el guardián de préstamos LW033 sigue leyendo la
 -- misma función.
 --
--- La familia LM abierta en 088 y continuada en 095 declara aquí su bloque:
---   LM070  una venta de chatarra es del almacén y la emite el administrador del almacén.
---   LM071  una venta original es positiva y un contradocumento niega su total.
---   LM072  la serie de ventas del almacén se agotó.
---   LM073  un documento de venta tiene al menos una línea y como máximo 190 de cada tipo.
---   LM074  el total de la venta es exactamente la suma de los importes de sus líneas.
---   LM075  la línea sigue el signo del documento, su importe cabe en numeric(12,2) y su
+-- La familia LX propia de la vertical de chatarra declara aquí su bloque (el prefijo LM
+-- pertenece a la vertical mayorista, 088/089):
+--   LX070  una venta de chatarra es del almacén y la emite el administrador del almacén.
+--   LX071  una venta original es positiva y un contradocumento niega su total.
+--   LX072  la serie de ventas del almacén se agotó.
+--   LX073  un documento de venta tiene al menos una línea y como máximo 190 de cada tipo.
+--   LX074  el total de la venta es exactamente la suma de los importes de sus líneas.
+--   LX075  la línea sigue el signo del documento, su importe cabe en numeric(12,2) y su
 --          cantidad no es cero.
---   LM076  el contradocumento nombra una venta original del almacén y la refleja entera.
---   LM077  la venta excede el saldo del almacén. Es la causa que el producto publica como
+--   LX076  el contradocumento nombra una venta original del almacén y la refleja entera.
+--   LX077  la venta excede el saldo del almacén. Es la causa que el producto publica como
 --          insufficient_stock; el detalle nombra material o modelo y los números.
---   LM078  un contradocumento exige una venta original guardada del almacén y su motivo.
---   LM080  una venta se corrige una sola vez y un contradocumento no se corrige.
+--   LX078  un contradocumento exige una venta original guardada del almacén y su motivo.
+--   LX080  una venta se corrige una sola vez y un contradocumento no se corrige.
 --
 -- No se añade realtime: la sección se relee al navegar, como el registro de compradores.
 
@@ -103,44 +104,44 @@ DECLARE
     target scrap_sales%ROWTYPE;
     next_sequence bigint;
 BEGIN
-    -- LM070: the document is the warehouse's and only its administrator (account 1 at
+    -- LX070: the document is the warehouse's and only its administrator (account 1 at
     -- location 1) issues it. The location row stays locked for the rest of the
     -- transaction, so the series below is allocated by one writer at a time.
     IF NEW.location_id IS DISTINCT FROM 1 THEN
-        RAISE EXCEPTION USING ERRCODE='LM070',
+        RAISE EXCEPTION USING ERRCODE='LX070',
             MESSAGE='A scrap sale is issued only by the warehouse administrator';
     END IF;
     SELECT linked.deleted_at IS NULL INTO active FROM locations linked WHERE linked.id=NEW.location_id FOR UPDATE;
     IF NOT FOUND OR NOT active THEN
-        RAISE EXCEPTION USING ERRCODE='LM070',
+        RAISE EXCEPTION USING ERRCODE='LX070',
             MESSAGE='A scrap sale requires an active warehouse location';
     END IF;
     SELECT account.location_id,account.deleted_at IS NULL INTO owner_location,owner_active
     FROM auth_accounts account WHERE account.id=NEW.issued_by_account_id;
     IF NOT FOUND OR NOT owner_active OR NEW.issued_by_account_id <> 1
         OR owner_location <> 1 THEN
-        RAISE EXCEPTION USING ERRCODE='LM070',
+        RAISE EXCEPTION USING ERRCODE='LX070',
             MESSAGE='A scrap sale is issued only by the warehouse administrator',
             DETAIL=NEW.issued_by_account_id::text;
     END IF;
     SELECT EXISTS(SELECT 1 FROM scrap_buyers buyer WHERE buyer.id=NEW.buyer_id) INTO buyer_found;
     IF NOT buyer_found THEN
-        RAISE EXCEPTION USING ERRCODE='LM070',
+        RAISE EXCEPTION USING ERRCODE='LX070',
             MESSAGE='A scrap sale names a registered buyer',
             DETAIL=NEW.buyer_id::text;
     END IF;
     IF NEW.reverses_sale_id IS NULL THEN
-        -- LM071: an original sale is positive and carries no motive.
+        -- LX071: an original sale is positive and carries no motive.
         IF NEW.total <= 0 THEN
-            RAISE EXCEPTION USING ERRCODE='LM071',
+            RAISE EXCEPTION USING ERRCODE='LX071',
                 MESSAGE='An original scrap sale has a positive total';
         END IF;
-        -- LM072: the warehouse's own series, taken from the originals' own history.
+        -- LX072: the warehouse's own series, taken from the originals' own history.
         SELECT coalesce(max(sale.location_sequence),0)+1 INTO next_sequence
         FROM scrap_sales sale WHERE sale.location_id=NEW.location_id
           AND sale.reverses_sale_id IS NULL;
         IF next_sequence > 999999 THEN
-            RAISE EXCEPTION USING ERRCODE='LM072',
+            RAISE EXCEPTION USING ERRCODE='LX072',
                 MESSAGE='Scrap sale number exhausted for this warehouse';
         END IF;
         NEW.location_sequence := next_sequence;
@@ -148,34 +149,34 @@ BEGIN
         NEW.issued_at := now();
         NEW.motive := '';
     ELSE
-        -- LM078 / LM080: the counter-document mirrors one original of the same warehouse
+        -- LX078 / LX080: the counter-document mirrors one original of the same warehouse
         -- and buyer, states its motive, and is emitted at most once.
         NEW.motive := btrim(NEW.motive);
         IF NEW.motive = '' THEN
-            RAISE EXCEPTION USING ERRCODE='LM078',
+            RAISE EXCEPTION USING ERRCODE='LX078',
                 MESSAGE='A counter-document states its motive';
         END IF;
         SELECT * INTO target FROM scrap_sales sale
         WHERE sale.id=NEW.reverses_sale_id FOR UPDATE;
         IF NOT FOUND OR target.location_id IS DISTINCT FROM NEW.location_id THEN
-            RAISE EXCEPTION USING ERRCODE='LM078',
+            RAISE EXCEPTION USING ERRCODE='LX078',
                 MESSAGE='A counter-document must mirror an original scrap sale of the warehouse';
         END IF;
         IF target.reverses_sale_id IS NOT NULL THEN
-            RAISE EXCEPTION USING ERRCODE='LM080',
+            RAISE EXCEPTION USING ERRCODE='LX080',
                 MESSAGE='A counter-document is never corrected';
         END IF;
         IF EXISTS (SELECT 1 FROM scrap_sales counter
             WHERE counter.reverses_sale_id=NEW.reverses_sale_id) THEN
-            RAISE EXCEPTION USING ERRCODE='LM080',
+            RAISE EXCEPTION USING ERRCODE='LX080',
                 MESSAGE='A scrap sale is corrected at most once';
         END IF;
         IF NEW.buyer_id IS DISTINCT FROM target.buyer_id THEN
-            RAISE EXCEPTION USING ERRCODE='LM078',
+            RAISE EXCEPTION USING ERRCODE='LX078',
                 MESSAGE='A counter-document must mirror an original scrap sale of the warehouse';
         END IF;
         IF NEW.total >= 0 THEN
-            RAISE EXCEPTION USING ERRCODE='LM071',
+            RAISE EXCEPTION USING ERRCODE='LX071',
                 MESSAGE='A counter-document negates the total of its original';
         END IF;
         NEW.location_sequence := target.location_sequence;
@@ -188,7 +189,7 @@ $$;
 CREATE TRIGGER admit_scrap_sale BEFORE INSERT ON scrap_sales
 FOR EACH ROW EXECUTE FUNCTION admit_scrap_sale();
 
--- LM075: a scrap line follows the document's sign, its amount is rounded half up to the
+-- LX075: a scrap line follows the document's sign, its amount is rounded half up to the
 -- cent, and an original line can never exceed the warehouse's closed-delivery balance.
 -- The header's location row lock serialises the sales of the warehouse.
 CREATE FUNCTION apply_scrap_sale_scrap_line() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -201,28 +202,28 @@ DECLARE
 BEGIN
     SELECT * INTO header FROM scrap_sales WHERE id=NEW.sale_id FOR UPDATE;
     IF NOT FOUND THEN
-        RAISE EXCEPTION USING ERRCODE='LM070',
+        RAISE EXCEPTION USING ERRCODE='LX070',
             MESSAGE='A scrap sale line requires a persisted sale';
     END IF;
     IF header.reverses_sale_id IS NULL THEN
         IF NEW.kg <= 0 THEN
-            RAISE EXCEPTION USING ERRCODE='LM075',
+            RAISE EXCEPTION USING ERRCODE='LX075',
                 MESSAGE='Original scrap sale lines are positive';
         END IF;
     ELSE
         IF NEW.kg >= 0 THEN
-            RAISE EXCEPTION USING ERRCODE='LM075',
+            RAISE EXCEPTION USING ERRCODE='LX075',
                 MESSAGE='Counter-document scrap lines are negative';
         END IF;
     END IF;
     IF NEW.kg * NEW.price_per_kg > 9999999999.99
         OR NEW.kg * NEW.price_per_kg < -9999999999.99 THEN
-        RAISE EXCEPTION USING ERRCODE='LM075',
+        RAISE EXCEPTION USING ERRCODE='LX075',
             MESSAGE='Scrap sale line amount exceeds the admitted money range';
     END IF;
     amount := round(NEW.kg * NEW.price_per_kg, 2);
     NEW.amount := amount;
-    -- LM077: the warehouse's scrap balance is only closed settlement deliveries (through
+    -- LX077: the warehouse's scrap balance is only closed settlement deliveries (through
     -- the view that already folds accepted corrections) minus the net sold of every line.
     IF header.reverses_sale_id IS NULL THEN
         SELECT coalesce(sum(sheet.delivered_quantity),0) INTO inflow
@@ -235,7 +236,7 @@ BEGIN
         FROM scrap_sale_scrap_lines line WHERE line.material_id=NEW.material_id;
         available := inflow - net_sold;
         IF NEW.kg > available THEN
-            RAISE EXCEPTION USING ERRCODE='LM077',
+            RAISE EXCEPTION USING ERRCODE='LX077',
                 MESSAGE='The scrap sale exceeds the warehouse balance',
                 DETAIL='scrap:' || NEW.material_id::text || ':' || available::text
                     || ':' || NEW.kg::text;
@@ -247,7 +248,7 @@ $$;
 CREATE TRIGGER apply_scrap_sale_scrap_line BEFORE INSERT ON scrap_sale_scrap_lines
 FOR EACH ROW EXECUTE FUNCTION apply_scrap_sale_scrap_line();
 
--- LM075 / LM077: a used line is a whole positive number of units on the original and its
+-- LX075 / LX077: a used line is a whole positive number of units on the original and its
 -- negative on the counter-document, its amount is exact, and the sale can never exceed
 -- the warehouse's real used balance. The advisory lock is the same key the loan guard
 -- LW033 takes for the warehouse, so a sale and a loan cannot consume the same unit.
@@ -259,23 +260,23 @@ DECLARE
 BEGIN
     SELECT * INTO header FROM scrap_sales WHERE id=NEW.sale_id FOR UPDATE;
     IF NOT FOUND THEN
-        RAISE EXCEPTION USING ERRCODE='LM070',
+        RAISE EXCEPTION USING ERRCODE='LX070',
             MESSAGE='A scrap sale line requires a persisted sale';
     END IF;
     IF header.reverses_sale_id IS NULL THEN
         IF NEW.units < 1 THEN
-            RAISE EXCEPTION USING ERRCODE='LM075',
+            RAISE EXCEPTION USING ERRCODE='LX075',
                 MESSAGE='Original used sale lines are positive whole units';
         END IF;
     ELSE
         IF NEW.units > -1 THEN
-            RAISE EXCEPTION USING ERRCODE='LM075',
+            RAISE EXCEPTION USING ERRCODE='LX075',
                 MESSAGE='Counter-document used lines are negative whole units';
         END IF;
     END IF;
     amount := NEW.units::numeric * NEW.price_per_unit;
     IF amount > 9999999999.99 OR amount < -9999999999.99 THEN
-        RAISE EXCEPTION USING ERRCODE='LM075',
+        RAISE EXCEPTION USING ERRCODE='LX075',
             MESSAGE='Used sale line amount exceeds the admitted money range';
     END IF;
     NEW.amount := amount;
@@ -284,7 +285,7 @@ BEGIN
         SELECT stock.available INTO available FROM used_battery_stock() stock
         WHERE stock.location_id=1 AND stock.model=NEW.model;
         IF coalesce(available,0) < NEW.units THEN
-            RAISE EXCEPTION USING ERRCODE='LM077',
+            RAISE EXCEPTION USING ERRCODE='LX077',
                 MESSAGE='The used sale exceeds the warehouse balance',
                 DETAIL='used:' || NEW.model || ':' || coalesce(available,0)::text
                     || ':' || NEW.units::text;
@@ -296,7 +297,7 @@ $$;
 CREATE TRIGGER apply_scrap_sale_used_line BEFORE INSERT ON scrap_sale_used_lines
 FOR EACH ROW EXECUTE FUNCTION apply_scrap_sale_used_line();
 
--- LM073 / LM074 / LM076: the document is judged at commit, after both line kinds were
+-- LX073 / LX074 / LX076: the document is judged at commit, after both line kinds were
 -- inserted or not: at least one line, at most 190 per kind, total equals the sum of the
 -- lines, and a counter-document mirrors its original line by line, price by price and
 -- amount by amount.
@@ -310,22 +311,22 @@ BEGIN
     SELECT count(*) INTO used_count FROM scrap_sale_used_lines WHERE sale_id=NEW.id;
     SELECT count(*) INTO scrap_count FROM scrap_sale_scrap_lines WHERE sale_id=NEW.id;
     IF used_count + scrap_count < 1 THEN
-        RAISE EXCEPTION USING ERRCODE='LM073',
+        RAISE EXCEPTION USING ERRCODE='LX073',
             MESSAGE='A scrap sale requires at least one line';
     END IF;
     IF used_count > 190 OR scrap_count > 190 THEN
-        RAISE EXCEPTION USING ERRCODE='LM073',
+        RAISE EXCEPTION USING ERRCODE='LX073',
             MESSAGE='A scrap sale admits at most one hundred ninety lines per kind';
     END IF;
     IF NEW.reverses_sale_id IS NOT NULL THEN
         SELECT * INTO target FROM scrap_sales WHERE id=NEW.reverses_sale_id;
         IF NOT FOUND THEN
-            RAISE EXCEPTION USING ERRCODE='LM078',
+            RAISE EXCEPTION USING ERRCODE='LX078',
                 MESSAGE='A counter-document requires a persisted original scrap sale';
         END IF;
         IF NEW.buyer_id IS DISTINCT FROM target.buyer_id
             OR NEW.total IS DISTINCT FROM -target.total THEN
-            RAISE EXCEPTION USING ERRCODE='LM078',
+            RAISE EXCEPTION USING ERRCODE='LX078',
                 MESSAGE='A counter-document must mirror the original scrap sale';
         END IF;
         IF EXISTS (
@@ -362,7 +363,7 @@ BEGIN
                 AND original.material_id=counter.material_id
             )
         ) THEN
-            RAISE EXCEPTION USING ERRCODE='LM076',
+            RAISE EXCEPTION USING ERRCODE='LX076',
                 MESSAGE='A counter-document must mirror every line of its original';
         END IF;
     END IF;
@@ -370,7 +371,7 @@ BEGIN
          + coalesce((SELECT sum(amount) FROM scrap_sale_scrap_lines WHERE sale_id=NEW.id),0)
     INTO lines_total;
     IF lines_total IS DISTINCT FROM NEW.total THEN
-        RAISE EXCEPTION USING ERRCODE='LM074',
+        RAISE EXCEPTION USING ERRCODE='LX074',
             MESSAGE='Scrap sale total must equal the sum of its lines';
     END IF;
     RETURN NULL;
@@ -386,14 +387,14 @@ DECLARE
 BEGIN
     SELECT * INTO header FROM scrap_sales WHERE id=NEW.sale_id;
     IF NOT FOUND THEN
-        RAISE EXCEPTION USING ERRCODE='LM070',
+        RAISE EXCEPTION USING ERRCODE='LX070',
             MESSAGE='A scrap sale line requires a persisted sale';
     END IF;
     SELECT coalesce((SELECT sum(amount) FROM scrap_sale_used_lines WHERE sale_id=NEW.sale_id),0)
          + coalesce((SELECT sum(amount) FROM scrap_sale_scrap_lines WHERE sale_id=NEW.sale_id),0)
     INTO lines_total;
     IF lines_total IS DISTINCT FROM header.total THEN
-        RAISE EXCEPTION USING ERRCODE='LM074',
+        RAISE EXCEPTION USING ERRCODE='LX074',
             MESSAGE='Scrap sale total must equal the sum of its lines';
     END IF;
     RETURN NULL;

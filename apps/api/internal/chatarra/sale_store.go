@@ -425,7 +425,7 @@ func readSale(ctx context.Context, q querier, id int64) (Sale, error) {
 	return sale, nil
 }
 
-// saleWriteError publishes the database's own decision of a sale write. LM077 is the
+// saleWriteError publishes the database's own decision of a sale write. LX077 is the
 // insufficient-stock refusal and carries the key and the two numbers in its detail; the
 // second correction is already_corrected; every other domain refusal is invalid.
 func saleWriteError(ctx context.Context, err error) error {
@@ -437,7 +437,7 @@ func saleWriteError(ctx context.Context, err error) error {
 	}
 	if pg := pgError(err); pg != nil {
 		switch pg.Code {
-		case "LM077":
+		case "LX077":
 			parts := strings.SplitN(pg.Detail, ":", 4)
 			if len(parts) == 4 && (parts[0] == "scrap" || parts[0] == "used") {
 				insufficient := &InsufficientStock{Kind: parts[0], Available: parts[2],
@@ -454,9 +454,9 @@ func saleWriteError(ctx context.Context, err error) error {
 				return insufficient
 			}
 			return ErrUnavailable
-		case "LM080":
+		case "LX080":
 			return ErrAlreadyCorrected
-		case "LM070", "LM071", "LM072", "LM073", "LM074", "LM075", "LM076", "LM078",
+		case "LX070", "LX071", "LX072", "LX073", "LX074", "LX075", "LX076", "LX078",
 			"23503", "23514", "22001", "22003", "22P02":
 			return ErrInvalid
 		}

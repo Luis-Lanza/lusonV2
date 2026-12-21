@@ -7,12 +7,13 @@
 -- The registry is the warehouse's, like the wholesale customer book: it carries no
 -- branch, no money, no retirement and no history of its own.
 --
--- The vertical states its refusals under the `LM` family opened in 088, continuing with
--- its own block declared here so a later version cannot borrow a number silently:
---   LM060  a scrap buyer keeps its identity and its origin.
---   LM061  a scrap buyer is administered by the warehouse administrator: account 1 at
+-- The chatarra vertical states its refusals under its own `LX` family, distinct from the
+-- `LM` family of the wholesale vertical (088/089), with its block declared here so a later
+-- version cannot borrow a number silently:
+--   LX060  a scrap buyer keeps its identity and its origin.
+--   LX061  a scrap buyer is administered by the warehouse administrator: account 1 at
 --          location 1, the predicate WarehouseAdmin() applies to the session.
---   LM062  a scrap buyer is edited, never deleted.
+--   LX062  a scrap buyer is edited, never deleted.
 --
 -- No realtime code is required: the registry is re-read on navigation.
 
@@ -43,7 +44,7 @@ BEGIN
     FROM auth_accounts account WHERE account.id=NEW.created_by_account_id;
     IF NOT FOUND OR NOT creator_active
         OR NEW.created_by_account_id <> 1 OR creator_location <> 1 THEN
-        RAISE EXCEPTION USING ERRCODE='LM061',
+        RAISE EXCEPTION USING ERRCODE='LX061',
             MESSAGE='A scrap buyer is administered by the warehouse administrator',
             DETAIL=NEW.created_by_account_id::text;
     END IF;
@@ -51,7 +52,7 @@ BEGIN
     FROM auth_accounts account WHERE account.id=NEW.updated_by_account_id;
     IF NOT FOUND OR NOT editor_active
         OR NEW.updated_by_account_id <> 1 OR editor_location <> 1 THEN
-        RAISE EXCEPTION USING ERRCODE='LM061',
+        RAISE EXCEPTION USING ERRCODE='LX061',
             MESSAGE='A scrap buyer is administered by the warehouse administrator',
             DETAIL=NEW.updated_by_account_id::text;
     END IF;
@@ -59,7 +60,7 @@ BEGIN
         IF NEW.id IS DISTINCT FROM OLD.id
             OR NEW.created_by_account_id IS DISTINCT FROM OLD.created_by_account_id
             OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
-            RAISE EXCEPTION USING ERRCODE='LM060',
+            RAISE EXCEPTION USING ERRCODE='LX060',
                 MESSAGE='A scrap buyer keeps its identity and its origin';
         END IF;
         NEW.updated_at := now();
@@ -76,7 +77,7 @@ FOR EACH ROW EXECUTE FUNCTION admit_scrap_buyer();
 -- naming the buyer it was issued to.
 CREATE FUNCTION protect_scrap_buyer() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    RAISE EXCEPTION USING ERRCODE='LM062', MESSAGE='A scrap buyer is edited, never deleted';
+    RAISE EXCEPTION USING ERRCODE='LX062', MESSAGE='A scrap buyer is edited, never deleted';
 END;
 $$;
 CREATE TRIGGER protect_scrap_buyers BEFORE DELETE ON scrap_buyers

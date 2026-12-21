@@ -60,9 +60,9 @@ func TestChatarraSaleSchemaStructure(t *testing.T) {
 		"CREATE TRIGGER protect_scrap_sale_scrap_lines BEFORE UPDATE OR DELETE ON scrap_sale_scrap_lines",
 		"CREATE TRIGGER protect_scrap_sale_used_lines BEFORE UPDATE OR DELETE ON scrap_sale_used_lines",
 		// Insufficient stock is named with the material or the model (S3, S11).
-		"ERRCODE='LM077'",
-		"ERRCODE='LM078'",
-		"ERRCODE='LM080'",
+		"ERRCODE='LX077'",
+		"ERRCODE='LX078'",
+		"ERRCODE='LX080'",
 		// The real used balance subtracts the warehouse's sales from available, keeping
 		// the five published terms intact and adding the internal sold term.
 		"DROP FUNCTION used_battery_stock();",
@@ -281,7 +281,7 @@ func chatarraDelivery(t *testing.T, ctx context.Context, p *pgxpool.Pool) string
 
 // TestChatarraSaleBalanceCorrectionAndStockOnALiveDatabase proves S1-S11 and S14 on a
 // live database: only a closed settlement delivers, the sale series is CH-<six digits>,
-// mixed lines add and round half up, overselling is refused with LM077 without writing,
+// mixed lines add and round half up, overselling is refused with LX077 without writing,
 // stock and the real used balance follow the sale and its negative counter-document, a
 // sale is corrected once, and both documents are immutable.
 func TestChatarraSaleBalanceCorrectionAndStockOnALiveDatabase(t *testing.T) {
@@ -412,16 +412,16 @@ func TestChatarraSaleBalanceCorrectionAndStockOnALiveDatabase(t *testing.T) {
 		t.Fatalf("used_battery_stock states sold=4 available=2, got %s/%s (%v)", sold, available, err)
 	}
 
-	// Overselling scrap and used is LM077 naming the key and writes nothing.
+	// Overselling scrap and used is LX077 naming the key and writes nothing.
 	var salesBefore = countRows(t, ctx, p, `SELECT count(*) FROM scrap_sales`)
 	var lineBefore = countRows(t, ctx, p, `SELECT count(*) FROM scrap_sale_scrap_lines`)
 	errMsg := "The scrap sale exceeds the warehouse balance"
 	_, _, err := chatarraSaleTx(ctx, p, "schema-chatarra-over-0001", buyer, "4500.90",
 		[][3]string{{"3", "5.001", "900.00"}}, nil)
-	execRefusalMessage(t, err, "LM077", errMsg)
+	execRefusalMessage(t, err, "LX077", errMsg)
 	_, _, err = chatarraSaleTx(ctx, p, "schema-chatarra-over-0002", buyer, "24000.00",
 		nil, [][3]string{{"NS60ZL", "3", "8000.00"}})
-	execRefusalMessage(t, err, "LM077", "The used sale exceeds the warehouse balance")
+	execRefusalMessage(t, err, "LX077", "The used sale exceeds the warehouse balance")
 	if got := countRows(t, ctx, p, `SELECT count(*) FROM scrap_sales`); got != salesBefore {
 		t.Fatalf("a refused sale writes no document: %d became %d", salesBefore, got)
 	}
@@ -456,10 +456,10 @@ func TestChatarraSaleBalanceCorrectionAndStockOnALiveDatabase(t *testing.T) {
 	_, _, err = chatarraCounterTx(ctx, p, "schema-chatarra-corr-0003", second, buyer,
 		"-32002.53", "otra vez",
 		[][3]string{{"1", "-2.500", "1.01"}}, [][3]string{{"NS60ZL", "-4", "8000.00"}})
-	execRefusalMessage(t, err, "LM080", "A scrap sale is corrected at most once")
+	execRefusalMessage(t, err, "LX080", "A scrap sale is corrected at most once")
 	_, _, err = chatarraCounterTx(ctx, p, "schema-chatarra-corr-0004", corr2, buyer,
 		"32002.53", "revertir contradoc", nil, nil)
-	execRefusalMessage(t, err, "LM080", "A counter-document is never corrected")
+	execRefusalMessage(t, err, "LX080", "A counter-document is never corrected")
 
 	// Closed documents and their lines are immutable.
 	for _, statement := range []string{
@@ -478,11 +478,11 @@ func TestChatarraSaleBalanceCorrectionAndStockOnALiveDatabase(t *testing.T) {
 	// Only the warehouse administrator account at location 1 issues or corrects.
 	_, _, err = chatarraSaleTxAccount(ctx, p, "schema-chatarra-gate-0001", buyer, "15000.00",
 		[][3]string{{"1", "12.500", "1200.00"}}, nil, 2)
-	execRefusalMessage(t, err, "LM070",
+	execRefusalMessage(t, err, "LX070",
 		"A scrap sale is issued only by the warehouse administrator")
 	_, _, err = chatarraCounterTxAccount(ctx, p, "schema-chatarra-gate-0002", first, buyer,
 		"-17700.00", "otra", nil, nil, 2)
-	execRefusalMessage(t, err, "LM070",
+	execRefusalMessage(t, err, "LX070",
 		"A scrap sale is issued only by the warehouse administrator")
 }
 

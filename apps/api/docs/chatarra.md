@@ -180,9 +180,9 @@ The `LM` SQLSTATE family opened in `088` continues in `095` with its own declare
 
 | SQLSTATE | Database rule | Wire answer |
 | --- | --- | --- |
-| `LM060` | A scrap buyer keeps its identity and its origin (`id`, `created_by_account_id`, `created_at`) | **Not reachable through this API**: the update statement writes only `name`, `contact` and `updated_by_account_id`. Fail-closed answer: `400 invalid_request` |
-| `LM061` | A scrap buyer is administered by the warehouse administrator: account 1 at location 1, active, for both creation and editing | **Not reachable through this API**: the store checks the session identity and its assignment before the statement runs. Fail-closed answer: `403 forbidden` |
-| `LM062` | A scrap buyer is edited, never deleted; `DELETE` and `TRUNCATE` are refused | **Not reachable through this API**: there is no delete route and no method of this contract issues a `DELETE` or a `TRUNCATE`. The guard stays the database's own rule |
+| `LX060` | A scrap buyer keeps its identity and its origin (`id`, `created_by_account_id`, `created_at`) | **Not reachable through this API**: the update statement writes only `name`, `contact` and `updated_by_account_id`. Fail-closed answer: `400 invalid_request` |
+| `LX061` | A scrap buyer is administered by the warehouse administrator: account 1 at location 1, active, for both creation and editing | **Not reachable through this API**: the store checks the session identity and its assignment before the statement runs. Fail-closed answer: `403 forbidden` |
+| `LX062` | A scrap buyer is edited, never deleted; `DELETE` and `TRUNCATE` are refused | **Not reachable through this API**: there is no delete route and no method of this contract issues a `DELETE` or a `TRUNCATE`. The guard stays the database's own rule |
 | `23514`, `22001`, `22003`, `22P02` | A column check, a value too long, a value out of range, a value the type refuses | `400 invalid_request` |
 | `23503` | A referenced account or row does not exist | `400 invalid_request` |
 
@@ -518,20 +518,20 @@ Migration `096` is the sale's own version: `095` is taken by T4's buyer registry
 | indexes | partial unique series `(location_id, location_sequence) WHERE reverses_sale_id IS NULL`; unique `scrap_sales_single_reversal(reverses_sale_id)`; history `(issued_at DESC, id DESC)` |
 | `used_battery_stock()` | recreated with the internal `sold bigint` term that subtracts from `available`; the five published terms keep their meaning |
 
-The `LM` block of `096` continues after `095`'s `LM060`–`LM062`:
+The `LM` block of `096` continues after `095`'s `LX060`–`LX062`:
 
 | SQLSTATE | Rule | Wire answer |
 | --- | --- | --- |
-| `LM070` | Warehouse only (location 1 active), issued by the warehouse administrator account 1 at location 1, naming a registered buyer | `403 forbidden` from the HTTP gate; `400 invalid_request` from a store/DB mismatch |
-| `LM071` | Original total positive, counter-document negative | `400 invalid_request` |
-| `LM072` | Series exhausted (999999) | `400 invalid_request` |
-| `LM073` | At least one line and at most 190 per kind | `400 invalid_request` |
-| `LM074` | Total equals the sum of the line amounts | `400 invalid_request` |
-| `LM075` | Line sign follows the document, amount fits `numeric(12,2)` | `400 invalid_request` |
-| `LM076` | Counter-document mirrors every line of its original | `400 invalid_request` |
-| `LM077` | Sale exceeds the available balance (material or model in `DETAIL`) | `409 insufficient_stock` naming the key |
-| `LM078` | Counter-document requires a persisted original of the warehouse and its motive | `400 invalid_request` |
-| `LM080` | Sale corrected at most once; counter-document never corrected | `409 already_corrected` |
+| `LX070` | Warehouse only (location 1 active), issued by the warehouse administrator account 1 at location 1, naming a registered buyer | `403 forbidden` from the HTTP gate; `400 invalid_request` from a store/DB mismatch |
+| `LX071` | Original total positive, counter-document negative | `400 invalid_request` |
+| `LX072` | Series exhausted (999999) | `400 invalid_request` |
+| `LX073` | At least one line and at most 190 per kind | `400 invalid_request` |
+| `LX074` | Total equals the sum of the line amounts | `400 invalid_request` |
+| `LX075` | Line sign follows the document, amount fits `numeric(12,2)` | `400 invalid_request` |
+| `LX076` | Counter-document mirrors every line of its original | `400 invalid_request` |
+| `LX077` | Sale exceeds the available balance (material or model in `DETAIL`) | `409 insufficient_stock` naming the key |
+| `LX078` | Counter-document requires a persisted original of the warehouse and its motive | `400 invalid_request` |
+| `LX080` | Sale corrected at most once; counter-document never corrected | `409 already_corrected` |
 | `23503`/`23514`/`22001`/`22003`/`22P02` | Missing reference or column check/type | `400 invalid_request` |
 | `23505` | Unique keys (`operation_key`, `number`, single reversal, line PK) | `retry_conflict` / `invalid_request` as mapped |
 
@@ -560,8 +560,8 @@ balances and ingresos) and forwards every other request unchanged with the usual
 
 | Path | Responsibility |
 | --- | --- |
-| `apps/api/migrations/095_scrap_buyers.sql` | `scrap_buyers` table, name index, buyer triggers, `LM060`–`LM062` |
-| `apps/api/migrations/096_chatarra_sales.sql` | `scrap_sales` and both line tables, series, single reversal, balance and admission triggers, `used_battery_stock()` with `sold`, `LM070`–`LM080` |
+| `apps/api/migrations/095_scrap_buyers.sql` | `scrap_buyers` table, name index, buyer triggers, `LX060`–`LX062` |
+| `apps/api/migrations/096_chatarra_sales.sql` | `scrap_sales` and both line tables, series, single reversal, balance and admission triggers, `used_battery_stock()` with `sold`, `LX070`–`LX080` |
 | `apps/api/migrations/scrap_buyers_schema_test.go`, `chatarra_sales_schema_test.go` | Structural and live-database schema tests |
 | `apps/api/internal/chatarra/buyer.go`, `store.go` | Buyer registry types, validation, authority and store |
 | `apps/api/internal/chatarra/sale.go` | Sale domain types, canonical validation, integer-cent rounding and errors |
