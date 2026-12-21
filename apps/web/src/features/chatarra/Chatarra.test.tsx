@@ -287,6 +287,33 @@ describe('chatarra screen tabs, balances, movements and ficha', () => {
     expect(panel.getByText('Mostrando 1–2 de 2 modelos')).toBeInTheDocument();
   });
 
+  it('counts zero and two materials and models with the plural forms', async () => {
+    const zero = harness({ empty: true });
+    const first = render(<Chatarra csrf={csrf} fetcher={zero.fetcher} />);
+    await screen.findByText('Todavía no hay movimientos de chatarra.');
+    fireEvent.click(screen.getByRole('tab', { name: 'Baterías usadas' }));
+    const zpanel = within(screen.getByRole('tabpanel', { name: 'Baterías usadas' }));
+    expect(zpanel.getByText('0 modelos · unidades enteras')).toBeInTheDocument();
+    expect(zpanel.getByText('0 modelos')).toBeInTheDocument();
+    first.unmount();
+
+    const scrap = [...ingresos[0].scrap];
+    const used = [...ingresos[0].used];
+    ingresos[0].scrap.push({ material_id: 3, material: 'Plomo', kg: '2.000' });
+    ingresos[0].used.push({ model: 'NS40ZL', units: 3 });
+    try {
+      const two = harness({ used: [...usedBalances, { ...usedBalances[0], model: 'NS40ZL' }] });
+      render(<Chatarra csrf={csrf} fetcher={two.fetcher} />);
+      await screen.findByRole('table', { name: 'Movimientos de chatarra' });
+      fireEvent.click(screen.getByRole('button', { name: '#128' }));
+      expect(within(screen.getByRole('region', { name: 'Ficha del movimiento seleccionado' }))
+        .getByText(/2 materiales y 2 modelos/)).toBeInTheDocument();
+    } finally {
+      ingresos[0].scrap.splice(0, ingresos[0].scrap.length, ...scrap);
+      ingresos[0].used.splice(0, ingresos[0].used.length, ...used);
+    }
+  });
+
   it('filters movements by search and clears an empty result', async () => {
     const h = harness();
     await ready(h);
