@@ -3,18 +3,16 @@ import { useDialogFocus } from '../../shared/ui/useDialogFocus';
 import { ChatarraAPIError, createChatarraAPI } from './chatarraAPI';
 import {
   availableScrapLines, availableUsedLines, buyerContactTooLongMessage, buyerNameRequiredMessage,
-  buyerNameTooLongMessage, canonicalCorrectionInput, canonicalSaleInput, chatarraBuyerContactMax,
+  buyerNameTooLongMessage, canonicalCorrectionInput, chatarraBuyerContactMax,
   chatarraBuyerNameMax, chatarraBuyersDefaultPageSize, chatarraDefaultPageSize, chatarraErrorMessages,
   chatarraPaperFileName, chatarraPaperPath,
   chatarraPageSizes, correctionPreview, draftPreviewAmount, draftPreviewTotal, filterMovementsForTab,
-  formatDate, formatKg, formatKgPlain, formatMoney, formatMoneyCents, formatUnits, formatUnitsPlain,
-  formatUnitsUnprefixed, hasMorePages, ingresoScrapTotal, ingresoUsedTotal, ingestMovements, kgInputValue,
-  motiveRequiredMessage, negativeLineAmount, newChatarraOperationKey, pageMovements, parseWeightInput,
-  parsePriceInput, restoreSummary, usedBalanceTotal, validateBuyerDraft, validateCorrectionMotive,
-  validateSaleDraft,
+  formatDate, formatKg, formatKgPlain, formatMoney, formatUnits, formatUnitsPlain,
+  formatUnitsUnprefixed, hasMorePages, ingresoScrapTotal, ingresoUsedTotal, ingestMovements,
+  motiveRequiredMessage, newChatarraOperationKey, pageMovements, restoreSummary, usedBalanceTotal,
+  validateBuyerDraft, validateCorrectionMotive, validateSaleDraft,
   type BalancesPage, type Buyer, type ChatarraErrorCode, type ChatarraMovement, type ChatarraTab,
-  type Ingreso, type SaleDocument, type ScrapBalance, type UsedBalance,
-  type SaleDraftValidation, type UsedDraft, type ScrapDraft,
+  type Ingreso, type SaleDocument, type ScrapBalance, type UsedBalance, type UsedDraft, type ScrapDraft,
 } from './chatarraModel';
 import './chatarra.css';
 
@@ -67,9 +65,6 @@ function errorMessageOf(failure: unknown): string {
 function refusalOf(failure: unknown): ChatarraErrorCode {
   return failure instanceof ChatarraAPIError ? failure.code : 'invalid_response';
 }
-
-let fallbackLineKey = 0;
-function nextLineKey(prefix: string): string { fallbackLineKey += 1; return `${prefix}-${Date.now()}-${fallbackLineKey}`; }
 
 function Sheet({ open, onClose, title, busy, className, initialFocusSelector, footer, children }: {
   open: boolean; onClose: () => void; title: ReactNode; busy: boolean; className: string;
@@ -1066,7 +1061,7 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
       </div>}
       {pageError === '' && !loading && <>
         <section className="chat-tabpanel" id="chat-panel-scrap" role="tabpanel"
-          aria-labelledby="chat-tab-scrap" tabIndex={0} hidden={activeTab !== 'scrap'}>
+          aria-labelledby="chat-tab-scrap" hidden={activeTab !== 'scrap'}>
           {activeTab === 'scrap' && <>
           <div className="chat-bal">
             {scrapBalances.map(row => <div key={row.material_id} className="chat-figure">
@@ -1083,7 +1078,7 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
           </>}
         </section>
         <section className="chat-tabpanel" id="chat-panel-used" role="tabpanel"
-          aria-labelledby="chat-tab-used" tabIndex={0} hidden={activeTab !== 'used'}>
+          aria-labelledby="chat-tab-used" hidden={activeTab !== 'used'}>
           {activeTab === 'used' && <>
           <div className="chat-bal chat-bal-used">
             <div className="chat-figure chat-figure-total">

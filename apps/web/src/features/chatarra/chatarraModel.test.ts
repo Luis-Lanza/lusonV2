@@ -8,11 +8,10 @@ import {
   parseSalesPage, parseUnitsInput, parseWeightInput, restoreSummary, validateBuyerDraft,
   validateCorrectionMotive, validateSaleDraft,
   invalidPriceMessage, invalidUnitsMessage, invalidWeightMessage,
-  buyerNameRequiredMessage, motiveRequiredMessage,
+  motiveRequiredMessage,
   type ChatarraMovement, type ScrapBalance, type UsedBalance,
 } from './chatarraModel';
 
-const csrf = 'c'.repeat(43);
 const key = 'sale-000001-recicladora';
 
 const balancesBody = JSON.stringify({

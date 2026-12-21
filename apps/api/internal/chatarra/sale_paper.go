@@ -88,9 +88,9 @@ const (
 var chatPaperSignatureLabels = [2]string{"Entregado por", "Recibí conforme"}
 
 var (
-	chatPaperNumberPattern         = regexp.MustCompile(`^CH-[0-9]{6}$`)
-	chatPaperCounterNumberPattern  = regexp.MustCompile(`^CH-[0-9]{6}-C$`)
-	chatPaperScrapColumns          = []paper.Column{
+	chatPaperNumberPattern        = regexp.MustCompile(`^CH-[0-9]{6}$`)
+	chatPaperCounterNumberPattern = regexp.MustCompile(`^CH-[0-9]{6}-C$`)
+	chatPaperScrapColumns         = []paper.Column{
 		{WidthMM: 50, Title: "Material", Align: "L"},
 		{WidthMM: 34, Title: "Kg", Align: "R"},
 		{WidthMM: 40, Title: "Precio por kg", Align: "R"},
