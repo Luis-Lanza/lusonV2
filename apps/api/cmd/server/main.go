@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"luson/api/internal/auth"
 	"luson/api/internal/catalogadmin"
+	"luson/api/internal/chatarra"
 	"luson/api/internal/closings"
 	"luson/api/internal/config"
 	"luson/api/internal/httpapi"
@@ -225,6 +226,14 @@ func run() (result error) {
 	// names and never inside a branch surface. It owns only its own prefix and writes no
 	// branch's cash, closing or ledger (S1, S12).
 	api, err = httpapi.NewWithWholesaleSales(api, service, httpCfg, wholesaleStore)
+	if err != nil {
+		return errors.New("API initialization failed")
+	}
+	// The warehouse chatarra vertical mounts after the wholesale documents: it owns the
+	// whole /api/chatarra prefix (buyers, CH sales and counter-documents, balances and
+	// ingresos), writes no branch cash, closing or ledger, and every composed surface
+	// keeps its exact behavior.
+	api, err = httpapi.NewWithChatarra(api, service, httpCfg, chatarra.New(pool))
 	if err != nil {
 		return errors.New("API initialization failed")
 	}

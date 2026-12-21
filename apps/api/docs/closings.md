@@ -476,7 +476,7 @@ kilograms — and at the cut the warehouse counts both against what the period b
 | `kind` | `used` for a model counted in whole units, `scrap` for a material weighed in kilograms |
 | `model`, `material_id`, `material` | The key of the line: a used line names its model and no material, a scrap line the id and the name of its material from the reference table and no model. The side that is not the key is `null`, so every line carries the same keys |
 | `unit` | `unit` or `kg`: the unit every quantity of the line is counted in, which is also the scale it is published with |
-| `expected_quantity` | What the period is expected to hold. A `scrap` line is what the period bought: the `sum(kg)` per material of the branch purchases inside `[period_start, cut_at)`. A `used` line is the pool of the branch, and it is signed, every term read before the cut like the purchases: what the branch bought per model, minus what its closed settlements already delivered, minus the used batteries lent on warranty cases, plus the batteries it got back from a loan returned before the cut. A loan the customer kept, that failed or was lost never comes back and stays subtracted. A factory return is **not** a term of this sheet (S27 of the warranty vertical, `071`): the factory sends the battery back to the Warehouse that shipped it, which is the one who receives it, so the unit is the Warehouse's stock and never the branch's. Only a positive sum becomes a line. Counter-documents are stored with negative quantities and kilograms, so a reversal inside the period subtracts by itself (S11) and no document is filtered out. No document yet turns a used battery into scrap or sells scrap, so that conversion is not a term and stays a known gap; the count sheet's difference absorbs it. The signed sum of these terms is exactly the branch's available stock of the model, which `GET /api/warranty-cases/used-stock` publishes (`internal/warrantycase`); the two numbers are the same expression, not two rules |
+| `expected_quantity` | What the period is expected to hold. A `scrap` line is what the period bought: the `sum(kg)` per material of the branch purchases inside `[period_start, cut_at)`. A `used` line is the pool of the branch, and it is signed, every term read before the cut like the purchases: what the branch bought per model, minus what its closed settlements already delivered, minus the used batteries lent on warranty cases, plus the batteries it got back from a loan returned before the cut. A loan the customer kept, that failed or was lost never comes back and stays subtracted. A factory return is **not** a term of this sheet (S27 of the warranty vertical, `071`): the factory sends the battery back to the Warehouse that shipped it, which is the one who receives it, so the unit is the Warehouse's stock and never the branch's. Only a positive sum becomes a line. Counter-documents are stored with negative quantities and kilograms, so a reversal inside the period subtracts by itself (S11) and no document is filtered out. The warehouse's chatarra sales (migration `096`, [chatarra.md](chatarra.md)) subtract from the warehouse's real used balance and never from this branch sheet: the branch delivers its pool at closure and the warehouse sells later; no document turns a used battery into scrap, so that conversion is not a term and stays a known gap, and the count sheet's difference absorbs it. The signed sum of these terms is exactly the branch's available stock of the model, which `GET /api/warranty-cases/used-stock` publishes (`internal/warrantycase`); the two numbers are the same expression, not two rules |
 | `counted_quantity` | What the warehouse counted at the cut: the column, `null` while it has not counted the line |
 | `difference` | `counted_quantity - expected_quantity` with its sign, at the scale of the unit: `-1` is a battery the period bought and nobody found, `-1.250` a kilogram and a quarter of scrap. `null` while the line is uncounted |
 | `delivered_quantity` | Everything that was counted, because the warehouse takes it all and the branch keeps nothing (S9). Derived on every read and never stored: there is no remnant field and no column, and an uncounted line delivers `null`. The document of a closed settlement publishes the quantity it **signed**; the delivery a balance folds adds the accepted corrections of the line, which is the one view `closing_material_delivery` states (migration 078, S4) — a corrected delivery is legible beside the settlement's own `corrections`, never as a rewritten line |
@@ -1088,8 +1088,9 @@ delivers: the counted stock, the **material sheet** (the used batteries and the 
 counted cash, the commission and the fund. The material sheet is the fifth (migration 078,
 S1-S5): until then a miscounted line of it stayed signed forever, and it is the one book whose
 correction is expressed as a delta over the acta instead of an update of it, because the guard of
-045 forbids rewriting a closed sheet and the three readers of its delivery derive every balance
-from it.
+045 forbids rewriting a closed sheet and the readers of its delivery derive every balance from it
+(the next period's seed, `used_battery_stock()`, the purchases balance and the warehouse chatarra
+balances and ingresos of migration `096`).
 
 ```
 POST /api/closings/1/corrections
@@ -1194,12 +1195,14 @@ counted_quantity + the sum of the material_quantity_delta of every accepted corr
 ```
 
 and that arithmetic is stated once, in the view `closing_material_delivery` (migration 078). The
-three readers that read the delivery of a settlement select from it and add nothing themselves: the
+readers that read the delivery of a settlement select from it and add nothing themselves: the
 expectation of the **next period** — the used pool and the scrap of the sheet the opener seeds — the
 **used-battery stock** of the warehouse and of every branch (`GET /api/warranty-cases/used-stock`,
-`used_battery_stock()`) and the **purchases balance** (`internal/purchases`, the pending balance of a
-branch). A delta flips no sign: each of them folds the delivered quantity, bigger or smaller, and a
-correction downwards moves the same number the other way. That is why a correction never rewrites the
+`used_battery_stock()`, which subtracts the warehouse's chatarra sales from `available` in migration
+`096` while keeping the five published terms), the **purchases balance** (`internal/purchases`, the
+pending balance of a branch), and the warehouse **chatarra balances and ingresos** (`internal/chatarra`,
+which read only closed settlements). A delta flips no sign: each of them folds the delivered quantity,
+bigger or smaller, and a correction downwards moves the same number the other way. That is why a correction never rewrites the
 acta: the acta publishes the count it signed, and the correction is what makes a later balance read a
 different delivery.
 
@@ -1613,8 +1616,9 @@ delta nor an answer behind, and no correction ever reopens, rewrites or refreeze
 
 The delivery a balance reads is one view and never a stored column: `closing_material_delivery`
 publishes every line of every sheet with `counted_quantity` and the `delivered_quantity` its
-accepted corrections folded, and the three readers of the delivery — the seed of the next period,
-`used_battery_stock()` and the purchases balance — select from it. A line nobody counted and nobody
+accepted corrections folded, and the readers of the delivery — the seed of the next period,
+`used_battery_stock()` (with the warehouse sales subtracted from `available`), the purchases balance
+and the warehouse chatarra balances and ingresos — select from it. A line nobody counted and nobody
 corrected delivers `null`, and a correction that never changes the delivered quantity writes no
 delta at all.
 

@@ -263,13 +263,20 @@ documents are the only truth. One row per location and model, and every number i
 | `loans_returned` | The units of this location's loans the counter got back |
 | `delivered` | What the closed settlements counted of the model. A branch delivered it; the warehouse received it |
 | `loans_given` | The units handed to the client of a case out of this location |
-| `available` | `purchased + factory_returns + loans_returned + delivered - loans_given` for the warehouse and `purchased + factory_returns + loans_returned - delivered - loans_given` for a branch: the same units counted once on each side of a delivery |
+| `available` | `purchased + factory_returns + loans_returned + delivered - loans_given - sold` for the warehouse and `purchased + factory_returns + loans_returned - delivered - loans_given` for a branch (`sold` is zero at a branch): the same units counted once on each side of a delivery, minus the warehouse's chatarra sales |
 
 A location with no fact of a model has no row; the read never invents a zero. `available` may be
 negative, because it is the sum of the whole history and never a clamp — a loan that was handed over
 before this contract checked the origin still counts. Every branch and warehouse session reads the
 whole table: the counter has to see the stock of the three of them before it promises a battery from
 one (S6).
+
+The warehouse's **sales of used batteries** ([chatarra.md](chatarra.md), migration `096`) subtract
+from the warehouse's `available` as the internal `sold` term of `used_battery_stock()` (net of the
+negative counter-documents). The loan guard `LW033` and this published read both keep reading the
+same `available`, so a warehouse loan can never consume units the chatarra sale already sold. The
+five published columns and the JSON shape above stay exactly as they are: `sold` is internal and is
+not published as a separate field, and it is zero for every branch.
 
 A factory return is never the branch of the case (S27). The warehouse shipped the battery to the
 factory and the warehouse receives it back, so the units enter the warehouse's row — and they are not

@@ -541,7 +541,8 @@ func warrantyUsedStockRecord(stock []warrantycase.StockPosition) (warrantyUsedSt
 	for _, row := range stock {
 		if row.LocationID < warrantyCaseWarehouse || row.LocationID > math.MaxInt16 ||
 			row.Purchased < 0 || row.FactoryReturns < 0 || row.LoansReturned < 0 ||
-			row.Delivered < 0 || row.LoansGiven < 0 || row.Available != warrantyStockSum(row) {
+			row.Delivered < 0 || row.LoansGiven < 0 || row.Sold < 0 ||
+			row.Available != warrantyStockSum(row) {
 			return unavailable()
 		}
 		if len(record.Stock) > 0 {
@@ -568,7 +569,7 @@ func warrantyUsedStockRecord(stock []warrantycase.StockPosition) (warrantyUsedSt
 // this handler never publishes a balance of its own. The delivered quantity is the branch's outflow
 // and the warehouse's inflow -- one delivery, counted once on each side (S24).
 func warrantyStockSum(row warrantycase.StockPosition) int64 {
-	total := row.Purchased + row.FactoryReturns + row.LoansReturned - row.LoansGiven
+	total := row.Purchased + row.FactoryReturns + row.LoansReturned - row.LoansGiven - row.Sold
 	if row.LocationID == warrantyCaseWarehouse {
 		return total + row.Delivered
 	}
