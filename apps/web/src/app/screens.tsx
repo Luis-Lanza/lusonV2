@@ -6,6 +6,7 @@ import CashCategories from '../features/closing/CashCategories';
 import CatalogBatteries from '../features/catalog/CatalogBatteries';
 import CatalogOtherProducts from '../features/catalog/CatalogOtherProducts';
 import CatalogPrices from '../features/catalog/CatalogPrices';
+import Chatarra from '../features/chatarra/Chatarra';
 import CatalogSectionBoundary from '../features/catalog/CatalogSectionBoundary';
 import CatalogSuppliers from '../features/catalog/CatalogSuppliers';
 import ClosingWorkspace from '../features/closing/ui';
@@ -188,6 +189,10 @@ export function WholesaleBusinessesScreen({ context }: ScreenProps) {
 
 export function WholesaleSaleScreen({ context }: ScreenProps) {
   return <WholesaleSale key={`venta-mayorista-${context.adminOwner}`} csrf={context.csrf} />;
+}
+
+export function ChatarraScreen({ context }: ScreenProps) {
+  return <Chatarra key={`chatarra-${context.adminOwner}`} csrf={context.csrf} />;
 }
 
 export function DispatchAuditScreen({ context }: ScreenProps) {

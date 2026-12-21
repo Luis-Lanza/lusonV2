@@ -8,7 +8,7 @@ import {
   AdjustmentsScreen, AdministrationScreen, CashScreen, CatalogScreen, CreationScreen, DispatchAuditScreen,
   LedgerScreen, MetricsConsolidatedScreen, MetricsScreen, PasswordScreen, ProformaHistoryScreen, ProformasScreen,
   PurchasesScreen, SalesHistoryScreen, SalesScreen, SettlementDecisionScreen, SettlementsScreen, StockScreen,
-  TransfersScreen, WarrantyScreen, WholesaleBusinessesScreen, WholesaleSaleScreen,
+  TransfersScreen, WarrantyScreen, WholesaleBusinessesScreen, WholesaleSaleScreen, ChatarraScreen,
 } from './screens';
 
 /**
@@ -17,7 +17,7 @@ import {
  * access is decided in the shell any more: the shell looks the entry up and reads these values.
  */
 
-export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock'; screen?: 'new' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'businesses' } | { section: 'wholesaleSale' } | { section: 'dispatchAudit' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
+export type NavigationRoute = { section: 'inventory' } | { section: 'administration'; screen?: 'branches' } | { section: 'password' } | { section: 'stock'; screen?: 'new' } | { section: 'adjustments' } | { section: 'catalog'; screen?: 'prices' | 'batteries' | 'other-products' | 'suppliers' } | { section: 'sales' } | { section: 'salesHistory' } | { section: 'proformas' } | { section: 'proformasHistory' } | { section: 'purchases' } | { section: 'cash' } | { section: 'metrics' } | { section: 'metricsConsolidated' } | { section: 'ledger' } | { section: 'businesses' } | { section: 'wholesaleSale' } | { section: 'dispatchAudit' } | { section: 'warranty'; screen?: 'used-stock' } | { section: 'chatarra' } | { section: 'settlements' } | { section: 'settlementDecision' } | { section: 'transfers'; id: string | null };
 
 /** The two sides of the network: the warehouse (location 1) and a branch (a location above 1). */
 export type Side = 'warehouse' | 'branch';
@@ -262,6 +262,14 @@ export const ROUTES: readonly RouteEntry[] = [
     hash: '#/venta-mayorista', route: { section: 'wholesaleSale' }, title: 'Luson Venta mayorista',
     main: 'venta-mayorista', menu: { label: 'Venta mayorista', icon: 'sale' },
     audience: 'warehouse', tag: 'admin', component: WholesaleSaleScreen,
+    inert: true,
+  },
+  {
+    // Chatarra y usadas es una sección propia del administrador del almacén (S1, S14): historial de
+    // rendiciones cerradas, saldo real, compradores y ventas con contradocumento, sin caja ni ledger.
+    hash: '#/chatarra', route: { section: 'chatarra' }, title: 'Luson Chatarra', main: 'chatarra',
+    menu: { label: 'Chatarra', icon: 'history' },
+    audience: 'warehouse', tag: 'admin', component: ChatarraScreen,
     inert: true,
   },
   {
