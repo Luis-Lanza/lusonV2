@@ -176,7 +176,7 @@ Migration `095_scrap_buyers.sql` owns one table of the warehouse vertical:
 | `scrap_buyers` | `id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY`, `name` (trimmed, `1..120`), `contact` (trimmed, `≤200`, default `''`), `created_by_account_id`, `created_at`, `updated_by_account_id`, `updated_at` |
 | `scrap_buyers_name` | `(lower(name), id)` index for the list order |
 
-The `LM` SQLSTATE family opened in `088` continues in `095` with its own declared block:
+The `LX` SQLSTATE family opened in `088` continues in `095` with its own declared block:
 
 | SQLSTATE | Database rule | Wire answer |
 | --- | --- | --- |
@@ -518,7 +518,7 @@ Migration `096` is the sale's own version: `095` is taken by T4's buyer registry
 | indexes | partial unique series `(location_id, location_sequence) WHERE reverses_sale_id IS NULL`; unique `scrap_sales_single_reversal(reverses_sale_id)`; history `(issued_at DESC, id DESC)` |
 | `used_battery_stock()` | recreated with the internal `sold bigint` term that subtracts from `available`; the five published terms keep their meaning |
 
-The `LM` block of `096` continues after `095`'s `LX060`–`LX062`:
+The `LX` block of `096` continues after `095`'s `LX060`–`LX062`:
 
 | SQLSTATE | Rule | Wire answer |
 | --- | --- | --- |
