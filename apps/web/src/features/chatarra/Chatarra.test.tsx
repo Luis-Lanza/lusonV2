@@ -116,6 +116,7 @@ function harness(options: {
   createBuyer?: (body: string) => Response | Promise<Response>;
   updateBuyer?: (id: string, body: string) => Response | Promise<Response>;
   empty?: boolean;
+  used?: unknown[];
 } = {}) {
   const calls: { url: string; init: RequestInit }[] = [];
   let currentBuyers = [...buyers];
@@ -128,7 +129,7 @@ function harness(options: {
     if (url.startsWith('/api/chatarra/balances?')) {
       return options.empty
         ? balancesFor(url, { balances: scrapBalances.map(row => ({ ...row, delivered: '0.000', sold: '0.000', available: '0.000' })), used: [] })
-        : balancesFor(url);
+        : balancesFor(url, options.used !== undefined ? { used: options.used } : {});
     }
     if (url.startsWith('/api/chatarra/ingresos?')) {
       return options.empty
@@ -260,6 +261,30 @@ describe('chatarra screen tabs, balances, movements and ficha', () => {
     expect(ficha.getByText(/Motivo: se cargaron 2 usadas/)).toBeInTheDocument();
     expect(ficha.getByText(/Restaura 2 unidades NS60ZL/)).toBeInTheDocument();
     expect(ficha.queryByRole('button', { name: 'Corregir con contradocumento' })).not.toBeInTheDocument();
+  });
+
+  it('counts used models in singular and plural across the used tab', async () => {
+    const one = harness();
+    const first = render(<Chatarra csrf={csrf} fetcher={one.fetcher} />);
+    await screen.findByRole('table', { name: 'Movimientos de chatarra' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Baterías usadas' }));
+    let panel = within(screen.getByRole('tabpanel', { name: 'Baterías usadas' }));
+    expect(panel.getByText('1 modelo · unidades enteras')).toBeInTheDocument();
+    expect(panel.getByText('Página 1 · 1 modelo')).toBeInTheDocument();
+    expect(panel.getByText('Mostrando 1–1 de 1 modelo')).toBeInTheDocument();
+    fireEvent.click(panel.getByRole('button', { name: '#128' }));
+    expect(within(screen.getByRole('region', { name: 'Ficha del movimiento seleccionado' }))
+      .getByText(/1 material y 1 modelo/)).toBeInTheDocument();
+    first.unmount();
+
+    const two = harness({ used: [...usedBalances, { ...usedBalances[0], model: 'NS40ZL' }] });
+    render(<Chatarra csrf={csrf} fetcher={two.fetcher} />);
+    await screen.findByRole('table', { name: 'Movimientos de chatarra' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Baterías usadas' }));
+    panel = within(screen.getByRole('tabpanel', { name: 'Baterías usadas' }));
+    expect(panel.getByText('2 modelos · unidades enteras')).toBeInTheDocument();
+    expect(panel.getByText('Página 1 · 2 modelos')).toBeInTheDocument();
+    expect(panel.getByText('Mostrando 1–2 de 2 modelos')).toBeInTheDocument();
   });
 
   it('filters movements by search and clears an empty result', async () => {

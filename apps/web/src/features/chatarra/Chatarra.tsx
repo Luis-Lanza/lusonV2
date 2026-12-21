@@ -45,6 +45,10 @@ interface BuyerFormState {
 interface CorrectionState { readonly doc: SaleDocument; readonly motive: string; readonly operationKey: string }
 interface ServerProblems { readonly [key: string]: string }
 
+function counted(count: number, singular: string, plural: string): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 function problemOf(failure: unknown, fallback: string): string {
   if (failure instanceof ChatarraAPIError) {
     if (failure.code === 'unauthenticated' || failure.code === 'forbidden'
@@ -741,7 +745,7 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
         <div className="chat-detail-head"><span className="chat-doc">{`#${ingreso.closing_id}`}</span>
           <span className="chat-tag ok">Ingreso</span></div>
         <h3>{ingreso.branch_name}</h3>
-        <p className="chat-detail-meta">{`Cerrada el ${formatDate(ingreso.closed_at)} · ${ingreso.scrap.length} materiales y ${ingreso.used.length} modelos`}</p>
+        <p className="chat-detail-meta">{`Cerrada el ${formatDate(ingreso.closed_at)} · ${counted(ingreso.scrap.length, 'material', 'materiales')} y ${counted(ingreso.used.length, 'modelo', 'modelos')}`}</p>
         <ul className="chat-detail-lines">{lines}</ul>
         <p className="chat-detail-total"><span>Total</span><strong>{total}</strong></p>
       </section>;
@@ -1085,7 +1089,7 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
             <div className="chat-figure chat-figure-total">
               <dt>Saldo real de usadas</dt>
               <dd>{totalUsed === null ? '—' : formatUnits(totalUsed.toString())}</dd>
-              <small>{`${allBalancesState.phase === 'ready' ? allBalancesState.used.length : usedModels.length} modelos · unidades enteras`}</small>
+              <small>{`${counted(allBalancesState.phase === 'ready' ? allBalancesState.used.length : usedModels.length, 'modelo', 'modelos')} · unidades enteras`}</small>
             </div>
             <p className="chat-bal-note">Rendiciones cerradas + devueltas de fábrica + préstamos devueltos − préstamos dados − ventas. El mismo saldo que controlan los préstamos.</p>
           </div>
@@ -1094,7 +1098,7 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
             <div className="chat-list-head">
               <div><h2>Saldo por modelo</h2>
                 <small>{balancesState.phase === 'ready' && activePage !== null
-                  ? `Página ${activePage.page} · ${activePage.total_used} modelos`
+                  ? `Página ${activePage.page} · ${counted(activePage.total_used, 'modelo', 'modelos')}`
                   : 'Consultando modelos'}</small></div>
               <div className="chat-actions">
                 <label className="chat-searchlabel" htmlFor="chat-used-search">Buscar modelo
@@ -1132,7 +1136,7 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
               </div>}
             <div className="chat-pager">
               <span>{activePage !== null && activePage.used.length > 0
-                ? `Mostrando ${(activePage.page - 1) * activePage.page_size + 1}–${(activePage.page - 1) * activePage.page_size + activePage.used.length} de ${activePage.total_used} modelos`
+                ? `Mostrando ${(activePage.page - 1) * activePage.page_size + 1}–${(activePage.page - 1) * activePage.page_size + activePage.used.length} de ${counted(activePage.total_used, 'modelo', 'modelos')}`
                 : '0 modelos'}</span>
               <div className="chat-pg-controls">
                 <label className="chat-inline-label" htmlFor="chat-used-size">Modelos por página

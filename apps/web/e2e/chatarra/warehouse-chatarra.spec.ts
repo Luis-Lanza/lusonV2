@@ -284,15 +284,74 @@ test('el almacén vive la vertical de chatarra: saldos, comprador, venta, sobrev
       expect(audit.bodyScrollWidth, 'body desborda a 390 px')
         .toBeLessThanOrEqual(audit.bodyClientWidth);
     };
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() =>
+      requestAnimationFrame(() => resolve()))));
+    const narrowMetrics = await page.evaluate(() => {
+      const box = (element: Element): { top: number; bottom: number; height: number; left: number; right: number; width: number } => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, height: rect.height,
+          left: rect.left, right: rect.right, width: rect.width };
+      };
+      const nav = document.querySelector<HTMLElement>('.bottom-nav')!;
+      const tabs = document.querySelector<HTMLElement>('.chat-tabs')!;
+      const balances = Array.from(document.querySelectorAll<HTMLElement>('.chat-bal .chat-figure'));
+      const navItems = Array.from(nav.querySelectorAll<HTMLElement>('a, button'));
+      return {
+        innerWidth: window.innerWidth, innerHeight: window.innerHeight, scrollY: window.scrollY,
+        nav: box(nav), navScrollWidth: nav.scrollWidth, navClientWidth: nav.clientWidth,
+        navItems: navItems.map(box), tabs: box(tabs), balances: balances.map(box),
+        section: box(document.querySelector<HTMLElement>('.chat-section')!),
+        htmlClientWidth: document.documentElement.clientWidth,
+        htmlScrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    expect(narrowMetrics.nav.height).toBeLessThanOrEqual(96);
+    expect(narrowMetrics.nav.top).toBeGreaterThanOrEqual(narrowMetrics.tabs.bottom - 0.5);
+    expect(narrowMetrics.navScrollWidth).toBeGreaterThan(narrowMetrics.navClientWidth);
+    expect(narrowMetrics.navItems.length).toBeGreaterThan(1);
+    for (const item of narrowMetrics.navItems) {
+      expect(item.height).toBeGreaterThanOrEqual(44);
+      expect(item.width).toBeGreaterThanOrEqual(44);
+    }
+    expect(narrowMetrics.balances.length).toBeGreaterThan(0);
+    for (const balance of narrowMetrics.balances) {
+      expect(balance.bottom, 'un saldo de chatarra queda tapado por la navegación al inicio')
+        .toBeLessThanOrEqual(narrowMetrics.nav.top + 0.5);
+    }
+    expect(narrowMetrics.scrollY).toBe(0);
+    expect(narrowMetrics.htmlScrollWidth).toBeLessThanOrEqual(narrowMetrics.htmlClientWidth);
     await noSideways();
     await snap(page, '08-390-chatarra');
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() =>
+      requestAnimationFrame(() => resolve()))));
+    const bottomMetrics = await page.evaluate(() => {
+      const box = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, height: rect.height };
+      };
+      return {
+        scrollY: window.scrollY, innerHeight: window.innerHeight,
+        nav: box(document.querySelector<HTMLElement>('.bottom-nav')!),
+        section: box(document.querySelector<HTMLElement>('.chat-section')!),
+      };
+    });
+    expect(bottomMetrics.section.bottom, 'el final de la sección queda tapado por la navegación')
+      .toBeLessThanOrEqual(bottomMetrics.nav.top + 0.5);
+    await page.evaluate(() => window.scrollTo(0, 0));
+
     await page.getByRole('tab', { name: 'Baterías usadas' }).click();
+    await expect(page.getByRole('tabpanel', { name: 'Baterías usadas' })
+      .getByText('1 modelo · unidades enteras')).toBeVisible();
     await expect(usedModelRow(page, purchase.model)).toBeVisible();
     await noSideways();
     await snap(page, '09-390-usadas');
     await page.getByRole('button', { name: 'Registrar venta', exact: true }).click();
     const narrowDialog = page.getByRole('dialog', { name: 'Registrar venta' });
     await expect(narrowDialog).toBeVisible();
+    await noSideways();
     const narrowBodyOverflow = await narrowDialog.locator('.chat-modal-body').evaluate((element) => ({
       scrollWidth: element.scrollWidth, clientWidth: element.clientWidth,
     }));
