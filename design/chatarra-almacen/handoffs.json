@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "06-tabla-y-ficha.html",
+  "handoffs": {
+    "06-tabla-y-ficha.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-21T14:53:38.411Z",
+      "startedAt": "2026-12-21T15:24:02.223Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/chatarra-almacen.md",
+      "note": "T2 listo: estados superpuestos (07) y 390 px (08). Empieza la implementación por T4 (compradores) y luego T3 (venta y saldos)."
+    }
+  }
+}
