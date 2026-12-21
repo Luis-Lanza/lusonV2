@@ -337,6 +337,70 @@ describe('sale modal: sell all, editable lines, validation and server refusals',
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('clears the server oversell problem when the offending line is removed', async () => {
+    const h = harness({ createSale: () => json({ error: 'insufficient_stock', material_id: 1 }, 409) });
+    await ready(h);
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar venta' }));
+    const dialog = dialogOf('Registrar venta');
+    fireEvent.change(dialog.getByLabelText('Comprador'), { target: { value: '1' } });
+    fireEvent.change(dialog.getByLabelText('Material de la línea 1'), { target: { value: '1' } });
+    fireEvent.change(dialog.getByLabelText('Kilos de la línea 1'), { target: { value: '99,000' } });
+    fireEvent.change(dialog.getByLabelText('Precio por kg de la línea 1'), { target: { value: '1.200' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Emitir la venta y descontar stock' }));
+    expect(await dialog.findByText(/Saldo insuficiente/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Quitar línea de chatarra 1' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Agregar línea de chatarra' }));
+    fireEvent.change(dialog.getByLabelText('Material de la línea 1'), { target: { value: '3' } });
+    fireEvent.change(dialog.getByLabelText('Kilos de la línea 1'), { target: { value: '1,000' } });
+    fireEvent.change(dialog.getByLabelText('Precio por kg de la línea 1'), { target: { value: '900' } });
+    expect(dialog.getByRole('button', { name: 'Emitir la venta y descontar stock' })).toBeEnabled();
+  });
+
+  it('refuses sell-all while complete balances are loading or failed instead of using the filtered page', async () => {
+    const failedBase = harness();
+    const failedFetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+      const url = String(input);
+      if (url.startsWith('/api/chatarra/balances?')
+        && new URL(url, 'http://localhost').searchParams.get('page_size') === '50') {
+        return json({ error: 'service_unavailable' }, 503);
+      }
+      return failedBase.fetcher(input, init);
+    });
+    const failedView = render(<Chatarra csrf={csrf} fetcher={failedFetcher} />);
+    await screen.findByRole('table', { name: 'Movimientos de chatarra' });
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar venta' }));
+    let dialog = dialogOf('Registrar venta');
+    const failedSellAll = dialog.getByRole('button', { name: 'Vender todo lo disponible' });
+    expect(failedSellAll).toBeDisabled();
+    expect(dialog.getByText(/No se pudo cargar el saldo completo/)).toBeInTheDocument();
+    fireEvent.click(failedSellAll);
+    expect(dialog.getByLabelText('Kilos de la línea 1')).toHaveValue('');
+    expect(dialog.getByLabelText('Precio por kg de la línea 1')).toHaveValue('');
+    expect(failedBase.writes()).toHaveLength(0);
+    failedView.unmount();
+
+    const loadingBase = harness();
+    const loadingFetcher = vi.fn<typeof fetch>(async (input, init = {}) => {
+      const url = String(input);
+      if (url.startsWith('/api/chatarra/balances?')
+        && new URL(url, 'http://localhost').searchParams.get('page_size') === '50') {
+        return new Promise<Response>(() => {});
+      }
+      return loadingBase.fetcher(input, init);
+    });
+    render(<Chatarra csrf={csrf} fetcher={loadingFetcher} />);
+    await screen.findByRole('table', { name: 'Movimientos de chatarra' });
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar venta' }));
+    dialog = dialogOf('Registrar venta');
+    const loadingSellAll = dialog.getByRole('button', { name: 'Vender todo lo disponible' });
+    expect(loadingSellAll).toBeDisabled();
+    expect(dialog.getByText(/Cargando el saldo completo/)).toBeInTheDocument();
+    fireEvent.click(loadingSellAll);
+    expect(dialog.getByLabelText('Kilos de la línea 1')).toHaveValue('');
+    expect(dialog.getByLabelText('Precio por kg de la línea 1')).toHaveValue('');
+    expect(loadingBase.writes()).toHaveLength(0);
+  });
+
   it('blocks an invalid kg scale beside the line without sending anything', async () => {
     const h = harness();
     await ready(h);

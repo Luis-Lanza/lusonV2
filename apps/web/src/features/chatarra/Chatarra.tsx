@@ -328,6 +328,11 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
   const scrapBalances = activePage?.scrap ?? [];
   const usedModels = activePage?.used ?? [];
   const totalUsed = allBalancesState.phase === 'ready' ? usedBalanceTotal(allBalancesState.used) : null;
+  const sellAllUnavailable = allBalancesState.phase === 'loading'
+    ? 'Cargando el saldo completo del almacén: «Vender todo lo disponible» se habilita cuando estén todos los materiales y modelos.'
+    : allBalancesState.phase === 'error'
+      ? 'No se pudo cargar el saldo completo del almacén: no se puede vender todo sin el saldo completo. Reintentá la consulta y volvé a abrir la venta.'
+      : '';
 
   const filteredMovements = useMemo(() => {
     if (movementsState.phase !== 'ready') return [];
@@ -407,6 +412,22 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
     setSaleOperationKey(newChatarraOperationKey());
     setSaleStatus('');
   }
+  function clearSaleServerProblems(keys: readonly string[]) {
+    setSaleServerProblems(current => {
+      const stale = keys.filter(key => key !== '' && Object.hasOwn(current, key));
+      if (stale.length === 0) return current;
+      const next = { ...current };
+      for (const key of stale) delete next[key];
+      return next;
+    });
+  }
+  function scrapProblemKey(materialId: number): string {
+    return Number.isInteger(materialId) && materialId > 0 ? `scrap-${materialId}` : '';
+  }
+  function usedProblemKey(model: string): string {
+    const canonical = model.trim().toUpperCase();
+    return canonical === '' ? '' : `used-${canonical}`;
+  }
   function addScrapLine() {
     if (saleBusy) return;
     touchSale();
@@ -420,39 +441,47 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
   function changeScrapLine(index: number, patch: Partial<ScrapDraft>) {
     if (saleBusy) return;
     touchSale();
-    setSaleServerProblems(current => {
-      const key = scrapDrafts[index] ? `scrap-${scrapDrafts[index].material_id}` : '';
-      if (key === '' || !Object.hasOwn(current, key)) return current;
-      const next = { ...current }; delete next[key]; return next;
-    });
+    const currentLine = scrapDrafts[index];
+    const nextMaterial = patch.material_id ?? currentLine?.material_id ?? 0;
+    clearSaleServerProblems([
+      scrapProblemKey(currentLine?.material_id ?? 0), scrapProblemKey(nextMaterial),
+    ]);
     setScrapDrafts(current => current.map((line, position) => position === index ? { ...line, ...patch } : line));
   }
   function changeUsedLine(index: number, patch: Partial<UsedDraft>) {
     if (saleBusy) return;
     touchSale();
-    setSaleServerProblems(current => {
-      const key = usedDrafts[index] ? `used-${usedDrafts[index].model.trim().toUpperCase()}` : '';
-      if (key === '' || !Object.hasOwn(current, key)) return current;
-      const next = { ...current }; delete next[key]; return next;
-    });
+    const currentLine = usedDrafts[index];
+    const nextModel = patch.model ?? currentLine?.model ?? '';
+    clearSaleServerProblems([
+      usedProblemKey(currentLine?.model ?? ''), usedProblemKey(nextModel),
+    ]);
     setUsedDrafts(current => current.map((line, position) => position === index ? { ...line, ...patch } : line));
   }
   function removeScrapLine(index: number) {
     if (saleBusy) return;
     touchSale();
+    const line = scrapDrafts[index];
+    if (line !== undefined) clearSaleServerProblems([scrapProblemKey(line.material_id)]);
     setScrapDrafts(current => current.filter((_, position) => position !== index));
   }
   function removeUsedLine(index: number) {
     if (saleBusy) return;
     touchSale();
+    const line = usedDrafts[index];
+    if (line !== undefined) clearSaleServerProblems([usedProblemKey(line.model)]);
     setUsedDrafts(current => current.filter((_, position) => position !== index));
   }
   function sellAll() {
     if (saleBusy) return;
-    const source: BalancesPage = allBalancesState.phase === 'ready'
-      ? { scrap: allBalancesState.scrap, used: allBalancesState.used, page: 1, page_size: 50,
-        total_used: allBalancesState.used.length }
-      : balancesState.page ?? { scrap: [], used: [], page: 1, page_size: usedPageSize, total_used: 0 };
+    if (allBalancesState.phase !== 'ready') {
+      setSaleStatus(allBalancesState.phase === 'loading'
+        ? 'El saldo completo todavía se está cargando: no se cargó ninguna línea.'
+        : 'No se pudo cargar el saldo completo: no se cargó ninguna línea.');
+      return;
+    }
+    const source = { scrap: allBalancesState.scrap, used: allBalancesState.used, page: 1,
+      page_size: 50, total_used: allBalancesState.used.length };
     const scrap = availableScrapLines(source);
     const used = availableUsedLines(source);
     setScrapDrafts(scrap.map(line => ({ material_id: line.material_id, kg: line.kg, price: line.price })));
@@ -797,9 +826,13 @@ export default function Chatarra({ csrf, fetcher = globalThis.fetch }: ChatarraP
       {buyerProblem !== '' && <p className="chat-field-error" role="alert">{buyerProblem}</p>}
       {saleBuyersState.phase === 'error' && <p className="chat-field-error" role="alert">{saleBuyersState.problem}</p>}
       <div className="chat-sale-tools">
-        <button type="button" className="chat-secondary" disabled={saleBusy} onClick={sellAll}>Vender todo lo disponible</button>
+        <button type="button" className="chat-secondary"
+          disabled={saleBusy || allBalancesState.phase !== 'ready'} onClick={sellAll}>Vender todo lo disponible</button>
         {saleStatus !== '' && <p className="chat-status" role="status" aria-live="polite">{saleStatus}</p>}
       </div>
+      {sellAllUnavailable !== '' && <p
+        className={allBalancesState.phase === 'error' ? 'chat-field-error' : 'chat-help'}
+        role="status" aria-live="polite">{sellAllUnavailable}</p>}
       <section className="chat-line-section" aria-label="Líneas de chatarra">
         <div className="chat-line-head"><h3>Chatarra</h3>
           <button type="button" className="chat-quiet" disabled={saleBusy} onClick={addScrapLine}>Agregar línea de chatarra</button></div>
