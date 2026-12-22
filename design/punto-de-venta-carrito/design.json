@@ -1,0 +1,35 @@
+{
+  "title": "Carril «Venta en curso» de Punto de venta: direcciones para scroll contenido, control de serie y tarjeta de línea",
+  "brief": "Tres direcciones visuales para el carril «Venta en curso» de Punto de venta de sucursal (S5, S6; contexto S1–S4): sacar el scrollbar del contenido con un carril de scroll contenido en su propia canaleta reservada, convertir el control «1 unidad · 12 meses · 0 de 1 con serie» en un botón desplegable inconfundible con estados con serie, parcial y vacío, y adaptar la tarjeta de línea de proformas a los componentes extra de POS (marcas de unidad, mínimo autorizado, nota de ajuste por debajo del sugerido, cantidad, precio unitario, Quitar, trato especial «se cobra por cantidad» para otros productos y pie «Cobrar y emitir garantía» con estado y ayuda). Artboards autocontenidos con tokens de design/system.md, vista 1440×900 y comparativa angosta a 390 px. Ninguna aplicación fue modificada; las tres direcciones quedan como alternativas.",
+  "feature": "odd/tasks/punto-de-venta-carrito-redisenio-visual.md",
+  "artboards": [
+    {
+      "file": "01-tarjeta-linea-rail-reservado.html",
+      "title": "Dirección 01 · Tarjeta de línea con carril reservado",
+      "tradeoff": "La tarjeta de proformas adaptada a POS da la lectura más clara y un control de serie inconfundible; cada tarjeta es más alta y entran menos líneas antes de desplazar.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-lista-compacta-control-pastilla.html",
+      "title": "Dirección 02 · Lista compacta con control en pastilla",
+      "tradeoff": "Entran más líneas en el mismo alto y el control de serie se lee como botón a primera vista; el costo es mayor densidad y menos aire para las notas de mínimo y ajuste.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-documento-bandeja-series.html",
+      "title": "Dirección 03 · Documento con bandeja de series",
+      "tradeoff": "La hoja numerada y la bandeja hacen visible qué serie falta y guían el flujo serie → cobro; suma altura y peso visual, y con muchas líneas el documento se siente más largo.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-angosto-390.html",
+      "title": "Angosto 390 px · tres direcciones del carril «Venta en curso»",
+      "tradeoff": "Las tres direcciones se comparan lado a lado en un marco de 390 px: conserva el carril con scroll contenido, la canaleta reservada y los controles de 40–44 px; exige desplazar el carril y reduce el contexto del catálogo a una sola captura.",
+      "width": 1440,
+      "height": 1060
+    }
+  ]
+}
