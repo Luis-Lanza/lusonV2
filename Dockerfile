@@ -18,7 +18,7 @@ RUN go mod download
 COPY apps/api/internal ./internal
 COPY apps/api/cmd ./cmd
 COPY apps/api/migrations ./migrations
-COPY apps/api/fixtures/embed.go apps/api/fixtures/catalog.json ./fixtures/
+COPY apps/api/fixtures/embed.go apps/api/fixtures/catalog.json apps/api/fixtures/staff.json ./fixtures/
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/server ./cmd/server \
  && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/bootstrap-accounts ./cmd/bootstrap-accounts \
  && CGO_ENABLED=0 go build -mod=readonly -trimpath -o /out/migrate ./cmd/migrate \
