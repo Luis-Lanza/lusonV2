@@ -250,6 +250,54 @@ exactly the downgrade this deployment refuses.
 Operator sessions are whatever the dump carried: sign in again once the service
 is up. Sessions created after the dump are gone.
 
+### Reset and seed — destructive
+
+To wipe the current database content and load the real initial dataset through the
+documented first-installation path, use the importer's reset-and-seed route. It is
+destructive, replaces every row and cannot be undone from inside itself, so **take a
+backup first** with the command above and keep its SHA-256:
+
+```sh
+mkdir -p ~/luson-backups && chmod 700 ~/luson-backups   # outside this repository
+./scripts/backup-database.sh --output ~/luson-backups
+```
+
+Production Compose deployment (from the deployed commit, with the service stopped so
+nothing reads the tables while the schema is replaced):
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps --entrypoint /usr/local/bin/importer \
+  -v "$LUSON_ADMIN_PASSWORD_FILE:/run/secrets/admin_password:ro" \
+  -e LUSON_ADMIN_USERNAME="$LUSON_ADMIN_USERNAME" \
+  -e LUSON_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
+  app --reset --confirm luson
+docker compose up -d app
+```
+
+Local binary from a checkout of the same commit, for a database reachable directly
+(for example the local development database named `luson_local`):
+
+```sh
+export LUSON_PROFILE=production
+export LUSON_DATABASE_URL_FILE=/run/secrets/database_url
+export LUSON_ADMIN_USERNAME=…
+export LUSON_ADMIN_PASSWORD_FILE=/run/secrets/admin_password
+go -C apps/api run ./cmd/importer --reset --confirm luson_local
+```
+
+The confirmation word must equal the database name in the DSN path (`luson` for Compose,
+`luson_local` for the local database); a wrong or missing confirmation word is refused before
+any connection or write and leaves the database untouched. The reset runs one
+transaction under the initialization lock: it drops every object of schema `public`
+owned by the connecting role and reapplies all 96 migrations without any `DELETE` or
+`TRUNCATE` on a guarded table, then runs the same import as a first installation (7
+places, 81 catalog entries, 157 variants, 1,099 zero balances, 486 branch prices, 76
+wholesale prices, import provenance and the first administrator). A failure rolls back
+the whole transaction, never leaving a half-installed schema. The no-argument importer
+run is unchanged. Full details and every refusal are in
+[first installation](first-installation.md#reset-and-seed--destructive).
+
 ### Retention: the operator's policy, never a default action
 
 **These commands delete nothing, on purpose.** A script cannot know the value of a
@@ -413,10 +461,16 @@ installation.
 Do not dump configuration or database/account/session values to shared output.
 Ordinary `docker compose up -d --force-recreate db app` preserves the named
 volume; stop services without removing storage when ending a local session.
-There is intentionally **no volume-deletion, pruning or data-reset recipe**.
-A persistent volume is not a backup: [backup and restore](#backup-and-restore) is
-the documented and tested procedure, and it is the only supported way back. The
-test harness never uses an operational volume or Compose project.
+There is intentionally **no volume-deletion or pruning recipe**: the named volume is
+never removed. Replacing the database content is the separate, documented
+destructive [reset-and-seed route](first-installation.md#reset-and-seed--destructive)
+of `cmd/importer` (`--reset --confirm <database>`): take a backup first, it drops
+schema `public` and reapplies every migration in one transaction without `DELETE` or
+`TRUNCATE` on guarded tables, and it refuses without the exact database name. A
+persistent volume is not a backup: [backup and restore](#backup-and-restore) is
+the documented procedure for returning to a dump, and the reset route has its own
+exact commands above. The test harness never uses an operational volume or Compose
+project.
 
 ## Image and public-directory boundary
 

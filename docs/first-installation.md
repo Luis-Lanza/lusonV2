@@ -65,11 +65,12 @@ repeated, displaced or unnamed is refused by the decoder before a connection is 
   any PostgreSQL the DSN names).
 - **A backup before anything that touches a database which already holds data.** This
   procedure refuses a database with accounts, so a first installation cannot overwrite
-  an installation. The *upgrade* of a deployment, and the rehearsal of that upgrade on
-  restored data, begin with a dump instead: a refused upgrade is undone by restoring
-  the backup taken before it, never by reversing a migration
-  ([backup and restore](local-deployment.md#backup-and-restore) states the commands, the
-  destructive warning and the retention policy).
+  an installation; the destructive [reset-and-seed route](#reset-and-seed--destructive)
+  below does overwrite one, and it begins with a backup. The *upgrade* of a deployment,
+  and the rehearsal of that upgrade on restored data, begin with a dump instead: a
+  refused upgrade is undone by restoring the backup taken before it, never by reversing a
+  migration ([backup and restore](local-deployment.md#backup-and-restore) states the
+  commands, the destructive warning and the retention policy).
 - A private DSN file (mode `0600`, owned by the runtime user) exactly as the deployment
   guide describes: it names the application role and it states its transport mode. For
   the `db` service of `compose.yaml` that mode is `sslmode=disable`, because that
@@ -135,9 +136,10 @@ Because the importer is the binary of the same image, a deployment cannot run an
 importer from another commit without also running a server from that commit: one image,
 one version, one act.
 
-Exit codes: `0` the installation was written, `1` the installation was refused, `2` the
-usage or the configuration was refused before anything was attempted. The command prints
-one fixed line per outcome; a driver diagnostic, a path and a value are never echoed.
+Exit codes: `0` the installation (or reset-and-seed) was written, `1` the installation
+or reset was refused, `2` the usage or the configuration was refused before anything was
+attempted. The command prints one fixed line per outcome; a driver diagnostic, a path and
+a value are never echoed.
 
 ## What a second run does
 
@@ -146,6 +148,79 @@ refused` — and writes no row. An account is the record that this installation 
 or that an operator administers the deployment, and the procedure never writes beside one.
 Run it twice and the database is the same database: no duplicated location, battery,
 variant, balance or account.
+
+## Reset and seed — destructive
+
+The reset-and-seed route wipes the current database content and loads the real initial
+dataset through the same first-installation transaction. It is the documented answer for
+a database that already ran, holds trial data or holds operational data that must be
+replaced. It is **not** a merge and it cannot be undone from inside itself.
+
+**Take a backup before running it.** The backup command and retention policy are in
+[backup and restore](local-deployment.md#backup-and-restore):
+
+```sh
+mkdir -p ~/luson-backups && chmod 700 ~/luson-backups   # outside this repository
+./scripts/backup-database.sh --output ~/luson-backups
+```
+
+The route is the same `importer` binary and the same production image; no second binary
+and no migration is added. Run it from the deployed commit after stopping the service:
+
+```sh
+# production Compose deployment: backup first, then stop the service
+docker compose stop app
+
+docker compose run --rm --no-deps --entrypoint /usr/local/bin/importer \
+  -v "$LUSON_ADMIN_PASSWORD_FILE:/run/secrets/admin_password:ro" \
+  -e LUSON_ADMIN_USERNAME="$LUSON_ADMIN_USERNAME" \
+  -e LUSON_ADMIN_PASSWORD_FILE=/run/secrets/admin_password \
+  app --reset --confirm luson
+
+docker compose up -d app
+```
+
+From a checkout of the deployed commit against a database reachable directly (for
+example the local database of a development host, named `luson_local` in its DSN):
+
+```sh
+export LUSON_PROFILE=production
+export LUSON_DATABASE_URL_FILE=/run/secrets/database_url
+export LUSON_ADMIN_USERNAME=…
+export LUSON_ADMIN_PASSWORD_FILE=/run/secrets/admin_password
+go -C apps/api run ./cmd/importer --reset --confirm luson_local
+```
+
+The confirmation word is the **exact database name the DSN path names**: `luson` for
+the Compose deployment, `luson_local` for the local database. A wrong or missing word is
+refused before any connection or transaction is opened and writes nothing; the database
+is byte-for-byte unchanged. The command accepts only `--reset --confirm <database>`
+(the two flags in either order); the normal no-argument run keeps its existing
+behaviour and refusals.
+
+What the reset does:
+
+1. opens **one transaction** under the same advisory lock as the schema and the seed;
+2. wipes schema `public` by dropping every object of the schema owned by the connecting
+   role (the equivalent of dropping and recreating the schema for the documented
+   application role) — it never `DELETE`s or `TRUNCATE`s a guarded table, and every
+   row/truncate guard stays installed and untouched;
+3. reapplies **every one of the 96 embedded migrations** and records them in
+   `schema_migrations`, so the database is the same full schema a first installation
+   applies;
+4. loads the S1–S7 real dataset through the same import transaction as the no-argument
+   first installation: seven places, 81 catalog entries (76 batteries and 5
+   complementary products), 157 variants, the zero balance matrix (`7 × 157 = 1,099`),
+   486 branch prices, 76 wholesale prices, import provenance and the first
+   administrator; every old row — accounts, branches, catalog entries, prices, stock
+   entries, sales, suppliers and movements — is gone.
+
+A failed wipe, migration reapply or import rolls the **whole transaction** back: the
+database returns to exactly the state it held before the command, never to a
+half-installed schema or a partial dataset that pretends to be complete. Fix the cause
+and re-run; if the schema itself had to be dropped, re-running rebuilds it. Success
+prints `reset and first installation completed`; the service then starts against the
+new installation exactly as after a first installation.
 
 ## Every refusal, and what is left behind
 
@@ -156,6 +231,8 @@ variant, balance or account.
 | Existing account | first statement of the transaction | none |
 | Partial dataset (a place or a battery with no installation) | before any write | none |
 | Database error, constraint or injected failure | inside the transaction | none: one transaction |
+| Wrong or missing reset confirmation (`--confirm <database>`) | before any connection or transaction | none: the database is untouched |
+| Reset migration reapply or import failure | inside the reset transaction | none: the whole transaction rolls back |
 
 The whole installation is one transaction under the same advisory lock the schema and the
 seed use, so a refusal is retried by fixing the cause, never by cleaning up after it.

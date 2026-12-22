@@ -15,7 +15,10 @@ variants. The source's doubtful rows are kept verbatim: `CAR BATTERY 80D31` at 8
 `FM-POWER` model `150` at 150 Ah, `TOYO BT50L` at 50 Ah, and both 70 Ah `BT70`/`N70`
 models. The same source seeds the five complementary `kind = 'other'` products (see
 [other-products](other-products.md)), the branch and wholesale prices, and the zero
-balance matrix.
+balance matrix. The documented destructive reset-and-seed route
+(`cmd/importer --reset --confirm <database>`) loads this same fixture after rebuilding
+schema `public` and every migration in one transaction; see
+[first installation](../../../docs/first-installation.md#reset-and-seed--destructive).
 
 ## Authorization
 

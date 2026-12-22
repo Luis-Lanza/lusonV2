@@ -486,6 +486,15 @@ accounts. The importer is built into the runtime image beside the server, from t
 commit, so a first installation needs no second build and no mounted binary.
 See [first installation](docs/first-installation.md).
 
+The same binary has the documented destructive **reset-and-seed** route for a database
+that already holds data: `importer --reset --confirm <database>`, after taking a backup
+with `scripts/backup-database.sh`. It drops schema `public`, reapplies all 96 migrations
+and loads the real S1–S7 dataset in one transaction, never `DELETE`s or `TRUNCATE`s a
+guarded table, and refuses a wrong or missing confirmation before any connection or
+write. The normal no-argument run keeps its refusals unchanged. The exact production
+Compose and local commands, the confirmation rule and every rollback case are in
+[first installation](docs/first-installation.md#reset-and-seed--destructive).
+
 From `apps/api`:
 
 ```sh
@@ -501,7 +510,10 @@ The historical foundation workflow above does not cover reset, drop, backfill
 or real-stock import: the versioned importer
 ([first installation](docs/first-installation.md)) installs the places, the
 catalog and the first administrator, and states every quantity as zero until a
-counted, audited operation says otherwise.
+counted, audited operation says otherwise. The explicit destructive reset-and-seed
+route of that same importer replaces an existing installation's content with the real
+initial dataset in one transaction; it is separate from `migrate initialize` and
+never repairs a partial dataset in place.
 
 For server integration, `bootstrap.Initialize(ctx, pool, profile)` is the
 entry point. `db.Apply` and `bootstrap.Seed` are separate transactional functions.
@@ -602,6 +614,13 @@ a backup: rotation is the operator's policy, not a default action.
 This is what the downgrade rule above points at. A downgrade is refused on purpose, so the
 backup taken before an upgrade is the only way back: **restore the backup taken before the
 upgrade, then deploy the image built from the same commit as that backup.**
+
+Restoring a dump and resetting to the real initial dataset are two different destructive
+operations: a restore puts back one backup's whole content, while
+`cmd/importer --reset --confirm <database>` wipes the current content and reloads the
+versioned S1–S7 dataset. The reset also begins with a backup; its exact commands and
+confirmation word are in
+[first installation](docs/first-installation.md#reset-and-seed--destructive).
 
 `make test-backup` proves the round trip against the repository's own PostgreSQL fixture.
 It installs a real dataset with `cmd/importer` (7 places, 81 catalog entries — 76

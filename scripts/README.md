@@ -215,6 +215,24 @@ Defaults and environment:
 * the restore additionally refuses to run while the `app` service of the same compose
   project is up (`docker compose stop app` first).
 
+## Reset and seed through `cmd/importer`
+
+The repeatable reset-and-seed route is not a separate script: it is the `--reset`
+mode of the already shipped importer binary, so the production image needs no second
+build and no new entry point. The documented procedure, exact production Compose and
+local commands, backup precondition and every refusal are in
+[first installation](../docs/first-installation.md#reset-and-seed--destructive).
+
+In short: take a backup with `scripts/backup-database.sh`, stop `app`, then run the
+importer with `--reset --confirm <database>` where `<database>` is the exact database
+name in the DSN path (`luson` for Compose, `luson_local` for the local database). It
+wipes schema `public` (dropping its objects instead of `DELETE`/`TRUNCATE`, so the row
+and truncate guards stay untouched), reapplies all 96 migrations and loads the real
+S1–S7 dataset in one transaction; a wrong or missing confirmation refuses before any
+connection and leaves the database unchanged, and a failed reset or import rolls back
+as one transaction. The normal no-argument importer run keeps its existing behaviour
+and refusals.
+
 ## `backup-restore-roundtrip.sh`
 
 The test behind `make test-backup`, run through the fixture like every other
