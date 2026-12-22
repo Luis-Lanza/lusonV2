@@ -25,8 +25,8 @@ S8. Sincronizar el sistema de diseño (L2), verbatim: «Sí, sincronizalo primer
 | ID | Specs | Route | Commit |
 |----|-------|-------|--------|
 | T1 | — | parent (tracking): este documento + espejo Engram + todo | en este documento |
-| T2 | S8 | writer `gentle-ai-worker`: sincronizar `design/system.md` y `design/system.html` desde `apps/web/src/style.css` | pendiente |
-| T3 | S5, S6 | writer `gentle-ai-worker`: direcciones 01–03 + `design.json` en `design/punto-de-venta-carrito/` | pendiente |
+| T2 | S8 | writer `gentle-ai-worker`: sincronizar `design/system.md` y `design/system.html` desde `apps/web/src/style.css` | `1a315f4` — slice propio de revisión (~1.100 líneas: regeneración completa de los dos archivos de sistema, sin cambios de app); cubrió S8 |
+| T3 | S5, S6 | writer `gentle-ai-worker`: direcciones 01–03 + `design.json` en `design/punto-de-venta-carrito/` | `7d02512` — slice propio de revisión (~2.200 líneas: cuatro artboards + manifiesto + L3); cubrió S5 y S6 |
 | T4 | S1–S4, S7 | writer `gentle-ai-worker`: implementación de la dirección elegida en `PointOfSale.tsx` + `style.css` + tests web | pendiente |
 | T5 | S1–S8 | verificación independiente + cierre | pendiente |
 
