@@ -28,7 +28,7 @@ import (
 
 // metricsWireKeys is the frozen key set of the answer, and the key sets of the objects it carries.
 var (
-	metricsWireKeys          = []string{"periods", "period", "source", "sales", "cash", "fund", "materials", "top_models", "stock", "today", "fund_today"}
+	metricsWireKeys          = []string{"period", "source", "sales", "cash", "fund", "materials", "top_models", "stock", "today", "fund_today"}
 	metricsSalesWireKeys     = []string{"total", "batteries", "cash", "card", "transfer", "qr", "commission", "sales", "units"}
 	metricsCashWireKeys      = []string{"opening", "sales", "expenses", "effective", "expected", "counted", "difference"}
 	metricsFundWireKeys      = []string{"opening", "purchases", "expected", "counted", "difference", "replacement"}
@@ -133,10 +133,9 @@ type metricsPeriodWire struct {
 }
 
 type metricsAnswerWire struct {
-	Periods []metricsPeriodWire `json:"periods"`
-	Period  metricsPeriodWire   `json:"period"`
-	Source  string              `json:"source"`
-	Sales   struct {
+	Period metricsPeriodWire `json:"period"`
+	Source string            `json:"source"`
+	Sales  struct {
 		Total      string `json:"total"`
 		Batteries  string `json:"batteries"`
 		Cash       string `json:"cash"`
@@ -240,6 +239,9 @@ func metricsAnswer(t *testing.T, w *httptest.ResponseRecorder, status int) metri
 	if json.Unmarshal(w.Body.Bytes(), &root) != nil {
 		t.Fatalf("metrics answer is not decodable: %s", w.Body.String())
 	}
+	if _, ok := root["periods"]; ok {
+		t.Fatalf("the metrics answer must no longer publish the period selector: %s", w.Body.String())
+	}
 	metricsObject(t, w.Body.Bytes(), metricsWireKeys)
 	metricsObject(t, root["sales"], metricsSalesWireKeys)
 	if string(root["cash"]) != "null" {
@@ -265,13 +267,6 @@ func metricsAnswer(t *testing.T, w *httptest.ResponseRecorder, status int) metri
 	}
 	for _, row := range top {
 		metricsModelRow(t, row)
-	}
-	var periods []json.RawMessage
-	if json.Unmarshal(root["periods"], &periods) != nil || len(periods) == 0 {
-		t.Fatalf("the selector must be a non-empty list: %s", w.Body.String())
-	}
-	for _, entry := range periods {
-		metricsObject(t, entry, metricsPeriodWireKeys)
 	}
 	metricsObject(t, root["period"], metricsPeriodWireKeys)
 
@@ -386,21 +381,12 @@ func TestMetricsHTTPAnswer(t *testing.T) {
 	if answer.Source != "settlement" {
 		t.Fatalf("a closed settlement states its own origin, got %q", answer.Source)
 	}
-	// The selector offers the window since the last cut, then the closed settlement, then the whole
-	// history: the pending balance is not a period, so it is not offered here at all (S4).
-	if len(answer.Periods) != 3 || answer.Periods[0].Kind != "current" ||
-		answer.Periods[0].ClosingID != nil || answer.Periods[0].From == nil || answer.Periods[0].To != nil ||
-		answer.Periods[1].Kind != "settlement" ||
-		answer.Periods[1].ClosingID == nil || *answer.Periods[1].ClosingID != closed.ID ||
-		answer.Periods[1].From == nil || answer.Periods[1].To == nil ||
-		answer.Periods[2].Kind != "all" || answer.Periods[2].ClosingID != nil ||
-		answer.Periods[2].From != nil || answer.Periods[2].To != nil {
-		t.Fatalf("the selector must publish the window, the settlement and the history: %+v", answer.Periods)
-	}
+	// The answer publishes the chosen period and no selector list (S5): the list is read from
+	// GET /api/metrics/periods. The chosen period is still the closed settlement, validated against
+	// the branch's own periods.
 	if answer.Period.Kind != "settlement" || answer.Period.ClosingID == nil ||
 		*answer.Period.ClosingID != closed.ID || answer.Period.Label == "" {
-		t.Fatalf("the chosen period must be one the selector offers: %+v answer=%+v",
-			answer.Period, answer.Periods)
+		t.Fatalf("the chosen period must be the branch's settlement: %+v", answer.Period)
 	}
 	// The period of the settlement sold nothing and bought nothing: zero is a fact, and the ranking
 	// and the material sheet are empty lists instead of nulls.
@@ -436,10 +422,8 @@ func TestMetricsHTTPAnswer(t *testing.T) {
 	if history.Cash != nil || history.Fund != nil || history.Materials != nil {
 		t.Fatalf("the history states no drawer, no envelope and no material: %+v", history)
 	}
-	if history.Period.Kind != "all" || history.Period.ClosingID != nil ||
-		len(history.Periods) != 3 || history.Periods[0].Kind != "current" ||
-		history.Periods[2].Kind != "all" {
-		t.Fatalf("the history is the last entry of the selector: %+v", history.Periods)
+	if history.Period.Kind != "all" || history.Period.ClosingID != nil {
+		t.Fatalf("the history must be the chosen period: %+v", history.Period)
 	}
 
 	// The period in progress is offered by its own closing id, and states no count of anything.
@@ -460,11 +444,9 @@ func TestMetricsHTTPAnswer(t *testing.T) {
 		answer.Fund.Replacement != nil {
 		t.Fatalf("an uncounted envelope states no count and no replacement: %+v", answer.Fund)
 	}
-	// The selector of this branch offers the live period it is inside and then the whole history:
-	// the pending balance is never an entry, and the history always closes the list.
-	if len(answer.Periods) != 2 || answer.Periods[0].Kind != "open" ||
-		answer.Periods[1].Kind != "all" {
-		t.Fatalf("the selector must publish the live period and the history: %+v", answer.Periods)
+	// The live period is the chosen one, and the answer still carries no selector list.
+	if answer.Period.Kind != "open" {
+		t.Fatalf("the live period must be the chosen one: %+v", answer.Period)
 	}
 }
 
@@ -1563,8 +1545,10 @@ func TestMetricsPeriodSelectorPublishesTheColumnInstants(t *testing.T) {
 	if len(book.Movements) != 1 || book.Movements[0].ID != aporte.ID {
 		t.Fatalf("the window of the selector must hold the movement of the period: %+v", book.Movements)
 	}
-	// Every period of the selector states the same precision, the live one included.
-	for _, period := range answer.Periods {
+	// Every period of the selector list states the same precision.
+	selector := metricsPeriodsAnswer(t, f.serve(t, f.request(2, "GET", "/api/metrics/periods", "")), 200)
+	allPeriods := append(append([]metricsPeriodWire(nil), selector.Pinned...), selector.Periods...)
+	for _, period := range allPeriods {
 		for name, bound := range map[string]*string{"from": period.From, "to": period.To} {
 			if bound == nil {
 				continue
@@ -1646,22 +1630,24 @@ func TestMetricsHTTPCurrentWindow(t *testing.T) {
 		answer.Top[0].Brand == nil || *answer.Top[0].Brand != "TOYO" {
 		t.Fatalf("the ranking of the window must be its own sales: %+v", answer.Top)
 	}
-	// S4: the window is published first, then the settlements newest first, then the whole history.
-	if len(answer.Periods) != 4 || answer.Periods[0].Kind != "current" ||
-		answer.Periods[1].Kind != "settlement" || answer.Periods[2].Kind != "settlement" ||
-		answer.Periods[3].Kind != "all" {
-		t.Fatalf("the selector must publish the window and then the settlements: %+v", answer.Periods)
+	// S4: the selector list read publishes the window anchor first and the settlements newest first;
+	// the metrics answer itself only carries the chosen period (S5).
+	selector := metricsPeriodsAnswer(t, f.serve(t, f.request(3, "GET", "/api/metrics/periods", "")), 200)
+	if selector.Total != 2 || len(selector.Periods) != 2 ||
+		selector.Periods[0].ClosingID == nil || *selector.Periods[0].ClosingID != second.ID ||
+		selector.Periods[0].From == nil || selector.Periods[0].To == nil ||
+		selector.Periods[1].ClosingID == nil || *selector.Periods[1].ClosingID != first.ID {
+		t.Fatalf("the settlements must descend newest first: %+v", selector.Periods)
 	}
-	if answer.Periods[0].ClosingID != nil || answer.Periods[0].To != nil ||
-		answer.Periods[0].From == nil || *answer.Periods[0].From != *window.From ||
-		answer.Periods[0].Label != "Desde el último corte" {
+	if len(selector.Pinned) != 3 || selector.Pinned[0].Kind != "current" ||
+		selector.Pinned[1].Kind != "pending" || selector.Pinned[2].Kind != "all" {
+		t.Fatalf("the selector must publish the window anchor and the fixed anchors: %+v", selector.Pinned)
+	}
+	if selector.Pinned[0].ClosingID != nil || selector.Pinned[0].To != nil ||
+		selector.Pinned[0].From == nil || *selector.Pinned[0].From != *window.From ||
+		selector.Pinned[0].Label != "Desde el último corte" {
 		t.Fatalf("the window must be published as the chosen period publishes it: %+v",
-			answer.Periods[0])
-	}
-	if answer.Periods[1].ClosingID == nil || *answer.Periods[1].ClosingID != second.ID ||
-		answer.Periods[1].From == nil || answer.Periods[1].To == nil ||
-		answer.Periods[2].ClosingID == nil || *answer.Periods[2].ClosingID != first.ID {
-		t.Fatalf("the settlements must descend newest first: %+v", answer.Periods)
+			selector.Pinned[0])
 	}
 	// S3: reading the window creates, opens and proposes nothing.
 	stored := int64(0)
@@ -1674,13 +1660,17 @@ func TestMetricsHTTPCurrentWindow(t *testing.T) {
 	// asking for it is a period the branch does not have (S7).
 	f.open(t, 3)
 	withLive := metricsAnswer(t, f.serve(t, f.request(3, "GET", "/api/metrics?period=all", "")), 200)
-	if len(withLive.Periods) != 4 || withLive.Periods[2].Kind != "open" ||
-		withLive.Periods[3].Kind != "all" {
-		t.Fatalf("the selector must publish the live period: %+v", withLive.Periods)
+	if withLive.Period.Kind != "all" {
+		t.Fatalf("the whole history must remain the chosen period: %+v", withLive.Period)
 	}
-	for _, entry := range withLive.Periods {
+	liveSelector := metricsPeriodsAnswer(t, f.serve(t, f.request(3, "GET", "/api/metrics/periods", "")), 200)
+	if len(liveSelector.Pinned) != 3 || liveSelector.Pinned[0].Kind != "open" ||
+		liveSelector.Pinned[1].Kind != "pending" || liveSelector.Pinned[2].Kind != "all" {
+		t.Fatalf("the selector must publish the live period: %+v", liveSelector.Pinned)
+	}
+	for _, entry := range liveSelector.Pinned {
 		if entry.Kind == "current" {
-			t.Fatalf("a live settlement takes the window away: %+v", withLive.Periods)
+			t.Fatalf("a live settlement takes the window away: %+v", liveSelector.Pinned)
 		}
 	}
 	if w := f.serve(t, f.request(3, "GET", "/api/metrics?period=current", "")); w.Code != 404 ||
@@ -1696,33 +1686,40 @@ func TestMetricsHTTPCurrentWindow(t *testing.T) {
 // it was.
 func TestMetricsHTTPCurrentWindowIsPublishedOnEveryRead(t *testing.T) {
 	f := metricsFixture(t)
-	f.closeSettlement(t, 3,
+	closed := f.closeSettlement(t, 3,
 		`{"counted_cash":"0.00","contributed_cash":"100.00","closing_cash":"100.00","observation":"arranque del período"}`)
-	// The screen opens on the whole history, and that read is the one that has to publish the window:
+	// The screen opens on the whole history, and the selector list read publishes the window anchor:
 	// a period the branch can choose has to be offered by the read that publishes the selector (S4).
 	answer := metricsAnswer(t, f.serve(t, f.request(3, "GET", "/api/metrics?period=all", "")), 200)
 	if answer.Period.Kind != "all" {
 		t.Fatalf("the whole history must still be the chosen period: %+v", answer.Period)
 	}
-	if len(answer.Periods) != 3 || answer.Periods[0].Kind != "current" ||
-		answer.Periods[1].Kind != "settlement" || answer.Periods[2].Kind != "all" {
-		t.Fatalf("the window must be published first on every read: %+v", answer.Periods)
+	selector := metricsPeriodsAnswer(t, f.serve(t, f.request(3, "GET", "/api/metrics/periods", "")), 200)
+	if selector.Total != 1 || len(selector.Periods) != 1 ||
+		selector.Periods[0].ClosingID == nil || *selector.Periods[0].ClosingID != closed.ID {
+		t.Fatalf("the selector must publish the closed settlement: %+v", selector.Periods)
 	}
-	if answer.Periods[0].Label != "Desde el último corte" || answer.Periods[0].ClosingID != nil ||
-		answer.Periods[0].To != nil || answer.Periods[0].From == nil {
-		t.Fatalf("the published window must name no settlement and no end: %+v", answer.Periods[0])
+	if len(selector.Pinned) != 3 || selector.Pinned[0].Kind != "current" ||
+		selector.Pinned[1].Kind != "pending" || selector.Pinned[2].Kind != "all" {
+		t.Fatalf("the window must be published first on every read: %+v", selector.Pinned)
+	}
+	if selector.Pinned[0].Label != "Desde el último corte" || selector.Pinned[0].ClosingID != nil ||
+		selector.Pinned[0].To != nil || selector.Pinned[0].From == nil {
+		t.Fatalf("the published window must name no settlement and no end: %+v", selector.Pinned[0])
 	}
 	// The published entry is the period the contract then reads when it is chosen.
 	chosen := metricsAnswer(t, f.serve(t, f.request(3, "GET", "/api/metrics?period=current", "")), 200)
 	if chosen.Period.Kind != "current" || chosen.Period.From == nil ||
-		*chosen.Period.From != *answer.Periods[0].From {
-		t.Fatalf("the chosen window must be the published one: %+v %+v", chosen.Period, answer.Periods[0])
+		*chosen.Period.From != *selector.Pinned[0].From {
+		t.Fatalf("the chosen window must be the published one: %+v %+v", chosen.Period, selector.Pinned[0])
 	}
-	// A settlement read publishes it too: the selector does not depend on what was asked for.
+	// A settlement read still resolves the closed period even though the metrics answer no longer
+	// publishes the selector list.
 	settlement := metricsAnswer(t, f.serve(t, f.request(3, "GET",
-		fmt.Sprintf("/api/metrics?period=%d", *answer.Periods[1].ClosingID), "")), 200)
-	if len(settlement.Periods) != 3 || settlement.Periods[0].Kind != "current" {
-		t.Fatalf("a settlement read must publish the window first too: %+v", settlement.Periods)
+		fmt.Sprintf("/api/metrics?period=%d", closed.ID), "")), 200)
+	if settlement.Period.Kind != "settlement" || settlement.Period.ClosingID == nil ||
+		*settlement.Period.ClosingID != closed.ID {
+		t.Fatalf("a settlement read must still resolve its period: %+v", settlement.Period)
 	}
 }
 
@@ -1730,8 +1727,13 @@ func TestMetricsHTTPCurrentWindowRefusals(t *testing.T) {
 	f := metricsFixture(t)
 	// The branch never closed a settlement: its selector is the whole history and it has no window.
 	answer := metricsAnswer(t, f.serve(t, f.request(2, "GET", "/api/metrics?period=all", "")), 200)
-	if len(answer.Periods) != 1 || answer.Periods[0].Kind != "all" {
-		t.Fatalf("a branch without settlements offers its history only: %+v", answer.Periods)
+	if answer.Period.Kind != "all" {
+		t.Fatalf("a branch without settlements offers its history only: %+v", answer.Period)
+	}
+	selector := metricsPeriodsAnswer(t, f.serve(t, f.request(2, "GET", "/api/metrics/periods", "")), 200)
+	if selector.Total != 0 || len(selector.Periods) != 0 || len(selector.Pinned) != 2 ||
+		selector.Pinned[0].Kind != "pending" || selector.Pinned[1].Kind != "all" {
+		t.Fatalf("a branch without settlements has no settlements and no window: %+v", selector)
 	}
 	if w := f.serve(t, f.request(2, "GET", "/api/metrics?period=current", "")); w.Code != 404 ||
 		w.Body.String() != "{\"error\":\"not_found\"}\n" {
@@ -1742,9 +1744,13 @@ func TestMetricsHTTPCurrentWindowRefusals(t *testing.T) {
 	// selector offers.
 	f.open(t, 2)
 	answer = metricsAnswer(t, f.serve(t, f.request(2, "GET", "/api/metrics?period=all", "")), 200)
-	if len(answer.Periods) != 2 || answer.Periods[0].Kind != "open" ||
-		answer.Periods[1].Kind != "all" {
-		t.Fatalf("a branch inside a settlement offers it and the history: %+v", answer.Periods)
+	if answer.Period.Kind != "all" {
+		t.Fatalf("a branch inside a settlement still reads its whole history: %+v", answer.Period)
+	}
+	selector = metricsPeriodsAnswer(t, f.serve(t, f.request(2, "GET", "/api/metrics/periods", "")), 200)
+	if len(selector.Pinned) != 3 || selector.Pinned[0].Kind != "open" ||
+		selector.Pinned[1].Kind != "pending" || selector.Pinned[2].Kind != "all" {
+		t.Fatalf("a branch inside a settlement offers it and the history: %+v", selector.Pinned)
 	}
 	if w := f.serve(t, f.request(2, "GET", "/api/metrics?period=current", "")); w.Code != 404 ||
 		w.Body.String() != "{\"error\":\"not_found\"}\n" {
@@ -2068,14 +2074,7 @@ func TestTheWarehouseReadsEveryBranchRangeOverHTTP(t *testing.T) {
 		Cash      *json.RawMessage `json:"cash"`
 		Fund      *json.RawMessage `json:"fund"`
 		Materials *json.RawMessage `json:"materials"`
-		Periods   []struct {
-			Kind    string  `json:"kind"`
-			Closing *int64  `json:"closing_id"`
-			From    *string `json:"from"`
-			To      *string `json:"to"`
-			Label   string  `json:"label"`
-		} `json:"periods"`
-		Period struct {
+		Period    struct {
 			Kind    string  `json:"kind"`
 			Closing *int64  `json:"closing_id"`
 			From    *string `json:"from"`
@@ -2105,18 +2104,14 @@ func TestTheWarehouseReadsEveryBranchRangeOverHTTP(t *testing.T) {
 		t.Fatalf("a range has no drawer, no envelope and no material sheet: cash=%v fund=%v materials=%v",
 			row.Cash, row.Fund, row.Materials)
 	}
-	// The period the row publishes names the window it read, states no settlement, is the only entry of its
-	// selector and is the chosen one: a range is a stretch of the calendar and never a document (S5, S5b).
+	// The period the row publishes names the window it read, states no settlement and is the chosen
+	// one: a range is a stretch of the calendar and never a document (S5, S5b). The consolidated row
+	// shares the branch metrics answer, which no longer publishes the period selector (S5).
 	label := rangeLabelOf(t, from, to)
-	if len(row.Periods) != 1 || row.Periods[0].Kind != "range" || row.Periods[0].Closing != nil ||
-		row.Periods[0].From == nil || row.Periods[0].To == nil ||
-		*row.Periods[0].From != from || *row.Periods[0].To != to || row.Periods[0].Label != label {
-		t.Fatalf("the range period must name the window it read: %+v want %q", row.Periods, label)
-	}
 	if row.Period.Kind != "range" || row.Period.Closing != nil || row.Period.From == nil ||
 		row.Period.To == nil || *row.Period.From != from || *row.Period.To != to ||
 		row.Period.Label != label {
-		t.Fatalf("the chosen period must be the published one: %+v", row.Period)
+		t.Fatalf("the range period must name the window it read: %+v want %q", row.Period, label)
 	}
 
 	// Every part of the query is judged: a missing bound, a bound that names nothing, a repeated key, a

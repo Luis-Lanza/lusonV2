@@ -567,12 +567,12 @@ func metricsFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// metricsDTO is the whole answer of one period: the selector, the period that was chosen, where
-// its numbers came from, and the accounts themselves. A null account is a period that has none,
-// never a zero: the history states no drawer, and a period whose successor was not opened states
-// no replacement.
+// metricsDTO is the whole answer of one period: the period that was chosen, where its numbers came
+// from, and the accounts themselves. A null account is a period that has none, never a zero: the
+// history states no drawer, and a period whose successor was not opened states no replacement. The
+// metrics answer no longer publishes the period selector (S5): the chosen period is still validated
+// against the branch's periods, and the selector list is read from GET /api/metrics/periods.
 type metricsDTO struct {
-	Periods   []purchasePeriodDTO  `json:"periods"`
 	Period    purchasePeriodDTO    `json:"period"`
 	Source    string               `json:"source"`
 	Sales     metricsSalesDTO      `json:"sales"`
@@ -775,7 +775,7 @@ func metricsRecord(periods []purchases.Period, chosen purchases.Period,
 	if err != nil {
 		return metricsDTO{}, err
 	}
-	record := metricsDTO{Periods: selector, Period: period, Source: metrics.Source,
+	record := metricsDTO{Period: period, Source: metrics.Source,
 		Sales: sales, Top: make([]metricsModelDTO, 0, len(metrics.Top)),
 		Stock: metricsStockDTO{Units: metrics.Stock.Units}, Today: today, FundToday: fundToday}
 	if record.Stock.Units < 0 {

@@ -34,8 +34,9 @@ publishes one branch, the one of the session.
 ## The selector (`GET /api/metrics?period=...`)
 
 The metrics read chooses one period through `GET /api/metrics?period=...`. `period`
-reads the same tokens the Compras contract reads (`all`, `pending` and the closing
-`<id>`) plus this contract's own computed window `current`.
+reads the same tokens the Compras contract reads (`all` and the closing `<id>`) plus
+this contract's own computed window `current`; `pending` is a token of the shared
+parser that is refused here.
 
 | `period` | Period |
 |---|---|
@@ -48,6 +49,12 @@ A query with any other key, a repeated key, an empty value, a bare separator, a
 padded or zero id, or an id that names no settlement of this branch is
 `400 invalid_request`. There is no default period other than the whole history, and
 no value is ever guessed.
+
+`GET /api/metrics` no longer publishes the branch's period list in its answer (S5).
+The selector the screen offers — the fixed anchors plus the searchable, paginated
+closed settlements — is read from `GET /api/metrics/periods` below. The chosen
+`period` is still validated against the branch's own periods on the server, so a
+closing id the branch does not have is refused exactly as before.
 
 ## The period list read (`GET /api/metrics/periods`)
 
@@ -129,13 +136,6 @@ all match. A literal `%` or `_` has no wildcard meaning.
 
 ```json
 {
-  "periods": [
-    {"kind": "settlement", "closing_id": 4, "from": "2026-10-20T12:00:00Z",
-     "to": "2026-11-01T12:00:00Z", "label": "Rendición #4"},
-    {"kind": "open", "closing_id": 5, "from": "2026-11-01T12:00:00Z",
-     "to": "2026-11-12T12:00:00Z", "label": "En curso"},
-    {"kind": "all", "closing_id": null, "from": null, "to": null, "label": "Todo el historial"}
-  ],
   "period": {"kind": "open", "closing_id": 5, "from": "2026-11-01T12:00:00Z",
              "to": "2026-11-12T12:00:00Z", "label": "En curso"},
   "source": "live",
@@ -171,10 +171,10 @@ all match. A literal `%` or `_` has no wildcard meaning.
 }
 ```
 
-`periods` is the selector the screen offers, in its frozen order: every closed
-settlement newest first, then the live one when the branch is inside one, then the
-whole history. The pending balance is never an entry. `period` is the chosen one and
-is always one of the entries of `periods`.
+The answer carries no `periods` key (S5): `period` is the chosen period and the list
+the screen offers is read from `GET /api/metrics/periods` (fixed anchors and the
+paginated closed settlements, with the same period DTO). The chosen period is still
+validated against the branch's own periods before the answer is published.
 
 `from` and `to` are the instants the database holds, at the precision it holds them:
 the seconds are always stated and the fraction is published whenever the instant has

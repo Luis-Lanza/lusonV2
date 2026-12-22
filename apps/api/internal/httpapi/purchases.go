@@ -1264,23 +1264,23 @@ func purchaseTotalsRecord(kind purchases.PeriodKind, totals purchases.Totals,
 }
 
 // purchaseListingDTO is the whole answer of the listing: the page it always published plus the
-// selector, the chosen period, the totals of that period and, for the pending period, the balance of
-// the branch.
+// chosen period, the totals of that period and, for the pending period, the balance of the branch.
+// S5 removed the whole period selector from the wire: the selector list is read from
+// GET /api/metrics/periods, while the chosen period is still validated against the branch's periods.
 type purchaseListingDTO struct {
 	Page           int                  `json:"page"`
 	PageSize       int                  `json:"page_size"`
 	TotalPurchases int64                `json:"total_purchases"`
 	Purchases      []purchaseSummaryDTO `json:"purchases"`
-	Periods        []purchasePeriodDTO  `json:"periods"`
 	Period         purchasePeriodDTO    `json:"period"`
 	Totals         purchaseTotalsDTO    `json:"totals"`
 	Balance        *purchaseBalanceDTO  `json:"balance"`
 }
 
-// purchaseListingRecord admits one listing whole: the page, the selector, the period that was
-// chosen out of it, the totals of that period and the balance that period publishes. The chosen
-// period must be an entry of the selector, so the documents listed and the words that say which
-// period they belong to can never disagree.
+// purchaseListingRecord admits one listing whole: the page, the chosen period validated against
+// the branch's selector, the totals of that period and the balance that period publishes. The
+// chosen period must be an entry of the selector, so the documents listed and the words that say
+// which period they belong to can never disagree, even though the selector is no longer published.
 func purchaseListingRecord(listing purchases.Listing) (purchaseListingDTO, error) {
 	unavailable := func() (purchaseListingDTO, error) {
 		return purchaseListingDTO{}, purchases.ErrUnavailable
@@ -1322,7 +1322,7 @@ func purchaseListingRecord(listing purchases.Listing) (purchaseListingDTO, error
 	}
 	return purchaseListingDTO{Page: page.Page, PageSize: page.PageSize,
 		TotalPurchases: page.TotalPurchases, Purchases: page.Purchases,
-		Periods: periods, Period: period, Totals: totals, Balance: balance}, nil
+		Period: period, Totals: totals, Balance: balance}, nil
 }
 
 type purchaseModelsDTO struct {
