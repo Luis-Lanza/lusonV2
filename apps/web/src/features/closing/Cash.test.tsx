@@ -49,25 +49,20 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const minus = '\u2212';
 
-// The closed settlement of the branch and the whole history: the two periods the metrics reader
-// publishes with their instants, which is the only list of windows this contract offers (S8).
+// The closed settlement of the branch: the window the period list publishes with its instants, which
+// is the only closed window this contract offers (S8).
 const closedPeriod = {
   kind: 'settlement', closing_id: 4, from: '2026-11-01T12:00:00Z', to: '2026-11-12T18:30:00Z',
   label: 'Rendición #4',
 };
 const allPeriod = { kind: 'all', closing_id: null, from: null, to: null, label: 'Todo el historial' };
-const metricsAnswer = {
-  periods: [closedPeriod, allPeriod], period: allPeriod, source: 'history',
-  sales: { total: '0.00', batteries: '0.00', cash: '0.00', card: '0.00', transfer: '0.00', qr: '0.00',
-    commission: '0.00', sales: 0, units: 0 },
-  cash: null, fund: null, materials: null, top_models: [], stock: { units: 0 },
-  // A branch that sold nothing states the total and the battery base of its window, and no rate.
-  today: { since: null, opening: '0.00', sales: '0.00', expenses: '0.00', effective: '0.00',
-    expected: '0.00', rate: null, sold: '0.00', commission_base: '0.00', commission: '0.00',
-    movements: [] },
-  fund_today: { since: null, opening: '0.00', purchases: '0.00', effective: '0.00', balance: '0.00', documents: 0,
-    used_units: 0, scrap_milli: 0 },
-};
+const pendingPeriod = { kind: 'pending', closing_id: null, from: null, to: null, label: 'Pendiente' };
+// One page of the branch's period list read (`GET /api/metrics/periods`): the contract pins pending and
+// the whole history in every branch, and Caja offers neither: its anchor is the live drawer window.
+const periodsPage = (query: { search: string; page: number }, overrides: Record<string, unknown> = {}) => ({
+  search: query.search, page: query.page, page_size: 12, total: 1,
+  pinned: [pendingPeriod, allPeriod], periods: [closedPeriod], ...overrides,
+});
 
 /** One row of the book: the positive amount the branch wrote, the signed effect it moved, and — on an
  * expense — the motive with the copy of the label it had when the row was written (S7, S8). */
@@ -137,21 +132,27 @@ async function echoWrite(init: RequestInit): Promise<Response> {
   }), 201);
 }
 
+interface PeriodsQuery { readonly search: string; readonly page: number }
 type Handlers = {
-  metrics?: () => Response;
+  periods?: (query: PeriodsQuery) => Response;
   ledger?: (url: string) => Response;
   categories?: () => Response;
   write?: (url: string, init: RequestInit) => Response | Promise<Response>;
 };
 
 function setup(handlers: Handlers = {}) {
-  const metrics = handlers.metrics ?? (() => json(metricsAnswer));
+  const periods = handlers.periods ?? (query => json(query.search.includes('sin')
+    ? periodsPage(query, { total: 0, periods: [] })
+    : periodsPage(query)));
   const ledger = handlers.ledger ?? (() => json(book()));
   const categories = handlers.categories ?? (() => json(catalogueAnswer));
   const write = handlers.write ?? ((_url, init) => echoWrite(init));
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init = {}) => {
     const url = String(input);
-    if (url.startsWith('/api/metrics?')) return metrics();
+    if (url.startsWith('/api/metrics/periods?')) {
+      const parameters = new URL(url, 'http://test').searchParams;
+      return periods({ search: parameters.get('search') ?? '', page: Number(parameters.get('page')) });
+    }
     if (url === '/api/closings/cash-categories') {
       // The list of motives is a read of the catalogue and never of the branch's money.
       expect(init.method ?? 'GET').toBe('GET');
@@ -175,7 +176,9 @@ function setup(handlers: Handlers = {}) {
   const posts = () => fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
   const ledgerCalls = () => calls().filter(url => url.startsWith('/api/closings/cash-ledger'));
   const catalogueCalls = () => calls().filter(url => url === '/api/closings/cash-categories');
-  return { fetch, calls, posts, ledgerCalls, catalogueCalls };
+  const periodCalls = () => calls().filter(url => url.startsWith('/api/metrics/periods?'));
+  const metricsCalls = () => calls().filter(url => url.startsWith('/api/metrics?'));
+  return { fetch, calls, posts, ledgerCalls, catalogueCalls, periodCalls, metricsCalls };
 }
 
 /** Picks one motive of the closed list the screen offers for an expense (S1). */
@@ -694,25 +697,42 @@ describe('el libro de la caja operativa', () => {
   });
 
   it('opens the period picker with search and the empty state over the published windows', async () => {
-    setup({
-      metrics: () => json({ ...metricsAnswer,
-        periods: [closedPeriod, allPeriod] }),
-    });
+    const { periodCalls, metricsCalls } = setup();
     await screen.findByText('Quedó al cerrar');
+    // Listing the windows no longer reads the whole metrics history.
+    expect(metricsCalls()).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: /Período/ }));
-    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
     const search = screen.getByLabelText('Buscar período');
     expect(search).toHaveFocus();
-    // `all` is not a window of the book: only the live entry and the published settlements are offered.
+    // `all` and `pending` are not windows of the book: only the live anchor and the closed settlements
+    // the server loader pages are offered.
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(2));
     expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
       .toEqual(['live', '4']);
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Mostrando 1–1 de 1');
+    expect(periodCalls()).toEqual(['/api/metrics/periods?page=1']);
+
     fireEvent.change(search, { target: { value: 'nov 2026' } });
+    await waitFor(() => expect(periodCalls())
+      .toContain('/api/metrics/periods?search=nov%202026&page=1'), { timeout: 1500 });
+    await waitFor(() => expect(within(dialog).getByRole('status'))
+      .toHaveTextContent('1 coincidencias de 1'));
     expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
-      .toEqual(['4']);
+      .toEqual(['live', '4']);
+
     fireEvent.change(search, { target: { value: 'sin cierre' } });
-    expect(within(dialog).getByText('Sin coincidencias')).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByText('No hay rendición que coincida con «sin cierre»'))
+      .toBeInTheDocument(), { timeout: 1500 });
+    expect(within(dialog).getByText('Sin coincidencias para «sin cierre»')).toBeInTheDocument();
+    // The anchors are never filtered out by the search or by an empty answer.
+    expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
+      .toEqual(['live']);
+    expect(within(dialog).getByRole('button', { name: 'Ver período' })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Limpiar búsqueda' }));
-    expect(within(dialog).getAllByRole('option')).toHaveLength(2);
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(2));
+    expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
+      .toEqual(['live', '4']);
   });
 
   it('names the purchase fund as the other box of the branch', async () => {

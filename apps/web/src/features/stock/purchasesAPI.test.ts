@@ -142,8 +142,7 @@ const zeroTotals = { money: null, used_units: '0', scrap_kg: '0.000' };
 const windowTotals = { money: '1616600.00', used_units: '17', scrap_kg: '204.700' };
 const listingBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   page: 1, page_size: 25, total_purchases: 1, purchases: [historyRow()],
-  periods: [pendingPeriod, closedPeriod(7), allPeriod], period: pendingPeriod,
-  totals: zeroTotals, balance: zeroBalance, ...overrides,
+  period: pendingPeriod, totals: zeroTotals, balance: zeroBalance, ...overrides,
 });
 
 describe('purchase reads', () => {
@@ -176,7 +175,7 @@ describe('purchase reads', () => {
       },
       totals: { money: null, used_units: '10', scrap_kg: '116.500' },
     }));
-    expect(listing.periods.map(period => period.label)).toEqual(['Pendiente', 'Rendición #7', 'Todo el historial']);
+    expect(listing).not.toHaveProperty('periods');
     expect(listing.period).toEqual({ kind: 'pending', closing_id: null, from: null, to: null,
       label: 'Pendiente' });
     expect(listing.balance).toEqual({
@@ -188,7 +187,6 @@ describe('purchase reads', () => {
     expect(listing.totals).toEqual({ money_cents: null, used_units: 10, scrap_kg_milli: 116_500n });
     expect(listing.purchases).toHaveLength(1);
     expect(Object.isFrozen(listing)).toBe(true);
-    expect(Object.isFrozen(listing.periods)).toBe(true);
   });
 
   it('reads a pending balance with more rows than a document may carry lines', () => {
@@ -236,32 +234,17 @@ describe('purchase reads', () => {
     ['a missing balance under pending', listingBody({ balance: null })],
     ['a balance under a period that is a window', listingBody({ period: allPeriod, balance: zeroBalance,
       totals: windowTotals })],
-    ['a chosen period that is not one of the selector', listingBody({
-      period: { ...closedPeriod(7), label: 'Rendición #8' } })],
-    ['a selector that does not start at pending', listingBody({
-      periods: [allPeriod, pendingPeriod], period: pendingPeriod })],
-    ['a selector that does not end at the whole history', listingBody({
-      periods: [pendingPeriod, allPeriod, closedPeriod(7)] })],
-    ['an ascending settlement selector', listingBody({
-      periods: [pendingPeriod, closedPeriod(3), closedPeriod(7), allPeriod], period: pendingPeriod })],
-    ['a settlement after the live one', listingBody({
-      periods: [pendingPeriod, closedPeriod(7), openPeriod, closedPeriod(3), allPeriod],
-      period: pendingPeriod })],
-    ['two live settlements', listingBody({
-      periods: [pendingPeriod, openPeriod, { ...openPeriod, closing_id: 8 }, allPeriod],
-      period: pendingPeriod })],
-    ['a repeated period', listingBody({
-      periods: [pendingPeriod, closedPeriod(7), closedPeriod(7), allPeriod], period: pendingPeriod })],
+    ['the retired period selector the route no longer publishes', listingBody({
+      periods: [pendingPeriod, closedPeriod(7), allPeriod] })],
     ['a pending period that carries a window', listingBody({
-      periods: [{ ...pendingPeriod, to: '2026-11-12T18:20:00Z' }, allPeriod], period: pendingPeriod })],
-    ['a settlement without a window', listingBody({
-      periods: [pendingPeriod, { ...closedPeriod(7), from: null }, allPeriod], period: pendingPeriod })],
+      period: { ...pendingPeriod, to: '2026-11-12T18:20:00Z' } })],
+    ['a settlement period without a window', listingBody({
+      period: { ...closedPeriod(7), from: null }, balance: null, totals: windowTotals })],
     ['a window that cuts before it starts', listingBody({
-      periods: [pendingPeriod, { ...closedPeriod(7), from: '2026-11-12T18:20:00Z',
-        to: '2026-10-23T10:00:00Z' }, allPeriod], period: pendingPeriod })],
+      period: { ...closedPeriod(7), from: '2026-11-12T18:20:00Z',
+        to: '2026-10-23T10:00:00Z' }, balance: null, totals: windowTotals })],
     ['an empty label', listingBody({
-      periods: [pendingPeriod, { ...allPeriod, label: '' }], period: pendingPeriod })],
-    ['a selector with a single period', listingBody({ periods: [pendingPeriod], period: pendingPeriod })],
+      period: { ...allPeriod, label: '' }, balance: null, totals: windowTotals })],
     ['a balance row whose difference is not bought minus delivered', listingBody({
       balance: { used: [{ model: 'NS60ZL', bought: '12', delivered: '2', balance: '9' }], scrap: [] } })],
     ['a balance row with neither bought nor delivered', listingBody({
@@ -282,8 +265,7 @@ describe('purchase reads', () => {
     // with money where there is none, without money where there is, or with a number that is not the
     // published format is refused whole instead of being half rendered.
     ['a missing totals block', JSON.stringify({ page: 1, page_size: 25, total_purchases: 1,
-      purchases: [historyRow()], periods: [pendingPeriod, closedPeriod(7), allPeriod],
-      period: pendingPeriod, balance: zeroBalance })],
+      purchases: [historyRow()], period: pendingPeriod, balance: zeroBalance })],
     ['a totals block with an extra key', listingBody({ totals: { ...zeroTotals, received: '0' } })],
     ['an amount under the pending period', listingBody({ totals: { money: '1.00', used_units: '0',
       scrap_kg: '0.000' } })],

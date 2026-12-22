@@ -35,7 +35,16 @@ const closedPeriod = (id: number, from: string, to: string) => ({ kind: 'settlem
 const latestSettlement = closedPeriod(7, '2026-10-23T10:00:00Z', '2026-11-12T18:20:00Z');
 const olderSettlement = closedPeriod(3, '2026-09-25T10:00:00Z', '2026-10-23T10:00:00Z');
 const allPeriod = { kind: 'all', closing_id: null, from: null, to: null, label: 'Todo el historial' };
-const periods = [pendingPeriod, latestSettlement, olderSettlement, allPeriod];
+const openPeriod = { kind: 'open', closing_id: 9, from: '2026-11-12T18:20:00Z',
+  to: '2026-11-20T09:00:00Z', label: 'En curso' };
+// One page of the branch's period list read (`GET /api/metrics/periods`): the fixed anchors the
+// server pins and one page of closed settlements, newest cut first.
+const periodsPage = (query: { search: string; page: number }, overrides: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    search: query.search, page: query.page, page_size: 12,
+    total: 2, pinned: [pendingPeriod, allPeriod],
+    periods: [latestSettlement, olderSettlement], ...overrides,
+  });
 // The reading the human reported: twelve bought, ten counted at the closure, so two still sit in
 // the branch; the two keys that were delivered whole are not rows of the pending balance.
 const pendingBalance = {
@@ -59,7 +68,7 @@ const settlementTotals = { money: '50000.00', used_units: '2', scrap_kg: '3.000'
 interface ListingQuery { readonly period: string; readonly page: number; readonly page_size: number }
 const listingBody = (query: ListingQuery, overrides: Record<string, unknown> = {}) => JSON.stringify({
   page: query.page, page_size: query.page_size, total_purchases: 1, purchases: [historyRow],
-  periods, period: pendingPeriod, totals: pendingTotals, balance: pendingBalance, ...overrides,
+  period: pendingPeriod, totals: pendingTotals, balance: pendingBalance, ...overrides,
 });
 const documentBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   id: 7, location_id: 2, note: 'Remito 0002', total: '25000.00', paid_cash: '25000.00',
@@ -78,6 +87,7 @@ const reversalBody = (overrides: Record<string, unknown> = {}) => JSON.stringify
   ...overrides,
 });
 
+interface PeriodsQuery { readonly search: string; readonly page: number }
 type Reply = () => Response;
 interface Routes {
   models: Reply;
@@ -85,6 +95,7 @@ interface Routes {
   lastPrices: Reply;
   received: Reply;
   listing: (query: ListingQuery) => Response;
+  periods: (query: PeriodsQuery) => Response;
   detail: Reply;
   create: Reply;
   reverse: Reply;
@@ -102,7 +113,8 @@ function listingFor(query: ListingQuery): Response {
 function setup(overrides: Partial<Routes> = {}) {
   const routes: Routes = {
     models: () => json(models), materials: () => json(materials), lastPrices: () => json(lastPrices),
-    received: () => json(received), listing: listingFor, detail: () => json(documentBody()),
+    received: () => json(received), listing: listingFor,
+    periods: query => json(periodsPage(query)), detail: () => json(documentBody()),
     create: () => json(documentBody(), 201), reverse: () => json(reversalBody(), 201),
     usedStock: () => json(JSON.stringify({ stock: [] })), ...overrides,
   };
@@ -116,6 +128,11 @@ function setup(overrides: Partial<Routes> = {}) {
     if (url === '/api/purchases/last-prices') return routes.lastPrices();
     if (url === '/api/purchases/received') return routes.received();
     if (url === '/api/warranty-cases/used-stock') return routes.usedStock();
+    if (url.startsWith('/api/metrics/periods?')) {
+      const parameters = new URL(url, 'http://test').searchParams;
+      return routes.periods({ search: parameters.get('search') ?? '',
+        page: Number(parameters.get('page')) });
+    }
     if (url.startsWith('/api/purchases?page=')) {
       const parameters = new URL(url, 'http://test').searchParams;
       return routes.listing({ period: parameters.get('period') ?? '',
@@ -125,16 +142,28 @@ function setup(overrides: Partial<Routes> = {}) {
     throw new Error('Unexpected mocked URL: ' + url);
   });
   render(<Purchases csrf={csrf} branch="Sucursal A" location={2} fetcher={fetch} />);
-  const listings = () => fetch.mock.calls.map(([url]) => String(url)).filter(url => url.startsWith('/api/purchases?page='));
-  return { fetch, listings };
+  const urls = () => fetch.mock.calls.map(([url]) => String(url));
+  const listings = () => urls().filter(url => url.startsWith('/api/purchases?page='));
+  const periodCalls = () => urls().filter(url => url.startsWith('/api/metrics/periods?'));
+  return { fetch, listings, periodCalls };
 }
 
-/** Chooses one period of the selector the server published. */
+/** Chooses one period of the picker the server published. */
 async function selectPeriod(token: string) {
-  const select = await screen.findByLabelText('Período') as HTMLSelectElement;
-  await waitFor(() => expect(within(select).getAllByRole('option').length).toBeGreaterThan(1));
-  fireEvent.change(select, { target: { value: token } });
-  await waitFor(() => expect(select.value).toBe(token));
+  const trigger = await screen.findByRole('button', { name: /Período/ });
+  await waitFor(() => expect(trigger).toBeEnabled());
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
+  const option = await waitFor(() => {
+    const found = within(dialog).getAllByRole('option')
+      .find(candidate => candidate.getAttribute('data-period-token') === token);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  fireEvent.click(option);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('button', { name: /Período/ }))
+    .toHaveAttribute('data-period-token', token));
 }
 
 async function periodHero() {
@@ -456,24 +485,90 @@ describe('purchases section', () => {
 });
 
 describe('purchases by period', () => {
-  it('offers exactly the periods the server sent, in its order, and opens on Pendiente', async () => {
-    const { listings } = setup();
-    const select = await screen.findByLabelText('Período') as HTMLSelectElement;
-    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(4));
-    expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual([
-      'Pendiente', 'Rendición #7', 'Rendición #3', 'Todo el historial',
-    ]);
-    expect(select.value).toBe('pending');
-    // The first read already asks for the pending balance, and it is the only read made.
+  it('opens on Pendiente and offers the pinned anchors always on top of the closed settlements', async () => {
+    const { listings, periodCalls } = setup();
+    const trigger = await screen.findByRole('button', { name: /Período/ });
+    await waitFor(() => expect(trigger).toBeEnabled());
+    expect(trigger).toHaveAttribute('data-period-token', 'pending');
+    expect(trigger).toHaveTextContent('Pendiente');
+    expect(trigger).toHaveAttribute('id', 'purchases-period');
+    // The first read already asks for the pending balance, and it is the only listing read made.
     expect(listings()).toEqual(['/api/purchases?page=1&page_size=25&period=pending']);
+    // The period roster is its own read of the contract, not part of the listing answer.
+    expect(periodCalls()).toEqual(['/api/metrics/periods?page=1']);
+
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(4));
+    const listed = within(dialog).getAllByRole('option');
+    expect(listed.map(option => option.getAttribute('data-period-token'))).toEqual(['pending', 'all', '7', '3']);
+    expect(listed[0]).toHaveTextContent('Pendiente');
+    expect(listed[0]).toHaveTextContent('Saldo abierto');
+    expect(listed[1]).toHaveTextContent('Todo el historial');
+    expect(listed[1]).toHaveTextContent('Historial');
+    expect(listed[2]).toHaveTextContent('Rendición #7');
+    expect(listed[2]).toHaveTextContent('Cerrada');
+    expect(listed[3]).toHaveTextContent('Rendición #3');
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Mostrando 1–2 de 2');
   });
 
-  it('shows only the periods a branch without any settlement was given', async () => {
-    setup({ listing: query => json(listingBody(query, { periods: [pendingPeriod, allPeriod] })) });
-    const select = await screen.findByLabelText('Período') as HTMLSelectElement;
-    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
-    expect(within(select).getAllByRole('option').map(option => option.textContent))
-      .toEqual(['Pendiente', 'Todo el historial']);
+  it('pins En curso when the server publishes a live settlement and never offers current', async () => {
+    const { periodCalls } = setup({
+      periods: query => json(periodsPage(query, {
+        pinned: [openPeriod, pendingPeriod, allPeriod], periods: [], total: 0,
+      })),
+    });
+    const trigger = await screen.findByRole('button', { name: /Período/ });
+    await waitFor(() => expect(periodCalls()).toEqual(['/api/metrics/periods?page=1']));
+    await waitFor(() => expect(trigger).toBeEnabled());
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(3));
+    const listed = within(dialog).getAllByRole('option');
+    expect(listed.map(option => option.getAttribute('data-period-token'))).toEqual(['pending', '9', 'all']);
+    expect(listed[1]).toHaveTextContent('En curso');
+    expect(listed[2]).toHaveTextContent('Todo el historial');
+    expect(within(dialog).queryByText('Desde el último corte')).not.toBeInTheDocument();
+  });
+
+  it('offers no closed settlement when the branch has none and keeps the anchors visible', async () => {
+    const { periodCalls } = setup({
+      periods: query => json(periodsPage(query, { total: 0, periods: [] })),
+    });
+    const trigger = await screen.findByRole('button', { name: /Período/ });
+    await waitFor(() => expect(periodCalls()).toEqual(['/api/metrics/periods?page=1']));
+    await waitFor(() => expect(trigger).toBeEnabled());
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
+    await waitFor(() => expect(within(dialog).getByRole('status'))
+      .toHaveTextContent('Sin rendiciones cerradas'));
+    expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
+      .toEqual(['pending', 'all']);
+  });
+
+  it('searches closed settlements on the server and resets the history page to 1 when the period changes', async () => {
+    const { listings, periodCalls } = setup({
+      listing: query => json(listingBody(query, { total_purchases: 30 })),
+      periods: query => json(query.search === '7'
+        ? periodsPage(query, { search: query.search, total: 1, periods: [latestSettlement] })
+        : periodsPage(query)),
+    });
+    const panel = await openDocuments();
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Siguiente página' }));
+    await waitFor(() => expect(listings()).toContain('/api/purchases?page=2&page_size=25&period=pending'));
+
+    const trigger = screen.getByRole('button', { name: /Período/ });
+    await waitFor(() => expect(trigger).toBeEnabled());
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
+    const search = within(dialog).getByLabelText('Buscar período') as HTMLInputElement;
+    fireEvent.change(search, { target: { value: '7' } });
+    await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('1 coincidencias de 1'),
+      { timeout: 1500 });
+    expect(periodCalls()).toContain('/api/metrics/periods?search=7&page=1');
+    fireEvent.click(within(dialog).getByRole('option', { name: /Rendición #7/ }));
+    await waitFor(() => expect(listings())
+      .toContain('/api/purchases?page=1&page_size=25&period=7'));
   });
 
   it('reads its three numbers from the pending balance instead of the accumulated received', async () => {

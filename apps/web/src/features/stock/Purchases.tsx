@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import TransferDate from '../../shared/TransferDate';
 import HistoryPager from '../../shared/ui/HistoryPager';
+import PeriodPicker, {
+  periodOptionFromWire, type PeriodOption, type PeriodSearchPage,
+} from '../../shared/ui/PeriodPicker';
+import { createPeriodsAPI, periodsErrorMessages, periodsUnavailable, PeriodsAPIError } from '../../shared/periodsAPI';
 import { settlement, type PaymentSplit } from '../../domains/pointOfSaleModel';
 import { formatMoney, parseTypedMoney, typedMoney } from '../../shared/money';
 import {
@@ -13,7 +17,7 @@ import {
 } from './purchaseModel';
 import {
   createPurchaseAPI, PurchaseAPIError, purchaseErrorMessages, purchaseFailureIsDefinite, purchaseHistoryUnavailable,
-  purchaseModelsUnavailable, purchasePeriodToken, purchaseReceivedUnavailable, type PurchaseBalance,
+  purchaseModelsUnavailable, purchaseReceivedUnavailable, type PurchaseBalance,
   type PurchaseBalanceUsed, type PurchaseDocument, type PurchaseErrorCode, type PurchaseLastPrices,
   type PurchaseMaterial, type PurchasePeriod, type PurchaseReceived, type PurchaseTotals,
 } from './purchasesAPI';
@@ -26,6 +30,8 @@ import './stock-entry.css';
 /** The received hero tabs: the two material kinds plus the documents themselves. */
 type PurchaseTab = 'used' | 'scrap' | 'documents';
 const purchaseTabs: readonly PurchaseTab[] = ['used', 'scrap', 'documents'];
+/** The anchors of Compras, in the order the field states them: no `current` and no closed settlement. */
+const purchaseAnchorKinds = ['pending', 'open', 'all'] as const;
 
 /** The kind of line the open document is composing. */
 type DraftKind = 'used' | 'scrap';
@@ -60,7 +66,6 @@ interface ListingState {
   readonly phase: 'loading' | 'ready' | 'error';
   readonly rows: readonly PurchaseHistoryRow[];
   readonly total: number;
-  readonly periods: readonly PurchasePeriod[];
   readonly period: PurchasePeriod | null;
   readonly totals: PurchaseTotals | null;
   readonly balance: PurchaseBalance | null;
@@ -148,16 +153,29 @@ const receiptPrintStyle = `@media print {
 export default function Purchases({ csrf, branch = 'esta sucursal', location, fetcher = globalThis.fetch }: PurchasesProps) {
   const api = useMemo(() => createPurchaseAPI(fetcher), [fetcher]);
   const stockAPI = useMemo(() => createWarrantyCasesAPI(fetcher), [fetcher]);
+  const periodsAPI = useMemo(() => createPeriodsAPI(fetcher), [fetcher]);
   const [tab, setTab] = useState<PurchaseTab>('used');
   const [revision, setRevision] = useState(0);
   const [received, setReceived] = useState<ReceivedState>({ phase: 'loading', received: null, problem: purchaseReceivedUnavailable });
   const [catalog, setCatalog] = useState<CatalogState>({ models: [], materials: [], lastPrices: null, problem: '' });
   const [periodToken, setPeriodToken] = useState<string>('pending');
+  const [anchors, setAnchors] = useState<readonly PeriodOption[]>([]);
+  const [anchorsLoading, setAnchorsLoading] = useState(true);
+  const [anchorsProblem, setAnchorsProblem] = useState('');
+  const [periodsRevision, setPeriodsRevision] = useState(0);
+  const knownPeriods = useRef(new Map<string, PeriodOption>());
+  const loadPeriods = useMemo(() => async (search: string, page: number, signal?: AbortSignal):
+  Promise<PeriodSearchPage> => {
+    const answer = await periodsAPI.read(search, page, signal);
+    const options = answer.periods.map(periodOptionFromWire);
+    for (const option of options) knownPeriods.current.set(option.token, option);
+    return { total: answer.total, options };
+  }, [periodsAPI]);
   const [historyPage, setHistoryPage] = useState(1);
   const [historySize, setHistorySize] = useState(purchaseHistoryDefaultPageSize);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [listing, setListing] = useState<ListingState>({ phase: 'loading', rows: [], total: 0,
-    periods: [], period: null, totals: null, balance: null, problem: purchaseHistoryUnavailable });
+    period: null, totals: null, balance: null, problem: purchaseHistoryUnavailable });
   // The loan terms of the derived stock of used batteries: the branch's own position is the saldo of the
   // settlement minus what it lent plus what the counter got back (S24, L29).
   const [loansRevision, setLoansRevision] = useState(0);
@@ -239,6 +257,38 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
     return () => controller.abort();
   }, [api, revision]);
 
+  // The fixed anchors of Compras are the pinned entries of the branch's period list, never a period
+  // roster embedded in the listing (S5, S6): Pendiente, En curso when there is a live settlement, and
+  // Todo el historial. Current and every closed settlement are excluded from the anchors.
+  useEffect(() => {
+    // The revision counter is the refetch trigger of a retried period list read.
+    void periodsRevision;
+    const controller = new AbortController();
+    setAnchorsLoading(true);
+    setAnchorsProblem('');
+    void (async () => {
+      try {
+        const answer = await periodsAPI.read('', 1, controller.signal);
+        if (controller.signal.aborted) return;
+        const list = purchaseAnchorKinds.flatMap(kind => {
+          const period = answer.pinned.find(entry => entry.kind === kind);
+          return period === undefined ? [] : [periodOptionFromWire(period)];
+        });
+        for (const option of list) knownPeriods.current.set(option.token, option);
+        setAnchors(list);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof PeriodsAPIError && error.code === 'aborted') return;
+        setAnchors([]);
+        setAnchorsProblem(error instanceof PeriodsAPIError
+          ? periodsErrorMessages[error.code] ?? periodsUnavailable : periodsUnavailable);
+      } finally {
+        if (!controller.signal.aborted) setAnchorsLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [periodsAPI, periodsRevision]);
+
   useEffect(() => {
     // Both counters are refetch triggers: a new purchase and a retried listing. The period is one
     // read of its own, so the documents, the count and the balance always belong to one answer.
@@ -246,17 +296,17 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
     const controller = new AbortController();
     const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
     // The selector stays while a period is read; every figure waits for that same answer.
-    setListing(current => ({ phase: 'loading', rows: [], total: 0, periods: current.periods,
-      period: null, totals: null, balance: null, problem: purchaseHistoryUnavailable }));
+    setListing({ phase: 'loading', rows: [], total: 0,
+      period: null, totals: null, balance: null, problem: purchaseHistoryUnavailable });
     void (async () => {
       try {
         const answer = await api.listing(historyPage, historySize, controller.signal, periodToken);
         if (alive()) setListing({ phase: 'ready', rows: answer.purchases, total: answer.total_purchases,
-          periods: answer.periods, period: answer.period, totals: answer.totals,
+          period: answer.period, totals: answer.totals,
           balance: answer.balance, problem: '' });
       } catch {
         // An answer this client cannot trust is refused whole: no selector, no figure, no row.
-        if (alive()) setListing({ phase: 'error', rows: [], total: 0, periods: [], period: null,
+        if (alive()) setListing({ phase: 'error', rows: [], total: 0, period: null,
           totals: null, balance: null, problem: purchaseHistoryUnavailable });
       }
     })();
@@ -701,22 +751,28 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
       <div className="purchases-period">
         {listing.phase === 'error' && <p className="stock-message" role="alert">{listing.problem}
           <button type="button" onClick={() => setHistoryRevision(value => value + 1)}>Reintentar historial</button></p>}
-        {listing.phase !== 'error' && listing.periods.length === 0
+        {listing.phase !== 'error' && anchorsProblem !== '' && <p className="stock-message" role="alert">
+          {anchorsProblem}
+          <button type="button" onClick={() => setPeriodsRevision(value => value + 1)}>
+            Reintentar períodos
+          </button>
+        </p>}
+        {listing.phase !== 'error' && anchorsProblem === '' && anchorsLoading
+          && anchors.length === 0
           && <p className="stock-message" role="status">Consultando los períodos de la sucursal…</p>}
-        {listing.phase !== 'error' && listing.periods.length > 0 && <>
+        {listing.phase !== 'error' && anchors.length > 0 && <>
           <div className="page-controls">
-            <label htmlFor="purchases-period">Período</label>
-            <select id="purchases-period" value={periodToken}
-              onChange={event => {
-                const chosen = event.target.value;
-                // Only a period this server published can be asked for.
-                if (!listing.periods.some(entry => purchasePeriodToken(entry) === chosen)) return;
+            <PeriodPicker id="purchases-period" label="Período"
+              value={periodToken} anchors={anchors} loadPage={loadPeriods}
+              selectedOption={listing.period === null ? undefined : periodOptionFromWire(listing.period)}
+              disabled={listing.phase === 'loading'} title="Elegir período"
+              subtitle={`Compras · ${branch}`}
+              onChange={chosen => {
+                // Only a period the picker offered can be asked for.
+                if (!knownPeriods.current.has(chosen)) return;
                 setHistoryPage(1);
                 setPeriodToken(chosen);
-              }}>
-              {listing.periods.map(entry => <option key={purchasePeriodToken(entry)}
-                value={purchasePeriodToken(entry)}>{entry.label}</option>)}
-            </select>
+              }} />
             {/* One line, in words, never a tooltip: which period is on screen, whether it is closed
                 and where it was cut. Nothing on this page is a total of an unnamed period. */}
             <p className="stock-hint" role="status">

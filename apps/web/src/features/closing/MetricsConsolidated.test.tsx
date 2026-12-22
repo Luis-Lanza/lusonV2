@@ -9,7 +9,6 @@ const json = (body: string, status = 200, type = 'application/json') =>
 // branch, its state and the settlement the read came from and no number of its own (S4, S10).
 const closedPeriod = { kind: 'settlement', closing_id: 4, from: '2026-10-20T12:00:00Z',
   to: '2026-11-01T12:00:00Z', label: 'Rendición #4' };
-const allPeriod = { kind: 'all', closing_id: null, from: null, to: null, label: 'Todo el historial' };
 // The range period as the server publishes it: the two instants of the window -- the midnight and the last
 // second of the day in Bolivia, which fall on another day in UTC -- and the label of the days those instants
 // cover in Bolivia (S1, S3).
@@ -35,12 +34,12 @@ const today = { since: '2026-11-01T12:00:00Z', opening: '0.00', sales: '1000.00'
 const fundToday = { since: '2026-11-01T12:00:00Z', opening: '0.00', purchases: '200.00',
   effective: '-200.00', balance: '-200.00', documents: 1, used_units: 3, scrap_milli: 1500 };
 
-const settlementAnswer = () => ({ periods: [closedPeriod, allPeriod], period: closedPeriod,
+const settlementAnswer = () => ({ period: closedPeriod,
   source: 'settlement', sales, cash, fund, materials, top_models: topModels, stock, today,
   fund_today: fundToday });
 // The administrator's calendar window: one period, its own origin, and no drawer, envelope or sheet --
 // the three are null, which is the honest reading of a window nobody counted (S5b, S9).
-const rangeAnswer = () => ({ periods: [rangePeriod], period: rangePeriod, source: 'range',
+const rangeAnswer = () => ({ period: rangePeriod, source: 'range',
   sales: { ...sales, commission: '0.00' }, cash: null, fund: null, materials: null,
   top_models: topModels, stock, today, fund_today: fundToday });
 
