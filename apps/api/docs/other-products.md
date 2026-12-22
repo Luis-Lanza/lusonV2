@@ -47,8 +47,8 @@ and the detail, and the two optional blocks carry the kind's own attributes:
   "fields": [ { "name": "volumen en L", "kind": "number", "unit": "L", "number": "5" } ] }
 ```
 
-For a battery: `kind` `"battery"`, `name` `"CAR · NS40ZL"`, `detail` `"35 Ah · L"`,
-`battery` `{ "brand": "CAR", "model": "NS40ZL", "capacity_ah": "35",
+For a battery: `kind` `"battery"`, `name` `"TOYO · NS40ZL"`, `detail` `"40 Ah · L"`,
+`battery` `{ "brand": "TOYO", "model": "NS40ZL", "capacity_ah": "40",
 "polarity": "L" }` and `fields` `null`. A product always carries a non-null
 `fields` array and a `null` `battery`.
 

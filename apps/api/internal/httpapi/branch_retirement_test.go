@@ -31,7 +31,7 @@ func branchRetirementDirectory(t *testing.T, f *t5Fixture) string {
 }
 func branchRetirementCreate(t *testing.T, f *t5Fixture) {
 	t.Helper()
-	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches", `{"name":"Sucursal Retiro"}`), 201, "{\"id\":4,\"name\":\"Sucursal Retiro\"}\n")
+	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches", `{"name":"Sucursal Retiro"}`), 201, "{\"id\":8,\"name\":\"Sucursal Retiro\"}\n")
 }
 func branchRetirementBlocked(t *testing.T, f *t5Fixture, path, code string) {
 	t.Helper()
@@ -48,12 +48,12 @@ func TestBranchRetirementSuccess(t *testing.T) {
 	original := branchRetirementDirectory(t, f)
 	accounts, stock := f.accounts(), f.oldInventory()
 	branchRetirementCreate(t, f)
-	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 204, "")
 	if branchRetirementDirectory(t, f) != original || !reflect.DeepEqual(f.accounts(), accounts) || f.oldInventory() != stock {
 		t.Fatal("retirement must omit only target and preserve surviving DTOs/accounts/stock")
 	}
 	before := f.snapshot()
-	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 204, "")
 	t5Error(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/99", ""), 404, "not_found")
 	t5Error(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/1", ""), 403, "forbidden")
 	if f.snapshot() != before {
@@ -66,15 +66,15 @@ func TestBranchRetirementAssignedUsers(t *testing.T) {
 	f := t5Setup(t)
 	original := branchRetirementDirectory(t, f)
 	branchRetirementCreate(t, f)
-	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"location_id":4}`), 204, "")
-	branchRetirementBlocked(t, f, "/api/admin/branches/4", "branch_has_users")
+	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"location_id":8}`), 204, "")
+	branchRetirementBlocked(t, f, "/api/admin/branches/8", "branch_has_users")
 	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"enabled":false}`), 204, "")
-	if list := f.accounts(); len(list) != 3 || list[1].Enabled || list[1].LocationID != 4 {
+	if list := f.accounts(); len(list) != 3 || list[1].Enabled || list[1].LocationID != 8 {
 		t.Fatal("disabled assigned user fixture")
 	}
-	branchRetirementBlocked(t, f, "/api/admin/branches/4", "branch_has_users")
+	branchRetirementBlocked(t, f, "/api/admin/branches/8", "branch_has_users")
 	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/accounts/2", ""), 204, "")
-	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 204, "")
 	if branchRetirementDirectory(t, f) != original {
 		t.Fatal("eligible branch stayed in directory")
 	}
@@ -100,17 +100,17 @@ func TestBranchRetirementPendingHistory(t *testing.T) {
 	f := t5Setup(t)
 	original := branchRetirementDirectory(t, f)
 	branchRetirementCreate(t, f)
-	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"location_id":4}`), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"location_id":8}`), 204, "")
 	token := retirementLogin(t, f, 1)
 	// Seed warehouse variant 1 has 18 available; this requests just 2.
 	t8Stock(t, f, 1, 18, 0)
-	t8Stock(t, f, 4, 0, 0)
+	t8Stock(t, f, 8, 0, 0)
 	created := t8Decode(t, f.request(token, "POST", "/api/transfers", t8Body("request_stock", 1, "branch-retirement-pending-01")), 201)
-	if created.Status != "pending" || created.Origin != 1 || created.Destination != 4 || len(created.Activity) != 1 {
+	if created.Status != "pending" || created.Origin != 1 || created.Destination != 8 || len(created.Activity) != 1 {
 		t.Fatal("pending request fixture")
 	}
 	actor := created.Activity[0]
-	if actor.Action != "create" || actor.Actor.AccountID != "2" || actor.Actor.Username != f.creds[1].Username || actor.Actor.DisplayName != "Persona" || actor.LocationID != 4 || actor.LocationName != "Sucursal Retiro" {
+	if actor.Action != "create" || actor.Actor.AccountID != "2" || actor.Actor.Username != f.creds[1].Username || actor.Actor.DisplayName != "Persona" || actor.LocationID != 8 || actor.LocationName != "Sucursal Retiro" {
 		t.Fatal("creation personal actor/location snapshot")
 	}
 	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/accounts/2", ""), 204, "")
@@ -119,9 +119,9 @@ func TestBranchRetirementPendingHistory(t *testing.T) {
 	if beforeDetail.Code != 200 {
 		t.Fatal("warehouse pending detail unavailable")
 	}
-	branchRetirementBlocked(t, f, "/api/admin/branches/4", "branch_has_pending_operations")
+	branchRetirementBlocked(t, f, "/api/admin/branches/8", "branch_has_pending_operations")
 	t5Exact(t, f.request(f.tokens[0], "GET", path, ""), 200, beforeDetail.Body.String())
-	t8Stock(t, f, 4, 0, 0)
+	t8Stock(t, f, 8, 0, 0)
 	rejected := t8Decode(t, f.request(f.tokens[0], "POST", path+"/reject", "{}"), 200)
 	if rejected.Status != "rejected" || rejected.ID != created.ID || len(rejected.Activity) != 2 || !reflect.DeepEqual(rejected.Activity[0], actor) {
 		t.Fatal("resolution changed immutable creation evidence")
@@ -138,7 +138,7 @@ func TestBranchRetirementPendingHistory(t *testing.T) {
 	if history.Code != 200 || json.Unmarshal(history.Body.Bytes(), &page) != nil || page.Total != "1" || len(page.Records) != 1 || page.Records[0].ID != created.ID {
 		t.Fatal("resolved history membership")
 	}
-	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 204, "")
 	if branchRetirementDirectory(t, f) != original {
 		t.Fatal("resolved branch not omitted")
 	}

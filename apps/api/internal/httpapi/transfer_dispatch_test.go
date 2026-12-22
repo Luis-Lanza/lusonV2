@@ -11,7 +11,7 @@ import (
 	"luson/api/internal/transfers"
 )
 
-// dispatchProof accepts a new fixture baseline only after proving all 570
+// dispatchProof accepts a new fixture baseline only after proving all 1099
 // balances, unchanged items/other allocations and the exact consumed ownership.
 func dispatchProof(t *testing.T, f *transferHTTPFixture, approved transferDTO) func(*httptest.ResponseRecorder) {
 	t.Helper()

@@ -168,7 +168,7 @@ func TestW01DirectShipmentHTTPGuards(t *testing.T) {
 			expectTransferError(t, f.request(t, branch, "POST", "/api/transfers", cart), 403, "forbidden")
 		})
 	}
-	for _, destination := range []int{1, 4} {
+	for _, destination := range []int{1, 8} {
 		t.Run(fmt.Sprintf("invalid_destination_%d", destination), func(t *testing.T) {
 			cart := strings.Replace(body, `"counterparty_location_id":2`, fmt.Sprintf(`"counterparty_location_id":%d`, destination), 1)
 			expectTransferError(t, f.request(t, 1, "POST", "/api/transfers", cart), 400, "invalid_request")

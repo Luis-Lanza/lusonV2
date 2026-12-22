@@ -35,7 +35,7 @@ import (
 //
 // This test creates the product through the real catalog route and then asks the
 // real point of sale five different pages of the seeded catalogue. It pins the
-// whole observable contract of the sweep: the total stays the batteries' own 190,
+// whole observable contract of the sweep: the total stays the batteries' own 152,
 // no served row lacks its brand or model, and the product's own name matches
 // nothing.
 
@@ -185,7 +185,7 @@ func (f *catalogKindFixture) assertBatteryOnly(t *testing.T, window string, tota
 
 func TestSellableCatalogueStaysBatteryOnly(t *testing.T) {
 	f := newCatalogKindFixture(t)
-	const seededVariants = 190 // every battery of the catalogue has two polarities
+	const seededVariants = 152 // every battery of the catalogue has two polarities
 	// The counter paginates, so the product is reachable from several windows: the
 	// last page is where an extra variant of the table would land.
 	windows := []string{

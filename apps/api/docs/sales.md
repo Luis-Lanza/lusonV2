@@ -352,7 +352,7 @@ branch is not found either. A query string on this read is `400 invalid_request`
  "customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123","address":"Av. Colón 1234"},
  "total":"192000.00",
  "created_at":"2026-11-04T23:35:02Z",
- "lines":[{"variant_id":1,"catalog_entry_id":1,"brand":"CAR","model":"NS40ZL",
+ "lines":[{"variant_id":1,"catalog_entry_id":1,"brand":"TOYO","model":"NS40ZL",
   "capacity_ah":"35","polarity":"L","quantity":2,"unit_price":"96000.00",
   "min_price":"85000.00",
   "units":[{"serial_number":"ABC123","warranty_months":12},
@@ -529,13 +529,13 @@ GET /api/sales/sellable?search=&brand=&capacity=&polarity=&page=&page_size=&kind
 * The term is not a filter here: `warranty_months` is an unknown key and is refused.
 
 ```json
-{"page":1,"page_size":10,"total_variants":190,
- "items":[{"variant_id":1,"catalog_entry_id":1,"brand":"CAR","model":"NS40ZL",
-   "capacity_ah":"35","polarity":"L","sellable":true,
+{"page":1,"page_size":10,"total_variants":152,
+ "items":[{"variant_id":1,"catalog_entry_id":1,"brand":"TOYO","model":"NS40ZL",
+   "capacity_ah":"40","polarity":"L","sellable":true,
    "suggested_price":"96000.00","min_price":"85000.00",
    "existing":12,"reserved":2,"available":10},
-  {"variant_id":3,"catalog_entry_id":2,"brand":"TOYO","model":"NS40ZL",
-   "capacity_ah":"35","polarity":"L","sellable":false,
+  {"variant_id":3,"catalog_entry_id":2,"brand":"TOYO","model":"NS60L",
+   "capacity_ah":"45","polarity":"L","sellable":false,
    "suggested_price":null,"min_price":null,
    "existing":7,"reserved":1,"available":6}]}
 ```

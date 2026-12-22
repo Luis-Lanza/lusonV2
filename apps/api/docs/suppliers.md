@@ -119,7 +119,7 @@ assigning or picking a retired supplier is refused as described below.
 { "id": 2, "name": "Distribuidora Norte", "contact": "555-1234", "retired": false,
   "offers": [
     { "catalog_entry_id": 5, "kind": "battery",
-      "brand": "CAR", "model": "N120", "capacity_ah": "120" },
+      "brand": "TOYO", "model": "N120", "capacity_ah": "120" },
     { "catalog_entry_id": 113, "kind": "other", "name": "Agua acidulada" } ],
   "kinds": ["battery", "other"] }
 ```
@@ -160,7 +160,7 @@ entries a supplier can be assigned:
 ```json
 { "entries": [
     { "catalog_entry_id": 5, "kind": "battery",
-      "brand": "CAR", "model": "N120", "capacity_ah": "120" },
+      "brand": "TOYO", "model": "N120", "capacity_ah": "120" },
     { "catalog_entry_id": 113, "kind": "other", "name": "Agua acidulada" } ],
   "page_size": 50, "total_entries": 96 }
 ```
@@ -189,8 +189,8 @@ reads, plus the current stock of each variant in the warehouse:
 
 ```json
 { "items": [
-    { "variant_id": 9, "kind": "battery", "name": "CAR · N120", "detail": "120 Ah · L",
-      "battery": { "brand": "CAR", "model": "N120", "capacity_ah": "120", "polarity": "L" },
+    { "variant_id": 9, "kind": "battery", "name": "TOYO · N120", "detail": "120 Ah · L",
+      "battery": { "brand": "TOYO", "model": "N120", "capacity_ah": "120", "polarity": "L" },
       "fields": null, "catalog_entry_id": 5, "stock": 7 },
     { "variant_id": 227, "kind": "other", "name": "Agua acidulada",
       "detail": "Agua acidulada", "battery": null, "fields": [], "catalog_entry_id": 113,

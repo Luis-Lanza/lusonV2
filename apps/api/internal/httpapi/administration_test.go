@@ -138,7 +138,7 @@ func (f *t5Fixture) create(user string, location int, password string) t5Account
 func TestT5Directory(t *testing.T) {
 	f := t5Setup(t)
 	t5Exact(t, f.request(f.tokens[0], "GET", "/api/admin/accounts", ""), 200, "[{\"id\":\"1\",\"username\":\"operator_0\",\"display_name\":\"Persona\",\"location_id\":1,\"enabled\":true,\"must_change_password\":false},{\"id\":\"2\",\"username\":\"operator_1\",\"display_name\":\"Persona\",\"location_id\":2,\"enabled\":true,\"must_change_password\":false},{\"id\":\"3\",\"username\":\"operator_2\",\"display_name\":\"Persona\",\"location_id\":3,\"enabled\":true,\"must_change_password\":false}]\n")
-	t5Exact(t, f.request(f.tokens[0], "GET", "/api/admin/branches", ""), 200, "[{\"id\":1,\"name\":\"Almacén\"},{\"id\":2,\"name\":\"Sucursal A\"},{\"id\":3,\"name\":\"Sucursal B\"}]\n")
+	t5Exact(t, f.request(f.tokens[0], "GET", "/api/admin/branches", ""), 200, "[{\"id\":1,\"name\":\"Almacén\"},{\"id\":2,\"name\":\"SUC 1\"},{\"id\":3,\"name\":\"SUC 2\"},{\"id\":4,\"name\":\"SUC 3\"},{\"id\":5,\"name\":\"SUC 4\"},{\"id\":6,\"name\":\"SUC 5\"},{\"id\":7,\"name\":\"SUC 6\"}]\n")
 	// Existing session identity and branch-scoped inventory remain available.
 	if w := f.request(f.tokens[1], "GET", "/api/auth/session", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"account_id":2`) {
 		t.Fatal("session preservation")
@@ -359,13 +359,13 @@ func TestT5NewBranch(t *testing.T) {
 	}
 	defer warehouse.Close()
 	t5Event(t, warehouse, realtime.Resync)
-	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches", `{"name":"Sucursal Nueva"}`), 201, "{\"id\":4,\"name\":\"Sucursal Nueva\"}\n")
-	a := f.create("branch_four", 4, "private-password-four")
-	if a.ID != "4" || a.LocationID != 4 {
+	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches", `{"name":"Sucursal Nueva"}`), 201, "{\"id\":8,\"name\":\"Sucursal Nueva\"}\n")
+	a := f.create("branch_four", 8, "private-password-four")
+	if a.ID != "4" || a.LocationID != 8 {
 		t.Fatal("coincident independent IDs")
 	}
 	t5Event(t, warehouse, realtime.Inventory)
-	branch, err := broker.Subscribe(4)
+	branch, err := broker.Subscribe(8)
 	if err != nil {
 		t.Fatal("new realtime audience", err)
 	}
@@ -373,7 +373,7 @@ func TestT5NewBranch(t *testing.T) {
 	t5Event(t, branch, realtime.Resync)
 	seen := map[int]bool{}
 	for page := 1; page <= 4; page++ {
-		w := f.request(f.tokens[0], "GET", fmt.Sprintf("/api/inventory?location_id=4&page_size=50&page=%d", page), "")
+		w := f.request(f.tokens[0], "GET", fmt.Sprintf("/api/inventory?location_id=8&page_size=50&page=%d", page), "")
 		if w.Code != 200 || len(w.Result().Cookies()) != 0 {
 			t.Fatalf("inventory: %d %s", w.Code, w.Body.String())
 		}
@@ -381,7 +381,7 @@ func TestT5NewBranch(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &stock); err != nil {
 			t.Fatal(err)
 		}
-		if stock.TotalVariants != 190 || stock.Location.ID != 4 {
+		if stock.TotalVariants != 152 || stock.Location.ID != 8 {
 			t.Fatal("catalog cardinality/location")
 		}
 		for _, item := range stock.Items {
@@ -391,7 +391,7 @@ func TestT5NewBranch(t *testing.T) {
 			seen[item.VariantID] = true
 		}
 	}
-	if len(seen) != 190 {
+	if len(seen) != 152 {
 		t.Fatal("incomplete branch catalog")
 	}
 	if f.oldInventory() != oldStock || f.request(f.tokens[0], "GET", "/api/transfers/counts", "").Body.String() != oldCounts {
@@ -399,7 +399,7 @@ func TestT5NewBranch(t *testing.T) {
 	}
 	metadata := f.request(f.tokens[0], "GET", "/api/inventory/metadata", "")
 	var meta inventory.Metadata
-	if metadata.Code != 200 || json.Unmarshal(metadata.Body.Bytes(), &meta) != nil || len(meta.Locations) != 4 || meta.Locations[3].ID != 4 {
+	if metadata.Code != 200 || json.Unmarshal(metadata.Body.Bytes(), &meta) != nil || len(meta.Locations) != 8 || meta.Locations[7].ID != 8 {
 		t.Fatal("new branch metadata")
 	}
 	// Complete the temporary password via the existing public service.
@@ -424,7 +424,7 @@ func TestT5NewBranch(t *testing.T) {
 func (f *t5Fixture) oldInventory() string {
 	f.t.Helper()
 	var result string
-	for location := 1; location <= 3; location++ {
+	for location := 1; location <= 7; location++ {
 		for page := 1; page <= 4; page++ {
 			w := f.request(f.tokens[0], "GET", fmt.Sprintf("/api/inventory?location_id=%d&page_size=50&page=%d", location, page), "")
 			if w.Code != 200 || len(w.Result().Cookies()) != 0 {
@@ -474,19 +474,19 @@ func TestT5BranchFoundingStatesItsNameOnly(t *testing.T) {
 	// The founding it admits is a branch born at zero: the creation calls the house seam
 	// with the canonical zeroes (S4), so neither book receives a row for it.
 	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches",
-		`{"name":"Sucursal Nueva"}`), 201, "{\"id\":4,\"name\":\"Sucursal Nueva\"}\n")
-	if cash, fund := f.branchBalances(4); cash != "0.00" || fund != "0.00" {
+		`{"name":"Sucursal Nueva"}`), 201, "{\"id\":8,\"name\":\"Sucursal Nueva\"}\n")
+	if cash, fund := f.branchBalances(8); cash != "0.00" || fund != "0.00" {
 		t.Fatalf("a branch is born at zero, got %s and %s", cash, fund)
 	}
 	var movements, ledgers int
 	if err := f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM branch_cash_movements
-         WHERE branch_location_id=4) + (SELECT count(*) FROM branch_fund_movements
-         WHERE branch_location_id=4)`).Scan(&movements); err != nil || movements != 0 {
+         WHERE branch_location_id=8) + (SELECT count(*) FROM branch_fund_movements
+         WHERE branch_location_id=8)`).Scan(&movements); err != nil || movements != 0 {
 		t.Fatalf("a founding writes no movement of either book, got %d rows: %v", movements, err)
 	}
 	if err := f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM branch_cash_ledger
-         WHERE branch_location_id=4) + (SELECT count(*) FROM purchase_fund_ledger
-         WHERE branch_location_id=4)`).Scan(&ledgers); err != nil || ledgers != 0 {
+         WHERE branch_location_id=8) + (SELECT count(*) FROM purchase_fund_ledger
+         WHERE branch_location_id=8)`).Scan(&ledgers); err != nil || ledgers != 0 {
 		t.Fatalf("a founding writes no row of either ledger, got %d rows: %v", ledgers, err)
 	}
 }
@@ -663,8 +663,13 @@ func (f *t5Fixture) balances() []t5Balance {
 	if err := d.Decode(&rows); err != nil || d.More() {
 		f.t.Fatalf("the balance panel is a closed set of keys: %v %s", err, w.Body.String())
 	}
-	if len(rows) != 2 || rows[0].BranchID != 2 || rows[1].BranchID != 3 {
+	if len(rows) != 6 {
 		f.t.Fatalf("one row per live branch, ordered by identity: %+v", rows)
+	}
+	for i, row := range rows {
+		if row.BranchID != 2+i {
+			f.t.Fatalf("one row per live branch, ordered by identity: %+v", rows)
+		}
 	}
 	return rows
 }
@@ -768,7 +773,9 @@ func TestT5BranchBalanceIsTheDrawersExpectation(t *testing.T) {
 	// about to change instead of presenting it as settled (S8).
 	f.freeze(2)
 	rows = f.balances()
-	if !rows[0].Frozen || rows[1].Frozen {
-		t.Fatalf("only the branch being counted is frozen, got %+v", rows)
+	for i, row := range rows {
+		if (i == 0) != row.Frozen {
+			t.Fatalf("only the branch being counted is frozen, got %+v", rows)
+		}
 	}
 }

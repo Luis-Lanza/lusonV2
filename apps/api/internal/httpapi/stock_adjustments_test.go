@@ -1784,7 +1784,7 @@ func TestStockAdjustmentHTTPCatalog(t *testing.T) {
 	f := stockAdjustmentFixture(t)
 	// The literal catalogue route is never captured by the {id} pattern.
 	page := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog", "")))
-	if page.Page != 1 || page.PageSize != 25 || page.TotalVariants != 190 || len(page.Items) != 25 {
+	if page.Page != 1 || page.PageSize != 25 || page.TotalVariants != 152 || len(page.Items) != 25 {
 		t.Fatal("the catalogue must report the blind capture page")
 	}
 	catalogue := f.catalogue(t)
@@ -1812,7 +1812,7 @@ func TestStockAdjustmentHTTPCatalog(t *testing.T) {
 		}
 	}
 	right := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog?polarity=R&page_size=50", "")))
-	if right.TotalVariants != 95 || len(right.Items) != 50 {
+	if right.TotalVariants != 76 || len(right.Items) != 50 {
 		t.Fatal("the polarity filter must answer the matching variants only")
 	}
 	for _, item := range right.Items {
@@ -1838,12 +1838,12 @@ func TestStockAdjustmentHTTPCatalog(t *testing.T) {
 	}
 	// Pagination is canonical and stable.
 	second := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog?page=2&page_size=50", "")))
-	if second.Page != 2 || second.PageSize != 50 || second.TotalVariants != 190 || len(second.Items) != 50 ||
+	if second.Page != 2 || second.PageSize != 50 || second.TotalVariants != 152 || len(second.Items) != 50 ||
 		int64(second.Items[0].VariantID) != catalogue[50].variant {
 		t.Fatal("a second catalogue page must start at the next variant")
 	}
 	beyond := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog?page=1000000", "")))
-	if len(beyond.Items) != 0 || beyond.TotalVariants != 190 {
+	if len(beyond.Items) != 0 || beyond.TotalVariants != 152 {
 		t.Fatal("a page beyond the last one must be empty and keep the total")
 	}
 	// The catalogue keeps serving the capture after a document is applied: it never
@@ -1851,7 +1851,7 @@ func TestStockAdjustmentHTTPCatalog(t *testing.T) {
 	one, _ := f.balance(t, 1)
 	f.create(t, fmt.Sprintf(`{"operation_key":"http-adjustment-catalogue-01","reason":"conteo físico","lines":[{"variant_id":1,"counted_quantity":%d}]}`, one+5))
 	after := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog", "")))
-	if after.TotalVariants != 190 || len(after.Items) != 25 {
+	if after.TotalVariants != 152 || len(after.Items) != 25 {
 		t.Fatal("the catalogue must keep answering the same variants")
 	}
 }
@@ -1958,25 +1958,30 @@ func TestStockAdjustmentHTTPCatalogOtherProducts(t *testing.T) {
 	variant := seedOtherProduct(t, f.ctx, f.p, "Agua acidulada", "volumen en L", "L", "5")
 	// The default catalogue stays battery-only, byte for byte the answer that
 	// predates the product.
-	if page := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog", ""))); page.TotalVariants != 190 {
+	if page := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog", ""))); page.TotalVariants != 152 {
 		t.Fatalf("the default catalogue must stay battery-only: %d", page.TotalVariants)
 	}
 	all := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog?kind=all&page_size=50", "")))
-	if all.TotalVariants != 191 {
+	if all.TotalVariants != 158 {
 		t.Fatalf("the all-kinds catalogue must count both kinds: %d", all.TotalVariants)
 	}
 	products := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog?kind=other", "")))
-	if products.TotalVariants != 1 || len(products.Items) != 1 {
-		t.Fatalf("the product picker must answer the only product: %+v", products.TotalVariants)
+	if products.TotalVariants != 6 || len(products.Items) != 6 {
+		t.Fatalf("the product picker must answer the seeded catalogue and the created product: %+v", products.TotalVariants)
 	}
-	item := products.Items[0]
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		if row := products.Items[i]; row.Kind != catalog.OtherKind || row.Name != want || len(row.Fields) != 0 {
+			t.Fatalf("seeded product %d mismatch: %+v", i, row)
+		}
+	}
+	item := products.Items[5]
 	if int64(item.VariantID) != variant || item.Kind != catalog.OtherKind || item.Name != "Agua acidulada" ||
 		item.Detail != "volumen en L: 5 L" || item.Battery != nil || len(item.Fields) != 1 ||
 		item.Fields[0].Name != "volumen en L" || item.Fields[0].Number == nil || *item.Fields[0].Number != "5" {
 		t.Fatalf("the product catalogue item must carry its identity: %+v", item)
 	}
 	// An explicit battery state is the default answer.
-	if battery := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog?kind=battery", ""))); battery.TotalVariants != 190 {
+	if battery := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog?kind=battery", ""))); battery.TotalVariants != 152 {
 		t.Fatal("the explicit battery state must answer the default catalogue")
 	}
 	for name, query := range map[string]string{
@@ -2065,13 +2070,13 @@ func TestStockAdjustmentHTTPBranchLocation(t *testing.T) {
 		`{"operation_key":"http-branch-reverse-0002","reason":"conteo mal tomado"}`), 404, "not_found")
 	// The capture catalogue is the actor's own ledger of variants: one balance row is dropped
 	// from the branch's ledger only, and the two answers cannot be the same list.
-	if _, err := f.p.Exec(f.ctx, "DELETE FROM inventory_balances WHERE location_id=2 AND variant_id=190"); err != nil {
+	if _, err := f.p.Exec(f.ctx, "DELETE FROM inventory_balances WHERE location_id=2 AND variant_id=152"); err != nil {
 		t.Fatal("the branch balance row could not be dropped")
 	}
-	if branch := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog", ""))); branch.TotalVariants != 190 {
-		t.Fatalf("the warehouse catalogue must keep its own 190 variants: %d", branch.TotalVariants)
+	if branch := stockAdjustmentCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/stock-adjustments/catalog", ""))); branch.TotalVariants != 152 {
+		t.Fatalf("the warehouse catalogue must keep its own 152 variants: %d", branch.TotalVariants)
 	}
-	if branch := stockAdjustmentCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/stock-adjustments/catalog", ""))); branch.TotalVariants != 189 {
+	if branch := stockAdjustmentCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/stock-adjustments/catalog", ""))); branch.TotalVariants != 151 {
 		t.Fatalf("the branch catalogue must be the branch's own ledger: %d", branch.TotalVariants)
 	}
 }

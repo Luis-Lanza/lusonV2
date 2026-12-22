@@ -227,7 +227,7 @@ GET /api/wholesale/sales/{id}
  "total":"96000.00","collected_at_issue":"0.00","collected":"0.00","balance":"96000.00",
  "issued_at":"2026-11-04T10:00:00Z","issued_by":{"account_id":1,"display_name":"Almacén"},
  "cancelled_at":null,"cancellation_motive":"",
- "lines":[{"variant_id":18,"catalog_entry_id":9,"brand":"CAR","model":"NS40ZL",
+ "lines":[{"variant_id":17,"catalog_entry_id":9,"brand":"TOYO","model":"90D31",
   "capacity_ah":"35","polarity":"L","quantity":2,"unit_price":"96000.00",
   "subtotal":"192000.00"}],
  "collections":[]}

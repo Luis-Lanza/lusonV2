@@ -263,7 +263,7 @@ func TestWholesalePriceMatrixShape(t *testing.T) {
 	if err != nil {
 		t.Fatalf("wholesale read failed: %v", err)
 	}
-	if empty.Page != 1 || empty.PageSize != 10 || empty.Total != 95 || len(empty.Rows) != 10 {
+	if empty.Page != 1 || empty.PageSize != 10 || empty.Total != 76 || len(empty.Rows) != 10 {
 		t.Fatalf("the wholesale page does not match the frozen contract: %+v", empty)
 	}
 	first := empty.Rows[0]
@@ -302,7 +302,7 @@ func TestWholesalePriceMatrixShape(t *testing.T) {
 	}
 	// A page beyond the last one is legitimately empty and keeps the total.
 	last, err := s.WholesaleMatrix(ctx, warehouse(), pricing.WholesaleQuery{Page: 1_000_000, PageSize: 50})
-	if err != nil || last.Rows == nil || len(last.Rows) != 0 || last.Total != 95 {
+	if err != nil || last.Rows == nil || len(last.Rows) != 0 || last.Total != 76 {
 		t.Fatal("an empty wholesale page must be non-null and keep the total")
 	}
 }
@@ -320,9 +320,9 @@ func TestWholesalePriceMatrixFilters(t *testing.T) {
 	}
 	for _, size := range []int{10, 25, 50} {
 		seen := map[int64]bool{}
-		for index := 1; (index-1)*size < 95; index++ {
+		for index := 1; (index-1)*size < 76; index++ {
 			page, err := s.WholesaleMatrix(ctx, warehouse(), pricing.WholesaleQuery{Page: index, PageSize: size})
-			if err != nil || page.Total != 95 || page.Page != index || page.PageSize != size {
+			if err != nil || page.Total != 76 || page.Page != index || page.PageSize != size {
 				t.Fatalf("wholesale pagination contract failed for size %d", size)
 			}
 			for i, item := range page.Rows {
@@ -333,7 +333,7 @@ func TestWholesalePriceMatrixFilters(t *testing.T) {
 				seen[id] = true
 			}
 		}
-		if len(seen) != 95 {
+		if len(seen) != 76 {
 			t.Fatalf("wholesale pagination of size %d lost a battery", size)
 		}
 	}

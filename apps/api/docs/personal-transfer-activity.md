@@ -14,7 +14,7 @@ to see their personal authors. No new endpoint, query option or role is added.
   "action": "accept",
   "actor": {"account_id": "20", "username": "ana", "display_name": "Ana"},
   "location_id": 2,
-  "location_name": "Sucursal A",
+  "location_name": "SUC 1",
   "recorded_at": "2026-04-02T12:34:56.123456789Z",
   "variant_id": 1
 }

@@ -14,7 +14,7 @@ import (
 func TestT3LoginLifecycleRace(t *testing.T) {
 	for _, mutation := range []string{"reset", "disable", "reassign"} {
 		t.Run(mutation, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			p := testpg.Open(t)
 			if err := bootstrap.Initialize(ctx, p, config.LocalTrial); err != nil {

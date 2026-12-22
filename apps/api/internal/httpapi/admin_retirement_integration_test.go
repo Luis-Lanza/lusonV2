@@ -59,7 +59,7 @@ func d6Overlap(t *testing.T, f *t5Fixture, retireFirst bool, route, body string)
 			defer wg.Done()
 			token, verb, path, input := sibling, "POST", route, body
 			if index == 0 {
-				token, verb, path, input = live, "DELETE", "/api/admin/branches/4", ""
+				token, verb, path, input = live, "DELETE", "/api/admin/branches/8", ""
 			}
 			r := httptest.NewRequest(verb, path, strings.NewReader(input)).WithContext(ctx)
 			r.Header.Set("Content-Type", "application/json")
@@ -118,7 +118,7 @@ func d6Overlap(t *testing.T, f *t5Fixture, retireFirst bool, route, body string)
 	return out[0], out[1]
 }
 
-const d6Create = `{"kind":"direct_shipment","counterparty_location_id":4,"retry_key":"d6-zero-credit-create","items":[{"variant_id":1,"quantity":"1"}]}`
+const d6Create = `{"kind":"direct_shipment","counterparty_location_id":8,"retry_key":"d6-zero-credit-create","items":[{"variant_id":1,"quantity":"1"}]}`
 const d6Return = `{"kind":"send_to_warehouse","counterparty_location_id":1,"retry_key":"d6-return-create-001","items":[{"variant_id":1,"quantity":"1"}]}`
 
 // seedLegacyCount records one historical count operation through the retained SQL
@@ -163,18 +163,18 @@ func TestD6RetirementOverlappedWinners(t *testing.T) {
 				if !reflect.DeepEqual(after[1:], before[1:]) {
 					t.Fatal("losing fresh write created public evidence")
 				}
-				if strings.Contains(branchRetirementDirectory(t, f), `"id":4`) {
+				if strings.Contains(branchRetirementDirectory(t, f), `"id":8`) {
 					t.Fatal("retired branch remains selectable")
 				}
-				t5Error(t, f.request(f.tokens[0], "GET", "/api/inventory?location_id=4", ""), 404, "not_found")
+				t5Error(t, f.request(f.tokens[0], "GET", "/api/inventory?location_id=8", ""), 404, "not_found")
 				return
 			}
 			t5Error(t, retirement, 409, "branch_has_pending_operations")
-			if !strings.Contains(branchRetirementDirectory(t, f), `"id":4`) {
+			if !strings.Contains(branchRetirementDirectory(t, f), `"id":8`) {
 				t.Fatal("blocked retirement hid branch")
 			}
 			r := t8Decode(t, write, 201)
-			if r.Status != "approved" || r.Origin != 1 || r.Destination != 4 || len(r.Activity) != 1 {
+			if r.Status != "approved" || r.Origin != 1 || r.Destination != 8 || len(r.Activity) != 1 {
 				t.Fatal("winning creation state")
 			}
 			path := "/api/transfers/" + r.ID
@@ -206,8 +206,8 @@ func TestD6RetirementOverlappedWinners(t *testing.T) {
 		t8Stock(t, f, 1, 18, 0)
 		seedLegacyCount(t, f, strings.TrimPrefix(path, "/api/transfers/"), 1, 1, "propose", "d6-recorded-proposal", 0, int64(1), "recount")
 		before := d6Observe(t, f, path)
-		t5Error(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 409, "branch_has_pending_operations")
-		if !strings.Contains(branchRetirementDirectory(t, f), `"id":4`) {
+		t5Error(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 409, "branch_has_pending_operations")
+		if !strings.Contains(branchRetirementDirectory(t, f), `"id":8`) {
 			t.Fatal("blocked retirement hid branch")
 		}
 		if !reflect.DeepEqual(d6Observe(t, f, path), before) {
@@ -281,7 +281,7 @@ func d6Get(t *testing.T, f *t5Fixture, route string) string {
 func d6Received(t *testing.T, f *t5Fixture) (string, string) {
 	t.Helper()
 	branchRetirementCreate(t, f)
-	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"location_id":4}`), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"location_id":8}`), 204, "")
 	operator := retirementLogin(t, f, 1)
 	r := t8Decode(t, f.request(f.tokens[0], "POST", "/api/transfers", d6Create), 201)
 	path := "/api/transfers/" + r.ID
@@ -291,14 +291,14 @@ func d6Received(t *testing.T, f *t5Fixture) (string, string) {
 		t.Fatal("received fixture")
 	}
 	a := r.Activity[2]
-	if a.Actor.AccountID != "2" || a.Actor.Username != f.creds[1].Username || a.Actor.DisplayName != "Persona" || a.LocationID != 4 || a.LocationName != "Sucursal Retiro" || a.Action != "receive" {
+	if a.Actor.AccountID != "2" || a.Actor.Username != f.creds[1].Username || a.Actor.DisplayName != "Persona" || a.LocationID != 8 || a.LocationName != "Sucursal Retiro" || a.Action != "receive" {
 		t.Fatal("personal receipt snapshot")
 	}
 	// The credited unit goes back through the real lifecycle: retirement requires
 	// a branch without stock, and nothing here is reset by SQL.
 	returned := t8Decode(t, f.request(operator, "POST", "/api/transfers", d6Return), 201)
 	returnPath := "/api/transfers/" + returned.ID
-	if returned.Status != "pending" || returned.Origin != 4 || returned.Destination != 1 {
+	if returned.Status != "pending" || returned.Origin != 8 || returned.Destination != 1 {
 		t.Fatal("return fixture direction/status")
 	}
 	t8Decode(t, f.request(f.tokens[0], "POST", returnPath+"/approve", "{}"), 200)
@@ -315,8 +315,8 @@ func d6Empty(t *testing.T, f *t5Fixture) {
 	t.Helper()
 	for page := 1; page <= 4; page++ {
 		var p inventory.Page
-		body := d6Get(t, f, fmt.Sprintf("/api/inventory?location_id=4&page_size=50&page=%d", page))
-		if json.Unmarshal([]byte(body), &p) != nil || p.TotalVariants != 190 {
+		body := d6Get(t, f, fmt.Sprintf("/api/inventory?location_id=8&page_size=50&page=%d", page))
+		if json.Unmarshal([]byte(body), &p) != nil || p.TotalVariants != 152 {
 			t.Fatal("empty branch catalog")
 		}
 		for _, row := range p.Items {
@@ -390,9 +390,9 @@ func TestD6RetirementRecordedReplay(t *testing.T) {
 	if len(seeded.Activity) != len(original.Activity)+1 || !reflect.DeepEqual(seeded.Activity[:len(original.Activity)], original.Activity) {
 		t.Fatal("seeded proposal lost immutable activity prefix")
 	}
-	t5Error(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 409, "branch_has_pending_operations")
+	t5Error(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 409, "branch_has_pending_operations")
 	// Rejection closes the revision without credit; only then may the branch retire.
-	seedLegacyCount(t, f, id, 2, 4, "reject", "d6-counterparty-reject", 1, nil, "not confirmed")
+	seedLegacyCount(t, f, id, 2, 8, "reject", "d6-counterparty-reject", 1, nil, "not confirmed")
 	d6Empty(t, f)
 	t8Stock(t, f, 1, 18, 0)
 	var recorded struct {
@@ -414,7 +414,7 @@ func TestD6RetirementRecordedReplay(t *testing.T) {
 		t.Fatal("recorded rejection evidence")
 	}
 	beforeRetire := d6Observe(t, f, path)
-	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 204, "")
 	before := d6Observe(t, f, path)
 	// Retirement changes directories, not detail, workflows or list evidence.
 	if !reflect.DeepEqual(before[2:], beforeRetire[2:]) {

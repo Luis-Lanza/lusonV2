@@ -361,8 +361,8 @@ func a01AllocationFailures(t *testing.T) {
 	}
 }
 
-// A missing-balance case deliberately has 569 rows; all other failure cases
-// use the original helper's strict 570-row snapshot assertion.
+// A missing-balance case deliberately lacks one balance row; all other failure
+// cases use the original helper's strict complete-matrix snapshot assertion.
 func stocksOrMissing(t *testing.T, ctx context.Context, p *pgxpool.Pool, missing bool) []stockRow {
 	t.Helper()
 	if !missing {
@@ -381,7 +381,13 @@ func stocksOrMissing(t *testing.T, ctx context.Context, p *pgxpool.Pool, missing
 		}
 		result = append(result, r)
 	}
-	if rows.Err() != nil || len(result) != 569 {
+	var expected int
+	if p.QueryRow(ctx, `SELECT (SELECT count(*) FROM locations WHERE deleted_at IS NULL) *
+ (SELECT count(*) FROM catalog_variants v JOIN catalog_entries e ON e.id=v.catalog_entry_id
+  WHERE e.deleted_at IS NULL)`).Scan(&expected) != nil {
+		t.Fatal("missing-balance snapshot expectation failed")
+	}
+	if rows.Err() != nil || len(result) != expected-1 {
 		t.Fatal("unexpected missing-balance snapshot size")
 	}
 	return result

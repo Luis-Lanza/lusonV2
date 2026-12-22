@@ -131,13 +131,13 @@ func TestOtherProductCatalog(t *testing.T) {
 	}
 
 	t.Run("the_seeded_batteries_keep_their_shape", func(t *testing.T) {
-		if got := scalar(t, `SELECT count(*) FROM catalog_entries WHERE kind='battery'`); got != 95 {
-			t.Fatalf("every seeded entry stays a battery: got %d", got)
+		if got := scalar(t, `SELECT count(*) FROM catalog_entries WHERE kind='battery'`); got != 76 {
+			t.Fatalf("the seeded battery catalogue keeps its count: got %d", got)
 		}
-		if got := scalar(t, `SELECT count(*) FROM catalog_entries WHERE name IS NOT NULL`); got != 0 {
+		if got := scalar(t, `SELECT count(*) FROM catalog_entries WHERE kind='battery' AND name IS NOT NULL`); got != 0 {
 			t.Fatalf("no battery carries a product name: got %d", got)
 		}
-		if got := scalar(t, `SELECT count(*) FROM catalog_variants WHERE polarity IS NULL`); got != 0 {
+		if got := scalar(t, `SELECT count(*) FROM catalog_variants v JOIN catalog_entries e ON e.id=v.catalog_entry_id WHERE e.kind='battery' AND v.polarity IS NULL`); got != 0 {
 			t.Fatalf("no battery variant loses its polarity: got %d", got)
 		}
 	})

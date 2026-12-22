@@ -1362,7 +1362,7 @@ func TestCatalogIdentityOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("catalogue read failed: %v", err)
 	}
-	if page.Page != 1 || page.PageSize != 25 || page.TotalVariants != 190 || len(page.Items) != 25 {
+	if page.Page != 1 || page.PageSize != 25 || page.TotalVariants != 152 || len(page.Items) != 25 {
 		t.Fatalf("the catalogue must expose one admitted page of the whole catalogue: %+v", page)
 	}
 	for i, item := range page.Items {
@@ -1385,14 +1385,14 @@ func TestCatalogIdentityOnly(t *testing.T) {
 	// Pagination of every admitted size walks the whole catalogue exactly once.
 	for _, size := range []int{10, 25, 50} {
 		seen := map[int64]bool{}
-		for index := 1; (index-1)*size < 190; index++ {
+		for index := 1; (index-1)*size < 152; index++ {
 			result, err := s.Catalog(ctx, warehouse(), stockadjustments.CatalogQuery{Page: index, PageSize: size})
-			if err != nil || result.TotalVariants != 190 || result.Page != index || result.PageSize != size {
+			if err != nil || result.TotalVariants != 152 || result.Page != index || result.PageSize != size {
 				t.Fatalf("catalogue pagination contract failed for size %d", size)
 			}
 			want := size
-			if 190-(index-1)*size < size {
-				want = 190 - (index-1)*size
+			if 152-(index-1)*size < size {
+				want = 152 - (index-1)*size
 			}
 			if len(result.Items) != want {
 				t.Fatalf("catalogue page %d of size %d has the wrong length", index, size)
@@ -1405,13 +1405,13 @@ func TestCatalogIdentityOnly(t *testing.T) {
 				seen[id] = true
 			}
 		}
-		if len(seen) != 190 {
+		if len(seen) != 152 {
 			t.Fatalf("catalogue pagination of size %d lost a variant", size)
 		}
 	}
 	// A page beyond the last one is an empty page that keeps the total.
 	empty, err := s.Catalog(ctx, warehouse(), stockadjustments.CatalogQuery{Page: 1_000_000, PageSize: 50})
-	if err != nil || len(empty.Items) != 0 || empty.Items == nil || empty.TotalVariants != 190 {
+	if err != nil || len(empty.Items) != 0 || empty.Items == nil || empty.TotalVariants != 152 {
 		t.Fatal("an empty catalogue page must be non-null and keep the total")
 	}
 	noMatch, err := s.Catalog(ctx, warehouse(), stockadjustments.CatalogQuery{Search: "no matching model", Page: 1, PageSize: 10})
@@ -1442,6 +1442,9 @@ func TestCatalogFilters(t *testing.T) {
 		q.Page, q.PageSize = 1, 50
 		want := []int64{}
 		for _, entry := range source.Entries {
+			if entry.Kind != catalog.BatteryKind {
+				continue
+			}
 			if q.Brand != "" && q.Brand != entry.Brand {
 				continue
 			}
@@ -1530,7 +1533,7 @@ func TestCatalogScopesToActorLocation(t *testing.T) {
 	for _, drop := range []struct {
 		location int
 		variant  int64
-	}{{2, 190}, {3, 189}} {
+	}{{2, 152}, {3, 151}} {
 		if _, err := p.Exec(ctx, "DELETE FROM inventory_balances WHERE location_id=$1 AND variant_id=$2", drop.location, drop.variant); err != nil {
 			t.Fatalf("the balance of location %d could not be dropped: %v", drop.location, err)
 		}
@@ -1541,9 +1544,9 @@ func TestCatalogScopesToActorLocation(t *testing.T) {
 		total    int64
 		excluded int64
 	}{
-		{"warehouse", warehouse(), 190, 0},
-		{"branch_a", branch(), 189, 190},
-		{"branch_b", branchB(), 189, 189},
+		{"warehouse", warehouse(), 152, 0},
+		{"branch_a", branch(), 151, 152},
+		{"branch_b", branchB(), 151, 151},
 	} {
 		page, err := s.Catalog(ctx, tc.actor, stockadjustments.CatalogQuery{Page: 1, PageSize: 50})
 		if err != nil || page.TotalVariants != tc.total {

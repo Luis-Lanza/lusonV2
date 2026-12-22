@@ -476,7 +476,7 @@ its scrap lines (`material_id`, `material`, `kg` delivered) and its used lines (
 
 ```json
 {"page":1,"page_size":25,"total_ingresos":1,"ingresos":[
- {"closing_id":128,"branch_location_id":2,"branch_name":"Sucursal B",
+ {"closing_id":128,"branch_location_id":2,"branch_name":"SUC 1",
   "cut_at":"2026-12-15T10:00:00Z","closed_at":"2026-12-15T11:00:00Z",
   "scrap":[{"material_id":1,"material":"Cobre","kg":"15.000"},
            {"material_id":3,"material":"Plomo","kg":"5.000"}],

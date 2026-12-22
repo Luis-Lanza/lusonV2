@@ -98,7 +98,7 @@ Responses retain `Cache-Control: no-store` and
 | Field | Contract |
 |---|---|
 | `kind` | Exact `request_stock`, `send_to_warehouse` or `direct_shipment` |
-| `counterparty_location_id` | Canonical integer JSON token 1–3; direction validated against actor |
+| `counterparty_location_id` | Canonical integer JSON token 1–32767; direction validated against actor |
 | `retry_key` | Opaque ASCII `[A-Za-z0-9_-]{16,128}`, actor-scoped |
 | `items` | 1–190 objects, one line per variant; duplicates rejected |
 | `items[].variant_id` | Canonical positive integer JSON token through 2147483647; must exist in the catalogue |
@@ -657,7 +657,7 @@ returned. Defined errors use a single `error` field.
 `TestR02TransfersHTTP` uses actual admitted PostgreSQL and auth sessions for all
 branch flows, warehouse refusal, privacy/counts, retries/concurrency, strict
 guards, cancellation/unavailability, revocation/authority changes, static dispatch, all nine
-account/inventory consultations and full 570-row stock invariance. Large-value
+account/inventory consultations and full 1099-row stock invariance. Large-value
 fixtures deliberately alter their owned test stock/sequence before snapshots;
 HTTP itself is checked against the resulting complete snapshot. These checks
 are not a deployed runtime, browser/UI delivery or independent approval claim.

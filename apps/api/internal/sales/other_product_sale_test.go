@@ -278,10 +278,17 @@ func TestSaleSellableListsProducts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the product catalogue must be readable: %v", err)
 	}
-	if products.TotalVariants != 1 || len(products.Items) != 1 {
-		t.Fatalf("the product catalogue must list the one product: %+v", products)
+	if products.TotalVariants != 6 || len(products.Items) != 6 {
+		t.Fatalf("the product catalogue must list the seeded products and the priced one: %+v", products)
 	}
-	product := products.Items[0]
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		row := products.Items[i]
+		if row.Kind != catalog.OtherKind || row.Name != want || row.Sellable ||
+			row.SuggestedPrice != "" || row.MinPrice != "" {
+			t.Fatalf("seeded product row %d must be valid and blocked: %+v", i, row)
+		}
+	}
+	product := products.Items[5]
 	if int64(product.VariantID) != variant || product.CatalogEntryID != entry ||
 		product.Kind != catalog.OtherKind || product.Identity.Valid() != nil {
 		t.Fatalf("the product row must carry its own identity: %+v", product)
@@ -299,16 +306,25 @@ func TestSaleSellableListsProducts(t *testing.T) {
 	// A product without a price in the branch is still a row of its own kind, blocked.
 	other, err := e.store.Sellable(e.ctx, clerk(3),
 		sales.SellableQuery{Kind: catalog.OtherOnly, Page: 1, PageSize: 10})
-	if err != nil || other.TotalVariants != 1 || len(other.Items) != 1 {
-		t.Fatalf("another branch must still read the product row: %+v %v", other, err)
+	if err != nil || other.TotalVariants != 6 || len(other.Items) != 6 {
+		t.Fatalf("another branch must still read the product rows: %+v %v", other, err)
 	}
-	if blocked := other.Items[0]; blocked.Sellable || blocked.SuggestedPrice != "" || blocked.MinPrice != "" {
-		t.Fatalf("a product without a price in the branch must be blocked: %+v", blocked)
+	var blockedFound bool
+	for _, blocked := range other.Items {
+		if blocked.Sellable || blocked.SuggestedPrice != "" || blocked.MinPrice != "" {
+			t.Fatalf("a product without a price in the branch must be blocked: %+v", blocked)
+		}
+		if int64(blocked.VariantID) == variant {
+			blockedFound = true
+		}
+	}
+	if !blockedFound {
+		t.Fatalf("the priced product is missing from the other branch: %+v", other.Items)
 	}
 	// Both kinds in one page: each row is still described by its own identity.
 	both, err := e.store.Sellable(e.ctx, clerk(2),
 		sales.SellableQuery{Kind: catalog.AllKinds, Page: 1, PageSize: 50})
-	if err != nil || both.TotalVariants != wantBatteries+1 {
+	if err != nil || both.TotalVariants != wantBatteries+6 {
 		t.Fatalf("the whole catalogue must count both kinds: %+v %v", both, err)
 	}
 	for _, item := range both.Items {

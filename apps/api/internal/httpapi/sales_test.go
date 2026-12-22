@@ -1879,8 +1879,8 @@ func TestSaleHTTPCreateAndDetail(t *testing.T) {
 		t.Fatalf("the document must carry its client and its settlement: %+v", detail)
 	}
 	resolved := detail.Lines[0]
-	if resolved.VariantID != 1 || resolved.CatalogEntryID != entry || resolved.Brand != "CAR" ||
-		resolved.Model != "NS40ZL" || resolved.Capacity != "35" || resolved.Polarity != "L" ||
+	if resolved.VariantID != 1 || resolved.CatalogEntryID != entry || resolved.Brand != "TOYO" ||
+		resolved.Model != "NS40ZL" || resolved.Capacity != "40" || resolved.Polarity != "L" ||
 		resolved.Quantity != 2 || resolved.UnitPrice != "96000.00" || resolved.MinPrice != "85000.00" ||
 		resolved.Subtotal != "192000.00" || len(resolved.Units) != 2 {
 		t.Fatalf("the document line must stay legible with the prices of the sale: %+v", resolved)
@@ -2129,7 +2129,7 @@ func TestSaleHTTPSellable(t *testing.T) {
 	f := saleFixture(t)
 	entry := f.entryOf(t, 1)
 	f.price(t, entry, "85000", "96000", 2)
-	const variants = 190 // every battery of the catalogue has two polarities
+	const variants = 152 // every battery of the catalogue has two polarities
 	page := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable?page_size=10", "")))
 	if page.Page != 1 || page.PageSize != 10 || page.TotalVariants != variants || len(page.Items) != 10 {
 		t.Fatalf("the catalogue must page every variant and count them all: %+v", page)
@@ -2142,7 +2142,7 @@ func TestSaleHTTPSellable(t *testing.T) {
 	// the same pair.
 	for i, item := range page.Items[:2] {
 		if item.VariantID != int64(i+1) || item.CatalogEntryID != entry || !item.Sellable ||
-			item.Brand != "CAR" || item.Model != "NS40ZL" || item.Capacity != "35" ||
+			item.Brand != "TOYO" || item.Model != "NS40ZL" || item.Capacity != "40" ||
 			item.Polarity != []string{"L", "R"}[i] ||
 			item.SuggestedPrice == nil || *item.SuggestedPrice != "96000.00" ||
 			item.MinPrice == nil || *item.MinPrice != "85000.00" {
@@ -2177,11 +2177,11 @@ func TestSaleHTTPSellable(t *testing.T) {
 	}
 	// The polarity filter and the literal search are the frozen ones, and the total counts
 	// every matching variant, priced or not.
-	one := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable?polarity=L&search=ns40zl&brand=CAR&capacity=35", "")))
+	one := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable?polarity=L&search=ns40zl&brand=TOYO&capacity=40", "")))
 	if one.TotalVariants != 1 || len(one.Items) != 1 || one.Items[0].VariantID != 1 {
 		t.Fatalf("the catalogue filters must name one variant: %+v", one)
 	}
-	if left := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable?polarity=R", ""))); left.TotalVariants != 95 {
+	if left := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable?polarity=R", ""))); left.TotalVariants != 76 {
 		t.Fatalf("one polarity of every battery must be counted: %+v", left)
 	}
 	if none := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable?search=zzz", ""))); none.TotalVariants != 0 || len(none.Items) != 0 {
@@ -2366,7 +2366,7 @@ func TestSaleHTTPWarrantyPDF(t *testing.T) {
 	// with the serial the seller read and one row per payment method with its amount, never a
 	// recomputed total.
 	unit := created.Lines[0].Units[0]
-	for _, want := range []string{"Sucursal A", "2-000001", "NS40ZL", "Efectivo", "Transferencia",
+	for _, want := range []string{"SUC 1", "2-000001", "NS40ZL", "Efectivo", "Transferencia",
 		"Bs 40.000,00", "Bs 56.000,00", "Bs 96.000,00", unit.SerialNumber, "6 meses"} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Fatalf("the warranty must print %q", want)
@@ -3555,7 +3555,7 @@ func TestSaleHTTPWarrantyNamesTheIssuingUser(t *testing.T) {
 		t.Fatal("the served certificate does not name the account that issued the sale")
 	}
 	// The user is header furniture: the counter's own sale stays a complete certificate.
-	for _, want := range []string{"Sucursal A", issued.WarrantyNumber, "Fecha y hora:"} {
+	for _, want := range []string{"SUC 1", issued.WarrantyNumber, "Fecha y hora:"} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Fatalf("naming the user must not cost the certificate %q", want)
 		}
@@ -3625,7 +3625,7 @@ func TestSaleHTTPWarrantyOmitsTheUserOfARetiredAccount(t *testing.T) {
 		}
 	}
 	// The rest of the header block is untouched by the absence.
-	for _, want := range []string{"Sucursal A", issued.WarrantyNumber, "Fecha y hora:"} {
+	for _, want := range []string{"SUC 1", issued.WarrantyNumber, "Fecha y hora:"} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Fatalf("a certificate without a user lost %q", want)
 		}

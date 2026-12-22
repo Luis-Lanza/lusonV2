@@ -441,7 +441,7 @@ func TestTheAuditRefusesWhatTheLedgerRefuses(t *testing.T) {
 // leaves the stored rows exactly as they were.
 func TestTheAuditListsEveryTransferIncludingForeignOnes(t *testing.T) {
 	f := warehouseFixture(t)
-	// Actor 2 is Sucursal A and its counterparty is Sucursal B: the warehouse is neither the origin nor
+	// Actor 2 is SUC 1 and its counterparty is SUC 2: the warehouse is neither the origin nor
 	// the destination of this request.
 	foreign := f.create(t, 2, 3, "wh-http-foreign-to-branch-0001")
 	towards := f.create(t, 2, 1, "wh-http-towards-warehouse-01")
@@ -500,7 +500,7 @@ func TestTheAuditListsEveryTransferIncludingForeignOnes(t *testing.T) {
 			published = true
 			// A transfer between two other branches, read by name and by direction.
 			if row.OriginLocationID != 3 || row.DestinationLocationID != 2 ||
-				row.OriginLocationName != "Sucursal B" || row.DestinationLocationName != "Sucursal A" {
+				row.OriginLocationName != "SUC 2" || row.DestinationLocationName != "SUC 1" {
 				t.Fatalf("a transfer between two other branches was misread: %s", raw)
 			}
 			if row.LineCount != "1" || row.Units != "1" {

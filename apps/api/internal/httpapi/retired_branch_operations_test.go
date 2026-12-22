@@ -25,11 +25,11 @@ func TestRetiredBranchOperationalVisibility(t *testing.T) {
 	var meta inventory.Metadata
 	decoder := json.NewDecoder(strings.NewReader(active.Body.String()))
 	decoder.DisallowUnknownFields()
-	if active.Code != 200 || decoder.Decode(&meta) != nil || len(meta.Locations) != 4 || meta.Locations[3] != (inventory.Location{ID: 4, Name: "Sucursal Retiro"}) {
+	if active.Code != 200 || decoder.Decode(&meta) != nil || len(meta.Locations) != 8 || meta.Locations[7] != (inventory.Location{ID: 8, Name: "Sucursal Retiro"}) {
 		t.Fatal("new branch not selectable with strict metadata DTO")
 	}
-	t8Stock(t, f, 4, 0, 0)
-	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 204, "")
+	t8Stock(t, f, 8, 0, 0)
+	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 204, "")
 	// Keep these independent: both missing behaviors should be visible in RED.
 	t.Run("metadata", func(t *testing.T) {
 		for _, token := range []string{f.tokens[0], f.tokens[2]} {
@@ -37,7 +37,7 @@ func TestRetiredBranchOperationalVisibility(t *testing.T) {
 		}
 	})
 	t.Run("direct_inventory", func(t *testing.T) {
-		t5Error(t, f.request(f.tokens[0], "GET", "/api/inventory?location_id=4", ""), 404, "not_found")
+		t5Error(t, f.request(f.tokens[0], "GET", "/api/inventory?location_id=8", ""), 404, "not_found")
 	})
 	if branchRetirementDirectory(t, f) != directory || f.oldInventory() != stock {
 		t.Fatal("retirement changed surviving directory or inventory")
@@ -47,7 +47,7 @@ func TestRetiredBranchOperationalVisibility(t *testing.T) {
 func TestRetiredBranchFreshCreation(t *testing.T) {
 	f := t5Setup(t)
 	branchRetirementCreate(t, f)
-	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 204, "")
 	before, stock := f.snapshot(), f.oldInventory()
 	history := f.request(f.tokens[0], "GET", "/api/transfers", "")
 	if history.Code != 200 {
@@ -57,7 +57,7 @@ func TestRetiredBranchFreshCreation(t *testing.T) {
 	// Normal warehouse actor, stocked variant, fresh valid key: only the
 	// counterparty's retirement is invalid. SQL017 already rejects the insert;
 	// the missing behavior is its canonical public conflict translation.
-	w := f.request(f.tokens[0], "POST", "/api/transfers", t8Body("direct_shipment", 4, "retired-fresh-create-01"))
+	w := f.request(f.tokens[0], "POST", "/api/transfers", t8Body("direct_shipment", 8, "retired-fresh-create-01"))
 	t.Run("conflict", func(t *testing.T) { t5Error(t, w, 409, "decision_conflict") })
 	if f.snapshot() != before || f.oldInventory() != stock {
 		t.Fatal("rejected creation changed public state")
@@ -68,12 +68,12 @@ func TestRetiredBranchFreshCreation(t *testing.T) {
 func TestRetiredBranchReceivedFreshWork(t *testing.T) {
 	f := t5Setup(t)
 	branchRetirementCreate(t, f)
-	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"location_id":4}`), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "PATCH", "/api/admin/accounts/2", `{"location_id":8}`), 204, "")
 	operator := retirementLogin(t, f, 1)
-	body := `{"kind":"direct_shipment","counterparty_location_id":4,"retry_key":"retired-zero-credit-01","items":[{"variant_id":1,"quantity":"1"}]}`
+	body := `{"kind":"direct_shipment","counterparty_location_id":8,"retry_key":"retired-zero-credit-01","items":[{"variant_id":1,"quantity":"1"}]}`
 	created := t8Decode(t, f.request(f.tokens[0], "POST", "/api/transfers", body), 201)
 	path := "/api/transfers/" + created.ID
-	if created.Status != "approved" || created.Origin != 1 || created.Destination != 4 {
+	if created.Status != "approved" || created.Origin != 1 || created.Destination != 8 {
 		t.Fatal("direct fixture direction/status")
 	}
 	t8Stock(t, f, 1, 18, 1)
@@ -90,7 +90,7 @@ func TestRetiredBranchReceivedFreshWork(t *testing.T) {
 		t.Fatal("received fixture")
 	}
 	actor := received.Activity[2]
-	if actor.Actor.AccountID != "2" || actor.Actor.Username != f.creds[1].Username || actor.Actor.DisplayName != "Persona" || actor.LocationID != 4 || actor.LocationName != "Sucursal Retiro" || actor.Action != "receive" {
+	if actor.Actor.AccountID != "2" || actor.Actor.Username != f.creds[1].Username || actor.Actor.DisplayName != "Persona" || actor.LocationID != 8 || actor.LocationName != "Sucursal Retiro" || actor.Action != "receive" {
 		t.Fatal("received personal snapshot")
 	}
 	var receipt struct {
@@ -112,9 +112,9 @@ func TestRetiredBranchReceivedFreshWork(t *testing.T) {
 	// All pages, not just variant1: the destination holds exactly the credited unit.
 	for page := 1; page <= 4; page++ {
 		query := []string{"1", "2", "3", "4"}[page-1]
-		w := f.request(f.tokens[0], "GET", "/api/inventory?location_id=4&page_size=50&page="+query, "")
+		w := f.request(f.tokens[0], "GET", "/api/inventory?location_id=8&page_size=50&page="+query, "")
 		var p inventory.Page
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.TotalVariants != 190 {
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.TotalVariants != 152 {
 			t.Fatal("destination inventory fixture")
 		}
 		for _, row := range p.Items {
@@ -136,7 +136,7 @@ func TestRetiredBranchReceivedFreshWork(t *testing.T) {
 	if back := t8Decode(t, f.request(f.tokens[0], "POST", returnPath+"/receive", `{"items":[{"variant_id":1,"actual_quantity":"1"}]}`), 200); back.Status != "received" {
 		t.Fatal("return fixture")
 	}
-	t8Stock(t, f, 4, 0, 0)
+	t8Stock(t, f, 8, 0, 0)
 	t8Stock(t, f, 1, 18, 0)
 	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/accounts/2", ""), 204, "")
 	// The legacy audit routes are retired, so their pending historical evidence is
@@ -164,15 +164,15 @@ func TestRetiredBranchReceivedFreshWork(t *testing.T) {
 	}
 	beforeRetire := observe()
 	// A pending legacy proposal blocks retirement and changes nothing else.
-	t5Error(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 409, "branch_has_pending_operations")
+	t5Error(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 409, "branch_has_pending_operations")
 	if !reflect.DeepEqual(observe(), beforeRetire) {
 		t.Fatal("blocked retirement changed public detail/activity/workflows/inventory/counters")
 	}
-	seedLegacyCount(t, f, id, 2, 4, "reject", "retired-fresh-count-reject-1", 1, nil, "not confirmed")
+	seedLegacyCount(t, f, id, 2, 8, "reject", "retired-fresh-count-reject-1", 1, nil, "not confirmed")
 	// Evidence recorded by the rejection is legitimate history; retirement must
 	// preserve exactly that state, including the retired location and actor names.
 	settled := observe()
-	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/4", ""), 204, "")
+	t5Exact(t, f.request(f.tokens[0], "DELETE", "/api/admin/branches/8", ""), 204, "")
 	if after := observe(); !reflect.DeepEqual(after[2:], settled[2:]) {
 		t.Fatal("retirement rewrote history or unified evidence")
 	}

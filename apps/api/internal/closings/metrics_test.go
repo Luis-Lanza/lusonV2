@@ -152,8 +152,8 @@ func TestMetricsPublishesTheClosedPeriodOfItsWindow(t *testing.T) {
 	if len(metrics.Top) != 1 {
 		t.Fatalf("the period sold one model: %+v", metrics.Top)
 	}
-	if model := metrics.Top[0]; model.Brand != "CAR" || model.Model != "NS40ZL" ||
-		model.Capacity != "35" || model.Units != 2 || model.Money != "200.00" {
+	if model := metrics.Top[0]; model.Brand != "TOYO" || model.Model != "NS40ZL" ||
+		model.Capacity != "40" || model.Units != 2 || model.Money != "200.00" {
 		t.Fatalf("the ranking must publish the model, its units and its money: %+v", model)
 	}
 	// The period bought no material, so the sheet is an empty one and never a missing one.
@@ -275,8 +275,8 @@ func TestMetricsRankingIsByUnits(t *testing.T) {
 		variantOfEntry(t, e, third)
 	e.seedStock(t, 2, map[int64]int64{one: 100, two: 100, three: 100})
 	e.closeFirstSettlement(t, "500.00")
-	// HYBRID sold five units and is the largest volume although its brand sorts last among the
-	// three; CAR and TOYO sold three each and are broken by brand in byte order.
+	// BT50L sold five units and is the largest volume; NS40ZL and NS60L sold three each and are
+	// broken by the catalogue order of their models.
 	e.sell(t, three, 5, "20.00", sales.PaymentCash)
 	e.sell(t, one, 3, "100.00", sales.PaymentCash)
 	e.sell(t, two, 3, "50.00", sales.PaymentCash)
@@ -294,9 +294,9 @@ func TestMetricsRankingIsByUnits(t *testing.T) {
 		money                  closings.Money
 		units                  int64
 	}{
-		{"HYBRID", "NS40ZL", "35", "100.00", 5},
-		{"CAR", "NS40ZL", "35", "300.00", 3},
-		{"TOYO", "NS40ZL", "35", "150.00", 3},
+		{"TOYO", "BT50L", "50", "100.00", 5},
+		{"TOYO", "NS40ZL", "40", "300.00", 3},
+		{"TOYO", "NS60L", "45", "150.00", 3},
 	}
 	if len(metrics.Top) != len(want) {
 		t.Fatalf("the ranking must publish the three models of the period: %+v", metrics.Top)
@@ -396,8 +396,8 @@ func TestMetricsRankingPublishesBothCatalogueKinds(t *testing.T) {
 		t.Fatalf("a product row must carry its name and no battery identity: %+v", first)
 	}
 	// A battery keeps the identity and the capacity it always published, in the same keys.
-	if second := metrics.Top[1]; second.Kind != catalog.BatteryKind || second.Brand != "CAR" ||
-		second.Model != "NS40ZL" || second.Capacity != "35" || second.Units != 2 ||
+	if second := metrics.Top[1]; second.Kind != catalog.BatteryKind || second.Brand != "TOYO" ||
+		second.Model != "NS40ZL" || second.Capacity != "40" || second.Units != 2 ||
 		second.Money != "200.00" || second.Name != "" {
 		t.Fatalf("a battery row must keep the identity it always published: %+v", second)
 	}
@@ -1540,8 +1540,8 @@ func TestMetricsCurrentWindowStartsAtTheLastCut(t *testing.T) {
 	if len(window.Top) != 1 {
 		t.Fatalf("the window sold one model: %+v", window.Top)
 	}
-	if model := window.Top[0]; model.Brand != "CAR" || model.Model != "NS40ZL" ||
-		model.Capacity != "35" || model.Units != 2 || model.Money != "200.00" {
+	if model := window.Top[0]; model.Brand != "TOYO" || model.Model != "NS40ZL" ||
+		model.Capacity != "40" || model.Units != 2 || model.Money != "200.00" {
 		t.Fatalf("the ranking of the window must be its own sales: %+v", model)
 	}
 	// S3: reading the window creates, opens and proposes nothing, so the branch is not frozen by it.
@@ -1751,14 +1751,18 @@ func TestTheWarehouseReadsEveryBranchAtOnce(t *testing.T) {
 		t.Fatalf("the consolidated read failed: %v", err)
 	}
 	// One row per live branch, in branch order, and the warehouse is not one of them.
-	if len(rows) != 2 {
-		t.Fatalf("the installation has two branches, got %d rows: %+v", len(rows), rows)
+	if len(rows) != 6 {
+		t.Fatalf("the installation has six branches, got %d rows: %+v", len(rows), rows)
 	}
-	if rows[0].BranchID != 2 || rows[1].BranchID != 3 {
-		t.Fatalf("the rows are not the live branches in order: %+v", rows)
+	for i, row := range rows {
+		if row.BranchID != int64(2+i) || row.BranchName != fmt.Sprintf("SUC %d", i+1) {
+			t.Fatalf("the rows are not the live branches in order: %+v", rows)
+		}
 	}
-	if rows[0].BranchName == "" || rows[1].BranchName == "" {
-		t.Fatalf("each row states the branch it belongs to: %+v", rows)
+	for _, row := range rows[2:] {
+		if row.ClosingID != nil || row.Metrics != nil || row.State != closings.BranchNoClosing {
+			t.Fatalf("a branch without a closing is published as its state: %+v", row)
+		}
 	}
 	// Each row is that branch's own read of its own last closing, exactly as the branch's screen sees it.
 	wantTwo := metricsOf(t, e, id)
@@ -1819,8 +1823,13 @@ func TestTheRangeModeAgreesWithTheActa(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the range read failed: %v", err)
 	}
-	if len(rows) != 2 {
-		t.Fatalf("the installation has two branches, got %d rows", len(rows))
+	if len(rows) != 6 {
+		t.Fatalf("the installation has six branches, got %d rows", len(rows))
+	}
+	for i, candidate := range rows {
+		if candidate.BranchID != int64(2+i) || candidate.BranchName != fmt.Sprintf("SUC %d", i+1) {
+			t.Fatalf("a range answers every live branch in branch order: %+v", rows)
+		}
 	}
 	row := rows[0]
 	if row.BranchID != 2 || row.State != closings.BranchWithMetrics || row.Metrics == nil {

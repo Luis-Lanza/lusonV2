@@ -38,7 +38,7 @@ func lowStockFixture(t *testing.T) (context.Context, *pgxpool.Pool, auth.Identit
 	}
 	t.Cleanup(p.Close)
 	administrator := auth.Identity{AccountID: 1, Location: auth.Location{ID: 1, Name: "Almacén"}}
-	operator := auth.Identity{AccountID: 2, Location: auth.Location{ID: 2, Name: "Sucursal A"}}
+	operator := auth.Identity{AccountID: 2, Location: auth.Location{ID: 2, Name: "SUC 1"}}
 	return ctx, p, administrator, operator
 }
 

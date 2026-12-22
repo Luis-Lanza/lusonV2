@@ -91,7 +91,7 @@ func TestR01PendingStore(t *testing.T) {
 		for _, row := range before {
 			total += row.Existing
 		}
-		if total != 8565 {
+		if total != 16511 {
 			t.Fatal("opening stock source formula changed")
 		}
 		t.Cleanup(func() { unchanged(t, before, stocks(t, ctx, p)) })
@@ -110,7 +110,7 @@ func TestR01PendingStore(t *testing.T) {
 				in.CounterpartyID = tc.counterparty
 				in.RetryKey = "legal-flow-key-" + tc.name
 				r, err := s.Create(ctx, actor(2), in)
-				if err != nil || r.Replayed || r.Request.ID <= 0 || r.Request.Origin.ID != tc.origin || r.Request.Destination.ID != tc.destination || r.Request.Approver.ID != (map[transfers.Kind]int{transfers.RequestStock: tc.origin, transfers.SendToWarehouse: 1})[tc.kind] || r.Request.Status != "pending" || len(r.Request.Items) != 2 || r.Request.Creator.Name != "Sucursal A" || r.Request.Reference != fmt.Sprintf("TR-%03d", r.Request.ID) {
+				if err != nil || r.Replayed || r.Request.ID <= 0 || r.Request.Origin.ID != tc.origin || r.Request.Destination.ID != tc.destination || r.Request.Approver.ID != (map[transfers.Kind]int{transfers.RequestStock: tc.origin, transfers.SendToWarehouse: 1})[tc.kind] || r.Request.Status != "pending" || len(r.Request.Items) != 2 || r.Request.Creator.Name != "SUC 1" || r.Request.Reference != fmt.Sprintf("TR-%03d", r.Request.ID) {
 					t.Fatal("legal Pending request was not persisted with physical direction")
 				}
 			})
@@ -119,7 +119,7 @@ func TestR01PendingStore(t *testing.T) {
 	t.Run("atomic_validation", testAtomicValidation)
 	t.Run("retry_and_participants", testRetryAndParticipants)
 	t.Run("exact_catalog_and_int64", testExactCatalog)
-	t.Run("full_190_item_cart", testFullCart)
+	t.Run("full_catalogue_cart", testFullCart)
 	t.Run("concurrent_global_references", testConcurrentReferences)
 	t.Run("concurrent_actor_retry", testConcurrentRetry)
 	t.Run("rollback_after_first_item", testRollback)
@@ -149,7 +149,13 @@ func stocks(t *testing.T, ctx context.Context, p *pgxpool.Pool) []stockRow {
 		}
 		result = append(result, r)
 	}
-	if rows.Err() != nil || len(result) != 570 {
+	var expected int
+	if p.QueryRow(ctx, `SELECT (SELECT count(*) FROM locations WHERE deleted_at IS NULL) *
+ (SELECT count(*) FROM catalog_variants v JOIN catalog_entries e ON e.id=v.catalog_entry_id
+  WHERE e.deleted_at IS NULL)`).Scan(&expected) != nil {
+		t.Fatal("stock snapshot expectation failed")
+	}
+	if rows.Err() != nil || len(result) != expected {
 		t.Fatal("incomplete stock snapshot")
 	}
 	return result
@@ -283,8 +289,8 @@ func testRetryAndParticipants(t *testing.T) {
 func testExactCatalog(t *testing.T) {
 	ctx, p, s := fixture(t)
 	var variant int64
-	if p.QueryRow(ctx, "SELECT v.id FROM catalog_variants v JOIN catalog_entries e ON e.id=v.catalog_entry_id WHERE e.brand='TOYO_MOTO' AND e.model='12N6,5_3B' AND v.polarity='L'").Scan(&variant) != nil {
-		t.Fatal("fractional catalog lookup failed")
+	if p.QueryRow(ctx, "SELECT v.id FROM catalog_variants v JOIN catalog_entries e ON e.id=v.catalog_entry_id WHERE e.id=1 AND v.polarity='L'").Scan(&variant) != nil {
+		t.Fatal("catalog lookup failed")
 	}
 	if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=$1,reserved=0 WHERE location_id=1 AND variant_id=$2", int64(math.MaxInt64), variant); err != nil {
 		t.Fatal("exact test stock setup failed")
@@ -295,8 +301,8 @@ func testExactCatalog(t *testing.T) {
 	r := create(t, ctx, s, 2, in)
 	item := r.Request.Items[0]
 	if item.Quantity != math.MaxInt64 || item.Kind != catalog.BatteryKind || item.Battery == nil ||
-		item.Battery.Capacity != "6.5" || item.Battery.Brand != "TOYO_MOTO" || item.Battery.Model != "12N6,5_3B" || item.Battery.Polarity != "L" ||
-		item.Name != catalog.BatteryName("TOYO_MOTO", "12N6,5_3B") || item.Detail != catalog.BatteryDetail("6.5", "L") {
+		item.Battery.Capacity != "40" || item.Battery.Brand != "TOYO" || item.Battery.Model != "NS40ZL" || item.Battery.Polarity != "L" ||
+		item.Name != catalog.BatteryName("TOYO", "NS40ZL") || item.Detail != catalog.BatteryDetail("40", "L") {
 		t.Fatal("catalog or bigint precision changed")
 	}
 	unchanged(t, before, stocks(t, ctx, p))
@@ -308,16 +314,17 @@ func testFullCart(t *testing.T) {
 	}
 	before := stocks(t, ctx, p)
 	in := input()
-	in.Items = make([]transfers.Line, 190)
+	in.Items = make([]transfers.Line, 152)
 	for i := range in.Items {
-		in.Items[i] = transfers.Line{VariantID: int64(190 - i), Quantity: 1}
+		in.Items[i] = transfers.Line{VariantID: int64(152 - i), Quantity: 1}
 	}
 	r := create(t, ctx, s, 2, in)
-	if len(r.Request.Items) != 190 || scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_items") != 190 {
+	if len(r.Request.Items) != 152 || scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_items") != 152 {
 		t.Fatal("bounded complete cart not persisted")
 	}
 	for i, item := range r.Request.Items {
-		if int64(item.VariantID) != int64(i+1) || item.Quantity != 1 || item.Battery == nil || item.Battery.Capacity == "" {
+		if int64(item.VariantID) != int64(i+1) || item.Quantity != 1 ||
+			item.Kind != catalog.BatteryKind || item.Battery == nil || item.Battery.Capacity == "" {
 			t.Fatal("complete cart item/canonical order changed")
 		}
 	}

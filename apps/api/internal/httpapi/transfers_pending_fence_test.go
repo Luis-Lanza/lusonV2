@@ -70,7 +70,7 @@ func fenceDecision(t *testing.T, f *transferHTTPFixture, id, status string) {
  WHERE a.request_id=$1 AND a.quantity<>i.quantity)`, id, wantAllocations).Scan(&exact) != nil || !exact || f.stock(t) != expectedStock {
 		t.Fatal("guarded decision changed unexpected stock or owned allocations")
 	}
-	// Exact ownership and all 570 expected balances are proved before reset.
+	// Exact ownership and all 1099 expected balances are proved before reset.
 	f.baseline = expectedStock
 }
 

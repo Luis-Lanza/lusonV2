@@ -229,7 +229,7 @@ func TestWholesalePriceHTTPReadAndWrite(t *testing.T) {
 		t.Fatalf("branch pair fixture write failed: %d %s", w.Code, w.Body.String())
 	}
 	rows, total := wholesaleMatrixWire(t, f.serve(t, f.request(1, "GET", wholesalePricePath+"?page=1&page_size=10", "")))
-	if total != 95 || len(rows) != 10 {
+	if total != 76 || len(rows) != 10 {
 		t.Fatalf("the wholesale list must describe the whole battery catalogue: %d of %d", len(rows), total)
 	}
 	if rows[0].CatalogEntryID != 1 || rows[0].Wholesale != nil {
@@ -292,25 +292,25 @@ func TestWholesalePriceHTTPReadAndWrite(t *testing.T) {
 	}
 	var want int64
 	for _, entry := range source.Entries {
-		if entry.Brand == "CAR" && string(entry.Capacity) == "35" {
+		if entry.Brand == "TOYO" && string(entry.Capacity) == "40" {
 			want++
 		}
 	}
 	filtered, filteredTotal := wholesaleMatrixWire(t, f.serve(t, f.request(1, "GET",
-		wholesalePricePath+"?brand=CAR&capacity=35&page_size=10", "")))
+		wholesalePricePath+"?brand=TOYO&capacity=40&page_size=10", "")))
 	if want < 1 || filteredTotal != want || int64(len(filtered)) != want {
 		t.Fatalf("the fixture battery filters must answer the battery catalogue: %d of %d, want %d",
 			len(filtered), filteredTotal, want)
 	}
 	for _, item := range filtered {
-		if item.Brand != "CAR" || item.Capacity != "35" {
+		if item.Brand != "TOYO" || item.Capacity != "40" {
 			t.Fatalf("the battery filters must be applied: %+v", item)
 		}
 	}
 	// A page beyond the last one is legitimately empty and keeps the total.
 	empty, emptyTotal := wholesaleMatrixWire(t, f.serve(t, f.request(1, "GET",
 		wholesalePricePath+"?page=1000&page_size=50", "")))
-	if len(empty) != 0 || emptyTotal != 95 {
+	if len(empty) != 0 || emptyTotal != 76 {
 		t.Fatalf("an empty wholesale page keeps the total: %d of %d", len(empty), emptyTotal)
 	}
 }
@@ -749,19 +749,19 @@ func wholesaleMatrixValue() pricing.WholesaleMatrix {
 	return pricing.WholesaleMatrix{
 		Rows: []pricing.WholesaleRow{
 			{
-				CatalogEntryID: 1, Brand: "CAR", Model: "NS40ZL", Capacity: "35",
-				Polarities: []string{"L", "R"}, Cells: []string{"B5", "C5", "D5"},
+				CatalogEntryID: 1, Brand: "TOYO", Model: "NS40ZL", Capacity: "40",
+				Polarities: []string{"L", "R"}, Cells: []string{"B4", "C4", "D4"},
 				Wholesale: &pricing.WholesalePrice{
 					Price: "77777.70", UpdatedAt: written, UpdatedByAccountID: 1,
 					UpdatedByDisplayName: "Almacén",
 				},
 			},
 			{
-				CatalogEntryID: 2, Brand: "CAR", Model: "NS40ZR", Capacity: "35",
-				Polarities: []string{"L", "R"}, Cells: []string{"B5", "C5", "D5"},
+				CatalogEntryID: 2, Brand: "TOYO", Model: "NS60L", Capacity: "45",
+				Polarities: []string{"L", "R"}, Cells: []string{"B4", "C5", "D5"},
 			},
 		},
-		Page: 1, PageSize: 10, Total: 95,
+		Page: 1, PageSize: 10, Total: 76,
 	}
 }
 
@@ -797,12 +797,12 @@ func TestWholesalePriceMatrixRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a complete wholesale page must be described: %v", err)
 	}
-	if len(record.Rows) != 2 || record.Total != 95 || record.Page != 1 || record.PageSize != 10 {
+	if len(record.Rows) != 2 || record.Total != 76 || record.Page != 1 || record.PageSize != 10 {
 		t.Fatalf("wholesale record does not match the frozen contract: %+v", record)
 	}
 	first, second := record.Rows[0], record.Rows[1]
-	if first.Kind != catalog.BatteryKind || first.CatalogEntryID != 1 || first.Brand != "CAR" ||
-		first.Model != "NS40ZL" || first.Capacity != "35" || len(first.Polarities) != 2 ||
+	if first.Kind != catalog.BatteryKind || first.CatalogEntryID != 1 || first.Brand != "TOYO" ||
+		first.Model != "NS40ZL" || first.Capacity != "40" || len(first.Polarities) != 2 ||
 		len(first.Cells) != 3 {
 		t.Fatalf("wholesale row does not match the frozen contract: %+v", first)
 	}

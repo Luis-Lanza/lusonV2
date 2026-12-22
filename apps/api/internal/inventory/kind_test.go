@@ -77,7 +77,7 @@ func TestInventorySearchReadsProductFields(t *testing.T) {
 	}
 	s := New(p)
 	actor := auth.Identity{AccountID: 1, Location: auth.Location{ID: 1}}
-	_, watery := otherProduct(t, ctx, p, "Agua acidulada", "volumen en L", "L", "5")
+	_, watery := otherProduct(t, ctx, p, "Agua acidulada de prueba", "volumen en L", "L", "5")
 	_, gloved := otherTextProduct(t, ctx, p, "Guantes de nitrilo", "presentación", "pack x12")
 	// The field's own name and its unit are part of what the row shows, so they are
 	// searchable too: neither "Litros" nor "bidón" appears in this product's name
@@ -94,13 +94,13 @@ func TestInventorySearchReadsProductFields(t *testing.T) {
 	}
 
 	// The name still selects the product.
-	if byName := product("acidulada", catalog.OtherOnly); byName.TotalVariants != 1 || len(byName.Items) != 1 || byName.Items[0].VariantID != watery {
+	if byName := product("de prueba", catalog.OtherOnly); byName.TotalVariants != 1 || len(byName.Items) != 1 || byName.Items[0].VariantID != watery {
 		t.Fatalf("a product name must select its product: %+v", byName)
 	}
 	// The value of a number field selects it too: "5" is nowhere in its name.
 	byNumber := product("5", catalog.OtherOnly)
 	if byNumber.TotalVariants != 1 || len(byNumber.Items) != 1 || byNumber.Items[0].VariantID != watery ||
-		byNumber.Items[0].Name != "Agua acidulada" || byNumber.Items[0].Detail != "volumen en L: 5 L" {
+		byNumber.Items[0].Name != "Agua acidulada de prueba" || byNumber.Items[0].Detail != "volumen en L: 5 L" {
 		t.Fatalf("a number field value must select its product: %+v", byNumber)
 	}
 	// The text of a text field selects it as well.
@@ -129,13 +129,13 @@ func TestInventorySearchReadsProductFields(t *testing.T) {
 		}
 	}
 	// An unknown term still finds nothing.
-	if none := product("agua destilada", catalog.OtherOnly); none.TotalVariants != 0 || len(none.Items) != 0 {
+	if none := product("producto inexistente", catalog.OtherOnly); none.TotalVariants != 0 || len(none.Items) != 0 {
 		t.Fatalf("an unknown product term must find nothing: %+v", none)
 	}
 
 	// The battery search keeps its own columns: the brand and the model of a
 	// battery still select it, and no product is answered beside it.
-	const brand = "TOYO_MOTO"
+	const brand = "TOYO FREE"
 	byBrand := product(brand, "")
 	if byBrand.TotalVariants == 0 || len(byBrand.Items) == 0 {
 		t.Fatalf("the battery brand search must keep working: %+v", byBrand)
@@ -176,12 +176,12 @@ func TestInventoryKindListing(t *testing.T) {
 	}
 	s := New(p)
 	actor := auth.Identity{AccountID: 1, Location: auth.Location{ID: 1}}
-	entry, variant := otherProduct(t, ctx, p, "Agua acidulada", "volumen en L", "L", "5")
+	entry, variant := otherProduct(t, ctx, p, "Agua acidulada de prueba", "volumen en L", "L", "5")
 
-	// The absent kind is the battery-only listing: 190 battery variants, each with
+	// The absent kind is the battery-only listing: 152 battery variants, each with
 	// its battery identity and no typed field.
 	page, err := s.List(ctx, actor, Query{LocationID: 1, Page: 1, PageSize: 10})
-	if err != nil || page.TotalVariants != 190 || len(page.Items) != 10 {
+	if err != nil || page.TotalVariants != 152 || len(page.Items) != 10 {
 		t.Fatalf("the default listing must stay battery-only: %+v %v", page.TotalVariants, err)
 	}
 	for _, item := range page.Items {
@@ -201,15 +201,15 @@ func TestInventoryKindListing(t *testing.T) {
 	}
 	// Both kinds in one list: the product joins the batteries.
 	all, err := s.List(ctx, actor, Query{LocationID: 1, Kind: catalog.AllKinds, Page: 1, PageSize: 50})
-	if err != nil || all.TotalVariants != 191 {
+	if err != nil || all.TotalVariants != 158 {
 		t.Fatalf("the all-kinds listing must count both kinds: %+v %v", all.TotalVariants, err)
 	}
 	last, err := s.List(ctx, actor, Query{LocationID: 1, Kind: catalog.AllKinds, Page: 4, PageSize: 50})
-	if err != nil || len(last.Items) != 41 {
+	if err != nil || len(last.Items) != 8 {
 		t.Fatalf("the last all-kinds page holds the remaining rows: %d %v", len(last.Items), err)
 	}
 	if product := last.Items[len(last.Items)-1]; product.VariantID != variant ||
-		product.Kind != catalog.OtherKind || product.Name != "Agua acidulada" ||
+		product.Kind != catalog.OtherKind || product.Name != "Agua acidulada de prueba" ||
 		product.Detail != "volumen en L: 5 L" || product.Battery != nil ||
 		len(product.Fields) != 1 || product.Fields[0].Name != "volumen en L" ||
 		product.Fields[0].Kind != catalog.NumberField || product.Fields[0].Unit != "L" ||
@@ -219,17 +219,22 @@ func TestInventoryKindListing(t *testing.T) {
 	}
 	// Products alone: the product picker of the ingress screen.
 	products, err := s.List(ctx, actor, Query{LocationID: 1, Kind: catalog.OtherOnly, Page: 1, PageSize: 10})
-	if err != nil || products.TotalVariants != 1 || len(products.Items) != 1 {
-		t.Fatalf("the product listing must answer the only product: %+v %v", products.TotalVariants, err)
+	if err != nil || products.TotalVariants != 6 || len(products.Items) != 6 {
+		t.Fatalf("the product listing must answer the seeded products and the created one: %+v %v", products.TotalVariants, err)
 	}
-	product := products.Items[0]
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		if row := products.Items[i]; row.Name != want || len(row.Fields) != 0 {
+			t.Fatalf("seeded product %d mismatch: %+v", i, row)
+		}
+	}
+	product := products.Items[5]
 	if product.VariantID != variant || product.Kind != catalog.OtherKind || product.Battery != nil ||
 		len(product.Fields) != 1 || product.Existing != 0 || product.Reserved != 0 || product.Available != 0 {
 		t.Fatalf("the product row must be the persisted zero-balance variant: %+v", product)
 	}
 	// A brand is a battery attribute: the brand filter keeps answering the same
 	// batteries it always did, even when both kinds are listed together.
-	const brand = "TOYO_MOTO"
+	const brand = "TOYO FREE"
 	batteries, err := s.List(ctx, actor, Query{LocationID: 1, Brand: brand, Page: 1, PageSize: 50})
 	if err != nil || batteries.TotalVariants == 0 {
 		t.Fatalf("the battery brand filter must keep working: %+v %v", batteries.TotalVariants, err)
@@ -266,7 +271,7 @@ func TestInventoryKindListing(t *testing.T) {
 	}
 	// The metadata brands list stays battery-only: a product carries no brand.
 	metadata, err := s.Metadata(ctx, actor)
-	if err != nil || len(metadata.Brands) != 11 {
+	if err != nil || len(metadata.Brands) != 8 {
 		t.Fatalf("the brand list must not gain a product: %d %v", len(metadata.Brands), err)
 	}
 }

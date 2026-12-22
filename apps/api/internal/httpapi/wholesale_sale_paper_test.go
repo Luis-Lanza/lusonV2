@@ -133,8 +133,8 @@ func TestWholesaleSalePaperOverPostgreSQL(t *testing.T) {
 		"Av. Grigotá 780 · Santa Cruz",
 		"Bs 84.000,00",        // the frozen wholesale unit price of the line
 		"Bs 504.000,00",       // its subtotal, six pieces of it
-		"35 Ah · Polaridad L", // the two variants of one model, told apart by its polarity
-		"35 Ah · Polaridad R", //
+		"40 Ah · Polaridad L", // the two variants of one model, told apart by its polarity
+		"40 Ah · Polaridad R", //
 		"Bs 168.000,00",       // the subtotal of the two pieces of the other variant
 		"Total de la venta",
 		"Bs 672.000,00", // the money of the whole document

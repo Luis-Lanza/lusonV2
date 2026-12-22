@@ -207,26 +207,32 @@ func testListExact(t *testing.T) {
 	}
 	before := stocks(t, ctx, p)
 	in := input()
-	in.Items = make([]transfers.Line, 190)
+	in.Items = make([]transfers.Line, 152)
 	for i := range in.Items {
-		in.Items[i] = transfers.Line{VariantID: int64(190 - i), Quantity: math.MaxInt64}
+		in.Items[i] = transfers.Line{VariantID: int64(152 - i), Quantity: math.MaxInt64}
 	}
 	r := create(t, ctx, s, 2, in)
 	got, err := s.List(ctx, actor(1), transfers.Query{})
 	if err != nil || got.Total != 1 || len(got.Records) != 1 || !t10ListEqual(t, got.Records, []transfers.Request{r.Request}) || got.Records[0].ID != 9007199254740993 {
 		t.Fatal("lossless complete request not listed")
 	}
-	fractional := false
+	battery := false
 	for _, item := range got.Records[0].Items {
-		if item.Quantity != math.MaxInt64 || item.Battery == nil || (item.Battery.Polarity != "L" && item.Battery.Polarity != "R") {
-			t.Fatal("quantity/polarity lost")
+		if item.Quantity != math.MaxInt64 {
+			t.Fatal("quantity lost")
 		}
-		if item.Battery.Brand == "TOYO_MOTO" && item.Battery.Model == "12N6,5_3B" && item.Battery.Capacity == "6.5" {
-			fractional = true
+		if item.Battery == nil || (item.Battery.Polarity != "L" && item.Battery.Polarity != "R") {
+			t.Fatal("battery polarity lost")
+		}
+		if item.VariantID == 1 {
+			if item.Battery.Brand != "TOYO" || item.Battery.Model != "NS40ZL" || item.Battery.Capacity != "40" {
+				t.Fatal("exact battery catalog metadata not listed")
+			}
+			battery = true
 		}
 	}
-	if !fractional {
-		t.Fatal("exact fractional catalog metadata not listed")
+	if !battery {
+		t.Fatal("complete catalog metadata not listed")
 	}
 	unchanged(t, before, stocks(t, ctx, p))
 }

@@ -1,7 +1,7 @@
-# Consult three-location inventory
+# Consult seven-location inventory
 
 L03 adds authenticated, read-only PostgreSQL inventory. Each account can consult
-all three locations; consultation never changes the account's assigned operating
+all seven locations; consultation never changes the account's assigned operating
 location. No frontend, aggregate inventory, stock mutation or transfer route is
 included.
 
@@ -27,11 +27,11 @@ login/logout origin, CSRF and cookie protections remain unchanged.
 
 Metadata accepts no query fields and returns PostgreSQL-derived
 `locations:[{id,name}]` ordered by ID and distinct `brands:[string]` ordered by
-brand. Locations remain `1:Almacén`, `2:Sucursal A`, `3:Sucursal B`.
+brand. Locations remain `1:Almacén`, `2:SUC 1`, `3:SUC 2`, `4:SUC 3`, `5:SUC 4`, `6:SUC 5`, `7:SUC 6`.
 
 | Inventory query | Contract |
 | --- | --- |
-| `location_id` | Required positive decimal integer, existing location 1–3; no GLOBAL/0 |
+| `location_id` | Required positive decimal integer, existing location 1–7; no GLOBAL/0 |
 | `kind` | Optional `all`, `battery` or `other`; absent means `battery` |
 | `stock` | Optional `all` or `low`; absent means `all`, which is every variant of the location. `low` keeps only the variants of active entries whose physical quantity (`existing`) at the queried location is at or below the threshold of that entry's class |
 | `search` | Optional literal, case-insensitive substring over a battery's brand and model, or over an other product's name, its typed field values (text, or a number's decimal text) and its field names and units; maximum 128 UTF-8 bytes; empty means no search |
@@ -91,8 +91,8 @@ surfaces key on and the three stock numbers of the location:
  "catalog_entry_id":96,"existing":0,"reserved":0,"available":0}
 ```
 
-A battery row is `kind: "battery"`, `name: "CAR · NS40ZL"`, `detail: "35 Ah · L"`,
-`battery: {"brand":"CAR","model":"NS40ZL","capacity_ah":"35","polarity":"L"}`
+A battery row is `kind: "battery"`, `name: "TOYO · NS40ZL"`, `detail: "40 Ah · L"`,
+`battery: {"brand":"TOYO","model":"NS40ZL","capacity_ah":"40","polarity":"L"}`
 and `fields: null`; a product row is `kind: "other"`, `battery: null` and carries
 its typed fields. The identity is composed by the server, so every screen labels
 a row the same way (see the
@@ -110,7 +110,7 @@ per-row flag this listing echoes back.
 Items are ordered by `variant_id`. Count and items use identical predicates in
 one read-only repeatable-read transaction. A valid page beyond the last returns
 `items:[]` and the accurate total, not 404. Empty metadata/item arrays are never
-null. The unfiltered initialized catalog has 190 battery variants per location:
+null. The unfiltered initialized catalog has 152 battery variants per location:
 the absent `kind` is the battery-only listing every caller had before the second
 kind existed, and `kind=all` adds the single variant of every active product,
 whose zero balance rows the catalogue fan-out already opened.

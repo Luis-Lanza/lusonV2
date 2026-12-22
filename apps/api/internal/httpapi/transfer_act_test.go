@@ -125,7 +125,7 @@ func TestTransferActOverPostgreSQL(t *testing.T) {
 	// The paper is the act of that transfer and of no other: the reference the transfer already has,
 	// the two branch names, and the legend that says what this paper is and is not (S7, S8, S14).
 	drawn := receiptDrawn(origin)
-	for _, want := range []string{branchToBranch.Reference, "Sucursal A", "Sucursal B", "ACTA DE DESPACHO",
+	for _, want := range []string{branchToBranch.Reference, "SUC 1", "SUC 2", "ACTA DE DESPACHO",
 		"No es comprobante de venta ni factura fiscal"} {
 		if !strings.Contains(drawn, want) {
 			t.Fatalf("the downloaded act does not draw %q:\n%s", want, drawn)

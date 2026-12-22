@@ -227,7 +227,7 @@ func TestStoreCreateDocument(t *testing.T) {
 	}
 }
 
-// TestStoreCommaModelCode proves the catalogue's own comma models end to end: the
+// TestStoreCommaModelCode proves comma model codes end to end: the
 // validation canonicalizes them and the database constraint persists them. A character
 // still outside the widened set is refused before any document is written.
 func TestStoreCommaModelCode(t *testing.T) {
@@ -242,7 +242,7 @@ func TestStoreCommaModelCode(t *testing.T) {
 		PaidTransfer: "0.00",
 	})
 	if err != nil {
-		t.Fatalf("the catalogue's comma models must be admitted: %v", err)
+		t.Fatalf("comma models must be admitted: %v", err)
 	}
 	if len(created.UsedLines) != 2 || created.UsedLines[0].Model != "12N6,5_3B" ||
 		created.UsedLines[1].Model != "YB6,5_BS" || created.Total != "50000.00" {
@@ -511,7 +511,8 @@ func TestStoreModelsMaterialsAndLastPrices(t *testing.T) {
 	// The contract orders the list by model code, so the expectation is read in the same
 	// byte order the store publishes, never in the database's locale collation.
 	rows, err := f.p.Query(f.ctx, `SELECT canonical.model FROM (
- SELECT DISTINCT upper(btrim(model)) AS model FROM catalog_entries WHERE deleted_at IS NULL
+ SELECT DISTINCT upper(btrim(model)) AS model FROM catalog_entries
+ WHERE deleted_at IS NULL AND kind = 'battery'
 ) canonical ORDER BY canonical.model COLLATE "C"`)
 	if err != nil {
 		t.Fatalf("the catalogue models could not be read: %v", err)

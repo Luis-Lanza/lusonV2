@@ -3,6 +3,7 @@ package pricing_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -469,12 +470,16 @@ func TestBranchPriceMatrixShape(t *testing.T) {
 	if err != nil {
 		t.Fatalf("matrix read failed: %v", err)
 	}
-	if matrix.Page != 1 || matrix.PageSize != 10 || matrix.Total != 95 || len(matrix.Rows) != 10 {
+	if matrix.Page != 1 || matrix.PageSize != 10 || matrix.Total != 76 || len(matrix.Rows) != 10 {
 		t.Fatalf("matrix page does not match the frozen contract: %+v", matrix)
 	}
-	if len(matrix.Branches) != 2 || matrix.Branches[0].ID != 2 || matrix.Branches[0].Name != "Sucursal A" ||
-		matrix.Branches[1].ID != 3 || matrix.Branches[1].Name != "Sucursal B" {
+	if len(matrix.Branches) != 6 {
 		t.Fatalf("branches must be the active branches in id order: %+v", matrix.Branches)
+	}
+	for i, item := range matrix.Branches {
+		if item.ID != int64(2+i) || item.Name != fmt.Sprintf("SUC %d", i+1) {
+			t.Fatalf("branches must be the active branches in id order: %+v", matrix.Branches)
+		}
 	}
 	var displayName string
 	if p.QueryRow(ctx, "SELECT display_name FROM auth_accounts WHERE id=1").Scan(&displayName) != nil {
@@ -529,14 +534,14 @@ func TestBranchPriceMatrixFiltersAndPagination(t *testing.T) {
 	}
 	for _, size := range []int{10, 25, 50} {
 		seen := map[int64]bool{}
-		for index := 1; (index-1)*size < 95; index++ {
+		for index := 1; (index-1)*size < 76; index++ {
 			page, err := s.Matrix(ctx, warehouse(), pricing.BranchQuery{Page: index, PageSize: size})
-			if err != nil || page.Total != 95 || page.Page != index || page.PageSize != size {
+			if err != nil || page.Total != 76 || page.Page != index || page.PageSize != size {
 				t.Fatalf("matrix pagination contract failed for size %d", size)
 			}
 			want := size
-			if 95-(index-1)*size < size {
-				want = 95 - (index-1)*size
+			if 76-(index-1)*size < size {
+				want = 76 - (index-1)*size
 			}
 			if len(page.Rows) != want {
 				t.Fatalf("matrix page %d of size %d has the wrong length", index, size)
@@ -549,12 +554,12 @@ func TestBranchPriceMatrixFiltersAndPagination(t *testing.T) {
 				seen[id] = true
 			}
 		}
-		if len(seen) != 95 {
+		if len(seen) != 76 {
 			t.Fatalf("matrix pagination of size %d lost a battery", size)
 		}
 	}
 	empty, err := s.Matrix(ctx, warehouse(), pricing.BranchQuery{Page: 1_000_000, PageSize: 50})
-	if err != nil || len(empty.Rows) != 0 || empty.Rows == nil || empty.Total != 95 {
+	if err != nil || len(empty.Rows) != 0 || empty.Rows == nil || empty.Total != 76 {
 		t.Fatal("an empty matrix page must be non-null and keep the total")
 	}
 	for name, q := range map[string]pricing.BranchQuery{
@@ -573,6 +578,9 @@ func TestBranchPriceMatrixFiltersAndPagination(t *testing.T) {
 		q.Page, q.PageSize = 1, 50
 		want := []int64{}
 		for _, entry := range source.Entries {
+			if entry.Kind != catalog.BatteryKind {
+				continue
+			}
 			if q.Brand != "" && q.Brand != entry.Brand {
 				continue
 			}

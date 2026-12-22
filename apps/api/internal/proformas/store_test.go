@@ -91,7 +91,7 @@ func TestStoreCreateFreezesTheQuotedBranchesPrices(t *testing.T) {
 		t.Fatalf("the first quote of branch 2 must be PF-2-000001, got %s", created.Number)
 	}
 	if created.OriginLocationID != 2 || created.QuotedBranchLocationID != 2 ||
-		created.OriginName != "Sucursal A" || created.QuotedBranchName != "Sucursal A" {
+		created.OriginName != "SUC 1" || created.QuotedBranchName != "SUC 1" {
 		t.Fatalf("the clerk quotes its own branch as origin and quoted branch: %+v", created)
 	}
 	if created.Status != proformas.StatusIssued || created.ValidDays != proformas.DefaultValidDays {
@@ -181,7 +181,7 @@ func TestStoreWarehouseQuotesTheChosenBranch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the warehouse must be able to quote a branch: %v", err)
 	}
-	if created.Number != "PF-1-000001" || created.OriginLocationID != 1 || created.QuotedBranchName != "Sucursal A" {
+	if created.Number != "PF-1-000001" || created.OriginLocationID != 1 || created.QuotedBranchName != "SUC 1" {
 		t.Fatalf("the warehouse has its own series and quotes the chosen branch: %+v", created)
 	}
 	if created.Lines[0].MinPriceCents != 200_000 {
@@ -248,12 +248,12 @@ func TestStoreCatalogReadsTheQuotedBranchesCatalogue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the branch catalogue must be readable: %v", err)
 	}
-	if page.Page != 1 || page.PageSize != 10 || page.Total != 95 || len(page.Items) != 10 {
+	if page.Page != 1 || page.PageSize != 10 || page.Total != 81 || len(page.Items) != 10 {
 		t.Fatalf("the catalogue must page the entries of the branch: %+v", page)
 	}
 	first := page.Items[0]
 	if first.CatalogEntryID != 1 || !first.Priced || first.Kind != catalog.BatteryKind ||
-		first.Name != "CAR · NS40ZL" || first.Detail != "35 Ah" ||
+		first.Name != "TOYO · NS40ZL" || first.Detail != "40 Ah" ||
 		first.MinPriceCents != 200_000 || first.SuggestedPriceCents != 250_000 {
 		t.Fatalf("a priced entry must carry the pair of the branch: %+v", first)
 	}
@@ -271,21 +271,21 @@ func TestStoreCatalogReadsTheQuotedBranchesCatalogue(t *testing.T) {
 	}
 	for _, item := range page.Items[2:] {
 		if item.Priced || item.MinPriceCents != 0 || item.SuggestedPriceCents != 0 ||
-			item.Name == "" || item.Detail == "" || item.Kind != catalog.BatteryKind {
+			item.Name == "" || item.Detail == "" {
 			t.Fatalf("an entry without a price belongs to the page, unpriced: %+v", item)
 		}
 	}
 	// The pages keep counting, and a page beyond the last one is legitimately empty.
 	second, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 2, PageSize: 50})
-	if err != nil || second.Total != 95 || len(second.Items) != 45 || second.Items[0].CatalogEntryID != 51 {
+	if err != nil || second.Total != 81 || len(second.Items) != 31 || second.Items[0].CatalogEntryID != 51 {
 		t.Fatalf("the second page must keep counting: %v/%+v", err, second)
 	}
-	if last, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 10, PageSize: 10}); err != nil ||
-		last.Total != 95 || len(last.Items) != 5 {
+	if last, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 9, PageSize: 10}); err != nil ||
+		last.Total != 81 || len(last.Items) != 1 {
 		t.Fatalf("the last page must hold the remainder: %v/%d", err, last.Total)
 	}
-	if empty, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 11, PageSize: 10}); err != nil ||
-		empty.Total != 95 || len(empty.Items) != 0 {
+	if empty, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 10, PageSize: 10}); err != nil ||
+		empty.Total != 81 || len(empty.Items) != 0 {
 		t.Fatalf("a page beyond the last one is empty: %v/%d", err, empty.Total)
 	}
 	// The search is a literal substring of the identity of the entry.
@@ -392,10 +392,18 @@ func TestStoreCatalogReadsAProductByItsOwnIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the product must be in the catalogue: %v", err)
 	}
-	if page.Total != 1 || len(page.Items) != 1 {
-		t.Fatalf("the search must answer the one product: %+v", page)
+	if page.Total != 4 || len(page.Items) != 4 {
+		t.Fatalf("the search must answer the seeded products and the created one: %+v", page)
 	}
-	item := page.Items[0]
+	var item proformas.CatalogItem
+	for _, row := range page.Items {
+		if row.CatalogEntryID == entry {
+			item = row
+		} else if row.Kind != catalog.OtherKind || row.Priced || row.MinPriceCents != 0 ||
+			row.SuggestedPriceCents != 0 || row.Name == "" || row.Detail == "" {
+			t.Fatalf("a seeded product row must be unpriced with its own identity: %+v", row)
+		}
+	}
 	if item.CatalogEntryID != entry || item.Kind != catalog.OtherKind || !item.Priced ||
 		item.Name != "Agua acidulada" || item.Detail != "Agua acidulada" ||
 		item.MinPriceCents != 80_000 || item.SuggestedPriceCents != 100_000 {
@@ -423,25 +431,25 @@ func TestStoreCatalogFiltersKindCountsAndAcceptsHundredPerPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the catalogue must page a hundred entries: %v", err)
 	}
-	if all.PageSize != 100 || all.Total != 97 || all.BatteryCount != 95 || all.OtherCount != 2 ||
-		len(all.Items) != 97 {
+	if all.PageSize != 100 || all.Total != 83 || all.BatteryCount != 76 || all.OtherCount != 7 ||
+		len(all.Items) != 83 {
 		t.Fatalf("the catalogue must count every kind over the whole catalogue: %+v", all)
 	}
 	// Each existing page size is still admitted alongside 100.
 	for _, size := range []int{10, 25, 50, 100} {
 		want := size
-		if want > 97 {
-			want = 97
+		if want > 83 {
+			want = 83
 		}
 		page, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: size})
-		if err != nil || page.PageSize != size || page.Total != 97 || len(page.Items) != want ||
-			page.BatteryCount != 95 || page.OtherCount != 2 {
+		if err != nil || page.PageSize != size || page.Total != 83 || len(page.Items) != want ||
+			page.BatteryCount != 76 || page.OtherCount != 7 {
 			t.Fatalf("page_size=%d must still be admitted: %v/%+v", size, err, page)
 		}
 	}
 	other, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Kind: catalog.OtherKind})
-	if err != nil || other.Total != 2 || len(other.Items) != 2 ||
-		other.BatteryCount != 95 || other.OtherCount != 2 {
+	if err != nil || other.Total != 7 || len(other.Items) != 7 ||
+		other.BatteryCount != 76 || other.OtherCount != 7 {
 		t.Fatalf("kind=other must page and count only the other products: %v/%+v", err, other)
 	}
 	for _, item := range other.Items {
@@ -449,9 +457,9 @@ func TestStoreCatalogFiltersKindCountsAndAcceptsHundredPerPage(t *testing.T) {
 			t.Fatalf("kind=other must keep only other products: %+v", item)
 		}
 	}
-	battery, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 10, PageSize: 10, Kind: catalog.BatteryKind})
-	if err != nil || battery.Total != 95 || len(battery.Items) != 5 ||
-		battery.BatteryCount != 95 || battery.OtherCount != 2 {
+	battery, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 8, PageSize: 10, Kind: catalog.BatteryKind})
+	if err != nil || battery.Total != 76 || len(battery.Items) != 6 ||
+		battery.BatteryCount != 76 || battery.OtherCount != 7 {
 		t.Fatalf("kind=battery must page its own total: %v/%+v", err, battery)
 	}
 	for _, item := range battery.Items {
@@ -462,12 +470,12 @@ func TestStoreCatalogFiltersKindCountsAndAcceptsHundredPerPage(t *testing.T) {
 	// The counters answer the same search as the rows, ignoring kind and paging.
 	searched, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Search: "agua", Kind: catalog.BatteryKind})
 	if err != nil || searched.Total != 0 || len(searched.Items) != 0 ||
-		searched.BatteryCount != 0 || searched.OtherCount != 1 {
+		searched.BatteryCount != 0 || searched.OtherCount != 4 {
 		t.Fatalf("the counters must honour the search and ignore kind: %v/%+v", err, searched)
 	}
 	found, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 10, Search: "agua"})
-	if err != nil || found.Total != 1 || len(found.Items) != 1 ||
-		found.BatteryCount != 0 || found.OtherCount != 1 {
+	if err != nil || found.Total != 4 || len(found.Items) != 4 ||
+		found.BatteryCount != 0 || found.OtherCount != 4 {
 		t.Fatalf("the unfiltered search must count its kinds: %v/%+v", err, found)
 	}
 	// The frozen page bounds stay: 100 is the top and an unknown kind never reaches SQL.
@@ -497,37 +505,37 @@ func TestStoreCatalogFiltersBrandAndCapacity(t *testing.T) {
  VALUES('battery','ZZTEST','TWO',12.500) RETURNING id`).Scan(&second); err != nil {
 		t.Fatalf("the second 12.5 battery fixture failed: %v", err)
 	}
-	// Brand is exact equality and battery-only: the fixture holds twelve CAR batteries and one
-	// other product, so the other product never appears and counts.other is zero.
-	brand, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Brand: "CAR"})
+	// Brand is exact equality and battery-only: the catalogue holds twelve TOYO batteries and
+	// other products, so the other products never appear and counts.other is zero.
+	brand, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Brand: "TOYO"})
 	if err != nil || brand.Total != 12 || len(brand.Items) != 12 ||
 		brand.BatteryCount != 12 || brand.OtherCount != 0 {
 		t.Fatalf("the brand filter must match only the brand's batteries: %v/%+v", err, brand)
 	}
 	for _, item := range brand.Items {
-		if item.Brand != "CAR" || item.Kind != catalog.BatteryKind {
+		if item.Brand != "TOYO" || item.Kind != catalog.BatteryKind {
 			t.Fatalf("the brand filter must keep exact brand batteries: %+v", item)
 		}
 	}
 	// kind=other with a battery filter matches nothing while the counters keep answering the
 	// battery filter; with kind absent the battery filter still narrows the set to batteries.
-	none, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Brand: "CAR", Kind: catalog.OtherKind})
+	none, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Brand: "TOYO", Kind: catalog.OtherKind})
 	if err != nil || none.Total != 0 || len(none.Items) != 0 ||
 		none.BatteryCount != 12 || none.OtherCount != 0 {
 		t.Fatalf("kind=other under a battery filter must be empty with battery-only counts: %v/%+v", err, none)
 	}
-	narrowed, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Brand: "CAR", Kind: catalog.BatteryKind})
+	narrowed, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Brand: "TOYO", Kind: catalog.BatteryKind})
 	if err != nil || narrowed.Total != 12 || narrowed.BatteryCount != 12 || narrowed.OtherCount != 0 {
 		t.Fatalf("kind=battery under a brand filter must page the matching batteries: %v/%+v", err, narrowed)
 	}
-	// Capacity is numeric equality over the catalogue decimal. The seeded 35 Ah batteries are
-	// four entries, and the two fixtures of 12.5 Ah match even when spelled with trailing zeros.
-	capacity, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Capacity: catalog.Decimal("35")})
-	if err != nil || capacity.Total != 4 || capacity.BatteryCount != 4 || capacity.OtherCount != 0 {
+	// Capacity is numeric equality over the catalogue decimal. The seeded 40 Ah batteries are
+	// five entries, and the two fixtures of 12.5 Ah match even when spelled with trailing zeros.
+	capacity, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Capacity: catalog.Decimal("40")})
+	if err != nil || capacity.Total != 5 || capacity.BatteryCount != 5 || capacity.OtherCount != 0 {
 		t.Fatalf("the capacity filter must match the numeric capacity: %v/%+v", err, capacity)
 	}
 	for _, item := range capacity.Items {
-		if item.Capacity != "35" || item.Brand == "" {
+		if item.Capacity != "40" || item.Brand == "" {
 			t.Fatalf("a capacity match must publish its brand and canonical capacity: %+v", item)
 		}
 	}
@@ -550,18 +558,26 @@ func TestStoreCatalogFiltersBrandAndCapacity(t *testing.T) {
 			t.Fatalf("the battery entry must publish its brand and canonical capacity: %+v", got)
 		}
 	}
-	if combined, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "NS40ZL", Brand: "CAR", Capacity: "35"}); err != nil ||
+	if combined, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "NS40ZL", Brand: "TOYO", Capacity: "40"}); err != nil ||
 		combined.Total != 1 || combined.BatteryCount != 1 || combined.OtherCount != 0 {
 		t.Fatalf("the two filters must combine with the search: %v/%+v", err, combined)
 	}
 	// An other product keeps its empty battery fields: no brand and no capacity.
 	productPage, err := store.Catalog(ctx, clerk(2), 0, proformas.CatalogQuery{Page: 1, PageSize: 100, Search: "agua"})
-	if err != nil || productPage.Total != 1 || productPage.BatteryCount != 0 || productPage.OtherCount != 1 {
+	if err != nil || productPage.Total != 4 || productPage.BatteryCount != 0 || productPage.OtherCount != 4 {
 		t.Fatalf("the product search must count its own kind: %v/%+v", err, productPage)
 	}
-	if item := productPage.Items[0]; item.CatalogEntryID != product || item.Brand != "" ||
-		item.Capacity != "" {
-		t.Fatalf("an other product carries no battery option fields: %+v", item)
+	var foundProduct bool
+	for _, item := range productPage.Items {
+		if item.CatalogEntryID == product {
+			foundProduct = true
+		}
+		if item.Brand != "" || item.Capacity != "" {
+			t.Fatalf("an other product carries no battery option fields: %+v", item)
+		}
+	}
+	if !foundProduct {
+		t.Fatalf("the created product is missing from its search: %+v", productPage.Items)
 	}
 	// Invalid brand and capacity values are refused before the database is touched.
 	for _, q := range []proformas.CatalogQuery{

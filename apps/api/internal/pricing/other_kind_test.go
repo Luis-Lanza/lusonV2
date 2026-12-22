@@ -59,11 +59,16 @@ func TestBranchPriceMatrixListsProducts(t *testing.T) {
 		t.Fatalf("persisted product pair mismatch: %s/%s by %d", min, suggested, account)
 	}
 	matrix := priceMatrix(t, ctx, s, catalog.OtherOnly, "")
-	if matrix.Total != 1 || len(matrix.Rows) != 1 {
-		t.Fatalf("the product listing must answer the one priced product, got %d of %d",
+	if matrix.Total != 6 || len(matrix.Rows) != 6 {
+		t.Fatalf("the product listing must answer the seeded catalogue plus the created product, got %d of %d",
 			len(matrix.Rows), matrix.Total)
 	}
-	row := matrix.Rows[0]
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		if row := matrix.Rows[i]; row.Kind != catalog.OtherKind || row.Name != want || len(row.Prices) != 0 {
+			t.Fatalf("seeded product row %d mismatch: %+v", i, row)
+		}
+	}
+	row := matrix.Rows[5]
 	if row.Kind != catalog.OtherKind || row.CatalogEntryID != entry ||
 		row.Name != "Agua acidulada" || row.Detail != "volumen en L: 5 L" {
 		t.Fatalf("product row identity mismatch: %+v", row)
@@ -123,7 +128,10 @@ func TestBranchPriceMatrixSearchesProductFields(t *testing.T) {
 			t.Fatalf("search %q failed: %v", search, err)
 		}
 		want := 0
-		if search != "Litros" {
+		switch search {
+		case "Agua":
+			want = 4
+		case "volumen", "5 L":
 			want = 1
 		}
 		if matrix.Total != int64(want) {

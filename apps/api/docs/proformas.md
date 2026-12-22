@@ -141,8 +141,8 @@ the document are all refused.
     "created_by_account_id": 2,
     "created_at": "2026-12-01T10:30:00Z",
     "lines": [
-      {"ordinal": 1, "catalog_entry_id": 1, "kind": "battery", "name": "CAR · NS40ZL",
-       "detail": "35 Ah", "quantity": 2, "unit_price": "96000.00",
+      {"ordinal": 1, "catalog_entry_id": 1, "kind": "battery", "name": "TOYO · NS40ZL",
+       "detail": "40 Ah", "quantity": 2, "unit_price": "96000.00",
        "min_price": "85000.00", "subtotal": "192000.00"},
       {"ordinal": 2, "catalog_entry_id": 9, "kind": "other", "name": "Envase",
        "detail": "1 L", "quantity": 1, "unit_price": "1500.00",
@@ -304,14 +304,14 @@ price and the minimum a quote can never go under (S10).
 {
   "page": 1,
   "page_size": 25,
-  "total": 95,
-  "counts": {"battery": 84, "other": 11},
+  "total": 81,
+  "counts": {"battery": 76, "other": 5},
   "items": [
-    {"catalog_entry_id": 1, "kind": "battery", "name": "CAR · NS40ZL", "detail": "35 Ah",
-     "brand": "CAR", "capacity_ah": "35",
+    {"catalog_entry_id": 1, "kind": "battery", "name": "TOYO · NS40ZL", "detail": "40 Ah",
+     "brand": "TOYO", "capacity_ah": "40",
      "priced": true, "suggested_price": "96000.00", "min_price": "85000.00", "available": 4},
-    {"catalog_entry_id": 3, "kind": "battery", "name": "HYBRID · NS40ZL", "detail": "35 Ah",
-     "brand": "HYBRID", "capacity_ah": "35",
+    {"catalog_entry_id": 2, "kind": "battery", "name": "TOYO · NS60L", "detail": "45 Ah",
+     "brand": "TOYO", "capacity_ah": "45",
      "priced": false, "suggested_price": null, "min_price": null, "available": 0}
   ]
 }

@@ -38,7 +38,7 @@ func r4HTTPOperation(t *testing.T, w *httptest.ResponseRecorder) restitutionOper
 }
 
 // Unlike the destination-only C4 proof, adoption here allows precisely one
-// origin credit and nothing else across all 570 balances and original evidence.
+// origin credit and nothing else across all 1099 balances and original evidence.
 func r4HTTPProof(t *testing.T, f *transferHTTPFixture, origin, variant int, delta int64) func(*httptest.ResponseRecorder) {
 	t.Helper()
 	original := countHTTPOriginal(t, f)

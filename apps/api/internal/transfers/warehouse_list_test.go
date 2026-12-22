@@ -349,7 +349,7 @@ func TestWA1WarehouseListUniverse(t *testing.T) {
 		}
 	}
 	if foreignRow.Origin.ID != 3 || foreignRow.Destination.ID != 2 ||
-		foreignRow.Origin.Name != "Sucursal B" || foreignRow.Destination.Name != "Sucursal A" {
+		foreignRow.Origin.Name != "SUC 2" || foreignRow.Destination.Name != "SUC 1" {
 		t.Fatal("a transfer between two other branches was hidden or misread")
 	}
 }

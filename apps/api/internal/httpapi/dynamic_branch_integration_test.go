@@ -21,9 +21,9 @@ func t8Setup(t *testing.T) (*t5Fixture, string, t5Account) {
 	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=20 WHERE location_id IN (1,2,3) AND variant_id=1`); err != nil {
 		t.Fatal("owned stock setup failed")
 	}
-	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches", `{"name":"Sucursal T8"}`), 201, "{\"id\":4,\"name\":\"Sucursal T8\"}\n")
-	a := f.create("t8_person", 4, "temporary-t8-password")
-	if a.LocationID != 4 || !a.MustChange {
+	t5Exact(t, f.request(f.tokens[0], "POST", "/api/admin/branches", `{"name":"Sucursal T8"}`), 201, "{\"id\":8,\"name\":\"Sucursal T8\"}\n")
+	a := f.create("t8_person", 8, "temporary-t8-password")
+	if a.LocationID != 8 || !a.MustChange {
 		t.Fatal("new assigned temporary operator")
 	}
 	// Independent identity keys may coincide numerically.
@@ -31,21 +31,21 @@ func t8Setup(t *testing.T) (*t5Fixture, string, t5Account) {
 	if err != nil {
 		t.Fatal("temporary login failed")
 	}
-	t5Error(t, f.request(token, "GET", "/api/inventory?location_id=4", ""), 403, "password_change_required")
+	t5Error(t, f.request(token, "GET", "/api/inventory?location_id=8", ""), 403, "password_change_required")
 	w := f.request(token, "POST", "/api/auth/password", `{"current_password":"temporary-t8-password","new_password":"completed-t8-password"}`)
 	if w.Code != 204 || w.Body.Len() != 0 || len(w.Result().Cookies()) != 1 || w.Result().Cookies()[0].MaxAge != -1 {
 		t.Fatal("HTTP password completion contract")
 	}
-	t5Error(t, f.request(token, "GET", "/api/inventory?location_id=4", ""), 401, "unauthenticated")
+	t5Error(t, f.request(token, "GET", "/api/inventory?location_id=8", ""), 401, "unauthenticated")
 	_, token, err = f.svc.Login(f.ctx, "t8_person", "completed-t8-password", "192.0.2.81", "")
 	if err != nil {
 		t.Fatal("completed login failed")
 	}
 	seen := map[int]bool{}
 	for page := 1; page <= 4; page++ {
-		w := f.request(token, "GET", fmt.Sprintf("/api/inventory?location_id=4&page_size=50&page=%d", page), "")
+		w := f.request(token, "GET", fmt.Sprintf("/api/inventory?location_id=8&page_size=50&page=%d", page), "")
 		var p inventory.Page
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.TotalVariants != 190 || p.Location.ID != 4 {
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.TotalVariants != 152 || p.Location.ID != 8 {
 			t.Fatal("new branch public inventory")
 		}
 		for _, row := range p.Items {
@@ -55,12 +55,12 @@ func t8Setup(t *testing.T) (*t5Fixture, string, t5Account) {
 			seen[row.VariantID] = true
 		}
 	}
-	if len(seen) != 190 {
+	if len(seen) != 152 {
 		t.Fatal("incomplete zero catalog")
 	}
 	w = f.request(token, "GET", "/api/inventory/metadata", "")
 	var meta inventory.Metadata
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &meta) != nil || len(meta.Locations) != 4 || meta.Locations[3].ID != 4 {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &meta) != nil || len(meta.Locations) != 8 || meta.Locations[7].ID != 8 {
 		t.Fatal("branch not selectable")
 	}
 	t5Error(t, f.request(token, "GET", "/api/admin/accounts", ""), 403, "forbidden")
@@ -210,36 +210,36 @@ func t8Lifecycle(t *testing.T, f *t5Fixture, creator, origin, destination string
 }
 func TestT8NewBranchWarehouseRequest(t *testing.T) {
 	f, token, a := t8Setup(t)
-	r := t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 4, "t8-inbound-request-01")
+	r := t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 8, "t8-inbound-request-01")
 	t8Stock(t, f, 1, 18, 0)
-	t8Stock(t, f, 4, 2, 0)
+	t8Stock(t, f, 8, 2, 0)
 	if len(r.Activity) != 4 {
 		t.Fatal("personal workflow activity missing")
 	}
 	for _, i := range []int{0, 3} {
-		if r.Activity[i].Actor.AccountID != a.ID || r.Activity[i].Actor.Username != "t8_person" || r.Activity[i].LocationID != 4 {
+		if r.Activity[i].Actor.AccountID != a.ID || r.Activity[i].Actor.Username != "t8_person" || r.Activity[i].LocationID != 8 {
 			t.Fatal("new branch personal actor attribution")
 		}
 	}
 }
 func TestT8NewBranchDirectShipment(t *testing.T) {
 	f, token, _ := t8Setup(t)
-	t8Lifecycle(t, f, f.tokens[0], f.tokens[0], token, "direct_shipment", 4, 1, 4, "t8-direct-newbranch-01")
+	t8Lifecycle(t, f, f.tokens[0], f.tokens[0], token, "direct_shipment", 8, 1, 8, "t8-direct-newbranch-01")
 	t8Stock(t, f, 1, 18, 0)
-	t8Stock(t, f, 4, 2, 0)
+	t8Stock(t, f, 8, 2, 0)
 }
 func TestT8NewBranchOutbound(t *testing.T) {
 	f, token, _ := t8Setup(t)
-	t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 4, "t8-outbound-funding-01")
-	t8Lifecycle(t, f, token, token, f.tokens[0], "send_to_warehouse", 1, 4, 1, "t8-outbound-return-01")
+	t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 8, "t8-outbound-funding-01")
+	t8Lifecycle(t, f, token, token, f.tokens[0], "send_to_warehouse", 1, 8, 1, "t8-outbound-return-01")
 	t8Stock(t, f, 1, 20, 0)
-	t8Stock(t, f, 4, 0, 0)
+	t8Stock(t, f, 8, 0, 0)
 }
 func TestT8NewBranchCounterparty(t *testing.T) {
 	f, token, _ := t8Setup(t)
-	t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 4, "t8-peer-funding-0001")
-	t8Lifecycle(t, f, f.tokens[1], token, f.tokens[1], "request_stock", 4, 4, 2, "t8-peer-request-0001")
-	t8Stock(t, f, 4, 0, 0)
+	t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 8, "t8-peer-funding-0001")
+	t8Lifecycle(t, f, f.tokens[1], token, f.tokens[1], "request_stock", 8, 8, 2, "t8-peer-request-0001")
+	t8Stock(t, f, 8, 0, 0)
 	t8Stock(t, f, 2, 22, 0)
 }
 
@@ -248,7 +248,7 @@ func TestT8NewBranchRejectedLocations(t *testing.T) {
 	snapshot := func() string {
 		result := f.oldInventory()
 		for _, session := range []string{f.tokens[0], token} {
-			for _, path := range []string{"/api/inventory?location_id=4&page_size=50", "/api/transfers?status=all", "/api/transfers/counts"} {
+			for _, path := range []string{"/api/inventory?location_id=8&page_size=50", "/api/transfers?status=all", "/api/transfers/counts"} {
 				w := f.request(session, "GET", path, "")
 				if w.Code != 200 {
 					t.Fatal("public rejection snapshot unavailable")
@@ -265,10 +265,10 @@ func TestT8NewBranchRejectedLocations(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"request_stock", 4, token, 400, "invalid_request"},
+		{"request_stock", 8, token, 400, "invalid_request"},
 		{"request_stock", 32767, token, 400, "invalid_request"},
 		{"direct_shipment", 2, token, 403, "forbidden"},
-		{"direct_shipment", 4, "", 401, "unauthenticated"},
+		{"direct_shipment", 8, "", 401, "unauthenticated"},
 	} {
 		before := snapshot()
 		t5Error(t, f.request(tc.token, "POST", "/api/transfers", t8Body(tc.kind, tc.peer, "t8-rejected-location-01")), tc.status, tc.code)
@@ -342,11 +342,11 @@ func TestT8NewBranchCancellation(t *testing.T) {
 	for _, approved := range []bool{false, true} {
 		t.Run(fmt.Sprintf("approved_%t", approved), func(t *testing.T) {
 			f, token, _ := t8Setup(t)
-			creator, other, origin, destination := token, f.tokens[0], 1, 4
+			creator, other, origin, destination := token, f.tokens[0], 1, 8
 			originStock, destinationStock := int64(20), int64(0)
 			if approved {
-				t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 4, "t8-cancel-funding-01")
-				creator, other, origin, destination = f.tokens[1], token, 4, 2
+				t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 8, "t8-cancel-funding-01")
+				creator, other, origin, destination = f.tokens[1], token, 8, 2
 				originStock, destinationStock = 2, 20
 			}
 			body := t8Body("request_stock", origin, "t8-cancel-dynamic-01")
@@ -359,7 +359,7 @@ func TestT8NewBranchCancellation(t *testing.T) {
 			path := "/api/transfers/" + r.ID
 			if approved {
 				r = t8Decode(t, f.request(other, "POST", path+"/approve", "{}"), 200)
-				if r.Status != "approved" || r.DecisionLocation == nil || *r.DecisionLocation != 4 {
+				if r.Status != "approved" || r.DecisionLocation == nil || *r.DecisionLocation != 8 {
 					t.Fatal("new branch approval evidence")
 				}
 				t8Stock(t, f, origin, originStock, 2)
@@ -385,21 +385,21 @@ func TestT8NewBranchCancellation(t *testing.T) {
 }
 func TestT8NewBranchRejection(t *testing.T) {
 	f, token, _ := t8Setup(t)
-	t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 4, "t8-reject-funding-01")
-	body := t8Body("request_stock", 4, "t8-reject-dynamic-01")
+	t8Lifecycle(t, f, token, f.tokens[0], token, "request_stock", 1, 1, 8, "t8-reject-funding-01")
+	body := t8Body("request_stock", 8, "t8-reject-dynamic-01")
 	r := t8Decode(t, f.request(f.tokens[1], "POST", "/api/transfers", body), 201)
 	if r.Status != "pending" {
 		t.Fatal("rejection request setup")
 	}
-	t8Stock(t, f, 4, 2, 0)
+	t8Stock(t, f, 8, 2, 0)
 	t8Stock(t, f, 2, 20, 0)
 	rejected := t8Decode(t, f.request(token, "POST", "/api/transfers/"+r.ID+"/reject", "{}"), 200)
-	if rejected.Status != "rejected" || rejected.DecisionLocation == nil || *rejected.DecisionLocation != 4 || rejected.DecidedAt == nil {
+	if rejected.Status != "rejected" || rejected.DecisionLocation == nil || *rejected.DecisionLocation != 8 || rejected.DecidedAt == nil {
 		t.Fatal("new branch rejection evidence")
 	}
 	t8TerminalActor(t, f, token, "reject", r, rejected)
 	t8TerminalRecovery(t, f, f.tokens[1], token, body, "reject", rejected)
-	t8Stock(t, f, 4, 2, 0)
+	t8Stock(t, f, 8, 2, 0)
 	t8Stock(t, f, 2, 20, 0)
 }
 

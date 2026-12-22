@@ -239,8 +239,9 @@ func TestSuppliersRoutesShapes(t *testing.T) {
 	f.expect(t, w, http.StatusOK, detail)
 
 	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/catalog?kind=other&search=acidulada&page_size=10", ""))
-	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
-		`"page_size":10,"total_entries":1}`+"\n", f.product))
+	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"entries":[{"catalog_entry_id":79,"kind":"other","name":"Agua acidulada 1 lts"},`+
+		`{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+		`"page_size":10,"total_entries":2}`+"\n", f.product))
 
 	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/1/catalog?kind=battery", ""))
 	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"items":[`+
@@ -335,7 +336,7 @@ func TestSuppliersCatalogStock(t *testing.T) {
 		t.Fatalf("assign offers answered %d %s", w.Code, w.Body.String())
 	}
 	// The warehouse holds 7 units of the left polarity (2 reserved, so available 5),
-	// while Sucursal A holds a much larger balance that must never appear here.
+	// while SUC 1 holds a much larger balance that must never appear here.
 	if _, err := f.p.Exec(f.ctx, `UPDATE inventory_balances SET existing=7,reserved=2 WHERE location_id=1 AND variant_id=$1`, f.batteryLeft); err != nil {
 		t.Fatal("warehouse balance fixture failed")
 	}
@@ -967,8 +968,9 @@ func TestSuppliersCatalogPagingAndOrdering(t *testing.T) {
 	// The default page size stays the historical 50 and the legacy framing carries no
 	// page echo when the request did not supply one.
 	w = f.serve(t, f.request(1, http.MethodGet, "/api/suppliers/catalog?kind=other&search=acidulada", ""))
-	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
-		`"page_size":50,"total_entries":1}`+"\n", f.product))
+	f.expect(t, w, http.StatusOK, fmt.Sprintf(`{"entries":[{"catalog_entry_id":79,"kind":"other","name":"Agua acidulada 1 lts"},`+
+		`{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+		`"page_size":50,"total_entries":2}`+"\n", f.product))
 
 	type catalogPage struct {
 		Entries []struct {
@@ -1009,12 +1011,12 @@ func TestSuppliersCatalogPagingAndOrdering(t *testing.T) {
 
 	assigned := fmt.Sprintf("/api/suppliers/catalog?supplier_id=%d", supplier)
 	first := read(assigned + "&page=1&page_size=10")
-	if first.Page != 1 || first.PageSize != 10 || first.TotalEntries != 97 || len(first.Entries) != 10 ||
+	if first.Page != 1 || first.PageSize != 10 || first.TotalEntries != 83 || len(first.Entries) != 10 ||
 		!equal(ids(first), []int64{80, f.product, 1, 2, 3, 4, 5, 6, 7, 8}) {
 		t.Fatalf("assigned-first first page = %+v ids %v", first, ids(first))
 	}
 	second := read(assigned + "&page=2&page_size=10")
-	if second.Page != 2 || second.PageSize != 10 || second.TotalEntries != 97 || len(second.Entries) != 10 ||
+	if second.Page != 2 || second.PageSize != 10 || second.TotalEntries != 83 || len(second.Entries) != 10 ||
 		!equal(ids(second), []int64{9, 10, 11, 12, 13, 14, 15, 16, 17, 18}) {
 		t.Fatalf("assigned-first second page = %+v ids %v", second, ids(second))
 	}
@@ -1031,18 +1033,18 @@ func TestSuppliersCatalogPagingAndOrdering(t *testing.T) {
 		t.Fatal("pages with assigned-first ordering repeated an entry")
 	}
 	base := read("/api/suppliers/catalog?page=1&page_size=10")
-	if base.Page != 1 || base.PageSize != 10 || base.TotalEntries != 97 ||
+	if base.Page != 1 || base.PageSize != 10 || base.TotalEntries != 83 ||
 		!equal(ids(base), []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
 		t.Fatalf("unordered first page changed = %+v ids %v", base, ids(base))
 	}
 	full := read(assigned + "&page=1&page_size=100")
-	if full.Page != 1 || full.PageSize != 100 || full.TotalEntries != 97 || len(full.Entries) != 97 ||
+	if full.Page != 1 || full.PageSize != 100 || full.TotalEntries != 83 || len(full.Entries) != 83 ||
 		full.Entries[0].CatalogEntryID != 80 || full.Entries[1].CatalogEntryID != f.product ||
 		full.Entries[2].CatalogEntryID != 1 {
 		t.Fatalf("hundred-entry page = %+v first %v", full, ids(full)[:3])
 	}
 	products := read(fmt.Sprintf("/api/suppliers/catalog?kind=other&search=Agua&supplier_id=%d&page=1&page_size=10", supplier))
-	if products.TotalEntries != 1 || !equal(ids(products), []int64{f.product}) {
+	if products.TotalEntries != 4 || !equal(ids(products), []int64{f.product, 77, 78, 79}) {
 		t.Fatalf("kind and search with ordering = %+v ids %v", products, ids(products))
 	}
 	filtered := read(fmt.Sprintf("/api/suppliers/catalog?kind=battery&search=%s&supplier_id=%d&page=1&page_size=10",
@@ -1051,11 +1053,11 @@ func TestSuppliersCatalogPagingAndOrdering(t *testing.T) {
 		t.Fatalf("unassigned matching filter = %+v ids %v", filtered, ids(filtered))
 	}
 	unknown := read(fmt.Sprintf("/api/suppliers/catalog?supplier_id=%d&page=1&page_size=10", supplier+1000))
-	if unknown.TotalEntries != 97 || !equal(ids(unknown), []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
+	if unknown.TotalEntries != 83 || !equal(ids(unknown), []int64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}) {
 		t.Fatalf("unknown supplier ordering hint = %+v ids %v", unknown, ids(unknown))
 	}
 	beyond := read(assigned + "&page=100&page_size=10")
-	if beyond.Page != 100 || beyond.PageSize != 10 || beyond.TotalEntries != 97 || len(beyond.Entries) != 0 {
+	if beyond.Page != 100 || beyond.PageSize != 10 || beyond.TotalEntries != 83 || len(beyond.Entries) != 0 {
 		t.Fatalf("page beyond the last one = %+v", beyond)
 	}
 }
@@ -1068,23 +1070,26 @@ func TestSuppliersCatalogLegacyAndPageFraming(t *testing.T) {
 	legacy := f.serve(t, f.request(1, http.MethodGet,
 		"/api/suppliers/catalog?kind=other&search=acidulada&page_size=10", ""))
 	f.expect(t, legacy, http.StatusOK, fmt.Sprintf(
-		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
-			`"page_size":10,"total_entries":1}`+"\n", f.product))
+		`{"entries":[{"catalog_entry_id":79,"kind":"other","name":"Agua acidulada 1 lts"},`+
+			`{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page_size":10,"total_entries":2}`+"\n", f.product))
 
 	legacyHundred := f.serve(t, f.request(1, http.MethodGet,
 		"/api/suppliers/catalog?kind=other&search=acidulada&page_size=100", ""))
 	f.expect(t, legacyHundred, http.StatusOK, fmt.Sprintf(
-		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
-			`"page_size":100,"total_entries":1}`+"\n", f.product))
+		`{"entries":[{"catalog_entry_id":79,"kind":"other","name":"Agua acidulada 1 lts"},`+
+			`{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page_size":100,"total_entries":2}`+"\n", f.product))
 
 	paged := f.serve(t, f.request(1, http.MethodGet,
 		"/api/suppliers/catalog?kind=other&search=acidulada&page=1&page_size=10", ""))
 	f.expect(t, paged, http.StatusOK, fmt.Sprintf(
-		`{"entries":[{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
-			`"page":1,"page_size":10,"total_entries":1}`+"\n", f.product))
+		`{"entries":[{"catalog_entry_id":79,"kind":"other","name":"Agua acidulada 1 lts"},`+
+			`{"catalog_entry_id":%d,"kind":"other","name":"Agua acidulada"}],`+
+			`"page":1,"page_size":10,"total_entries":2}`+"\n", f.product))
 
 	beyond := f.serve(t, f.request(1, http.MethodGet,
 		"/api/suppliers/catalog?kind=other&search=acidulada&page=2&page_size=10", ""))
 	f.expect(t, beyond, http.StatusOK,
-		`{"entries":[],"page":2,"page_size":10,"total_entries":1}`+"\n")
+		`{"entries":[],"page":2,"page_size":10,"total_entries":2}`+"\n")
 }

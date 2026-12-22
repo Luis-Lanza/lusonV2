@@ -367,11 +367,11 @@ func TestTheBranchFilterRunsInTheServer(t *testing.T) {
 		t.Fatalf("branch=2 must publish its own two lines and its own total, got %d of %d",
 			len(one.Lines), one.Total)
 	}
-	if string(one.Filter.Branch) != "2" || one.Filter.BranchName == nil || *one.Filter.BranchName != "Sucursal A" {
+	if string(one.Filter.Branch) != "2" || one.Filter.BranchName == nil || *one.Filter.BranchName != "SUC 1" {
 		t.Fatalf("the filter's branch was not published with its resolved name: %+v", one.Filter)
 	}
 	for _, line := range one.Lines {
-		if line.Branch.ID != 2 || line.Branch.Name != "Sucursal A" {
+		if line.Branch.ID != 2 || line.Branch.Name != "SUC 1" {
 			t.Fatalf("a line outside branch=2 was published: %+v", line)
 		}
 	}

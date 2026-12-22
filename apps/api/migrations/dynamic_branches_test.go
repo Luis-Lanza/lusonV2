@@ -2,6 +2,7 @@ package migrations_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"luson/api/internal/bootstrap"
@@ -15,11 +16,15 @@ func TestDynamicBranchAudiences(t *testing.T) {
 	if err := bootstrap.Initialize(ctx, p, config.LocalTrial); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Exec(ctx, `SELECT create_branch_funded('Sucursal C','0.00','0.00',1); INSERT INTO locations(id,name) VALUES(32767,'Upper branch')`); err != nil {
+	var branch int64
+	if err := p.QueryRow(ctx, `SELECT create_branch_funded('Sucursal C','0.00','0.00',1)`).Scan(&branch); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Exec(ctx, `INSERT INTO auth_accounts(id,location_id,username,password_hash) VALUES
- (1,1,'warehouse','opaque'),(20,4,'operator_c','opaque')`); err != nil {
+	if _, err := p.Exec(ctx, `INSERT INTO locations(id,name) VALUES(32767,'Upper branch')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, fmt.Sprintf(`INSERT INTO auth_accounts(id,location_id,username,password_hash) VALUES
+ (1,1,'warehouse','opaque'),(20,%d,'operator_c','opaque')`, branch)); err != nil {
 		t.Fatal(err)
 	}
 	// Stable usernames must not prevent the already authorized lifecycle edits.
@@ -35,9 +40,9 @@ func TestDynamicBranchAudiences(t *testing.T) {
 		t.Fatal("allowed account lifecycle edit not preserved", err)
 	}
 	var complete bool
-	if err := p.QueryRow(ctx, `SELECT
- (SELECT count(*) FROM inventory_balances WHERE location_id IN (4,32767) AND existing=0 AND reserved=0)=380
- AND (SELECT count(*) FROM realtime_revisions WHERE scope IN ('transfers:4','transfers:32767') AND revision=0)=2`).Scan(&complete); err != nil || !complete {
+	if err := p.QueryRow(ctx, fmt.Sprintf(`SELECT
+ (SELECT count(*) FROM inventory_balances WHERE location_id IN (%[1]d,32767) AND existing=0 AND reserved=0)=314
+ AND (SELECT count(*) FROM realtime_revisions WHERE scope IN ('transfers:%[1]d','transfers:32767') AND revision=0)=2`, branch)).Scan(&complete); err != nil || !complete {
 		t.Fatal("stock/audience initialization incomplete", err)
 	}
 	snapshot := func() string {
@@ -59,9 +64,9 @@ func TestDynamicBranchAudiences(t *testing.T) {
 		`DELETE FROM auth_accounts WHERE id=1`,
 		`INSERT INTO realtime_revisions(scope) VALUES('transfers:99')`,
 		`INSERT INTO realtime_revisions(scope) VALUES('transfers:04')`,
-		`UPDATE realtime_revisions SET revision=0 WHERE scope='transfers:4'`,
-		`UPDATE realtime_revisions SET scope='transfers:99' WHERE scope='transfers:4'`,
-		`DELETE FROM realtime_revisions WHERE scope='transfers:4'`,
+		fmt.Sprintf(`UPDATE realtime_revisions SET revision=0 WHERE scope='transfers:%d'`, branch),
+		fmt.Sprintf(`UPDATE realtime_revisions SET scope='transfers:99' WHERE scope='transfers:%d'`, branch),
+		fmt.Sprintf(`DELETE FROM realtime_revisions WHERE scope='transfers:%d'`, branch),
 		`INSERT INTO locations(id,name) VALUES(32768,'Overflow branch')`,
 	} {
 		before := snapshot()

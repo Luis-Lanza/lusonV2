@@ -730,7 +730,7 @@ func TestProformaHTTPIssueAndRead(t *testing.T) {
 	// the catalogue entry with no polarity and no serial.
 	line := created.Lines[0]
 	if line.Ordinal != 1 || line.CatalogEntryID != entry || line.Kind != catalog.BatteryKind ||
-		line.Name != "CAR · NS40ZL" || line.Detail != "35 Ah" || line.Quantity != 2 ||
+		line.Name != "TOYO · NS40ZL" || line.Detail != "40 Ah" || line.Quantity != 2 ||
 		line.UnitPrice != "96000.00" || line.MinPrice != "85000.00" || line.Subtotal != "192000.00" {
 		t.Fatalf("the issued line does not freeze the pair: %+v", line)
 	}
@@ -929,19 +929,19 @@ func TestProformaHTTPCatalogKindCountsAndHundredPerPage(t *testing.T) {
 		}
 	}
 	all := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page_size=100", "")))
-	if all.PageSize != 100 || all.Total != 97 || len(all.Items) != 97 ||
-		all.Counts.Battery != 95 || all.Counts.Other != 2 {
+	if all.PageSize != 100 || all.Total != 83 || len(all.Items) != 83 ||
+		all.Counts.Battery != 76 || all.Counts.Other != 7 {
 		t.Fatalf("page_size=100 must page and count the whole catalogue: %+v", all)
 	}
 	for _, size := range []int{10, 25, 50} {
 		page := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", fmt.Sprintf("/api/proformas/catalog?page_size=%d", size), "")))
-		if page.PageSize != size || page.Total != 97 || len(page.Items) != size ||
-			page.Counts.Battery != 95 || page.Counts.Other != 2 {
+		if page.PageSize != size || page.Total != 83 || len(page.Items) != size ||
+			page.Counts.Battery != 76 || page.Counts.Other != 7 {
 			t.Fatalf("page_size=%d must stay published: %+v", size, page)
 		}
 	}
 	other := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=other&page_size=10", "")))
-	if other.Total != 2 || len(other.Items) != 2 || other.Counts.Battery != 95 || other.Counts.Other != 2 {
+	if other.Total != 7 || len(other.Items) != 7 || other.Counts.Battery != 76 || other.Counts.Other != 7 {
 		t.Fatalf("kind=other must filter the page and keep whole-catalogue counts: %+v", other)
 	}
 	for _, item := range other.Items {
@@ -949,16 +949,16 @@ func TestProformaHTTPCatalogKindCountsAndHundredPerPage(t *testing.T) {
 			t.Fatalf("kind=other must keep only other products: %+v", item)
 		}
 	}
-	battery := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=battery&page=10&page_size=10", "")))
-	if battery.Total != 95 || len(battery.Items) != 5 || battery.Counts.Battery != 95 || battery.Counts.Other != 2 {
+	battery := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=battery&page=8&page_size=10", "")))
+	if battery.Total != 76 || len(battery.Items) != 6 || battery.Counts.Battery != 76 || battery.Counts.Other != 7 {
 		t.Fatalf("kind=battery must page its own total: %+v", battery)
 	}
 	searched := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=battery&search=agua&page_size=10", "")))
-	if searched.Total != 0 || len(searched.Items) != 0 || searched.Counts.Battery != 0 || searched.Counts.Other != 1 {
+	if searched.Total != 0 || len(searched.Items) != 0 || searched.Counts.Battery != 0 || searched.Counts.Other != 4 {
 		t.Fatalf("the counters must honour the search and ignore kind and paging: %+v", searched)
 	}
 	found := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?search=agua&page_size=10", "")))
-	if found.Total != 1 || len(found.Items) != 1 || found.Counts.Battery != 0 || found.Counts.Other != 1 {
+	if found.Total != 4 || len(found.Items) != 4 || found.Counts.Battery != 0 || found.Counts.Other != 4 {
 		t.Fatalf("the search must count its kinds: %+v", found)
 	}
 	// An unknown kind, an empty or repeated kind or a size above 100 is the same invalid request
@@ -984,40 +984,40 @@ func TestProformaHTTPCatalogFiltersBrandAndCapacity(t *testing.T) {
 		t.Fatalf("the 12.5 battery fixture failed: %v", err)
 	}
 	// Brand is exact and battery-only, and every row publishes its brand and canonical capacity.
-	brand := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?brand=CAR&page_size=100", "")))
+	brand := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?brand=TOYO&page_size=100", "")))
 	if brand.Total != 12 || len(brand.Items) != 12 || brand.Counts.Battery != 12 || brand.Counts.Other != 0 {
 		t.Fatalf("brand must filter to the brand's batteries: %+v", brand)
 	}
 	for _, item := range brand.Items {
-		if item.Brand != "CAR" || item.Kind != catalog.BatteryKind ||
+		if item.Brand != "TOYO" || item.Kind != catalog.BatteryKind ||
 			item.Capacity == nil || *item.Capacity == "" {
 			t.Fatalf("the brand rows must publish their brand and capacity: %+v", item)
 		}
 	}
 	// kind=other under a battery filter matches nothing; the counters still answer the battery
 	// filter, so counts.other is zero.
-	otherFiltered := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=other&brand=CAR", "")))
+	otherFiltered := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?kind=other&brand=TOYO", "")))
 	if otherFiltered.Total != 0 || len(otherFiltered.Items) != 0 ||
 		otherFiltered.Counts.Battery != 12 || otherFiltered.Counts.Other != 0 {
 		t.Fatalf("kind=other under a battery filter must be empty with battery-only counts: %+v", otherFiltered)
 	}
 	// Capacity is numeric equality with canonicalisation like the point of sale, and the brand
 	// and capacity filters combine with each other and with the search.
-	combined := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?brand=CAR&capacity=035", "")))
+	combined := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?brand=TOYO&capacity=040", "")))
 	if combined.Total != 1 || len(combined.Items) != 1 || combined.Counts.Battery != 1 || combined.Counts.Other != 0 {
 		t.Fatalf("brand and capacity must combine: %+v", combined)
 	}
 	item := combined.Items[0]
-	if item.Kind != catalog.BatteryKind || item.Brand != "CAR" || item.Capacity == nil ||
-		*item.Capacity != "35" {
+	if item.Kind != catalog.BatteryKind || item.Brand != "TOYO" || item.Capacity == nil ||
+		*item.Capacity != "40" {
 		t.Fatalf("the filtered item must publish its canonical capacity: %+v", item)
 	}
-	fractional := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?capacity=6.500&page_size=100", "")))
-	if fractional.Total != 2 || fractional.Counts.Battery != 2 || fractional.Counts.Other != 0 {
-		t.Fatalf("capacity=6.500 must match the 6.5 Ah batteries: %+v", fractional)
+	fractional := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?capacity=12.500&page_size=100", "")))
+	if fractional.Total != 1 || fractional.Counts.Battery != 1 || fractional.Counts.Other != 0 {
+		t.Fatalf("capacity=12.500 must match the 12.5 Ah battery: %+v", fractional)
 	}
 	for _, row := range fractional.Items {
-		if row.Capacity == nil || *row.Capacity != "6.5" {
+		if row.Capacity == nil || *row.Capacity != "12.5" {
 			t.Fatalf("the capacity must be published in canonical text: %+v", row)
 		}
 	}
@@ -1031,12 +1031,20 @@ func TestProformaHTTPCatalogFiltersBrandAndCapacity(t *testing.T) {
 	}
 	// An other product keeps empty battery fields and still answers its own search.
 	productWire := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?search=agua", "")))
-	if productWire.Total != 1 || productWire.Counts.Battery != 0 || productWire.Counts.Other != 1 {
+	if productWire.Total != 4 || productWire.Counts.Battery != 0 || productWire.Counts.Other != 4 {
 		t.Fatalf("the product search must count its own kind: %+v", productWire)
 	}
-	if row := productWire.Items[0]; row.CatalogEntryID != product || row.Kind != catalog.OtherKind ||
-		row.Brand != "" || row.Capacity != nil {
-		t.Fatalf("an other product carries no battery option fields: %+v", row)
+	var foundProduct bool
+	for _, row := range productWire.Items {
+		if row.CatalogEntryID == product {
+			foundProduct = true
+		}
+		if row.Kind != catalog.OtherKind || row.Brand != "" || row.Capacity != nil {
+			t.Fatalf("an other product carries no battery option fields: %+v", row)
+		}
+	}
+	if !foundProduct {
+		t.Fatalf("the created product is missing from the search: %+v", productWire.Items)
 	}
 	// Invalid capacity and brand values, duplicates, polarity and unknown keys are all the same
 	// invalid request as any other malformed query, and they write nothing.
@@ -1073,12 +1081,12 @@ func TestProformaHTTPCatalog(t *testing.T) {
 	// The clerk reads its own branch: the entry it priced carries the pair, and the entry nobody
 	// priced is still listed, once, with no amounts at all.
 	page := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page_size=10", "")))
-	if page.Page != 1 || page.PageSize != 10 || page.Total != 95 || len(page.Items) != 10 {
+	if page.Page != 1 || page.PageSize != 10 || page.Total != 81 || len(page.Items) != 10 {
 		t.Fatalf("the catalogue of the branch must page its entries: %+v", page)
 	}
 	first := page.Items[0]
 	if first.CatalogEntryID != entry || !first.Priced || first.Kind != catalog.BatteryKind ||
-		first.Name != "CAR · NS40ZL" || first.Detail != "35 Ah" ||
+		first.Name != "TOYO · NS40ZL" || first.Detail != "40 Ah" ||
 		first.SuggestedPrice == nil || *first.SuggestedPrice != "96000.00" ||
 		first.MinPrice == nil || *first.MinPrice != "85000.00" {
 		t.Fatalf("a priced entry must carry the pair of the branch: %+v", first)
@@ -1090,7 +1098,7 @@ func TestProformaHTTPCatalog(t *testing.T) {
 		}
 	}
 	if blocked == nil || blocked.Priced || blocked.SuggestedPrice != nil ||
-		blocked.MinPrice != nil || blocked.Name != "TOYO · NS40ZL" || blocked.Detail != "35 Ah" {
+		blocked.MinPrice != nil || blocked.Name != "TOYO · NS60L" || blocked.Detail != "45 Ah" {
 		t.Fatalf("an entry without a price in the branch must be listed once, unpriced: %+v", blocked)
 	}
 	// S3: the clerk reads its own branch whatever it names, so asking for another one answers its
@@ -1102,13 +1110,13 @@ func TestProformaHTTPCatalog(t *testing.T) {
 	}
 	// The pages keep counting, and a page beyond the last one is legitimately empty.
 	second := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page=2&page_size=50", "")))
-	if second.Total != 95 || len(second.Items) != 45 || second.Items[0].CatalogEntryID != 51 {
+	if second.Total != 81 || len(second.Items) != 31 || second.Items[0].CatalogEntryID != 51 {
 		t.Fatalf("the second page must keep counting: %+v", second)
 	}
-	if last := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page=10&page_size=10", ""))); last.Total != 95 || len(last.Items) != 5 {
+	if last := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page=9&page_size=10", ""))); last.Total != 81 || len(last.Items) != 1 {
 		t.Fatalf("the last page must hold the remainder: %+v", last)
 	}
-	if empty := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page=11&page_size=10", ""))); empty.Total != 95 || len(empty.Items) != 0 {
+	if empty := proformaCatalogWire(t, f.serve(t, f.request(2, "GET", "/api/proformas/catalog?page=10&page_size=10", ""))); empty.Total != 81 || len(empty.Items) != 0 {
 		t.Fatalf("a page beyond the last one is empty: %+v", empty)
 	}
 	// The search is a literal over the identity of the entry, never a pattern.
@@ -1139,7 +1147,7 @@ func TestProformaHTTPCatalog(t *testing.T) {
 	// The branch the warehouse names is the one whose pair is published.
 	f.price(t, entry, "90000", "99000", 3)
 	chosen := proformaCatalogWire(t, f.serve(t, f.request(1, "GET", "/api/proformas/catalog?branch=3&page_size=10", "")))
-	if chosen.Total != 95 || len(chosen.Items) != 10 || chosen.Items[0].MinPrice == nil ||
+	if chosen.Total != 81 || len(chosen.Items) != 10 || chosen.Items[0].MinPrice == nil ||
 		*chosen.Items[0].MinPrice != "90000.00" || *chosen.Items[0].SuggestedPrice != "99000.00" {
 		t.Fatalf("the warehouse must read the pair of the branch it quotes: %+v", chosen.Items[0])
 	}
@@ -1420,8 +1428,8 @@ func TestProformaSheetDocument(t *testing.T) {
 		TotalCents: 192_000_00, Status: proformas.StatusIssued,
 		CreatedByAccountID: 2, CreatedAt: issued,
 		Lines: []proformas.Line{
-			{Ordinal: 1, CatalogEntryID: 1, Kind: catalog.BatteryKind, Name: "CAR · NS40ZL",
-				Detail: "35 Ah", Quantity: 2, UnitPriceCents: 96_000_00, MinPriceCents: 85_000_00,
+			{Ordinal: 1, CatalogEntryID: 1, Kind: catalog.BatteryKind, Name: "TOYO · NS40ZL",
+				Detail: "40 Ah", Quantity: 2, UnitPriceCents: 96_000_00, MinPriceCents: 85_000_00,
 				SubtotalCents: 192_000_00},
 		},
 	}
@@ -1437,8 +1445,8 @@ func TestProformaSheetDocument(t *testing.T) {
 		len(sheet.Lines) != 1 {
 		t.Fatalf("the paper does not match the document: %+v", sheet)
 	}
-	if line := sheet.Lines[0]; line.Quantity != 2 || line.ProductName != "CAR · NS40ZL" ||
-		line.Kind != proforma.BatteryLine || line.Detail != "35 Ah" ||
+	if line := sheet.Lines[0]; line.Quantity != 2 || line.ProductName != "TOYO · NS40ZL" ||
+		line.Kind != proforma.BatteryLine || line.Detail != "40 Ah" ||
 		line.UnitPrice != "96000.00" || line.Subtotal != "192000.00" {
 		t.Fatalf("the paper line does not match the frozen line: %+v", line)
 	}
@@ -1540,7 +1548,7 @@ func TestProformaHTTPNamesTheIssuingUser(t *testing.T) {
 		t.Fatalf("the user label rendered %d times, want exactly one", got)
 	}
 	// The user is header furniture: the document stays the complete quote it was.
-	for _, want := range []string{"Sucursal A", created.Number, "Total cotizado"} {
+	for _, want := range []string{"SUC 1", created.Number, "Total cotizado"} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Fatalf("naming the user must not cost the quote %q", want)
 		}
@@ -1616,7 +1624,7 @@ func TestProformaHTTPOmitsTheUserOfARetiredAccount(t *testing.T) {
 		}
 	}
 	// The rest of the header block is untouched by the absence.
-	for _, want := range []string{"Sucursal A", created.Number, "Total cotizado"} {
+	for _, want := range []string{"SUC 1", created.Number, "Total cotizado"} {
 		if !bytes.Contains(body, []byte(want)) {
 			t.Fatalf("a quote without a user lost %q", want)
 		}

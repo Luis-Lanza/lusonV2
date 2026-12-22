@@ -2,6 +2,7 @@ package migrations_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -84,13 +85,16 @@ func TestAccountAdministrationSchema(t *testing.T) {
 	exec(`UPDATE auth_accounts SET display_name='Administrator',password_hash='new-opaque-hash',must_change_password=false,authority_version=authority_version+1 WHERE id=1`)
 	exec(`UPDATE auth_accounts SET location_id=3,enabled=false,must_change_password=true,authority_version=authority_version+1 WHERE id=20`)
 	exec(`UPDATE auth_accounts SET enabled=true WHERE id=20`)
-	exec(`SELECT create_branch_funded('Sucursal C','0.00','0.00',1)`)
-	if got := scalar(`SELECT count(*)::text FROM inventory_balances WHERE location_id=4 AND existing=0 AND reserved=0 AND available=0`); got != "190" {
+	var branch int64
+	if err := p.QueryRow(ctx, `SELECT create_branch_funded('Sucursal C','0.00','0.00',1)`).Scan(&branch); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(fmt.Sprintf(`SELECT count(*)::text FROM inventory_balances WHERE location_id=%d AND existing=0 AND reserved=0 AND available=0`, branch)); got != "157" {
 		t.Fatal(got)
 	}
 	reject(`SELECT create_branch_funded('Sucursal C','0.00','0.00',1)`)
 	reject(`INSERT INTO locations(id,name) VALUES(5,'Almacén')`)
-	exec(`INSERT INTO auth_accounts(id,location_id,username,password_hash) VALUES(21,4,'new_branch','opaque-hash')`)
+	exec(fmt.Sprintf(`INSERT INTO auth_accounts(id,location_id,username,password_hash) VALUES(21,%d,'new_branch','opaque-hash')`, branch))
 	// Branch insertion and stock initialization roll back together.
 	before := snapshot()
 	tx, err := p.Begin(ctx)

@@ -524,7 +524,7 @@ func decisionExec(t *testing.T, f *transferHTTPFixture, sql string, args ...any)
 	}
 }
 
-// Controlled inventory setup, with full expected 570-row proof before reset.
+// Controlled inventory setup, with full expected 1099-row proof before reset.
 func decisionExhaust(t *testing.T, f *transferHTTPFixture, original transferDTO, laterOnly bool) {
 	t.Helper()
 	if laterOnly {

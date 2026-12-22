@@ -102,13 +102,13 @@ func TestInventoryHTTPPostgres(t *testing.T) {
 	for i, cookie := range cookies {
 		meta := request("GET", "/api/inventory/metadata", "", cookie)
 		var metadata inventory.Metadata
-		if json.Unmarshal(meta.Body.Bytes(), &metadata) != nil || meta.Code != 200 || len(metadata.Locations) != 3 || len(metadata.Brands) != 11 {
+		if json.Unmarshal(meta.Body.Bytes(), &metadata) != nil || meta.Code != 200 || len(metadata.Locations) != 7 || len(metadata.Brands) != 8 {
 			t.Fatal("metadata route")
 		}
-		for location := 1; location <= 3; location++ {
+		for location := 1; location <= 7; location++ {
 			w := request("GET", fmt.Sprintf("/api/inventory?location_id=%d", location), `{"actor":{"location_id":3}}`, cookie)
 			var page inventory.Page
-			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Location != metadata.Locations[location-1] || page.Page != 1 || page.PageSize != 10 || page.TotalVariants != 190 || len(page.Items) != 10 {
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.Location != metadata.Locations[location-1] || page.Page != 1 || page.PageSize != 10 || page.TotalVariants != 152 || len(page.Items) != 10 {
 				t.Fatal("nine account/location matrix")
 			}
 			for _, item := range page.Items {
@@ -127,7 +127,7 @@ func TestInventoryHTTPPostgres(t *testing.T) {
 		}
 	}
 	for _, query := range []string{
-		"", "location_id=0", "location_id=4", "location_id=-1", "location_id=+1", "location_id=1.0", "location_id=1&location_id=2",
+		"", "location_id=0", "location_id=8", "location_id=-1", "location_id=+1", "location_id=1.0", "location_id=1&location_id=2",
 		"location_id=1&page=0", "location_id=1&page=1000001", "location_id=1&page=999999999999999999999999", "location_id=1&page=1&page=1",
 		"location_id=1&page_size=11", "location_id=1&page_size=10&page_size=25", "location_id=1&polarity=l", "location_id=1&polarity=", "location_id=1&polarity=L&polarity=R",
 		"location_id=1&brand=unknown", "location_id=1&brand=", "location_id=1&brand=a&brand=a", "location_id=1&search=a&search=b",
@@ -286,7 +286,7 @@ func TestInventoryKindQuery(t *testing.T) {
 	// predates the second kind.
 	top, items := decode(request("/api/inventory?location_id=1&page_size=50"))
 	var total int64
-	if json.Unmarshal(top["total_variants"], &total) != nil || total != 190 || len(items) != 50 {
+	if json.Unmarshal(top["total_variants"], &total) != nil || total != 152 || len(items) != 50 {
 		t.Fatalf("the default listing must stay battery-only: %d", total)
 	}
 	for _, item := range items {
@@ -313,7 +313,7 @@ func TestInventoryKindQuery(t *testing.T) {
 	}
 	// Both kinds in one list.
 	allTop, all := decode(request("/api/inventory?location_id=1&page_size=50&kind=all&page=4"))
-	if json.Unmarshal(allTop["total_variants"], &total) != nil || total != 191 || len(all) != 41 {
+	if json.Unmarshal(allTop["total_variants"], &total) != nil || total != 158 || len(all) != 8 {
 		t.Fatalf("the all-kinds listing must count both kinds: %d", total)
 	}
 	var product itemWire
@@ -322,10 +322,17 @@ func TestInventoryKindQuery(t *testing.T) {
 	}
 	// Products alone: the ingress product picker.
 	otherTop, other := decode(request("/api/inventory?location_id=1&kind=other"))
-	if json.Unmarshal(otherTop["total_variants"], &total) != nil || total != 1 || len(other) != 1 {
-		t.Fatalf("the product listing must answer the only product: %d", total)
+	if json.Unmarshal(otherTop["total_variants"], &total) != nil || total != 6 || len(other) != 6 {
+		t.Fatalf("the product listing must answer the seeded products and the created one: %d", total)
 	}
-	if json.Unmarshal(mustJSON(t, other[0]), &product) != nil {
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		var seeded itemWire
+		if json.Unmarshal(mustJSON(t, other[i]), &seeded) != nil || seeded.Kind != catalog.OtherKind ||
+			seeded.Name != want || len(seeded.Fields) != 0 {
+			t.Fatalf("seeded product %d mismatch: %+v", i, seeded)
+		}
+	}
+	if json.Unmarshal(mustJSON(t, other[5]), &product) != nil {
 		t.Fatal("the product row is not decodable")
 	}
 	if product.Kind != catalog.OtherKind || product.Name != "Agua acidulada" ||
@@ -354,7 +361,7 @@ func TestInventoryKindQuery(t *testing.T) {
 	var brands struct {
 		Brands []string `json:"brands"`
 	}
-	if metadata.Code != 200 || json.Unmarshal(metadata.Body.Bytes(), &brands) != nil || len(brands.Brands) != 11 {
+	if metadata.Code != 200 || json.Unmarshal(metadata.Body.Bytes(), &brands) != nil || len(brands.Brands) != 8 {
 		t.Fatalf("the brand list must stay battery-only: %s", metadata.Body.String())
 	}
 	if w := request("/api/inventory/metadata?kind=all"); w.Code != 400 {

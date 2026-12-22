@@ -13,7 +13,7 @@ frontend adapters or completed transfer UI.
 |---|---|
 | `realtime.New(pool) (*Broker, error)` | Copies the existing pgx connection configuration; rejects nil pool |
 | `Broker.Start(ctx) error` | Single-use; waits for committed LISTEN and a fresh validated revision snapshot |
-| `Broker.Subscribe(location) (*Subscription, error)` | Caller supplies authenticated assigned location 1–3; refuses before-ready/lost/stopped/full broker |
+| `Broker.Subscribe(location) (*Subscription, error)` | Caller supplies an authenticated existing assigned location (1–32767); refuses before-ready/lost/stopped/full broker |
 | `Subscription.Events <-chan Event` | Only `resync`, `inventory`, `transfers`; no account IDs, versions, credentials or records |
 | `Subscription.Close()` | Idempotent, safe against concurrent fanout/loss/shutdown |
 | `Broker.Shutdown(ctx) error` | Closes subscriptions, cancels network/backoff work and joins within at most five seconds |
@@ -76,7 +76,7 @@ NOTIFY metadata contains only `transfers:<audience>`; it has no request ID,
 request bytes, key, hash or credential. The existing deferred completeness and
 item failures roll back both counters and notifications. Replay performs no
 header INSERT, so emits neither. Pending emits **transfers only** and neither
-changes nor reserves any of the 570 balances.
+changes nor reserves any of the 1099 balances.
 
 Meaningful existing/reserved UPDATEs and balance INSERT/DELETE increase the
 inventory scope and emit `inventory:0`. No-op UPDATEs are silent. The low stock
@@ -256,7 +256,7 @@ HTTP→committed-PG→SSE privacy/replay/rollback, transport failure/slow writer
 revocation/query stalls, guarded listener recovery and joined shutdown.
 One named real-network test deliberately runs beyond 16 s with global 15 s write
 timeout. It is a duration smoke, not an arbitrary sleep-based queue/race proof.
-All Pending checks compare 570-row stock snapshots. Parent independent review
+All Pending checks compare 1099-row stock snapshots. Parent independent review
 and fixture audit remain separate; no browser, live UI or deployment is claimed.
 
 ## Cookie-neutral automatic validation (R03b2)

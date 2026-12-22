@@ -24,7 +24,7 @@ func TestInventoryPostgres(t *testing.T) {
 	s := New(p)
 	actor := auth.Identity{AccountID: 1, Location: auth.Location{ID: 1}}
 	metadata, err := s.Metadata(ctx, actor)
-	if err != nil || len(metadata.Locations) != 3 || len(metadata.Brands) != 11 {
+	if err != nil || len(metadata.Locations) != 7 || len(metadata.Brands) != 8 {
 		t.Fatal("PostgreSQL metadata counts")
 	}
 	source, err := catalog.Load()
@@ -38,14 +38,14 @@ func TestInventoryPostgres(t *testing.T) {
 	}
 	for _, size := range []int{10, 25, 50} {
 		ids := map[int]bool{}
-		for page := 1; (page-1)*size < 190; page++ {
+		for page := 1; (page-1)*size < 152; page++ {
 			result, err := s.List(ctx, actor, Query{LocationID: 2, Page: page, PageSize: size})
-			if err != nil || result.TotalVariants != 190 || result.Page != page || result.PageSize != size || result.Location != metadata.Locations[1] {
+			if err != nil || result.TotalVariants != 152 || result.Page != page || result.PageSize != size || result.Location != metadata.Locations[1] {
 				t.Fatal("pagination contract")
 			}
 			expected := size
-			if 190-(page-1)*size < size {
-				expected = 190 - (page-1)*size
+			if 152-(page-1)*size < size {
+				expected = 152 - (page-1)*size
 			}
 			if len(result.Items) != expected {
 				t.Fatal("page length")
@@ -63,7 +63,7 @@ func TestInventoryPostgres(t *testing.T) {
 				ids[id] = true
 			}
 		}
-		if len(ids) != 190 {
+		if len(ids) != 152 {
 			t.Fatal("missing variants")
 		}
 	}
@@ -74,6 +74,9 @@ func TestInventoryPostgres(t *testing.T) {
 		q.LocationID, q.Page, q.PageSize = 3, 1, 50
 		expected := []int{}
 		for _, e := range source.Entries {
+			if e.Kind != catalog.BatteryKind {
+				continue
+			}
 			if q.Brand != "" && q.Brand != e.Brand || q.Search != "" && !strings.Contains(strings.ToLower(e.Brand), strings.ToLower(q.Search)) && !strings.Contains(strings.ToLower(e.Model), strings.ToLower(q.Search)) {
 				continue
 			}
@@ -108,7 +111,7 @@ func TestInventoryPostgres(t *testing.T) {
 		if err != nil || result.Items == nil || len(result.Items) != 0 {
 			t.Fatal("empty non-null items")
 		}
-		want := 190
+		want := 152
 		if q.Search != "" {
 			want = 0
 		}
@@ -116,12 +119,12 @@ func TestInventoryPostgres(t *testing.T) {
 			t.Fatal("empty page count")
 		}
 	}
-	result, err := s.List(ctx, actor, Query{LocationID: 1, Search: "6,5", Page: 1, PageSize: 10})
+	result, err := s.List(ctx, actor, Query{LocationID: 1, Search: "50B24MF", Page: 1, PageSize: 10})
 	b, _ := json.Marshal(result)
 	// The identity carries the capacity as the canonical decimal text of the
 	// contract, never a binary float.
-	if err != nil || len(result.Items) != 4 || strings.Count(string(b), `"capacity_ah":"6.5"`) != 4 {
-		t.Fatal("exact fractional numeric JSON")
+	if err != nil || len(result.Items) != 2 || strings.Count(string(b), `"capacity_ah":"50"`) != 2 {
+		t.Fatal("exact canonical numeric JSON")
 	}
 	// Test-owned holds only: no production or initializer hold seed is added.
 	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=7,reserved=7 WHERE location_id=1`); err != nil {
@@ -160,7 +163,7 @@ func TestInventoryPostgres(t *testing.T) {
 	}
 	defer tracedPool.Close()
 	result, err = New(tracedPool).List(ctx, actor, Query{LocationID: 3, Page: 1, PageSize: 50})
-	if err != nil || trace.err != nil || !trace.updated || result.TotalVariants != 190 {
+	if err != nil || trace.err != nil || !trace.updated || result.TotalVariants != 152 {
 		t.Fatal("concurrent read snapshot")
 	}
 	for _, item := range result.Items {
@@ -385,7 +388,7 @@ func TestInventoryLowStockSelection(t *testing.T) {
 	}
 	// The absent stock selection and `all` are the listing every caller already had.
 	unfiltered := page(catalog.BatteryOnly, "", 1)
-	if explicit := page(catalog.BatteryOnly, AllStock, 1); unfiltered.TotalVariants != 190 ||
+	if explicit := page(catalog.BatteryOnly, AllStock, 1); unfiltered.TotalVariants != 152 ||
 		explicit.TotalVariants != unfiltered.TotalVariants ||
 		explicit.Items[0].VariantID != unfiltered.Items[0].VariantID ||
 		explicit.Items[0].Existing != unfiltered.Items[0].Existing {

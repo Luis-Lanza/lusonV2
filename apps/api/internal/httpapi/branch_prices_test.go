@@ -249,22 +249,23 @@ func branchPriceWriteResult() pricing.WriteResult {
 func branchPriceMatrixValue() pricing.Matrix {
 	written := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	return pricing.Matrix{
-		Branches: []pricing.Branch{{ID: 2, Name: "Sucursal A"}, {ID: 3, Name: "Sucursal B"}},
+		Branches: []pricing.Branch{{ID: 2, Name: "SUC 1"}, {ID: 3, Name: "SUC 2"}, {ID: 4, Name: "SUC 3"},
+			{ID: 5, Name: "SUC 4"}, {ID: 6, Name: "SUC 5"}, {ID: 7, Name: "SUC 6"}},
 		Rows: []pricing.Row{
 			{
-				CatalogEntryID: 1, Kind: catalog.BatteryKind, Brand: "CAR", Model: "NS40ZL", Capacity: "35",
-				Polarities: []string{"L", "R"}, Cells: []string{"B5", "C5", "D5"},
+				CatalogEntryID: 1, Kind: catalog.BatteryKind, Brand: "TOYO", Model: "NS40ZL", Capacity: "40",
+				Polarities: []string{"L", "R"}, Cells: []string{"B4", "C4", "D4"},
 				Prices: []pricing.Price{{
 					BranchLocationID: 2, MinPrice: "85000.00", SuggestedPrice: "96000.00", UpdatedAt: written,
 					UpdatedByAccountID: 1, UpdatedByDisplayName: "Almacén",
 				}},
 			},
 			{
-				CatalogEntryID: 2, Kind: catalog.BatteryKind, Brand: "CAR", Model: "NS40ZR", Capacity: "35",
-				Polarities: []string{"L", "R"}, Cells: []string{"B5", "C5", "D5"}, Prices: []pricing.Price{},
+				CatalogEntryID: 2, Kind: catalog.BatteryKind, Brand: "TOYO", Model: "NS60L", Capacity: "45",
+				Polarities: []string{"L", "R"}, Cells: []string{"B4", "C5", "D5"}, Prices: []pricing.Price{},
 			},
 		},
-		Page: 1, PageSize: 10, Total: 95,
+		Page: 1, PageSize: 10, Total: 76,
 	}
 }
 
@@ -274,7 +275,8 @@ func branchPriceMatrixValue() pricing.Matrix {
 func branchPriceProductMatrixValue() pricing.Matrix {
 	written := time.Date(2026, 11, 4, 10, 0, 0, 0, time.UTC)
 	return pricing.Matrix{
-		Branches: []pricing.Branch{{ID: 2, Name: "Sucursal A"}, {ID: 3, Name: "Sucursal B"}},
+		Branches: []pricing.Branch{{ID: 2, Name: "SUC 1"}, {ID: 3, Name: "SUC 2"}, {ID: 4, Name: "SUC 3"},
+			{ID: 5, Name: "SUC 4"}, {ID: 6, Name: "SUC 5"}, {ID: 7, Name: "SUC 6"}},
 		Rows: []pricing.Row{{
 			CatalogEntryID: 96, Kind: catalog.OtherKind, Name: "Agua acidulada",
 			Detail: "volumen en L: 5 L",
@@ -338,12 +340,12 @@ func TestBranchPriceMatrixRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a complete matrix page must be described: %v", err)
 	}
-	if len(record.Branches) != 2 || len(record.Rows) != 2 || record.Total != 95 {
+	if len(record.Branches) != 6 || len(record.Rows) != 2 || record.Total != 76 {
 		t.Fatalf("matrix record does not match the frozen contract: %+v", record)
 	}
 	first, second := record.Rows[0], record.Rows[1]
-	if first.Kind != catalog.BatteryKind || first.Brand == nil || *first.Brand != "CAR" || first.Model == nil ||
-		*first.Model != "NS40ZL" || first.Capacity == nil || *first.Capacity != "35" ||
+	if first.Kind != catalog.BatteryKind || first.Brand == nil || *first.Brand != "TOYO" || first.Model == nil ||
+		*first.Model != "NS40ZL" || first.Capacity == nil || *first.Capacity != "40" ||
 		first.Cells == nil || len(*first.Cells) != 3 || first.Polarities == nil || len(*first.Polarities) != 2 ||
 		(*first.Polarities)[0] != "L" || (*first.Polarities)[1] != "R" {
 		t.Fatalf("battery row does not match the frozen contract: %+v", first)
@@ -396,7 +398,7 @@ func TestBranchPriceMatrixRecord(t *testing.T) {
 		"battery_order":    mutate(func(m *pricing.Matrix) { m.Rows[1].CatalogEntryID = 1 }),
 		"battery_kind":     mutate(func(m *pricing.Matrix) { m.Rows[0].Kind = catalog.Kind("gift") }),
 		"battery_name":     mutate(func(m *pricing.Matrix) { m.Rows[0].Name = "Agua acidulada" }),
-		"battery_detail":   mutate(func(m *pricing.Matrix) { m.Rows[0].Detail = "35 Ah" }),
+		"battery_detail":   mutate(func(m *pricing.Matrix) { m.Rows[0].Detail = "40 Ah" }),
 		"polarity":         mutate(func(m *pricing.Matrix) { m.Rows[0].Polarities = []string{"X"} }),
 		"polarity_order":   mutate(func(m *pricing.Matrix) { m.Rows[0].Polarities = []string{"R", "L"} }),
 		"polarity_repeat":  mutate(func(m *pricing.Matrix) { m.Rows[0].Polarities = []string{"L", "L"} }),
@@ -407,7 +409,7 @@ func TestBranchPriceMatrixRecord(t *testing.T) {
 		"capacity":         mutate(func(m *pricing.Matrix) { m.Rows[0].Capacity = "0" }),
 		"price_digits":     mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].MinPrice = "85000" }),
 		"price_minimum":    mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].SuggestedPrice = "84000.00" }),
-		"price_branch":     mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].BranchLocationID = 4 }),
+		"price_branch":     mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].BranchLocationID = 8 }),
 		"price_retired":    mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].BranchLocationID = 1 }),
 		"price_updated":    mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].UpdatedAt = time.Time{} }),
 		"price_account":    mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].UpdatedByAccountID = 0 }),
@@ -481,7 +483,7 @@ func TestBranchPriceMatrixProductRecord(t *testing.T) {
 		"product_cells":      mutate(func(m *pricing.Matrix) { m.Rows[0].Cells = []string{"B5", "C5", "D5"} }),
 		"negative_total":     mutate(func(m *pricing.Matrix) { m.Total = -1 }),
 		"page_overflow":      mutate(func(m *pricing.Matrix) { m.Total = 0 }),
-		"price_branch":       mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].BranchLocationID = 4 }),
+		"price_branch":       mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].BranchLocationID = 8 }),
 		"price_minimum":      mutate(func(m *pricing.Matrix) { m.Rows[0].Prices[0].SuggestedPrice = "1400.00" }),
 	} {
 		if _, err := branchPriceMatrixRecord(matrix); !errors.Is(err, pricing.ErrUnavailable) {
@@ -962,11 +964,16 @@ func TestBranchPriceHTTPMatrix(t *testing.T) {
 	f := branchPriceFixture(t)
 	w := f.serve(t, f.request(1, "GET", "/api/catalog/prices?page=1&page_size=10", ""))
 	empty := branchPriceMatrixWire(t, w)
-	if empty.Page != 1 || empty.PageSize != 10 || empty.Total != 95 || len(empty.Rows) != 10 {
+	if empty.Page != 1 || empty.PageSize != 10 || empty.Total != 76 || len(empty.Rows) != 10 {
 		t.Fatalf("an empty price list must still describe the whole catalogue: %+v", empty)
 	}
-	if len(empty.Branches) != 2 || empty.Branches[0].ID != 2 || empty.Branches[1].ID != 3 {
+	if len(empty.Branches) != 6 {
 		t.Fatalf("branches must be the active branches in id order: %+v", empty.Branches)
+	}
+	for i, item := range empty.Branches {
+		if item.ID != int64(2+i) || item.Name != fmt.Sprintf("SUC %d", i+1) {
+			t.Fatalf("branches must be the active branches in id order: %+v", empty.Branches)
+		}
 	}
 	for _, battery := range empty.Rows {
 		if len(battery.Prices) != 0 {
@@ -1025,10 +1032,15 @@ func TestBranchPriceHTTPProductMatrix(t *testing.T) {
 	}
 	matrix := branchPriceMatrixWire(t, f.serve(t, f.request(1, "GET",
 		"/api/catalog/prices?kind=other&page=1&page_size=10", "")))
-	if matrix.Total != 1 || len(matrix.Rows) != 1 {
-		t.Fatalf("the product page must answer the one product, got %d of %d", len(matrix.Rows), matrix.Total)
+	if matrix.Total != 6 || len(matrix.Rows) != 6 {
+		t.Fatalf("the product page must answer the seeded products and the created one, got %d of %d", len(matrix.Rows), matrix.Total)
 	}
-	row := matrix.Rows[0]
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		if row := matrix.Rows[i]; row.Kind != catalog.OtherKind || branchPriceText(row.Name) != want || len(row.Prices) != 0 {
+			t.Fatalf("seeded product row %d mismatch: %+v", i, row)
+		}
+	}
+	row := matrix.Rows[5]
 	if row.Kind != catalog.OtherKind || row.CatalogEntryID != product ||
 		branchPriceText(row.Name) != "Agua acidulada" || branchPriceText(row.Detail) != "volumen en L: 5 L" {
 		t.Fatalf("product row identity mismatch: %+v", row)
@@ -1043,7 +1055,7 @@ func TestBranchPriceHTTPProductMatrix(t *testing.T) {
 	for _, target := range []string{"/api/catalog/prices?kind=battery&page_size=10",
 		"/api/catalog/prices?page_size=10"} {
 		batteries := branchPriceMatrixWire(t, f.serve(t, f.request(1, "GET", target, "")))
-		if batteries.Total != 95 || len(batteries.Rows) != 10 {
+		if batteries.Total != 76 || len(batteries.Rows) != 10 {
 			t.Fatalf("%s must answer the whole battery catalogue: %+v", target, batteries)
 		}
 		for _, item := range batteries.Rows {
@@ -1071,19 +1083,19 @@ func TestBranchPriceHTTPKindRefusals(t *testing.T) {
 	}
 	// The battery filters still apply to the battery page they belong to.
 	brand := branchPriceMatrixWire(t, f.serve(t, f.request(1, "GET",
-		"/api/catalog/prices?brand=CAR&capacity=35&page_size=10", "")))
+		"/api/catalog/prices?brand=TOYO&capacity=40&page_size=10", "")))
 	if brand.Total < 1 || len(brand.Rows) < 1 {
 		t.Fatalf("the battery filters must still apply to the battery page: %+v", brand)
 	}
 	for _, item := range brand.Rows {
-		if item.Brand == nil || *item.Brand != "CAR" || item.Capacity == nil || *item.Capacity != "35" {
+		if item.Brand == nil || *item.Brand != "TOYO" || item.Capacity == nil || *item.Capacity != "40" {
 			t.Fatalf("the battery filters must be applied: %+v", item)
 		}
 	}
 	// The kind filter does not change the row shape of the battery page.
 	battery := branchPriceMatrixWire(t, f.serve(t, f.request(1, "GET",
 		"/api/catalog/prices?kind=battery&page_size=10", "")))
-	if battery.Total != 95 {
+	if battery.Total != 76 {
 		t.Fatalf("kind=battery must be the battery catalogue: %+v", battery)
 	}
 }

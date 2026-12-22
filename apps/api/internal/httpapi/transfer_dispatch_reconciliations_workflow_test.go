@@ -25,7 +25,7 @@ func dr3Get(t *testing.T, f *transferHTTPFixture, path string) string {
 func dr3Inventory(t *testing.T, f *transferHTTPFixture) map[string]inventory.Item {
 	t.Helper()
 	out := map[string]inventory.Item{}
-	for location := 1; location <= 3; location++ {
+	for location := 1; location <= 7; location++ {
 		for page := 1; page <= 4; page++ {
 			raw := dr3Get(t, f, fmt.Sprintf("/api/inventory?location_id=%d&page=%d&page_size=50", location, page))
 			var result inventory.Page
@@ -37,7 +37,7 @@ func dr3Inventory(t *testing.T, f *transferHTTPFixture) map[string]inventory.Ite
 			}
 		}
 	}
-	if len(out) != 570 {
+	if len(out) != 1064 {
 		t.Fatal("public inventory incomplete")
 	}
 	return out

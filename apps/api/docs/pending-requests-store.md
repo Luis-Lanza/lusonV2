@@ -427,7 +427,7 @@ go test ./internal/transfers -run '^TestR01PendingStore$' -count=1
 ```
 
 Tests use empty admitted per-test databases, initialize the local-trial catalog
-and provision generated test-only accounts. They compare all 570 sorted balance
+and provision generated test-only accounts. They compare all 1099 sorted balance
 rows before/after creation, failures, retries and concurrency. Deliberate test-only
 stock mutations have separate expected snapshots. Lock tests use a database
 wait-event handshake, not timing guesses. Injected rollback triggers exist only

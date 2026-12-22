@@ -192,7 +192,7 @@ POST /api/closings
 ```
 
 ```json
-{"id":1,"branch_location_id":2,"branch_name":"Sucursal A","status":"open",
+{"id":1,"branch_location_id":2,"branch_name":"SUC 1","status":"open",
  "period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z","closed_at":null,
  "commission_rate_percent":null,"opening_cash":"100.00",
  "cash_sales":"0.00","cash_expenses":"0.00","cash_effective":"0.00","expected_cash":"100.00",
@@ -1323,7 +1323,7 @@ GET /api/closings?branch_location_id=2&page=1&page_size=25
 // abbreviated: every row carries all 39 keys of the settlement document
 {"page":1,"page_size":25,"total_closings":2,
  "closings":[
-  {"id":2,"branch_location_id":2,"branch_name":"Sucursal A","status":"open",
+  {"id":2,"branch_location_id":2,"branch_name":"SUC 1","status":"open",
    "period_start":"2026-03-23T18:30:00Z","cut_at":"2026-04-23T18:30:00Z","closed_at":null,
    "commission_rate_percent":null,"opening_cash":"100.00","cash_sales":"40.00",
    "cash_expenses":"10.00","cash_effective":"-10.00","expected_cash":"130.00","counted_cash":null,
@@ -1331,7 +1331,7 @@ GET /api/closings?branch_location_id=2&page=1&page_size=25
    "card_total":"0.00","transfer_total":"0.00","qr_total":"0.00","closing_cash":null,
    "taken_cash":null,"count_lines":[],"rounds":[],"expenses":[],"cash_movement_totals":[],
    "corrections":[]},
-  {"id":1,"branch_location_id":2,"branch_name":"Sucursal A","status":"closed",
+  {"id":1,"branch_location_id":2,"branch_name":"SUC 1","status":"closed",
    "period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z",
    "closed_at":"2026-03-23T18:31:10Z","commission_rate_percent":"10.00",
    "expected_cash":"0.00","counted_cash":"0.00","cash_difference":"0.00",
@@ -1401,10 +1401,10 @@ spelling; parameter order is irrelevant.
 {"page":1,"page_size":25,"total_closings":2,
  "status_counts":{"open":1,"proposed":0,"rejected":0,"closed":1,"correction_pending":1},
  "closings":[
-  {"id":2,"branch_location_id":2,"branch_name":"Sucursal A","status":"open",
+  {"id":2,"branch_location_id":2,"branch_name":"SUC 1","status":"open",
    "period_start":"2026-03-23T18:30:00Z","cut_at":"2026-04-23T18:30:00Z","closed_at":null,
    "pending_correction":false},
-  {"id":1,"branch_location_id":2,"branch_name":"Sucursal A","status":"closed",
+  {"id":1,"branch_location_id":2,"branch_name":"SUC 1","status":"closed",
    "period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z",
    "closed_at":"2026-03-23T18:31:10Z","pending_correction":true}]}
 ```
@@ -1448,10 +1448,10 @@ GET /api/closings/board?page=1&page_size=25&status=open
 
 ```json
 {"page":1,"page_size":25,"total_closings":2,"closings":[
- {"id":2,"branch_location_id":2,"branch_name":"Sucursal A","status":"open",
+ {"id":2,"branch_location_id":2,"branch_name":"SUC 1","status":"open",
   "period_start":"2026-03-23T18:30:00Z","cut_at":"2026-04-23T18:30:00Z","closed_at":null,
   "count_differences":2,"cash_difference":"12.34"},
- {"id":1,"branch_location_id":3,"branch_name":"Sucursal B","status":"closed",
+ {"id":1,"branch_location_id":3,"branch_name":"SUC 2","status":"closed",
   "period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z",
   "closed_at":"2026-03-23T18:31:10Z","count_differences":0,"cash_difference":"-150.00"}]}
 ```

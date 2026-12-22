@@ -96,23 +96,23 @@ it is what lets a line at 23:30 Bolivia belong to the day it happened in instead
 ```json
 {
   "window": {"from": "2026-03-14T00:00:00-04:00", "to": "2026-03-15T00:00:00-04:00", "label": "14/03/2026"},
-  "filter": {"branch": 2, "branch_name": "Sucursal A", "kind": "cash"},
+  "filter": {"branch": 2, "branch_name": "SUC 1", "kind": "cash"},
   "page": 1,
   "page_size": 25,
   "total": 41,
   "lines": [
     {"id": "cash-118", "at": "2026-03-14T18:42:10-04:00",
-     "branch": {"id": 2, "name": "Sucursal A"},
+     "branch": {"id": 2, "name": "SUC 1"},
      "kind": "cash", "class": "entry", "concept": "Gasto: pilas para la radio",
      "author": "sucursal-a", "amount": "-25.50", "quantity": null, "unit": null,
      "code": null, "state": null},
     {"id": "adjustment-4", "at": "2026-03-14T17:20:00-04:00",
-     "branch": {"id": 2, "name": "Sucursal A"},
+     "branch": {"id": 2, "name": "SUC 1"},
      "kind": "adjustment", "class": "entry", "concept": "Ajuste: Conteo del turno",
      "author": "sucursal-a", "amount": null, "quantity": "4", "unit": "unit",
      "code": null, "state": null},
     {"id": "sale-88", "at": "2026-03-14T18:04:00-04:00",
-     "branch": {"id": 2, "name": "Sucursal A"},
+     "branch": {"id": 2, "name": "SUC 1"},
      "kind": "sale", "class": "document", "concept": "Venta 418 · Efectivo",
      "author": "marcela", "amount": null, "quantity": null, "unit": null,
      "code": "2-000418", "state": "issued"}

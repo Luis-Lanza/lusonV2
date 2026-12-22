@@ -1643,7 +1643,7 @@ func TestMetricsHTTPCurrentWindow(t *testing.T) {
 	}
 	// The ranking is the one of the same window.
 	if len(answer.Top) != 1 || answer.Top[0].Units != 2 || answer.Top[0].Money != "192000.00" ||
-		answer.Top[0].Brand == nil || *answer.Top[0].Brand != "CAR" {
+		answer.Top[0].Brand == nil || *answer.Top[0].Brand != "TOYO" {
 		t.Fatalf("the ranking of the window must be its own sales: %+v", answer.Top)
 	}
 	// S4: the window is published first, then the settlements newest first, then the whole history.
@@ -1911,11 +1911,13 @@ func TestTheWarehouseReadsEveryBranchAtOnceOverHTTP(t *testing.T) {
 
 	first := f.serve(t, f.request(1, "GET", "/api/closings/branches/metrics", ""))
 	rows := consolidatedRows(t, first, 200)
-	if len(rows) != 2 || rows[0].BranchID != 2 || rows[1].BranchID != 3 {
+	if len(rows) != 6 {
 		t.Fatalf("every live branch must be published in branch order: %+v", rows)
 	}
-	if rows[0].BranchName == "" || rows[1].BranchName == "" {
-		t.Fatalf("every row states the branch it belongs to: %+v", rows)
+	for i, row := range rows {
+		if row.BranchID != int64(2+i) || row.BranchName != fmt.Sprintf("SUC %d", i+1) {
+			t.Fatalf("every row states the branch it belongs to: %+v", rows)
+		}
 	}
 	if rows[0].State != "metrics" || rows[0].ClosingID == nil || *rows[0].ClosingID != closed.ID ||
 		rows[0].Metrics == nil {
@@ -1938,8 +1940,10 @@ func TestTheWarehouseReadsEveryBranchAtOnceOverHTTP(t *testing.T) {
 	}
 	// A branch that never closed a settlement states that fact: no metrics and no closing, never a zero
 	// that would read as a period in which nothing happened (S9).
-	if rows[1].State != "no_closing" || rows[1].Metrics != nil || rows[1].ClosingID != nil {
-		t.Fatalf("a branch without a closed settlement must state it: %+v", rows[1])
+	for _, row := range rows[1:] {
+		if row.State != "no_closing" || row.Metrics != nil || row.ClosingID != nil {
+			t.Fatalf("a branch without a closed settlement must state it: %+v", row)
+		}
 	}
 
 	// Every refusal is the contract's own token, and only one method is admitted.
@@ -2035,10 +2039,13 @@ func TestTheWarehouseReadsEveryBranchRangeOverHTTP(t *testing.T) {
 	}
 	target := "/api/closings/branches/metrics?from=" + from + "&to=" + to
 	rows := consolidatedRows(t, f.serve(t, f.request(1, "GET", target, "")), 200)
-	if len(rows) != 2 || rows[0].BranchID != 2 || rows[1].BranchID != 3 {
+	if len(rows) != 6 {
 		t.Fatalf("a range answers every live branch in branch order: %+v", rows)
 	}
-	for _, row := range rows {
+	for i, row := range rows {
+		if row.BranchID != int64(2+i) || row.BranchName != fmt.Sprintf("SUC %d", i+1) {
+			t.Fatalf("a range answers every live branch in branch order: %+v", rows)
+		}
 		if row.State != "metrics" || row.ClosingID != nil || row.Metrics == nil {
 			t.Fatalf("a range row names no document and publishes its read: %+v", row)
 		}
@@ -2166,7 +2173,7 @@ func TestTheWarehouseReadsEveryBranchRangeOverHTTP(t *testing.T) {
 	// The range route does not swallow the last-closing one: with no query the literal path answers the
 	// array of states, because the more specific literal wins over the wildcard of a branch segment.
 	plain := consolidatedRows(t, f.serve(t, f.request(1, "GET", "/api/closings/branches/metrics", "")), 200)
-	if len(plain) != 2 || plain[0].State == "" || plain[1].State == "" {
+	if len(plain) != 6 || plain[0].State == "" || plain[1].State == "" {
 		t.Fatalf("the literal path must answer the last-closing array: %+v", plain)
 	}
 }
@@ -2221,8 +2228,13 @@ func TestARangeReadsTheLastHoursOfTheBolivianDay(t *testing.T) {
 		t.Helper()
 		rows := consolidatedRows(t, f.serve(t, f.request(1, "GET",
 			"/api/closings/branches/metrics?"+query, "")), 200)
-		if len(rows) != 2 || rows[0].BranchID != 2 || rows[1].BranchID != 3 || rows[1].Metrics == nil {
+		if len(rows) != 6 || rows[1].Metrics == nil {
 			t.Fatalf("%s must answer every live branch in branch order: %+v", query, rows)
+		}
+		for i, row := range rows {
+			if row.BranchID != int64(2+i) || row.BranchName != fmt.Sprintf("SUC %d", i+1) {
+				t.Fatalf("%s must answer every live branch in branch order: %+v", query, rows)
+			}
 		}
 		var row rangeRead
 		if json.Unmarshal(*rows[1].Metrics, &row) != nil {

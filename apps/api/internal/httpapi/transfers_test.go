@@ -308,7 +308,7 @@ func (f *transferHTTPFixture) stock(t *testing.T) string {
 	t.Helper()
 	var count int
 	var data string
-	if f.p.QueryRow(f.ctx, `SELECT count(*),jsonb_agg(to_jsonb(b) ORDER BY location_id,variant_id)::text FROM inventory_balances b`).Scan(&count, &data) != nil || count != 570 {
+	if f.p.QueryRow(f.ctx, `SELECT count(*),jsonb_agg(to_jsonb(b) ORDER BY location_id,variant_id)::text FROM inventory_balances b`).Scan(&count, &data) != nil || count != 1099 {
 		t.Fatal("complete stock snapshot failed")
 	}
 	return data
@@ -316,7 +316,7 @@ func (f *transferHTTPFixture) stock(t *testing.T) string {
 func (f *transferHTTPFixture) unchanged(t *testing.T) {
 	t.Helper()
 	if f.stock(t) != f.baseline {
-		t.Fatal("HTTP changed one of 570 balances")
+		t.Fatal("HTTP changed one of 1099 balances")
 	}
 }
 func (f *transferHTTPFixture) newRequest(actor int, verb, path, body string) *http.Request {
@@ -652,7 +652,7 @@ func testTransferFlows(t *testing.T, f *transferHTTPFixture) {
 		for location := 1; location <= 3; location++ {
 			w := f.request(t, actor, "GET", fmt.Sprintf("/api/inventory?location_id=%d", location), "")
 			var page inventory.Page
-			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.TotalVariants != 190 || page.Location.ID != location || len(page.Items) != 10 {
+			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil || page.TotalVariants != 152 || page.Location.ID != location || len(page.Items) != 10 {
 				t.Fatal("nine inventory/account matrix regression")
 			}
 			for _, item := range page.Items {
@@ -766,7 +766,7 @@ func testTransferGuards(t *testing.T) {
 }
 func testTransferExact(t *testing.T) {
 	f := transferFixture(t)
-	// Deliberate owned-fixture setup, not an HTTP effect; recapture all 570 rows.
+	// Deliberate owned-fixture setup, not an HTTP effect; recapture all 1099 rows.
 	if _, err := f.p.Exec(f.ctx, "UPDATE inventory_balances SET existing=$1 WHERE location_id=1", int64(math.MaxInt64)); err != nil {
 		t.Fatal("owned lossless stock setup failed")
 	}
@@ -774,23 +774,29 @@ func testTransferExact(t *testing.T) {
 		t.Fatal("owned lossless reference setup failed")
 	}
 	f.baseline = f.stock(t)
-	body := transferCart(190, "9223372036854775807")
+	body := transferCart(152, "9223372036854775807")
 	w := f.request(t, 2, "POST", "/api/transfers", body)
 	dto := transferWireRecord(t, w, 201)
-	if dto.ID != "9007199254740993" || dto.Reference != "TR-9007199254740993" || len(dto.Items) != 190 {
+	if dto.ID != "9007199254740993" || dto.Reference != "TR-9007199254740993" || len(dto.Items) != 152 {
 		t.Fatal("large reference or full cart lost")
 	}
-	fractional := false
+	battery := false
 	for i, item := range dto.Items {
-		if item.Battery == nil || item.VariantID != i+1 || item.Quantity != "9223372036854775807" || (item.Battery.Polarity != "L" && item.Battery.Polarity != "R") {
+		if item.VariantID != i+1 || item.Quantity != "9223372036854775807" {
 			t.Fatal("lossless complete item data changed")
 		}
-		if item.Battery.Brand == "TOYO_MOTO" && item.Battery.Model == "12N6,5_3B" && item.Battery.Capacity == "6.5" {
-			fractional = true
+		if item.Battery == nil || (item.Battery.Polarity != "L" && item.Battery.Polarity != "R") {
+			t.Fatal("lossless battery identity lost")
+		}
+		if i == 0 {
+			if item.Battery.Brand != "TOYO" || item.Battery.Model != "NS40ZL" || item.Battery.Capacity != "40" {
+				t.Fatal("exact battery catalog capacity lost")
+			}
+			battery = true
 		}
 	}
-	if !fractional {
-		t.Fatal("fractional catalog capacity lost")
+	if !battery {
+		t.Fatal("complete catalog metadata lost")
 	}
 	for _, actor := range []int{1, 2} {
 		if !reflect.DeepEqual(dto, transferWireRecord(t, f.request(t, actor, "GET", "/api/transfers/"+dto.ID, ""), 200)) {

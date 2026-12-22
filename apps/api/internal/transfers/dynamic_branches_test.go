@@ -13,19 +13,23 @@ import (
 
 func TestDynamicBranchOperations(t *testing.T) {
 	ctx, p, s := fixture(t)
-	if _, err := p.Exec(ctx, `SELECT create_branch_funded('Sucursal C','0.00','0.00',1); INSERT INTO auth_accounts(id,location_id,username,password_hash,must_change_password) VALUES(20,4,'operator_c','opaque',false),(21,4,'operator_c2','opaque',false)`); err != nil {
+	var branch int
+	if err := p.QueryRow(ctx, `SELECT create_branch_funded('Sucursal C','0.00','0.00',1)`).Scan(&branch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, `INSERT INTO auth_accounts(id,location_id,username,password_hash,must_change_password) VALUES(20,$1,'operator_c','opaque',false),(21,$1,'operator_c2','opaque',false)`, branch); err != nil {
 		t.Fatal(err)
 	}
 	if err := bootstrap.Check(ctx, p); err != nil {
 		t.Fatal("bootstrap after branch:", err)
 	}
-	a := auth.Identity{AccountID: 20, Location: auth.Location{ID: 4}}
-	b := auth.Identity{AccountID: 21, Location: auth.Location{ID: 4}}
+	a := auth.Identity{AccountID: 20, Location: auth.Location{ID: branch}}
+	b := auth.Identity{AccountID: 21, Location: auth.Location{ID: branch}}
 	stock := inventory.New(p)
 	snapshot := func() []inventory.Page {
 		t.Helper()
 		var pages []inventory.Page
-		for _, loc := range []int{1, 2, 3, 4} {
+		for _, loc := range []int{1, 2, 3, branch} {
 			for page := 1; page <= 4; page++ {
 				got, err := stock.List(ctx, a, inventory.Query{LocationID: loc, Page: page, PageSize: 50})
 				if err != nil {
@@ -37,7 +41,7 @@ func TestDynamicBranchOperations(t *testing.T) {
 		return pages
 	}
 	meta, err := stock.Metadata(ctx, a)
-	if err != nil || len(meta.Locations) != 4 {
+	if err != nil || len(meta.Locations) != 8 || meta.Locations[7].ID != branch {
 		t.Fatalf("metadata: %+v %v", meta, err)
 	}
 	before := snapshot()
@@ -48,7 +52,7 @@ func TestDynamicBranchOperations(t *testing.T) {
 			}
 		}
 	}
-	in := transfers.CreateInput{Kind: transfers.DirectShipment, CounterpartyID: 4, RetryKey: "dynamic-direct-key", Items: []transfers.Line{{VariantID: 1, Quantity: 2}}}
+	in := transfers.CreateInput{Kind: transfers.DirectShipment, CounterpartyID: branch, RetryKey: "dynamic-direct-key", Items: []transfers.Line{{VariantID: 1, Quantity: 2}}}
 	created, err := s.Create(ctx, actor(1), in)
 	if err != nil {
 		t.Fatal("direct:", err)
@@ -193,7 +197,7 @@ func TestDynamicBranchOperations(t *testing.T) {
 	if _, err = s.Receive(ctx, actor(1), proposal.Request.ID, transfers.ReceiptInput{Items: []transfers.Line{{VariantID: 1, Quantity: 1}}}); err != nil {
 		t.Fatal(err)
 	}
-	request.CounterpartyID, request.RetryKey = 4, "branch-to-four-key"
+	request.CounterpartyID, request.RetryKey = branch, "branch-to-four-key"
 	r, err = s.Create(ctx, actor(2), request)
 	if err != nil {
 		t.Fatal(err)

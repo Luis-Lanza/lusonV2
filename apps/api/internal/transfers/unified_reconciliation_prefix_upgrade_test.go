@@ -112,8 +112,8 @@ func urPrefixFixtureAt(t *testing.T, stop int) (context.Context, *pgxpool.Pool) 
 			return fmt.Errorf("prefix accounts already present")
 		}
 		locations := catalog.Locations()
-		if len(locations) != len(credentials) {
-			return fmt.Errorf("prefix requires three locations")
+		if len(locations) != 7 {
+			return fmt.Errorf("prefix requires seven locations")
 		}
 		for _, location := range locations {
 			var name string
@@ -142,18 +142,25 @@ func urPrefixFixtureAt(t *testing.T, stop int) (context.Context, *pgxpool.Pool) 
 // operation -- it reads catalog_entries.deleted_at, which migration 028 adds -- so it
 // cannot build a historical starting point; db.Check still validates the upgrade.
 //
-// The dataset is the fixture's own and complete: the three locations, its entries with
-// both polarities, and the deterministic fictional balance per (location, variant).
+// The dataset is the fixture's own and complete for the historical schema: the seven
+// locations, the battery entries with both polarities (the pre-055 catalog has no
+// other-product shape), and the deterministic fictional balance per (location, variant).
 // These upgrade tests need that whole matrix, because they snapshot every balance row
-// as the proof that the upgrade changed no stock, and page the whole inventory listing
-// per location. They read no seed provenance, so no initialization_metadata row is
-// written: without it the 014 branch fan-out stays inert and the balances below are the
+// as the proof that the upgrade changed no stock, and page the whole battery inventory
+// listing per location. They read no seed provenance, so no initialization_metadata row
+// is written: without it the 014 branch fan-out stays inert and the balances below are the
 // only stock in the database, exactly as the seed leaves it.
 func urSeedPrefixDataset(t *testing.T, ctx context.Context, p *pgxpool.Pool) {
 	t.Helper()
 	source, err := catalog.Load()
 	if err != nil {
 		t.Fatal("embedded catalog is unreadable", err)
+	}
+	batteries := map[int]bool{}
+	for _, entry := range source.Entries {
+		if entry.Kind == catalog.BatteryKind {
+			batteries[entry.ID] = true
+		}
 	}
 	err = db.Locked(ctx, p, func(tx pgx.Tx) error {
 		for _, location := range catalog.Locations() {
@@ -162,11 +169,17 @@ func urSeedPrefixDataset(t *testing.T, ctx context.Context, p *pgxpool.Pool) {
 			}
 		}
 		for _, entry := range source.Entries {
+			if entry.Kind != catalog.BatteryKind {
+				continue
+			}
 			if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,brand,model,capacity_ah) VALUES($1,$2,$3,$4::numeric)", entry.ID, entry.Brand, entry.Model, string(entry.Capacity)); err != nil {
 				return err
 			}
 		}
 		for _, variant := range source.Variants() {
+			if !batteries[variant.CatalogID] {
+				continue
+			}
 			if _, err := tx.Exec(ctx, "INSERT INTO catalog_variants(id,catalog_entry_id,polarity) VALUES($1,$2,$3)", variant.ID, variant.CatalogID, string(variant.Polarity)); err != nil {
 				return err
 			}

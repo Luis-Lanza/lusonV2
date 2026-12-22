@@ -278,7 +278,7 @@ func TestLowStockCountHTTP(t *testing.T) {
 // representation, and they add up to the rows the `low` filter answers.
 func TestLowStockCountEmptyCatalog(t *testing.T) {
 	f := lowStockCounter(t, func(ctx context.Context, p *pgxpool.Pool) {
-		// Schema only: the three locations the sessions are assigned to and no entry,
+		// Schema only: the versioned locations the sessions are assigned to and no entry,
 		// variant or balance of any kind.
 		if err := db.Apply(ctx, p); err != nil {
 			t.Fatal("empty catalogue schema failed")

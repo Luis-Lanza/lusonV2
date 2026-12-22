@@ -265,7 +265,7 @@ func TestReadRefusesAQueryTheContractDoesNotWrite(t *testing.T) {
 }
 
 // TestBranchScopeRunsInTheStore proves the branch filter runs in the server and that the total counts
-// the filtered set and never the whole table (S6): three branches hold rows, one branch is asked for,
+// the filtered set and never the whole table (S6): several branches hold rows, one branch is asked for,
 // and the six facts of every returned line are the read's own mapping of the row.
 func TestBranchScopeRunsInTheStore(t *testing.T) {
 	e := fixture(t)
@@ -288,11 +288,11 @@ func TestBranchScopeRunsInTheStore(t *testing.T) {
 	if page.Page != 1 || page.PageSize != 25 {
 		t.Fatalf("the page of the read was not published: %d of %d", page.Page, page.PageSize)
 	}
-	if page.Branch == nil || page.Branch.ID != 2 || page.Branch.Name != "Sucursal A" {
+	if page.Branch == nil || page.Branch.ID != 2 || page.Branch.Name != "SUC 1" {
 		t.Fatalf("the filter's branch must be resolved from the locations table, got %+v", page.Branch)
 	}
 	for _, line := range page.Lines {
-		if line.Branch.ID != 2 || line.Branch.Name != "Sucursal A" {
+		if line.Branch.ID != 2 || line.Branch.Name != "SUC 1" {
 			t.Fatalf("a line of another branch was published under branch=2: %+v", line)
 		}
 	}
@@ -704,7 +704,7 @@ func TestASaleIsADocumentThatStatesItsCodeAndItsState(t *testing.T) {
 	if line.Concept != "Venta 1 · Efectivo" {
 		t.Fatalf("the concept states what the document itself says, got %q", line.Concept)
 	}
-	if line.Author != e.usernames[2] || line.Branch.ID != 2 || line.Branch.Name != "Sucursal A" {
+	if line.Author != e.usernames[2] || line.Branch.ID != 2 || line.Branch.Name != "SUC 1" {
 		t.Fatalf("the line does not carry its branch and its author: %+v", line)
 	}
 }
@@ -1280,7 +1280,7 @@ func TestATransferIsADocumentOfTheBranchAndNeverMoney(t *testing.T) {
 	if line.State == nil || *line.State != "pending" {
 		t.Fatalf("a transfer publishes its recorded lifecycle state, got %v", line.State)
 	}
-	if line.Branch.ID != 2 || line.Branch.Name != "Sucursal A" {
+	if line.Branch.ID != 2 || line.Branch.Name != "SUC 1" {
 		t.Fatalf("the transfer belongs to the branch of the read: %+v", line.Branch)
 	}
 	if line.Author != e.usernames[2] {

@@ -300,7 +300,7 @@ func (f *brokerFixture) revisions(t *testing.T) map[string]int64 {
 		}
 		out[key] = revision
 	}
-	if rows.Err() != nil || len(out) != 8 {
+	if rows.Err() != nil || len(out) != 16 {
 		t.Fatal("revision set incomplete")
 	}
 	return out
@@ -542,15 +542,15 @@ func testBrokerInventory(t *testing.T, f *brokerFixture) {
 	// INSERT/DELETE are supported operational balance changes, confined here to
 	// an unrelated row of this owned database; the original row is restored.
 	var quantity int64
-	if f.p.QueryRow(f.ctx, "SELECT existing FROM inventory_balances WHERE location_id=3 AND variant_id=190").Scan(&quantity) != nil {
+	if f.p.QueryRow(f.ctx, "SELECT existing FROM inventory_balances WHERE location_id=3 AND variant_id=152").Scan(&quantity) != nil {
 		t.Fatal("owned balance fact missing")
 	}
 	versions = f.revisions(t)
-	if _, err := f.p.Exec(f.ctx, "DELETE FROM inventory_balances WHERE location_id=3 AND variant_id=190"); err != nil {
+	if _, err := f.p.Exec(f.ctx, "DELETE FROM inventory_balances WHERE location_id=3 AND variant_id=152"); err != nil {
 		t.Fatal("owned balance delete failed")
 	}
 	f.boundary(t, all, [][]Event{{Inventory}, {Inventory}, {Inventory}})
-	if _, err := f.p.Exec(f.ctx, "INSERT INTO inventory_balances(location_id,variant_id,existing,reserved) VALUES(3,190,$1,0)", quantity); err != nil {
+	if _, err := f.p.Exec(f.ctx, "INSERT INTO inventory_balances(location_id,variant_id,existing,reserved) VALUES(3,152,$1,0)", quantity); err != nil {
 		t.Fatal("owned balance insert failed")
 	}
 	f.boundary(t, all, [][]Event{{Inventory}, {Inventory}, {Inventory}})

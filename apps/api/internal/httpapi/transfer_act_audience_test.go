@@ -67,7 +67,7 @@ func TestTransferActAudience(t *testing.T) {
 	if _, err := f.p.Exec(f.ctx, `UPDATE auth_accounts SET display_name='Ana' WHERE id IN (1,2,3)`); err != nil {
 		t.Fatal(err)
 	}
-	// Sucursal A asks Sucursal B: the origin is 3, the destination is 2, and the warehouse is
+	// SUC 1 asks SUC 2: the origin is 3, the destination is 2, and the warehouse is
 	// neither party -- the one configuration where the three audiences are three accounts.
 	dispatched := actaCreate(t, f, 2, 3, "request_stock", "verifier-regression-acta-key")
 	path := "/api/transfers/" + dispatched.ID + transferActPath
@@ -100,14 +100,14 @@ func TestTransferActAudience(t *testing.T) {
 	if err := json.Unmarshal(pendingW.Body.Bytes(), &pending); err != nil {
 		t.Fatal(err)
 	}
-	// A direct shipment from the warehouse (1) to Sucursal A (2): Sucursal B is a branch of this
+	// A direct shipment from the warehouse (1) to SUC 1 (2): SUC 2 is a branch of this
 	// business, a party of other transfers, and nobody in this one.
 	delivery := actaCreate(t, f, 1, 2, "direct_shipment", "verifier-regression-delivery-key")
 	for name, id := range map[string]string{"foreign": delivery.ID, "pending": pending.ID} {
 		for _, actor := range []int{1, 2, 3} {
 			got := actaRead(f, actor, "GET", "/api/transfers/"+id+transferActPath)
 			if name == "foreign" && actor != 3 {
-				continue // the origin and the destination download it; Sucursal B is the stranger
+				continue // the origin and the destination download it; SUC 2 is the stranger
 			}
 			want := actaRead(f, actor, "GET", "/api/transfers/"+missing+transferActPath)
 			if bytes.Contains(got.Body.Bytes(), []byte("%PDF-")) {

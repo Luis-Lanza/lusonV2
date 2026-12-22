@@ -15,8 +15,8 @@ import (
 )
 
 // branchFunds is one installation with its three accounts and the administrator
-// signed in: the state the founding of a branch is reached from. The branch it
-// creates is the fourth location, as upstream allocation states.
+// signed in: the state the founding of a branch is reached from. The installation
+// starts with seven places, so the branch it creates is the eighth location.
 type branchFunds struct {
 	t       *testing.T
 	ctx     context.Context
@@ -130,18 +130,18 @@ func TestAdministrationCreateBranchFoundsTheBranchAtZero(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the branch must be founded: %v", err)
 	}
-	if location != (auth.Location{ID: 4, Name: "Sucursal C"}) {
+	if location != (auth.Location{ID: 8, Name: "Sucursal C"}) {
 		t.Fatalf("the founding returns the created location, got %+v", location)
 	}
-	if got := f.branches(); len(got) != 4 || got[3] != 4 {
+	if got := f.branches(); len(got) != 8 || got[7] != 8 {
 		t.Fatalf("the branch is the next identity of the catalogue, got %v", got)
 	}
 	// The money of a branch is not stated by the administration (S2): the two books receive no row,
 	// and what the branch reads is the empty sum of each of them.
-	if drawer, fund := f.openings(4); drawer != "" || fund != "" {
+	if drawer, fund := f.openings(8); drawer != "" || fund != "" {
 		t.Fatalf("a founding writes no movement, got %q and %q", drawer, fund)
 	}
-	if cash, purchase := f.balances(4); cash != "0.00" || purchase != "0.00" {
+	if cash, purchase := f.balances(8); cash != "0.00" || purchase != "0.00" {
 		t.Fatalf("the branch is born at zero, got %s and %s", cash, purchase)
 	}
 }
@@ -195,10 +195,13 @@ func TestAdministrationBranchBooksPublishTheTwoBalances(t *testing.T) {
 		t.Fatalf("the balances of the branches must be readable: %v", err)
 	}
 	// One row per live branch, ordered by identity, and no row for the warehouse (1).
-	if len(books) != 2 || books[0].BranchID != 2 || books[1].BranchID != 3 {
+	if len(books) != 6 {
 		t.Fatalf("the read publishes one row per live branch, got %+v", books)
 	}
-	for _, book := range books {
+	for i, book := range books {
+		if book.BranchID != 2+i {
+			t.Fatalf("the branches are published in identity order, got %+v", books)
+		}
 		if book.OpeningCash != "0.00" || book.CashSales != "0.00" || book.CashEffective != "0.00" ||
 			book.FundBalance != "0.00" || book.Frozen {
 			t.Fatalf("a branch that never operated reads zero and unfrozen, got %+v", book)
@@ -242,8 +245,10 @@ func TestAdministrationBranchBooksPublishTheTwoBalances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !books[0].Frozen || books[1].Frozen {
-		t.Fatalf("only the branch being counted is frozen, got %+v", books)
+	for i, book := range books {
+		if (i == 0) != book.Frozen {
+			t.Fatalf("only the branch being counted is frozen, got %+v", books)
+		}
 	}
 }
 

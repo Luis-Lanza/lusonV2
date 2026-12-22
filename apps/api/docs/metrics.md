@@ -70,7 +70,7 @@ no value is ever guessed.
   "materials": {"used_units": 0, "used_delivered_units": 0, "scrap_milli": 0,
                 "scrap_delivered_milli": 0, "materials": []},
   "top_models": [
-    {"catalog_entry_id": 1, "brand": "CAR", "model": "NS40ZL", "capacity_ah": "35",
+    {"catalog_entry_id": 1, "brand": "TOYO", "model": "NS40ZL", "capacity_ah": "40",
      "units": 3, "money": "300.00"}
   ],
   "stock": {"units": 11},

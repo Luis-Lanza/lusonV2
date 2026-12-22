@@ -263,14 +263,20 @@ func TestListReturnsOnlyActiveProductsWithTheirFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if page.Total != 2 || len(page.Products) != 2 || page.Page != 1 || page.PageSize != 10 {
+	if page.Total != 7 || len(page.Products) != 7 || page.Page != 1 || page.PageSize != 10 {
 		t.Fatalf("page: total %d len %d", page.Total, len(page.Products))
 	}
-	if page.Products[0].ID != first.ID || len(page.Products[0].Fields) != 2 || len(page.Products[1].Fields) != 0 {
+	// The five seeded products lead the listing by identity; the two created ones follow.
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		if page.Products[i].Name != want || len(page.Products[i].Fields) != 0 {
+			t.Fatalf("seeded product %d of the listing: %+v", i, page.Products[i])
+		}
+	}
+	if page.Products[5].ID != first.ID || len(page.Products[5].Fields) != 2 || page.Products[6].Name != "Aguarrás" || len(page.Products[6].Fields) != 0 {
 		t.Fatalf("products and fields: %+v", page.Products)
 	}
 	// The batteries of the seeded catalogue are never listed here.
-	if got := scalar(t, ctx, p, `SELECT count(*) FROM catalog_entries WHERE kind='battery'`); got != 95 {
+	if got := scalar(t, ctx, p, `SELECT count(*) FROM catalog_entries WHERE kind='battery'`); got != 76 {
 		t.Fatalf("the fixture batteries are untouched: got %d", got)
 	}
 	found, err := store.List(ctx, token, otherproducts.Query{Page: 1, PageSize: 10, Search: "AGUARR"})
@@ -288,8 +294,16 @@ func TestListReturnsOnlyActiveProductsWithTheirFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.Total != 1 || after.Products[0].Name != "Aguarrás" {
+	if after.Total != 6 || len(after.Products) != 6 {
 		t.Fatalf("retired product still listed: %+v", after.Products)
+	}
+	for _, product := range after.Products {
+		if product.ID == first.ID {
+			t.Fatalf("retired product still listed: %+v", after.Products)
+		}
+	}
+	if after.Products[5].Name != "Aguarrás" {
+		t.Fatalf("the active created product left the listing: %+v", after.Products)
 	}
 }
 

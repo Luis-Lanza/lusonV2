@@ -1110,8 +1110,8 @@ func TestSaleDetailCarriesTheBranchName(t *testing.T) {
 		id    int64
 		name  string
 	}{
-		{clerk(2), first.ID, "Sucursal A"},
-		{clerk(3), other.ID, "Sucursal B"},
+		{clerk(2), first.ID, "SUC 1"},
+		{clerk(3), other.ID, "SUC 2"},
 	} {
 		detail, err := e.store.Read(e.ctx, tc.actor, tc.id)
 		if err != nil {
@@ -1293,7 +1293,7 @@ func TestSaleKeepsFrozenFacts(t *testing.T) {
 	}
 	// The branch that sold is resolved from locations, so the warranty can be printed with
 	// the branch it belongs to (S11).
-	if detail.BranchName != "Sucursal A" {
+	if detail.BranchName != "SUC 1" {
 		t.Fatalf("the detail must carry the name of the selling branch: %q", detail.BranchName)
 	}
 }
@@ -1436,12 +1436,13 @@ func TestSaleSellableCatalogue(t *testing.T) {
 	e.price(t, e.entryOf(t, 1), "85000", "96000.5", 2, 3)
 	e.price(t, e.entryOf(t, 3), "10000", "12000", 2)
 	e.price(t, e.entryOf(t, 5), "5000", "6000", 2)
-	total := e.scalar(t, "SELECT count(*) FROM catalog_variants")
+	total := e.scalar(t, `SELECT count(*) FROM catalog_variants v
+ JOIN catalog_entries e ON e.id=v.catalog_entry_id WHERE e.kind='battery'`)
 	page, err := e.store.Sellable(e.ctx, clerk(2), sales.SellableQuery{Page: 1, PageSize: 50})
 	if err != nil {
 		t.Fatalf("catalogue read failed: %v", err)
 	}
-	// The page lists the catalogue in order and counts every variant, priced or not.
+	// The page lists the battery catalogue in order and counts every variant, priced or not.
 	if page.Page != 1 || page.PageSize != 50 || page.TotalVariants != total || len(page.Items) != 50 {
 		t.Fatalf("the catalogue must page every variant and count them all: %+v", page)
 	}

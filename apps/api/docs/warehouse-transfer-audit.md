@@ -157,13 +157,13 @@ observed daylight saving since 1932, so one offset is the whole rule.
   "total_count": "41",
   "records": [
     {"id": "37", "reference": "TR-037", "kind": "request_stock", "status": "in_transit",
-     "origin_location_id": 3, "origin_location_name": "Sucursal B",
-     "destination_location_id": 2, "destination_location_name": "Sucursal A",
+     "origin_location_id": 3, "origin_location_name": "SUC 2",
+     "destination_location_id": 2, "destination_location_name": "SUC 1",
      "created_at": "2026-12-07T15:04:05Z", "dispatched_at": "2026-12-07T18:12:00Z",
      "line_count": "2", "units": "3"},
     {"id": "36", "reference": "TR-036", "kind": "request_stock", "status": "pending",
      "origin_location_id": 1, "origin_location_name": "Almacén",
-     "destination_location_id": 2, "destination_location_name": "Sucursal A",
+     "destination_location_id": 2, "destination_location_name": "SUC 1",
      "created_at": "2026-12-07T14:30:00Z",
      "line_count": "1", "units": "1"}
   ]

@@ -131,7 +131,7 @@ func TestCatalogKindFilter(t *testing.T) {
 	variant := otherVariant(t, ctx, p, "Agua acidulada", "volumen en L", "L", "5")
 	battery := stockadjustments.CatalogQuery{Page: 1, PageSize: 25}
 	page, err := s.Catalog(ctx, warehouse(), battery)
-	if err != nil || page.TotalVariants != 190 || len(page.Items) != 25 {
+	if err != nil || page.TotalVariants != 152 || len(page.Items) != 25 {
 		t.Fatalf("the default catalogue must stay battery-only: %+v %v", page.TotalVariants, err)
 	}
 	for _, item := range page.Items {
@@ -142,15 +142,20 @@ func TestCatalogKindFilter(t *testing.T) {
 	}
 	all := stockadjustments.CatalogQuery{Kind: catalog.AllKinds, Page: 1, PageSize: 50}
 	combined, err := s.Catalog(ctx, warehouse(), all)
-	if err != nil || combined.TotalVariants != 191 {
+	if err != nil || combined.TotalVariants != 158 {
 		t.Fatalf("the all-kinds catalogue must count both kinds: %+v %v", combined.TotalVariants, err)
 	}
 	products := stockadjustments.CatalogQuery{Kind: catalog.OtherOnly, Page: 1, PageSize: 25}
 	picker, err := s.Catalog(ctx, warehouse(), products)
-	if err != nil || picker.TotalVariants != 1 || len(picker.Items) != 1 {
-		t.Fatalf("the product picker must answer the only product: %+v %v", picker.TotalVariants, err)
+	if err != nil || picker.TotalVariants != 6 || len(picker.Items) != 6 {
+		t.Fatalf("the product picker must answer the seeded products and the created one: %+v %v", picker.TotalVariants, err)
 	}
-	item := picker.Items[0]
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		if row := picker.Items[i]; row.Kind != catalog.OtherKind || row.Name != want || len(row.Fields) != 0 {
+			t.Fatalf("seeded product %d mismatch: %+v", i, row)
+		}
+	}
+	item := picker.Items[5]
 	if item.VariantID != int(variant) || item.Kind != catalog.OtherKind || item.Battery != nil ||
 		item.Name != "Agua acidulada" || item.Detail != "volumen en L: 5 L" || len(item.Fields) != 1 {
 		t.Fatalf("the product catalogue item must carry its product identity: %+v", item)

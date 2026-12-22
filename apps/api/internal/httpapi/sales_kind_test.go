@@ -284,7 +284,7 @@ func TestSaleHTTPMixedSaleIsReadable(t *testing.T) {
 	// The battery line keeps its battery columns and its unit; the product line carries its
 	// own identity and no unit.
 	var brand string
-	if json.Unmarshal(lines[0]["brand"], &brand) != nil || brand != "CAR" {
+	if json.Unmarshal(lines[0]["brand"], &brand) != nil || brand != "TOYO" {
 		t.Fatalf("the battery line must keep its battery columns: %v", lines[0])
 	}
 	if _, ok := lines[0]["identity"]; ok {
@@ -364,16 +364,16 @@ func TestSaleHTTPBatteryWireIsUnchanged(t *testing.T) {
 		t.Fatalf("the battery detail changed: %+v", detail.Lines)
 	}
 	line := detail.Lines[0]
-	if line.VariantID != 1 || line.CatalogEntryID != f.entryOf(t, 1) || line.Brand != "CAR" ||
-		line.Model != "NS40ZL" || line.Capacity != "35" || line.Polarity != "L" ||
+	if line.VariantID != 1 || line.CatalogEntryID != f.entryOf(t, 1) || line.Brand != "TOYO" ||
+		line.Model != "NS40ZL" || line.Capacity != "40" || line.Polarity != "L" ||
 		line.Quantity != 2 || line.UnitPrice != "96000.00" || line.MinPrice != "85000.00" ||
 		line.Subtotal != "192000.00" || len(line.Units) != 2 {
 		t.Fatalf("the battery detail line changed: %+v", line)
 	}
 	// The counter catalogue keeps its twelve battery keys.
 	page := saleSellableWire(t, f.serve(t, f.request(2, "GET", "/api/sales/sellable", "")))
-	if len(page.Items) == 0 || page.Items[0].Brand != "CAR" || page.Items[0].Model != "NS40ZL" ||
-		page.Items[0].Capacity != "35" || page.Items[0].Polarity != "L" {
+	if len(page.Items) == 0 || page.Items[0].Brand != "TOYO" || page.Items[0].Model != "NS40ZL" ||
+		page.Items[0].Capacity != "40" || page.Items[0].Polarity != "L" {
 		t.Fatalf("the battery catalogue item changed: %+v", page.Items)
 	}
 }
@@ -398,10 +398,17 @@ func TestSaleHTTPSellableKind(t *testing.T) {
 	var page map[string]json.RawMessage
 	var items []map[string]json.RawMessage
 	if json.Unmarshal(raw.Body.Bytes(), &page) != nil ||
-		json.Unmarshal(page["items"], &items) != nil || len(items) != 1 {
-		t.Fatalf("the product catalogue must list the one product: %s", raw.Body.String())
+		json.Unmarshal(page["items"], &items) != nil || len(items) != 6 {
+		t.Fatalf("the product catalogue must list the seeded products and the created one: %s", raw.Body.String())
 	}
-	item := items[0]
+	for i, want := range []string{"Agua destilada 1 lts", "agua destilada 2 lts", "Agua acidulada 1 lts", "borne positivo", "borne negativo"} {
+		var seeded catalog.Identity
+		if json.Unmarshal(items[i]["identity"], &seeded) != nil || seeded.Kind != catalog.OtherKind ||
+			seeded.Name != want || len(seeded.Fields) != 0 || string(items[i]["sellable"]) != "false" {
+			t.Fatalf("seeded product %d mismatch: %v", i, items[i])
+		}
+	}
+	item := items[5]
 	for _, absent := range []string{"brand", "model", "capacity_ah", "polarity"} {
 		if _, ok := item[absent]; ok {
 			t.Fatalf("a product card must not publish the battery column %q: %v", absent, item)

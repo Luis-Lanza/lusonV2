@@ -4106,10 +4106,10 @@ func closingSheetOf(t *testing.T, record closingWireRecord, variants []int64) {
 }
 
 // TestClosingsBranchAboveTheOldSheetBoundSettles pins S1: the sheet of a settlement is one line per
-// variant the branch holds in stock, so it has no bound of its own. The branch is taken above the
-// 190 variants the catalogue was born with -- the bound migration 028 dropped from the catalogue and
-// that this contract must never re-impose -- and the whole cycle runs over it: open, count, propose,
-// decide and close, with every in-stock variant on the sheet the branch signed.
+// variant the branch holds in stock, so it has no bound of its own. The branch is taken above 190
+// in-stock variants -- the old sheet bound migration 028 dropped from the catalogue and that this
+// contract must never re-impose -- and the whole cycle runs over it: open, count, propose, decide
+// and close, with every in-stock variant on the sheet the branch signed.
 func TestClosingsBranchAboveTheOldSheetBoundSettles(t *testing.T) {
 	f := closingFixture(t)
 	const branch = int64(2)
@@ -4118,12 +4118,12 @@ func TestClosingsBranchAboveTheOldSheetBoundSettles(t *testing.T) {
 		t.Fatalf("the rate of the branch must be configured: %d %s", w.Code, w.Body.String())
 	}
 
-	// The branch outgrows the catalogue it was seeded with. Four batteries are created through the
-	// catalogue's own writer, so every active branch holds a balance row for their eight variants,
+	// The branch outgrows the catalogue it was seeded with. Twenty batteries are created through the
+	// catalogue's own writer, so every active branch holds a balance row for their forty variants,
 	// and those variants reach the shelf of the branch.
 	admin := catalogadmin.New(f.p, f.service)
-	grown := make([]int64, 0, 8)
-	for i := 0; i < 4; i++ {
+	grown := make([]int64, 0, 40)
+	for i := 0; i < 20; i++ {
 		battery, err := admin.Create(f.ctx, f.tokens[0], catalogadmin.CreateInput{
 			Brand: "TOYO", Model: fmt.Sprintf("RENDICION-%d", i), Capacity: catalog.Decimal("45"),
 			Polarities: []catalog.Polarity{catalog.Left, catalog.Right}})

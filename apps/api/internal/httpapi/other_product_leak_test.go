@@ -99,14 +99,14 @@ func TestOtherProductsStayOutOfBatteryScreens(t *testing.T) {
 	}
 
 	// Before: the seeded catalogue is all batteries.
-	if got := len(metadata().Brands); got != 11 {
-		t.Fatalf("seeded brands: got %d want 11", got)
+	if got := len(metadata().Brands); got != 8 {
+		t.Fatalf("seeded brands: got %d want 8", got)
 	}
-	if got := inventoryTotal(""); got != 190 {
-		t.Fatalf("seeded variants: got %d want 190", got)
+	if got := inventoryTotal(""); got != 152 {
+		t.Fatalf("seeded variants: got %d want 152", got)
 	}
-	if got := pricesTotal(""); got != 95 {
-		t.Fatalf("seeded batteries: got %d want 95", got)
+	if got := pricesTotal(""); got != 76 {
+		t.Fatalf("seeded batteries: got %d want 76", got)
 	}
 
 	// The product the catalog screen creates: a free name, one polarity-less
@@ -127,22 +127,22 @@ func TestOtherProductsStayOutOfBatteryScreens(t *testing.T) {
 
 	// After: no battery surface reads it, and none of them fails on its NULL
 	// brand, model or capacity.
-	if got := len(metadata().Brands); got != 11 {
-		t.Fatalf("the brand list must not gain a product: got %d want 11", got)
+	if got := len(metadata().Brands); got != 8 {
+		t.Fatalf("the brand list must not gain a product: got %d want 8", got)
 	}
 	for _, brand := range metadata().Brands {
 		if strings.TrimSpace(brand) == "" {
 			t.Fatal("the brand list must never contain an empty brand")
 		}
 	}
-	if got := inventoryTotal(""); got != 190 {
-		t.Fatalf("the inventory listing must not count the product variant: got %d want 190", got)
+	if got := inventoryTotal(""); got != 152 {
+		t.Fatalf("the inventory listing must not count the product variant: got %d want 152", got)
 	}
 	if got := inventoryTotal("&search=Agua"); got != 0 {
 		t.Fatalf("searching the product name must find no battery: got %d", got)
 	}
-	if got := pricesTotal(""); got != 95 {
-		t.Fatalf("the price matrix must not count the product: got %d want 95", got)
+	if got := pricesTotal(""); got != 76 {
+		t.Fatalf("the price matrix must not count the product: got %d want 76", got)
 	}
 	if got := pricesTotal("&search=Agua"); got != 0 {
 		t.Fatalf("the price matrix must not find the product: got %d", got)

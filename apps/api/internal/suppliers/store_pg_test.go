@@ -388,7 +388,7 @@ func TestStoreCatalogEntries(t *testing.T) {
 	}
 	// The seeded catalogue is part of the total and the retired entry is not: the
 	// count and the page answer the same question.
-	if page.Total != 97 {
+	if page.Total != 83 {
 		t.Fatalf("total = %d", page.Total)
 	}
 	for i := 1; i < len(page.Entries); i++ {
@@ -406,11 +406,11 @@ func TestStoreCatalogEntries(t *testing.T) {
 		}
 	}
 	products, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.OtherKind, Page: 1, PageSize: 10})
-	if err != nil || len(products.Entries) != 1 || products.Total != 1 || products.Entries[0].CatalogEntryID != product {
+	if err != nil || len(products.Entries) != 6 || products.Total != 6 || products.Entries[5].CatalogEntryID != product {
 		t.Fatalf("product page = %+v, %v", products, err)
 	}
 	searched, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Search: "acidulada", Page: 1, PageSize: 10})
-	if err != nil || len(searched.Entries) != 1 || searched.Entries[0].CatalogEntryID != product {
+	if err != nil || len(searched.Entries) != 2 || searched.Entries[1].CatalogEntryID != product {
 		t.Fatalf("name search = %+v, %v", searched, err)
 	}
 	if searched, err = store.Catalog(ctx, warehouse, suppliers.EntryQuery{Search: "NS40ZL-CATALOG", Page: 1, PageSize: 10}); err != nil ||
@@ -491,7 +491,7 @@ func TestStoreCatalogPagingAndAssignedOrdering(t *testing.T) {
 		t.Fatalf("assign offers: %v", err)
 	}
 	first, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 10, SupplierID: &supplier.ID})
-	if err != nil || first.Page != 1 || first.PageSize != 10 || first.Total != 97 || len(first.Entries) != 10 ||
+	if err != nil || first.Page != 1 || first.PageSize != 10 || first.Total != 83 || len(first.Entries) != 10 ||
 		first.Entries[0].CatalogEntryID != 80 || first.Entries[1].CatalogEntryID != product ||
 		first.Entries[2].CatalogEntryID != 1 {
 		t.Fatalf("assigned-first page = %+v %v", first, err)
@@ -501,16 +501,16 @@ func TestStoreCatalogPagingAndAssignedOrdering(t *testing.T) {
 		t.Fatalf("assigned-first second page = %+v %v", second, err)
 	}
 	base, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 10})
-	if err != nil || base.Total != 97 || base.Entries[0].CatalogEntryID != 1 || base.Entries[9].CatalogEntryID != 10 {
+	if err != nil || base.Total != 83 || base.Entries[0].CatalogEntryID != 1 || base.Entries[9].CatalogEntryID != 10 {
 		t.Fatalf("unordered page changed = %+v %v", base, err)
 	}
 	hundred, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Page: 1, PageSize: 100, SupplierID: &supplier.ID})
-	if err != nil || hundred.PageSize != 100 || hundred.Total != 97 || len(hundred.Entries) != 97 {
+	if err != nil || hundred.PageSize != 100 || hundred.Total != 83 || len(hundred.Entries) != 83 {
 		t.Fatalf("hundred-entry page = %+v %v", hundred, err)
 	}
 	filtered, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.OtherKind, Search: "Agua",
 		Page: 1, PageSize: 10, SupplierID: &supplier.ID})
-	if err != nil || filtered.Total != 1 || len(filtered.Entries) != 1 || filtered.Entries[0].CatalogEntryID != product {
+	if err != nil || filtered.Total != 4 || len(filtered.Entries) != 4 || filtered.Entries[0].CatalogEntryID != product {
 		t.Fatalf("filtered assigned page = %+v %v", filtered, err)
 	}
 	unmatched, err := store.Catalog(ctx, warehouse, suppliers.EntryQuery{Kind: catalog.BatteryKind,
@@ -543,7 +543,7 @@ func TestStoreOfferedVariants(t *testing.T) {
 		t.Fatalf("assign: %v", err)
 	}
 	// The warehouse holds 7 units of the first polarity (2 reserved, so available
-	// 5), while Sucursal A holds larger balances that must never leak into stock.
+	// 5), while SUC 1 holds larger balances that must never leak into stock.
 	if _, err := p.Exec(ctx, `UPDATE inventory_balances SET existing=7,reserved=2 WHERE location_id=1 AND variant_id=$1`, batteryVariants[0]); err != nil {
 		t.Fatal("warehouse balance fixture failed")
 	}
