@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-tarjeta-linea-rail-reservado.html",
+  "handoffs": {
+    "01-tarjeta-linea-rail-reservado.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2026-12-22T19:57:55.612Z",
+      "startedAt": "2026-12-22T19:58:11.932Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/punto-de-venta-carrito-redisenio-visual.md"
+    }
+  }
+}
