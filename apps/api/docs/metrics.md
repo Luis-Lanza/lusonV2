@@ -31,21 +31,99 @@ request, exactly like a foreign settlement.
 The consolidated read of every branch belongs to another vertical: this contract
 publishes one branch, the one of the session.
 
-## The selector
+## The selector (`GET /api/metrics?period=...`)
 
-`period` takes the same tokens the Compras contract takes, minus `pending`: the
-balance the branch holds right now is material bought and not yet delivered, so it
-is not a stretch of time and has no sales, no drawer and no envelope to state.
+The metrics read chooses one period through `GET /api/metrics?period=...`. `period`
+reads the same tokens the Compras contract reads (`all`, `pending` and the closing
+`<id>`) plus this contract's own computed window `current`.
 
 | `period` | Period |
 |---|---|
 | absent, or `all` | every sale the branch ever made |
+| `current` | the computed window from the cut of the last closed settlement to the instant of the read; published only when the branch has at least one closed settlement and no live one |
 | `<id>` (a positive integer) | the settlement that id names: a closed one, or the live one the selector offers as the period in progress |
+| `pending` | a token of the shared Compras parser, refused here as `400 invalid_request`: the pending balance is material bought and not yet delivered, not a stretch of time, and has no sales, no drawer and no envelope to state |
 
 A query with any other key, a repeated key, an empty value, a bare separator, a
 padded or zero id, or an id that names no settlement of this branch is
 `400 invalid_request`. There is no default period other than the whole history, and
 no value is ever guessed.
+
+## The period list read (`GET /api/metrics/periods`)
+
+The branch's period list is the searchable, paginated read that feeds the shared
+period picker: `GET /api/metrics/periods` is a read-only `GET` with the same
+branch-only authorization as `GET /api/metrics` (the warehouse and any other branch
+answer `403 forbidden`, no session answers `401 unauthenticated`, a session that must
+still change its password answers `403 password_change_required`). It uses the
+session cookie and writes nothing, so no CSRF token is asked for.
+
+### Query
+
+Two optional keys, each at most once, with no other key admitted:
+
+| Key | Contract |
+|---|---|
+| `search` | optional UTF-8 text of at most 128 characters and no NUL; the server trims it, and absent, empty or blank means no filter |
+| `page` | optional canonical integer from `1` to `1000000`; default `1` |
+
+A repeated key, a foreign key, a bare separator, an encoded alias (`%73earch`,
+`%70age` or `page=%31`), an empty/padded/zero/negative/non-numeric `page`, a page
+above the bound, or a `search` that is not UTF-8, contains a NUL or exceeds 128
+characters is `400 invalid_request`. The page size is fixed at 12 closed
+settlements; there is no `page_size` parameter.
+
+### Answer
+
+```json
+{
+  "search": "dic 2026",
+  "page": 1,
+  "page_size": 12,
+  "total": 103,
+  "pinned": [
+    {"kind": "current", "closing_id": null, "from": "2026-12-22T12:00:00Z",
+     "to": null, "label": "Desde el último corte"},
+    {"kind": "pending", "closing_id": null, "from": null, "to": null, "label": "Pendiente"},
+    {"kind": "all", "closing_id": null, "from": null, "to": null, "label": "Todo el historial"}
+  ],
+  "periods": [
+    {"kind": "settlement", "closing_id": 104, "from": "2026-12-22T12:00:00Z",
+     "to": "2027-01-05T12:00:00Z", "label": "Rendición #104"}
+  ]
+}
+```
+
+The answer has exactly these six keys. `search` repeats the accepted search text,
+already trimmed; `page` and `page_size` state the page contract; `total` is every
+closed settlement (`status='closed'`) that matches the search, not the page count.
+`periods` is the page of matching closed settlements ordered by `cut_at DESC, id
+DESC`; a page beyond the end answers `periods: []` with the real `total`. Each
+`periods` entry uses the same period DTO the metrics and Compras contracts publish:
+`kind`, `closing_id` (or null), `from` and `to` as RFC3339 instants (or null) and
+`label`.
+
+`pinned` holds the fixed anchors applicable to the branch, in the existing selector's
+frozen order, and it is never filtered by the search:
+
+| Anchor | Published when | Label |
+|---|---|---|
+| `current` | the branch has at least one closed settlement and no live settlement | `Desde el último corte` |
+| `open` | the branch has a live settlement (`open`, `proposed` or `rejected`) | `En curso` |
+| `pending` | always | `Pendiente` |
+| `all` | always | `Todo el historial` |
+
+### Search rule
+
+The server matches the search case-insensitively and as a literal substring of the
+text each closed settlement row renders: its label `Rendición #<id>` followed by the
+day range the web shows, `D MMM YYYY → D MMM YYYY`, with the project's `periodDayText`
+format (`es-BO` short lowercase month names — `ene`, `feb`, `mar`, `abr`, `may`,
+`jun`, `jul`, `ago`, `sept`, `oct`, `nov`, `dic` — numeric day without leading zero
+and numeric year, read in `America/La_Paz`). For example a settlement #104 from 22
+December 2026 to 5 January 2027 renders `Rendición #104 22 dic 2026 → 5 ene 2027`,
+so `104`, `#104`, `22 dic 2026`, `15 dic` (when present in its range) and `dic 2026`
+all match. A literal `%` or `_` has no wildcard meaning.
 
 ## The answer
 
