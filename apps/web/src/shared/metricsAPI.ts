@@ -47,13 +47,14 @@ const metricsSources: readonly MetricsSource[] = ['settlement', 'live', 'history
 
 /**
  * A period of the selector: the window since the last cut, a closed settlement, the live one, the whole
- * history, or the calendar window of the administrator's consolidated read. A window -- computed from the
- * last closed cut or named as two instants -- is not a settlement: it opens and freezes nothing (S3, S4,
- * S5b).
+ * history, the pending balance of Compras or the calendar window of the administrator's consolidated
+ * read. A window -- computed from the last closed cut or named as two instants -- is not a settlement:
+ * it opens and freezes nothing (S3, S4, S5b). The pending balance is a fixed anchor of the branch's
+ * period list and is never a period the metrics selector itself offers.
  */
-export type MetricsPeriodKind = 'current' | 'settlement' | 'open' | 'all' | 'range';
+export type MetricsPeriodKind = 'current' | 'settlement' | 'open' | 'all' | 'range' | 'pending';
 const metricsPeriodKinds: readonly MetricsPeriodKind[] = ['current', 'settlement', 'open', 'all',
-  'range'];
+  'range', 'pending'];
 
 export interface MetricsPeriod {
   readonly kind: MetricsPeriodKind;
@@ -428,6 +429,12 @@ function periodValue(value: unknown): MetricsPeriod {
     if (record.closing_id !== null || record.to !== null) return invalidResponse();
     return Object.freeze({ kind, closing_id: null, from: timestamp(record.from), to: null, label });
   }
+  if (kind === 'pending') {
+    // The pending balance is neither a closing nor a stretch of time: it anchors the period list of
+    // Compras and carries no document and no window at all (S1, S4).
+    if (record.closing_id !== null || record.from !== null || record.to !== null) return invalidResponse();
+    return Object.freeze({ kind, closing_id: null, from: null, to: null, label });
+  }
   if (kind === 'range') {
     // The calendar window of the consolidated read names no document, and both of its bounds are the
     // request's: a window nobody stated, or one without width, is not a stretch of time (S5b).
@@ -479,6 +486,8 @@ function periodsValue(value: unknown): readonly MetricsPeriod[] {
   let live = 0;
   let previousClosing = Number.POSITIVE_INFINITY;
   periods.forEach((period, index) => {
+    // The pending balance is an anchor of the Compras selector and never an entry of the metrics one.
+    if (period.kind === 'pending') invalidResponse();
     const identity = [period.kind, period.closing_id ?? '-', period.from ?? '-', period.to ?? '-',
       period.label].join('|');
     if (seen.has(identity)) invalidResponse();
@@ -878,6 +887,15 @@ export function parseMetricsAnswer(raw: string): MetricsAnswer {
 // ---------------------------------------------------------------------------------
 // Path and transport
 // ---------------------------------------------------------------------------------
+
+/**
+ * The strict wire primitives the shared period list read reuses, so both branch reads judge the same
+ * period DTO with one parser instead of two copies that could drift: strict JSON with no duplicate key,
+ * an exact key set, canonical counts and RFC3339 instants, and one period of the selector.
+ */
+export const metricsWire = Object.freeze({
+  decode, fields, count, timestamp, period: periodValue,
+});
 
 /** The period token this contract reads: the window since the last cut, the whole history or one
  * positive closing id. */
