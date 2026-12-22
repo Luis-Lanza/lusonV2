@@ -162,7 +162,14 @@ path meant.
 
 ## Commission rate
 
-The percentage a branch's settlement pays on its period sales, configured per branch.
+The percentage a branch's settlement pays on its period sales, configured per branch. A
+fresh installation seeds the six branch rates from sheet `INFORMACION DE SUCURSALES`
+(`apps/api/fixtures/staff.json`), authored by account `1` inside the same import
+transaction: SUC 1 `0.00` (Sueldo fijo), SUC 2 `4.50` (4.5%), SUC 3 `3.00` (Sueldo fijo
++ 3%), SUC 4 `0.00` (Sueldo fijo), SUC 5 `3.00` and SUC 6 `3.00` (Sueldo fijo + 3%).
+The warehouse (branch `1`) has no setting and never settles a commission to itself. A
+configured `0.00` rate is not missing: a settlement for that branch can be proposed and
+settles zero commission.
 
 ```
 POST /api/closings/branches/2/commission
@@ -178,8 +185,10 @@ POST /api/closings/branches/2/commission
 * The percentage is stored as written and read back as the same canonical text. A value the
   column cannot hold (`"100.01"`, `"-1.00"`) or a value that is not canonical (`"12.5"`) is
   `400 invalid_request`.
-* A branch without a configured rate has no setting: `GET` answers `404 not_found`, and a
-  proposal for that branch is refused with `409 commission_rate_missing`.
+* A branch without a configured rate (for example a branch created later through
+  administration, never one of the six seeded branches) has no setting: `GET` answers
+  `404 not_found`, and a proposal for that branch is refused with
+  `409 commission_rate_missing`.
 * The rate is frozen when the warehouse proposes and never rewritten afterwards: changing the
   configured percentage does not alter a proposed or a closed settlement, and neither does
   changing catalogue prices, because the sale freezes its own price per line.
@@ -388,7 +397,8 @@ the settlement is `open`, because nothing is frozen yet. Only a rate change *bet
 the proposal makes the preview differ from the offer, and the proposal then publishes the frozen
 rate and amount. A branch without a configured rate has no commission to preview: the settlement
 opens anyway, publishes its period with `commission_amount` `"0.00"`, and the proposal is the
-route that refuses it with `409 commission_rate_missing`.
+route that refuses it with `409 commission_rate_missing`. The six seeded branches are not in
+that state, including the three configured with rate `0.00`.
 
 The values of a `rejected` or `closed` settlement are never re-derived, and this is deliberate: a
 rejection keeps the offer the branch answered, and a closure is the history its branch signed, so

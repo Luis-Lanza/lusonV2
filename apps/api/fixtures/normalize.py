@@ -1,8 +1,10 @@
-"""Read the external XLSX using only stdlib; derive or compare the versioned fixture.
+"""Read the external XLSX using only stdlib; derive or compare the versioned fixtures.
 
 The source workbook is read-only and is never copied into the repository. This script
-derives and checks both versioned files: fixtures/catalog.json (catalog entries and
-prices with provenance) and internal/catalog/locations.json (the seven places).
+derives and checks the three versioned files: fixtures/catalog.json (catalog entries and
+prices with provenance), fixtures/staff.json (branch operators, commission rates and
+the warehouse manager with provenance) and internal/catalog/locations.json (the seven
+places).
 """
 import argparse
 import decimal
@@ -19,6 +21,20 @@ REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 # third one with surrounding whitespace; it refers to this sheet.
 SHEETS = ["PRECIOS", "INFORMACION DE SUCURSALES", "PRODUCTOS COMPLEMENTARIOS"]
 LOCATION_FILE = Path(__file__).resolve().parent.parent / "internal" / "catalog" / "locations.json"
+STAFF_FILE = Path(__file__).with_name("staff.json")
+OPERATOR_USERNAMES = {
+    2: "rodrigo.fernandez",
+    3: "rodrigo.castro",
+    4: "romel.gallardo",
+    5: "sebastian.velasquez",
+    6: "oriel.cardozo",
+    7: "fernando.tola",
+}
+PAGO_RATES = {
+    "Sueldo fijo": "0.00",
+    "4.5%": "4.50",
+    "Sueldo fijo + 3%": "3.00",
+}
 
 
 def workbook_rows(archive):
@@ -158,16 +174,60 @@ def parse_locations(rows):
     return {"locations": [{"id": index + 1, "name": name} for index, name in enumerate(names)]}
 
 
+def parse_staff(rows, source_sha256):
+    rows = {number: cells for number, cells in rows.items() if number >= 6 and cells.get(f"B{number}", "").strip()}
+    if len(rows) != 7:
+        raise ValueError(f"Branch row count {len(rows)} != 7")
+    ordered = sorted(rows)
+    warehouse = rows[ordered[0]]
+    if warehouse.get(f"B{ordered[0]}", "").strip() != "ALMACEN":
+        raise ValueError("Warehouse row changed in INFORMACION DE SUCURSALES")
+    manager = warehouse.get(f"C{ordered[0]}", "").strip()
+    if not manager:
+        raise ValueError("Warehouse manager cell is empty")
+    operators, commissions = [], []
+    for index, number in enumerate(ordered[1:], start=2):
+        cells = rows[number]
+        branch = cells.get(f"B{number}", "").strip()
+        display_name = cells.get(f"C{number}", "").strip()
+        pago = cells.get(f"F{number}", "").strip()
+        if branch != f"SUC {index - 1}" or not display_name:
+            raise ValueError(f"Branch row {number} changed: {branch!r} / {display_name!r}")
+        if pago not in PAGO_RATES:
+            raise ValueError(f"Unknown PAGO value at row {number}: {pago!r}")
+        operators.append({
+            "location_id": index,
+            "branch": branch,
+            "username": OPERATOR_USERNAMES[index],
+            "display_name": display_name,
+        })
+        commissions.append({
+            "branch_location_id": index,
+            "branch": branch,
+            "source_pago": pago,
+            "commission_rate_percent": PAGO_RATES[pago],
+        })
+    return {
+        "source_sha256": source_sha256,
+        "sheet": "INFORMACION DE SUCURSALES",
+        "warehouse_manager": manager,
+        "operators": operators,
+        "commissions": commissions,
+    }
+
+
 def normalize(source):
     raw = Path(source).read_bytes()
+    source_sha256 = hashlib.sha256(raw).hexdigest()
     with zipfile.ZipFile(source) as archive:
         rows = workbook_rows(archive)
     batteries = parse_batteries(rows["PRECIOS"])
     products = parse_products(rows["PRODUCTOS COMPLEMENTARIOS"])
     entries = batteries + products
     locations = parse_locations(rows["INFORMACION DE SUCURSALES"])
+    staff = parse_staff(rows["INFORMACION DE SUCURSALES"], source_sha256)
     catalog = {
-        "source_sha256": hashlib.sha256(raw).hexdigest(),
+        "source_sha256": source_sha256,
         "sheets": SHEETS,
         "counts": {
             "locations": len(locations["locations"]),
@@ -178,7 +238,7 @@ def normalize(source):
         },
         "entries": entries,
     }
-    return catalog, locations
+    return catalog, locations, staff
 
 
 def exact_json(value, level=0):
@@ -203,14 +263,17 @@ if __name__ == "__main__":
     parser.add_argument("source")
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args()
-    catalog, locations = normalize(args.source)
+    catalog, locations, staff = normalize(args.source)
     catalog_target = Path(__file__).with_name("catalog.json")
     if args.write:
         catalog_target.write_text(exact_json(catalog) + "\n", encoding="utf-8")
         LOCATION_FILE.write_text(exact_json(locations) + "\n", encoding="utf-8")
+        STAFF_FILE.write_text(exact_json(staff) + "\n", encoding="utf-8")
     else:
         actual_catalog = json.loads(catalog_target.read_text(encoding="utf-8"), parse_float=decimal.Decimal)
         assert actual_catalog == catalog, "Catalog fixture differs from source (including provenance)"
         actual_locations = json.loads(LOCATION_FILE.read_text(encoding="utf-8"))
         assert actual_locations == locations, "Locations fixture differs from source"
-        print("Source comparison passed: 7 locations, 76 batteries, 5 complementary products, 8 brands; exact decimals")
+        actual_staff = json.loads(STAFF_FILE.read_text(encoding="utf-8"))
+        assert actual_staff == staff, "Staff fixture differs from source (including provenance)"
+        print("Source comparison passed: 7 locations, 76 batteries, 5 complementary products, 8 brands, 6 staff accounts, 6 commission rates; exact decimals")

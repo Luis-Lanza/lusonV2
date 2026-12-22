@@ -2,6 +2,21 @@
 
 The sole protected warehouse account (account 1, assigned to warehouse 1) manages personal branch operators through `/api/admin/...`. There is no public registration, second administrator, warehouse creation, granular role, invitation or email workflow. Personal-account and branch retirement are available over HTTP; operational metadata/inventory filtering is implemented; deletion controls are implemented in source and become available after a verified build and deployment, not in the unchanged preview.
 
+## Seeded installation accounts and commissions
+
+The documented first installation (`cmd/importer`) and its reset-and-seed route start with the same staff shape as the local database: account `1` is the warehouse administrator (username from `LUSON_ADMIN_USERNAME`, `display_name = 'ARIEL COSON'`, `must_change_password = true`), and the six branch operators of `apps/api/fixtures/staff.json` (sheet `INFORMACION DE SUCURSALES`) already exist:
+
+| location | branch | username | display_name |
+| --- | --- | --- | --- |
+| 2 | SUC 1 | `rodrigo.fernandez` | `RODRIGO FERNANDEZ` |
+| 3 | SUC 2 | `rodrigo.castro` | `RODRIGO CASTRO` |
+| 4 | SUC 3 | `romel.gallardo` | `ROMEL GALLARDO` |
+| 5 | SUC 4 | `sebastian.velasquez` | `SEBASTIAN VELASQUEZ` |
+| 6 | SUC 5 | `oriel.cardozo` | `ORIEL CARDOZO` |
+| 7 | SUC 6 | `fernando.tola` | `FERNANDO TOLA` |
+
+All six branch accounts are enabled, `must_change_password = true`, `authority_version = 1`, and hold an `auth.HashPassword` hash of a fresh random password generated at installation time. That plaintext is never written to disk, logged, echoed or returned, so no one can log in with it. The warehouse administrator activates each account by resetting its password from Administración (`POST /api/admin/accounts/{id}/password`, which never needs the old password and forces `must_change_password`); the encargado then states a new password at first login. The same installation seeds the six branch commission rates in `branch_settings` authored by account `1` (`0.00`, `4.50`, `3.00`, `0.00`, `3.00`, `3.00` for branches 2..7; nothing for branch 1), as documented in [closings](closings.md#commission-rate).
+
 ## Routes
 
 All responses are JSON except empty **204** responses. Lists are ordered by numeric ID. Account IDs are canonical positive decimal **strings**; location IDs are positive smallint JSON **integers** (1–32767). These are independently allocated identities: equal numbers do not establish assignment or privilege.
@@ -47,7 +62,7 @@ Balance representation, one row per live **branch** (the warehouse owns no drawe
 
 ## Temporary password and lifecycle
 
-Supply the temporary password privately over the authenticated same-origin request. Deliver it to the operator through a private channel; it is not retrievable later. Do not put secrets into URLs, logs, screenshots or example files. New accounts are enabled with `must_change_password=true`; restricted sessions can only inspect their session, change their own password and logout.
+Supply the temporary password privately over the authenticated same-origin request. Deliver it to the operator through a private channel; it is not retrievable later. Do not put secrets into URLs, logs, screenshots or example files. New accounts are enabled with `must_change_password=true`; restricted sessions can only inspect their session, change their own password and logout. The administrator activates each seeded branch operator through this reset route, because its installation password is random and unusable.
 
 Reset replaces the hash without reading or revealing the previous password, forces a new password change, increments authority version, and revokes all previous sessions atomically. Reset leaves a disabled account disabled; reactivation is an explicit separate PATCH.
 

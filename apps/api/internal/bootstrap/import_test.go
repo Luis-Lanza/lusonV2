@@ -41,7 +41,8 @@ func installationSnapshot(t *testing.T, ctx context.Context, p *pgxpool.Pool) st
  'branch_prices',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.branch_location_id,x.catalog_entry_id),'[]'::jsonb) FROM branch_prices x),
  'wholesale_prices',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.catalog_entry_id),'[]'::jsonb) FROM wholesale_prices x),
  'metadata',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]'::jsonb) FROM initialization_metadata x),
- 'accounts',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]'::jsonb) FROM auth_accounts x)
+ 'accounts',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]'::jsonb) FROM auth_accounts x),
+ 'settings',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.branch_location_id),'[]'::jsonb) FROM branch_settings x)
 )::text`).Scan(&snapshot)
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +169,7 @@ func TestImport(t *testing.T) {
 		for table, want := range map[string]int{
 			"locations": 7, "catalog_entries": 81, "catalog_variants": 157,
 			"inventory_balances": 1099, "branch_prices": 486, "wholesale_prices": 76,
-			"initialization_metadata": 1, "auth_accounts": 1,
+			"initialization_metadata": 1, "auth_accounts": 7, "branch_settings": 6,
 		} {
 			if n := scalar(t, p, "SELECT count(*) FROM "+table); n != want {
 				t.Fatalf("%s count %d, want %d", table, n, want)
@@ -462,10 +463,9 @@ func TestImport(t *testing.T) {
 		if err := bootstrap.Seed(ctx, p, config.LocalTrial); err == nil {
 			t.Fatal("the trial seed must refuse an imported installation")
 		}
-		// The first administrator is the account 1 of the warehouse and nothing else.
-		if n := scalar(t, p, "SELECT count(*) FROM auth_accounts WHERE id=1 AND location_id=1 AND enabled AND must_change_password"); n != 1 {
-			t.Fatal("the first administrator must be the enabled account 1 of the warehouse")
-		}
+		// The first administrator is the account 1 of the warehouse and nothing else;
+		// the six branch operators and their commissions are seeded beside it.
+		assertSeededStaffInstallation(t, ctx, p, admin.Username)
 		// A first installation creates no session: login is the existing authenticated
 		// route's act, and the procedure opens no listener of its own.
 		if n := scalar(t, p, "SELECT count(*) FROM auth_sessions"); n != 0 {
@@ -481,7 +481,7 @@ func TestImport(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the first administrator must log in: %v", err)
 		}
-		if session.Identity.AccountID != 1 || session.Identity.Location.ID != 1 || session.Identity.Location.Name != "Almacén" {
+		if session.Identity.AccountID != 1 || session.Identity.Location.ID != 1 || session.Identity.Location.Name != "Almacén" || session.Identity.DisplayName != "ARIEL COSON" {
 			t.Fatalf("login assigned %+v", session.Identity)
 		}
 		if !session.Identity.MustChangePassword {

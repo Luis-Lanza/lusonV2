@@ -12,7 +12,17 @@ an installation a branch can log in to. It writes, in one transaction:
 - the zero balance matrix: one row per place and variant (7 × 157 = 1,099), every
   quantity stated as `0`, with no stock or sales movement of any kind;
 - the provenance of the import (`initialization_metadata`);
-- the **first administrator**: account `1`, the warehouse's account.
+- the **first administrator**: account `1`, the warehouse's account, with
+  `display_name = 'ARIEL COSON'`; created from `LUSON_ADMIN_USERNAME` and the
+  password file, `must_change_password = true` and enabled;
+- the **six branch operators** of the versioned staff fixture (`INFORMACION DE
+  SUCURSALES`): accounts for `SUC 1`..`SUC 6` at locations `2`..`7`, enabled,
+  `must_change_password = true`, `authority_version = 1`, each hashed by
+  `auth.HashPassword` from a fresh random password generated at installation time and
+  never stored, logged, echoed or returned;
+- the **six branch commission settings** of the same fixture, inserted after account
+  `1` exists and authored by it: `0.00`, `4.50`, `3.00`, `0.00`, `3.00`, `3.00` for
+  branches `2`..`7`, with no setting for the warehouse (branch `1`).
 
 The first login is the existing authenticated route (`POST /api/auth/login`). The
 procedure opens **no listener** and creates **no route**: nothing new is exposed on the
@@ -24,25 +34,28 @@ later, audited operations of the running system.
 
 ## The versioned source
 
-Both halves of the installation are files in this repository, embedded in the binary at
+The installation's versioned inputs are files in this repository, embedded in the binary at
 build time, and read by one function (`catalog.LoadSource`):
 
 | Half | File | Content |
 | --- | --- | --- |
 | Catalog | `apps/api/fixtures/catalog.json` | 81 entries (76 batteries, 5 complementary products), 8 battery brands, source sheet names, counts, source prices and SHA-256 `8d24a195…` |
 | Places | `apps/api/internal/catalog/locations.json` | identities 1..7 with their names (`Almacén`, `SUC 1`..`SUC 6`) |
+| Staff and commissions | `apps/api/fixtures/staff.json` | six branch operators (location, branch, username, display name) and six commission rates on locations 2..7, the warehouse manager `ARIEL COSON`, source sheet `INFORMACION DE SUCURSALES` and SHA-256 `8d24a195…` |
 
-Both files are derived from `PDF-assets/datos-luson.xlsx` (read-only source) by
+All three files are derived from `PDF-assets/datos-luson.xlsx` (read-only source) by
 `apps/api/fixtures/normalize.py`, which reads the workbook with the Python standard
 library and records sheet `PRECIOS` (76 batteries with branch and wholesale prices),
-`INFORMACION DE SUCURSALES` (seven place names) and `PRODUCTOS COMPLEMENTARIOS` (five
-complementary products with their listed price). Every value is loaded verbatim trimmed:
-the source cells state `TOYO `, `SUC 6 `, brands such as `TOYO FREE`, and the same
-doubled and doubtful rows the workbook states (`CAR BATTERY 80D31` at 80 Ah, `FM-POWER`
-model `150`, `TOYO BT50L`). The warehouse's source cell `ALMACEN` is the same word as
-its canonical `Almacén`, which the existing migration `014` guard keeps; locations 2..7
-load `SUC 1`..`SUC 6`. The encargado, dirección, celular and PAGO columns of the source
-are not loaded, and no field is added for them.
+`INFORMACION DE SUCURSALES` (seven place names, the encargado display names, the
+warehouse manager and each branch's `PAGO` commission) and `PRODUCTOS COMPLEMENTARIOS`
+(five complementary products with their listed price). Every value is loaded verbatim
+trimmed: the source cells state `TOYO `, `SUC 6 `, brands such as `TOYO FREE`, and the
+same doubled and doubtful rows the workbook states (`CAR BATTERY 80D31` at 80 Ah,
+`FM-POWER` model `150`, `TOYO BT50L`). The warehouse's source cell `ALMACEN` is the same
+word as its canonical `Almacén`, which the existing migration `014` guard keeps;
+locations 2..7 load `SUC 1`..`SUC 6`. The six operator usernames are the fixed decision
+of `staff.json`, paired with the sheet's display names; the dirección and celular
+columns of the source are not loaded.
 
 Battery branch prices take the source column `PRECIOS POR SUCURSAL` as suggested price
 and subtract 50 Bs for the minimum; complementary products use `min_price =
@@ -50,6 +63,16 @@ suggested_price` = their listed price; wholesale prices take `PRECIOS CLIENTES P
 MAYOR` for batteries only. The same values are written to every active branch (ids 2..7);
 the warehouse (location 1) never holds a branch price and products never hold a
 wholesale price.
+
+The sheet column `PAGO` maps to the canonical two-decimal commission percentage:
+`Sueldo fijo` and `Trabaja solo por pasión` mean `0.00` (a configured rate, so a
+settlement can still be proposed instead of refusing `commission_rate_missing`),
+`4.5%` means `4.50` and `Sueldo fijo + 3%` means `3.00`. The loader (`catalog.LoadSource`)
+validates the staff fixture before any database work: its source SHA and sheet, the
+warehouse manager `ARIEL COSON`, exactly six operators and six rates, unique valid
+usernames, locations 2..7 (never 1), the exact display names and canonical two-decimal
+rates within 0..100. A corrupted or mismatching fixture is refused before any write, so
+nothing is left behind.
 
 `internal/catalog/locations.json` is the only authority for which places exist at
 installation time; the same file is what the local-trial seed writes, so the seed and the
@@ -211,9 +234,10 @@ What the reset does:
 4. loads the S1–S7 real dataset through the same import transaction as the no-argument
    first installation: seven places, 81 catalog entries (76 batteries and 5
    complementary products), 157 variants, the zero balance matrix (`7 × 157 = 1,099`),
-   486 branch prices, 76 wholesale prices, import provenance and the first
-   administrator; every old row — accounts, branches, catalog entries, prices, stock
-   entries, sales, suppliers and movements — is gone.
+   486 branch prices, 76 wholesale prices, import provenance, the first administrator
+   (account `1`, `display_name = 'ARIEL COSON'`), the six branch accounts and the six
+   branch commission settings; every old row — accounts, branches, catalog entries,
+   prices, stock entries, sales, suppliers and movements — is gone.
 
 A failed wipe, migration reapply or import rolls the **whole transaction** back: the
 database returns to exactly the state it held before the command, never to a
@@ -226,7 +250,7 @@ new installation exactly as after a first installation.
 
 | Refusal | When | Rows left |
 | --- | --- | --- |
-| Malformed, unknown field, duplicate key, missing place | decoding the versioned file | none: no connection is opened |
+| Malformed, unknown field, duplicate key, missing place or invalid staff/commission fixture | decoding the versioned files | none: no connection is opened |
 | Invalid administrator login or password | before the transaction | none |
 | Existing account | first statement of the transaction | none |
 | Partial dataset (a place or a battery with no installation) | before any write | none |
@@ -264,12 +288,20 @@ complete installations; an installation that declares anything else is refused.
    the stage (`startup timeout exhausted: initialize stage did not finish within 90s`); the
    `scratch` image has no shell, so `docker compose logs app` is where that line lives. See
    [startup budget](../README.md#startup-budget-and-schema-version).
-2. Log in once with the first administrator. The session reports
-   `must_change_password: true`, and the provisional password cannot administer anything:
-   state a new password, then the account holds administrator authority.
-3. Create every other operator through the authenticated administration contract. The
-   first administrator is account `1` of `Almacén`; a branch operator belongs to its
-   branch.
+2. Log in once with the first administrator (`display_name = 'ARIEL COSON'`). The
+   session reports `must_change_password: true`, and the provisional password cannot
+   administer anything: state a new password, then the account holds administrator
+   authority.
+3. Activate each seeded branch operator by resetting its password from Administración
+   (`POST /api/admin/accounts/{id}/password`, already part of the authenticated
+   contract and never needing the old password). The reset replaces the unusable random
+   initial hash, forces `must_change_password`, and the encargado states a new password
+   at first login. The six accounts (`rodrigo.fernandez`, `rodrigo.castro`,
+   `romel.gallardo`, `sebastian.velasquez`, `oriel.cardozo`, `fernando.tola`) are
+   already assigned to their branches and enabled; the six commission rates are already
+   configured. Any later operator or later branch is managed through the same
+   administration contract; the first administrator is account `1` of `Almacén` and a
+   branch operator belongs to its branch.
 
 `bootstrap-accounts` (the interactive three-account CLI of the local trial) is **not** part
 of this procedure: it refuses a database that already holds accounts, so a deployment

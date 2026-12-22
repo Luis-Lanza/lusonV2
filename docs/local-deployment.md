@@ -14,7 +14,11 @@ documented and tested procedure of this deployment; see
 The `production` profile applies empty schema only, and a clean production
 database is installed by the separate, documented importer
 ([first installation](first-installation.md)): the versioned places, the versioned
-catalog with the zero balance matrix and the first administrator. That procedure
+catalog with the zero balance matrix, the six branch accounts and commission settings
+from `INFORMACION DE SUCURSALES`, and the first administrator (account `1` of
+`Almacén`, `display_name = 'ARIEL COSON'`). The six branch accounts are enabled with
+`must_change_password` and an unusable random password hash, so the administrator
+resets each password from Administración when handing access over. That procedure
 creates no listener and no route, so nothing here becomes reachable without a
 session, and switching profiles never disguises trial stock as operational data.
 
@@ -293,7 +297,8 @@ transaction under the initialization lock: it drops every object of schema `publ
 owned by the connecting role and reapplies all 96 migrations without any `DELETE` or
 `TRUNCATE` on a guarded table, then runs the same import as a first installation (7
 places, 81 catalog entries, 157 variants, 1,099 zero balances, 486 branch prices, 76
-wholesale prices, import provenance and the first administrator). A failure rolls back
+wholesale prices, import provenance, the first administrator, the six branch accounts
+and the six commission settings). A failure rolls back
 the whole transaction, never leaving a half-installed schema. The no-argument importer
 run is unchanged. Full details and every refusal are in
 [first installation](first-installation.md#reset-and-seed--destructive).
@@ -341,7 +346,8 @@ The repository's own round-trip test (`make test-backup`, one fixture cycle that
 builds the binaries and installs the real dataset with `cmd/importer`) prints the
 current fresh-install counts — 7 places, 81 catalog entries (76 batteries and 5
 complementary products), 157 variants, 1,099 balance rows, 486 branch prices, 76
-wholesale prices, 1 provenance row, 1 account, 96 applied migrations, 81 tables —
+wholesale prices, 1 provenance row, 7 accounts (the first administrator plus the six
+branch operators), 6 commission settings, 96 applied migrations, 81 tables —
 together with the dump size, archive entries and the backup and restore durations
 of the host that runs it. Run it on the deployment's hardware instead of relying on
 a number copied from another host.
@@ -390,11 +396,13 @@ docker compose exec app /usr/local/bin/migrate check
 ```
 
 This interactive procedure belongs to the **trial**. A deployment installs the
-first administrator with `cmd/importer` instead, and it cannot then run this CLI:
-both refuse a database that already holds accounts. The importer ships in the same
-image as the server, built from the same commit, so the first installation needs no
-second build and no mounted binary; [first installation](first-installation.md)
-states the exact command and every refusal.
+versioned dataset — places, catalog, prices, zero balances, first administrator, the
+six branch accounts and the six commission settings — with `cmd/importer` instead, and
+it cannot then run this CLI: both refuse a database that already holds accounts. The
+importer ships in the same image as the server, built from the same commit, so the
+first installation needs no second build and no mounted binary;
+[first installation](first-installation.md) states the exact command and every
+refusal.
 
 ## Operational defaults of the running services
 

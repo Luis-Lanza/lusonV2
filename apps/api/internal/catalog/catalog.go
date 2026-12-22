@@ -382,16 +382,18 @@ type Location struct {
 // never by editing this file.
 const firstInstallationLocations = 7
 
-// Source is the one versioned source a first installation is built from: the catalog
-// and the locations, decoded and validated together. The local-trial seed and the
-// production importer both read it, so the two procedures can never disagree about
-// which batteries and which places an installation starts with.
+// Source is the one versioned source a first installation is built from: the catalog,
+// the locations and the staff/commission fixture, decoded and validated together. The
+// local-trial seed and the production importer both read it, so the two procedures can
+// never disagree about which batteries and which places an installation starts with.
 type Source struct {
 	Catalog   Catalog
 	Locations []Location
+	Staff     Staff
 }
 
-// LoadSource reads the embedded source: the catalog first, then the locations.
+// LoadSource reads the embedded source: the catalog first, then the locations, then the
+// staff and commission fixture. Every file is validated before a connection is opened.
 func LoadSource() (Source, error) {
 	source, err := Load()
 	if err != nil {
@@ -401,16 +403,24 @@ func LoadSource() (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	return Source{source, locations}, nil
+	staff, err := LoadStaff()
+	if err != nil {
+		return Source{}, err
+	}
+	return Source{source, locations, staff}, nil
 }
 
 // Validate restates the file's rules for a source assembled in memory, so a caller cannot
 // hand a procedure a source the versioned file would refuse: the identities the schema
-// numbers, each once, in identity order, and the catalog of this repository's source.
-// The whole file is validated by Decode and DecodeLocations; this is the part a value
-// can be asked, and the schema keeps its own half of the rules.
+// numbers, each once, in identity order, the catalog of this repository's source and the
+// staff and commission fixture of its workbook sheet.
+// The whole file is validated by Decode, DecodeLocations and DecodeStaff; this is the part
+// a value can be asked, and the schema keeps its own half of the rules.
 func (s Source) Validate() error {
 	if err := validateLocations(s.Locations); err != nil {
+		return err
+	}
+	if err := validateStaff(s.Staff); err != nil {
 		return err
 	}
 	if s.Catalog.SourceSHA != SourceSHA || len(s.Catalog.Entries) == 0 {

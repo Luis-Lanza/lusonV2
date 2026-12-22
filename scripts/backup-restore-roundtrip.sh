@@ -31,7 +31,7 @@ readonly TARGET_DB=backup_roundtrip_target
 readonly ADMIN_USERNAME=roundtrip-admin
 # locations, catalog_entries, catalog_variants, inventory_balances,
 # initialization_metadata, auth_accounts, schema_migrations.
-readonly EXPECTED_COUNTS='7,81,157,1099,1,1,96'
+readonly EXPECTED_COUNTS='7,81,157,1099,1,7,96'
 
 step() { printf '%s: %s\n' "${TOOL}" "$*" >&2; }
 log() { printf '%s: %s\n' "${TOOL}" "$*" >&2; }
@@ -97,7 +97,8 @@ select md5(jsonb_build_object(
  'variants',(select coalesce(jsonb_agg(to_jsonb(x) order by x.id),'[]'::jsonb) from catalog_variants x),
  'balances',(select coalesce(jsonb_agg(to_jsonb(x) order by x.location_id,x.variant_id),'[]'::jsonb) from inventory_balances x),
  'metadata',(select coalesce(jsonb_agg(to_jsonb(x) order by x.id),'[]'::jsonb) from initialization_metadata x),
- 'accounts',(select coalesce(jsonb_agg(to_jsonb(x) order by x.id),'[]'::jsonb) from auth_accounts x)
+ 'accounts',(select coalesce(jsonb_agg(to_jsonb(x) order by x.id),'[]'::jsonb) from auth_accounts x),
+ 'settings',(select coalesce(jsonb_agg(to_jsonb(x) order by x.branch_location_id),'[]'::jsonb) from branch_settings x)
 )::text)"
 }
 

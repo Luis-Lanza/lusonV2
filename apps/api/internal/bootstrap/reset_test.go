@@ -186,7 +186,7 @@ func TestResetAndImport(t *testing.T) {
 		for table, want := range map[string]int{
 			"locations": 7, "catalog_entries": 81, "catalog_variants": 157,
 			"inventory_balances": 1099, "branch_prices": 486, "wholesale_prices": 76,
-			"initialization_metadata": 1, "auth_accounts": 1, "schema_migrations": 96,
+			"initialization_metadata": 1, "auth_accounts": 7, "branch_settings": 6, "schema_migrations": 96,
 			"suppliers": 0, "supplier_offers": 0, "stock_entries": 0, "stock_entry_lines": 0,
 			"sales": 0, "sale_lines": 0, "auth_sessions": 0,
 		} {
@@ -202,7 +202,8 @@ func TestResetAndImport(t *testing.T) {
 		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE brand='ANTIGUA' OR id NOT BETWEEN 1 AND 81"); n != 0 {
 			t.Fatal("old extra catalog entry survived the reset")
 		}
-		if n := scalar(t, p, "SELECT count(*) FROM auth_accounts WHERE id<>1 OR username<>'"+admin.Username+"'"); n != 0 {
+		assertSeededStaffInstallation(t, ctx, p, admin.Username)
+		if n := scalar(t, p, "SELECT count(*) FROM auth_accounts WHERE username LIKE 'u%'"); n != 0 {
 			t.Fatal("old accounts survived the reset")
 		}
 		// Every balance is the zero matrix the import writes, including the places
@@ -324,7 +325,7 @@ func TestResetAndImport(t *testing.T) {
 		if err != nil {
 			t.Fatalf("the reset first administrator must log in: %v", err)
 		}
-		if session.Identity.AccountID != 1 || session.Identity.Location.ID != 1 || session.Identity.Location.Name != "Almacén" || !session.Identity.MustChangePassword {
+		if session.Identity.AccountID != 1 || session.Identity.Location.ID != 1 || session.Identity.Location.Name != "Almacén" || session.Identity.DisplayName != "ARIEL COSON" || !session.Identity.MustChangePassword {
 			t.Fatalf("login assigned %+v", session.Identity)
 		}
 	})

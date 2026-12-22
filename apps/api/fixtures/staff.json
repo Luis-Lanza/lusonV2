@@ -1,0 +1,81 @@
+{
+  "source_sha256": "8d24a19582c733c663bab7f0efaf182dec6a7c554fea2d7943977cf48297d381",
+  "sheet": "INFORMACION DE SUCURSALES",
+  "warehouse_manager": "ARIEL COSON",
+  "operators": [
+    {
+      "location_id": 2,
+      "branch": "SUC 1",
+      "username": "rodrigo.fernandez",
+      "display_name": "RODRIGO FERNANDEZ"
+    },
+    {
+      "location_id": 3,
+      "branch": "SUC 2",
+      "username": "rodrigo.castro",
+      "display_name": "RODRIGO CASTRO"
+    },
+    {
+      "location_id": 4,
+      "branch": "SUC 3",
+      "username": "romel.gallardo",
+      "display_name": "ROMEL GALLARDO"
+    },
+    {
+      "location_id": 5,
+      "branch": "SUC 4",
+      "username": "sebastian.velasquez",
+      "display_name": "SEBASTIAN VELASQUEZ"
+    },
+    {
+      "location_id": 6,
+      "branch": "SUC 5",
+      "username": "oriel.cardozo",
+      "display_name": "ORIEL CARDOZO"
+    },
+    {
+      "location_id": 7,
+      "branch": "SUC 6",
+      "username": "fernando.tola",
+      "display_name": "FERNANDO TOLA"
+    }
+  ],
+  "commissions": [
+    {
+      "branch_location_id": 2,
+      "branch": "SUC 1",
+      "source_pago": "Sueldo fijo",
+      "commission_rate_percent": "0.00"
+    },
+    {
+      "branch_location_id": 3,
+      "branch": "SUC 2",
+      "source_pago": "4.5%",
+      "commission_rate_percent": "4.50"
+    },
+    {
+      "branch_location_id": 4,
+      "branch": "SUC 3",
+      "source_pago": "Sueldo fijo + 3%",
+      "commission_rate_percent": "3.00"
+    },
+    {
+      "branch_location_id": 5,
+      "branch": "SUC 4",
+      "source_pago": "Sueldo fijo",
+      "commission_rate_percent": "0.00"
+    },
+    {
+      "branch_location_id": 6,
+      "branch": "SUC 5",
+      "source_pago": "Sueldo fijo + 3%",
+      "commission_rate_percent": "3.00"
+    },
+    {
+      "branch_location_id": 7,
+      "branch": "SUC 6",
+      "source_pago": "Sueldo fijo + 3%",
+      "commission_rate_percent": "3.00"
+    }
+  ]
+}

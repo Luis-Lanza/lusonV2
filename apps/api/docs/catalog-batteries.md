@@ -15,7 +15,16 @@ variants. The source's doubtful rows are kept verbatim: `CAR BATTERY 80D31` at 8
 `FM-POWER` model `150` at 150 Ah, `TOYO BT50L` at 50 Ah, and both 70 Ah `BT70`/`N70`
 models. The same source seeds the five complementary `kind = 'other'` products (see
 [other-products](other-products.md)), the branch and wholesale prices, and the zero
-balance matrix. The documented destructive reset-and-seed route
+balance matrix. Sheet `INFORMACION DE SUCURSALES` also seeds the staff and commission
+fixture (`apps/api/fixtures/staff.json`, separate from `catalog.json`): the six branch
+operators on locations 2..7 with their display names, the warehouse manager
+`ARIEL COSON`, and the six canonical commission rates (`0.00`, `4.50`, `3.00`, `0.00`,
+`3.00`, `3.00` for branches 2..7). The loader validates that fixture before any database
+work and a corrupted file is refused before any write, so the first installation leaves 7
+accounts (account `1` plus the six branch accounts, enabled and forced to change an
+unusable random initial password that the administrator resets) and 6 `branch_settings`
+rows authored by account `1`; see [administration](administration.md), [closings](closings.md)
+and [first installation](../../../docs/first-installation.md). The documented destructive reset-and-seed route
 (`cmd/importer --reset --confirm <database>`) loads this same fixture after rebuilding
 schema `public` and every migration in one transaction; see
 [first installation](../../../docs/first-installation.md#reset-and-seed--destructive).

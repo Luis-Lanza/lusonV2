@@ -252,10 +252,14 @@ out of scope for L05. No pixel-perfect claim is made.
 There are two first installations and a deployment uses exactly one of them.
 
 - **A deployment** installs the versioned places, the versioned catalog with its zero
-  balance matrix and the **first administrator** (account `1` of `Almacén`) with
-  `apps/api/cmd/importer`, documented in
-  [first installation](docs/first-installation.md). It creates no listener and no route:
-  the first login is the ordinary login route.
+  balance matrix, the six branch accounts and commission settings from
+  `INFORMACION DE SUCURSALES` and the **first administrator** (account `1` of
+  `Almacén`, `display_name = 'ARIEL COSON'`) with `apps/api/cmd/importer`, documented
+  in [first installation](docs/first-installation.md). The six branch accounts are
+  enabled with `must_change_password` and an unusable random initial password hash, so
+  the administrator resets each password from Administración before handing access
+  over. It creates no listener and no route: the first login is the ordinary login
+  route.
 - **The fictional local trial** keeps the interactive procedure below: three accounts
   (Almacén, `SUC 1` and `SUC 2`), from a private terminal.
 
@@ -481,9 +485,10 @@ Set `LUSON_PROFILE` explicitly to one of:
 Schema only is what the **server's startup** does under `production`. The first
 installation of a production database is a separate, explicit act:
 `apps/api/cmd/importer` writes the versioned places, the versioned catalog with its zero
-balance matrix and the first administrator, and it refuses a database that already holds
-accounts. The importer is built into the runtime image beside the server, from the same
-commit, so a first installation needs no second build and no mounted binary.
+balance matrix, the six branch accounts and commission settings, and the first
+administrator (`display_name = 'ARIEL COSON'`), and it refuses a database that already
+holds accounts. The importer is built into the runtime image beside the server, from
+the same commit, so a first installation needs no second build and no mounted binary.
 See [first installation](docs/first-installation.md).
 
 The same binary has the documented destructive **reset-and-seed** route for a database
@@ -509,8 +514,9 @@ empty data schema or a complete initialized dataset; it never repairs or seeds.
 The historical foundation workflow above does not cover reset, drop, backfill
 or real-stock import: the versioned importer
 ([first installation](docs/first-installation.md)) installs the places, the
-catalog and the first administrator, and states every quantity as zero until a
-counted, audited operation says otherwise. The explicit destructive reset-and-seed
+catalog, the branch accounts and commission settings and the first administrator, and
+states every quantity as zero until a counted, audited operation says otherwise. The
+explicit destructive reset-and-seed
 route of that same importer replaces an existing installation's content with the real
 initial dataset in one transaction; it is separate from `migrate initialize` and
 never repairs a partial dataset in place.
@@ -625,14 +631,15 @@ confirmation word are in
 `make test-backup` proves the round trip against the repository's own PostgreSQL fixture.
 It installs a real dataset with `cmd/importer` (7 places, 81 catalog entries — 76
 batteries and 5 complementary products — 157 variants, 1,099 balance rows, 486 branch
-prices, 76 wholesale prices, 1 provenance row, 1 account), dumps it, restores it into a
+prices, 76 wholesale prices, 1 provenance row, 7 accounts — the first administrator and
+the six branch operators — and 6 commission settings), dumps it, restores it into a
 fresh empty database, and requires identical row counts of every installation table and
 of `schema_migrations`, an identical digest of the whole installation, `migrate check`
 passing and a real login as account `1` of `Almacén` through the running server. It then
 requires a truncated dump and a corrupted dump to be refused with the database untouched,
 a restore that fails after the data was copied to be rolled back, a wrong SHA-256 to be
 refused, and the restore to refuse a missing terminal and a confirmation that does not
-name the database. The script pins the fresh-install counts `7,81,157,1099,1,1,96`
+name the database. The script pins the fresh-install counts `7,81,157,1099,1,7,96`
 (places, catalog entries, variants, balances, provenance, accounts, applied migrations)
 and prints the measured dump size and timing on every run.
 
@@ -641,6 +648,7 @@ and prints the measured dump size and timing on every run.
 | Contract | Implementation |
 | --- | --- |
 | Locations | `Almacén`, `SUC 1`..`SUC 6`, from `internal/catalog/locations.json`; warehouse canonical name and branches verbatim trimmed |
+| Staff and commissions | `apps/api/fixtures/staff.json` from sheet `INFORMACION DE SUCURSALES`: six branch operators on locations 2..7 (locations, usernames, display names), warehouse manager `ARIEL COSON`, six canonical commission rates `0.00/4.50/3.00/0.00/3.00/3.00` |
 | Source | External `PDF-assets/datos-luson.xlsx`, sheets `PRECIOS`, `INFORMACION DE SUCURSALES`, `PRODUCTOS COMPLEMENTARIOS` (trimmed names) |
 | Catalog | 81 exact entries: 76 batteries across 8 brands plus 5 complementary products (`kind = 'other'`) |
 | Battery variants | 152 explicit L/R pairs; each complementary product has one null-polarity variant (157 variants total) |
@@ -659,12 +667,12 @@ load with their listed prices and no custom fields.
 `apps/api/fixtures/catalog.json` is derived from `PDF-assets/datos-luson.xlsx` by
 `apps/api/fixtures/normalize.py`, embedded into Go, and includes the source SHA-256,
 the three sheet names, the dataset counts, exact JSON decimal numbers, entry cell
-references and the source branch/wholesale prices. The normalizer also writes
-`apps/api/internal/catalog/locations.json`; it reads XLSX ZIP/XML with the Python
-standard library without modifying the source workbook. The source workbook is not
-copied into this repo. Source comparison checks both fixtures entirely, not only one
-example; only intentional source maintenance should use `--write`, and an initialized
-database rejects a changed fixture fingerprint.
+references and the source branch/wholesale prices. The same normalizer writes
+`apps/api/internal/catalog/locations.json` and `apps/api/fixtures/staff.json`; it reads
+XLSX ZIP/XML with the Python standard library without modifying the source workbook.
+The source workbook is not copied into this repo. Source comparison checks all three
+fixtures entirely, not only one example; only intentional source maintenance should use
+`--write`, and an initialized database rejects a changed fixture fingerprint.
 
 Source SHA-256:
 `8d24a19582c733c663bab7f0efaf182dec6a7c554fea2d7943977cf48297d381`.

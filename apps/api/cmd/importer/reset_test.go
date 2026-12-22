@@ -131,7 +131,7 @@ func TestResetCommandAgainstDatabase(t *testing.T) {
 	for table, want := range map[string]int{
 		"locations": 7, "catalog_entries": 81, "catalog_variants": 157,
 		"inventory_balances": 1099, "branch_prices": 486, "wholesale_prices": 76,
-		"initialization_metadata": 1, "auth_accounts": 1, "schema_migrations": 96,
+		"initialization_metadata": 1, "auth_accounts": 7, "branch_settings": 6, "schema_migrations": 96,
 	} {
 		var n int
 		if err := p.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil || n != want {
@@ -141,6 +141,18 @@ func TestResetCommandAgainstDatabase(t *testing.T) {
 	var old int
 	if err := p.QueryRow(ctx, "SELECT count(*) FROM locations WHERE id=8 OR name='SUC 7'").Scan(&old); err != nil || old != 0 {
 		t.Fatalf("old branch survived the command reset: %d (%v)", old, err)
+	}
+	var adminDisplay string
+	if err := p.QueryRow(ctx, "SELECT display_name FROM auth_accounts WHERE id=1 AND username='reset_admin'").Scan(&adminDisplay); err != nil || adminDisplay != "ARIEL COSON" {
+		t.Fatalf("first administrator display name %q (%v)", adminDisplay, err)
+	}
+	var branchAccounts int
+	if err := p.QueryRow(ctx, `SELECT count(*) FROM auth_accounts WHERE id<>1 AND enabled AND must_change_password AND authority_version=1 AND location_id BETWEEN 2 AND 7`).Scan(&branchAccounts); err != nil || branchAccounts != 6 {
+		t.Fatalf("branch accounts %d (%v)", branchAccounts, err)
+	}
+	var settings string
+	if err := p.QueryRow(ctx, `SELECT string_agg(branch_location_id||':'||commission_rate_percent::text||':'||updated_by_account_id, ',' ORDER BY branch_location_id) FROM branch_settings`).Scan(&settings); err != nil || settings != "2:0.00:1,3:4.50:1,4:3.00:1,5:0.00:1,6:3.00:1,7:3.00:1" {
+		t.Fatalf("branch settings %q (%v)", settings, err)
 	}
 	if err := bootstrap.Check(ctx, p); err != nil {
 		t.Fatal(err)

@@ -2,6 +2,8 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
@@ -48,21 +50,14 @@ var ErrResetConfirmation = errors.New("reset refused: the confirmation did not n
 // dataset, a database error -- leaves zero rows behind, so a refused installation is
 // retried by fixing the cause, never by cleaning up after it.
 func Import(ctx context.Context, pool *pgxpool.Pool, source catalog.Source, admin Admin) error {
-	// The source first: an installation is the versioned file's catalog and places, and a
-	// source that file would refuse is refused before a connection is asked for anything.
-	if err := source.Validate(); err != nil {
+	// The source first: a source the versioned files would refuse is refused before a
+	// connection is asked for anything, and every hash is prepared before the lock.
+	hash, branchHashes, err := prepareInstallation(source, admin)
+	if err != nil {
 		return err
 	}
-	if !auth.ValidCredentials(admin.Username, admin.Password) {
-		return ErrAdminCredentials
-	}
-	// The expensive hash runs before the lock, so the transaction holds it only for SQL.
-	hash, err := auth.HashPassword(admin.Password)
-	if err != nil {
-		return ErrAdminCredentials
-	}
 	return db.Locked(ctx, pool, func(tx pgx.Tx) error {
-		return importTx(ctx, tx, source, hash, admin.Username)
+		return importTx(ctx, tx, source, hash, admin.Username, branchHashes)
 	})
 }
 
@@ -76,24 +71,52 @@ func ResetAndImport(ctx context.Context, pool *pgxpool.Pool, source catalog.Sour
 	if database == "" || confirmation == "" || confirmation != database {
 		return ErrResetConfirmation
 	}
-	if err := source.Validate(); err != nil {
+	hash, branchHashes, err := prepareInstallation(source, admin)
+	if err != nil {
 		return err
 	}
-	if !auth.ValidCredentials(admin.Username, admin.Password) {
-		return ErrAdminCredentials
-	}
-	hash, err := auth.HashPassword(admin.Password)
-	if err != nil {
-		return ErrAdminCredentials
-	}
 	return db.RebuildSchema(ctx, pool, func(tx pgx.Tx) error {
-		return importTx(ctx, tx, source, hash, admin.Username)
+		return importTx(ctx, tx, source, hash, admin.Username, branchHashes)
 	})
 }
 
+// prepareInstallation validates the source and credentials and computes every password
+// hash before the transaction lock: the wrapper hashes the operator's private password,
+// and each seeded branch account receives a fresh random password whose plaintext is
+// never stored, logged, echoed or returned. Only its auth.HashPassword digest survives.
+func prepareInstallation(source catalog.Source, admin Admin) (string, []string, error) {
+	if err := source.Validate(); err != nil {
+		return "", nil, err
+	}
+	if !auth.ValidCredentials(admin.Username, admin.Password) {
+		return "", nil, ErrAdminCredentials
+	}
+	hash, err := auth.HashPassword(admin.Password)
+	if err != nil {
+		return "", nil, ErrAdminCredentials
+	}
+	branchHashes := make([]string, len(source.Staff.Operators))
+	for i := range branchHashes {
+		secret := make([]byte, 32)
+		if _, err := rand.Read(secret); err != nil {
+			return "", nil, errors.New("branch account password generation failed")
+		}
+		hash, err := auth.HashPassword(hex.EncodeToString(secret))
+		if err != nil {
+			return "", nil, errors.New("branch account password generation failed")
+		}
+		branchHashes[i] = hash
+	}
+	return hash, branchHashes, nil
+}
+
 // importTx is the one transaction of a first installation: the versioned places and
-// catalog, the zero balance matrix, the import provenance and the first administrator.
-func importTx(ctx context.Context, tx pgx.Tx, source catalog.Source, hash, username string) error {
+// catalog, the zero balance matrix, the import provenance, the first administrator,
+// the six branch accounts and their six commission settings.
+func importTx(ctx context.Context, tx pgx.Tx, source catalog.Source, hash, username string, branchHashes []string) error {
+	if len(branchHashes) != len(source.Staff.Operators) {
+		return errors.New("branch account credentials do not match the staff fixture")
+	}
 	// The accounts come first and by name: an existing one is the record of a previous
 	// run, or of an operator this procedure must not touch.
 	var accounts int
@@ -155,13 +178,32 @@ func importTx(ctx context.Context, tx pgx.Tx, source catalog.Source, hash, usern
 	// The first administrator is the warehouse's account: the trigger allocates the
 	// identity, the same way the administration contract states every later operator,
 	// and an empty table makes it 1, which is the only identity the warehouse admits.
+	// The display name comes from the same source sheet's warehouse manager cell.
 	var id int64
-	if err := tx.QueryRow(ctx, `INSERT INTO auth_accounts(username,location_id,password_hash,must_change_password,enabled)
- VALUES($1,$2,$3,true,true) RETURNING id`, username, source.Locations[0].ID, hash).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO auth_accounts(username,display_name,location_id,password_hash,must_change_password,enabled)
+ VALUES($1,$2,$3,$4,true,true) RETURNING id`, username, source.Staff.WarehouseManager, source.Locations[0].ID, hash).Scan(&id); err != nil {
 		return err
 	}
 	if id != int64(source.Locations[0].ID) {
 		return errors.New("the first administrator must be the warehouse account")
+	}
+	// The six branch accounts are allocated by the same trigger, enabled and forced to
+	// change the random password nobody holds the plaintext of; the administrator resets
+	// each one from Administración to hand access over.
+	for i, operator := range source.Staff.Operators {
+		if _, err := tx.Exec(ctx, `INSERT INTO auth_accounts(username,display_name,location_id,password_hash,must_change_password,enabled,authority_version)
+ VALUES($1,$2,$3,$4,true,true,1)`, operator.Username, operator.DisplayName, operator.LocationID, branchHashes[i]); err != nil {
+			return err
+		}
+	}
+	// The commission settings are authored by the warehouse administrator (account 1)
+	// and never include the warehouse itself; the database's admission trigger checks
+	// both facts inside this same transaction.
+	for _, commission := range source.Staff.Commissions {
+		if _, err := tx.Exec(ctx, `INSERT INTO branch_settings(branch_location_id,commission_rate_percent,updated_by_account_id)
+ VALUES($1,$2::numeric,$3)`, int16(commission.BranchLocationID), commission.CommissionRatePercent, id); err != nil {
+			return err
+		}
 	}
 	// Prices come last because both tables audit the warehouse account they were
 	// written by: branch prices only on active branches 2..7, and wholesale prices

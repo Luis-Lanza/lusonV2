@@ -228,10 +228,10 @@ importer with `--reset --confirm <database>` where `<database>` is the exact dat
 name in the DSN path (`luson` for Compose, `luson_local` for the local database). It
 wipes schema `public` (dropping its objects instead of `DELETE`/`TRUNCATE`, so the row
 and truncate guards stay untouched), reapplies all 96 migrations and loads the real
-S1–S7 dataset in one transaction; a wrong or missing confirmation refuses before any
-connection and leaves the database unchanged, and a failed reset or import rolls back
-as one transaction. The normal no-argument importer run keeps its existing behaviour
-and refusals.
+S1–S7 dataset (including the six branch accounts and six branch commission settings) in
+one transaction; a wrong or missing confirmation refuses before any connection and leaves
+the database unchanged, and a failed reset or import rolls back as one transaction. The
+normal no-argument importer run keeps its existing behaviour and refusals.
 
 ## `backup-restore-roundtrip.sh`
 
@@ -246,8 +246,9 @@ make test-backup
 It proves the round trip instead of asserting that two commands exist. One fixture
 cycle installs the real dataset with `cmd/importer` into a fresh database — 7 places,
 81 catalog entries (76 batteries and 5 complementary products), 157 variants, 1,099
-balance rows, 486 branch prices, 76 wholesale prices, 1 provenance row, 1 account and
-96 applied migrations — and then:
+balance rows, 486 branch prices, 76 wholesale prices, 1 provenance row, 7 accounts
+(account `1` and the six branch operators), 6 commission settings and 96 applied
+migrations — and then:
 
 1. takes a backup with `backup-database.sh` and requires a timestamped file, mode
    `0600`, a reported SHA-256 that matches the file, and a second backup in the same
