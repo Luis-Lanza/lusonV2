@@ -586,8 +586,9 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
             <h2 id="pos-cart-title">Venta en curso <span className="pos-tag">{`${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'}`}</span></h2>
             <span className="pos-chip">{`${unitsInSale} ${unitsInSale === 1 ? 'unidad' : 'unidades'}`}</span>
           </div>
-          <div className="pos-rail-body">
-          <ol className="pos-lines" aria-label={`Líneas de la venta, ${cart.length} en total`}>{cart.map(line => {
+          <div className="pos-rail-body" role="region" tabIndex={0}
+            aria-label={`Líneas de la venta, ${cart.length} en total`}>
+          <ol className="pos-lines">{cart.map(line => {
             const label = variantLabel(line);
             const identity = lineIdentity(line);
             const battery = lineBattery(line);

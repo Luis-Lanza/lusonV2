@@ -188,7 +188,6 @@
 .pos-line-floor { font-size: 11px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
 .pos-line-adjusted { color: #805400; font-weight: 600; }
 /* The unit-editing drawer from artboard 05, built on the shared overlay primitive. */
-/* The unit-editing drawer from artboard 05, built on the shared overlay primitive. */
 .pos-unit-drawer .ui-drawer-body { gap: 12px; }
 .pos-drawer-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .pos-drawer-floor { padding: 8px 10px; background: var(--page); border: 1px solid var(--border);
@@ -240,6 +239,7 @@
   align-content: start; overflow-y: auto; overflow-x: hidden; padding: 8px 12px 8px 8px;
   background: var(--page); border: 1px solid var(--border); border-radius: 4px;
   scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
+.pos-rail-body:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
 .pos-rail-foot { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border);
   min-width: 0; flex: 0 0 auto; }
 .pos-rail-foot .pos-status { min-height: 18px; font-size: 12px; line-height: 1.5; }
