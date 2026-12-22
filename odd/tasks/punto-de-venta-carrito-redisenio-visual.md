@@ -20,6 +20,8 @@ S7. Comportamiento de dominio intacto: series/garantía, precios editables, mín
 
 S8. Sincronizar el sistema de diseño (L2), verbatim: «Sí, sincronizalo primero». `design/system.md` está viejo respecto de `apps/web/src/style.css`: se regeneran `design/system.md` y `design/system.html` desde la fuente actual antes de diseñar.
 
+S9. Dirección elegida (L4), verbatim: «01 · Tarjeta de línea con carril reservado». Se implementa `design/punto-de-venta-carrito/01-tarjeta-linea-rail-reservado.html` como especificación visual del carril «Venta en curso» de `#/ventas` de sucursal: tarjeta de línea de proformas adaptada a POS (cabecera producto + precio, controles de cantidad `−`/`+`, precio unitario, `Quitar`, marcas de unidad, `Mínimo autorizado` y nota de ajuste, trato «se cobra por cantidad» para otros productos), control de serie como botón desplegable real con estados con serie/parcial/vacío y hover/foco/expandido, carril de scroll contenido con canaleta reservada que no tapa precios ni bordes, contador de líneas en la cabecera y pie con «Cobrar y emitir garantía». Las direcciones 02, 03 y la comparativa 04 quedan alternativas y no se implementan.
+
 ## Tasks
 
 | ID | Specs | Route | Commit |
@@ -27,7 +29,7 @@ S8. Sincronizar el sistema de diseño (L2), verbatim: «Sí, sincronizalo primer
 | T1 | — | parent (tracking): este documento + espejo Engram + todo | en este documento |
 | T2 | S8 | writer `gentle-ai-worker`: sincronizar `design/system.md` y `design/system.html` desde `apps/web/src/style.css` | `1a315f4` — slice propio de revisión (~1.100 líneas: regeneración completa de los dos archivos de sistema, sin cambios de app); cubrió S8 |
 | T3 | S5, S6 | writer `gentle-ai-worker`: direcciones 01–03 + `design.json` en `design/punto-de-venta-carrito/` | `7d02512` — slice propio de revisión (~2.200 líneas: cuatro artboards + manifiesto + L3); cubrió S5 y S6 |
-| T4 | S1–S4, S7 | writer `gentle-ai-worker`: implementación de la dirección elegida en `PointOfSale.tsx` + `style.css` + tests web | pendiente |
+| T4 | S1–S4, S7, S9 | writer `gentle-ai-worker`: implementación de la dirección 01 en `PointOfSale.tsx` + `point-of-sale.css` + tests web | pendiente |
 | T5 | S1–S8 | verificación independiente + cierre | pendiente |
 
 ## Log
@@ -49,3 +51,5 @@ quiero que me digas si me entiendes»
 L2. Humano, respuestas a las dos decisiones previas al arranque: design system «Sí, sincronizalo primero»; enfoque «Direcciones de diseño primero». Antes de eso, el humano aprobó arrancar con «perfecto arranquemos!» tras el resumen de entendimiento (los tres puntos: scroll que tapa la UI, control de serie que no parece botón, adoptar la tarjeta de línea de proformas).
 
 L3. Writer T3 (S5, S6): direcciones visuales del carril «Venta en curso» en `design/punto-de-venta-carrito/` — `01-tarjeta-linea-rail-reservado.html` (Dirección 01 · Tarjeta de línea con carril reservado), `02-lista-compacta-control-pastilla.html` (Dirección 02 · Lista compacta con control en pastilla), `03-documento-bandeja-series.html` (Dirección 03 · Documento con bandeja de series), `04-angosto-390.html` (comparativa de las tres a 390 px) y `design.json`. Son alternativas sobre `design/system.md`, todas con carril de scroll con canaleta reservada, control de serie con estados con serie/parcial/vacío y tarjeta adaptada de proformas; ninguna dirección elegida todavía y sin cambios de código de la app.
+
+L4. Humano elige dirección (respuesta a la pregunta con las tres direcciones y el canvas abierto), verbatim: «01 · Tarjeta de línea con carril reservado». S9 registra la elección; 02, 03 y 04 quedan alternativas. Handoff de implementación abierto con `gentle_design` `implement` sobre `punto-de-venta-carrito/01-tarjeta-linea-rail-reservado.html`.
