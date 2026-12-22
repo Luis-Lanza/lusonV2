@@ -25,13 +25,16 @@ import process from 'node:process'
 const DEFAULT_BASE = 'http://127.0.0.1:8080'
 const DEFAULT_ACCOUNTS_FILE = '/home/luis/.local/share/luson-demo/demo-accounts.json'
 
-// The three branches of the trial. The warehouse is location 1 and is never a sale destination.
+// The warehouse is location 1 and is never a sale destination. The demo has accounts for
+// the first two branches (`SUC 1` and `SUC 2`); every active branch (ids 2..7) receives
+// the fictional price list.
 const WAREHOUSE = 1
 const BRANCH_A = 2
 const BRANCH_B = 3
-const BRANCHES = [BRANCH_A, BRANCH_B]
+const SALE_BRANCHES = [BRANCH_A, BRANCH_B]
+const ACTIVE_BRANCHES = [2, 3, 4, 5, 6, 7]
 
-// A battery price is the same pair in both branches, strictly below 1000 Bs.
+// A battery price is the same pair in every active branch, strictly below 1000 Bs.
 const batteryPrice = (id) => {
   const min = 450 + ((id * 7) % 400)
   return { min: money(min * 100), suggested: money((min + 120) * 100) }
@@ -327,7 +330,7 @@ function existingAt(index, variantID) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Phase 1: a battery price below 1000 Bs for all 95 batteries, in both branches.
+// Phase 1: a battery price below 1000 Bs for all 76 batteries, in every active branch.
 // ---------------------------------------------------------------------------------------------
 
 async function phaseBatteryPrices(ctx) {
@@ -337,32 +340,36 @@ async function phaseBatteryPrices(ctx) {
   const ids = []
   for (const row of entries) {
     const price = batteryPrice(row.catalog_entry_id)
-    const already = (row.prices ?? []).some(
-      (pair) => BRANCHES.includes(pair.branch_location_id) && pair.min_price === price.min && pair.suggested_price === price.suggested,
+    const already = ACTIVE_BRANCHES.every((branch) =>
+      (row.prices ?? []).some(
+        (pair) => pair.branch_location_id === branch && pair.min_price === price.min && pair.suggested_price === price.suggested,
+      ),
     )
-    const covered = (row.prices ?? []).filter((pair) => BRANCHES.includes(pair.branch_location_id)).length
     ok(
       await ctx.warehouse.put('/api/catalog/prices', {
         catalog_entry_id: row.catalog_entry_id,
         min_price: price.min,
         suggested_price: price.suggested,
-        branch_ids: BRANCHES,
+        branch_ids: ACTIVE_BRANCHES,
       }),
       [200],
       `PUT /api/catalog/prices (entry ${row.catalog_entry_id})`,
     )
-    if (already && covered === BRANCHES.length) reused += 1
+    if (already) reused += 1
     else created += 1
     ids.push(row.catalog_entry_id)
   }
-  phase('battery-prices', created, reused, ids, 'branches=2,3 below=1000.00')
+  phase('battery-prices', created, reused, ids, 'branches=2-7 below=1000.00')
   return entries
 }
 
 // ---------------------------------------------------------------------------------------------
-// Phase 2: other products, with typed fields, and their price in both branches.
+// Phase 2: other products, with typed fields, and their price in every active branch.
 // ---------------------------------------------------------------------------------------------
 
+// Every name is distinct from the five complementary products the real catalog seeds
+// (`Agua destilada 1 lts`, `agua destilada 2 lts`, `Agua acidulada 1 lts`, `borne positivo`,
+// `borne negativo`), so the demo creates its own product entries instead of reusing them.
 const OTHER_PRODUCTS = [
   { name: 'Agua destilada de 1 litro', fields: [{ name: 'volumen', kind: 'number', unit: 'L', number: '1' }] },
   { name: 'Agua acidulada 5 L', fields: [{ name: 'volumen', kind: 'number', unit: 'L', number: '5' }] },
@@ -402,13 +409,13 @@ async function phaseOtherProducts(ctx) {
         catalog_entry_id: record.id,
         min_price: price.min,
         suggested_price: price.suggested,
-        branch_ids: BRANCHES,
+        branch_ids: ACTIVE_BRANCHES,
       }),
       [200],
       `PUT /api/catalog/prices (product ${record.id})`,
     )
   }
-  phase('other-products', created, reused, ids, 'priced_in=2,3')
+  phase('other-products', created, reused, ids, 'priced_in=2-7')
 
   // The variant of every product, read from the inventory listing that carries both kinds.
   const index = await variantIndex(ctx.warehouse, WAREHOUSE)
@@ -736,7 +743,7 @@ async function phaseRetailSales(ctx, batteryEntryIDs, productVariants) {
   const cleaner = ctx.products.entries[3]
   const results = []
 
-  for (const [branchIndex, branchID] of BRANCHES.entries()) {
+  for (const [branchIndex, branchID] of SALE_BRANCHES.entries()) {
     const session = ctx.sessions[branchIndex === 0 ? 'branch_a' : 'branch_b']
     const letter = branchIndex === 0 ? 'A' : 'B'
     const inventory = await variantIndex(ctx.warehouse, branchID)
@@ -1053,7 +1060,7 @@ async function phaseWarranty(ctx, batteryEntries, branchSerials) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Phase 8: one settlement of Sucursal A, last, because opening it freezes the branch.
+// Phase 8: one settlement of `SUC 1` (branch 2), last, because opening it freezes the branch.
 // ---------------------------------------------------------------------------------------------
 
 async function phaseClosing(ctx) {
@@ -1140,26 +1147,37 @@ async function verify(ctx) {
 
   const entries = await batteryEntries(warehouse)
   const unpriced = entries.filter(
-    (row) => !BRANCHES.every((branch) => (row.prices ?? []).some((pair) => pair.branch_location_id === branch)),
+    (row) =>
+      !ACTIVE_BRANCHES.every((branch) => (row.prices ?? []).some((pair) => pair.branch_location_id === branch)),
   )
   const overLimit = entries.filter((row) =>
     (row.prices ?? []).some((pair) => centsOf(pair.min_price) >= 100000n || centsOf(pair.suggested_price) >= 100000n),
   )
-  if (entries.length !== 95) throw new Error(`expected 95 battery entries, the catalogue served ${entries.length}`)
-  if (unpriced.length > 0) throw new Error(`${unpriced.length} battery entries have no price in both branches`)
+  if (entries.length !== 76) throw new Error(`expected 76 battery entries, the catalogue served ${entries.length}`)
+  if (unpriced.length > 0) throw new Error(`${unpriced.length} battery entries have no price in every active branch`)
   if (overLimit.length > 0) throw new Error(`${overLimit.length} battery prices are not below 1000 Bs`)
-  lines.push(`verify battery-prices: entries=${entries.length} priced_in_both=95 max_suggested=${entries
+  lines.push(`verify battery-prices: entries=${entries.length} priced_in_branches=2-7 max_suggested=${entries
     .map((row) => Math.max(...row.prices.map((pair) => Number(pair.suggested_price))))
     .reduce((a, b) => Math.max(a, b), 0).toFixed(2)}`)
 
   const products = ok(await warehouse.get('/api/catalog/other-products?page=1&page_size=50'), [200], 'GET /api/catalog/other-products')
   const productRows = ok(await warehouse.get('/api/catalog/prices?kind=other&page=1&page_size=50'), [200], 'GET /api/catalog/prices?kind=other')
-  if ((products.products ?? []).length < 4) throw new Error('fewer than four other products were created')
+  // The real catalog seeds five complementary products and the demo creates four more.
+  // The ones the demo creates must be priced in every active branch; the seeded ones
+  // keep whatever price (or none) the installation gave them.
+  const minimumOther = 5 + OTHER_PRODUCTS.length
+  if ((products.products ?? []).length < minimumOther) {
+    throw new Error(`expected at least ${minimumOther} other products (5 seeded complementary plus ${OTHER_PRODUCTS.length} demo), found ${(products.products ?? []).length}`)
+  }
   const productsPriced = (productRows.rows ?? []).filter(
-    (row) => (row.prices ?? []).length >= 2 && row.prices.every((pair) => centsOf(pair.suggested_price) < 100000n),
+    (row) =>
+      ACTIVE_BRANCHES.every((branch) => (row.prices ?? []).some((pair) => pair.branch_location_id === branch)) &&
+      (row.prices ?? []).every((pair) => centsOf(pair.suggested_price) < 100000n),
   ).length
-  if (productsPriced < 4) throw new Error(`${productsPriced} other products are priced in both branches below 1000 Bs`)
-  lines.push(`verify other-products: products=${(products.products ?? []).length} priced_both_below_1000=${productsPriced}`)
+  if (productsPriced < OTHER_PRODUCTS.length) {
+    throw new Error(`${productsPriced} other products are priced in every active branch below 1000 Bs, expected at least ${OTHER_PRODUCTS.length}`)
+  }
+  lines.push(`verify other-products: products=${(products.products ?? []).length} priced_in_branches=2-7_below_1000=${productsPriced}`)
 
   const suppliers = ok(await warehouse.get('/api/suppliers?page=1&page_size=50'), [200], 'GET /api/suppliers')
   lines.push(`verify suppliers: total=${suppliers.total_suppliers} offers=${(suppliers.suppliers ?? []).map((s) => s.offers).join('+')}`)
@@ -1179,7 +1197,7 @@ async function verify(ctx) {
   lines.push(`verify wholesale-sales: total=${wholesale.total} numbers=${(wholesale.sales ?? []).map((s) => s.number).join(',')}`)
 
   const retail = []
-  for (const [index, branchID] of BRANCHES.entries()) {
+  for (const [index, branchID] of SALE_BRANCHES.entries()) {
     const session = ctx.sessions[index === 0 ? 'branch_a' : 'branch_b']
     const page = ok(await session.get('/api/sales?page=1&page_size=50'), [200], 'GET /api/sales')
     if ((page.total_sales ?? 0) < 10) throw new Error(`branch ${branchID} holds ${page.total_sales} sales, fewer than ten`)
@@ -1313,7 +1331,7 @@ async function main() {
 
   // The serials the two returns claim are the ones each branch sold in this run.
   const branchSerials = { branch_a: [], branch_b: [] }
-  for (const [index, branchID] of BRANCHES.entries()) {
+  for (const [index, branchID] of SALE_BRANCHES.entries()) {
     const session = ctx.sessions[index === 0 ? 'branch_a' : 'branch_b']
     const page = ok(await session.get('/api/sales?page=1&page_size=50'), [200], 'GET /api/sales')
     const prefix = branchID === BRANCH_A ? 'DMO-A-' : 'DMO-B-'

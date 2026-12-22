@@ -226,7 +226,10 @@ make test-backup
 ```
 
 It proves the round trip instead of asserting that two commands exist. One fixture
-cycle installs a real dataset with `cmd/importer` into a fresh database, and then:
+cycle installs the real dataset with `cmd/importer` into a fresh database — 7 places,
+81 catalog entries (76 batteries and 5 complementary products), 157 variants, 1,099
+balance rows, 486 branch prices, 76 wholesale prices, 1 provenance row, 1 account and
+96 applied migrations — and then:
 
 1. takes a backup with `backup-database.sh` and requires a timestamped file, mode
    `0600`, a reported SHA-256 that matches the file, and a second backup in the same
@@ -357,27 +360,31 @@ node scripts/demo-seed.mjs --accounts-file "$HOME/.local/share/luson-demo/demo-a
 
 What it seeds, in this order (the closing is last because it freezes the branch):
 
-1. a branch price for every battery of the catalogue, strictly below 1000 Bs, in
-   both branches (`PUT /api/catalog/prices`, one write per battery, both branches
-   at once);
-2. four other products with typed fields — including *Agua destilada de 1
-   litro* — and their price in both branches;
+1. a branch price for every one of the 76 batteries of the real catalogue, strictly
+   below 1000 Bs, in every active branch 2..7 (`SUC 1`..`SUC 6`; `PUT
+   /api/catalog/prices`, one write per battery, all six branches at once, never the
+   warehouse at location 1);
+2. four other products with typed fields — names distinct from the five complementary
+   products the real catalog seeds (`Agua destilada 1 lts`, `agua destilada 2 lts`,
+   `Agua acidulada 1 lts`, `borne positivo`, `borne negativo`), including *Agua
+   destilada de 1 litro* — and their price in every active branch 2..7;
 3. two suppliers, one for batteries and one for other products, each with the
    offers its own ingress documents name;
 4. five warehouse ingresses: three of batteries and two of other products, one
    kind per document, with deterministic `operation_key`s and remito notes;
-5. five transfers — two `send_to_warehouse` (from Sucursal A and from Sucursal B)
-   and three `direct_shipment` (warehouse → A, warehouse → B, warehouse → A) —
-   each driven through its documented acts (approve by the warehouse, dispatch by
-   the physical origin, receipt by the physical destination);
+5. five transfers — two `send_to_warehouse` (from `SUC 1` and from `SUC 2`) and
+   three `direct_shipment` (warehouse → `SUC 1`, warehouse → `SUC 2`, warehouse →
+   `SUC 1`) — each driven through its documented acts (approve by the warehouse,
+   dispatch by the physical origin, receipt by the physical destination);
 6. two wholesale businesses, the wholesale amount of the batteries they buy, and
    five wholesale sales (three to the first business, two to the second) with
    `collected_at_issue` covering part of each total;
-7. ten retail sales in each branch: eight batteries sold at the branch's
-   suggested price with one physical unit per piece, unique serials
-   (`DMO-A-0001`…, `DMO-B-0001`…), terms of 6/12/24 months and a couple sold with
-   no term, settled in cash, by card and mixed cash + transfer; plus two
-   product-only sales per branch that include the distilled water (`"units": []`);
+7. ten retail sales in each sale branch (`SUC 1` and `SUC 2`, ids 2 and 3): eight
+   batteries sold at the branch's suggested price with one physical unit per piece,
+   unique serials (`DMO-A-0001`…, `DMO-B-0001`…), terms of 6/12/24 months and a
+   couple sold with no term, settled in cash, by card and mixed cash + transfer;
+   plus two product-only sales per branch that include the distilled water
+   (`"units": []`);
 8. two warranty returns over sold serials, one per branch: the factory rejects one
    claim (`not_covered`) and repairs the other, which goes back to its client and
    closes with the delivery. A loan is unavoidable there and a loan may only hand
@@ -385,8 +392,13 @@ What it seeds, in this order (the closing is last because it freezes the branch)
    first fills that pool through the documented factory-refusal route: one
    `stock_defect` finding on the shelf resolved `not_covered` + `stock`, whose
    units stay in the warehouse's used pool under the battery's catalogue model;
-9. one settlement of Sucursal A: commission rate, opening, count, drawer draft,
-   proposal by the warehouse and acceptance by the branch.
+9. one settlement of `SUC 1` (branch 2): commission rate, opening, count, drawer
+   draft, proposal by the warehouse and acceptance by the branch.
+
+Against the real catalog its read-backs require 76 battery entries priced in every
+active branch 2..7 below 1000 Bs, the nine other products present (the 5 seeded
+complementary products plus the 4 demo products), and the 4 demo products priced in
+every active branch below 1000 Bs.
 
 It prints one line per phase with its `created`/`reused` counts and the document
 ids, then a set of independent read-backs, and exits non-zero if any of them

@@ -90,7 +90,7 @@ shell history, source, screenshots, logs or Compose config dumps.
 The container's first start against an empty database applies every embedded
 migration. That work happens inside `LUSON_STARTUP_TIMEOUT_SECONDS` (default
 `90`), which bounds exactly two steps: the first connection and the schema
-application. It is measured, not estimated: on the reference host all 85
+application. It is measured, not estimated: on the reference host all pending
 migrations of `apps/api/migrations` take 281 ms on a cold empty database,
 and the whole first startup 0.24 s. Raise the variable on slower hardware; it is
 the only knob that matters for a slow first boot, and `compose.yaml` does not set
@@ -289,23 +289,20 @@ deployment recommends:
 
 ### Measured cost
 
-Measured on the reference host against an installation of exactly this size —
-3 places, 95 catalog entries, 190 variants, 570 balance rows, 1 provenance row,
-1 account, 85 applied migrations, 69 tables — by the repository's own round-trip
-test (`make test-backup`, one fixture cycle of **16 s** including building the
-binaries and installing the dataset):
-
-| Step | Measured |
-| --- | --- |
-| `pg_dump` of that installation | **0.12–0.15 s**: 714 802 bytes, 970 archive entries |
-| the whole backup command (connect, dump, read back, rename, digest) | **0.35 s** |
-| the documented restore (`--clean`, one transaction) | **0.41 s** |
+The repository's own round-trip test (`make test-backup`, one fixture cycle that
+builds the binaries and installs the real dataset with `cmd/importer`) prints the
+current fresh-install counts — 7 places, 81 catalog entries (76 batteries and 5
+complementary products), 157 variants, 1,099 balance rows, 486 branch prices, 76
+wholesale prices, 1 provenance row, 1 account, 96 applied migrations, 81 tables —
+together with the dump size, archive entries and the backup and restore durations
+of the host that runs it. Run it on the deployment's hardware instead of relying on
+a number copied from another host.
 
 **What an operator should expect:** for a database this size the data movement is
-under a second, so recovery time is dominated by the steps around it — stopping
+a small part of recovery, which is dominated by the steps around it — stopping
 `app`, typing the confirmation, starting `app` again and one login. Budget
-**minutes** for a deployment of this size, and re-measure as the data grows: this
-is a floor, not a promise, and the size the backup prints is the number to watch.
+**minutes** for a deployment of this size, and re-measure as the data grows: the
+size the backup prints is the number to watch.
 
 ### Every refusal, and what it leaves behind
 
@@ -332,10 +329,10 @@ docker compose up -d db app
 docker compose exec -it app /usr/local/bin/bootstrap-accounts
 ```
 
-Run bootstrap only from a private controlling terminal. The unchanged CLI hides
-nine inputs: username/password/confirmation for Almacén, Sucursal A, Sucursal B.
-Supply three distinct valid usernames and passwords yourself; never record the
-terminal or pass credentials through argv/environment. Provisioning is once-
+Run bootstrap only from a private controlling terminal. The CLI hides nine
+inputs: username/password/confirmation for Almacén, `SUC 1` and `SUC 2`. Supply
+three distinct valid usernames and passwords yourself; never record the terminal
+or pass credentials through argv/environment. Provisioning is once-
 only and atomic; complete or partial account replay is refused. No account is
 created by server startup. Schema/trial initialization is repeat-safe and never
 resets an existing balance. Optional explicit inspection:

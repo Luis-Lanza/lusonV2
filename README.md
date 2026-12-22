@@ -7,7 +7,7 @@ a consulted inventory location does not change the account's assigned authority.
 
 ## Implemented workflows
 
-- Consult inventory across the three locations, with filters and pagination.
+- Consult inventory across the seven locations, with filters and pagination.
 - Narrow the assigned location's listing to its low stock — the variants of active
   entries whose physical quantity is at or below the global threshold of their
   class — and follow the count beside the Inventario entry of the panel. The
@@ -256,8 +256,8 @@ There are two first installations and a deployment uses exactly one of them.
   `apps/api/cmd/importer`, documented in
   [first installation](docs/first-installation.md). It creates no listener and no route:
   the first login is the ordinary login route.
-- **The fictional local trial** keeps the interactive procedure below: three accounts, one
-  per location, from a private terminal.
+- **The fictional local trial** keeps the interactive procedure below: three accounts
+  (Almacén, `SUC 1` and `SUC 2`), from a private terminal.
 
 The two refuse each other. `bootstrap-accounts` requires no existing account, so a
 migrated database installs either the first administrator or the trial's three accounts.
@@ -271,14 +271,14 @@ migrated database installs either the first administrator or the trial's three a
    exactly one provider must be present (even empty duplicates are rejected). The CLI accepts no arguments, account-password environment
    variables, credential URL, redirected credential file or piped input. It
    opens `/dev/tty` and hides **both usernames and passwords**, with confirmation,
-   in Almacén / Sucursal A / Sucursal B order. Do not record the terminal.
+   in Almacén / `SUC 1` / `SUC 2` order. Do not record the terminal.
 3. Supply your own three distinct usernames and three distinct passwords. Names
    are case-sensitive ASCII `[a-zA-Z0-9_.-]`, 3–64 bytes. Passwords are 12–128
    UTF-8 bytes without NUL. There are no operational defaults. Provisioning is
-   all-three transactional, requires all three existing locations, and refuses
+   all-three transactional, requires the versioned seven places, and refuses
    existing complete **or partial** accounts; replay never changes accounts or
-   balances. The CLI does not initialize trial data. It needs the three
-   locations, so it runs against a trial install and never against a deployment
+   balances. The CLI does not initialize trial data. It needs the versioned
+   places, so it runs against a trial install and never against a deployment
    whose first administrator is already installed.
 4. Set explicit `LUSON_ORIGIN`, `LUSON_LISTEN` and `LUSON_WEB_DIR` (the compiled
    `apps/web/dist` directory), then run `go run ./cmd/server`.
@@ -336,10 +336,11 @@ All responses are `Cache-Control: no-store`; JSON errors are
 `luson_session` is a browser-session cookie: it has no `Max-Age` and no `Expires`, so closing the browser requires logging in again. Sessions have no inactivity timeout or absolute age ceiling; explicit logout, credential/password change, disabled or retired accounts and administrative revocation close them. `luson_prelogin` remains a600-second cookie.
 
 `identity` has `account_id:number`, `username:string`, and
-`location:{id:number,name:string}`. Account IDs equal assigned location IDs
-1/2/3: Almacén / Sucursal A / Sucursal B. The server derives all identity fields
-from PostgreSQL; actor/location parameters cannot change assignment. Every
-account can consult all three inventories without changing this assignment.
+`location:{id:number,name:string}`. In the first installation account `1` is assigned to
+`Almacén` and the trial accounts are assigned to `SUC 1` and `SUC 2` (places `2` and
+`3`); the versioned places are `Almacén` and `SUC 1`..`SUC 6`. The server derives all
+identity fields from PostgreSQL; actor/location parameters cannot change assignment.
+Every account can consult all seven inventories without changing this assignment.
 
 Before login, fetch session and send its `csrf_token` in `X-CSRF-Token` together
 with the exact configured `Origin`. The anonymous response creates a600-second
@@ -612,9 +613,9 @@ passing and a real login as account `1` of `Almacén` through the running server
 requires a truncated dump and a corrupted dump to be refused with the database untouched,
 a restore that fails after the data was copied to be rolled back, a wrong SHA-256 to be
 refused, and the restore to refuse a missing terminal and a confirmation that does not
-name the database. The round-trip script shipped before the real dataset still pins its
-old expected counts and is aligned with the reset/trial tooling follow-up; re-measure its
-dump size and timing there with `make test-backup`.
+name the database. The script pins the fresh-install counts `7,81,157,1099,1,1,96`
+(places, catalog entries, variants, balances, provenance, accounts, applied migrations)
+and prints the measured dump size and timing on every run.
 
 ## Data and provenance
 
