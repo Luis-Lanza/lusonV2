@@ -98,6 +98,15 @@ function serialsSummary(line: CartLine): string {
   const written = line.units.filter(unit => unit.serial_number.trim() !== '').length;
   return `${written} de ${line.units.length} con serie`;
 }
+/** The series control names its state: complete, partial or empty, never a vague count alone. */
+function serialState(line: CartLine): { readonly tag: string; readonly tone: 'ok' | 'warn' } {
+  const total = line.units.length;
+  const written = line.units.filter(unit => unit.serial_number.trim() !== '').length;
+  if (total > 0 && written === total) return { tag: 'Con serie', tone: 'ok' };
+  if (written === 0) return { tag: 'Falta serie', tone: 'warn' };
+  const missing = total - written;
+  return { tag: `Falta ${missing} ${missing === 1 ? 'serie' : 'series'}`, tone: 'warn' };
+}
 /** A months field that still holds something the contract does not accept. */
 function draftTermInvalid(typed: string | undefined): boolean {
   if (typed === undefined) return false;
@@ -573,48 +582,81 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
 
       <aside className="pos-cart" aria-labelledby="pos-cart-title">
         <section className="pos-panel">
-          <h2 id="pos-cart-title">Venta en curso <span className="pos-tag">{`${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'}`}</span></h2>
+          <div className="pos-rail-head">
+            <h2 id="pos-cart-title">Venta en curso <span className="pos-tag">{`${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'}`}</span></h2>
+            <span className="pos-chip">{`${unitsInSale} ${unitsInSale === 1 ? 'unidad' : 'unidades'}`}</span>
+          </div>
           <div className="pos-rail-body">
-          <div className="pos-lines">{cart.map(line => {
+          <ol className="pos-lines" aria-label={`Líneas de la venta, ${cart.length} en total`}>{cart.map(line => {
             const label = variantLabel(line);
             const identity = lineIdentity(line);
             const battery = lineBattery(line);
             const product = lineKind(line) === 'other';
             const adjusted = line.suggested_price_cents > line.unit_price_cents;
             const open = editing === line.variant_id;
-            const summary = product
-              ? `${unitCountText(line.quantity)} · se cobra por cantidad`
-              : open
-                ? `${unitCountText(line.units.length)} · ${serialsSummary(line)}`
-                : `${unitCountText(line.units.length)} · ${warrantySummary(line)} · ${serialsSummary(line)}`;
-            return <div className="pos-line" key={line.variant_id}>
+            const draft = draftFor(line);
+            const series = serialState(line);
+            const summary = open
+              ? `${unitCountText(line.units.length)} · ${serialsSummary(line)}`
+              : `${unitCountText(line.units.length)} · ${warrantySummary(line)} · ${serialsSummary(line)}`;
+            return <li className="pos-line" key={line.variant_id}>
               <div className="pos-line-head">
-                <div><strong>{product ? identity.name : `${battery?.brand} ${battery?.model}`}</strong>
-                  <small>{product ? identity.detail : `${battery?.capacity_ah} Ah · ${battery?.polarity}`}</small></div>
-                <span className="pos-num">{formatMoney(line.unit_price_cents * BigInt(line.quantity))}</span>
+                <div className="pos-line-id">
+                  <strong>{product ? identity.name : `${battery?.brand} ${battery?.model}`}</strong>
+                  <div className="pos-line-meta">
+                    <span>{product ? identity.detail : `${battery?.capacity_ah} Ah · ${battery?.polarity}`}</span>
+                    {!product && !open && <span className="pos-line-unit-marks" aria-label={`Unidades de ${label}`}>{line.units.map((_, index) =>
+                      <span className="pos-line-unit-mark" key={unitKey(line.variant_id, index)}>
+                        {`Unidad ${index + 1}`}
+                      </span>)}</span>}
+                  </div>
+                </div>
+                <span className="pos-num pos-line-total">{formatMoney(line.unit_price_cents * BigInt(line.quantity))}</span>
               </div>
-              {!open && <div className="pos-line-compact">
-                <label className="pos-line-qty">Cantidad
-                  <input className="pos-line-qty-value" aria-label={`Cantidad de ${label}`}
-                    value={String(line.quantity)} readOnly tabIndex={-1} />
-                </label>
-                {!product && <span className="pos-line-unit-marks">{line.units.map((_, index) =>
-                  <span className="pos-line-unit-mark" key={unitKey(line.variant_id, index)}>
-                    {`Unidad ${index + 1}`}
-                  </span>)}</span>}
-              </div>}
-              <button type="button" className="pos-line-summary" aria-haspopup="dialog"
-                aria-label={`Editar la línea ${label}`} disabled={busy}
-                onClick={() => openUnits(line.variant_id)}>
-                <span>{summary}</span>
-                <span className="pos-line-chevron" aria-hidden="true">▸</span>
-              </button>
-              {!open && <small className="pos-hint">{`Mínimo autorizado ${formatMoney(line.min_price_cents)}`}
-                {adjusted && ` · ajustado ${formatMoney(line.suggested_price_cents - line.unit_price_cents)} por debajo del sugerido`}</small>}
-              <button type="button" className="pos-remove" aria-label={`Quitar ${label}`} disabled={busy}
-                onClick={() => remove(line.variant_id)}>Quitar</button>
-            </div>;
-          })}</div>
+              <div className="pos-line-controls" data-open={open ? 'true' : 'false'}>
+                {!open && <>
+                  <div className="pos-qty">
+                    <button type="button" aria-label={`Restar una unidad de ${label}`} disabled={busy}
+                      onClick={() => step(line, -1)}>−</button>
+                    <input aria-label={`Cantidad de ${label}`} inputMode="numeric" value={draft.quantity}
+                      disabled={busy} onChange={event => typeQuantity(line, event.target.value)} />
+                    <button type="button" aria-label={`Sumar una unidad de ${label}`} disabled={busy}
+                      onClick={() => step(line, 1)}>+</button>
+                  </div>
+                  <label htmlFor={`pos-line-price-${line.variant_id}`}>Precio unit.
+                    <input id={`pos-line-price-${line.variant_id}`} aria-label={`Precio unitario de ${label}`}
+                      inputMode="decimal" value={draft.price} disabled={busy}
+                      onChange={event => typePrice(line, event.target.value)} />
+                  </label>
+                </>}
+                <button type="button" className="pos-remove" aria-label={`Quitar ${label}`} disabled={busy}
+                  onClick={() => remove(line.variant_id)}>Quitar</button>
+              </div>
+              {product
+                ? <button type="button" className="pos-line-summary pos-line-kind" aria-haspopup="dialog"
+                    aria-expanded={open} aria-label={`Editar la línea ${label}`} disabled={busy}
+                    onClick={() => openUnits(line.variant_id)}>
+                    <span className="pos-kind-note"><span>Sin unidad ni serie</span><span className="pos-chip">Se cobra por cantidad</span></span>
+                    <span className="pos-line-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                  </button>
+                : <button type="button" className="pos-line-summary" aria-haspopup="dialog"
+                    aria-expanded={open} aria-label={`Editar la línea ${label}`} disabled={busy}
+                    onClick={() => openUnits(line.variant_id)}>
+                    <span className="pos-line-summary-main">
+                      <span className="pos-line-kicker">Serie y garantía</span>
+                      <span className="pos-line-summary-text">{summary}</span>
+                    </span>
+                    <span className="pos-line-summary-side">
+                      <span className={`pos-tag ${series.tone}`}>{series.tag}</span>
+                      <span className="pos-line-chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                    </span>
+                  </button>}
+              <p className="pos-hint pos-line-floor">
+                {`Mínimo autorizado ${formatMoney(line.min_price_cents)}`}
+                {adjusted && <> · <span className="pos-line-adjusted">{`ajustado ${formatMoney(line.suggested_price_cents - line.unit_price_cents)} por debajo del sugerido`}</span></>}
+              </p>
+            </li>;
+          })}</ol>
           <div className="pos-totals">
             {cart.map(line => {
               const identity = lineIdentity(line);
