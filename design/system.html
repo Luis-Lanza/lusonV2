@@ -1,18 +1,19 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Luson · sistema visual sincronizado 2026-12-19</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luson · visual system synced 2026-12-22</title>
 <style>
 *{box-sizing:border-box}
-:root{--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF}
-body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 Inter,sans-serif}
+:root{--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267}
+body{margin:0;background:var(--page);color:#242124;font:14px/1.5 Inter,sans-serif}
 main{max-width:1440px;margin:0 auto;padding:32px}
 h1{font-size:24px;font-weight:700;letter-spacing:-.025em;margin:0}
 h2{font-size:20px;font-weight:600;margin:40px 0 8px;padding-top:16px;border-top:1px solid var(--border)}
 h3{font-size:14px;font-weight:600;margin:20px 0 8px}
+h4{font-size:18px;font-weight:600;margin:0 0 4px}
 p{margin:0 0 8px;max-width:92ch;line-height:1.6}
-.lead{color:var(--muted);font-size:13px}
+.lead{color:var(--muted);font-size:13px;line-height:1.5}
 small,figcaption span{color:var(--muted);font-size:11px}
-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+code{font-family:inherit;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .swgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .sw{margin:0;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:8px}
 .chip-color{height:44px;border:1px solid var(--muted);border-radius:3px;background:#FFFFFF}
@@ -27,7 +28,7 @@ tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
 .muted{color:var(--muted);font-size:12px}
 .space-row,.r,.sh{display:flex;align-items:center;gap:12px;margin:6px 0}
 .space-row code{width:44px}
-.bar{display:block;height:12px;background:var(--tint);border:1px solid var(--wine);border-radius:2px}
+.bar{display:block;height:12px;background:var(--tint);border:1px solid var(--wine);border-radius:3px}
 .mbar{display:block;height:10px;background:var(--tint);border:1px solid var(--wine);border-radius:999px}
 .rbox{display:block;width:120px;height:62px;background:var(--tint);border:1px solid var(--wine);flex:0 0 auto}
 .r code{width:44px}
@@ -35,88 +36,127 @@ tbody tr:last-child th,tbody tr:last-child td{border-bottom:0}
 .sh code{flex:0 0 auto;overflow-wrap:anywhere}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:12px 0}
 .demo{background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:20px;margin-top:16px}
-button,input,select,textarea{font:inherit;min-height:44px;padding:8px 12px;border:1px solid var(--muted);border-radius:4px;background:#FFFFFF;color:var(--ink)}
-button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background-color .15s ease,border-color .15s ease,transform .1s ease}
-button:hover{background:var(--tint)}
-button:active{transform:translateY(1px)}
-button:disabled{cursor:not-allowed;background:#EFEDEF;color:#595459;border-color:#AAA5AA;transform:none}
-input:disabled,textarea:disabled{background:#EFEDEF;color:#595459;border-color:#AAA5AA}
-.primary{background:var(--wine);border-color:var(--wine);color:#FFFFFF;font-weight:600}
-.primary:hover{background:var(--hover)}
-.primary:disabled{background:#EFEDEF;color:#595459;border-color:#AAA5AA}
+button,input,select,textarea{font:inherit;min-height:44px;padding:8px 12px;border:1px solid var(--border);border-radius:4px;background:#FFFFFF;color:#242124}
+button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:not(:disabled):hover{background:var(--tint)}
+button:disabled{cursor:not-allowed;color:var(--muted)}
+input::placeholder{color:var(--muted);opacity:.75}
+.primary{background:var(--wine);color:white;border-color:var(--wine);font-weight:600}
+.primary:not(:disabled):hover{background:var(--hover)}
+.primary:disabled{color:white;opacity:.72}
 :is(button,a,input,select,textarea,summary):focus-visible{outline:2px solid var(--wine);outline-offset:3px}
-.primary:focus-visible{outline-color:#FFFFFF;outline-offset:-4px}
+.primary:focus-visible{outline-color:white;outline-offset:-4px}
 .demo-focus{outline:2px solid var(--wine);outline-offset:3px}
-.demo-focus.primary{outline-color:#FFFFFF;outline-offset:-4px;box-shadow:0 0 0 2px var(--wine)}
-label{display:grid;gap:6px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.demo-focus.primary{outline-color:white;outline-offset:-4px}
+label{display:grid;gap:6px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
 input{min-width:220px;font-size:13px}
-input::placeholder{color:var(--muted);opacity:1}
-.tag{display:inline-block;padding:4px 8px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600}
-.tag.ok{background:#ECFDF5;border-color:#A7F3D0;color:#047857}
-.tag.warn{background:#FFFBEF;border-color:#E8CF86;color:#805400}
-.tag.short{background:#FFF0F0;border-color:#FFDAD6;color:#991515}
-.tag.frozen{background:var(--tint);border-color:#D9B3C1;color:var(--wine)}
-.pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;border:1px solid var(--border);background:var(--page);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
-.pill.wine{background:var(--tint);color:var(--wine);border-color:#D9B3C1}
-.pill.ok{background:#ECFDF5;color:#047857;border-color:#A7F3D0}
-.pill.warn{background:#FFFBEF;color:#805400;border-color:#E8CF86}
-.pill.short{background:#FFF0F0;color:#991515;border-color:#FFDAD6}
-.chip{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--tint);color:var(--wine);font-size:11.5px;font-weight:600}
-kbd{font-family:inherit;font-size:11px;padding:2px 6px;border:1px solid var(--border);border-bottom-width:2px;border-radius:3px;background:#FFFFFF;color:var(--muted)}
-.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 24px;font-size:12px}
-.legend div{display:flex;align-items:center;gap:8px}
+.stock-chip{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:var(--tint);color:var(--wine);font-size:11.5px;font-weight:600}
+.badge{padding:2px 6px;border:1px solid var(--border);background:var(--page);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.polarity{display:inline-flex;justify-content:center;align-items:center;padding:3px 7px;background:var(--page);border:1px solid var(--border);border-radius:3px;font-size:11px}
+.pending-status{display:inline-block;padding:6px 10px;background:var(--tint);color:var(--wine);border:1px solid var(--border);border-radius:6px;font-size:12px;font-weight:600}
+.pending-status.status-received{background:#ECFDF5;color:#047857;border-color:#A7F3D0}
+.pending-status.status-approved{background:#EDF7F0;color:#22633B}
+.pending-status.status-rejected{background:var(--page);color:var(--muted)}
+.receipt-discrepancy{display:inline-block;padding:4px 8px;border:1px solid var(--border);border-radius:4px;font-size:12px}
+.receipt-discrepancy.shortage{background:#FFF0F0;border-color:#FFDAD6;color:#BA1A1A}
+.receipt-discrepancy.excess{background:#FFFBEF;border-color:#E8CF86;color:#805400}
+.restitution-closed{padding:4px 8px;border:1px solid #A7D9C3;border-radius:4px;background:#ECFDF5;color:#065F46;font-size:12px;font-weight:600}
+.transfer-action-badge{display:inline-flex;justify-content:center;align-items:center;min-width:20px;padding:2px 6px;border-radius:999px;background:#BA1A1A;color:white;font-size:11px;font-weight:700;line-height:16px;overflow-wrap:anywhere}
+.transfer-action-badge.zero{background:var(--page);color:var(--muted);border:1px solid var(--border)}
+.cash-kind{display:inline-block;padding:2px 6px;border:1px solid var(--border);border-radius:3px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.cash-kind-gasto{background:#FFF0F0;border-color:#FFDAD6;color:#BA1A1A}
+.cash-kind-aporte{background:#ECFDF5;border-color:#A7F3D0;color:#047857}
+.cash-kind-recaudacion{background:#FFFBEF;border-color:#E8CF86;color:#805400}
+.cash-kind-correccion{background:var(--tint);border-color:#D9B3C1;color:var(--wine)}
 .totals{display:flex;gap:32px;margin:0;align-items:flex-end}
 .totals dt{font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .totals dd{margin:2px 0 0;font-size:20px;font-variant-numeric:tabular-nums}
-.seam{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:4px;overflow:hidden}
-.seam>div{display:grid;gap:2px;align-content:start;min-height:44px;padding:14px 16px;background:#FFFFFF}
-.seam span:first-child{color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
-.seam strong{font-size:24px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kind-filter{display:inline-flex;border:1px solid var(--border);border-radius:4px;background:#FFFFFF;overflow:hidden;flex-shrink:0}
+.kind-filter button{border:0;border-radius:0;min-height:36px;padding:0 14px;font-size:13px;color:var(--muted);background:transparent}
+.kind-filter button + button{border-left:1px solid var(--border)}
+.kind-filter button[aria-pressed="true"]{background:var(--tint);color:var(--wine);font-weight:600}
+.search-field{position:relative;flex:1;max-width:320px}
+.search-field input{width:100%;font-size:13px}
+.seam{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seam>div{display:grid;gap:2px;align-content:start;min-height:44px;padding:16px 18px;background:#FFFFFF}
+.seam span:first-child{color:var(--muted);font-size:12px}
+.seam strong{font-size:22px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.seam .lead-value{font-size:26px;color:var(--wine)}
 .seam small{color:var(--muted);font-size:12px}
-.seam .pressed{background:var(--tint);box-shadow:inset 0 0 0 2px var(--wine)}
-.bandgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden}
-.bandcell{background:#FFFFFF;padding:12px 14px;display:grid;gap:2px}
-.bandcell small{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-.bandcell b{font-size:20px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.bandcell em{font-size:11px;font-style:normal;color:var(--muted);font-variant-numeric:tabular-nums}
-.neg{color:#991515} .pos{color:#047857} .warn{color:#805400}
-.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);flex-wrap:wrap}
-.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-weight:500;padding:8px 12px}
-.tabs button[aria-selected="true"]{background:var(--tint);color:var(--wine);font-weight:600;border-bottom-color:var(--wine)}
-.tabs button:focus-visible{outline-offset:-3px}
+.purchases-tabs{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.purchases-tabs button{appearance:none;min-height:44px;padding:10px 14px;border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-size:13px;font-weight:500}
+.purchases-tabs button[aria-selected="true"]{border-bottom-color:var(--wine);color:var(--wine);font-weight:600}
+.purchases-tabs .count{padding-left:4px;color:var(--muted);font-size:12px;font-weight:400}
+.transfer-reject{color:#991515;border-color:#CCAAAA;background:#FFFFFF}
+.transfer-reject-confirm{color:white;border-color:#BA1A1A;background:#BA1A1A}
 .table-demo{border:1px solid var(--border);border-radius:8px;overflow:hidden}
 .table-demo table{border:0}
 .table-demo th{background:var(--page);white-space:nowrap}
 .table-demo td{height:44px;white-space:nowrap}
 .table-demo td.num,.table-demo th.num{text-align:right;font-variant-numeric:tabular-nums}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:600;color:var(--wine)}
-.overlay-demo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:16px;align-items:start;margin-top:12px}
+.doc-code{font-weight:600;color:var(--wine)}
+.figgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--border)}
+.figcell{min-width:0;padding:20px 20px 18px;border-left:1px solid var(--border)}
+.figcell:first-child{padding-left:0;border-left:0}
+.figcell span{display:block;color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.figcell strong{display:block;margin-top:12px;font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.figcell small{display:block;margin-top:6px;color:var(--muted);font-size:12px}
+.stock-kind-step{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.stock-kind-choice{display:flex;align-items:flex-start;gap:12px;min-height:44px;padding:14px 16px;border:1px solid var(--border);border-radius:8px;background:#FFFFFF;color:#242124;text-align:left;box-shadow:0 1px 2px #2421240D}
+.stock-kind-choice[aria-pressed="true"]{border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)}
+.stock-kind-choice strong{display:block;font-size:13.5px}
+.stock-kind-choice[aria-pressed="true"] strong{color:var(--wine)}
+.stock-kind-choice > span > span{display:block;margin-top:2px;color:var(--muted);font-size:12px}
+.stock-kind-dot{flex:0 0 auto;width:16px;height:16px;margin-top:2px;border-radius:50%;border:2px solid var(--muted)}
+.stock-kind-choice[aria-pressed="true"] .stock-kind-dot{border-color:var(--wine);background:var(--wine);box-shadow:inset 0 0 0 3px white}
+.stock-kind-choice:disabled{cursor:not-allowed;color:var(--muted);background:#FFFFFF}
+.overlay-demo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,420px);gap:16px;align-items:start;margin-top:12px;padding:24px;background:rgb(36 33 36 / 45%);border-radius:8px}
 .modalcard{background:#FFFFFF;border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);padding:20px;display:grid;gap:12px;border:1px solid var(--border)}
-.drawercard{background:#FFFFFF;border-left:1px solid var(--border);box-shadow:0 20px 50px #24212433;padding:16px;display:grid;gap:12px;border-radius:0 4px 4px 0}
-.scroll-list{display:grid;gap:6px;max-height:190px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:6px;background:var(--page)}
+.reviewcard{background:#FFFFFF;border-radius:12px;box-shadow:0 20px 50px #24212433;padding:20px;display:grid;gap:12px;border:1px solid var(--border)}
+.modalcard textarea,.reviewcard textarea{width:100%;min-height:76px;padding:10px;border:1px solid var(--border);border-radius:4px;font:inherit;color:#242124;background:#FFFFFF;resize:vertical}
+.scroll-list{display:grid;gap:6px;max-height:160px;overflow:auto;border:1px solid var(--border);border-radius:4px;padding:6px;background:var(--page)}
 .scroll-list button{justify-content:space-between;min-height:44px;text-align:left;font-size:12px;border-color:var(--border);color:var(--muted)}
-.scroll-list button[aria-current="true"]{background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600}
+.shell-wrap{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:16px;align-items:start;margin-top:12px}
 .shell{display:grid;grid-template-columns:240px minmax(0,1fr);border:1px solid var(--border);border-radius:4px;overflow:hidden;background:#FFFFFF}
 .shell nav{padding:12px;border-right:1px solid var(--border);display:grid;gap:4px;align-content:start}
 .shell nav p{margin:0;font-size:12px;padding:8px 12px;background:var(--tint);color:var(--wine);border-left:2px solid var(--wine);font-weight:600}
-.shell nav span{font-size:12px;padding:8px 12px;color:var(--ink)}
+.shell nav span{font-size:12px;padding:8px 12px;color:#242124}
 .shell section{padding:20px}
-.shell h4{margin:0 0 4px;font-size:18px}
+.mobile-frame{width:100%;max-width:390px;border:1px solid var(--border);background:#FFFFFF;display:flex;flex-direction:column;justify-content:space-between;min-height:300px}
+.mobile-head{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px}
+.mobile-head strong{font-size:14px;line-height:18px}
+.mobile-head small{font-size:11px}
+.mobile-body{padding:16px;display:grid;gap:12px}
+.product-card{border:1px solid var(--border);border-radius:8px;background:#FFFFFF;overflow:hidden;box-shadow:0 1px 2px #2421240D}
+.product-card > header{padding:12px 14px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.product-card h5{margin:0;font-size:14px;font-weight:700;letter-spacing:-.02em}
+.variant{border:1px solid var(--border);border-radius:6px;padding:12px;background:#F8F6F466;display:grid;gap:8px}
+.variant-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.polarity-label{display:flex;align-items:center;gap:8px;font-size:12px}
+.variant .polarity{width:28px;height:28px;background:#FFFFFF;color:var(--wine);font-size:14px}
+.quantity{text-align:right;margin-left:auto}
+.quantity small{display:block;font-size:12px;color:var(--muted)}
+.quantity .available{font-size:18px;line-height:22px;color:var(--wine);font-weight:600}
+.variant-bottom{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap;border-top:1px dashed var(--border);margin-top:8px;padding-top:8px;color:var(--muted);font-size:12px}
+.variant-bottom b{font-size:16px;color:#242124;margin-left:3px;font-variant-numeric:tabular-nums}
+.bottom-nav-demo{display:flex;justify-content:flex-start;height:64px;min-height:64px;background:#FFFFFF;border-top:1px solid var(--border)}
+.bottom-nav-demo a{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;flex:0 0 auto;min-width:92px;min-height:44px;height:100%;padding:6px 8px;border:0;border-radius:0;text-decoration:none;font-size:11px;background:#FFFFFF;white-space:nowrap;color:var(--muted)}
+.bottom-nav-demo a[aria-current="page"]{color:var(--wine);font-weight:700;position:relative}
+.bottom-nav-demo a[aria-current="page"]::after{content:"";position:absolute;bottom:0;width:48px;height:2px;background:var(--wine)}
 footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
-@keyframes sys-pulse{0%,100%{opacity:.45}50%{opacity:1}}
-@media (max-width:900px){.overlay-demo{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:767px){main{padding:16px}input{min-width:0;width:100%}.seam{grid-template-columns:repeat(2,minmax(0,1fr))}.bandgrid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:900px){.overlay-demo{grid-template-columns:minmax(0,1fr)}.shell-wrap{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:767px){main{padding:16px}input{min-width:0;width:100%}.seam{grid-template-columns:repeat(2,minmax(0,1fr))}.figgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.stock-kind-step{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style></head>
 <body>
 <main>
-<h1>Sistema visual · Luson</h1>
-<p class="lead">Sincronizado el <strong>2026-12-19</strong> de los <strong>32 archivos CSS</strong> de <code>apps/web/src</code> (14468 líneas). Valores reales del proyecto, no un sistema inicial propuesto. La tabla completa con la fuente de cada valor está en <code>design/system.md</code>.</p>
-<p class="lead">64 representaciones de color (8 propiedades personalizadas + literales + la palabra clave transparente) · <strong>2 familias tipográficas</strong> · 19 tamaños + inherit · 4 pesos · 21 pasos de espaciado en la escala · 10 radios simples + 7 formas direccionales · <strong>17 sombras</strong> y el reinicio <code>none</code> · 13 interletrados · 14 breakpoints máximos + 3 mínimos · movimiento con transiciones .10–.15 s y tres keyframes.</p>
-<p class="lead">Cambios del 2026-12-19: se corrigieron rutas de fuentes que habían quedado viejas (<code>closings.css</code> ahora en <code>features/closing/</code>; <code>catalog-prices.css</code> y <code>point-of-sale.css</code> en <code>shared/</code>), se sumaron las 12 hojas nuevas o movidas (32 en total), se actualizaron las tablas de color, tipografía, sombras e interletrados, se agregó <code>## Motion</code> y se documentaron las pantallas de decisión de sucursal, caja, métricas, bandeja, overlay y correcciones. Defecto vigente: <code>var(--ink)</code> se usa en tres hojas y no está declarada en ninguna.</p>
+<h1>Luson visual system</h1>
+<p class="lead">Synced on <strong>2026-12-22</strong> from <strong><code>apps/web/src/style.css</code></strong> (1 339 lines), the only design source reported by <code>gentle_design list</code>. Every value below exists in the source; the full table with selectors and usage is in <code>design/system.md</code>.</p>
+<p class="lead">37 color representations in four groups (Base 8, State 9, Warning and difference 8, Surface/overlay/disabled 12) · <strong>6 custom properties</strong> · <strong>1 font family</strong> <code>Inter, sans-serif</code> (plus <code>inherit</code>) · 16 type sizes · 4 weights · 21 spacing scale steps (32 positive lengths) · 8 radii · <strong>5 shadows</strong> plus <code>none</code> · 8 letter-spacing values · 6 max-width breakpoints + 1 min-width + 1 container query · <strong>0 motion declarations</strong>.</p>
+<p class="lead">Changes from 2026-12-19: the 32-stylesheet scan is retired; only <code>apps/web/src/style.css</code> is read. Removed values that are not in the current source, updated the tables, kept Shadows and Motion as separate sections, and moved component demos to the current source's rules.</p>
 
-<h2>Colores</h2>
-<p>Cada muestra lleva su alias de documentación y el valor literal. Los seis tokens base son <code>--wine</code>, <code>--hover</code>, <code>--tint</code>, <code>--page</code>, <code>--border</code> y <code>--muted</code>; el resto son valores literales y el alias no es una propiedad CSS nueva. <code>--closing-sticky-top</code> y <code>--closing-bar-room</code> viven en <code>features/closing/closings.css</code>.</p>
+<h2>Colors</h2>
+<p>Each swatch shows its documentation alias and literal value. The six declared tokens are <code>--wine</code>, <code>--hover</code>, <code>--tint</code>, <code>--page</code>, <code>--border</code> and <code>--muted</code>; the rest are literal values and aliases are documentation only. Hex case is normalised to upper case; <code>white</code> is recorded as <code>#FFFFFF</code> and <code>transparent</code> stays the keyword written in the source.</p>
 <h3>Base</h3><div class="swgrid">
 <figure class="sw"><div class="chip-color" style="background:#FFFFFF"></div><figcaption><strong>surface</strong><span>#FFFFFF</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#242124"></div><figcaption><strong>ink</strong><span>#242124</span></figcaption></figure>
@@ -127,30 +167,18 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 <figure class="sw"><div class="chip-color" style="background:#F8F6F4"></div><figcaption><strong>page</strong><span>#F8F6F4</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#5B162D"></div><figcaption><strong>hover</strong><span>#5B162D</span></figcaption></figure>
 </div>
-<h3>Estado</h3><div class="swgrid">
+<h3>State</h3><div class="swgrid">
 <figure class="sw"><div class="chip-color" style="background:#ECFDF5"></div><figcaption><strong>received-bg</strong><span>#ECFDF5</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#A7F3D0"></div><figcaption><strong>received-border</strong><span>#A7F3D0</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#047857"></div><figcaption><strong>received-ink</strong><span>#047857</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#D9B3C1"></div><figcaption><strong>approved-border</strong><span>#D9B3C1</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#E7C6D2"></div><figcaption><strong>approved-pill-border</strong><span>#E7C6D2</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#FCFAFB"></div><figcaption><strong>table-head-soft</strong><span>#FCFAFB</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#A7EFD4"></div><figcaption><strong>receipt-matched-border</strong><span>#A7EFD4</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#EFFCF6"></div><figcaption><strong>receipt-matched-bg</strong><span>#EFFCF6</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#08745A"></div><figcaption><strong>receipt-matched-ink</strong><span>#08745A</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#EDF7F0"></div><figcaption><strong>approved-bg</strong><span>#EDF7F0</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#22633B"></div><figcaption><strong>approved-ink</strong><span>#22633B</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#BDE2C4"></div><figcaption><strong>received-detail-border</strong><span>#BDE2C4</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#FAF7F8"></div><figcaption><strong>table-foot-bg</strong><span>#FAF7F8</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#22763B"></div><figcaption><strong>received-matched-ink</strong><span>#22763B</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#F2EEF0"></div><figcaption><strong>skeleton-bg</strong><span>#F2EEF0</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#DDBCC7"></div><figcaption><strong>transit-border</strong><span>#DDBCC7</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#F4ECEF"></div><figcaption><strong>transit-bg</strong><span>#F4ECEF</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#624A53"></div><figcaption><strong>transit-ink</strong><span>#624A53</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#23815A"></div><figcaption><strong>history-positive</strong><span>#23815A</span></figcaption></figure>
+<figure class="sw"><div class="chip-color" style="background:#D9B3C1"></div><figcaption><strong>approved-border</strong><span>#D9B3C1</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#A7D9C3"></div><figcaption><strong>restitution-border</strong><span>#A7D9C3</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#065F46"></div><figcaption><strong>restitution-ink</strong><span>#065F46</span></figcaption></figure>
+<figure class="sw"><div class="chip-color" style="background:#23815A"></div><figcaption><strong>history-positive</strong><span>#23815A</span></figcaption></figure>
 </div>
-<h3>Aviso y diferencia</h3><div class="swgrid">
+<h3>Warning and difference</h3><div class="swgrid">
 <figure class="sw"><div class="chip-color" style="background:#FFFBEF"></div><figcaption><strong>warning-bg</strong><span>#FFFBEF</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#E8CF86"></div><figcaption><strong>warning-border</strong><span>#E8CF86</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#805400"></div><figcaption><strong>warning-ink</strong><span>#805400</span></figcaption></figure>
@@ -158,67 +186,48 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 <figure class="sw"><div class="chip-color" style="background:#FFDAD6"></div><figcaption><strong>shortage-border</strong><span>#FFDAD6</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#991515"></div><figcaption><strong>reject-ink</strong><span>#991515</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#CCAAAA"></div><figcaption><strong>reject-border</strong><span>#CCAAAA</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#F5F1F3"></div><figcaption><strong>closing-outside-bg</strong><span>#F5F1F3</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#E7D6B7"></div><figcaption><strong>action-summary-border</strong><span>#E7D6B7</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#C38E32"></div><figcaption><strong>action-summary-accent</strong><span>#C38E32</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#FFF9EF"></div><figcaption><strong>action-summary-bg</strong><span>#FFF9EF</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#91621E"></div><figcaption><strong>action-summary-icon-ink</strong><span>#91621E</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#F7EBD4"></div><figcaption><strong>action-summary-icon-bg</strong><span>#F7EBD4</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#E9DDC9"></div><figcaption><strong>action-categories-border</strong><span>#E9DDC9</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#FFFDFA"></div><figcaption><strong>action-categories-bg</strong><span>#FFFDFA</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#6D5733"></div><figcaption><strong>action-categories-ink</strong><span>#6D5733</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#EFD18B"></div><figcaption><strong>receipt-difference-border</strong><span>#EFD18B</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#FFFDF7"></div><figcaption><strong>receipt-discrepant-bg</strong><span>#FFFDF7</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#935600"></div><figcaption><strong>receipt-difference-ink</strong><span>#935600</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#FFFDF5"></div><figcaption><strong>received-discrepant-bg</strong><span>#FFFDF5</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#925400"></div><figcaption><strong>received-difference-ink</strong><span>#925400</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#BA1A1A"></div><figcaption><strong>action-alert</strong><span>#BA1A1A</span></figcaption></figure>
 </div>
-<h3>Superficie, overlay y deshabilitado</h3><div class="swgrid">
+<h3>Surface, overlay and disabled</h3><div class="swgrid">
 <figure class="sw"><div class="chip-color" style="background:#2421240D"></div><figcaption><strong>soft-shadow</strong><span>#2421240D</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:repeating-linear-gradient(45deg,#FFFFFF 0 6px,#F5E8ED 6px 12px)"></div><figcaption><strong>transparent</strong><span>#0000</span></figcaption></figure>
+<figure class="sw"><div class="chip-color" style="background:repeating-linear-gradient(45deg,#FFFFFF 0 6px,#F5E8ED 6px 12px)"></div><figcaption><strong>transparent</strong><span>transparent</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#EFEDEF"></div><figcaption><strong>disabled-bg</strong><span>#EFEDEF</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#AAA5AA"></div><figcaption><strong>disabled-border</strong><span>#AAA5AA</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#595459"></div><figcaption><strong>disabled-ink</strong><span>#595459</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:rgb(36 33 36 / 45%)"></div><figcaption><strong>decision-backdrop</strong><span>rgb(36 33 36 / 45%)</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#24212433"></div><figcaption><strong>modal-shadow</strong><span>#24212433</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#24212466"></div><figcaption><strong>creation-backdrop</strong><span>#24212466</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:#2421240A"></div><figcaption><strong>creation-foot-shadow</strong><span>#2421240A</span></figcaption></figure>
-<figure class="sw"><div class="chip-color" style="background:rgb(0 0 0 / 20%)"></div><figcaption><strong>decision-shadow</strong><span>rgb(0 0 0 / 20%)</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#F5E8ED99"></div><figcaption><strong>notice-overlay</strong><span>#F5E8ED99</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#F8F6F466"></div><figcaption><strong>variant-overlay</strong><span>#F8F6F466</span></figcaption></figure>
 <figure class="sw"><div class="chip-color" style="background:#24212473"></div><figcaption><strong>review-backdrop</strong><span>#24212473</span></figcaption></figure>
+<figure class="sw"><div class="chip-color" style="background:rgb(0 0 0 / 20%)"></div><figcaption><strong>decision-shadow</strong><span>rgb(0 0 0 / 20%)</span></figcaption></figure>
 </div>
 
-<h2>Tipografía</h2>
-<p><strong>Dos familias</strong>. El cuerpo es <code>Inter, sans-serif</code> (<code>style.css:4</code>); Inter se sirve local desde <code>@fontsource/inter</code> 5.3.0 con pesos 400/500/600/700, y estas láminas usan el respaldo genérico <code>sans-serif</code>. La segunda es la pila monoespaciada del sistema, <code>ui-monospace, SFMono-Regular, Menlo, monospace</code>, para códigos de documento que se dictan por teléfono (<span class="mono">C-2-000003</span>): nunca en Inter porque 0 y O se confunden. Base 14px. Las cifras llevan <code>font-variant-numeric: tabular-nums</code>; los rótulos en mayúscula usan <code>letter-spacing:.04em</code>, la cabecera de tabla <code>.03em</code>, el <code>h1</code> <code>-.015em</code> y las cifras grandes <code>-.02em</code>.</p>
-<table><caption class="muted" style="text-align:left;padding-bottom:8px">19 tamaños numéricos + inherit</caption>
-<thead><tr><th scope="col">Tamaño</th><th scope="col">Muestra</th><th scope="col">Uso</th></tr></thead>
-<tbody><tr><th scope="row">10px</th><td style="font-size:10px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">badge móvil</td></tr>
-<tr><th scope="row">10.5px</th><td style="font-size:10.5px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">cabecera de tabla compacta</td></tr>
-<tr><th scope="row">11px</th><td style="font-size:11px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">rótulos y cabeceras</td></tr>
-<tr><th scope="row">11.5px</th><td style="font-size:11.5px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">chip de tipo</td></tr>
-<tr><th scope="row">12px</th><td style="font-size:12px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">etiquetas, cuerpo secundario</td></tr>
-<tr><th scope="row">12.5px</th><td style="font-size:12.5px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">línea de contexto, código</td></tr>
-<tr><th scope="row">13px</th><td style="font-size:13px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">cuerpo, campos, celdas</td></tr>
-<tr><th scope="row">13.5px</th><td style="font-size:13.5px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">título de elección / acción de revisión</td></tr>
-<tr><th scope="row">14px</th><td style="font-size:14px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">base del documento</td></tr>
-<tr><th scope="row">14.5px</th><td style="font-size:14.5px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">título de tarjeta móvil</td></tr>
-<tr><th scope="row">15px</th><td style="font-size:15px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">subtítulo de diálogo</td></tr>
-<tr><th scope="row">16px</th><td style="font-size:16px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">título de panel, saldo</td></tr>
-<tr><th scope="row">17px</th><td style="font-size:17px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">título de pendientes</td></tr>
-<tr><th scope="row">18px</th><td style="font-size:18px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">marca, barra superior</td></tr>
-<tr><th scope="row">19px</th><td style="font-size:19px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">cabecera de confirmación de despacho</td></tr>
-<tr><th scope="row">20px</th><td style="font-size:20px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">total de unidades</td></tr>
-<tr><th scope="row">22px</th><td style="font-size:22px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">h1 de página, banda de caja</td></tr>
-<tr><th scope="row">24px</th><td style="font-size:24px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">total de detalle</td></tr>
-<tr><th scope="row">26px</th><td style="font-size:26px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">cifra que encabeza</td></tr>
-<tr><th scope="row">inherit</th><td style="font-size:inherit">Transferencia recibida · 7 unidades</td><td class="muted">nota de celda de recibo</td></tr></tbody></table>
-<div class="row"><span style="font-weight:400">400 normal</span><span style="font-weight:500">500 medio</span><span style="font-weight:600">600 seminegrita</span><span style="font-weight:700">700 negrita</span></div>
-<div class="row"><span class="muted">Interletrado:</span><code>-.025em</code><code>-.02em</code><code>-.015em</code><code>-.01em</code><code>.02em</code><code>.03em</code><code>.04em</code><code>.05em</code><code>.06em</code><code>.08em</code><code>0</code><code>normal</code><code>inherit</code></div>
+<h2>Typography</h2>
+<p><strong>One family</strong>: <code>Inter, sans-serif</code> (<code>apps/web/src/style.css:4</code>), loaded locally from <code>@fontsource/inter</code> 5.3.0 for weights 400/500/600/700. This artboard uses the declared stack with the generic <code>sans-serif</code> fallback and never requests a remote font. <code>font-family: inherit</code> appears once on the purchase note textarea; no monospace family is declared in the current source. Base size <code>14px</code> on <code>:root</code>. Figures use <code>font-variant-numeric: tabular-nums</code>.</p>
+<table><caption class="muted" style="text-align:left;padding-bottom:8px">16 numeric sizes (no inherit size)</caption>
+<thead><tr><th scope="col">Size</th><th scope="col">Sample</th><th scope="col">Role</th></tr></thead>
+<tbody><tr><th scope="row">10px</th><td style="font-size:10px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">bottom-nav badge, compact metric label</td></tr>
+<tr><th scope="row">11px</th><td style="font-size:11px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">small print, table heads, badges, pager</td></tr>
+<tr><th scope="row">11.5px</th><td style="font-size:11.5px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">stock chip</td></tr>
+<tr><th scope="row">12px</th><td style="font-size:12px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">labels, secondary body, nav, metadata</td></tr>
+<tr><th scope="row">12.5px</th><td style="font-size:12.5px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">stock kind explanation line</td></tr>
+<tr><th scope="row">13px</th><td style="font-size:13px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">body, inputs, table cells, messages</td></tr>
+<tr><th scope="row">13.5px</th><td style="font-size:13.5px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">stock kind choice title</td></tr>
+<tr><th scope="row">14px</th><td style="font-size:14px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">root base size</td></tr>
+<tr><th scope="row">15px</th><td style="font-size:15px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">decision recovery heading, pending card heading</td></tr>
+<tr><th scope="row">16px</th><td style="font-size:16px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">variant value, creation and overview heading</td></tr>
+<tr><th scope="row">17px</th><td style="font-size:17px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">pending heading, count sub-heading</td></tr>
+<tr><th scope="row">18px</th><td style="font-size:18px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">brand mark, top bar, logo, total values</td></tr>
+<tr><th scope="row">20px</th><td style="font-size:20px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">login logo, mobile h1, review heading</td></tr>
+<tr><th scope="row">22px</th><td style="font-size:22px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">page h1, login h1, decision and cash headings</td></tr>
+<tr><th scope="row">24px</th><td style="font-size:24px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">login h1, detail and outcome values</td></tr>
+<tr><th scope="row">26px</th><td style="font-size:26px">Transferencia recibida · 7 unidades · Bs 7.015,00</td><td class="muted">metrics lead figure, cash lead band figure</td></tr></tbody></table>
+<div class="row"><span style="font-weight:400">400 normal</span><span style="font-weight:500">500 medium</span><span style="font-weight:600">600 semibold</span><span style="font-weight:700">700 bold</span></div>
+<div class="row"><span class="muted">Letter spacing:</span><code>-.025em</code><code>-.02em</code><code>-.015em</code><code>0</code><code>.03em</code><code>.04em</code><code>.06em</code><code>.08em</code></div>
 
-<h2>Espaciado</h2>
-<p>21 pasos reutilizables tomados de <code>padding</code>, <code>gap</code> y <code>margin</code>. La barra mide el valor. Fuera de la escala quedan ajustes ópticos de una sola vez: 11, 26, 34, 36, 38, 42, 44, 50, 54, 80, 94, 96, 112, 140, 200, 240 px y los solapamientos negativos −1, −8, −16 px.</p>
+<h2>Spacing</h2>
+<p>21 reusable steps taken from <code>padding</code>, <code>gap</code> and <code>margin</code>; the bar shows the value. Outside the scale are one-off offsets: 11, 26, 34, 36, 42, 44, 54, 80, 96, 112, 240 px and the negative overlap −1px. The source has 32 distinct positive lengths in total.</p>
 <div class="space-row"><code>1px</code><span class="bar" style="width:8px"></span></div>
 <div class="space-row"><code>2px</code><span class="bar" style="width:16px"></span></div>
 <div class="space-row"><code>3px</code><span class="bar" style="width:24px"></span></div>
@@ -239,193 +248,176 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color
 <div class="space-row"><code>28px</code><span class="bar" style="width:224px"></span></div>
 <div class="space-row"><code>32px</code><span class="bar" style="width:256px"></span></div>
 <div class="space-row"><code>40px</code><span class="bar" style="width:320px"></span></div>
-<div class="space-row"><code>48px</code><span class="bar" style="width:320px"></span></div>
+<div class="space-row"><code>48px</code><span class="bar" style="width:384px"></span></div>
 
-<h2>Radios</h2>
-<div class="r"><span class="rbox" style="border-radius:0px"></span><code>0</code><small class="muted">navegación</small></div>
-<div class="r"><span class="rbox" style="border-radius:2px"></span><code>2</code><small class="muted">foco fino</small></div>
-<div class="r"><span class="rbox" style="border-radius:3px"></span><code>3</code><small class="muted">etiquetas y código</small></div>
-<div class="r"><span class="rbox" style="border-radius:4px"></span><code>4</code><small class="muted">botones y paneles</small></div>
-<div class="r"><span class="rbox" style="border-radius:6px"></span><code>6</code><small class="muted">diálogos y avisos</small></div>
-<div class="r"><span class="rbox" style="border-radius:8px"></span><code>8</code><small class="muted">tarjetas y caja</small></div>
-<div class="r"><span class="rbox" style="border-radius:12px"></span><code>12</code><small class="muted">login y revisión</small></div>
-<div class="r"><span class="rbox" style="border-radius:20px"></span><code>20</code><small class="muted">píldora aprobada</small></div>
-<div class="r"><span class="rbox" style="border-radius:999px"></span><code>999</code><small class="muted">badges y píldoras</small></div>
-<div class="r"><span class="rbox" style="border-radius:50%;width:72px;height:72px"></span><code>50%</code><small class="muted">marcadores circulares</small></div>
-<p class="muted">Formas direccionales en uso: <code>0 4px 4px 0</code>, <code>4px 4px 0 0</code>, <code>0 0 4px 4px</code>, <code>0 0 8px 8px</code>, <code>8px 8px 0 0</code>, <code>0 6px 6px 0</code>, <code>4px 0 0 4px</code>.</p>
+<h2>Radius</h2>
+<div class="r"><span class="rbox" style="border-radius:0"></span><code>0</code><small class="muted">navigation reset</small></div>
+<div class="r"><span class="rbox" style="border-radius:3px"></span><code>3</code><small class="muted">badges, polarity, current page</small></div>
+<div class="r"><span class="rbox" style="border-radius:4px"></span><code>4</code><small class="muted">buttons, inputs, panels</small></div>
+<div class="r"><span class="rbox" style="border-radius:6px"></span><code>6</code><small class="muted">dialogs, notices, status pills</small></div>
+<div class="r"><span class="rbox" style="border-radius:8px"></span><code>8</code><small class="muted">cards, cash panels, purchases</small></div>
+<div class="r"><span class="rbox" style="border-radius:12px"></span><code>12</code><small class="muted">login card, review modal</small></div>
+<div class="r"><span class="rbox" style="border-radius:999px"></span><code>999</code><small class="muted">badges, chips, pills</small></div>
+<div class="r"><span class="rbox" style="border-radius:50%;width:72px;height:72px"></span><code>50%</code><small class="muted">circular dots</small></div>
+<p class="muted">No directional corner forms are declared in the current source.</p>
 
-<h2>Sombras</h2>
-<div class="sh"><span class="shbox" style="box-shadow:0 1px 2px #2421240D"></span><code>0 1px 2px #2421240D</code><small class="muted">reposo de paneles y tarjetas</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:inset 0 0 0 1px var(--wine)"></span><code>inset 0 0 0 1px var(--wine)</code><small class="muted">elección presionada</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:inset 0 0 0 2px var(--wine)"></span><code>inset 0 0 0 2px var(--wine)</code><small class="muted">figura presionada (toda la celda es el control)</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:0 0 0 3px var(--tint)"></span><code>0 0 0 3px var(--tint)</code><small class="muted">halo del hito que cierra el caso</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:inset 2px 0 0 var(--wine)"></span><code>inset 2px 0 0 var(--wine)</code><small class="muted">fila desplegada</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:inset 3px 0 0 #E8CF86"></span><code>inset 3px 0 0 #E8CF86</code><small class="muted">fila modificada</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:inset 3px 0 0 var(--wine)"></span><code>inset 3px 0 0 var(--wine)</code><small class="muted">fila fuera de alcance, fila que espera decisión</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:0 20px 50px #24212433"></span><code>0 20px 50px #24212433</code><small class="muted">drawer lateral y panel de corrección</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:0 16px 48px rgb(0 0 0 / 20%)"></span><code>0 16px 48px rgb(0 0 0 / 20%)</code><small class="muted">diálogo de decisión y modal de confirmación</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:0 16px 48px #24212433"></span><code>0 16px 48px #24212433</code><small class="muted">modal de despacho</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:0 12px 32px #24212433"></span><code>0 12px 32px #24212433</code><small class="muted">modal de conciliación unificada</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:-4px 0 24px #24212433"></span><code>-4px 0 24px #24212433</code><small class="muted">drawer de ajuste de stock</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:0 -6px 12px #2421240A"></span><code>0 -6px 12px #2421240A</code><small class="muted">pie pegado de creación, recibo y revisión</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:0 -2px 10px #2421240D"></span><code>0 -2px 10px #2421240D</code><small class="muted">barra de acción pegada</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:inset 3px 0 0 var(--wine), 0 1px 2px #2421240D"></span><code>inset 3px 0 0 var(--wine), 0 1px 2px #2421240D</code><small class="muted">tarjeta de fila con diferencia en móvil</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:inset -1px -1px 0 var(--border)"></span><code>inset -1px -1px 0 var(--border)</code><small class="muted">relieve de celda interior</small></div>
-<div class="sh"><span class="shbox" style="box-shadow:inset 0 0 0 3px white"></span><code>inset 0 0 0 3px white</code><small class="muted">anillo interior del punto de tipo presionado</small></div>
-<p class="muted">17 valores + <code>none</code>. Ninguna sombra se anima con el scroll.</p>
+<h2>Shadows</h2>
+<div class="sh"><span class="shbox" style="box-shadow:0 1px 2px #2421240D"></span><code>0 1px 2px #2421240D</code><small class="muted">rest shadow of login card, cards, panels and pager</small></div>
+<div class="sh"><span class="shbox" style="box-shadow:0 16px 48px rgb(0 0 0 / 20%)"></span><code>0 16px 48px rgb(0 0 0 / 20%)</code><small class="muted">transfer decision and count modal</small></div>
+<div class="sh"><span class="shbox" style="box-shadow:0 20px 50px #24212433"></span><code>0 20px 50px #24212433</code><small class="muted">transfer review modal</small></div>
+<div class="sh"><span class="shbox" style="box-shadow:inset 0 0 0 1px var(--wine)"></span><code>inset 0 0 0 1px var(--wine)</code><small class="muted">pressed stock kind choice</small></div>
+<div class="sh"><span class="shbox" style="box-shadow:inset 0 0 0 3px white"></span><code>inset 0 0 0 3px white</code><small class="muted">pressed stock kind dot inner ring</small></div>
+<div class="sh"><span class="shbox" style="box-shadow:none"></span><code>none</code><small class="muted">mobile presubmit review reset</small></div>
+<p class="muted">5 values + <code>none</code>. No shadow animates with scroll.</p>
 
-<h2>Movimiento</h2>
-<p>Sin animación ligada al scroll, sin sistemas de entrada escalonada y sin bucles decorativos. Retroalimentación corta con transiciones CSS, entrada de overlay y un pulso de carga. Curvas: <code>ease</code>, <code>ease-out</code>, <code>ease-in-out</code>; no hay tokens <code>cubic-bezier</code>.</p>
-<div class="sh"><code>.10s</code><span class="mbar" style="width:32px"></span><small class="muted">posición / transform (40 usos)</small></div>
-<div class="sh"><code>.12s</code><span class="mbar" style="width:38px"></span><small class="muted">respuesta puntual (1 uso)</small></div>
-<div class="sh"><code>.14s</code><span class="mbar" style="width:45px"></span><small class="muted">fondo y borde (12 usos)</small></div>
-<div class="sh"><code>.15s</code><span class="mbar" style="width:48px"></span><small class="muted">color, borde, transform (141 usos)</small></div>
-<div class="sh"><code>.18s ease-out</code><span class="mbar" style="width:58px"></span><small class="muted">ui-drawer-in</small></div>
-<div class="sh"><code>.15s ease-out</code><span class="mbar" style="width:48px"></span><small class="muted">ui-modal-in</small></div>
-<div class="sh"><code>1.4s ease-in-out infinite</code><span class="mbar" style="width:220px;animation:sys-pulse 1.4s ease-in-out infinite"></span><small class="muted">received-skeleton-pulse (se detiene bajo reduced motion)</small></div>
-<p class="muted">25 guardas <code>prefers-reduced-motion: reduce</code> apagan transiciones y animaciones; 2 guardas <code>no-preference</code> activan la entrada de overlay y el pulso; una guarda <code>hover: hover</code> limita el hover. Toda lámina debe respetar <code>reduced-motion</code>.</p>
+<h2>Motion</h2>
+<p>The current source declares <strong>no motion</strong>: 0 transitions, 0 animations, 0 keyframes, 0 duration values, 0 easing curves, 0 stagger systems and 0 <code>prefers-reduced-motion</code> queries. Feedback is immediate state change: hover fills, the wine focus outline, and pressed border/shadow changes. Nothing animates on scroll.</p>
+<div class="row">
+<span class="badge">transitions 0</span><span class="badge">animations 0</span><span class="badge">keyframes 0</span><span class="badge">durations 0</span><span class="badge">easing 0</span><span class="badge">stagger 0</span><span class="badge">reduced-motion guards 0</span>
+</div>
+<p class="muted">A <code>prefers-reduced-motion: reduce</code> guard remains in this artboard for any future motion; the artboard itself declares none.</p>
 
-<h2 id="componentes">Componentes</h2>
+<h2 id="componentes">Components</h2>
 <div class="demo">
-<h3>Acciones</h3>
+<h3>Actions</h3>
 <div class="row">
 <button class="primary" type="button">Confirmar ingreso</button>
 <button type="button">Anular</button>
 <button type="button" disabled aria-describedby="why">Confirmar ingreso</button>
 <span class="muted" id="why">Agregá al menos una línea para confirmar.</span>
 </div>
-<p class="muted">La acción principal es la única rellena de vino; la deshabilitada usa <code>#EFEDEF</code> / <code>#595459</code> / <code>#AAA5AA</code> y siempre lleva el motivo al lado.</p>
+<p class="muted">The primary action is the only wine-filled control; the disabled action uses the muted label and opacity <code>.72</code>, and the full disabled set <code>#EFEDEF</code> / <code>#595459</code> / <code>#AAA5AA</code> belongs to the count/correction family. The reason is always written beside the control.</p>
 </div>
 <div class="demo">
-<h3>Foco visible</h3>
+<h3>Visible focus</h3>
 <div class="row">
 <button type="button" class="demo-focus">Anular</button>
 <button type="button" class="primary demo-focus">Confirmar ingreso</button>
 <a href="#componentes" class="demo-focus" style="color:var(--wine);padding:10px">Ver detalle</a>
 </div>
-<p class="muted">Contorno vino de 2px con 3px de separación; sobre relleno vino el contorno pasa a blanco con <code>outline-offset:-4px</code>. El foco nunca se confunde con la selección, que se marca con <code>--tint</code> y borde vino.</p>
+<p class="muted">Wine 2px outline with 3px offset; on a wine-filled control the outline flips to white at <code>outline-offset:-4px</code>. Focus never competes with selection, which uses <code>--tint</code> and wine borders.</p>
 </div>
 <div class="demo">
-<h3>Campo, etiquetas y píldoras de estado</h3>
+<h3>Field, badges, chips and state pills</h3>
 <div class="row">
 <label for="nota">Nota (opcional)<input id="nota" placeholder="Remito 0002-00045871"></label>
-<div class="row" style="margin:0;gap:8px"><span class="tag">33 productos</span><span class="tag ok">Aplicado</span><span class="tag warn">Diferencia</span><span class="tag short">Rechazada</span><span class="tag frozen">Propuesta a la sucursal</span><span class="chip">Baterías</span></div>
+<div class="row" style="margin:0;gap:8px"><span class="polarity">L</span><span class="badge">33 productos</span><span class="stock-chip">Baterías</span><span class="transfer-action-badge">12</span><span class="transfer-action-badge zero">0</span></div>
 </div>
-<div class="row"><span class="pill">Abierta</span><span class="pill wine">Propuesta a la sucursal</span><span class="pill warn">Por decidir</span><span class="pill ok">Aceptada</span><span class="pill short">Devuelta por la sucursal</span></div>
-<p class="muted">Los bordes de controles usan <code>--muted</code> (5,89:1), nunca <code>--border</code> (1,35:1), que queda para bordes decorativos de paneles.</p>
+<div class="row"><span class="pending-status">Abierta</span><span class="pending-status status-received">Recibida</span><span class="pending-status status-approved">Aprobada</span><span class="pending-status status-rejected">Rechazada</span><span class="receipt-discrepancy shortage">Faltante</span><span class="receipt-discrepancy excess">Diferencia</span><span class="restitution-closed">Cerrada</span></div>
+<div class="row"><span class="cash-kind cash-kind-gasto">Gasto</span><span class="cash-kind cash-kind-aporte">Aporte</span><span class="cash-kind cash-kind-recaudacion">Recaudación</span><span class="cash-kind cash-kind-correccion">Corrección</span></div>
+<p class="muted">Base controls use a <code>--border</code> outline; purchase and motive inputs override to <code>--muted</code>. Status labels are always written; color never carries meaning alone.</p>
 </div>
 <div class="demo">
-<h3>Tabla densa, filtros y pager de bandeja</h3>
+<h3>Dense table, filters and pager</h3>
 <div class="row" style="align-items:stretch">
-<div class="row" style="margin:0;gap:6px">
-<button type="button" aria-pressed="true" style="background:var(--tint);border-color:var(--wine);color:var(--wine);font-weight:600;gap:6px">Todas <b>128</b></button>
-<button type="button" style="gap:6px">Propuesta a la sucursal <b>2</b></button>
-<button type="button" style="gap:6px">Cerrada <b>122</b></button>
+<div class="kind-filter" role="group" aria-label="Filtro de tipo">
+<button type="button" aria-pressed="true">Todos</button>
+<button type="button" aria-pressed="false">Baterías</button>
+<button type="button" aria-pressed="false">Otros</button>
 </div>
-<label for="demo-q" style="max-width:260px">Buscar período o número<input id="demo-q" type="search" placeholder="128, nov, propuesta"></label>
+<label for="demo-q" style="max-width:260px">Buscar producto o código<input id="demo-q" type="search" placeholder="BATEVOL, NB-201"></label>
 </div>
 <div class="table-demo" style="margin-top:12px">
-<table><caption style="position:absolute;width:1px;height:1px;overflow:hidden">Rendiciones de la sucursal</caption>
-<thead><tr><th scope="col">Rendición</th><th scope="col">Estado</th><th scope="col">Para vos</th><th scope="col">Última acción</th></tr></thead>
+<table><caption style="position:absolute;width:1px;height:1px;overflow:hidden">Productos de la sucursal</caption>
+<thead><tr><th scope="col">Producto</th><th scope="col">Polaridad</th><th scope="col">Disponible</th><th scope="col">Estado</th></tr></thead>
 <tbody>
-<tr style="background:var(--tint);box-shadow:inset 3px 0 0 var(--wine)"><td><a class="mono" href="#componentes" style="text-decoration:underline">#128</a> <span class="muted">· 12 nov 2026 → 12 dic 2026</span></td><td><span class="pill wine">Propuesta a la sucursal</span></td><td><span class="tag frozen">Espera tu decisión</span></td><td class="muted">15 dic · 18:05</td></tr>
-<tr><td><span class="mono">#127</span> <span class="muted">· 12 oct 2026 → 12 nov 2026</span></td><td><span class="pill">Cerrada</span></td><td><span class="tag frozen">Espera tu decisión · Corrección pendiente</span></td><td class="muted">14 dic · 10:20</td></tr>
-<tr><td><span class="mono">#125</span> <span class="muted">· 12 ago 2026 → 12 sep 2026</span></td><td><span class="pill short">Devuelta por la sucursal</span></td><td class="muted">En el Almacén</td><td class="muted">13 dic · 09:10</td></tr>
-<tr><td><span class="mono">#124</span> <span class="muted">· 12 jul 2026 → 12 ago 2026</span></td><td><span class="pill">Cerrada</span></td><td class="muted">Sin acciones</td><td class="muted">12 ago · 11:02</td></tr>
+<tr style="background:var(--tint);box-shadow:inset 0 0 0 1px var(--wine)"><td><span class="doc-code">NB-201</span> <span class="muted">· Batería 12V 75Ah</span></td><td><span class="polarity">L</span></td><td class="num">33</td><td><span class="pending-status">En stock</span></td></tr>
+<tr><td><span class="doc-code">NB-204</span> <span class="muted">· Batería 12V 60Ah</span></td><td><span class="polarity">R</span></td><td class="num">12</td><td><span class="pending-status status-received">Recibida</span></td></tr>
+<tr><td><span class="doc-code">GAR-000123</span> <span class="muted">· Garantía en revisión</span></td><td><span class="polarity">L</span></td><td class="num">0</td><td><span class="receipt-discrepancy shortage">Faltante</span></td></tr>
+<tr><td><span class="doc-code">NB-209</span> <span class="muted">· Batería 12V 100Ah</span></td><td><span class="polarity">R</span></td><td class="num">4</td><td><span class="pending-status status-rejected">Sin stock</span></td></tr>
 </tbody></table>
 </div>
-<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;background:var(--page);border:1px solid var(--border);border-radius:4px;margin-top:8px;font-size:12px;color:var(--muted)"><span>Mostrando <b>1–25</b> de <b>128</b> rendiciones</span><div class="row" style="margin:0;gap:6px;align-items:center"><label for="demo-size" style="display:flex;align-items:center;gap:6px;letter-spacing:0;text-transform:none;font-weight:500">Por página<select id="demo-size" style="min-height:36px;width:auto;padding:4px 8px"><option>25</option><option>50</option><option>100</option></select></label><button type="button" style="min-height:36px">Página anterior</button><span class="pill wine">1</span><button type="button" style="min-height:36px">Siguiente página</button></div></div>
-<p class="muted">Tabla de altura fija 44px por fila, cabecera pegajosa, cifras tabulares, sin celdas partidas; la fila que espera tu decisión lleva filete vino y la píldora <code>Espera tu decisión</code>.</p>
+<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;background:var(--page);border:1px solid var(--border);border-radius:4px;margin-top:8px;font-size:12px;color:var(--muted)"><span>Mostrando <b>1–25</b> de <b>128</b> productos</span><div class="row" style="margin:0;gap:6px;align-items:center"><label for="demo-size" style="display:flex;align-items:center;gap:6px;letter-spacing:0;text-transform:none;font-weight:500">Por página<select id="demo-size" style="min-height:36px;width:auto;padding:4px 8px"><option>25</option><option>50</option><option>100</option></select></label><button type="button" style="min-height:36px">Página anterior</button><span class="current-page" style="display:inline-flex;align-items:center;justify-content:center;padding:7px 11px;background:var(--wine);color:white;font-weight:700;border-radius:3px">1</span><button type="button" style="min-height:36px">Siguiente página</button></div></div>
+<p class="muted">Table head 40px, rows 44px, numeric cells right-aligned with tabular numerals and dense rows never wrap. The active row uses <code>--tint</code> with the wine inner ring; the pager current page is the wine tile.</p>
 </div>
 <div class="demo">
-<h3>Bandeja de saldos, pestañas y decisión de sucursal</h3>
-<div class="bandgrid" role="group" aria-label="Saldos de la rendición">
-<button type="button" class="bandcell" aria-pressed="true" style="border:0;border-radius:0;text-align:left;min-height:44px;background:var(--tint);box-shadow:inset 0 0 0 1px var(--wine)"><small>Caja operativa</small><b class="neg">− Bs 35,00</b><em>contada 6.980,00 · esperada 7.015,00</em></button>
-<button type="button" class="bandcell" aria-pressed="false" style="border:0;border-radius:0;text-align:left;min-height:44px"><small>Fondo de compras</small><b class="neg">− Bs 4,00</b><em>contado 375,00 · esperado 379,00</em></button>
-<button type="button" class="bandcell" aria-pressed="false" style="border:0;border-radius:0;text-align:left;min-height:44px"><small>Materiales</small><b class="warn" style="font-size:16px">2 cuentas con diferencia</b><em>baterías usadas −1 · chatarra −4,300 kg</em></button>
+<h3>Seam band, tabs and decision</h3>
+<div class="seam" role="group" aria-label="Lecturas de caja">
+<div><span>Caja operativa</span><strong class="lead-value">Bs 6.980,00</strong><small>contada · esperada Bs 7.015,00</small></div>
+<div><span>Fondo de compras</span><strong>Bs 375,00</strong><small>esperado Bs 379,00</small></div>
+<div><span>Materiales</span><strong>2 cuentas</strong><small>con diferencia</small></div>
+<div><span>Diferencia</span><strong style="color:#991515">− Bs 39,00</strong><small>bs 35,00 + Bs 4,00</small></div>
 </div>
-<div class="tabs" role="tablist" aria-label="Rendición" style="margin-top:10px">
-<button type="button" role="tab" aria-selected="true">Caja <span class="tag warn">2 con diferencia</span></button>
-<button type="button" role="tab" aria-selected="false">Chatarra</button>
-<button type="button" role="tab" aria-selected="false">Correcciones</button>
+<div class="purchases-tabs" role="tablist" aria-label="Compras" style="margin-top:12px;border-bottom:1px solid var(--border)">
+<button type="button" role="tab" aria-selected="true">Recibidas <span class="count">12</span></button>
+<button type="button" role="tab" aria-selected="false">Por recibir <span class="count">3</span></button>
 </div>
-<div class="row" style="align-items:flex-start;margin-top:12px">
-<div style="flex:1 1 320px;display:grid;gap:8px">
-<strong>Tu decisión</strong>
-<p class="muted" style="margin:0">Podés aceptar y cerrar, o rechazar y explicar qué está mal. El Almacén corrige y vuelve a proponer las veces que haga falta.</p>
-<button type="button" class="primary">Aceptar y cerrar la rendición</button>
-<button type="button" class="demo-focus" style="border-color:#FFDAD6;color:#991515;font-weight:600;justify-content:flex-start">Rechazar la propuesta</button>
-<small style="color:var(--muted)">El rechazo pide motivo obligatorio en un modal de confirmación.</small>
-</div>
-<div style="flex:1 1 280px;background:#FFF0F0;border:1px solid #FFDAD6;border-radius:4px;padding:12px;display:grid;gap:8px">
-<label for="demo-motive" style="color:#991515">Motivo del rechazo</label>
-<textarea id="demo-motive" style="min-height:84px;border-color:#CCAAAA" placeholder="Escribí qué está mal: sin motivo no se puede rechazar."></textarea>
-<button type="button" disabled>Enviar rechazo al Almacén</button>
-</div>
-</div>
-<p class="muted">Los tres saldos son botones de 44px que llevan a la pestaña de su cuenta; la pestaña activa lleva barra inferior vino; el rechazo usa <code>#991515</code> / <code>#FFDAD6</code> y se deshabilita sin motivo.</p>
-</div>
-<div class="demo">
-<h3>Banda de costura, figura presionada, píldoras, código y solo lectura</h3>
-<div class="seam"><div><span>En curso</span><strong>3</strong><small>casos abiertos</small></div><div class="pressed"><span>Esperando al Almacén</span><strong>2</strong><small>presionada</small></div><div><span>Listos para entregar</span><strong style="color:var(--wine)">1</strong><small>cifra caliente</small></div><div><span>Cerrados hoy</span><strong>4</strong><small>4 casos</small></div></div>
-<div class="row"><span class="pill">Sin abrir</span><span class="pill wine">En el Almacén</span><span class="pill ok">Entregada</span><span class="pill warn">Diferencia</span><span style="border:1px solid var(--border);border-radius:999px;background:#FFFFFF;color:var(--muted);font-size:12px;padding:4px 11px;white-space:nowrap">Solo lectura</span></div>
-<div class="row"><button type="button" style="min-height:32px;padding:4px 8px;border:1px solid var(--border);border-radius:3px" class="mono">GAR-000123</button><span class="mono">C-2-000003</span></div>
-<p class="muted">El separador es <code>gap:1px</code> sobre <code>--border</code>: ninguna celda dibuja su propio borde. La celda presionada lleva <code>--tint</code> y anillo vino de 2px; el código de documento va en monoespaciada.</p>
-</div>
-<div class="demo">
-<h3>Totales, elección presionada y leyenda de teclado</h3>
-<dl class="totals"><div><dt>Líneas</dt><dd>3</dd></div><div><dt>Unidades</dt><dd style="font-size:24px;font-weight:700;letter-spacing:-.02em">7</dd></div></dl>
 <div class="row" style="margin-top:12px">
-<button type="button" aria-pressed="true" style="display:grid;gap:4px;text-align:left;min-height:44px;padding:12px 14px;border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)"><strong style="color:var(--wine);font-size:13.5px">BATEVOL</strong><span class="muted">33 productos · Baterías</span></button>
-<button type="button" aria-pressed="false" style="display:grid;gap:4px;text-align:left;min-height:44px;padding:12px 14px"><strong style="font-size:13.5px">DISTRIBUIDORA NORTE</strong><span class="muted">18 productos · Baterías y otros</span></button>
-<button type="button" disabled style="display:grid;gap:4px;text-align:left;min-height:44px;padding:12px 14px"><strong style="font-size:13.5px">DISTRIBUIDORA SUR</strong><span class="muted">0 productos</span></button>
-<span class="muted">Sin productos asignados: no puede recibir un ingreso.</span>
+<button type="button" class="primary">Aceptar la transferencia</button>
+<button type="button" class="transfer-reject">Rechazar la transferencia</button>
+<button type="button" class="transfer-reject-confirm">Confirmar rechazo</button>
 </div>
-<div class="legend" style="margin-top:12px"><div><kbd>/</kbd> enfocar la búsqueda</div><div><kbd>L</kbd> agregar polaridad L</div><div><kbd>R</kbd> agregar polaridad R</div><div><kbd>↑</kbd><kbd>↓</kbd> mover la selección</div><div><kbd>Supr</kbd> quitar la última línea</div><div><kbd>Ctrl</kbd>+<kbd>Enter</kbd> confirmar</div></div>
+<p class="muted">The band is a 4-column <code>gap:1px</code> grid over <code>--border</code>: no cell draws its own card edge. Tabs use a 2px wine bottom border; destructive actions use <code>#991515</code> / <code>#CCAAAA</code> and the confirm fill is <code>#BA1A1A</code>.</p>
 </div>
 <div class="demo">
-<h3>Overlay: selector de período con búsqueda y drawer de corrección</h3>
+<h3>Metrics figures, pressed choice and totals</h3>
+<div class="figgrid">
+<div class="figcell"><span>Ventas</span><strong>Bs 48.320,00</strong><small>12 operaciones</small></div>
+<div class="figcell"><span>Ticket promedio</span><strong>Bs 4.026,67</strong><small>por venta</small></div>
+<div class="figcell"><span>Unidades</span><strong>27</strong><small>3 líneas</small></div>
+<div class="figcell"><span>Efectivo</span><strong style="color:#047857">Bs 35.000,00</strong><small>resto por transferencia</small></div>
+</div>
+<div class="stock-kind-step" style="margin-top:12px">
+<button type="button" class="stock-kind-choice" aria-pressed="true"><span class="stock-kind-dot" aria-hidden="true"></span><span><strong>Baterías</strong><span>33 productos · el tipo del ingreso</span></span></button>
+<button type="button" class="stock-kind-choice" aria-pressed="false"><span class="stock-kind-dot" aria-hidden="true"></span><span><strong>Otros productos</strong><span>18 productos · ferretería y accesorios</span></span></button>
+</div>
+<div class="row" style="margin-top:12px"><dl class="totals"><div><dt>Líneas</dt><dd>3</dd></div><div><dt>Unidades</dt><dd style="font-size:24px;font-weight:700;letter-spacing:-.02em">7</dd></div><div><dt>Total</dt><dd style="color:var(--wine);font-weight:700">Bs 7.015,00</dd></div></dl></div>
+<p class="muted">Figures are separated by hairlines, not nested cards; the pressed kind keeps the white surface, adds the wine border and inner ring, and fills the 16px dot with a 3px white inner ring. Totals use uppercase muted labels and tabular values.</p>
+</div>
+<div class="demo">
+<h3>Overlay: decision and review modals</h3>
 <div class="overlay-demo">
-<div class="modalcard" role="dialog" aria-modal="true" aria-label="Elegir período">
-<strong style="font-size:18px">Elegir período</strong>
-<p class="muted" style="margin:0">Caja y Métricas · Sopocachi. 94 períodos publicados; la búsqueda filtra por nombre, desde o hasta.</p>
-<label for="demo-period-q">Buscar período<input id="demo-period-q" type="search" placeholder="Rendición #, desde, hasta" autocomplete="off" class="demo-focus"></label>
-<div class="scroll-list" role="listbox" aria-label="Períodos publicados">
-<button type="button" aria-current="true"><span>En curso · desde el corte del 12 nov 2026</span><span class="mono">actual</span></button>
-<button type="button"><span>Rendición #128 · 12 nov 2026 → 12 dic 2026</span><span class="pill ok">Cerrada</span></button>
-<button type="button"><span>Rendición #127 · 12 oct 2026 → 12 nov 2026</span><span class="pill">Cerrada</span></button>
-<button type="button"><span>Rendición #126 · 12 sep 2026 → 12 oct 2026</span><span class="pill">Cerrada</span></button>
-<button type="button"><span>Todo el historial</span><span class="pill">Historial</span></button>
+<div class="modalcard" role="dialog" aria-modal="true" aria-label="Rechazar la transferencia">
+<strong style="font-size:18px">Rechazar la transferencia</strong>
+<p class="muted" style="margin:0">Sucursal Centro · 7 unidades · destino Sucursal Norte</p>
+<label for="demo-motive">Motivo del rechazo</label>
+<textarea id="demo-motive" placeholder="Escribí qué está mal: sin motivo no se puede rechazar."></textarea>
+<div class="row" style="margin:0;justify-content:flex-end"><button type="button">Cancelar</button><button type="button" class="transfer-reject-confirm">Confirmar rechazo</button></div>
 </div>
-<div class="row" style="justify-content:space-between;margin:0"><small class="muted">Mostrando 5 de 94 · ↑↓ para mover, Enter para elegir</small><div class="row" style="margin:0;gap:8px"><button type="button">Cancelar</button><button type="button" class="primary">Ver período</button></div></div>
+<div class="reviewcard" role="dialog" aria-modal="true" aria-label="Revisión de la transferencia">
+<strong style="font-size:18px">Revisión de la transferencia</strong>
+<p class="muted" style="margin:0">TR-2026-0048 · Sucursal Centro → Sucursal Norte</p>
+<div class="scroll-list" role="listbox" aria-label="Detalle de la transferencia">
+<button type="button" aria-current="true"><span>Batería 12V 75Ah · L</span><span>4 unidades</span></button>
+<button type="button"><span>Batería 12V 60Ah · R</span><span>3 unidades</span></button>
 </div>
-<div class="drawercard" role="dialog" aria-modal="true" aria-label="Corregir el movimiento 482">
-<div style="display:flex;justify-content:space-between;gap:12px"><div><strong style="font-size:18px">Corregir el movimiento #482</strong><p class="muted" style="margin:4px 0 0">Caja · Sopocachi · En curso</p></div><button type="button" aria-label="Cerrar" style="min-width:44px;padding:0 10px">×</button></div>
-<dl class="totals" style="display:grid;gap:6px;margin:0"><div style="display:flex;justify-content:space-between;font-size:13px"><dt>Movimiento</dt><dd>Gasto · Bs 35,00</dd></div><div style="display:flex;justify-content:space-between;font-size:13px"><dt>Queda por corregir</dt><dd>Bs 35,00 de Bs 35,00</dd></div></dl>
-<label for="demo-corr-amount">Monto de la corrección<input id="demo-corr-amount" inputmode="decimal" placeholder="35,00"></label>
-<label for="demo-corr-reason">Motivo de la corrección<textarea id="demo-corr-reason" style="min-height:76px" placeholder="Se cargó dos veces el flete del proveedor."></textarea></label>
-<p class="muted" style="margin:0">El movimiento original no se edita: se responde con otro del signo contrario y el tope es lo que todavía falta corregir.</p>
-<div class="row" style="margin:0;justify-content:flex-end"><button type="button">Cancelar</button><button type="button" class="primary">Registrar corrección</button></div>
+<dl class="totals" style="display:grid;gap:6px;margin:0"><div style="display:flex;justify-content:space-between;font-size:13px"><dt>Total</dt><dd>7 unidades</dd></div><div style="display:flex;justify-content:space-between;font-size:13px"><dt>Estado</dt><dd><span class="pending-status">Por recibir</span></dd></div></dl>
+<div class="row" style="margin:0;justify-content:flex-end"><button type="button">Cancelar</button><button type="button" class="primary">Enviar transferencia</button></div>
 </div>
 </div>
-<p class="muted">El selector de período y el drawer usan las primitivas de <code>overlay.css</code> (modal 400px / drawer 440px, backdrop <code>rgb(36 33 36 / 45%)</code>, foco atrapado, Escape y retorno del foco; a 767px pasan a pantalla completa).</p>
+<p class="muted">The decision modal is 6px radius with <code>0 16px 48px rgb(0 0 0 / 20%)</code> over <code>rgb(36 33 36 / 45%)</code>; the review modal is 12px radius with <code>0 20px 50px #24212433</code>. Both keep 44px actions and focus returns to the trigger when closed.</p>
 </div>
 <div class="demo">
-<h3>Cáscara de escritorio</h3>
-<div class="shell"><nav aria-label="Navegación de muestra"><p>Rendición de cuentas</p><span>Inventario</span><span>Transferencias</span><span>Ingresos</span><span>Punto de venta</span><span>Compras</span><span>Caja</span><span>Métricas</span></nav><section><h4>Rendición de cuentas · Sopocachi</h4><p class="muted">Barra superior 56px · sidebar 240px · contenido 80px 24px 24px 40px · paneles blancos con borde decorativo y sombra de reposo. La sucursal ve sólo sus pantallas; Rendiciones del almacén queda del otro lado.</p><div class="row" style="margin:0;gap:8px"><span class="tag frozen">Propuesta a la sucursal</span><span class="tag">Sucursal congelada</span></div></section></div>
+<h3>Desktop and mobile shell</h3>
+<div class="shell-wrap">
+<div class="shell"><nav aria-label="Navegación de muestra"><p>Punto de venta</p><span>Inventario</span><span>Transferencias</span><span>Ingresos</span><span>Venta en curso</span><span>Compras</span><span>Caja</span><span>Métricas</span></nav><section><h4>Punto de venta · Sucursal Centro</h4><p class="muted">Top bar 56px · sidebar 240px · main padding 80px 24px 24px 40px · white panels with decorative border and rest shadow. Branch screens show only their own destinations; the warehouse office stays on the other side.</p><div class="row" style="margin:0;gap:8px"><span class="stock-chip">Venta en curso</span><span class="badge">Sucursal Centro</span></div></section></div>
+<div class="mobile-frame" role="group" aria-label="Vista móvil de sucursal">
+<div class="mobile-head"><div><strong>Punto de venta</strong><br><small class="muted">Sucursal Centro</small></div><span class="badge">3 líneas</span></div>
+<div class="mobile-body">
+<div class="product-card"><header><h5>Batería 12V 75Ah</h5><span class="polarity">L</span></header><div style="padding:12px"><div class="variant"><div class="variant-top"><span class="polarity-label">Polaridad <span class="polarity">L</span></span><span class="quantity"><span class="available">33</span><small>disponible</small></span></div><div class="variant-bottom"><span>Precio unit.</span><b>Bs 1.180,00</b></div></div></div></div>
+<p class="muted" style="margin:0">390px max · mobile header sticky over the column · product cards 8px radius · variant rows <code>#F8F6F466</code> · controls 44px.</p>
 </div>
-<h2>Contraste medido</h2>
-<table><thead><tr><th scope="col">Par</th><th scope="col">Razón</th><th scope="col">Lectura</th></tr></thead><tbody>
-<tr><td>ink sobre surface</td><td>15,9:1</td><td>cuerpo</td></tr>
-<tr><td>muted sobre surface</td><td>5,89:1</td><td>texto secundario, AA</td></tr>
-<tr><td>muted sobre page</td><td>5,46:1</td><td>rótulos sobre lienzo</td></tr>
-<tr><td>wine sobre surface</td><td>10,0:1</td><td>acción y navegación activa</td></tr>
-<tr><td>surface sobre wine</td><td>10,0:1</td><td>etiqueta del botón principal</td></tr>
-<tr><td>approved-ink sobre approved-bg</td><td>6,57:1</td><td>etiqueta Aplicado</td></tr>
-<tr><td>disabled-ink sobre disabled-bg</td><td>6,36:1</td><td>etiqueta deshabilitada</td></tr>
-<tr><td>warning-ink sobre warning-bg</td><td>6,37:1</td><td>aviso de diferencia</td></tr>
-<tr><td>border sobre surface</td><td>1,35:1</td><td>solo divisor decorativo</td></tr>
+<nav class="bottom-nav-demo" aria-label="Navegación móvil de muestra"><a href="#componentes" aria-current="page">Venta</a><a href="#componentes">Inventario</a><a href="#componentes">Ingresos</a><a href="#componentes">Más</a></nav>
+</div>
+</div>
+</div>
+
+<h2>Measured contrast</h2>
+<table><thead><tr><th scope="col">Pair</th><th scope="col">Ratio</th><th scope="col">Reading</th></tr></thead><tbody>
+<tr><td>ink on surface</td><td>15.9:1</td><td>body text</td></tr>
+<tr><td>muted on surface</td><td>5.89:1</td><td>secondary text, passes AA</td></tr>
+<tr><td>muted on page</td><td>5.46:1</td><td>quiet labels on canvas</td></tr>
+<tr><td>muted on tint</td><td>4.95:1</td><td>quiet labels on selected surfaces, passes AA</td></tr>
+<tr><td>wine on surface</td><td>10.0:1</td><td>primary text and active navigation</td></tr>
+<tr><td>surface on wine</td><td>10.0:1</td><td>primary button label</td></tr>
+<tr><td>approved-ink on approved-bg</td><td>6.57:1</td><td>approved state label</td></tr>
+<tr><td>disabled-ink on disabled-bg</td><td>6.36:1</td><td>disabled label</td></tr>
+<tr><td>warning-ink on warning-bg</td><td>6.37:1</td><td>difference or warning notice</td></tr>
+<tr><td>received-ink on received-bg</td><td>5.21:1</td><td>received status</td></tr>
+<tr><td>reject-ink on surface</td><td>8.49:1</td><td>destructive action</td></tr>
+<tr><td>border on surface</td><td>1.42:1</td><td>decorative divider only, never a control boundary</td></tr>
+<tr><td>disabled-border on disabled-bg</td><td>2.08:1</td><td>disabled control outline</td></tr>
 </tbody></table>
-<footer>Luson · sistema visual sincronizado el 2026-12-19 · 32 hojas CSS, 14 468 líneas. Sin URLs externas, sin fuentes descargadas, sin imágenes. Movimiento desactivado con <code>prefers-reduced-motion</code>.</footer>
+<footer>Luson · visual system synced 2026-12-22 · one design source <code>apps/web/src/style.css</code> (1 339 lines) · no external URLs, no downloaded fonts, no images. Motion declarations: 0; the artboard keeps a reduced-motion guard for any motion added later.</footer>
 </main>
 </body></html>

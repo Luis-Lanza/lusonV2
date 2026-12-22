@@ -1,0 +1,49 @@
+# Rediseño visual del carril «Venta en curso» de Punto de venta (sucursal)
+
+Estado: en curso. Alcance: el panel «Venta en curso» (carrito/rail) de `#/ventas` de sucursal, en escritorio y angosto. Catálogo, historial de ventas, papel/PDF y comportamiento de dominio quedan intactos.
+
+## Specs
+
+S1. Alcance (L1), verbatim: «en punto de venta en una sucursal el carrito/sibar donde se colocan los productos se ve asi:». Es el panel «Venta en curso» de Punto de venta de sucursal (`apps/web/src/features/pos/PointOfSale.tsx`, carril `.pos-rail-body` en `apps/web/src/style.css`).
+
+S2. La barra de scroll no tapa la UI (L1), verbatim: «mira, la barra del scroll tapa parte de la ui», sobre la captura donde la barra del carril se superpone al precio y a los bordes de las tarjetas. El carril del carrito no puede tapar ni recortar contenido: el patrón de referencia es el rail de la cotización de proformas (`design/proformas-sucursal/01-tabla-densa-con-rail.html`), con scroll contenido dentro del carril.
+
+S3. El control de serie debe parecer clickeable (L1), verbatim: «ademas esto que es un boton donde sale 1 unidad - 12 meses-- no parece boton para clickear». La fila/botón que hoy muestra «1 unidad · 12 meses · 0 de 1 con serie ▸» es un control desplegable y tiene que verse y sentirse como tal (forma de botón, estados hover/foco/abierto, jerarquía y copia claras), conservando su función actual de capturar series/garantía.
+
+S4. Adaptar la tarjeta de línea de proformas a Punto de venta (L1), verbatim: «por ejemplo en proformas si esta bien pensado, se que tiene menos componentes, pero me gusta la idea hay que adaptarla tambien a punto de venta». La tarjeta de línea de la cotización (producto + precio arriba, controles `−`/`+` de cantidad, `PRECIO UNIT.`, `Quitar`, `Mínimo autorizado` debajo, contador de líneas en la cabecera y nota del carril al pie) es la idea a adoptar y adaptar a los componentes extra que tiene POS (series/garantía, polaridad/marca según línea, etc.).
+
+S5. Direcciones de diseño primero (L2), verbatim: «Direcciones de diseño primero». Se dibujan tres direcciones distintas en `design/punto-de-venta-carrito/` sobre `design/system.md`; ninguna implementación toca código de la app hasta que el humano elija una dirección, y las demás quedan alternativas.
+
+S6. Artboards autocontenidos con tokens del sistema (L2 y skill design): cada artboard usa sólo tokens y reglas de `design/system.md`, es autocontenido (CSS/JS/SVG inline, fuentes del sistema, ninguna URL externa), con contenido realista en español, a 1440 y a 390.
+
+S7. Comportamiento de dominio intacto: series/garantía, precios editables, mínimo autorizado, quitar línea, cantidades, totales, moneda, estados de envío y "pendiente/confirmado" existentes siguen exactamente igual; sólo cambia la UI del carril (marcado, estilos y tests de UI). El catálogo, el historial de ventas, los PDF y la API no cambian.
+
+S8. Sincronizar el sistema de diseño (L2), verbatim: «Sí, sincronizalo primero». `design/system.md` está viejo respecto de `apps/web/src/style.css`: se regeneran `design/system.md` y `design/system.html` desde la fuente actual antes de diseñar.
+
+## Tasks
+
+| ID | Specs | Route | Commit |
+|----|-------|-------|--------|
+| T1 | — | parent (tracking): este documento + espejo Engram + todo | en este documento |
+| T2 | S8 | writer `gentle-ai-worker`: sincronizar `design/system.md` y `design/system.html` desde `apps/web/src/style.css` | pendiente |
+| T3 | S5, S6 | writer `gentle-ai-worker`: direcciones 01–03 + `design.json` en `design/punto-de-venta-carrito/` | pendiente |
+| T4 | S1–S4, S7 | writer `gentle-ai-worker`: implementación de la dirección elegida en `PointOfSale.tsx` + `style.css` + tests web | pendiente |
+| T5 | S1–S8 | verificación independiente + cierre | pendiente |
+
+## Log
+
+L1. Humano, verbatim:
+
+«perfecto!
+
+quiero continuar arreglando temas de UI. 
+
+en punto de venta en una sucursal el carrito/sibar donde se colocan los productos se ve asi:
+
+[Image #1]   mira, la barra del scroll tapa parte de la ui, [Image #2] ademas esto que es un boton donde sale 1 unidad - 12 meses-- no parece boton para clickear. 
+
+[Image #3] por ejemplo en proformas si esta bien pensado, se que tiene menos componentes, pero me gusta la idea hay que adaptarla tambien a punto de venta. 
+
+quiero que me digas si me entiendes»
+
+L2. Humano, respuestas a las dos decisiones previas al arranque: design system «Sí, sincronizalo primero»; enfoque «Direcciones de diseño primero». Antes de eso, el humano aprobó arrancar con «perfecto arranquemos!» tras el resumen de entendimiento (los tres puntos: scroll que tapa la UI, control de serie que no parece botón, adoptar la tarjeta de línea de proformas).
