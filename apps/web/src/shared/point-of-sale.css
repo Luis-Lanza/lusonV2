@@ -16,6 +16,7 @@
 .pos-tag { display: inline-block; flex-shrink: 0; padding: 4px 8px; background: var(--page);
   border: 1px solid var(--border); border-radius: 3px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .pos-tag.ok { background: #ECFDF5; border-color: #A7F3D0; color: #047857; }
+.pos-tag.warn { background: #FFFBEF; border-color: #E8CF86; color: #805400; }
 .pos-tag.short { background: #FFF0F0; border-color: #FFDAD6; color: #991515; }
 .pos-chip { display: inline-block; flex-shrink: 0; padding: 3px 10px; background: var(--tint); border-radius: 999px;
   color: var(--wine); font-size: 11.5px; font-weight: 600; }
@@ -111,31 +112,81 @@
   max-height: calc(100vh - 96px); overflow: hidden;
 }
 .point-of-sale:not(.wholesale-sale) .pos-cart > .pos-panel {
-  display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto;
+  display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; padding: 12px;
   min-height: 0; min-width: 0; max-height: 100%; overflow: hidden;
 }
-.point-of-sale:not(.wholesale-sale) .pos-cart > .pos-panel > h2 { flex: 0 0 auto; }
+.point-of-sale:not(.wholesale-sale) .pos-cart > .pos-panel > h2,
+.point-of-sale:not(.wholesale-sale) .pos-cart > .pos-panel > .pos-rail-head { flex: 0 0 auto; }
+/* Direction 01 · rail head: the line tag lives inside the heading beside the units chip. */
+.pos-rail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; min-width: 0; }
+.pos-rail-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-size: 18px; line-height: 1.5; }
 /* The sticky rail opens a stacking context: while its unit drawer is open, raise the rail
    above the fixed application header so the drawer backdrop and controls receive the pointer. */
 .pos-cart:has(> .ui-overlay-backdrop) { z-index: 61; }
-.pos-lines { display: grid; gap: 0; }
-.pos-line { display: grid; gap: 6px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
-.pos-line:last-child { border-bottom: 0; }
-/* Direction B · compact rail lines: the summary row is the only way into the unit drawer. */
-.pos-line-compact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
-.pos-line-qty { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 11px;
-  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.pos-line-qty-value { width: 48px; min-height: 34px; padding: 4px 8px; border-color: var(--border);
-  border-radius: 4px; background: var(--page); color: #242124; font-size: 12px; text-align: center;
-  font-variant-numeric: tabular-nums; }
+/* Direction 01 · proformas line card adapted to POS: white cards on the rail lane. */
+.pos-lines { display: grid; margin: 0; padding: 0; list-style: none; gap: 8px; }
+.pos-line { display: grid; gap: 4px; padding: 8px; background: #FFFFFF;
+  border: 1px solid var(--border); border-radius: 4px; min-width: 0; }
+.pos-line-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; }
+.pos-line-id { min-width: 0; }
+.pos-line-head strong { display: block; font-size: 13px; font-weight: 600; line-height: 18px; overflow-wrap: anywhere; }
+.pos-line-head small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.pos-line-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 2px;
+  color: var(--muted); font-size: 11px; line-height: 16px; }
+.pos-line-total { font-size: 13px; font-weight: 600; line-height: 18px; white-space: nowrap; }
 .pos-line-unit-marks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
-.pos-line-unit-mark { padding: 3px 6px; background: var(--page); border: 1px solid var(--border);
-  border-radius: 3px; color: var(--muted); font-size: 11px; }
+.pos-line-unit-mark { padding: 2px 6px; background: var(--page); border: 1px solid var(--border);
+  border-radius: 3px; color: var(--muted); font-size: 11px; line-height: 16px; font-weight: 400; }
+.pos-line > .pos-line-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px;
+  align-items: end; min-width: 0; }
+.pos-line > .pos-line-controls[data-open="true"] { display: flex; justify-content: flex-end; }
+.pos-line > .pos-line-controls label { display: grid; gap: 2px; min-width: 0; color: var(--muted);
+  font-size: 10px; font-weight: 600; line-height: 14px; letter-spacing: .04em; text-transform: uppercase; }
+.pos-line > .pos-line-controls input { min-height: 44px; padding: 6px 6px; border-radius: 4px;
+  border-color: var(--muted); color: #242124; font-size: 12px; font-weight: 400; letter-spacing: 0;
+  text-align: right; text-transform: none; font-variant-numeric: tabular-nums; }
+.pos-line .pos-qty { display: flex; align-items: center; gap: 4px; }
+.pos-line .pos-qty button { min-width: 44px; min-height: 44px; padding: 0; border-color: var(--muted);
+  border-radius: 4px; color: #242124; font-size: 14px; line-height: 16px; }
+.pos-line .pos-qty input { width: 44px; min-height: 44px; padding: 0; text-align: center;
+  border-radius: 4px; font-size: 12px; }
+.pos-line .pos-remove { min-height: 44px; padding: 4px 8px; border-color: var(--muted); color: var(--muted);
+  font-size: 12px; border-radius: 4px; }
+/* The series control is a real button: border, hover, expanded state and visible affordance. */
 .pos-line-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
-  min-height: 44px; padding: 6px 8px; border: 0; border-top: 1px dashed var(--border); border-radius: 0;
-  background: transparent; color: var(--wine); font-size: 11.5px; font-weight: 600; text-align: left; }
-.pos-line-summary:not(:disabled):hover { background: var(--tint); }
-.pos-line-chevron { flex-shrink: 0; font-size: 11px; line-height: 1; }
+  min-height: 44px; padding: 4px 8px 4px 10px; border: 1px solid var(--muted); border-radius: 4px;
+  background: #FFFFFF; color: #242124; font-size: 12px; font-weight: 600; text-align: left; }
+.pos-line-summary:not(:disabled):hover { background: var(--tint); border-color: var(--wine); }
+.pos-line-summary[aria-expanded="true"] { background: var(--tint); border-color: var(--wine);
+  box-shadow: inset 0 0 0 1px var(--wine); }
+.pos-line-summary-main { display: grid; gap: 0; min-width: 0; }
+.pos-line-kicker { color: var(--wine); font-size: 10px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; line-height: 14px; }
+.pos-line-summary-text { color: #242124; font-size: 12px; font-weight: 600; line-height: 16px;
+  overflow-wrap: anywhere; }
+.pos-line-summary-side { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.pos-line-summary .pos-tag { padding: 2px 6px; }
+.pos-line-chevron { display: inline-flex; align-items: center; justify-content: center; width: 24px;
+  height: 24px; border-radius: 999px; background: var(--tint); color: var(--wine);
+  font-size: 11px; line-height: 14px; flex-shrink: 0; }
+.pos-line-summary[aria-expanded="true"] .pos-line-chevron { background: var(--wine); color: #FFFFFF; }
+/* The other-product line carries the quantity-billed note instead of a series control. */
+.pos-line-kind { padding: 0; border: 0; background: transparent; color: inherit; }
+.pos-line-kind:not(:disabled):hover { background: transparent; border-color: transparent; }
+.pos-line-kind[aria-expanded="true"] { background: transparent; border-color: transparent; box-shadow: none; }
+.pos-line-kind .pos-kind-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px; flex: 1 1 auto; min-height: 44px; padding: 6px 10px; background: var(--page);
+  border: 1px dashed var(--border); border-radius: 4px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.pos-kind-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px; min-height: 44px; padding: 6px 10px; background: var(--page);
+  border: 1px dashed var(--border); border-radius: 4px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.pos-line-kind:not(:disabled):hover .pos-kind-note { background: var(--tint); border-color: var(--wine); }
+.pos-line-kind[aria-expanded="true"] .pos-kind-note { background: var(--tint); border-color: var(--wine);
+  box-shadow: inset 0 0 0 1px var(--wine); }
+.pos-line-floor { font-size: 11px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.pos-line-adjusted { color: #805400; font-weight: 600; }
 /* The unit-editing drawer from artboard 05, built on the shared overlay primitive. */
 .pos-unit-drawer .ui-drawer-body { gap: 12px; }
 .pos-drawer-tags { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -147,9 +198,6 @@
 .pos-unit-drawer .pos-unit { grid-template-columns: minmax(0, 1fr) minmax(0, 96px); }
 .pos-unit-drawer .pos-unit input, .pos-unit-drawer .pos-line-bulk input { min-height: 44px; }
 .pos-unit-drawer .pos-line-bulk button { min-height: 44px; }
-.pos-line-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.pos-line-head strong { font-size: 13px; }
-.pos-line-head small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .pos-num { font-weight: 600; font-variant-numeric: tabular-nums; }
 .pos-line-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end; }
 .pos-line label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 12px; }
@@ -185,10 +233,16 @@
 .pos-grand { font-size: 20px; font-weight: 700; color: var(--wine); }
 /* Payment, customer and charge blocks of the artboard's rail: three methods,
    a two-column client and the confirmation summary. */
+/* Direction 01 · the rail scroll lives in its own lane: the gutter is reserved and the thin
+   scrollbar never covers prices, controls or card edges. */
 .pos-rail-body { display: grid; gap: 12px; min-width: 0; min-height: 0; flex: 1 1 auto;
-  align-content: start; overflow-y: auto; overflow-x: hidden; }
-.pos-rail-foot { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border);
+  align-content: start; overflow-y: auto; overflow-x: hidden; padding: 8px 12px 8px 8px;
+  background: var(--page); border: 1px solid var(--border); border-radius: 4px;
+  scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--muted) var(--page); }
+.pos-rail-body:focus-visible { outline: 2px solid var(--wine); outline-offset: 3px; }
+.pos-rail-foot { display: grid; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border);
   min-width: 0; flex: 0 0 auto; }
+.pos-rail-foot .pos-status { min-height: 18px; font-size: 12px; line-height: 1.5; }
 .pos-payments { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .pos-payments legend { padding: 0; margin-bottom: 2px; color: var(--muted); font-size: 12px; }
 .pos-payment-methods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -293,7 +347,7 @@
   .pos-layout { grid-template-columns: minmax(0, 1fr); }
   .pos-cart { position: static; max-height: none; overflow: visible; }
   .point-of-sale:not(.wholesale-sale) .pos-cart > .pos-panel { max-height: none; overflow: visible; }
-  .pos-rail-body { flex: none; min-height: auto; overflow: visible; }
+  .pos-rail-body { flex: none; min-height: auto; overflow: visible; scrollbar-gutter: auto; }
 }
 @media (max-width: 767px) {
   .pos-panel { padding: 16px; border-radius: 8px; }
@@ -307,7 +361,7 @@
   .pos-filters label:first-child { grid-column: 1 / -1; }
   .pos-history-filters { grid-template-columns: minmax(0, 1fr); }
   /* A 390px counter stacks the serial and the term of each battery instead of overflowing. */
-  .pos-line-controls { grid-template-columns: minmax(0, 1fr); }
+  .pos-line-controls, .pos-line > .pos-line-controls { grid-template-columns: minmax(0, 1fr); }
   .pos-unit { grid-template-columns: minmax(0, 1fr); }
   .pos-line-bulk { grid-template-columns: minmax(0, 1fr); }
   .sales-detail-inner { padding: 16px; }
@@ -411,15 +465,15 @@
   .pos-line-bulk button, .pos-unit input, .pos-line-summary,
   .pos-filters input, .pos-filters select { min-height: 44px; }
   .pos-qty button { min-height: 44px; min-width: 44px; }
-  .pos-line-qty-value { min-height: 44px; }
   .pos-remove { width: 100%; justify-content: center; }
-  .pos-line-compact { align-items: stretch; }
-  .pos-line-qty { flex: 1 1 auto; }
+  .pos-line > .pos-line-controls .pos-qty { width: 100%; }
+  .pos-line > .pos-line-controls .pos-qty input { flex: 1 1 auto; }
   .pos-line-summary span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .pos-line-head { min-width: 0; }
   .pos-line-head > div { min-width: 0; }
   .pos-line-head strong { overflow-wrap: anywhere; }
   .pos-line-head .pos-num { white-space: nowrap; }
+  .pos-line-kind .pos-line-chevron { margin-right: 4px; }
   .pos-issued { max-width: 100%; }
   .pos-issued-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .pos-issued-actions > * { width: 100%; justify-content: center; }

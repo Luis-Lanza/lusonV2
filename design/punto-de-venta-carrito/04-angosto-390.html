@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Comparación a 390 px de las tres direcciones para el carril «Venta en curso» de Punto de venta: tarjeta de línea, lista compacta con pastilla y documento con bandeja de series.">
+<title>Angosto 390 · Tres direcciones del carril «Venta en curso» · Luson</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  font-family:Inter,sans-serif;color:#242124;background:#F8F6F4;font-size:14px;
+  --wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267;--ink:#242124;--surface:#FFFFFF;--soft-shadow:#2421240D;
+  --ok-bg:#ECFDF5;--ok-ink:#047857;--ok-border:#A7F3D0;
+  --warn-bg:#FFFBEF;--warn-ink:#805400;--warn-border:#E8CF86;
+  --short-bg:#FFF0F0;--short-ink:#991515;--short-border:#FFDAD6;
+  --disabled-bg:#EFEDEF;--disabled-ink:#595459;--disabled-border:#AAA5AA;
+}
+body{margin:0;background:var(--page);color:var(--ink);min-width:280px}
+h1,h2,h3,p,ul,ol,li,fieldset,legend{margin:0}
+fieldset{border:0;padding:0;min-width:0}
+h1{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.5}
+h2{font-size:18px;font-weight:600;line-height:1.5}
+p{line-height:1.5}
+small{color:var(--muted);font-size:11px;line-height:1.5}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:8px 12px;min-height:44px;font-size:13px;line-height:1.5}
+button:hover{background:var(--tint)}
+button.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+button.primary:hover{background:var(--hover)}
+:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+button.primary:focus-visible{outline:2px solid var(--surface);outline-offset:-4px}
+input{padding:6px 8px;background:var(--surface);border:1px solid var(--muted);border-radius:4px;width:100%;min-width:0;min-height:44px;font-size:12px;line-height:1.5}
+label{display:grid;gap:2px;font-size:10px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;min-width:0}
+.board{width:100%;max-width:1440px;margin:0 auto;padding:24px;display:grid;gap:16px}
+.board-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.board-head p{font-size:12px;color:var(--muted);line-height:1.5}
+.frames{display:grid;grid-template-columns:repeat(3,390px);gap:16px;justify-content:center;align-items:start}
+.phone{width:390px;background:var(--page);border:1px solid var(--border);border-radius:8px;overflow:hidden;box-shadow:0 1px 2px var(--soft-shadow);min-width:0}
+.frame-head{display:grid;gap:4px;padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border)}
+.frame-head .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.frame-head strong{font-size:13px;font-weight:600;line-height:1.5}
+.frame-head p{font-size:11px;color:var(--muted);line-height:1.5}
+.m-body{padding:12px 16px}
+.rail-panel{height:calc(100vh - 240px);display:flex;flex-direction:column;gap:4px;padding:12px;background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:0 1px 2px var(--soft-shadow);min-width:0;min-height:0;overflow:hidden}
+.rail-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;flex:0 0 auto;min-width:0}
+.rail-head h2{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:18px;line-height:1.5}
+.tag{display:inline-block;padding:2px 6px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;font-weight:600;line-height:16px;white-space:nowrap}
+.tag.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-ink)}
+.tag.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-ink)}
+.chip{display:inline-block;padding:3px 10px;background:var(--tint);border-radius:999px;color:var(--wine);font-size:11.5px;font-weight:600;line-height:16px;white-space:nowrap}
+.hint{color:var(--muted);font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.rail-lane{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--muted) var(--page)}
+.rail-lane::-webkit-scrollbar{width:12px}
+.rail-lane::-webkit-scrollbar-track{background:var(--page);border-left:1px solid var(--border)}
+.rail-lane::-webkit-scrollbar-thumb{background:var(--muted);border:3px solid var(--page);border-radius:999px}
+.rail-lane:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+.dir1 .rail-lane{padding:8px 12px 8px 8px;background:var(--page);border:1px solid var(--border);border-radius:4px}
+.dir2 .rail-lane{padding:0 12px 0 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.dir3 .rail-lane{padding:4px 12px 4px 0}
+.line-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.line-id{min-width:0}
+.line-id strong{display:block;font-size:13px;font-weight:600;line-height:18px;overflow-wrap:anywhere}
+.line-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:2px;font-size:11px;line-height:16px;color:var(--muted)}
+.line-total{font-size:13px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.unit-marks{display:inline-flex;flex-wrap:wrap;gap:4px}
+.unit-mark{padding:2px 6px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;line-height:16px;font-weight:400}
+.line-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:end;min-width:0}
+.line-controls input{text-align:right;font-variant-numeric:tabular-nums;font-weight:400;letter-spacing:0;text-transform:none}
+.qty{display:flex;align-items:center;gap:4px}
+.qty button{min-width:40px;min-height:44px;padding:0;border-color:var(--muted);border-radius:4px;font-size:14px;line-height:16px;color:var(--ink)}
+.qty input{width:40px;min-height:44px;padding:0;text-align:center;border-radius:4px;font-size:12px;font-variant-numeric:tabular-nums}
+.remove{min-height:44px;padding:4px 8px;border-color:var(--muted);color:var(--muted);font-size:12px;border-radius:4px}
+.floor{font-size:11px;line-height:16px;color:var(--muted);overflow-wrap:anywhere}
+.floor .adjusted{color:var(--warn-ink);font-weight:600}
+.state-tag{display:inline-flex;align-items:center;padding:2px 6px;border:1px solid var(--border);border-radius:3px;background:var(--page);color:var(--muted);font-size:11px;font-weight:600;line-height:16px;white-space:nowrap}
+.state-tag.ok{background:var(--ok-bg);border-color:var(--ok-border);color:var(--ok-ink)}
+.state-tag.warn{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-ink)}
+.kind-note,.kind-strip,.kind-sheet{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 10px;background:var(--page);border:1px solid var(--border);border-radius:4px;color:var(--muted);font-size:11px;line-height:1.5}
+.kind-note{border-style:dashed}
+.kind-sheet{border-left:3px solid var(--muted)}
+.rail-foot{display:grid;gap:4px;padding-top:8px;border-top:1px solid var(--border);flex:0 0 auto;min-width:0}
+.totals-meta{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:11px;line-height:16px}
+.grand{display:flex;justify-content:space-between;align-items:baseline;gap:12px;color:var(--wine);font-variant-numeric:tabular-nums}
+.grand span:first-child{font-size:13px;font-weight:600;line-height:18px}
+.grand span:last-child{font-size:20px;font-weight:700;line-height:1.5}
+.pay-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--muted);overflow-wrap:anywhere}
+.charge{width:100%;min-height:44px}
+.status{min-height:18px;color:var(--wine);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+/* Dirección 01 */
+.line-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.line-card{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:8px;display:grid;gap:4px;min-width:0}
+.series-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:4px 8px 4px 10px;border:1px solid var(--muted);border-radius:4px;background:var(--surface);color:var(--ink);font-weight:600;text-align:left}
+.series-btn:hover{background:var(--tint);border-color:var(--wine)}
+.series-btn[aria-expanded="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)}
+.series-btn:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+.series-main{display:grid;gap:0;min-width:0}
+.series-kicker{color:var(--wine);font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;line-height:14px}
+.series-summary{color:var(--ink);font-size:12px;font-weight:600;line-height:16px;overflow-wrap:anywhere}
+.series-side{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.series-chevron{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:var(--tint);color:var(--wine);font-size:11px;line-height:14px}
+.series-btn[aria-expanded="true"] .series-chevron{background:var(--wine);color:var(--surface)}
+/* Dirección 02 */
+.summary-band{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 8px;background:var(--page);border:1px solid var(--border);border-radius:4px;flex:0 0 auto}
+.compact-list{list-style:none;margin:0;padding:0}
+.compact-line{display:grid;gap:6px;padding:6px 0;border-bottom:1px solid var(--border);min-width:0}
+.compact-line:last-child{border-bottom:0}
+.series-pill{display:flex;align-items:stretch;width:100%;min-height:44px;padding:0;border:1px solid var(--muted);border-radius:999px;background:var(--surface);color:var(--ink);text-align:left;overflow:hidden}
+.series-pill:hover{background:var(--tint);border-color:var(--wine)}
+.series-pill[aria-expanded="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)}
+.series-pill:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+.pill-main{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:4px 8px 4px 12px}
+.pill-title{color:var(--wine);font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;line-height:14px}
+.pill-summary{color:var(--ink);font-size:12px;font-weight:600;line-height:16px;min-width:0;overflow-wrap:anywhere}
+.pill-chev{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:36px;min-height:44px;background:var(--tint);border-left:1px solid var(--border);color:var(--wine);font-size:11px;line-height:14px}
+.series-pill[aria-expanded="true"] .pill-chev{background:var(--wine);border-left-color:var(--wine);color:var(--surface)}
+.totals-strip{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+.totals-label{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);line-height:16px}
+.amount{font-size:20px;font-weight:700;line-height:1.5;color:var(--wine);font-variant-numeric:tabular-nums}
+/* Dirección 03 */
+.series-meter{display:grid;gap:4px;flex:0 0 auto}
+.meter-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:11px;line-height:16px;color:var(--muted)}
+.meter-head strong{color:var(--wine);font-weight:600;font-variant-numeric:tabular-nums}
+.meter-track{height:6px;background:var(--tint);border-radius:3px;overflow:hidden}
+.meter-fill{width:67%;height:100%;background:var(--wine)}
+.sheet-list{list-style:none;margin:0;padding:0;background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.doc-line{display:grid;grid-template-columns:26px minmax(0,1fr);gap:8px;padding:8px;border-bottom:1px solid var(--border);min-width:0}
+.doc-line:last-child{border-bottom:0}
+.line-no{font-size:11px;font-weight:600;line-height:16px;color:var(--muted);font-variant-numeric:tabular-nums;padding-top:2px}
+.doc-body{display:grid;gap:4px;min-width:0}
+.series-tray{display:grid;gap:4px;width:100%;min-height:44px;padding:6px 8px 6px 10px;border:1px solid var(--muted);border-left:3px solid var(--wine);border-radius:4px;background:var(--surface);color:var(--ink);font-weight:600;text-align:left}
+.series-tray:hover{background:var(--tint);border-color:var(--wine);border-left-color:var(--wine)}
+.series-tray[aria-expanded="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 0 0 0 1px var(--wine)}
+.series-tray:focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+.tray-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.tray-main{display:grid;gap:0;min-width:0}
+.tray-title{color:var(--wine);font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;line-height:14px}
+.tray-summary{color:var(--ink);font-size:12px;font-weight:600;line-height:16px;overflow-wrap:anywhere}
+.tray-side{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.tray-chev{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:var(--tint);color:var(--wine);font-size:11px;line-height:14px}
+.series-tray[aria-expanded="true"] .tray-chev{background:var(--wine);color:var(--surface)}
+.tray-units{display:flex;flex-wrap:wrap;gap:4px}
+.unit-state{padding:2px 6px;background:var(--page);border:1px solid var(--border);border-radius:3px;color:var(--muted);font-size:11px;line-height:16px;font-weight:400}
+.unit-state.missing{background:var(--warn-bg);border-color:var(--warn-border);color:var(--warn-ink);font-weight:600}
+.doc-total-band{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:6px 10px;background:var(--tint);border:1px solid var(--border);border-left:3px solid var(--wine);border-radius:4px;font-variant-numeric:tabular-nums}
+.doc-total-band .label{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.doc-total-band .amount{font-size:20px;font-weight:700;line-height:1.5;color:var(--wine)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<main class="board">
+  <header class="board-head">
+    <h1>Angosto 390 px · carril «Venta en curso»</h1>
+    <p>Tres direcciones lado a lado a 390 px · carril con scroll contenido, canaleta reservada, serie asignada y vacía, otro producto, totales y pie visibles.</p>
+  </header>
+
+  <div class="frames">
+    <section class="phone dir1" aria-labelledby="f1-title">
+      <div class="frame-head">
+        <div class="row"><span class="tag">Dirección 01</span><strong id="f1-title">Tarjeta de línea con carril reservado</strong></div>
+        <p>Claridad línea por línea; más altura por tarjeta.</p>
+      </div>
+      <div class="m-body">
+        <section class="rail-panel" aria-labelledby="cart-a">
+          <div class="rail-head">
+            <h2 id="cart-a">Venta en curso <span class="tag">5 líneas</span></h2>
+            <span class="chip">9 unidades</span>
+          </div>
+          <div class="rail-lane" role="region" aria-label="Líneas de la venta, 5 en total" tabindex="0">
+            <ol class="line-list">
+              <li class="line-card">
+                <div class="line-head">
+                  <div class="line-id"><strong>TOYO NS40ZL</strong>
+                    <div class="line-meta"><span>40 Ah · L</span><span class="unit-marks" aria-label="Unidades de TOYO NS40ZL"><span class="unit-mark">Unidad 1</span><span class="unit-mark">Unidad 2</span></span></div>
+                  </div>
+                  <span class="line-total">Bs 1.400,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de TOYO NS40ZL">
+                    <button type="button" aria-label="Restar una unidad de TOYO NS40ZL" data-demo>−</button>
+                    <input aria-label="Cantidad de TOYO NS40ZL" inputmode="numeric" value="2">
+                    <button type="button" aria-label="Sumar una unidad de TOYO NS40ZL" data-demo>+</button>
+                  </div>
+                  <label for="a-price-1">Precio unit.
+                    <input id="a-price-1" aria-label="Precio unitario de TOYO NS40ZL" inputmode="decimal" value="700,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar TOYO NS40ZL" data-demo>Quitar</button>
+                </div>
+                <button type="button" class="series-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de TOYO NS40ZL" data-series data-label="TOYO NS40ZL">
+                  <span class="series-main"><span class="series-kicker">Serie y garantía</span><span class="series-summary">2 unidades · 12 meses · 2 de 2 con serie</span></span>
+                  <span class="series-side"><span class="state-tag ok">Con serie</span><span class="series-chevron" aria-hidden="true">▸</span></span>
+                </button>
+                <p class="floor">Mínimo autorizado Bs 650,00</p>
+              </li>
+              <li class="line-card">
+                <div class="line-head">
+                  <div class="line-id"><strong>TOYO NS60L</strong>
+                    <div class="line-meta"><span>45 Ah · R</span><span class="unit-marks" aria-label="Unidad de TOYO NS60L"><span class="unit-mark">Unidad 1</span></span></div>
+                  </div>
+                  <span class="line-total">Bs 780,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de TOYO NS60L">
+                    <button type="button" aria-label="Restar una unidad de TOYO NS60L" data-demo>−</button>
+                    <input aria-label="Cantidad de TOYO NS60L" inputmode="numeric" value="1">
+                    <button type="button" aria-label="Sumar una unidad de TOYO NS60L" data-demo>+</button>
+                  </div>
+                  <label for="a-price-2">Precio unit.
+                    <input id="a-price-2" aria-label="Precio unitario de TOYO NS60L" inputmode="decimal" value="780,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar TOYO NS60L" data-demo>Quitar</button>
+                </div>
+                <button type="button" class="series-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de TOYO NS60L" data-series data-label="TOYO NS60L">
+                  <span class="series-main"><span class="series-kicker">Serie y garantía</span><span class="series-summary">1 unidad · sin garantía · 0 de 1 con serie</span></span>
+                  <span class="series-side"><span class="state-tag warn">Falta serie</span><span class="series-chevron" aria-hidden="true">▸</span></span>
+                </button>
+                <p class="floor">Mínimo autorizado Bs 750,00 · <span class="adjusted">ajustado Bs 70,00 por debajo del sugerido</span></p>
+              </li>
+              <li class="line-card">
+                <div class="line-head">
+                  <div class="line-id"><strong>CAR NS40ZL</strong>
+                    <div class="line-meta"><span>35 Ah · L</span><span class="unit-marks" aria-label="Unidad de CAR NS40ZL"><span class="unit-mark">Unidad 1</span></span></div>
+                  </div>
+                  <span class="line-total">Bs 420,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de CAR NS40ZL">
+                    <button type="button" aria-label="Restar una unidad de CAR NS40ZL" data-demo>−</button>
+                    <input aria-label="Cantidad de CAR NS40ZL" inputmode="numeric" value="1">
+                    <button type="button" aria-label="Sumar una unidad de CAR NS40ZL" data-demo>+</button>
+                  </div>
+                  <label for="a-price-3">Precio unit.
+                    <input id="a-price-3" aria-label="Precio unitario de CAR NS40ZL" inputmode="decimal" value="420,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar CAR NS40ZL" data-demo>Quitar</button>
+                </div>
+                <button type="button" class="series-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de CAR NS40ZL" data-series data-label="CAR NS40ZL">
+                  <span class="series-main"><span class="series-kicker">Serie y garantía</span><span class="series-summary">1 unidad · 12 meses · 1 de 1 con serie</span></span>
+                  <span class="series-side"><span class="state-tag ok">Con serie</span><span class="series-chevron" aria-hidden="true">▸</span></span>
+                </button>
+                <p class="floor">Mínimo autorizado Bs 380,00</p>
+              </li>
+              <li class="line-card">
+                <div class="line-head">
+                  <div class="line-id"><strong>Agua destilada</strong>
+                    <div class="line-meta"><span>Envase 1 L · otro producto</span></div>
+                  </div>
+                  <span class="line-total">Bs 45,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de Agua destilada">
+                    <button type="button" aria-label="Restar una unidad de Agua destilada" data-demo>−</button>
+                    <input aria-label="Cantidad de Agua destilada" inputmode="numeric" value="3">
+                    <button type="button" aria-label="Sumar una unidad de Agua destilada" data-demo>+</button>
+                  </div>
+                  <label for="a-price-4">Precio unit.
+                    <input id="a-price-4" aria-label="Precio unitario de Agua destilada" inputmode="decimal" value="15,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar Agua destilada" data-demo>Quitar</button>
+                </div>
+                <div class="kind-note"><span>Sin unidad ni serie</span><span class="chip">Se cobra por cantidad</span></div>
+                <p class="floor">Mínimo autorizado Bs 12,00</p>
+              </li>
+              <li class="line-card">
+                <div class="line-head">
+                  <div class="line-id"><strong>HYBRID 55B24L</strong>
+                    <div class="line-meta"><span>45 Ah · R</span><span class="unit-marks" aria-label="Unidades de HYBRID 55B24L"><span class="unit-mark">Unidad 1</span><span class="unit-mark">Unidad 2</span></span></div>
+                  </div>
+                  <span class="line-total">Bs 1.240,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de HYBRID 55B24L">
+                    <button type="button" aria-label="Restar una unidad de HYBRID 55B24L" data-demo>−</button>
+                    <input aria-label="Cantidad de HYBRID 55B24L" inputmode="numeric" value="2">
+                    <button type="button" aria-label="Sumar una unidad de HYBRID 55B24L" data-demo>+</button>
+                  </div>
+                  <label for="a-price-5">Precio unit.
+                    <input id="a-price-5" aria-label="Precio unitario de HYBRID 55B24L" inputmode="decimal" value="620,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar HYBRID 55B24L" data-demo>Quitar</button>
+                </div>
+                <button type="button" class="series-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de HYBRID 55B24L" data-series data-label="HYBRID 55B24L">
+                  <span class="series-main"><span class="series-kicker">Serie y garantía</span><span class="series-summary">2 unidades · 6 meses · 1 de 2 con serie</span></span>
+                  <span class="series-side"><span class="state-tag warn">Falta 1 serie</span><span class="series-chevron" aria-hidden="true">▸</span></span>
+                </button>
+                <p class="floor">Mínimo autorizado Bs 580,00</p>
+              </li>
+            </ol>
+          </div>
+          <div class="rail-foot">
+            <div class="totals-meta"><span>5 líneas · 6 baterías · 3 agua</span><span>9 unidades</span></div>
+            <div class="grand"><span>Total</span><span>Bs 3.885,00</span></div>
+            <div class="pay-summary"><span class="chip">Mixto</span><span>Efectivo Bs 2.000,00 · Transferencia Bs 1.885,00</span></div>
+            <button type="button" class="primary charge" data-charge>Cobrar y emitir garantía</button>
+            <p class="status" role="status" aria-live="polite" data-status>Cobro listo: suma exacta Bs 3.885,00.</p>
+            <p class="hint">Cobrar descuenta el stock de Sopocachi y emite la garantía.</p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="phone dir2" aria-labelledby="f2-title">
+      <div class="frame-head">
+        <div class="row"><span class="tag">Dirección 02</span><strong id="f2-title">Lista compacta con control en pastilla</strong></div>
+        <p>Más líneas en el mismo alto; densidad y menos aire.</p>
+      </div>
+      <div class="m-body">
+        <section class="rail-panel" aria-labelledby="cart-b">
+          <div class="rail-head">
+            <h2 id="cart-b">Venta en curso <span class="tag">5 líneas</span></h2>
+            <span class="chip">9 unidades</span>
+          </div>
+          <div class="summary-band" aria-label="Resumen de la venta">
+            <span class="tag ok">4 de 6 con serie</span>
+            <span class="tag warn">1 ajustada</span>
+          </div>
+          <div class="rail-lane" role="region" aria-label="Líneas de la venta, 5 en total" tabindex="0">
+            <ol class="compact-list">
+              <li class="compact-line">
+                <div class="line-head">
+                  <div class="line-id"><strong>TOYO NS40ZL</strong>
+                    <div class="line-meta"><span>40 Ah · L</span><span class="unit-marks" aria-label="Unidades de TOYO NS40ZL"><span class="unit-mark">Unidad 1</span><span class="unit-mark">Unidad 2</span></span></div>
+                  </div>
+                  <span class="line-total">Bs 1.400,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de TOYO NS40ZL">
+                    <button type="button" aria-label="Restar una unidad de TOYO NS40ZL" data-demo>−</button>
+                    <input aria-label="Cantidad de TOYO NS40ZL" inputmode="numeric" value="2">
+                    <button type="button" aria-label="Sumar una unidad de TOYO NS40ZL" data-demo>+</button>
+                  </div>
+                  <label for="b-price-1">Precio unit.
+                    <input id="b-price-1" aria-label="Precio unitario de TOYO NS40ZL" inputmode="decimal" value="700,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar TOYO NS40ZL" data-demo>Quitar</button>
+                </div>
+                <button type="button" class="series-pill" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de TOYO NS40ZL" data-series data-label="TOYO NS40ZL">
+                  <span class="pill-main"><span class="pill-title">Serie y garantía</span><span class="state-tag ok">Con serie</span><span class="pill-summary">2 unidades · 12 meses · 2 de 2 con serie</span></span>
+                  <span class="pill-chev" aria-hidden="true">▸</span>
+                </button>
+                <p class="floor">Mínimo autorizado Bs 650,00</p>
+              </li>
+              <li class="compact-line">
+                <div class="line-head">
+                  <div class="line-id"><strong>TOYO NS60L</strong>
+                    <div class="line-meta"><span>45 Ah · R</span><span class="unit-marks" aria-label="Unidad de TOYO NS60L"><span class="unit-mark">Unidad 1</span></span></div>
+                  </div>
+                  <span class="line-total">Bs 780,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de TOYO NS60L">
+                    <button type="button" aria-label="Restar una unidad de TOYO NS60L" data-demo>−</button>
+                    <input aria-label="Cantidad de TOYO NS60L" inputmode="numeric" value="1">
+                    <button type="button" aria-label="Sumar una unidad de TOYO NS60L" data-demo>+</button>
+                  </div>
+                  <label for="b-price-2">Precio unit.
+                    <input id="b-price-2" aria-label="Precio unitario de TOYO NS60L" inputmode="decimal" value="780,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar TOYO NS60L" data-demo>Quitar</button>
+                </div>
+                <button type="button" class="series-pill" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de TOYO NS60L" data-series data-label="TOYO NS60L">
+                  <span class="pill-main"><span class="pill-title">Serie y garantía</span><span class="state-tag warn">Falta serie</span><span class="pill-summary">1 unidad · sin garantía · 0 de 1 con serie</span></span>
+                  <span class="pill-chev" aria-hidden="true">▸</span>
+                </button>
+                <p class="floor">Mínimo autorizado Bs 750,00 · <span class="adjusted">ajustado Bs 70,00 por debajo del sugerido</span></p>
+              </li>
+              <li class="compact-line">
+                <div class="line-head">
+                  <div class="line-id"><strong>CAR NS40ZL</strong>
+                    <div class="line-meta"><span>35 Ah · L</span><span class="unit-marks" aria-label="Unidad de CAR NS40ZL"><span class="unit-mark">Unidad 1</span></span></div>
+                  </div>
+                  <span class="line-total">Bs 420,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de CAR NS40ZL">
+                    <button type="button" aria-label="Restar una unidad de CAR NS40ZL" data-demo>−</button>
+                    <input aria-label="Cantidad de CAR NS40ZL" inputmode="numeric" value="1">
+                    <button type="button" aria-label="Sumar una unidad de CAR NS40ZL" data-demo>+</button>
+                  </div>
+                  <label for="b-price-3">Precio unit.
+                    <input id="b-price-3" aria-label="Precio unitario de CAR NS40ZL" inputmode="decimal" value="420,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar CAR NS40ZL" data-demo>Quitar</button>
+                </div>
+                <button type="button" class="series-pill" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de CAR NS40ZL" data-series data-label="CAR NS40ZL">
+                  <span class="pill-main"><span class="pill-title">Serie y garantía</span><span class="state-tag ok">Con serie</span><span class="pill-summary">1 unidad · 12 meses · 1 de 1 con serie</span></span>
+                  <span class="pill-chev" aria-hidden="true">▸</span>
+                </button>
+                <p class="floor">Mínimo autorizado Bs 380,00</p>
+              </li>
+              <li class="compact-line">
+                <div class="line-head">
+                  <div class="line-id"><strong>Agua destilada</strong>
+                    <div class="line-meta"><span>Envase 1 L · otro producto</span></div>
+                  </div>
+                  <span class="line-total">Bs 45,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de Agua destilada">
+                    <button type="button" aria-label="Restar una unidad de Agua destilada" data-demo>−</button>
+                    <input aria-label="Cantidad de Agua destilada" inputmode="numeric" value="3">
+                    <button type="button" aria-label="Sumar una unidad de Agua destilada" data-demo>+</button>
+                  </div>
+                  <label for="b-price-4">Precio unit.
+                    <input id="b-price-4" aria-label="Precio unitario de Agua destilada" inputmode="decimal" value="15,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar Agua destilada" data-demo>Quitar</button>
+                </div>
+                <div class="kind-strip"><span>Sin unidad ni serie</span><span class="chip">Se cobra por cantidad</span></div>
+                <p class="floor">Mínimo autorizado Bs 12,00</p>
+              </li>
+              <li class="compact-line">
+                <div class="line-head">
+                  <div class="line-id"><strong>HYBRID 55B24L</strong>
+                    <div class="line-meta"><span>45 Ah · R</span><span class="unit-marks" aria-label="Unidades de HYBRID 55B24L"><span class="unit-mark">Unidad 1</span><span class="unit-mark">Unidad 2</span></span></div>
+                  </div>
+                  <span class="line-total">Bs 1.240,00</span>
+                </div>
+                <div class="line-controls">
+                  <div class="qty" role="group" aria-label="Cantidad de HYBRID 55B24L">
+                    <button type="button" aria-label="Restar una unidad de HYBRID 55B24L" data-demo>−</button>
+                    <input aria-label="Cantidad de HYBRID 55B24L" inputmode="numeric" value="2">
+                    <button type="button" aria-label="Sumar una unidad de HYBRID 55B24L" data-demo>+</button>
+                  </div>
+                  <label for="b-price-5">Precio unit.
+                    <input id="b-price-5" aria-label="Precio unitario de HYBRID 55B24L" inputmode="decimal" value="620,00">
+                  </label>
+                  <button type="button" class="remove" aria-label="Quitar HYBRID 55B24L" data-demo>Quitar</button>
+                </div>
+                <button type="button" class="series-pill" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de HYBRID 55B24L" data-series data-label="HYBRID 55B24L">
+                  <span class="pill-main"><span class="pill-title">Serie y garantía</span><span class="state-tag warn">Falta 1 serie</span><span class="pill-summary">2 unidades · 6 meses · 1 de 2 con serie</span></span>
+                  <span class="pill-chev" aria-hidden="true">▸</span>
+                </button>
+                <p class="floor">Mínimo autorizado Bs 580,00</p>
+              </li>
+            </ol>
+          </div>
+          <div class="rail-foot">
+            <div class="totals-strip"><span class="totals-label">Total · 5 líneas · 9 unidades</span><span class="amount">Bs 3.885,00</span></div>
+            <div class="pay-summary"><span class="chip">Mixto</span><span>Efectivo Bs 2.000,00 · Transferencia Bs 1.885,00</span></div>
+            <button type="button" class="primary charge" data-charge>Cobrar y emitir garantía</button>
+            <p class="status" role="status" aria-live="polite" data-status>Cobro listo: suma exacta Bs 3.885,00.</p>
+            <p class="hint">Cobrar descuenta el stock de Sopocachi y emite la garantía.</p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section class="phone dir3" aria-labelledby="f3-title">
+      <div class="frame-head">
+        <div class="row"><span class="tag">Dirección 03</span><strong id="f3-title">Documento con bandeja de series</strong></div>
+        <p>Estado por unidad muy visible; más altura y peso visual.</p>
+      </div>
+      <div class="m-body">
+        <section class="rail-panel" aria-labelledby="cart-c">
+          <div class="rail-head">
+            <h2 id="cart-c">Venta en curso <span class="tag">5 líneas</span></h2>
+            <span class="chip">9 unidades</span>
+          </div>
+          <div class="series-meter" aria-label="Series cargadas">
+            <div class="meter-head"><span>Series cargadas en la venta</span><strong>4 de 6</strong></div>
+            <div class="meter-track" aria-hidden="true"><div class="meter-fill"></div></div>
+          </div>
+          <div class="rail-lane" role="region" aria-label="Líneas de la venta, 5 en total" tabindex="0">
+            <ol class="sheet-list">
+              <li class="doc-line">
+                <span class="line-no" aria-hidden="true">01</span>
+                <div class="doc-body">
+                  <div class="line-head">
+                    <div class="line-id"><strong>TOYO NS40ZL</strong>
+                      <div class="line-meta"><span>40 Ah · L</span><span class="unit-marks" aria-label="Unidades de TOYO NS40ZL"><span class="unit-mark">Unidad 1</span><span class="unit-mark">Unidad 2</span></span></div>
+                    </div>
+                    <span class="line-total">Bs 1.400,00</span>
+                  </div>
+                  <div class="line-controls">
+                    <div class="qty" role="group" aria-label="Cantidad de TOYO NS40ZL">
+                      <button type="button" aria-label="Restar una unidad de TOYO NS40ZL" data-demo>−</button>
+                      <input aria-label="Cantidad de TOYO NS40ZL" inputmode="numeric" value="2">
+                      <button type="button" aria-label="Sumar una unidad de TOYO NS40ZL" data-demo>+</button>
+                    </div>
+                    <label for="c-price-1">Precio unit.
+                      <input id="c-price-1" aria-label="Precio unitario de TOYO NS40ZL" inputmode="decimal" value="700,00">
+                    </label>
+                    <button type="button" class="remove" aria-label="Quitar TOYO NS40ZL" data-demo>Quitar</button>
+                  </div>
+                  <button type="button" class="series-tray" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de TOYO NS40ZL" data-series data-label="TOYO NS40ZL">
+                    <span class="tray-top"><span class="tray-main"><span class="tray-title">Serie y garantía</span><span class="tray-summary">2 unidades · 12 meses · 2 de 2 con serie</span></span><span class="tray-side"><span class="state-tag ok">Con serie</span><span class="tray-chev" aria-hidden="true">▸</span></span></span>
+                    <span class="tray-units"><span class="unit-state">Unidad 1 · con serie</span><span class="unit-state">Unidad 2 · con serie</span></span>
+                  </button>
+                  <p class="floor">Mínimo autorizado Bs 650,00</p>
+                </div>
+              </li>
+              <li class="doc-line">
+                <span class="line-no" aria-hidden="true">02</span>
+                <div class="doc-body">
+                  <div class="line-head">
+                    <div class="line-id"><strong>TOYO NS60L</strong>
+                      <div class="line-meta"><span>45 Ah · R</span><span class="unit-marks" aria-label="Unidad de TOYO NS60L"><span class="unit-mark">Unidad 1</span></span></div>
+                    </div>
+                    <span class="line-total">Bs 780,00</span>
+                  </div>
+                  <div class="line-controls">
+                    <div class="qty" role="group" aria-label="Cantidad de TOYO NS60L">
+                      <button type="button" aria-label="Restar una unidad de TOYO NS60L" data-demo>−</button>
+                      <input aria-label="Cantidad de TOYO NS60L" inputmode="numeric" value="1">
+                      <button type="button" aria-label="Sumar una unidad de TOYO NS60L" data-demo>+</button>
+                    </div>
+                    <label for="c-price-2">Precio unit.
+                      <input id="c-price-2" aria-label="Precio unitario de TOYO NS60L" inputmode="decimal" value="780,00">
+                    </label>
+                    <button type="button" class="remove" aria-label="Quitar TOYO NS60L" data-demo>Quitar</button>
+                  </div>
+                  <button type="button" class="series-tray" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de TOYO NS60L" data-series data-label="TOYO NS60L">
+                    <span class="tray-top"><span class="tray-main"><span class="tray-title">Serie y garantía</span><span class="tray-summary">1 unidad · sin garantía · 0 de 1 con serie</span></span><span class="tray-side"><span class="state-tag warn">Falta serie</span><span class="tray-chev" aria-hidden="true">▸</span></span></span>
+                    <span class="tray-units"><span class="unit-state missing">Unidad 1 · falta serie</span></span>
+                  </button>
+                  <p class="floor">Mínimo autorizado Bs 750,00 · <span class="adjusted">ajustado Bs 70,00 por debajo del sugerido</span></p>
+                </div>
+              </li>
+              <li class="doc-line">
+                <span class="line-no" aria-hidden="true">03</span>
+                <div class="doc-body">
+                  <div class="line-head">
+                    <div class="line-id"><strong>CAR NS40ZL</strong>
+                      <div class="line-meta"><span>35 Ah · L</span><span class="unit-marks" aria-label="Unidad de CAR NS40ZL"><span class="unit-mark">Unidad 1</span></span></div>
+                    </div>
+                    <span class="line-total">Bs 420,00</span>
+                  </div>
+                  <div class="line-controls">
+                    <div class="qty" role="group" aria-label="Cantidad de CAR NS40ZL">
+                      <button type="button" aria-label="Restar una unidad de CAR NS40ZL" data-demo>−</button>
+                      <input aria-label="Cantidad de CAR NS40ZL" inputmode="numeric" value="1">
+                      <button type="button" aria-label="Sumar una unidad de CAR NS40ZL" data-demo>+</button>
+                    </div>
+                    <label for="c-price-3">Precio unit.
+                      <input id="c-price-3" aria-label="Precio unitario de CAR NS40ZL" inputmode="decimal" value="420,00">
+                    </label>
+                    <button type="button" class="remove" aria-label="Quitar CAR NS40ZL" data-demo>Quitar</button>
+                  </div>
+                  <button type="button" class="series-tray" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de CAR NS40ZL" data-series data-label="CAR NS40ZL">
+                    <span class="tray-top"><span class="tray-main"><span class="tray-title">Serie y garantía</span><span class="tray-summary">1 unidad · 12 meses · 1 de 1 con serie</span></span><span class="tray-side"><span class="state-tag ok">Con serie</span><span class="tray-chev" aria-hidden="true">▸</span></span></span>
+                    <span class="tray-units"><span class="unit-state">Unidad 1 · con serie</span></span>
+                  </button>
+                  <p class="floor">Mínimo autorizado Bs 380,00</p>
+                </div>
+              </li>
+              <li class="doc-line">
+                <span class="line-no" aria-hidden="true">04</span>
+                <div class="doc-body">
+                  <div class="line-head">
+                    <div class="line-id"><strong>Agua destilada</strong>
+                      <div class="line-meta"><span>Envase 1 L · otro producto</span></div>
+                    </div>
+                    <span class="line-total">Bs 45,00</span>
+                  </div>
+                  <div class="line-controls">
+                    <div class="qty" role="group" aria-label="Cantidad de Agua destilada">
+                      <button type="button" aria-label="Restar una unidad de Agua destilada" data-demo>−</button>
+                      <input aria-label="Cantidad de Agua destilada" inputmode="numeric" value="3">
+                      <button type="button" aria-label="Sumar una unidad de Agua destilada" data-demo>+</button>
+                    </div>
+                    <label for="c-price-4">Precio unit.
+                      <input id="c-price-4" aria-label="Precio unitario de Agua destilada" inputmode="decimal" value="15,00">
+                    </label>
+                    <button type="button" class="remove" aria-label="Quitar Agua destilada" data-demo>Quitar</button>
+                  </div>
+                  <div class="kind-sheet"><span>Sin unidad ni serie</span><span class="chip">Se cobra por cantidad</span></div>
+                  <p class="floor">Mínimo autorizado Bs 12,00</p>
+                </div>
+              </li>
+              <li class="doc-line">
+                <span class="line-no" aria-hidden="true">05</span>
+                <div class="doc-body">
+                  <div class="line-head">
+                    <div class="line-id"><strong>HYBRID 55B24L</strong>
+                      <div class="line-meta"><span>45 Ah · R</span><span class="unit-marks" aria-label="Unidades de HYBRID 55B24L"><span class="unit-mark">Unidad 1</span><span class="unit-mark">Unidad 2</span></span></div>
+                    </div>
+                    <span class="line-total">Bs 1.240,00</span>
+                  </div>
+                  <div class="line-controls">
+                    <div class="qty" role="group" aria-label="Cantidad de HYBRID 55B24L">
+                      <button type="button" aria-label="Restar una unidad de HYBRID 55B24L" data-demo>−</button>
+                      <input aria-label="Cantidad de HYBRID 55B24L" inputmode="numeric" value="2">
+                      <button type="button" aria-label="Sumar una unidad de HYBRID 55B24L" data-demo>+</button>
+                    </div>
+                    <label for="c-price-5">Precio unit.
+                      <input id="c-price-5" aria-label="Precio unitario de HYBRID 55B24L" inputmode="decimal" value="620,00">
+                    </label>
+                    <button type="button" class="remove" aria-label="Quitar HYBRID 55B24L" data-demo>Quitar</button>
+                  </div>
+                  <button type="button" class="series-tray" aria-haspopup="dialog" aria-expanded="false" aria-label="Editar serie y garantía de HYBRID 55B24L" data-series data-label="HYBRID 55B24L">
+                    <span class="tray-top"><span class="tray-main"><span class="tray-title">Serie y garantía</span><span class="tray-summary">2 unidades · 6 meses · 1 de 2 con serie</span></span><span class="tray-side"><span class="state-tag warn">Falta 1 serie</span><span class="tray-chev" aria-hidden="true">▸</span></span></span>
+                    <span class="tray-units"><span class="unit-state">Unidad 1 · con serie</span><span class="unit-state missing">Unidad 2 · falta serie</span></span>
+                  </button>
+                  <p class="floor">Mínimo autorizado Bs 580,00</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+          <div class="rail-foot">
+            <div class="doc-total-band"><span class="label">Total · 5 líneas · 9 unidades</span><span class="amount">Bs 3.885,00</span></div>
+            <button type="button" class="primary charge" data-charge>Cobrar y emitir garantía</button>
+            <p class="status" role="status" aria-live="polite" data-status>Cobro listo: suma exacta Bs 3.885,00.</p>
+            <p class="hint">Cobrar descuenta el stock de Sopocachi y emite la garantía.</p>
+          </div>
+        </section>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+(function(){
+  function statusFor(node){
+    var scope = node.closest ? node.closest('.rail-panel') : null;
+    return scope ? scope.querySelector('[data-status]') : null;
+  }
+  document.querySelectorAll('[data-series]').forEach(function(button){
+    button.addEventListener('click', function(){
+      var open = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', String(!open));
+      var chevron = button.querySelector('.series-chevron, .pill-chev, .tray-chev');
+      if(chevron){ chevron.textContent = !open ? '▾' : '▸'; }
+      var status = statusFor(button);
+      if(status){ status.textContent = !open
+        ? 'Se abriría el drawer «Editar unidad» de ' + (button.dataset.label || 'la línea') + ' (demostración).'
+        : 'Drawer cerrado. La venta sigue igual.'; }
+    });
+  });
+  document.querySelectorAll('[data-demo]').forEach(function(button){
+    button.addEventListener('click', function(){
+      var status = statusFor(button);
+      if(status){ status.textContent = 'Acción de demostración: ' + button.textContent.trim() + '.'; }
+    });
+  });
+  document.querySelectorAll('[data-charge]').forEach(function(button){
+    button.addEventListener('click', function(){
+      var status = statusFor(button);
+      if(status){ status.textContent = 'Demostración: se abriría la confirmación de cobro por Bs 3.885,00.'; }
+    });
+  });
+})();
+</script>
+</body>
+</html>

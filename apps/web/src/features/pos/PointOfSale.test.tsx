@@ -286,13 +286,17 @@ describe('the counter cart', () => {
     await ready(h);
     expect(screen.getByText(posEmptyCartMessage)).toBeInTheDocument();
     addToSale('CAR NS40ZL');
-    // Collapsed by default: the rail shows the line summary and no unit fields until the drawer opens.
+    // Collapsed by default: the rail shows the line card with its inline controls and the series control,
+    // while the per-unit serial fields stay inside the drawer until it opens.
     const rail = cartLine('CAR NS40ZL L');
     expect(within(rail).getByText(/1 unidad · 12 meses/)).toBeInTheDocument();
     expect(within(rail).getByText(/0 de 1 con serie/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Número de serie de la unidad 1 de CAR NS40ZL L')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Garantía en meses de la unidad 1 de CAR NS40ZL L')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Precio unitario de CAR NS40ZL L')).not.toBeInTheDocument();
+    expect(within(rail).getByLabelText('Precio unitario de CAR NS40ZL L')).toHaveValue('96.000,00');
+    expect(within(rail).getByLabelText('Cantidad de CAR NS40ZL L')).toHaveValue('1');
+    expect(within(rail).getByText('Unidad 1')).toBeInTheDocument();
+    expect(within(screen.getByRole('heading', { level: 2, name: /Venta en curso/ })).getByText('1 línea')).toBeInTheDocument();
     // The drawer edits the same line with the exact labels of today.
     const dialog = openLine('CAR NS40ZL L');
     expect(within(dialog).getByLabelText('Cantidad de CAR NS40ZL L')).toHaveValue('1');
@@ -319,20 +323,25 @@ describe('the counter cart', () => {
     addToSale('CAR NS40ZL');
     const trigger = unitTrigger('CAR NS40ZL L');
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
     trigger.focus();
     fireEvent.click(trigger);
     const dialog = unitDialog();
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(dialog).getByRole('heading', { name: 'Editar unidad' })).toBeInTheDocument();
     expect(dialog.contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(trigger).toHaveFocus();
     // The close button dismisses it too and gives the focus back to the same trigger.
     fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
     const again = unitDialog();
     fireEvent.click(within(again).getByRole('button', { name: 'Cerrar la edición de la unidad' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(trigger).toHaveFocus();
   });
 
@@ -843,6 +852,9 @@ describe('the counter sells both catalogue kinds', () => {
     expect(within(line).getByText('Agua acidulada')).toBeInTheDocument();
     expect(within(line).getByText('volumen en L: 5 L')).toBeInTheDocument();
     expect(within(line).getByLabelText('Cantidad de Agua acidulada')).toHaveValue('1');
+    expect(within(line).getByText('Sin unidad ni serie')).toBeInTheDocument();
+    expect(within(line).getByText('Se cobra por cantidad')).toBeInTheDocument();
+    expect(within(line).queryByText(/Unidad 1/)).not.toBeInTheDocument();
     expect(line.textContent).not.toMatch(/12 meses|Ah/);
     const dialog = openLine('Agua acidulada');
     expect(within(dialog).getByLabelText('Precio unitario de Agua acidulada')).toHaveValue('1.900,00');
@@ -867,6 +879,25 @@ describe('the counter sells both catalogue kinds', () => {
       customer: { name: 'Marta Giménez', phone: '', document: '', address: '' },
       lines: [{ variant_id: 191, quantity: 3, unit_price: '1900.00', units: [] }],
     });
+  });
+
+  it('adapts the other-product card with inline controls and the quantity-billed note', async () => {
+    const h = harness({ page: kinds });
+    await ready(h);
+    chooseKind('other');
+    await screen.findByRole('heading', { name: 'Agua acidulada' });
+    addToSale('Agua acidulada');
+    const line = () => cartLine('Agua acidulada');
+    expect(within(line()).getByText('Sin unidad ni serie')).toBeInTheDocument();
+    expect(within(line()).getByText('Se cobra por cantidad')).toBeInTheDocument();
+    expect(within(line()).queryByText(/Unidad 1/)).not.toBeInTheDocument();
+    expect(within(line()).getByLabelText('Precio unitario de Agua acidulada')).toHaveValue('1.900,00');
+    fireEvent.click(within(line()).getByRole('button', { name: 'Sumar una unidad de Agua acidulada' }));
+    expect(within(line()).getByLabelText('Cantidad de Agua acidulada')).toHaveValue('2');
+    expect(within(line()).getByText('Bs 3.800,00')).toBeInTheDocument();
+    // The editor still opens from the same line control, with the quantity it already carries.
+    const dialog = openLine('Agua acidulada');
+    expect(within(dialog).getByLabelText('Cantidad de Agua acidulada')).toHaveValue('2');
   });
 
   it('mixes a battery and a product in one sale, each line by its own identity', async () => {
@@ -1130,5 +1161,124 @@ describe('L14 the cart rail is capped to the viewport (S2)', () => {
     expect(stacked).toMatch(/\.pos-cart\s*\{[^}]*position:\s*static;[^}]*max-height:\s*none;[^}]*overflow:\s*visible/);
     expect(stacked).toMatch(/\.pos-cart > \.pos-panel\s*\{[^}]*max-height:\s*none;[^}]*overflow:\s*visible/);
     expect(stacked).toMatch(/\.pos-rail-body\s*\{[^}]*overflow:\s*visible/);
+  });
+});
+
+// T4 (S1–S4, S7, S9): direction 01 of the cart rail. The rail scroll lives in its own lane with the
+// gutter reserved, the series control reads as a real button with its three states, and the line is
+// the proformas card adapted to POS without touching the shared classes other screens consume.
+describe('T4 direction 01 cart rail (S1–S4, S7, S9)', () => {
+  const styles = () => readFileSync(`${import.meta.dirname}/../../shared/point-of-sale.css`, 'utf8');
+
+  it('shows the series control as a real button with empty, partial and complete states', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    const trigger = () => unitTrigger('CAR NS40ZL L');
+    expect(trigger()).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(trigger()).toHaveAttribute('aria-expanded', 'false');
+    expect(within(trigger()).getByText('Serie y garantía')).toBeInTheDocument();
+    expect(within(trigger()).getByText('Falta serie')).toHaveClass('pos-tag', 'warn');
+    expect(within(trigger()).getByText(/1 unidad · 12 meses · 0 de 1 con serie/)).toBeInTheDocument();
+    expect(within(trigger()).getByText('▸')).toHaveAttribute('aria-hidden', 'true');
+
+    // Two units and no serial yet: still missing series, never a false complete tag.
+    const dialog = openLine('CAR NS40ZL L');
+    expect(trigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(trigger()).toHaveTextContent('▾');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
+    // While the drawer is open the card summary keeps the units and serials, as before.
+    expect(within(trigger()).getByText(/2 unidades · 0 de 2 con serie/)).toBeInTheDocument();
+    closeLine();
+    expect(within(trigger()).getByText(/2 unidades · 12 meses · 0 de 2 con serie/)).toBeInTheDocument();
+    expect(within(trigger()).getByText('Falta serie')).toHaveClass('pos-tag', 'warn');
+
+    // One of two serials: the partial state names how many are still missing.
+    openLine('CAR NS40ZL L');
+    fireEvent.change(serialInput(1), { target: { value: 'ABC123' } });
+    closeLine();
+    expect(within(trigger()).getByText(/2 unidades · 12 meses · 1 de 2 con serie/)).toBeInTheDocument();
+    expect(within(trigger()).getByText('Falta 1 serie')).toHaveClass('pos-tag', 'warn');
+
+    // Both serials written: the control says the line carries its series.
+    openLine('CAR NS40ZL L');
+    fireEvent.change(serialInput(2), { target: { value: 'ABC124' } });
+    closeLine();
+    expect(within(trigger()).getByText(/2 unidades · 12 meses · 2 de 2 con serie/)).toBeInTheDocument();
+    expect(within(trigger()).getByText('Con serie')).toHaveClass('pos-tag', 'ok');
+    expect(trigger()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('adapts the battery line card with inline controls, unit marks and the adjusted floor', async () => {
+    const h = harness();
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    const line = () => cartLine('CAR NS40ZL L');
+    expect(within(line()).getByText('Unidad 1')).toBeInTheDocument();
+    expect(within(line()).getByLabelText('Cantidad de CAR NS40ZL L')).toHaveValue('1');
+    expect(within(line()).getByLabelText('Precio unitario de CAR NS40ZL L')).toHaveValue('96.000,00');
+    expect(within(line()).getByText(/Mínimo autorizado Bs 85\.000,00/)).toBeInTheDocument();
+    expect(within(screen.getByRole('heading', { level: 2, name: /Venta en curso/ })).getByText('1 línea'))
+      .toBeInTheDocument();
+
+    // Inline steps keep the same quantity semantics as the drawer and redraw the unit marks.
+    fireEvent.click(within(line()).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
+    expect(within(line()).getByLabelText('Cantidad de CAR NS40ZL L')).toHaveValue('2');
+    expect(within(line()).getByText('Unidad 2')).toBeInTheDocument();
+    expect(within(line()).getByText('Bs 192.000,00')).toBeInTheDocument();
+    fireEvent.click(within(line()).getByRole('button', { name: 'Restar una unidad de CAR NS40ZL L' }));
+    expect(within(line()).getByLabelText('Cantidad de CAR NS40ZL L')).toHaveValue('1');
+    expect(within(line()).queryByText('Unidad 2')).not.toBeInTheDocument();
+    fireEvent.click(within(line()).getByRole('button', { name: 'Sumar una unidad de CAR NS40ZL L' }));
+
+    // A price under the suggested one names the adjustment; a price under the floor is refused.
+    fireEvent.change(within(line()).getByLabelText('Precio unitario de CAR NS40ZL L'),
+      { target: { value: '90.000,00' } });
+    expect(within(line()).getByText('Bs 180.000,00')).toBeInTheDocument();
+    expect(within(line()).getByText(/ajustado Bs 6\.000,00 por debajo del sugerido/)).toBeInTheDocument();
+    fireEvent.change(within(line()).getByLabelText('Precio unitario de CAR NS40ZL L'),
+      { target: { value: '84.000,00' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(posPriceFloorMessage(8_500_000n));
+    expect(within(line()).getByText('Bs 180.000,00')).toBeInTheDocument();
+    expect(within(line()).getByLabelText('Precio unitario de CAR NS40ZL L')).toHaveValue('84.000,00');
+  });
+
+  it('contains the rail scroll in its lane with the gutter reserved', () => {
+    const sheet = styles();
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*scrollbar-gutter:\s*stable/);
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*scrollbar-width:\s*thin/);
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*scrollbar-color:\s*var\(--muted\)\s+var\(--page\)/);
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*padding:\s*8px 12px 8px 8px/);
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*background:\s*var\(--page\)/);
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*border:\s*1px solid var\(--border\)/);
+    expect(sheet).toMatch(/\.pos-rail-body\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*overflow-x:\s*hidden/);
+  });
+
+  it('gives the series control button shape, hover, expanded and state affordances', () => {
+    const sheet = styles();
+    expect(sheet).toMatch(/\.pos-line-summary\s*\{[^}]*min-height:\s*44px;[^}]*padding:\s*4px 8px 4px 10px;[^}]*border:\s*1px solid var\(--muted\);[^}]*border-radius:\s*4px/);
+    expect(sheet).toMatch(/\.pos-line-summary:not\(:disabled\):hover\s*\{[^}]*background:\s*var\(--tint\);[^}]*border-color:\s*var\(--wine\)/);
+    expect(sheet).toMatch(/\.pos-line-summary\[aria-expanded="true"\]\s*\{[^}]*background:\s*var\(--tint\);[^}]*border-color:\s*var\(--wine\);[^}]*box-shadow:\s*inset 0 0 0 1px var\(--wine\)/);
+    expect(sheet).toMatch(/\.pos-line-chevron\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px;[^}]*border-radius:\s*999px;[^}]*background:\s*var\(--tint\)/);
+    expect(sheet).toMatch(/\.pos-line-summary\[aria-expanded="true"\] \.pos-line-chevron\s*\{[^}]*background:\s*var\(--wine\);[^}]*color:\s*#FFFFFF/);
+    expect(sheet).toMatch(/\.pos-tag\.warn\s*\{[^}]*background:\s*#FFFBEF;[^}]*border-color:\s*#E8CF86;[^}]*color:\s*#805400/);
+  });
+
+  it('draws the proformas line card, its controls, marks and notes', () => {
+    const sheet = styles();
+    expect(sheet).toMatch(/\.pos-lines\s*\{[^}]*list-style:\s*none;[^}]*gap:\s*8px/);
+    expect(sheet).toMatch(/\.pos-line\s*\{[^}]*gap:\s*4px;[^}]*padding:\s*8px;[^}]*background:\s*#FFFFFF;[^}]*border:\s*1px solid var\(--border\);[^}]*border-radius:\s*4px/);
+    expect(sheet).toMatch(/\.pos-line > \.pos-line-controls\s*\{[^}]*grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto/);
+    expect(sheet).toMatch(/\.pos-line \.pos-remove\s*\{[^}]*min-height:\s*44px;[^}]*border-color:\s*var\(--muted\)/);
+    expect(sheet).toMatch(/\.pos-line-unit-mark\s*\{[^}]*padding:\s*2px 6px;[^}]*border-radius:\s*3px/);
+    expect(sheet).toMatch(/\.pos-line-floor\s*\{[^}]*font-size:\s*11px;[^}]*line-height:\s*16px/);
+    expect(sheet).toMatch(/\.pos-line-adjusted\s*\{[^}]*color:\s*#805400;[^}]*font-weight:\s*600/);
+    expect(sheet).toMatch(/\.pos-kind-note\s*\{[^}]*border:\s*1px dashed var\(--border\);[^}]*border-radius:\s*4px/);
+  });
+
+  it('keeps the shared qty and remove classes intact for the wholesale desk', () => {
+    const sheet = styles();
+    expect(sheet).toMatch(/\.pos-qty\s*\{[^}]*display:\s*flex;[^}]*gap:\s*6px/);
+    expect(sheet).toMatch(/\.pos-remove\s*\{[^}]*min-height:\s*34px/);
   });
 });
