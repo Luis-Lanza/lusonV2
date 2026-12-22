@@ -586,7 +586,8 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
             <h2 id="pos-cart-title">Venta en curso <span className="pos-tag">{`${cart.length} ${cart.length === 1 ? 'línea' : 'líneas'}`}</span></h2>
             <span className="pos-chip">{`${unitsInSale} ${unitsInSale === 1 ? 'unidad' : 'unidades'}`}</span>
           </div>
-          <div className="pos-rail-body" role="region" tabIndex={0}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: S2/S9 — the rail lane is a deliberately focusable keyboard-scroll region, as the artboard's tabindex="0" rail-lane specifies */}
+          <section className="pos-rail-body" tabIndex={0}
             aria-label={`Líneas de la venta, ${cart.length} en total`}>
           <ol className="pos-lines">{cart.map(line => {
             const label = variantLabel(line);
@@ -709,7 +710,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
                 onChange={event => setCustomer({ ...customer, address: event.target.value })} />
             </label>
           </div>
-          </div>
+          </section>
           <div className="pos-rail-foot">
             <button type="button" className="primary pos-charge" disabled={!canCharge} onClick={openConfirmation}>Cobrar y emitir garantía</button>
             {editingLine === null && problem !== '' && <p className="pos-status" role="alert">{problem}</p>}
