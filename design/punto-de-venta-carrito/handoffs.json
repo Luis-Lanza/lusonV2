@@ -3,12 +3,14 @@
   "chosen": "01-tarjeta-linea-rail-reservado.html",
   "handoffs": {
     "01-tarjeta-linea-rail-reservado.html": {
-      "status": "in_progress",
+      "status": "implemented",
       "queued": false,
       "sentAt": "2026-12-22T19:57:55.612Z",
       "startedAt": "2026-12-22T19:58:11.932Z",
-      "implementedAt": null,
-      "feature": "odd/tasks/punto-de-venta-carrito-redisenio-visual.md"
+      "implementedAt": "2026-12-22T20:24:18.377Z",
+      "feature": "odd/tasks/punto-de-venta-carrito-redisenio-visual.md",
+      "note": "Implementada la Dirección 01 en PointOfSale.tsx + point-of-sale.css (commit 83992cb + 6cb72b7): carril con canaleta reservada, control de serie como botón real y tarjeta de línea adaptada; verificada (114 tests verdes, verificador independiente MET).",
+      "previewUrl": "https://localhost:8443/"
     }
   }
 }
