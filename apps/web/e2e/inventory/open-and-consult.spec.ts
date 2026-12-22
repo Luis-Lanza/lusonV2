@@ -31,15 +31,15 @@ test('el operador abre el inventario y consulta el stock de su ubicación', asyn
     .toBeVisible();
 
   // La consulta arranca en la ubicación asignada: la de la sesión, no otra.
-  await expect(page.locator('.app-header')).toContainText('Ubicación asignada: Sucursal A');
-  await expect(page.locator('.sidebar .assigned-location')).toHaveText('Sucursal A');
-  await expect(stockTabs(page).getByRole('button', { name: /^Sucursal A/ }))
+  await expect(page.locator('.app-header')).toContainText('Ubicación asignada: SUC 1');
+  await expect(page.locator('.sidebar .assigned-location')).toHaveText('SUC 1');
+  await expect(stockTabs(page).getByRole('button', { name: /^SUC 1/ }))
     .toHaveAttribute('aria-pressed', 'true');
-  await expect(stockTabs(page).getByRole('button', { name: /^Sucursal A/ })).toContainText('Mi ubicación · Consulta');
+  await expect(stockTabs(page).getByRole('button', { name: /^SUC 1/ })).toContainText('Mi ubicación · Consulta');
 
   // El listado propio es el de los dos tipos de producto, con la tabla de la ubicación consultada.
   await expect(kindFilter(page).getByRole('button', { name: 'Todas' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('table caption')).toHaveText('Inventario de Sucursal A');
+  await expect(page.locator('table caption')).toHaveText('Inventario de SUC 1');
   for (const column of ['Producto', 'Detalle', 'Existencias', 'Reservadas', 'Disponibles']) {
     await expect(page.getByRole('columnheader', { name: column })).toBeVisible();
   }

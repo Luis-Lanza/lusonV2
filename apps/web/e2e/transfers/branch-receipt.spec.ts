@@ -6,11 +6,11 @@ import {
 /**
  * S2 · el acto de recibir, hecho por la sucursal como destino físico.
  *
- * La solicitud despachada espera en Sucursal B. La operadora la abre desde su bandeja —la fila le dice
+ * La solicitud despachada espera en SUC 2. La operadora la abre desde su bandeja —la fila le dice
  * «Recibir»—, cuenta lo que llegó, revisa el conteo y lo confirma una sola vez. El resultado: el stock
  * disponible del destino se acredita con el mínimo entre lo recibido y lo enviado, y las existencias del
  * origen no cambian. Acá el conteo coincide con lo enviado, así que las unidades que salieron de Almacén
- * quedan acreditadas completas en Sucursal B: es la última estación de la ruta de una batería que la
+ * quedan acreditadas completas en SUC 2: es la última estación de la ruta de una batería que la
  * corrida creó, pidió por pantalla y el Almacén aprobó y despachó.
  */
 
@@ -54,7 +54,7 @@ test('la sucursal recibe la batería completa y acredita el stock en su ubicaci�
   // La revisión previa declara cuánto se acredita y que el conteo se guarda una sola vez.
   const review = page.getByRole('dialog', { name: 'Revisar recepción' });
   await expect(review).toBeVisible();
-  await expect(review.getByText(`Se acreditarán ${units} baterías en Sucursal B al confirmar.`)).toBeVisible();
+  await expect(review.getByText(`Se acreditarán ${units} baterías en SUC 2 al confirmar.`)).toBeVisible();
   await expect(review.getByText('El conteo coincide con lo enviado.')).toBeVisible();
   await expect(review.getByText('Al confirmar: Conteo original guardado una sola vez; no se podrá editar.')).toBeVisible();
   await review.getByRole('button', { name: 'Confirmar recepción' }).click();

@@ -11,7 +11,7 @@ import {
  * S7 · auditoría visual de `#/transferencias` en escritorio, tableta y móvil.
  *
  * La bandeja se abre con la sesión del Almacén que el proyecto de sesiones ya dejó guardada, con un
- * documento propio de la corrida —la solicitud que la Sucursal B crea sobre el producto que el Almacén
+ * documento propio de la corrida —la solicitud que la SUC 2 crea sobre el producto que el Almacén
  * ingresó— de modo que el listado nunca se muestra vacío. A 390 px el lado del Almacén recorre su
  * tablero móvil de tarjetas y a 768 y 1440 px su tabla de escritorio. En las tres anchuras la prueba
  * mide lo que el rediseño promete:
@@ -72,7 +72,7 @@ interface Audit {
 
 test('la bandeja de transferencias no desborda ni recorta controles en 1440, 768 y 390 px',
   async ({ page, api }) => {
-    // El documento de la corrida: el Almacén ve la solicitud que la Sucursal B crea sobre el
+    // El documento de la corrida: el Almacén ve la solicitud que la SUC 2 crea sobre el
     // producto que el Almacén mismo ingresó, así que el listado abre con datos presentes.
     const branch = await api.as(branchB);
     const warehouse = await api.as(warehouseRole);

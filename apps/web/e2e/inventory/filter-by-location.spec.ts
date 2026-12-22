@@ -12,7 +12,7 @@ import {
  * contrato publica cuando no se nombra el tipo, y por eso la pantalla no ofrece esa selección.
  *
  * La prueba contrasta la tabla con `GET /api/inventory` de la misma sesión y comprueba que la cuenta
- * sigue asignada a la sucursal A.
+ * sigue asignada a la SUC 1.
  */
 
 test('el operador consulta otra ubicación y el inventario dice que es solo consulta', async ({ page, api }) => {
@@ -20,7 +20,7 @@ test('el operador consulta otra ubicación y el inventario dice que es solo cons
   await openInventory(page);
 
   // El listado propio es el que arranca seleccionado, con su selección de tipo de producto.
-  await expect(stockTabs(page).getByRole('button', { name: /^Sucursal A/ }))
+  await expect(stockTabs(page).getByRole('button', { name: /^SUC 1/ }))
     .toHaveAttribute('aria-pressed', 'true');
   await expect(kindFilter(page)).toBeVisible();
 
@@ -31,12 +31,12 @@ test('el operador consulta otra ubicación y el inventario dice que es solo cons
   await expect(page.locator('table caption')).toHaveText('Inventario de Almacén');
   await expect(kindFilter(page)).toHaveCount(0);
   await expect(stockTabs(page).getByRole('button', { name: /^Almacén/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(stockTabs(page).getByRole('button', { name: /^Sucursal A/ }))
+  await expect(stockTabs(page).getByRole('button', { name: /^SUC 1/ }))
     .toHaveAttribute('aria-pressed', 'false');
 
-  // La consulta no reasigna la cuenta ni cambia la sección: la sesión sigue siendo la de la sucursal A.
-  await expect(page.locator('.app-header')).toContainText('Ubicación asignada: Sucursal A');
-  await expect(page.locator('.sidebar .assigned-location')).toHaveText('Sucursal A');
+  // La consulta no reasigna la cuenta ni cambia la sección: la sesión sigue siendo la de la SUC 1.
+  await expect(page.locator('.app-header')).toContainText('Ubicación asignada: SUC 1');
+  await expect(page.locator('.sidebar .assigned-location')).toHaveText('SUC 1');
   expect(new URL(page.url()).hash).toBe('#/inventario');
 
   // Las filas son las del contrato del Almacén: sin `kind` nombrado, el listado de baterías solas.
@@ -47,8 +47,8 @@ test('el operador consulta otra ubicación y el inventario dice que es solo cons
   await expect(pagerRange(page)).toHaveText(rangeLabel(1, warehouse.items.length, warehouse.total_variants));
 
   // Y volver a su local restaura el listado propio, con la selección de tipo de producto.
-  await stockTabs(page).getByRole('button', { name: /^Sucursal A/ }).click();
-  await expect(page.locator('table caption')).toHaveText('Inventario de Sucursal A');
+  await stockTabs(page).getByRole('button', { name: /^SUC 1/ }).click();
+  await expect(page.locator('table caption')).toHaveText('Inventario de SUC 1');
   await expect(kindFilter(page).getByRole('button', { name: 'Todas' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.app-header')).toContainText('Ubicación asignada: Sucursal A');
+  await expect(page.locator('.app-header')).toContainText('Ubicación asignada: SUC 1');
 });

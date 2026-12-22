@@ -7,7 +7,7 @@ import {
 /**
  * S2 · el acto de solicitar, hecho por la sucursal que lo pide.
  *
- * La sucursal B entra por su bandeja de transferencias, elige el documento de baterías, busca la batería
+ * La SUC 2 entra por su bandeja de transferencias, elige el documento de baterías, busca la batería
  * que el Almacén tiene, escribe la cantidad de cada polaridad, las suma al carrito, lee la revisión y
  * envía. El documento queda Pending, esperando la aprobación del Almacén: crear no reserva ni mueve stock,
  * y eso es justamente lo que la prueba deja afirmado después.
@@ -46,7 +46,7 @@ test('la sucursal solicita las dos polaridades de una batería y la solicitud qu
     await chooseBatteryKind(page);
     await expect(page.getByLabel('Buscar marca o modelo')).toBeVisible();
 
-    // La ruta es la del documento: el Almacén suministra y la sucursal B recibe, sin reserva inmediata.
+    // La ruta es la del documento: el Almacén suministra y la SUC 2 recibe, sin reserva inmediata.
     await expect(page.getByLabel('Tipo de transferencia')).toHaveValue('requestWarehouse');
     await expect(page.getByText('Requiere aprobación de Almacén · No genera reserva inmediata de stock')).toBeVisible();
     await addBatteryToCart(page, battery, left, leftUnits);

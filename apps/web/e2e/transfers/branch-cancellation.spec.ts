@@ -6,7 +6,7 @@ import {
 /**
  * S2 · el acto de cancelar, hecho por la ubicación creadora mientras el documento no salió.
  *
- * Sucursal B cancela dos veces el mismo acto, porque el efecto no es el mismo: una solicitud todavía
+ * SUC 2 cancela dos veces el mismo acto, porque el efecto no es el mismo: una solicitud todavía
  * pendiente se cierra sin tocar el inventario, y una ya aprobada libera únicamente la reserva propia de
  * esa solicitud en el origen. Después del despacho no hay cancelación, y por eso la prueba se queda de
  * este lado del tránsito.

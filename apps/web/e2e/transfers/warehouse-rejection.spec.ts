@@ -6,7 +6,7 @@ import {
 /**
  * S2 · el acto de rechazar, hecho por el Almacén que lo posee.
  *
- * El Almacén abre la solicitud pendiente de la sucursal B, confirma el rechazo de la solicitud completa y
+ * El Almacén abre la solicitud pendiente de la SUC 2, confirma el rechazo de la solicitud completa y
  * lee el resultado. Rechazar no reserva, no libera y no mueve nada: el saldo del origen queda igual, el
  * documento se conserva y la solicitud ya no podrá aprobarse ni editarse. No hace falta devolver stock:
  * el acto no lo toca.

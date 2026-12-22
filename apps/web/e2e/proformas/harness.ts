@@ -8,7 +8,7 @@ import { warehouseSessionState } from '../warranty/sessions';
  * El arnés de la proforma (odd/tasks/proformas.md, T8): el catálogo vendible de la sucursal, el papel que
  * se descarga, el historial que publica la fila y las cuatro lecturas que ninguna proforma puede mover.
  *
- * Reusa el arnés de garantías tal cual —la sesión de la Sucursal A que abrió el proyecto `sesiones`, la del
+ * Reusa el arnés de garantías tal cual —la sesión de la SUC 1 que abrió el proyecto `sesiones`, la del
  * Almacén que el mismo proyecto guardó, el fixture `api` que dispone una sesión por rol y el `test`/`expect`
  * de Playwright— y los formatos de monto del arnés de ventas: la proforma imprime `Bs 96.000,00` con la
  * misma función del cliente, así que la prueba compone el texto con la misma regla en vez de leerlo de la

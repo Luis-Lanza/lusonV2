@@ -90,5 +90,5 @@ test('el Almacén crea una sucursal con su nombre, lee sus saldos en cero y la r
   expect((await branchBalances(warehouse)).some(row => row.branch_id === created.id)).toBe(false);
 
   // Y las sucursales que ya estaban siguen publicadas: la baja alcanzó a la sucursal propia.
-  expect(await findBranch(warehouse, 'Sucursal A')).not.toBeNull();
+  expect(await findBranch(warehouse, 'SUC 1')).not.toBeNull();
 });

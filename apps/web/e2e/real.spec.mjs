@@ -67,7 +67,7 @@ async function allVariants(page, location) {
     total = number(data.total_variants);
     result.push(...data.items);
   }
-  check(result.length === total && total === 190, 'real 190-variant PostgreSQL inventory');
+  check(result.length === total && total === 152, 'real 152-battery-variant PostgreSQL inventory');
   return result;
 }
 async function assertRendered(page, data, mobile) {
@@ -135,7 +135,7 @@ async function geometry(page, mobile) {
 }
 
 for (let accountIndex = 0; accountIndex < 3; accountIndex++) {
-  test(`assigned account ${accountIndex + 1}: all three real inventories, auth and consultation`, async ({ page }) => {
+  test(`assigned account ${accountIndex + 1}: all seven real inventories, auth and consultation`, async ({ page }) => {
     const mobile = accountIndex === 0;
     const account = runtime.accounts[accountIndex];
     await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: 1280, height: 1024 });
@@ -148,7 +148,7 @@ for (let accountIndex = 0; accountIndex < 3; accountIndex++) {
     const current = parse(await (await page.request.get('/api/auth/session')).text());
     check(current.authenticated && number(current.identity.location.id) === accountIndex + 1 && current.identity.username === account.username, 'real assigned account identity');
     const meta = parse(await (await page.request.get('/api/inventory/metadata')).text());
-    check(meta.locations.length === 3 && meta.brands.length === 11, 'real PostgreSQL metadata');
+    check(meta.locations.length === 7 && meta.brands.length === 8, 'real PostgreSQL metadata');
     check(await page.getByRole('button', { name: 'Transferencias', exact: true }).isDisabled(), 'native disabled navigation');
     check(await page.locator('.transfer-cta').isDisabled(), 'native disabled transfer CTA');
     let consulted = String(accountIndex + 1);
@@ -184,7 +184,7 @@ for (let accountIndex = 0; accountIndex < 3; accountIndex++) {
       if (mobile) check(await page.locator('.product-card .variants .variant').count() === await page.locator('.product-card').count(), 'filtered singleton cards are valid');
       await change(page, () => page.getByLabel('Marca', { exact: true }).selectOption(''), { ...base, search: searchText, polarity: 'R' });
       await change(page, () => page.getByLabel('Polaridad', { exact: true }).selectOption(''), { ...base, search: searchText });
-      for (const literal of ['_', '%', '\\', '6.5']) {
+      for (const literal of ['_', '%', '\\', '135']) {
         data = await change(page, () => search.fill(literal), { ...base, search: literal });
         const literalCount = full.filter(i => i.battery.brand.toLowerCase().includes(literal) || i.battery.model.toLowerCase().includes(literal)).length;
         check(number(data.total_variants) === literalCount, 'literal special characters and no capacity search');

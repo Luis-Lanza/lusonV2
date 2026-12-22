@@ -236,7 +236,7 @@ try {
   }, 70000, accounts);
   stage = 'isolated fixture invariants';
   const seeded = await fixtureSQL(fixture, "SELECT count(*) || ':' || count(*) FILTER (WHERE reserved=0) FROM inventory_balances");
-  if (seeded !== '570:570') throw new Error('Trial reservation baseline mismatch.');
+  if (seeded !== '1099:1099') throw new Error('Trial reservation baseline mismatch.');
   // ONE balance in this new TEST database only. No API writes, holds or transfer
   // state: verify server available=0 with existing>0 is not labeled Sin stock.
   const changed = await fixtureSQL(fixture, 'WITH chosen AS (SELECT location_id,variant_id FROM inventory_balances WHERE location_id=1 AND existing>0 ORDER BY variant_id LIMIT 1), updated AS (UPDATE inventory_balances b SET reserved=b.existing FROM chosen c WHERE b.location_id=c.location_id AND b.variant_id=c.variant_id RETURNING b.variant_id) SELECT variant_id FROM updated');

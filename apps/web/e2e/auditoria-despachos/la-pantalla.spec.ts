@@ -4,7 +4,7 @@ import {
   warehouseSessionState,
 } from './harness';
 
-// La pantalla es del Almacén (S1, S10): el `page` del config arranca con la sesión de la sucursal A y su hash
+// La pantalla es del Almacén (S1, S10): el `page` del config arranca con la sesión de la SUC 1 y su hash
 // caería al inventario, así que esta suite declara la suya como el libro y el consolidado.
 test.use({ storageState: warehouseSessionState });
 

@@ -13,7 +13,7 @@ import {
  *
  * La prueba lee las cuatro de la pantalla y las contrasta con la respuesta del contrato del mismo
  * período: la plata es el total que el servidor publicó, la caja es la contada o la esperada, el fondo es
- * el recambio que el Almacén dejó y el material es lo que el Almacén contó. La sucursal A todavía no
+ * el recambio que el Almacén dejó y el material es lo que el Almacén contó. La SUC 1 todavía no
  * cerró ninguna rendición, así que el período que la pantalla abre es el historial y las tres cuentas que
  * sólo un cierre estatuye llegan en null: eso también es una lectura que la pantalla tiene que decir.
  */

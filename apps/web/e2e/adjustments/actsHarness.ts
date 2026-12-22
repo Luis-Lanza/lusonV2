@@ -5,7 +5,7 @@ import type { Session } from '../warranty/harness';
 /**
  * Los actos del ajuste que el arnés de la sucursal no cubre (T12).
  *
- * El arnés del ajuste (`./harness.ts`) es de la sucursal: su conteo fija «Sucursal A» y su documento se
+ * El arnés del ajuste (`./harness.ts`) es de la sucursal: su conteo fija «SUC 1» y su documento se
  * lee por el contrato de detalle. El mismo acto es del Almacén sobre su propio stock, y el conteo tiene
  * además dos desenlaces que aquel spec no recorre: contar de más y aplicar sin motivo. Este archivo sólo
  * agrega eso: el conteo del Almacén sobre el inventario de su local —leído por la consulta de inventario

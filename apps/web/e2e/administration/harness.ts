@@ -24,9 +24,9 @@ export { expect, test, origin, warehouseRole } from '../warranty/harness';
 export type { Session } from '../warranty/harness';
 export { warehouseSessionState } from '../warranty/sessions';
 
-/** La sucursal A: la sucursal que existe a la que se asignan las cuentas de estas pruebas. */
+/** La SUC 1: la sucursal que existe a la que se asignan las cuentas de estas pruebas. */
 export const branchAId = 2;
-export const branchAName = 'Sucursal A';
+export const branchAName = 'SUC 1';
 
 // ---------------------------------------------------------------------------------
 // Datos propios de cada corrida: ningún usuario ni sucursal se repite

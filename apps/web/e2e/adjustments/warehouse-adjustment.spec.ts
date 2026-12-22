@@ -38,7 +38,7 @@ test('el Almacén abre el ajuste desde su navegación y el acto dice que es el d
     // El local del acto es el de la sesión: el Almacén lee su nombre y no el de una sucursal.
     await expect(actOfTheLocation(page)).toContainText('El ajuste mueve el stock vendible de Almacén.');
     await expect(page.getByText('ALMACÉN / AJUSTES')).toBeVisible();
-    await expect(page.getByText('SUCURSAL A / AJUSTES')).toHaveCount(0);
+    await expect(page.getByText('SUC 1 / AJUSTES')).toHaveCount(0);
 
     // La sección está en la navegación del Almacén y su hash propio la restaura.
     await expect(page.getByRole('button', { name: 'Ajustes' })).toHaveAttribute('aria-current', 'page');

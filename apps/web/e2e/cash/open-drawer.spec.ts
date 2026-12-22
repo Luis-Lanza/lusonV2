@@ -49,7 +49,7 @@ test('la sucursal abre la caja operativa y lee su saldo y el libro del período'
   await expect(page.getByRole('button', { name: 'Caja', exact: true })).toHaveAttribute('aria-current', 'page');
 
   // La pantalla dice de quién es el cajón y de qué caja no se trata.
-  await expect(page.getByText('El libro del cajón del mostrador de Sucursal A')).toBeVisible();
+  await expect(page.getByText('El libro del cajón del mostrador de SUC 1')).toBeVisible();
   await expect(page.getByText('Las compras de chatarra y baterías usadas salen del fondo de compras', { exact: false })).toBeVisible();
 
   // El período en curso, que es el que arranca en el corte del último cierre, y las ventanas cerradas que

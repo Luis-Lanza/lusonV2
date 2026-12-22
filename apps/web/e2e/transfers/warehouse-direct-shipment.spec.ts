@@ -29,9 +29,9 @@ test('el Almacén crea un envío directo de una batería a una sucursal y lo dej
     await page.getByRole('button', { name: 'Crear envío' }).click();
     await chooseBatteryKind(page);
 
-    // La ruta del envío directo: origen fijo en el Almacén y la sucursal B como destino.
+    // La ruta del envío directo: origen fijo en el Almacén y la SUC 2 como destino.
     await expect(page.getByLabel('Tipo de transferencia')).toHaveValue('directA');
-    await page.getByLabel('Tipo de transferencia').selectOption({ label: 'Enviar a Sucursal B' });
+    await page.getByLabel('Tipo de transferencia').selectOption({ label: 'Enviar a SUC 2' });
     await expect(page.getByLabel('Tipo de transferencia')).toHaveValue('directB');
     await expect(page.getByText('Origen · Fijo')).toBeVisible();
     await expect(page.getByText('La creación autoriza y reserva el envío completo. No requiere aprobación del destino; el despacho se confirma por separado.')).toBeVisible();

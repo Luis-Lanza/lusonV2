@@ -21,8 +21,8 @@ export { expect, test, warehouseRole } from '../warranty/harness';
 export type { Session } from '../warranty/harness';
 export { warehouseSessionState } from '../warranty/sessions';
 
-/** El local de la sucursal A: el destino que la pantalla de precios ofrece con su nombre. */
-export const branchAName = 'Sucursal A';
+/** El local de la SUC 1: el destino que la pantalla de precios ofrece con su nombre. */
+export const branchAName = 'SUC 1';
 export const branchAId = 2;
 
 // ---------------------------------------------------------------------------------

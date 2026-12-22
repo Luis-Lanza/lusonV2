@@ -5,7 +5,7 @@ import {
 /**
  * S3, S10 · la frontera: la auditoría es del Almacén y de nadie más.
  *
- * El `page` del config arranca con la sesión de la sucursal A, y esa misma sesión —no un anónimo— es la que
+ * El `page` del config arranca con la sesión de la SUC 1, y esa misma sesión —no un anónimo— es la que
  * se prueba en los tres lugares donde la regla se ve: la navegación, el hash tipeado y el servidor.
  *
  * Lo que la aplicación hace con un hash de una sección que la sesión no alcanza no es una pantalla vacía:
@@ -25,8 +25,8 @@ test('la sucursal no ve la sección, su hash no la abre y su tabla no se lee', a
   await expect(page.getByRole('heading', { level: 1, name: 'Inventario' })).toBeVisible();
   // No está deshabilitado: no existe. La navegación de la sucursal no tiene esta entrada.
   await expect(page.getByRole('button', { name: auditTitle, exact: true })).toHaveCount(0);
-  // La identidad sigue siendo la de la sucursal A y no la del Almacén.
-  await expect(page.getByText('Ubicación asignada:', { exact: false })).toContainText('Sucursal A');
+  // La identidad sigue siendo la de la SUC 1 y no la del Almacén.
+  await expect(page.getByText('Ubicación asignada:', { exact: false })).toContainText('SUC 1');
   await expect(page.getByText('Ubicación asignada:', { exact: false })).not.toContainText('Almacén');
 
   // ---- el hash tipeado: la aplicación cae al inventario --------------------------------------------
@@ -44,7 +44,7 @@ test('la sucursal no ve la sección, su hash no la abre y su tabla no se lee', a
     await expect(page.getByText('Solo lectura', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: auditTitle })).toHaveCount(0);
     // La sucursal sigue en su propia pantalla después de tipear el hash.
-    await expect(page.getByText('Ubicación asignada:', { exact: false })).toContainText('Sucursal A');
+    await expect(page.getByText('Ubicación asignada:', { exact: false })).toContainText('SUC 1');
   } finally {
     reads.stop();
   }

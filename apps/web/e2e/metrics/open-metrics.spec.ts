@@ -28,9 +28,9 @@ test('la sucursal abre las métricas desde la navegación y la pantalla arranca 
     await expect(page.getByRole('button', { name: 'Métricas', exact: true }))
       .toHaveAttribute('aria-current', 'page');
 
-    // La cabecera nombra la sección y el local: las métricas son las de Sucursal A y de nadie más.
+    // La cabecera nombra la sección y el local: las métricas son las de SUC 1 y de nadie más.
     await expect(page.getByText('Luson Métricas', { exact: true })).toBeVisible();
-    await expect(page.getByText('Ubicación asignada:', { exact: false })).toContainText('Sucursal A');
+    await expect(page.getByText('Ubicación asignada:', { exact: false })).toContainText('SUC 1');
 
     // Y no ganó ninguna sección del Almacén: el consolidado de todas las sucursales no es esta pantalla.
     await expect(page.getByRole('button', { name: 'Ingresos', exact: true })).toHaveCount(0);

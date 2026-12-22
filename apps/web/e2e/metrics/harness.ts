@@ -4,7 +4,7 @@ import { expect, type Session } from '../warranty/harness';
 /**
  * El arnés de las métricas de la sucursal (odd/tasks/e2e-all-flows.md, T7).
  *
- * Reusa el arnés de la vertical de garantías tal cual —la sesión de la Sucursal A que abre el proyecto
+ * Reusa el arnés de la vertical de garantías tal cual —la sesión de la SUC 1 que abre el proyecto
  * `sesiones`, el fixture `api` que dispone una sesión por rol y el `test` y el `expect` de Playwright— y
  * le agrega sólo lo que la pantalla de métricas tiene de propio: la lectura del contrato que el servidor
  * ya publica (`GET /api/metrics`, `apps/api/docs/metrics.md`), las palabras con las que la pantalla

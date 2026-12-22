@@ -5,7 +5,7 @@ import { expect, type Session } from '../warranty/harness';
  * El arnés de la venta y de su historial (S2, T3): la góndola vendible de la sucursal, el documento
  * que el mostrador emite y la fila con la que el historial lo publica.
  *
- * Reusa el arnés de la vertical de garantías tal cual —la sesión de Sucursal A que abrió el proyecto
+ * Reusa el arnés de la vertical de garantías tal cual —la sesión de SUC 1 que abrió el proyecto
  * `sesiones`, el fixture `api` que dispone una sesión por rol y el `test`/`expect` de Playwright— y le
  * agrega sólo lo que la venta tiene de propio: la lectura del catálogo vendible y del documento por el
  * contrato que el servidor ya publica (`apps/api/docs/sales.md`), los formatos con los que la pantalla

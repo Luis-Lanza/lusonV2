@@ -90,7 +90,7 @@ readonly BOOTSTRAP_PTY="$ROOT/apps/web/e2e/bootstrap-pty.py"
 readonly WEB_DIR="$ROOT/apps/web/dist"
 
 # The credentials the suite signs in with, in the order the CLI provisions them
-# (Almacén, Sucursal A, Sucursal B: bootstrap.Provision assigns locations 1,2,3).
+# (Almacén, SUC 1, SUC 2: bootstrap.Provision assigns locations 1,2,3).
 # Never echo these; keep them out of argv and out of the environment.
 readonly ACCOUNT_USERNAMES=(bot_almacen bot_sucursal_a bot_sucursal_b)
 readonly ACCOUNT_PASSWORDS=('Bot.Almacen.2026' 'Bot.SucursalA.2026' 'Bot.SucursalB.2026')

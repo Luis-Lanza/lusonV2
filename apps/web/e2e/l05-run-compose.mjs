@@ -215,7 +215,7 @@ try {
   stage = 'private nine-input bootstrap and initial data';
   const accounts = Array.from({ length: 3 }, (_, i) => ({ username: `l05_${i+1}_${token().slice(0,16)}`, password: token() }));
   await bootstrap(accounts,'initial');
-  check(await owner.sql("SELECT (SELECT count(*) FROM catalog_entries)||':'||(SELECT count(*) FROM catalog_variants)||':'||count(*)||':'||count(*) FILTER (WHERE reserved=0) FROM inventory_balances;") === '95:190:570:570', 'Initial real catalog/balance contract.');
+  check(await owner.sql("SELECT (SELECT count(*) FROM catalog_entries)||':'||(SELECT count(*) FROM catalog_variants)||':'||count(*)||':'||count(*) FILTER (WHERE reserved=0) FROM inventory_balances;") === '81:157:1099:1099', 'Initial real catalog/balance contract.');
   check(await owner.sql("SELECT stock_origin FROM initialization_metadata;") === 'fictional-local-trial-v1', 'Explicit fictional provenance.');
   check(await owner.sql('SELECT count(*) FROM schema_migrations;') === '2', 'Both migration checksums tracked.');
   await privateFile('safe-reporter.mjs', `export default class {

@@ -5,7 +5,7 @@ import { branchASession } from '../warranty/sessions';
 /**
  * El arnés de la caja operativa (S2, S3).
  *
- * Reusa el arnés de la vertical de garantías tal cual: la sesión de la sucursal A (`branchA`, abierta por
+ * Reusa el arnés de la vertical de garantías tal cual: la sesión de la SUC 1 (`branchA`, abierta por
  * `e2e/warranty/auth.setup.ts`), el fixture `api` que dispone una sesión por rol y el `test` y el `expect`
  * de Playwright. Este archivo sólo agrega lo que el cajón tiene de propio: la pantalla con sus cuatro
  * números y su libro, el formulario que escribe un gasto, un aporte o una recaudación, la corrección de
@@ -418,7 +418,7 @@ export function archivedMotives(page: Page): Locator {
 }
 
 /**
- * Una segunda pestaña del navegador sobre la sesión de la sucursal A: la pestaña de motivos es del
+ * Una segunda pestaña del navegador sobre la sesión de la SUC 1: la pestaña de motivos es del
  * Almacén, así que el efecto sobre el selector de la sucursal se lee desde su propia sesión (S3).
  */
 export async function branchDrawerPage(browser: Browser): Promise<Page> {

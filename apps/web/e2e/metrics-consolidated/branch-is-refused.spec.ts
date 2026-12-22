@@ -14,7 +14,7 @@ import {
  * cualquier otra sección que la sesión no alcanza. Y lo que más importa de una pantalla que no debía
  * leerse es lo que no pasó: la página no hizo **ninguna** lectura consolidada.
  *
- * La sesión es la de la sucursal A —la del resto del run, la que el config declara—, y esa misma sesión es
+ * La sesión es la de la SUC 1 —la del resto del run, la que el config declara—, y esa misma sesión es
  * la que pide la ruta al servidor: el rechazo de la API es el de la sucursal y no el de un anónimo.
  */
 
@@ -36,7 +36,7 @@ test('la sucursal no ve la sección, su hash cae al inventario y no dispara ning
       await expect(page.getByRole('heading', { name: consolidatedTitle })).toHaveCount(0);
       await expect(page.getByRole('button', { name: consolidatedTitle })).toHaveCount(0);
       // Y la pantalla sigue siendo la de esa sucursal, no la del Almacén.
-      await expect(page.getByText('Ubicación asignada:', { exact: false })).toContainText('Sucursal A');
+      await expect(page.getByText('Ubicación asignada:', { exact: false })).toContainText('SUC 1');
       await expect(page.getByText('Ubicación asignada:', { exact: false })).not.toContainText('Almacén');
       // La lectura consolidada no salió del navegador ni una vez: la pantalla que la pedía nunca se montó.
       expect(reads.reads()).toEqual([]);

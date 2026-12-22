@@ -4,7 +4,7 @@ import {
 } from './harness';
 
 // El libro es del Almacén y de nadie más (S1, S6): el fixture `page` del config arranca con la sesión de la
-// sucursal A, así que esta suite declara la suya como la del consolidado. Sin esto el hash de la sección no
+// SUC 1, así que esta suite declara la suya como la del consolidado. Sin esto el hash de la sección no
 // es de esta identidad, la aplicación cae al inventario y el `h1` nunca aparece.
 test.use({ storageState: warehouseSessionState });
 

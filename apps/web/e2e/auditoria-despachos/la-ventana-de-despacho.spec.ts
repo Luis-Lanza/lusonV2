@@ -43,9 +43,9 @@ test('el rango de despacho estrecha la lista y lo que nunca salió sale con un s
   const warehouse = await api.as(warehouseRole);
   const board = await arrangeAuditBoard({
     branch: await api.as({ username: 'bot_sucursal_a', password: 'Bot.SucursalA.2026',
-      locationId: 2, locationName: 'Sucursal A' }),
+      locationId: 2, locationName: 'SUC 1' }),
     other: await api.as({ username: 'bot_sucursal_b', password: 'Bot.SucursalB.2026',
-      locationId: 3, locationName: 'Sucursal B' }),
+      locationId: 3, locationName: 'SUC 2' }),
     warehouse,
   });
   const today = boliviaDay(new Date());
@@ -137,9 +137,9 @@ test('las dos ventanas se cruzan: un renglón que satisface sólo una de las dos
     const warehouse = await api.as(warehouseRole);
     const board = await arrangeAuditBoard({
       branch: await api.as({ username: 'bot_sucursal_a', password: 'Bot.SucursalA.2026',
-        locationId: 2, locationName: 'Sucursal A' }),
+        locationId: 2, locationName: 'SUC 1' }),
       other: await api.as({ username: 'bot_sucursal_b', password: 'Bot.SucursalB.2026',
-        locationId: 3, locationName: 'Sucursal B' }),
+        locationId: 3, locationName: 'SUC 2' }),
       warehouse,
     });
     const today = boliviaDay(new Date());

@@ -14,8 +14,8 @@ import {
  *
  * Cada etapa se abre con el rol que la posee y con los flujos que el arnés ya ejercita: el Almacén
  * abre la bandeja, la decisión, el despacho, el acta, la actividad, la conciliación y su historial, y
- * también su propia auditoría de despachos; la Sucursal B abre la recepción, la revisión de creación y
- * la cancelación. Las etapas que la Sucursal B no posee se auditan con el Almacén, y viceversa, porque
+ * también su propia auditoría de despachos; la SUC 2 abre la recepción, la revisión de creación y
+ * la cancelación. Las etapas que la SUC 2 no posee se auditan con el Almacén, y viceversa, porque
  * el contrato de S7 pide abrir cada etapa por rol. Las doce etapas del contrato son alcanzables por
  * alguno de esos dos roles con los flujos existentes: `detail`, `activity`, `decision`, `actions`,
  * `dispatch`, `acta`, `receipt`, `review`, `cancellation`, `reconciliation`,
@@ -282,7 +282,7 @@ test.describe('transfer stage-audit · Almacén', () => {
   });
 });
 
-test.describe('transfer stage-audit · Sucursal B', () => {
+test.describe('transfer stage-audit · SUC 2', () => {
   test.use({ storageState: branchBSession });
 
   test('transfer stage-audit: la sucursal audita recepción, revisión y cancelación', async ({ page, api }) => {

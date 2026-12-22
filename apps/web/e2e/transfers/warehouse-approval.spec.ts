@@ -6,7 +6,7 @@ import {
 /**
  * S2 · el acto de aprobar, hecho por el Almacén que lo posee.
  *
- * La solicitud de la sucursal B espera en la mesa del Almacén. El operador la abre desde su bandeja —
+ * La solicitud de la SUC 2 espera en la mesa del Almacén. El operador la abre desde su bandeja —
  * la fila le dice «Pendiente de aprobación» y que le toca a él—, lee el impacto de la confirmación,
  * aprueba y ve el resultado: la solicitud completa queda reservada en Almacén, las existencias físicas no
  * cambian y el destino no recibe stock. La batería es de esta corrida, con sus dos polaridades y su
@@ -38,7 +38,7 @@ test('el Almacén aprueba la solicitud completa de una batería y reserva sus un
 
     const detail = await openTransfer(page, pending);
     await expect(detail.getByText('Pendiente de aprobación', { exact: true })).toBeVisible();
-    await expect(detail.getByText('Solicitud de stock · Almacén → Sucursal B')).toBeVisible();
+    await expect(detail.getByText('Solicitud de stock · Almacén → SUC 2')).toBeVisible();
 
     // La línea del documento publica la batería, su polaridad y la cantidad pedida.
     const line = detail.getByRole('row').filter({ hasText: battery.name });
@@ -51,7 +51,7 @@ test('el Almacén aprueba la solicitud completa de una batería y reserva sus un
     await expect(confirmation).toBeVisible();
     await expect(confirmation.getByText(`Se validará la disponibilidad y se reservarán las ${units} baterías en Almacén.`)).toBeVisible();
     await expect(confirmation.getByText('Si falta stock de alguna variante, no se aprobará ni reservará ninguna batería.')).toBeVisible();
-    await expect(confirmation.getByText('No se moverán existencias ni aumentará el stock de Sucursal B.')).toBeVisible();
+    await expect(confirmation.getByText('No se moverán existencias ni aumentará el stock de SUC 2.')).toBeVisible();
     await confirmation.getByRole('button', { name: 'Confirmar aprobación' }).click();
 
     // El resultado confirmado es el de la decisión completa, no el de una línea.

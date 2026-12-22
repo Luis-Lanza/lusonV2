@@ -12,7 +12,7 @@ import {
  * queda Pending en la mesa del Almacén y la propuesta se retira después con la cancelación del creador.
  *
  * El stock que la propuesta nombra es de la corrida: un envío directo del Almacén, despachado y recibido
- * con el mismo contrato, deja esas unidades de la batería de la corrida en Sucursal B antes del acto.
+ * con el mismo contrato, deja esas unidades de la batería de la corrida en SUC 2 antes del acto.
  */
 
 test.use({ storageState: branchBSession });
@@ -63,7 +63,7 @@ test('la sucursal propone un envío de su batería al Almacén y la propuesta qu
       .toEqual([[battery.line.variantId, 'battery', String(units)]]);
     expect(await balance(branch, branch.locationId, battery.line.variantId, shelf)).toEqual(before);
 
-    // La bandeja la publica como propuesta de envío y le dice a la sucursal a quién espera.
+    // La bandeja la publica como propuesta de envío y le dice a la SUC 2 a quién espera.
     await confirmed.getByRole('button', { name: 'Volver a transferencias' }).click();
     await filterTransfers(page, 'Pendientes');
     const row = page.getByRole('row').filter({ hasText: reference });

@@ -4,7 +4,7 @@ import {
 } from './harness';
 
 // La pantalla es del Almacén (S1, S6), así que el navegador de estos casos es el suyo: el `page` del config
-// arranca con la sesión de la sucursal A y su hash caería al inventario.
+// arranca con la sesión de la SUC 1 y su hash caería al inventario.
 test.use({ storageState: warehouseSessionState });
 
 /**

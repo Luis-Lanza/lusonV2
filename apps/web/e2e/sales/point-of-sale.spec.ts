@@ -39,7 +39,7 @@ test('la sucursal abre su punto de venta y consulta la góndola vendible del mos
   await expect(page.getByRole('button', { name: 'Punto de venta' })).toHaveAttribute('aria-current', 'page');
   // El mostrador es de la sucursal de la sesión y no de otra: el encabezado y la ayuda lo dicen.
   await expect(page.getByText('SUCURSAL / PUNTO DE VENTA')).toBeVisible();
-  await expect(page.getByText(/Sólo las baterías con precio cargado en Sucursal A se pueden vender/)).toBeVisible();
+  await expect(page.getByText(/Sólo las baterías con precio cargado en SUC 1 se pueden vender/)).toBeVisible();
   // Y no ganó ninguna sección del Almacén: el mostrador es lo único que se abrió de este lado.
   await expect(page.getByRole('button', { name: 'Ingresos' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Catálogo' })).toHaveCount(0);

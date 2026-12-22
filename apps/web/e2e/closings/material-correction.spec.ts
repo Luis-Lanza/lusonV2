@@ -10,7 +10,7 @@ import {
  * S8 · la planilla de materiales se corrige después del cierre, y el acta firmada no se mueve.
  *
  * El cierre firma cuatro libros y, con esta versión, admite la corrección del quinto: la planilla de
- * materiales que la sucursal entrega al Almacén. La prueba arma un cierre cerrado de la Sucursal B con
+ * materiales que la sucursal entrega al Almacén. La prueba arma un cierre cerrado de la SUC 2 con
  * una usada que esta corrida compró —un modelo propio, así que ninguna otra corrida pisa su fila— y la
  * cuenta desde la pantalla del Almacén antes de proponer, de modo que el acta firme un número conocido.
  *

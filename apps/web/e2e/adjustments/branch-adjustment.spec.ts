@@ -26,8 +26,8 @@ test('la sucursal abre el ajuste de su propio stock y el acto dice de qué local
   await openAdjustmentHistory(page);
 
   // El local del acto es el de la sesión: la sucursal ve su nombre y no el ajuste del Almacén.
-  await expect(actOfTheLocation(page)).toContainText('El ajuste mueve el stock vendible de Sucursal A.');
-  await expect(page.getByText('SUCURSAL A / AJUSTES')).toBeVisible();
+  await expect(actOfTheLocation(page)).toContainText('El ajuste mueve el stock vendible de SUC 1.');
+  await expect(page.getByText('SUC 1 / AJUSTES')).toBeVisible();
   await expect(page.getByText('ALMACÉN / AJUSTES')).toHaveCount(0);
 
   // La sección está en la navegación de la sucursal y su hash propio la restaura.

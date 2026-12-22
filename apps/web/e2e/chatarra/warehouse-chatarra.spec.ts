@@ -35,7 +35,7 @@ test('el almacén vive la vertical de chatarra: saldos, comprador, venta, sobrev
     const warehouse = await api.as(warehouseRole);
     const branch = await api.as(branchB);
 
-    // Una rendición cerrada real de Sucursal B entrega chatarra (Cobre, kg) y usadas (un modelo único).
+    // Una rendición cerrada real de SUC 2 entrega chatarra (Cobre, kg) y usadas (un modelo único).
     const arranged = await arrangeClosedDelivery({ warehouse, branch });
     const { purchase, closing } = arranged;
     const afterClose = await allChatarraBalances(warehouse);

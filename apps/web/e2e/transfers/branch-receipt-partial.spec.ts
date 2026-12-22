@@ -52,7 +52,7 @@ test('la sucursal recibe menos unidades de las enviadas y el faltante queda regi
     // La revisión previa compara línea por línea y declara el faltante antes de confirmar.
     const review = page.getByRole('dialog', { name: 'Revisar recepción' });
     await expect(review).toBeVisible();
-    await expect(review.getByText(`Se acreditarán ${arrived} baterías en Sucursal B al confirmar.`)).toBeVisible();
+    await expect(review.getByText(`Se acreditarán ${arrived} baterías en SUC 2 al confirmar.`)).toBeVisible();
     const previewRow = review.getByRole('row').filter({ hasText: stock.name });
     await expect(previewRow.locator('td[data-label="Enviadas"]')).toHaveText(String(dispatched));
     await expect(previewRow.locator('td[data-label="Recibidas"]')).toHaveText(String(arrived));

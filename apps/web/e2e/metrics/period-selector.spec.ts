@@ -14,7 +14,7 @@ import {
  * y no los del anterior.
  *
  * **Una rendición sólo existe si alguien la abrió, y abrirla congela la sucursal**: la prueba no abre
- * ninguna —rompería a todas las demás suites, que venden, cobran y compran en la Sucursal A— así que el
+ * ninguna —rompería a todas las demás suites, que venden, cobran y compran en la SUC 1— así que el
  * selector se afirma contra las ventanas que `GET /api/metrics` publica en ese momento. El selector cambia
  * mientras la suite corre: una rendición que se abre reemplaza la ventana por «En curso» y una que se
  * cierra la devuelve. Por eso el contraste se repite hasta que la pantalla y el contrato coinciden, y por

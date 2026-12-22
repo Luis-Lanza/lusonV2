@@ -22,7 +22,7 @@ import { warehouseRole } from '../warranty/harness';
  *     mientras la pantalla consulta el Almacén, y no cambia al cambiar de pestaña.
  *
  * Para que el hecho (1) signifique algo, la corrida arregla una batería que es stock bajo en el Almacén
- * y no lo es en la sucursal A: nace con saldo cero en todo local y la sucursal A la cuenta por encima
+ * y no lo es en la SUC 1: nace con saldo cero en todo local y la SUC 1 la cuenta por encima
  * del umbral de baterías.
  */
 
@@ -66,7 +66,7 @@ test('el contador de Inventario cuenta la sucursal asignada y no la ubicación c
     await stockTabs(page).getByRole('button', { name: /^Almacén/ }).click();
     await expect(page.locator('table caption')).toHaveText('Inventario de Almacén');
     await expect(stockTabs(page).getByRole('button', { name: /^Almacén/ })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.app-header')).toContainText('Ubicación asignada: Sucursal A');
+    await expect(page.locator('.app-header')).toContainText('Ubicación asignada: SUC 1');
     await expect(badge).toHaveText(counts.total_count);
     // El contrato del contador, leído otra vez mientras la pantalla consulta el Almacén, sigue
     // contestando la ubicación asignada de la sesión: el panel publica ese número, no el del local que
@@ -77,7 +77,7 @@ test('el contador de Inventario cuenta la sucursal asignada y no la ubicación c
     await expect(badge).toHaveText(countsWhileConsulting.total_count);
 
     // Y volver a la propia ubicación tampoco lo mueve: el contador nunca dependió de la pestaña.
-    await stockTabs(page).getByRole('button', { name: /^Sucursal A/ }).click();
-    await expect(page.locator('table caption')).toHaveText('Inventario de Sucursal A');
+    await stockTabs(page).getByRole('button', { name: /^SUC 1/ }).click();
+    await expect(page.locator('table caption')).toHaveText('Inventario de SUC 1');
     await expect(badge).toHaveText(counts.total_count);
   });

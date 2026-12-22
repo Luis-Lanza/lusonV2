@@ -8,7 +8,7 @@ import {
  *
  * La solicitud aprobada espera en el origen. El Almacén la abre desde su bandeja —la fila le dice que le
  * toca despachar—, confirma el despacho completo y ve el resultado: las unidades salen de Almacén, la
- * reserva propia de esta solicitud se consume y Sucursal B todavía no recibe stock. El despacho no admite
+ * reserva propia de esta solicitud se consume y SUC 2 todavía no recibe stock. El despacho no admite
  * selección parcial: la pantalla despacha todas las unidades del documento
  * (`apps/web/src/features/transfer/TransferDispatch.tsx:164`), y por eso no hay un acto «despachar menos» que probar.
  *
@@ -42,7 +42,7 @@ test('el Almacén despacha la solicitud completa de una batería y la deja en tr
   await expect(confirmation).toBeVisible();
   await expect(confirmation.getByText(`Saldrán las ${units} baterías de Almacén y se consumirá la reserva propia de esta solicitud.`)).toBeVisible();
   await expect(confirmation.getByText('La disponibilidad libre y las reservas de otras transferencias no cambian.')).toBeVisible();
-  await expect(confirmation.getByText('Quedará En tránsito. Sucursal B recibirá stock solo al confirmar la recepción.')).toBeVisible();
+  await expect(confirmation.getByText('Quedará En tránsito. SUC 2 recibirá stock solo al confirmar la recepción.')).toBeVisible();
   await confirmation.getByRole('button', { name: 'Confirmar despacho' }).click();
 
   const confirmed = page.getByRole('dialog', { name: 'Despacho confirmado' });
@@ -54,7 +54,7 @@ test('el Almacén despacha la solicitud completa de una batería y la deja en tr
   const transit = page.getByRole('region', { name: 'Detalle de transferencia' });
   await expect(transit.getByText('En tránsito', { exact: true })).toBeVisible();
   await expect(transit.getByRole('heading', { level: 2, name: 'Productos enviados' })).toBeVisible();
-  await expect(transit.getByText('Pendiente de recepción en Sucursal B. El stock todavía no fue acreditado.')).toBeVisible();
+  await expect(transit.getByText('Pendiente de recepción en SUC 2. El stock todavía no fue acreditado.')).toBeVisible();
 
   // El documento persistido y el saldo del origen: existencias descontadas y reserva consumida.
   const record = await transferRecord(warehouse, approved.id);
@@ -69,7 +69,7 @@ test('el Almacén despacha la solicitud completa de una batería y la deja en tr
   });
 
   // La única salida del tránsito es la recepción: las unidades siguen su ruta y quedan acreditadas en
-  // Sucursal B, no perdidas en el camino.
+  // SUC 2, no perdidas en el camino.
   const destination = await balance(branch, branch.locationId, battery.line.variantId, shelf);
   const received = await receiveTransfer(branch, approved.id, { variantId: battery.line.variantId, units });
   expect(received.status).toBe('received');

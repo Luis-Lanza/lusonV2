@@ -4,7 +4,7 @@ import { expect, type Session } from '../warranty/harness';
 /**
  * El arnés del ajuste de stock de la sucursal (S36).
  *
- * Reusa el arnés de la vertical de garantías tal cual: la sesión de la sucursal A (`branchA`, abierta
+ * Reusa el arnés de la vertical de garantías tal cual: la sesión de la SUC 1 (`branchA`, abierta
  * por `e2e/warranty/auth.setup.ts`), el fixture `api` que dispone las sesiones por rol, el `test` y el
  * `expect` de Playwright, y las lecturas de góndola (`sellableExisting`) con las que se mide el stock
  * antes y después de cada acto. Este archivo sólo agrega lo que el ajuste tiene de propio: los motivos
@@ -89,7 +89,7 @@ export async function openAdjustmentHistory(page: Page): Promise<void> {
 
 /**
  * La ficha del acto: el local cuyo stock se está moviendo. Es la línea que hace que una sucursal lea
- * «Sucursal A» y no un documento anónimo.
+ * «SUC 1» y no un documento anónimo.
  */
 export function actOfTheLocation(page: Page): Locator {
   return page.getByText(/El ajuste mueve el stock vendible de/);
@@ -113,7 +113,7 @@ export async function applyCount(page: Page, session: Session, variant: CountedV
   // El conteo es ciego por contrato: antes del acto no se publica el esperado ni ninguna cifra de stock.
   await expect(drawer.getByRole('note')).toContainText('Conteo ciego. No se muestra el stock esperado.');
   await expect(drawer.getByText(/Esperado|Existencias|Disponibles|Reservadas/)).toHaveCount(0);
-  await expect(drawer.getByText('Sucursal A · un documento puntual por conteo')).toBeVisible();
+  await expect(drawer.getByText('SUC 1 · un documento puntual por conteo')).toBeVisible();
 
   await drawer.getByLabel('Buscar variante').fill(variant.model);
   const line = drawer.locator(`tr[data-variant-id="${variant.variantId}"]`);

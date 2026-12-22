@@ -10,7 +10,7 @@ import {
  * La cuenta 1 no vende nada y no tiene lista de precios propia: para cotizar elige la sucursal y usa la
  * lista de esa sucursal. La prueba camina exactamente eso: la pantalla que antes de elegir no deja trabajar,
  * la elección, una línea cotizada con el precio de la sucursal y el papel que sale con la serie del Almacén
- * y con el nombre de la sucursal a la que se cotizó.
+ * y con el nombre de la SUC 1 a la que se cotizó.
  *
  * La última afirmación es la simétrica y la que el producto promete (S3): una sucursal no ve el selector de
  * sucursal del Almacén, porque cotiza siempre la propia.

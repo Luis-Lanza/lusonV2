@@ -48,7 +48,7 @@ async function rendered(page, payload, mobile) {
       check(same(cells.slice(0,2),[item.name,item.detail])
         && cells[2] === item.existing.toString() && cells[3] === item.reserved.toString(), 'exact desktop name/detail/quantities');
     }
-    check(item.detail.includes(item.battery.polarity), 'explicit server polarity in the detail');
+    if (item.battery) check(item.detail.includes(item.battery.polarity), 'explicit server polarity in the detail');
   }
   if (mobile) {
     const groups = [...new Set(payload.items.map(item => item.catalog_entry_id.toString()))];
@@ -67,9 +67,16 @@ async function filterAndPager(page, location, mobile, account, assigned) {
     total = number(payload.total_variants);
     full.push(...payload.items);
   }
-  check(total === 190 && full.length === 190 && new Set(full.map(item => item.variant_id.toString())).size === 190, 'real complete variant total');
-  const matches = (item,q) => (!q.search || item.battery.brand.toLowerCase().includes(q.search.toLowerCase()) || item.battery.model.toLowerCase().includes(q.search.toLowerCase()))
-    && (!q.brand || item.battery.brand === q.brand) && (!q.polarity || item.battery.polarity === q.polarity);
+  const expectedTotal = assigned === 1 ? 157 : 152;
+  check(total === expectedTotal && full.length === expectedTotal && new Set(full.map(item => item.variant_id.toString())).size === expectedTotal, 'real complete variant total');
+  const matches = (item,q) => {
+    const haystack = item.battery
+      ? [item.battery.brand, item.battery.model]
+      : [item.name, ...(item.fields ?? []).flatMap(field => [field.name, field.unit ?? '', field.text ?? field.number ?? ''])];
+    return (!q.search || haystack.some(value => value.toLowerCase().includes(q.search.toLowerCase())))
+      && (!q.brand || (item.battery !== null && item.battery.brand === q.brand))
+      && (!q.polarity || (item.battery !== null && item.battery.polarity === q.polarity));
+  };
   async function change(action,q) {
     const requested = [];
     const observe = req => { if (new URL(req.url()).pathname === '/api/inventory') requested.push([...new URL(req.url()).searchParams].sort()); };
@@ -92,16 +99,16 @@ async function filterAndPager(page, location, mobile, account, assigned) {
     return payload;
   }
   const search = page.getByLabel('Buscar marca, modelo o nombre');
-  const fractional = full.filter(item => item.battery.capacity_ah === '6.5');
-  check(fractional.length > 0 && fractional.every(item => !matches(item,{ search: '6.5' })), 'fractional capacities exist but are not brand/model matches');
-  const chosen = fractional[0];
+  const capacityOnly = full.filter(item => item.battery?.capacity_ah === '135');
+  check(capacityOnly.length > 0 && capacityOnly.every(item => !matches(item,{ search: '135' })), 'a capacity number exists but is not a brand/model match');
+  const chosen = capacityOnly[0];
   await change(() => search.fill(chosen.battery.model),{ ...base, search: chosen.battery.model });
   await change(() => page.getByLabel('Marca', { exact: true }).selectOption(chosen.battery.brand),{ ...base, search: chosen.battery.model, brand: chosen.battery.brand });
   await change(() => page.getByLabel('Polaridad', { exact: true }).selectOption('R'),{ ...base, search: chosen.battery.model, brand: chosen.battery.brand, polarity: 'R' });
   if (mobile) check(await page.locator('.variant').count() === await page.locator('.product-card').count(), 'single-polarity mobile groups retain singleton variants');
   await change(() => page.getByLabel('Marca', { exact: true }).selectOption(''),{ ...base, search: chosen.battery.model, polarity: 'R' });
   await change(() => page.getByLabel('Polaridad', { exact: true }).selectOption(''),{ ...base, search: chosen.battery.model });
-  for (const literal of ['_','%','\\','6.5']) await change(() => search.fill(literal),{ ...base, search: literal });
+  for (const literal of ['_','%','\\','135']) await change(() => search.fill(literal),{ ...base, search: literal });
   await change(() => search.fill(''),base);
   const next = page.getByRole('button', { name: 'Página siguiente' });
   const previous = page.getByRole('button', { name: 'Página anterior' });
@@ -117,7 +124,7 @@ async function filterAndPager(page, location, mobile, account, assigned) {
   // Existing GUI correctly disables next. Assert out-of-range via a real browser
   // request only, never add a UI control or claim an unrendered empty UI range.
   const outside = await data(await page.request.get('/api/inventory?'+new URLSearchParams({ ...base, page: '5', page_size: '50' })));
-  check(number(outside.total_variants) === 190 && outside.items.length === 0 && number(outside.page) === 5, 'valid out-of-range real server response');
+  check(number(outside.total_variants) === expectedTotal && outside.items.length === 0 && number(outside.page) === 5, 'valid out-of-range real server response');
   await change(() => page.getByLabel('Filas por página').selectOption('10'),base);
 }
 async function login(page, account, wrong = false) {
@@ -217,7 +224,7 @@ if (phase === 'initial') {
     if (i === 0) await staticChecks(page);
     await login(page,account,true); await login(page,account);
     const metadata = await data(await page.request.get('/api/inventory/metadata'));
-    check(metadata.locations.length === 3 && metadata.brands.length === 11, 'real catalog metadata');
+    check(metadata.locations.length === 7 && metadata.brands.length === 8, 'real catalog metadata');
     let consulted = String(i+1);
     for (const location of metadata.locations) {
       const selected = location.id.toString();
@@ -229,7 +236,7 @@ if (phase === 'initial') {
         await settle(page); consulted = selected;
       }
       const inventory = await data(await page.request.get(params(selected)));
-      check(number(inventory.total_variants) === 190 && inventory.items.length === 10 && number(inventory.location.id) === number(location.id), 'real per-location 190 variants');
+      check(number(inventory.total_variants) === 152 && inventory.items.length === 10 && number(inventory.location.id) === number(location.id), 'real per-location 152 battery variants');
       for (const item of inventory.items) {
         const row = page.locator(`${mobile ? '.variant' : 'tbody tr'}[data-variant-id="${item.variant_id.toString()}"]`);
         check((await row.locator('.available').textContent()).startsWith(item.available.toString()), 'server quantity rendered exactly');
@@ -241,7 +248,7 @@ if (phase === 'initial') {
     }
     if (i !== 2) {
       await Promise.all([page.waitForResponse(r => new URL(r.url()).pathname === '/api/inventory'),
-        mobile ? page.getByLabel('Consultar ubicación').selectOption(String(i+1)) : page.getByRole('button', { name: new RegExp(i === 0 ? 'Almacén' : 'Sucursal A') }).click()]);
+        mobile ? page.getByLabel('Consultar ubicación').selectOption(String(i+1)) : page.getByRole('button', { name: new RegExp(i === 0 ? 'Almacén' : i === 1 ? 'SUC 1' : 'SUC 2') }).click()]);
       await settle(page);
     }
     await geometry(page,mobile);

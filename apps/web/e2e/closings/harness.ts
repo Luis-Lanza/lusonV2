@@ -15,22 +15,18 @@ import { branchB, expect, test, usedStock, warehouseRole, type Session } from '.
  *
  * **Una rendición abierta congela su sucursal** (`branch_closure_blocker`): mientras el documento no
  * esté `closed` la sucursal no vende, no carga gastos ni recibe stock ni concilia. Por eso todo cierre
- * que una prueba abre, propone y decide vive sobre la **Sucursal B**, y toda prueba lo deja cerrado
+ * que una prueba abre, propone y decide vive sobre la **SUC 2**, y toda prueba lo deja cerrado
  * antes de terminar: el gancho `freeBranch()` cierra por el contrato lo que una prueba haya dejado
  * abierto, de modo que una falla no deje a la sucursal congelada para las demás suites (S4).
  *
- * **Por qué la B.** Una rendición se abre con una línea de planilla por variante que la sucursal tiene
- * con existencia, y esa planilla se leía cortada en `MaxCountLines` (190) líneas: la lectura respondía
- * `503 service_unavailable` y la sucursal no podía rendir cuentas nunca. El tope sobrevivió al
- * catálogo que lo justificaba —la migración `028_catalog_operational_authority.sql` soltó la cota de
- * 190 variantes de `catalog_variants`— y ya no existe: la planilla no tiene tope propio y la limita el
- * catálogo (S1, S2), y el cliente lee publicada la planilla entera que el servidor escribe. La
- * Sucursal B es la que el tope dejaba sin rendir —la medición del feature dio 235 variantes con
- * existencia, 184 baterías y el resto de las corridas de transferencias, y la base local de hoy pasa de
- * trescientas—, así que es donde esta suite rinde: una sucursal grande es exactamente el caso que el
- * tope rompía, y por eso correr el cierre acá es la prueba de que el defecto está muerto de punta a
- * punta. La Sucursal A (187 variantes, tres líneas de margen sobre el viejo tope) ya no hace falta para
- * nada.
+ * **Por qué la SUC 2.** Una rendición se abre con una línea de planilla por variante que la sucursal
+ * tiene con existencia, y esa planilla se leía cortada en `MaxCountLines` (190) líneas: la lectura
+ * respondía `503 service_unavailable` y la sucursal no podía rendir cuentas nunca. El tope sobrevivió
+ * al catálogo que lo justificaba —la migración `028_catalog_operational_authority.sql` soltó la cota
+ * de las variantes de `catalog_variants`— y ya no existe: la planilla no tiene tope propio y la limita
+ * el catálogo (S1, S2), y el cliente lee publicada la planilla entera que el servidor escribe. La
+ * SUC 2 es la sucursal sobre la que esta suite abre sus rendiciones, así que correr el cierre acá es
+ * la prueba de que el defecto está muerto de punta a punta.
  *
  * Nada de acá importa los módulos de la aplicación: la prueba no puede pasar por coincidir con el
  * código que revisa. Cada arreglo previo va por la API pública de la misma sesión (S3) y lleva el
@@ -46,11 +42,10 @@ export { arrangeBatterySale } from '../warranty/harness';
 export { branchBSession, warehouseSessionState } from '../warranty/sessions';
 
 /**
- * La sucursal de toda rendición de esta suite: la que el tope de la planilla dejaba sin rendir y por eso
- * la que prueba que la planilla ya se lee entera (ver arriba).
+ * La sucursal de toda rendición de esta suite: la que prueba que la planilla ya se lee entera (ver arriba).
  */
 export const knownBranchId = 3;
-export const knownBranchName = 'Sucursal B';
+export const knownBranchName = 'SUC 2';
 
 /**
  * La tasa que esta suite deja configurada en la sucursal cuando el Almacén no fijó ninguna. Sin tasa el

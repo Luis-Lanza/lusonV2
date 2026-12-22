@@ -68,7 +68,7 @@ test('el ajuste sin motivo se rechaza en el borrador y no escribe ningún docume
 
   // El operador carga lo que contó —una unidad más— y se olvida del motivo.
   await openAdjustmentHistory(page);
-  const drawer = await openCount(page, 'Sucursal A');
+  const drawer = await openCount(page, 'SUC 1');
   const counted = before + 1;
   await countLine(drawer, variant, counted);
   await reviewCount(drawer);

@@ -34,9 +34,9 @@ test('el estado y las dos sucursales estrechan la lista y el renglón ajeno sale
     // directo a la otra sucursal, que es el único renglón con ese destino.
     const board = await arrangeAuditBoard({
       branch: await api.as({ username: 'bot_sucursal_a', password: 'Bot.SucursalA.2026',
-        locationId: 2, locationName: 'Sucursal A' }),
+        locationId: 2, locationName: 'SUC 1' }),
       other: await api.as({ username: 'bot_sucursal_b', password: 'Bot.SucursalB.2026',
-        locationId: 3, locationName: 'Sucursal B' }),
+        locationId: 3, locationName: 'SUC 2' }),
       warehouse,
     });
 
@@ -120,9 +120,9 @@ test('el rango de fechas se aplica al día de creación y no a un instante', asy
   const warehouse = await api.as(warehouseRole);
   const board = await arrangeAuditBoard({
     branch: await api.as({ username: 'bot_sucursal_a', password: 'Bot.SucursalA.2026',
-      locationId: 2, locationName: 'Sucursal A' }),
+      locationId: 2, locationName: 'SUC 1' }),
     other: await api.as({ username: 'bot_sucursal_b', password: 'Bot.SucursalB.2026',
-      locationId: 3, locationName: 'Sucursal B' }),
+      locationId: 3, locationName: 'SUC 2' }),
     warehouse,
   });
   const today = boliviaDay(new Date());

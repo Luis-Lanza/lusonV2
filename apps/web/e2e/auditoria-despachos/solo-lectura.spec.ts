@@ -24,9 +24,9 @@ test('la sección no ofrece ningún control del ciclo y su único enlace es el a
   // sus dos formas dibujadas y un acto escondido tendría dónde aparecer.
   const board = await arrangeAuditBoard({
     branch: await api.as({ username: 'bot_sucursal_a', password: 'Bot.SucursalA.2026',
-      locationId: 2, locationName: 'Sucursal A' }),
+      locationId: 2, locationName: 'SUC 1' }),
     other: await api.as({ username: 'bot_sucursal_b', password: 'Bot.SucursalB.2026',
-      locationId: 3, locationName: 'Sucursal B' }),
+      locationId: 3, locationName: 'SUC 2' }),
     warehouse,
   });
   await openAudit(page);

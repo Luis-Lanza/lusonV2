@@ -4,7 +4,7 @@ import { expect, type Session } from '../warranty/harness';
 /**
  * El arnés de la pantalla de inventario (odd/tasks/e2e-all-flows.md, T2).
  *
- * Reusa el arnés de la vertical de garantías tal cual: la sesión de la sucursal A que abre el
+ * Reusa el arnés de la vertical de garantías tal cual: la sesión de la SUC 1 que abre el
  * proyecto `sesiones`, el fixture `api` que dispone una sesión por rol, y el `test` y el `expect` de
  * Playwright. Este archivo agrega lo que la consulta de stock tiene de propio: la lectura del
  * contrato que el servidor ya publica (`apps/api/docs/inventory-api.md` y `docs/realtime.md`), los
@@ -126,7 +126,7 @@ export interface ArrangedBattery {
 
 /**
  * Una batería nueva del Almacén, con marca y modelo únicos. No inventa stock: el catálogo abre una
- * fila de saldo cero en cada local activo, y por eso la sucursal A la lista —y la puede contar— sin
+ * fila de saldo cero en cada local activo, y por eso la SUC 1 la lista —y la puede contar— sin
  * que ninguna otra prueba de la corrida la toque.
  */
 export async function arrangeInventoryBattery(warehouse: Session, tag: string): Promise<ArrangedBattery> {
@@ -145,7 +145,7 @@ export interface ArrangedProduct {
 }
 
 /**
- * Un producto nuevo del Almacén, con un nombre único, que la sucursal A lista con saldo cero. Es el
+ * Un producto nuevo del Almacén, con un nombre único, que la SUC 1 lista con saldo cero. Es el
  * otro tipo de producto que el filtro de tipo tiene que separar de las baterías sin inventar stock.
  */
 export async function arrangeInventoryProduct(warehouse: Session, tag: string): Promise<ArrangedProduct> {
@@ -282,7 +282,7 @@ export function polarityFilter(page: Page): Locator {
   return page.getByLabel('Polaridad', { exact: true });
 }
 
-/** El rango que el paginador publica: «Mostrando 1–10 de 190 variantes». */
+/** El rango que el paginador publica: «Mostrando 1–10 de <total> variantes». */
 export function pagerRange(page: Page): Locator {
   return page.locator('.pager .range');
 }

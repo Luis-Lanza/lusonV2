@@ -32,10 +32,10 @@ export interface Role {
 }
 
 export const branchA: Role = {
-  username: 'bot_sucursal_a', password: 'Bot.SucursalA.2026', locationId: 2, locationName: 'Sucursal A',
+  username: 'bot_sucursal_a', password: 'Bot.SucursalA.2026', locationId: 2, locationName: 'SUC 1',
 };
 export const branchB: Role = {
-  username: 'bot_sucursal_b', password: 'Bot.SucursalB.2026', locationId: 3, locationName: 'Sucursal B',
+  username: 'bot_sucursal_b', password: 'Bot.SucursalB.2026', locationId: 3, locationName: 'SUC 2',
 };
 export const warehouseRole: Role = {
   username: 'bot_almacen', password: 'Bot.Almacen.2026', locationId: 1, locationName: 'Almacén',

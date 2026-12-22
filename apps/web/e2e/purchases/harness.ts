@@ -6,7 +6,7 @@ import { expect, type Session } from '../warranty/harness';
  * El arnés de compras (S2, T4): el mostrador que le compra a quien trae el material, sus dos libros de
  * referencia —los modelos del catálogo y los materiales— y los documentos que el acto produce.
  *
- * Reusa el arnés de la vertical de garantías tal cual —la sesión de Sucursal A que abrió el proyecto
+ * Reusa el arnés de la vertical de garantías tal cual —la sesión de SUC 1 que abrió el proyecto
  * `sesiones`, el fixture `api` que dispone una sesión por rol y el `test`/`expect` de Playwright— y le
  * agrega sólo lo que la compra tiene de propio: las lecturas del contrato que el servidor ya publica
  * (`apps/api/docs/purchases.md`), los formatos con los que la pantalla imprime un monto y un peso, y los
@@ -345,7 +345,7 @@ export async function openPurchases(page: Page): Promise<void> {
   await page.goto('/#/compras');
   await expect(page.getByRole('heading', { level: 1, name: 'Compras' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Compras' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByText('Ubicación asignada: Sucursal A')).toBeVisible();
+  await expect(page.getByText('Ubicación asignada: SUC 1')).toBeVisible();
 }
 
 /** El documento que el mostrador está armando: sus líneas, su nota y su pago. */

@@ -386,7 +386,7 @@ async function assertNarrow(page: Page, width: number,
   expect(await page.evaluate(() => window.location.hash)).toBe('#/rendiciones');
 }
 
-// La rendición viva de la sucursal B se arma por el contrato antes de abrir la pantalla angosta.
+// La rendición viva de la SUC 2 se arma por el contrato antes de abrir la pantalla angosta.
 function liveBranchFixture(): void {
   test.beforeEach(async ({ api }) => {
     const warehouse = await api.as(warehouseRole);

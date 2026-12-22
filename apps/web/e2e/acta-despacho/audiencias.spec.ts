@@ -24,7 +24,7 @@ test('las tres audiencias bajan el mismo acta y una sucursal ajena no ve ni que 
     const origin = await api.as(branchB);
     const destination = await api.as(branchA);
     const warehouse = await api.as(warehouseRole);
-    // Una solicitud entre Sucursal A y Sucursal B: el Almacén no es parte y sin embargo audita el
+    // Una solicitud entre SUC 1 y SUC 2: el Almacén no es parte y sin embargo audita el
     // despacho, que es la lectura propia del acta.
     const between = await arrangeDispatchedBetweenBranches({ origin, destination, warehouse }, 2);
     const record = await actRecord(origin, between.dispatched.id);
@@ -52,7 +52,7 @@ test('las tres audiencias bajan el mismo acta y una sucursal ajena no ve ni que 
     const inside = await downloadAct(origin, delivery.dispatched.id);
     expect(inside.status).toBe(200);
     const outsider = await downloadAct(destination, delivery.dispatched.id);
-    expectActRefused(outsider, 'Sucursal A no es parte del envío de Sucursal B al Almacén');
+    expectActRefused(outsider, 'SUC 1 no es parte del envío de SUC 2 al Almacén');
 
     // El rechazo es idéntico al de una transferencia que no existe: ni el estado, ni el cuerpo, ni el
     // tipo de contenido distinguen una transferencia invisible de una inventada.
