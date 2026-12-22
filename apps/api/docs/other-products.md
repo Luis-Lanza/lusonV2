@@ -19,6 +19,19 @@ admits one such row per entry). The existing `initialize_variant_inventory`
 trigger therefore opens a zero balance row in every active location without any
 new code: availability is already modelled the way a transfer will need it.
 
+## Initial complementary products
+
+The production first installation seeds five `kind = 'other'` entries from
+`PDF-assets/datos-luson.xlsx` sheet `PRODUCTOS COMPLEMENTARIOS` (same source SHA-256
+`8d24a19582c733c663bab7f0efaf182dec6a7c554fea2d7943977cf48297d381` as the battery
+catalog): `Agua destilada 1 lts` = 5 Bs, `agua destilada 2 lts` = 10 Bs,
+`Agua acidulada 1 lts` = 15 Bs, `borne positivo` = 10 Bs and `borne negativo` = 10 Bs,
+verbatim trimmed. Each carries its single polarity-less variant and **no custom fields**,
+so its identity detail falls back to its own name. Every active branch (ids 2..7) gets
+`min_price = suggested_price` = the listed price; the warehouse (location `1`) gets no
+branch price and no complementary product receives a wholesale price. Its zero balance
+row exists in every place (7 × 5 product variants are part of the 1,099-row matrix).
+
 ## Variant identity
 
 Every surface that names a variant reads one shape for both kinds, so a screen
@@ -75,8 +88,9 @@ These surfaces still handle batteries only in this vertical:
   `/api/inventory` with no `kind`, which is the battery-only listing, so it keeps
   counting no product and its count lines stay battery rows.
 - Transfers, their items, receipts and reconciliations.
-- Prices: the branch price matrix and the sale catalog, because a product has no
-  price, and the purchase model suggestions.
+- Prices: the point-of-sale sale catalog and the purchase model suggestions handle
+  batteries only; the branch price matrix covers both kinds (see
+  [branch-prices](branch-prices.md)) while wholesale prices remain battery-only.
 
 That split is safe because the absent `kind` is the battery-only listing every
 caller had before the second kind existed.

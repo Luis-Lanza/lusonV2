@@ -4,6 +4,19 @@ The operational catalog contract: the warehouse administrator creates, edits and
 retires batteries. The database is the catalog authority; the embedded fixture is
 only the initial seed.
 
+## Initial catalog
+
+The production first installation seeds the versioned fixture derived from
+`PDF-assets/datos-luson.xlsx` (source SHA-256 `8d24a19582c733c663bab7f0efaf182dec6a7c554fea2d7943977cf48297d381`,
+sheet `PRECIOS`): 76 batteries across eight brands (`TOYO`, `VOLTA`, `HIBRID`, `GS`,
+`FM-POWER`, `CAR BATTERY`, `TOYO FREE`, `GTX`) with their exact `brand`, `model` and
+`capacity_ah` values trimmed from the sheet. Every battery has its two `L` and `R`
+variants. The source's doubtful rows are kept verbatim: `CAR BATTERY 80D31` at 80 Ah,
+`FM-POWER` model `150` at 150 Ah, `TOYO BT50L` at 50 Ah, and both 70 Ah `BT70`/`N70`
+models. The same source seeds the five complementary `kind = 'other'` products (see
+[other-products](other-products.md)), the branch and wholesale prices, and the zero
+balance matrix.
+
 ## Authorization
 
 Every route requires the warehouse administrator identity, the same authority

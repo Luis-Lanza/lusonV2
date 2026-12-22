@@ -3,9 +3,14 @@
 `cmd/importer` is the documented procedure that turns a **clean, migrated database** into
 an installation a branch can log in to. It writes, in one transaction:
 
-- the three places of a first installation (`Almacén`, `Sucursal A`, `Sucursal B`);
-- the 95 batteries and their 190 explicit polarities of the versioned catalog;
-- the balance matrix: one row per place and variant, every quantity stated as `0`;
+- the seven places of a first installation (`Almacén`, `SUC 1`..`SUC 6`; names only);
+- the 81 catalog entries of the versioned source: 76 batteries of 8 brands plus 5
+  complementary products of `kind = 'other'`, with their 157 variants (152 battery
+  `L`/`R` pairs and 5 single polarity-less product variants);
+- the branch prices for the six active branches (2..7) and the wholesale prices of the
+  76 batteries, from the same source sheet;
+- the zero balance matrix: one row per place and variant (7 × 157 = 1,099), every
+  quantity stated as `0`, with no stock or sales movement of any kind;
 - the provenance of the import (`initialization_metadata`);
 - the **first administrator**: account `1`, the warehouse's account.
 
@@ -24,15 +29,34 @@ build time, and read by one function (`catalog.LoadSource`):
 
 | Half | File | Content |
 | --- | --- | --- |
-| Catalog | `apps/api/fixtures/catalog.json` | 95 entries, 11 brands, source SHA-256 `b48e97ce…` |
-| Places | `apps/api/internal/catalog/locations.json` | identities 1, 2, 3 with their names |
+| Catalog | `apps/api/fixtures/catalog.json` | 81 entries (76 batteries, 5 complementary products), 8 battery brands, source sheet names, counts, source prices and SHA-256 `8d24a195…` |
+| Places | `apps/api/internal/catalog/locations.json` | identities 1..7 with their names (`Almacén`, `SUC 1`..`SUC 6`) |
+
+Both files are derived from `PDF-assets/datos-luson.xlsx` (read-only source) by
+`apps/api/fixtures/normalize.py`, which reads the workbook with the Python standard
+library and records sheet `PRECIOS` (76 batteries with branch and wholesale prices),
+`INFORMACION DE SUCURSALES` (seven place names) and `PRODUCTOS COMPLEMENTARIOS` (five
+complementary products with their listed price). Every value is loaded verbatim trimmed:
+the source cells state `TOYO `, `SUC 6 `, brands such as `TOYO FREE`, and the same
+doubled and doubtful rows the workbook states (`CAR BATTERY 80D31` at 80 Ah, `FM-POWER`
+model `150`, `TOYO BT50L`). The warehouse's source cell `ALMACEN` is the same word as
+its canonical `Almacén`, which the existing migration `014` guard keeps; locations 2..7
+load `SUC 1`..`SUC 6`. The encargado, dirección, celular and PAGO columns of the source
+are not loaded, and no field is added for them.
+
+Battery branch prices take the source column `PRECIOS POR SUCURSAL` as suggested price
+and subtract 50 Bs for the minimum; complementary products use `min_price =
+suggested_price` = their listed price; wholesale prices take `PRECIOS CLIENTES POR
+MAYOR` for batteries only. The same values are written to every active branch (ids 2..7);
+the warehouse (location 1) never holds a branch price and products never hold a
+wholesale price.
 
 `internal/catalog/locations.json` is the only authority for which places exist at
 installation time; the same file is what the local-trial seed writes, so the seed and the
 importer cannot disagree. A place is identified by its number: `1` is the warehouse and a
 branch is every identity after it. A later branch is allocated by `create_branch_funded`,
 never by editing this file. Editing the file is a source change like any other: the
-schema's own rules (`migration 001`) still hold, and an identity that is missing,
+schema's own rules (`migrations 001/014`) still hold, and an identity that is missing,
 repeated, displaced or unnamed is refused by the decoder before a connection is opened.
 
 ## Preconditions
@@ -157,7 +181,7 @@ complete installations; an installation that declares anything else is refused.
    its `restart: unless-stopped` policy keeps retrying until the installation exists.
    That first schema application happens inside the declared startup budget,
    `LUSON_STARTUP_TIMEOUT_SECONDS`, which defaults to `90` seconds; the measured cost of
-   all 85 migrations on a cold empty database is 281 ms on the reference host, so
+   all pending migrations on a cold empty database is 281 ms on the reference host, so
    the default is margin for slower hardware rather than a requirement. A budget that runs
    out exits 1 with one line naming
    the stage (`startup timeout exhausted: initialize stage did not finish within 90s`); the

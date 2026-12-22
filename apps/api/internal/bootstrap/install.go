@@ -32,8 +32,9 @@ var ErrAccountsExist = errors.New("existing accounts present; installation refus
 var ErrAdminCredentials = errors.New("administrator credentials are invalid")
 
 // Import is the documented first installation of a clean deployment, in one transaction:
-// the versioned locations, the versioned catalog, the zero balance matrix this procedure
-// writes itself, the provenance of the import and the first administrator.
+// the versioned places, the versioned catalog (batteries and complementary products),
+// the branch and wholesale prices, the zero balance matrix this procedure writes itself,
+// the provenance of the import and the first administrator.
 //
 // It opens no listener and creates no route: the first login is the existing authenticated
 // route's act. Only the schema has to exist (db.Apply); every other fact is decided here.
@@ -81,12 +82,25 @@ func Import(ctx context.Context, pool *pgxpool.Pool, source catalog.Source, admi
 			}
 		}
 		for _, entry := range source.Catalog.Entries {
-			if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,brand,model,capacity_ah) VALUES($1,$2,$3,$4::numeric)", entry.ID, entry.Brand, entry.Model, string(entry.Capacity)); err != nil {
-				return err
+			switch entry.Kind {
+			case catalog.BatteryKind:
+				if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,kind,brand,model,capacity_ah) VALUES($1,'battery',$2,$3,$4::numeric)", entry.ID, entry.Brand, entry.Model, string(entry.Capacity)); err != nil {
+					return err
+				}
+			case catalog.OtherKind:
+				if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,kind,name) VALUES($1,'other',$2)", entry.ID, entry.Name); err != nil {
+					return err
+				}
+			default:
+				return errors.New("invalid catalog entry kind")
 			}
 		}
 		for _, variant := range source.Catalog.Variants() {
-			if _, err := tx.Exec(ctx, "INSERT INTO catalog_variants(id,catalog_entry_id,polarity) VALUES($1,$2,$3)", variant.ID, variant.CatalogID, string(variant.Polarity)); err != nil {
+			var polarity any
+			if variant.Polarity != "" {
+				polarity = string(variant.Polarity)
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO catalog_variants(id,catalog_entry_id,polarity) VALUES($1,$2,$3)", variant.ID, variant.CatalogID, polarity); err != nil {
 				return err
 			}
 			for _, location := range source.Locations {
@@ -110,6 +124,38 @@ func Import(ctx context.Context, pool *pgxpool.Pool, source catalog.Source, admi
 		}
 		if id != int64(source.Locations[0].ID) {
 			return errors.New("the first administrator must be the warehouse account")
+		}
+		// Prices come last because both tables audit the warehouse account they were
+		// written by: branch prices only on active branches 2..7, and wholesale prices
+		// only for batteries. The warehouse (location 1) never holds a branch price.
+		for _, entry := range source.Catalog.Entries {
+			suggested, err := entry.SuggestedPriceText()
+			if err != nil {
+				return err
+			}
+			minimum, err := entry.MinPriceText()
+			if err != nil {
+				return err
+			}
+			for _, location := range source.Locations {
+				if location.ID == source.Locations[0].ID {
+					continue
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO branch_prices(branch_location_id,catalog_entry_id,min_price,suggested_price,updated_by_account_id)
+ VALUES($1,$2,$3,$4,$5)`, int16(location.ID), entry.ID, minimum, suggested, id); err != nil {
+					return err
+				}
+			}
+			if entry.Kind == catalog.BatteryKind {
+				wholesale, err := entry.WholesalePriceText()
+				if err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO wholesale_prices(catalog_entry_id,price,updated_by_account_id)
+ VALUES($1,$2,$3)`, entry.ID, wholesale, id); err != nil {
+					return err
+				}
+			}
 		}
 		// The installation verifies itself with the check every later startup runs, so a
 		// dataset this procedure produced is accepted by `migrate check` and by the server.

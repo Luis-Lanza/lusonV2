@@ -60,21 +60,24 @@ func TestPostgres(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for table, want := range map[string]int{"schema_migrations": len(migrationFiles), "locations": 3, "catalog_entries": 95, "catalog_variants": 190, "inventory_balances": 570, "initialization_metadata": 1} {
+		for table, want := range map[string]int{"schema_migrations": len(migrationFiles), "locations": 7, "catalog_entries": 81, "catalog_variants": 157, "inventory_balances": 1099, "initialization_metadata": 1} {
 			if n := scalar(t, p, "SELECT count(*) FROM "+table); n != want {
 				t.Fatalf("%s count %d, want %d", table, n, want)
 			}
 		}
-		if n := scalar(t, p, "SELECT count(DISTINCT brand) FROM catalog_entries"); n != 11 {
+		if n := scalar(t, p, "SELECT count(DISTINCT brand) FROM catalog_entries WHERE kind='battery'"); n != 8 {
 			t.Fatal(n)
 		}
-		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE capacity_ah=6.5 AND ((brand='TOYO_MOTO' AND model='12N6,5_3B') OR (brand='ULTRON_MOTO' AND model='YB6,5_BS'))"); n != 2 {
-			t.Fatal("fractional source capacities lost")
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE kind='battery' AND ((brand='CAR BATTERY' AND model='80D31' AND capacity_ah=80) OR (brand='FM-POWER' AND model='150' AND capacity_ah=150) OR (brand='TOYO' AND model='BT50L' AND capacity_ah=50))"); n != 3 {
+			t.Fatal("doubtful source rows lost")
 		}
-		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries e WHERE (SELECT count(*) FROM catalog_variants v WHERE v.catalog_entry_id=e.id AND v.polarity IN ('L','R'))=2"); n != 95 {
-			t.Fatal("polarity inference replaced explicit variants")
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries e WHERE e.kind='battery' AND (SELECT count(*) FROM catalog_variants v WHERE v.catalog_entry_id=e.id AND v.polarity IN ('L','R'))=2"); n != 76 {
+			t.Fatal("polarity inference replaced explicit battery variants")
 		}
-		if n := scalar(t, p, "SELECT count(*) FROM locations WHERE (id=1 AND name='Almacén') OR (id=2 AND name='Sucursal A') OR (id=3 AND name='Sucursal B')"); n != 3 {
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries e WHERE e.kind='other' AND (SELECT count(*) FROM catalog_variants v WHERE v.catalog_entry_id=e.id AND v.polarity IS NULL)=1"); n != 5 {
+			t.Fatal("complementary products must have one polarity-less variant")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM locations WHERE deleted_at IS NULL AND ((id=1 AND name='Almacén') OR (id=2 AND name='SUC 1') OR (id=3 AND name='SUC 2') OR (id=4 AND name='SUC 3') OR (id=5 AND name='SUC 4') OR (id=6 AND name='SUC 5') OR (id=7 AND name='SUC 6'))"); n != 7 {
 			t.Fatal("wrong location names")
 		}
 		if n := scalar(t, p, "SELECT count(*) FROM inventory_balances WHERE reserved<>0 OR available<>existing-reserved"); n != 0 {
@@ -83,10 +86,10 @@ func TestPostgres(t *testing.T) {
 		if n := scalar(t, p, "SELECT count(*) FROM inventory_balances WHERE existing <> (variant_id*7+location_id*11)%31"); n != 0 {
 			t.Fatal("trial seed is not deterministic")
 		}
-		if n := scalar(t, p, "SELECT count(DISTINCT location_id) FROM inventory_balances WHERE existing=0"); n != 3 {
+		if n := scalar(t, p, "SELECT count(DISTINCT location_id) FROM inventory_balances WHERE existing=0"); n != 7 {
 			t.Fatal("missing zero stocks")
 		}
-		if n := scalar(t, p, "SELECT count(*) FROM inventory_balances a JOIN inventory_balances b USING(variant_id) WHERE a.location_id=1 AND b.location_id=2 AND a.existing<>b.existing"); n != 190 {
+		if n := scalar(t, p, "SELECT count(*) FROM inventory_balances a JOIN inventory_balances b USING(variant_id) WHERE a.location_id=1 AND b.location_id=2 AND a.existing<>b.existing"); n != 157 {
 			t.Fatal("locations lack different stock")
 		}
 		if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=21,reserved=7 WHERE location_id=1 AND variant_id=1"); err != nil {
@@ -232,7 +235,7 @@ RETURNING brand='EDITADA' AND model='CAMBIADO' AND capacity_ah=62.5`).Scan(&edit
 		if err := bootstrap.Seed(ctx, q, config.LocalTrial); err == nil {
 			t.Fatal("incomplete initialized balances reseeded")
 		}
-		if n := scalar(t, q, "SELECT count(*) FROM inventory_balances"); n != 569 {
+		if n := scalar(t, q, "SELECT count(*) FROM inventory_balances"); n != 1098 {
 			t.Fatal("replay repaired operational data")
 		}
 	})
@@ -301,7 +304,7 @@ RETURNING brand='EDITADA' AND model='CAMBIADO' AND capacity_ah=62.5`).Scan(&edit
 				t.Fatal(err)
 			}
 		}
-		if n := scalar(t, p, "SELECT count(*) FROM inventory_balances"); n != 570 {
+		if n := scalar(t, p, "SELECT count(*) FROM inventory_balances"); n != 1099 {
 			t.Fatal(n)
 		}
 	})

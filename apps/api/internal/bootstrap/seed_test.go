@@ -50,7 +50,8 @@ func TestVerifyFixtureToleratesOperationalBatteries(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := seeded(t, source)
-	allocate(&rows, len(source.Entries)+1, []int{191, 192})
+	first := len(source.Variants()) + 1
+	allocate(&rows, len(source.Entries)+1, []int{first, first + 1})
 	if err := verifyFixture(source, rows); err != nil {
 		t.Fatalf("operational battery rejected: %v", err)
 	}
@@ -66,7 +67,7 @@ func TestVerifyFixtureRejectsTampering(t *testing.T) {
 	for name, mutate := range map[string]func(*seedRows){
 		"missing entry": func(rows *seedRows) { rows.entries = rows.entries[1:] },
 		"entry identity": func(rows *seedRows) {
-			rows.entries[0].id = 96
+			rows.entries[0].id = 200
 		},
 		"missing variant": func(rows *seedRows) {
 			rows.variants = append(rows.variants[:1], rows.variants[2:]...)
@@ -127,11 +128,11 @@ func TestVerifyFixtureRejectsEveryMissingPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := seeded(t, source)
-	for _, location := range []int{1, 2, 3} {
+	for _, location := range catalog.Locations() {
 		for _, variant := range source.Variants() {
-			rows.missing = []missingBalance{{locationID: location, variantID: variant.ID}}
+			rows.missing = []missingBalance{{locationID: location.ID, variantID: variant.ID}}
 			if err := verifyFixture(source, rows); err == nil {
-				t.Fatalf("accepted a missing balance for location %d variant %d", location, variant.ID)
+				t.Fatalf("accepted a missing balance for location %d variant %d", location.ID, variant.ID)
 			}
 		}
 	}

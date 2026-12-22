@@ -1,12 +1,18 @@
 package bootstrap_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"luson/api/fixtures"
 	"luson/api/internal/auth"
 	"luson/api/internal/bootstrap"
 	"luson/api/internal/catalog"
@@ -32,6 +38,8 @@ func installationSnapshot(t *testing.T, ctx context.Context, p *pgxpool.Pool) st
  'entries',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]'::jsonb) FROM catalog_entries x),
  'variants',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]'::jsonb) FROM catalog_variants x),
  'balances',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.location_id,x.variant_id),'[]'::jsonb) FROM inventory_balances x),
+ 'branch_prices',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.branch_location_id,x.catalog_entry_id),'[]'::jsonb) FROM branch_prices x),
+ 'wholesale_prices',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.catalog_entry_id),'[]'::jsonb) FROM wholesale_prices x),
  'metadata',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]'::jsonb) FROM initialization_metadata x),
  'accounts',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.id),'[]'::jsonb) FROM auth_accounts x)
 )::text`).Scan(&snapshot)
@@ -58,9 +66,74 @@ func generatedAdmin(t *testing.T) bootstrap.Admin {
 	return bootstrap.Admin{Username: "admin" + testpg.Random(t)[:9], Password: testpg.Random(t)}
 }
 
-// TestImport is the first installation of a clean deployment (S1): the versioned
-// locations and catalog, the zero balance matrix, the provenance of the import and the
-// first administrator, in one transaction, with no listener and no route.
+type expectedImportEntry struct {
+	ID             int          `json:"id"`
+	Kind           string       `json:"kind"`
+	Brand          string       `json:"brand"`
+	Model          string       `json:"model"`
+	Capacity       json.Number  `json:"capacity_ah"`
+	Name           string       `json:"name"`
+	SuggestedPrice json.Number  `json:"suggested_price"`
+	WholesalePrice *json.Number `json:"wholesale_price"`
+}
+
+func expectedImportEntries(t *testing.T) []expectedImportEntry {
+	t.Helper()
+	var file struct {
+		Entries []expectedImportEntry `json:"entries"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(fixtures.Catalog))
+	if err := decoder.Decode(&file); err != nil {
+		t.Fatal("fixture is not readable:", err)
+	}
+	if len(file.Entries) != 81 {
+		t.Fatalf("fixture entries %d, want 81", len(file.Entries))
+	}
+	return file.Entries
+}
+
+func moneyCents(t *testing.T, value interface{ String() string }) int64 {
+	t.Helper()
+	text := value.String()
+	parts := strings.Split(text, ".")
+	if len(parts) > 2 || len(parts) == 2 && len(parts[1]) > 2 {
+		t.Fatalf("invalid money %q", text)
+	}
+	whole, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		t.Fatalf("invalid money %q: %v", text, err)
+	}
+	fraction := ""
+	if len(parts) == 2 {
+		fraction = parts[1]
+	}
+	for len(fraction) < 2 {
+		fraction += "0"
+	}
+	// Every source price has at most two decimals.
+	fractionValue, err := strconv.ParseInt(fraction, 10, 64)
+	if err != nil {
+		t.Fatalf("invalid money %q: %v", text, err)
+	}
+	return whole*100 + fractionValue
+}
+
+func moneyText(cents int64) string {
+	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
+}
+
+func capacityText(value interface{ String() string }) string {
+	text := value.String()
+	if strings.Contains(text, ".") {
+		text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
+	}
+	return text
+}
+
+// TestImport is the first installation of a clean deployment (S1-S7): the versioned
+// locations and real catalog, their prices, the zero balance matrix, the provenance of
+// the import and the first administrator, in one transaction, with no listener and no
+// route.
 func TestImport(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -92,18 +165,281 @@ func TestImport(t *testing.T) {
 	t.Run("a_clean_database_provisions_and_then_authenticates_its_first_administrator", func(t *testing.T) {
 		p := testpg.Open(t)
 		admin := install(t, p)
-		for table, want := range map[string]int{"locations": 3, "catalog_entries": 95, "catalog_variants": 190, "inventory_balances": 570, "initialization_metadata": 1, "auth_accounts": 1} {
+		for table, want := range map[string]int{
+			"locations": 7, "catalog_entries": 81, "catalog_variants": 157,
+			"inventory_balances": 1099, "branch_prices": 486, "wholesale_prices": 76,
+			"initialization_metadata": 1, "auth_accounts": 1,
+		} {
 			if n := scalar(t, p, "SELECT count(*) FROM "+table); n != want {
 				t.Fatalf("%s count %d, want %d", table, n, want)
 			}
 		}
+		// The seven places, all active, only their names: warehouse canonical, branches
+		// SUC 1..SUC 6 trimmed from the source sheet.
+		if n := scalar(t, p, `SELECT count(*) FROM locations WHERE deleted_at IS NULL AND (
+ (id=1 AND name='Almacén') OR (id=2 AND name='SUC 1') OR (id=3 AND name='SUC 2') OR
+ (id=4 AND name='SUC 3') OR (id=5 AND name='SUC 4') OR (id=6 AND name='SUC 5') OR
+ (id=7 AND name='SUC 6'))`); n != 7 {
+			t.Fatal("the imported locations must be the seven versioned places")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE kind='battery'"); n != 76 {
+			t.Fatalf("battery entries %d, want 76", n)
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE kind='other'"); n != 5 {
+			t.Fatalf("complementary entries %d, want 5", n)
+		}
+		if n := scalar(t, p, "SELECT count(DISTINCT brand) FROM catalog_entries WHERE kind='battery'"); n != 8 {
+			t.Fatalf("battery brands %d, want 8", n)
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE brand='CAR BATTERY' AND model='80D31' AND capacity_ah=80"); n != 1 {
+			t.Fatal("doubtful CAR BATTERY 80D31 row not loaded verbatim")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE brand='FM-POWER' AND model='150' AND capacity_ah=150"); n != 1 {
+			t.Fatal("doubtful FM-POWER 150 row not loaded verbatim")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE brand='TOYO' AND model='BT50L' AND capacity_ah=50"); n != 1 {
+			t.Fatal("doubtful TOYO BT50L row not loaded verbatim")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE brand='TOYO' AND model IN ('BT70','N70') AND capacity_ah=70"); n != 2 {
+			t.Fatal("duplicated 70 Ah models not loaded verbatim")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entries WHERE kind='other' AND name IN ('Agua destilada 1 lts','agua destilada 2 lts','Agua acidulada 1 lts','borne positivo','borne negativo')"); n != 5 {
+			t.Fatal("complementary product names not loaded verbatim")
+		}
+
+		// Every entry is persisted exactly as the source fixture states it.
+		entries := expectedImportEntries(t)
+		rows, err := p.Query(ctx, `SELECT id,kind,coalesce(brand,''),coalesce(model,''),coalesce(trim_scale(capacity_ah)::text,''),coalesce(name,'') FROM catalog_entries ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored := 0
+		for rows.Next() {
+			var id int
+			var kind, brand, model, capacity, name string
+			if err := rows.Scan(&id, &kind, &brand, &model, &capacity, &name); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			want := entries[stored]
+			wantCapacity := ""
+			if want.Kind == "battery" {
+				wantCapacity = capacityText(want.Capacity)
+			}
+			if id != want.ID || kind != want.Kind || brand != want.Brand || model != want.Model ||
+				capacity != wantCapacity || name != want.Name {
+				rows.Close()
+				t.Fatalf("entry %d differs: got %d %s %q %q %q %q", want.ID, id, kind, brand, model, capacity, name)
+			}
+			stored++
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		rows.Close()
+		if stored != 81 {
+			t.Fatalf("stored entries %d, want 81", stored)
+		}
+
+		// Every battery has its L/R pair and every complementary product its single
+		// null-polarity variant, exactly 157 variants.
+		variants, err := p.Query(ctx, `SELECT id,catalog_entry_id,coalesce(polarity,'') FROM catalog_variants ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		variantID := 0
+		for _, entry := range entries {
+			if entry.Kind == "battery" {
+				for _, polarity := range []string{"L", "R"} {
+					variantID++
+					var id, entryID int
+					var gotPolarity string
+					if !variants.Next() {
+						variants.Close()
+						t.Fatalf("missing variant %d", variantID)
+					}
+					if err := variants.Scan(&id, &entryID, &gotPolarity); err != nil {
+						variants.Close()
+						t.Fatal(err)
+					}
+					if id != variantID || entryID != entry.ID || gotPolarity != polarity {
+						variants.Close()
+						t.Fatalf("variant %d differs: got %d %d %q", variantID, id, entryID, gotPolarity)
+					}
+				}
+			} else {
+				variantID++
+				var id, entryID int
+				var gotPolarity string
+				if !variants.Next() {
+					variants.Close()
+					t.Fatalf("missing variant %d", variantID)
+				}
+				if err := variants.Scan(&id, &entryID, &gotPolarity); err != nil {
+					variants.Close()
+					t.Fatal(err)
+				}
+				if id != variantID || entryID != entry.ID || gotPolarity != "" {
+					variants.Close()
+					t.Fatalf("complementary variant %d differs: got %d %d %q", variantID, id, entryID, gotPolarity)
+				}
+			}
+		}
+		if variants.Next() {
+			variants.Close()
+			t.Fatal("unexpected extra variant")
+		}
+		if err := variants.Err(); err != nil {
+			variants.Close()
+			t.Fatal(err)
+		}
+		variants.Close()
+		if variantID != 157 {
+			t.Fatalf("variant count %d, want 157", variantID)
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM catalog_entry_fields"); n != 0 {
+			t.Fatal("complementary products must have no custom fields")
+		}
+
 		// The matrix the importer writes itself: every place, every variant, zero.
 		if n := scalar(t, p, "SELECT count(*) FROM inventory_balances WHERE existing<>0 OR reserved<>0 OR available<>0"); n != 0 {
 			t.Fatal("the imported stock matrix must be zero")
 		}
-		if n := scalar(t, p, "SELECT count(*) FROM locations WHERE (id=1 AND name='Almacén') OR (id=2 AND name='Sucursal A') OR (id=3 AND name='Sucursal B')"); n != 3 {
-			t.Fatal("the imported locations must be the versioned ones")
+		for _, location := range source.Locations {
+			if n := scalar(t, p, fmt.Sprintf("SELECT count(*) FROM inventory_balances WHERE location_id=%d", location.ID)); n != 157 {
+				t.Fatalf("location %d balance rows %d, want 157", location.ID, n)
+			}
 		}
+		for variant := 1; variant <= 157; variant++ {
+			if n := scalar(t, p, fmt.Sprintf("SELECT count(*) FROM inventory_balances WHERE variant_id=%d", variant)); n != 7 {
+				t.Fatalf("variant %d balance rows %d, want 7", variant, n)
+			}
+		}
+
+		// Branch prices: only branches 2..7, batteries suggested=sheet and min=suggested-50,
+		// complementary products min=suggested=listed price, identical in every branch.
+		if n := scalar(t, p, "SELECT count(*) FROM branch_prices WHERE branch_location_id=1"); n != 0 {
+			t.Fatal("the warehouse must never hold a branch price")
+		}
+		if n := scalar(t, p, "SELECT count(DISTINCT branch_location_id) FROM branch_prices"); n != 6 {
+			t.Fatal("branch prices must cover six branches")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM branch_prices WHERE min_price<=0 OR suggested_price<min_price"); n != 0 {
+			t.Fatal("branch prices must satisfy min > 0 and suggested >= min")
+		}
+		priceRows, err := p.Query(ctx, `SELECT branch_location_id,catalog_entry_id,min_price::text,suggested_price::text
+ FROM branch_prices ORDER BY branch_location_id,catalog_entry_id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectedBranchPrices := 0
+		for _, branch := range []int{2, 3, 4, 5, 6, 7} {
+			for _, entry := range entries {
+				expectedBranchPrices++
+				if !priceRows.Next() {
+					priceRows.Close()
+					t.Fatalf("missing branch price branch %d entry %d", branch, entry.ID)
+				}
+				var gotBranch, gotEntry int
+				var gotMin, gotSuggested string
+				if err := priceRows.Scan(&gotBranch, &gotEntry, &gotMin, &gotSuggested); err != nil {
+					priceRows.Close()
+					t.Fatal(err)
+				}
+				suggestedCents := moneyCents(t, entry.SuggestedPrice)
+				minCents := suggestedCents
+				if entry.Kind == "battery" {
+					minCents -= 5000
+				}
+				if gotBranch != branch || gotEntry != entry.ID || gotSuggested != moneyText(suggestedCents) || gotMin != moneyText(minCents) {
+					priceRows.Close()
+					t.Fatalf("branch price branch %d entry %d differs: got %d/%s/%s want %d/%s/%s",
+						branch, entry.ID, gotBranch, gotMin, gotSuggested, branch, moneyText(minCents), moneyText(suggestedCents))
+				}
+			}
+		}
+		if priceRows.Next() {
+			priceRows.Close()
+			t.Fatal("unexpected extra branch price")
+		}
+		if err := priceRows.Err(); err != nil {
+			priceRows.Close()
+			t.Fatal(err)
+		}
+		priceRows.Close()
+		if expectedBranchPrices != 486 {
+			t.Fatalf("expected branch prices %d, want 486", expectedBranchPrices)
+		}
+		// Representative literal source values from the sheet.
+		if n := scalar(t, p, "SELECT count(*) FROM branch_prices WHERE branch_location_id=2 AND catalog_entry_id=1 AND suggested_price=700.00 AND min_price=650.00"); n != 1 {
+			t.Fatal("TOYO NS40ZL branch price not loaded from PRECIOS POR SUCURSAL")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM branch_prices WHERE catalog_entry_id=77 AND min_price=5.00 AND suggested_price=5.00"); n != 6 {
+			t.Fatal("Agua destilada 1 lts branch prices must be min = suggested = 5.00 in all six branches")
+		}
+
+		// Wholesale prices: one row per battery only, from PRECIOS CLIENTES POR MAYOR.
+		wholesale, err := p.Query(ctx, `SELECT catalog_entry_id,price::text FROM wholesale_prices ORDER BY catalog_entry_id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectedWholesale := 0
+		for _, entry := range entries {
+			if entry.Kind != "battery" {
+				continue
+			}
+			expectedWholesale++
+			if !wholesale.Next() {
+				wholesale.Close()
+				t.Fatalf("missing wholesale price entry %d", entry.ID)
+			}
+			var id int
+			var price string
+			if err := wholesale.Scan(&id, &price); err != nil {
+				wholesale.Close()
+				t.Fatal(err)
+			}
+			want := moneyText(moneyCents(t, *entry.WholesalePrice))
+			if id != entry.ID || price != want {
+				wholesale.Close()
+				t.Fatalf("wholesale price entry %d differs: got %d/%s want %s", entry.ID, id, price, want)
+			}
+		}
+		if wholesale.Next() {
+			wholesale.Close()
+			t.Fatal("unexpected extra wholesale price")
+		}
+		if err := wholesale.Err(); err != nil {
+			wholesale.Close()
+			t.Fatal(err)
+		}
+		wholesale.Close()
+		if expectedWholesale != 76 {
+			t.Fatalf("expected wholesale rows %d, want 76", expectedWholesale)
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM wholesale_prices WHERE catalog_entry_id=1 AND price=540.00"); n != 1 {
+			t.Fatal("TOYO NS40ZL wholesale price not loaded from PRECIOS CLIENTES POR MAYOR")
+		}
+		if n := scalar(t, p, "SELECT count(*) FROM wholesale_prices w JOIN catalog_entries e ON e.id=w.catalog_entry_id WHERE e.kind='other'"); n != 0 {
+			t.Fatal("complementary products must have no wholesale price")
+		}
+
+		// The installation holds no operational movement at all.
+		for _, table := range []string{
+			"stock_entries", "stock_entry_lines", "stock_adjustments", "stock_adjustment_lines",
+			"transfer_requests", "transfer_request_items", "purchases", "branch_closings",
+			"sales", "sale_lines", "sale_units", "wholesale_sales", "wholesale_sale_lines",
+			"warranty_cases", "warranty_case_events", "proformas", "proforma_lines",
+			"suppliers", "supplier_offers", "scrap_sales", "scrap_sale_scrap_lines",
+			"scrap_sale_used_lines", "sale_returns", "sale_return_lines",
+			"branch_cash_movements", "branch_fund_movements",
+		} {
+			if n := scalar(t, p, "SELECT count(*) FROM "+table); n != 0 {
+				t.Fatalf("table %s has %d rows, want zero", table, n)
+			}
+		}
+
 		// The provenance is the import, never the fiction of the trial.
 		var sourceSHA, fixtureSHA, origin string
 		if err := p.QueryRow(ctx, "SELECT source_sha256,fixture_sha256,stock_origin FROM initialization_metadata WHERE id=1").Scan(&sourceSHA, &fixtureSHA, &origin); err != nil {
@@ -111,6 +447,9 @@ func TestImport(t *testing.T) {
 		}
 		if sourceSHA != source.Catalog.SourceSHA || fixtureSHA != catalog.FixtureSHA256() || origin != theImportOrigin {
 			t.Fatalf("import provenance: %s %s %s", sourceSHA, fixtureSHA, origin)
+		}
+		if sourceSHA != "8d24a19582c733c663bab7f0efaf182dec6a7c554fea2d7943977cf48297d381" {
+			t.Fatalf("source SHA must be the real source file: %s", sourceSHA)
 		}
 		// `migrate check` and the server's startup accept this installation, and the trial
 		// seed cannot take it over: the installation declares the import's provenance.
@@ -148,7 +487,6 @@ func TestImport(t *testing.T) {
 		if !session.Identity.MustChangePassword {
 			t.Fatal("the first administrator must state a new password at first login")
 		}
-		// The provisional password cannot administer anything, and the stated one can.
 		if err := service.Administrator(ctx, token); !errors.Is(err, auth.ErrAdminForbidden) {
 			t.Fatalf("the provisional password must not administer: %v", err)
 		}
@@ -174,8 +512,6 @@ func TestImport(t *testing.T) {
 		if after := installationSnapshot(t, ctx, p); after != before {
 			t.Fatalf("the second run wrote: %s -> %s", before, after)
 		}
-		// The procedure's own refusal is also the record of the first one: the account
-		// it created is untouched and still authenticates.
 		service, err := auth.New(p, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -210,7 +546,7 @@ func TestImport(t *testing.T) {
 	t.Run("a_partial_dataset_is_refused_and_leaves_nothing_behind", func(t *testing.T) {
 		p := testpg.Open(t)
 		apply(t, p)
-		if _, err := p.Exec(ctx, "INSERT INTO locations(id,name) VALUES(2,'Sucursal A')"); err != nil {
+		if _, err := p.Exec(ctx, "INSERT INTO locations(id,name) VALUES(2,'SUC 1')"); err != nil {
 			t.Fatal(err)
 		}
 		before := installationSnapshot(t, ctx, p)
@@ -236,7 +572,6 @@ func TestImport(t *testing.T) {
 		if after := installationSnapshot(t, ctx, p); after != before {
 			t.Fatalf("the refusal wrote: %s -> %s", before, after)
 		}
-		// The same for a duplicated catalog identity: one transaction, one rollback.
 		duplicated := source
 		duplicated.Catalog.Entries = append([]catalog.Entry(nil), source.Catalog.Entries...)
 		duplicated.Catalog.Entries[1].ID = duplicated.Catalog.Entries[0].ID
@@ -252,8 +587,6 @@ func TestImport(t *testing.T) {
 		p := testpg.Open(t)
 		apply(t, p)
 		before := installationSnapshot(t, ctx, p)
-		// A file that lost a place decodes to a source with two of them, or to none at
-		// all; either way the procedure refuses and the transaction leaves no row.
 		missing := source
 		missing.Locations = source.Locations[:2]
 		if err := bootstrap.Import(ctx, p, missing, generatedAdmin(t)); err == nil {
@@ -261,6 +594,48 @@ func TestImport(t *testing.T) {
 		}
 		if after := installationSnapshot(t, ctx, p); after != before {
 			t.Fatalf("the refusal wrote: %s -> %s", before, after)
+		}
+	})
+
+	t.Run("an_invalid_admin_is_refused_before_any_row", func(t *testing.T) {
+		p := testpg.Open(t)
+		apply(t, p)
+		before := installationSnapshot(t, ctx, p)
+		for _, admin := range []bootstrap.Admin{
+			{Username: "", Password: testpg.Random(t)},
+			{Username: "admin" + testpg.Random(t)[:9], Password: "short"},
+		} {
+			if err := bootstrap.Import(ctx, p, source, admin); !errors.Is(err, bootstrap.ErrAdminCredentials) {
+				t.Fatalf("invalid admin credentials must be refused by name, got %v", err)
+			}
+		}
+		if after := installationSnapshot(t, ctx, p); after != before {
+			t.Fatalf("the refusal wrote: %s -> %s", before, after)
+		}
+	})
+
+	t.Run("an_invalid_source_price_is_refused_before_any_row", func(t *testing.T) {
+		p := testpg.Open(t)
+		apply(t, p)
+		before := installationSnapshot(t, ctx, p)
+		for name, mutate := range map[string]func(*catalog.Entry){
+			"empty catalog":        nil,
+			"minimum not positive": func(entry *catalog.Entry) { entry.SuggestedPrice = catalog.Decimal("50") },
+			"missing wholesale":    func(entry *catalog.Entry) { entry.WholesalePrice = nil },
+		} {
+			broken := source
+			broken.Catalog.Entries = append([]catalog.Entry(nil), source.Catalog.Entries...)
+			if mutate == nil {
+				broken.Catalog.Entries = broken.Catalog.Entries[:0]
+			} else {
+				mutate(&broken.Catalog.Entries[0])
+			}
+			if err := bootstrap.Import(ctx, p, broken, generatedAdmin(t)); err == nil {
+				t.Fatalf("%s must be refused", name)
+			}
+			if after := installationSnapshot(t, ctx, p); after != before {
+				t.Fatalf("the refusal for %s wrote: %s -> %s", name, before, after)
+			}
 		}
 	})
 
@@ -287,9 +662,6 @@ func TestImport(t *testing.T) {
 		}
 		imported := testpg.Open(t)
 		install(t, imported)
-		// The locations and the catalog are the same source, so the two procedures
-		// produce the same places, batteries and polarities: only the quantities and
-		// the provenance differ, by design.
 		for _, table := range []struct{ name, order string }{
 			{"locations", "id"},
 			{"catalog_entries", "id"},
@@ -307,7 +679,6 @@ func TestImport(t *testing.T) {
 				t.Fatalf("%s differs between the seed and the importer: %s / %s", table.name, from, to)
 			}
 		}
-		// The same source means the same provenance of the source itself.
 		for _, p := range []*pgxpool.Pool{seeded, imported} {
 			var sourceSHA string
 			if err := p.QueryRow(ctx, "SELECT source_sha256 FROM initialization_metadata").Scan(&sourceSHA); err != nil {
@@ -317,12 +688,10 @@ func TestImport(t *testing.T) {
 				t.Fatalf("source SHA %s", sourceSHA)
 			}
 		}
-		// The one difference the two procedures are allowed: the trial invented its
-		// quantities and the import starts every one of them at zero.
-		if n := scalar(t, imported, "SELECT count(*) FROM inventory_balances WHERE existing=0 AND reserved=0"); n != 570 {
+		if n := scalar(t, imported, "SELECT count(*) FROM inventory_balances WHERE existing=0 AND reserved=0"); n != 1099 {
 			t.Fatal("the import must write the zero matrix")
 		}
-		if n := scalar(t, seeded, "SELECT count(*) FROM inventory_balances WHERE existing=0"); n == 570 {
+		if n := scalar(t, seeded, "SELECT count(*) FROM inventory_balances WHERE existing=0"); n == 1099 {
 			t.Fatal("the trial must keep its invented quantities")
 		}
 	})
@@ -330,11 +699,9 @@ func TestImport(t *testing.T) {
 	t.Run("the_widened_constraint_admits_the_import_and_refuses_an_invented_origin", func(t *testing.T) {
 		p := testpg.Open(t)
 		apply(t, p)
-		// The value the importer writes is admissible beside the trial's.
 		if _, err := p.Exec(ctx, "INSERT INTO initialization_metadata(id,source_sha256,fixture_sha256,stock_origin) VALUES(1,'source','fixture',$1)", theImportOrigin); err != nil {
 			t.Fatalf("the import provenance must be admissible: %v", err)
 		}
-		// An origin nobody can justify is refused by the same constraint, by name.
 		q := testpg.Open(t)
 		apply(t, q)
 		_, err := q.Exec(ctx, "INSERT INTO initialization_metadata(id,source_sha256,fixture_sha256,stock_origin) VALUES(1,'source','fixture','acme-internal-2026')")
@@ -352,9 +719,9 @@ func TestImportRefusesAnInvalidSourceBeforeWriting(t *testing.T) {
 	}
 	for _, c := range []struct{ name, locations string }{
 		{"malformed", `{"locations": [`},
-		{"unknown field", `{"locations":[{"id":1,"name":"Almacén","opened_at":"2026-12-05"},{"id":2,"name":"Sucursal A"},{"id":3,"name":"Sucursal B"}]}`},
-		{"duplicate key", `{"locations":[{"id":1,"name":"Almacén"},{"id":1,"name":"Sucursal A"},{"id":3,"name":"Sucursal B"}]}`},
-		{"missing location", `{"locations":[{"id":1,"name":"Almacén"},{"id":2,"name":"Sucursal A"}]}`},
+		{"unknown field", `{"locations":` + `[{"id":1,"name":"Almacén","opened_at":"2026-12-05"},{"id":2,"name":"SUC 1"},{"id":3,"name":"SUC 2"},{"id":4,"name":"SUC 3"},{"id":5,"name":"SUC 4"},{"id":6,"name":"SUC 5"},{"id":7,"name":"SUC 6"}]}`},
+		{"duplicate key", `{"locations":[{"id":1,"name":"Almacén"},{"id":1,"name":"SUC 1"},{"id":3,"name":"SUC 2"},{"id":4,"name":"SUC 3"},{"id":5,"name":"SUC 4"},{"id":6,"name":"SUC 5"},{"id":7,"name":"SUC 6"}]}`},
+		{"missing location", `{"locations":[{"id":1,"name":"Almacén"},{"id":2,"name":"SUC 1"}]}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if _, err := catalog.DecodeLocations([]byte(c.locations)); err == nil {
@@ -362,7 +729,7 @@ func TestImportRefusesAnInvalidSourceBeforeWriting(t *testing.T) {
 			}
 		})
 	}
-	if _, err := catalog.Decode([]byte(`{"source_sha256":"` + catalog.SourceSHA + `","sheet":"baae de datos","nonempty_triplets":101,"excluded_headers":[],"entries":[],"imported_at":"2026-12-05"}`)); err == nil {
+	if _, err := catalog.Decode([]byte(`{"source_sha256":"` + catalog.SourceSHA + `","sheets":["PRECIOS","INFORMACION DE SUCURSALES","PRODUCTOS COMPLEMENTARIOS"],"counts":{"locations":7,"battery_entries":76,"other_entries":5,"battery_variants":152,"other_variants":5},"entries":[],"imported_at":"2026-12-05"}`)); err == nil {
 		t.Fatal("an unknown catalog field must be refused")
 	}
 }

@@ -11,7 +11,12 @@ one row to hold them.
 It is one amount and nothing else: there is **no floor and no suggested value**, and it is
 never compared with any branch's `min_price` or `suggested_price` — «este precio lo
 decidira el propio almacen». Money is a **canonical decimal string** end to end
-(`"96000.00"`), stored in `numeric(12,2)` and never parsed into a binary float.
+(`"540.00"`), stored in `numeric(12,2)` and never parsed into a binary float.
+
+The production first installation seeds a wholesale price for all 76 batteries from the
+source sheet's `PRECIOS CLIENTES POR MAYOR` column (for example `TOYO NS40ZL` 40 Ah is
+`540.00` and `TOYO NS60L` 45 Ah is `640.00`). Complementary products of `kind = 'other'`
+never receive a wholesale price.
 
 **The wholesale amount is never part of a branch-facing payload.** The counter catalogue
 (`GET /api/sales/sellable`), the quote catalogue (`GET /api/proformas/catalog`) and the
@@ -76,14 +81,15 @@ non-canonical integers (`01`, `+1`, `1e3`, `1.0`, `%31`) are `400 invalid_reques
 Parameter order is irrelevant and the free text is percent-decoded once.
 
 ```json
-{"rows":[{"kind":"battery","catalog_entry_id":1,"brand":"CAR","model":"NS40ZL",
-  "capacity_ah":"35","polarities":["L","R"],"cells":["B5","C5","D5"],
-  "wholesale_price":{"price":"96000.00","updated_at":"2026-11-04T10:00:00Z",
-   "updated_by_account_id":1,"updated_by_display_name":"Almacén"}},
-  {"kind":"battery","catalog_entry_id":2,"brand":"CAR","model":"NS40ZR",
-   "capacity_ah":"35","polarities":["L","R"],"cells":["B5","C5","D5"],
-   "wholesale_price":null}],
- "page":1,"page_size":10,"total":95}
+{"rows":[{"kind":"battery","catalog_entry_id":1,"brand":"TOYO","model":"NS40ZL",
+  "capacity_ah":"40","polarities":["L","R"],"cells":["B4","C4","D4"],
+  "wholesale_price":{"price":"540.00","updated_at":"2026-11-04T10:00:00Z",
+   "updated_by_account_id":1,"updated_by_display_name":""}},
+  {"kind":"battery","catalog_entry_id":2,"brand":"TOYO","model":"NS60L",
+   "capacity_ah":"45","polarities":["L","R"],"cells":["B4","C5","D5"],
+   "wholesale_price":{"price":"640.00","updated_at":"2026-11-04T10:00:00Z",
+   "updated_by_account_id":1,"updated_by_display_name":""}}],
+ "page":1,"page_size":10,"total":76}
 ```
 
 | Field | Meaning |

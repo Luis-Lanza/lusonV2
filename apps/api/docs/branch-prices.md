@@ -19,9 +19,24 @@ The warranty term is **not part of this contract**. It is chosen by the seller a
 the point of sale, when the sale is made, and is recorded by the sales module; the
 catalogue neither stores nor returns it.
 
-Money is a **canonical decimal string** end to end (`"85000.00"`), stored in
+Money is a **canonical decimal string** end to end (`"650.00"`), stored in
 `numeric(12,2)` and never parsed into a binary float. The currency symbol is a
 presentation concern of the client and is not part of this contract.
+
+## Initial branch prices
+
+The production first installation seeds branch prices for every active branch
+(ids 2..7) and every catalog entry, with the same values in every branch:
+
+- a battery takes the source `PRECIOS POR SUCURSAL` column as
+  `suggested_price` and `min_price = suggested_price - 50` Bs (for example `TOYO
+  NS40ZL` 40 Ah: `suggested_price` `700.00`, `min_price` `650.00`);
+- a complementary product takes its listed source price for both values, with no
+  `- 50` rule (for example `Agua destilada 1 lts`: `min_price = suggested_price =
+  5.00`).
+
+The warehouse (location `1`) never holds a branch price. The result is 486 rows:
+6 branches × (76 batteries + 5 complementary products).
 
 The **wholesale price** is a contract of its own, [wholesale-prices.md](wholesale-prices.md):
 one amount per battery, administered by the same warehouse account, stored beside this list
@@ -93,25 +108,27 @@ key and is rejected.
 A battery page:
 
 ```json
-{"branches":[{"id":2,"name":"Sucursal A"}],
- "rows":[{"kind":"battery","catalog_entry_id":1,"brand":"CAR","model":"NS40ZL",
-  "capacity_ah":"35","polarities":["L","R"],"cells":["B5","C5","D5"],
-  "prices":[{"branch_location_id":2,"min_price":"85000.00",
-   "suggested_price":"96000.00","updated_at":"2026-11-04T10:00:00Z",
+{"branches":[{"id":2,"name":"SUC 1"},{"id":3,"name":"SUC 2"},{"id":4,"name":"SUC 3"},
+  {"id":5,"name":"SUC 4"},{"id":6,"name":"SUC 5"},{"id":7,"name":"SUC 6"}],
+ "rows":[{"kind":"battery","catalog_entry_id":1,"brand":"TOYO","model":"NS40ZL",
+  "capacity_ah":"40","polarities":["L","R"],"cells":["B4","C4","D4"],
+  "prices":[{"branch_location_id":2,"min_price":"650.00",
+   "suggested_price":"700.00","updated_at":"2026-11-04T10:00:00Z",
    "updated_by_account_id":1,"updated_by_display_name":""}]}],
- "page":1,"page_size":10,"total":95}
+ "page":1,"page_size":10,"total":76}
 ```
 
 A product page of the same contract:
 
 ```json
-{"branches":[{"id":2,"name":"Sucursal A"}],
- "rows":[{"kind":"other","catalog_entry_id":96,"name":"Agua acidulada",
-  "detail":"volumen en L: 5 L",
-  "prices":[{"branch_location_id":2,"min_price":"1500.00",
-   "suggested_price":"1900.00","updated_at":"2026-11-04T10:00:00Z",
+{"branches":[{"id":2,"name":"SUC 1"},{"id":3,"name":"SUC 2"},{"id":4,"name":"SUC 3"},
+  {"id":5,"name":"SUC 4"},{"id":6,"name":"SUC 5"},{"id":7,"name":"SUC 6"}],
+ "rows":[{"kind":"other","catalog_entry_id":77,"name":"Agua destilada 1 lts",
+  "detail":"Agua destilada 1 lts",
+  "prices":[{"branch_location_id":2,"min_price":"5.00",
+   "suggested_price":"5.00","updated_at":"2026-11-04T10:00:00Z",
    "updated_by_account_id":1,"updated_by_display_name":""}]}],
- "page":1,"page_size":10,"total":1}
+ "page":1,"page_size":10,"total":5}
 ```
 
 | Field | Meaning |

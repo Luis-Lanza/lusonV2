@@ -1,7 +1,8 @@
 // Command importer is the documented first installation of a clean deployment: the
-// versioned locations, the versioned battery catalog with its zero balance matrix, the
-// provenance of the import, and the first administrator. It creates no listener and no
-// route; the first login is the existing authenticated route's act.
+// versioned places, the versioned catalog (76 batteries and 5 complementary products)
+// with its branch and wholesale prices and zero balance matrix, the provenance of the
+// import, and the first administrator. It creates no listener and no route; the first
+// login is the existing authenticated route's act.
 package main
 
 import (

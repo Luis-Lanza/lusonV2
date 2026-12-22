@@ -1,4 +1,9 @@
-"""Read the external XLSX using only stdlib; derive or compare catalog.json."""
+"""Read the external XLSX using only stdlib; derive or compare the versioned fixture.
+
+The source workbook is read-only and is never copied into the repository. This script
+derives and checks both versioned files: fixtures/catalog.json (catalog entries and
+prices with provenance) and internal/catalog/locations.json (the seven places).
+"""
 import argparse
 import decimal
 import hashlib
@@ -8,51 +13,172 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
-SHEET = "baae de datos"
+REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+# Workbook sheet names, trimmed like every source value. The workbook stores the
+# third one with surrounding whitespace; it refers to this sheet.
+SHEETS = ["PRECIOS", "INFORMACION DE SUCURSALES", "PRODUCTOS COMPLEMENTARIOS"]
+LOCATION_FILE = Path(__file__).resolve().parent.parent / "internal" / "catalog" / "locations.json"
+
+
+def workbook_rows(archive):
+    workbook = ET.fromstring(archive.read("xl/workbook.xml"))
+    rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+    targets = {r.attrib["Id"]: r.attrib["Target"] for r in rels}
+    strings = ["".join(si.itertext()) for si in ET.fromstring(
+        archive.read("xl/sharedStrings.xml")).findall("m:si", NS)]
+    rows_by_sheet = {}
+    for sheet in workbook.findall("m:sheets/m:sheet", NS):
+        trimmed = sheet.attrib["name"].strip()
+        if trimmed not in SHEETS:
+            continue
+        if trimmed in rows_by_sheet:
+            raise ValueError(f"Duplicate source sheet after trimming: {trimmed}")
+        rid = sheet.attrib[f"{{{REL_NS}}}id"]
+        target = targets[rid]
+        target = target.lstrip("/") if target.startswith("/") else "xl/" + target
+        rows = {}
+        root = ET.fromstring(archive.read(target))
+        for row in root.findall(".//m:row", NS):
+            number = int(row.attrib["r"])
+            cells = {}
+            for cell in row.findall("m:c", NS):
+                value = cell.find("m:v", NS)
+                if value is None:
+                    continue
+                cells[cell.attrib["r"]] = strings[int(value.text)] if cell.get("t") == "s" else value.text
+            if cells:
+                rows[number] = cells
+        rows_by_sheet[trimmed] = rows
+    for name in SHEETS:
+        if name not in rows_by_sheet:
+            raise ValueError(f"Missing source sheet: {name}")
+    return rows_by_sheet
+
+
+def positive_decimal(text, label):
+    try:
+        value = decimal.Decimal(text.strip())
+    except decimal.InvalidOperation as error:
+        raise ValueError(f"Invalid {label}: {text!r}") from error
+    if not value.is_finite() or value <= 0:
+        raise ValueError(f"Invalid {label}: {text!r}")
+    return value
+
+
+def money(text, label, allow_zero=False):
+    value = positive_decimal(text, label) if not allow_zero else decimal.Decimal(text.strip())
+    if not value.is_finite() or value < 0 or (value == 0 and not allow_zero):
+        raise ValueError(f"Invalid {label}: {text!r}")
+    exponent = value.as_tuple().exponent
+    if exponent < -2:
+        raise ValueError(f"Too many decimals in {label}: {text!r}")
+    return value
+
+
+def parse_batteries(rows):
+    entries = []
+    brand = None
+    brand_row = None
+    for number in sorted(rows):
+        if number < 4:
+            continue
+        cells = rows[number]
+        raw_brand = cells.get(f"B{number}", "")
+        if raw_brand.strip():
+            brand = raw_brand.strip()
+            brand_row = number
+        model = cells.get(f"C{number}")
+        if model is None:
+            continue
+        model = model.strip()
+        if model == "Modelo":
+            continue
+        if brand is None or brand_row is None:
+            raise ValueError(f"Battery row {number} has no brand")
+        capacity = positive_decimal(cells[f"D{number}"], f"capacity row {number}")
+        suggested = money(cells[f"E{number}"], f"branch suggested price row {number}")
+        wholesale = money(cells[f"F{number}"], f"wholesale price row {number}")
+        if suggested <= 50:
+            raise ValueError(f"Branch suggested price cannot keep a positive minimum at row {number}")
+        entries.append({
+            "id": len(entries) + 1,
+            "kind": "battery",
+            "brand": brand,
+            "model": model,
+            "capacity_ah": capacity,
+            "suggested_price": suggested,
+            "wholesale_price": wholesale,
+            "cells": [f"B{brand_row}", f"C{number}", f"D{number}"],
+        })
+    if len(entries) != 76:
+        raise ValueError(f"Battery count {len(entries)} != 76")
+    if len({entry["brand"] for entry in entries}) != 8:
+        raise ValueError("Battery brand count != 8")
+    return entries
+
+
+def parse_products(rows):
+    products = []
+    for number in sorted(rows):
+        if number < 8:
+            continue
+        cells = rows[number]
+        name = cells[f"C{number}"].strip()
+        if not name:
+            raise ValueError(f"Complementary product row {number} has no name")
+        price = money(cells[f"D{number}"], f"complementary product price row {number}")
+        products.append({
+            "id": 76 + len(products) + 1,
+            "kind": "other",
+            "name": name,
+            "suggested_price": price,
+            "cells": [f"C{number}", f"D{number}", "D6"],
+        })
+    if len(products) != 5:
+        raise ValueError(f"Complementary product count {len(products)} != 5")
+    return products
+
+
+def parse_locations(rows):
+    raw_names = []
+    for number in sorted(rows):
+        if number < 6:
+            continue
+        value = rows[number].get(f"B{number}", "").strip()
+        if value:
+            raw_names.append(value)
+    if len(raw_names) != 7:
+        raise ValueError(f"Location count {len(raw_names)} != 7")
+    if raw_names[0] != "ALMACEN":
+        raise ValueError(f"Warehouse cell changed: {raw_names[0]!r}")
+    # The canonical warehouse name is Almacén (migration 014's immutable guard, S5/L4);
+    # the sheet writes the same word in uppercase. Branch names load verbatim trimmed.
+    names = ["Almacén"] + raw_names[1:]
+    return {"locations": [{"id": index + 1, "name": name} for index, name in enumerate(names)]}
 
 
 def normalize(source):
     raw = Path(source).read_bytes()
     with zipfile.ZipFile(source) as archive:
-        workbook = ET.fromstring(archive.read("xl/workbook.xml"))
-        sheet = next(s for s in workbook.findall("m:sheets/m:sheet", NS)
-                     if s.attrib["name"] == SHEET)
-        rid = sheet.attrib["{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"]
-        rels = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
-        target = next(r.attrib["Target"] for r in rels if r.attrib["Id"] == rid)
-        target = target.lstrip("/") if target.startswith("/") else "xl/" + target
-        strings = ["".join(s.itertext()) for s in ET.fromstring(
-            archive.read("xl/sharedStrings.xml")).findall("m:si", NS)]
-        rows = ET.fromstring(archive.read(target)).findall(".//m:row", NS)
-        entries, headers = [], []
-        for row in rows:
-            number = int(row.attrib["r"])
-            if number < 5:
-                continue
-            cells = {}
-            for cell in row.findall("m:c", NS):
-                value = cell.find("m:v", NS)
-                if value is not None:
-                    cells[cell.attrib["r"]] = strings[int(value.text)] if cell.get("t") == "s" else value.text
-            for group in ("BCD", "FGH", "JKL", "NOP"):
-                refs = [f"{col}{number}" for col in group]
-                values = [cells.get(ref, "") for ref in refs]
-                if not any(values):
-                    continue
-                if not all(values):
-                    raise ValueError(f"Partial source triplet: {refs}")
-                if values == ["Marca", "Modelo", "Amperaje"]:
-                    headers.append(refs)
-                    continue
-                capacity = decimal.Decimal(values[2])
-                if not capacity.is_finite() or capacity <= 0:
-                    raise ValueError(f"Invalid source capacity: {refs}")
-                entries.append({"id": len(entries) + 1, "brand": values[0], "model": values[1],
-                                "capacity_ah": capacity, "cells": refs})
-    assert len(entries) == 95 and len(headers) == 6
-    assert len({e["brand"] for e in entries}) == 11
-    return {"source_sha256": hashlib.sha256(raw).hexdigest(), "sheet": SHEET,
-            "nonempty_triplets": 101, "excluded_headers": headers, "entries": entries}
+        rows = workbook_rows(archive)
+    batteries = parse_batteries(rows["PRECIOS"])
+    products = parse_products(rows["PRODUCTOS COMPLEMENTARIOS"])
+    entries = batteries + products
+    locations = parse_locations(rows["INFORMACION DE SUCURSALES"])
+    catalog = {
+        "source_sha256": hashlib.sha256(raw).hexdigest(),
+        "sheets": SHEETS,
+        "counts": {
+            "locations": len(locations["locations"]),
+            "battery_entries": len(batteries),
+            "other_entries": len(products),
+            "battery_variants": len(batteries) * 2,
+            "other_variants": len(products),
+        },
+        "entries": entries,
+    }
+    return catalog, locations
 
 
 def exact_json(value, level=0):
@@ -77,11 +203,14 @@ if __name__ == "__main__":
     parser.add_argument("source")
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args()
-    normalized = normalize(args.source)
-    target = Path(__file__).with_name("catalog.json")
+    catalog, locations = normalize(args.source)
+    catalog_target = Path(__file__).with_name("catalog.json")
     if args.write:
-        target.write_text(exact_json(normalized) + "\n", encoding="utf-8")
+        catalog_target.write_text(exact_json(catalog) + "\n", encoding="utf-8")
+        LOCATION_FILE.write_text(exact_json(locations) + "\n", encoding="utf-8")
     else:
-        actual = json.loads(target.read_text(encoding="utf-8"), parse_float=decimal.Decimal)
-        assert actual == normalized, "Fixture differs from source (including provenance)"
-        print("Source comparison passed: 95 entries, 11 brands, 101 triplets, 6 headers; exact decimals")
+        actual_catalog = json.loads(catalog_target.read_text(encoding="utf-8"), parse_float=decimal.Decimal)
+        assert actual_catalog == catalog, "Catalog fixture differs from source (including provenance)"
+        actual_locations = json.loads(LOCATION_FILE.read_text(encoding="utf-8"))
+        assert actual_locations == locations, "Locations fixture differs from source"
+        print("Source comparison passed: 7 locations, 76 batteries, 5 complementary products, 8 brands; exact decimals")

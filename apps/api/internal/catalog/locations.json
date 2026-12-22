@@ -1,7 +1,32 @@
 {
   "locations": [
-    {"id": 1, "name": "Almacén"},
-    {"id": 2, "name": "Sucursal A"},
-    {"id": 3, "name": "Sucursal B"}
+    {
+      "id": 1,
+      "name": "Almacén"
+    },
+    {
+      "id": 2,
+      "name": "SUC 1"
+    },
+    {
+      "id": 3,
+      "name": "SUC 2"
+    },
+    {
+      "id": 4,
+      "name": "SUC 3"
+    },
+    {
+      "id": 5,
+      "name": "SUC 4"
+    },
+    {
+      "id": 6,
+      "name": "SUC 5"
+    },
+    {
+      "id": 7,
+      "name": "SUC 6"
+    }
   ]
 }

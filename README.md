@@ -1,8 +1,8 @@
 # Luson inventory and transfers
 
 Luson combines a Go API and PostgreSQL with a React/TypeScript frontend for
-private login, inventory consultation and transfers across Almacén, Sucursal A
-and Sucursal B. The frontend uses the existing authenticated backend contracts;
+private login, inventory consultation and transfers across Almacén and its six
+branches (`SUC 1`..`SUC 6`). The frontend uses the existing authenticated backend contracts;
 a consulted inventory location does not change the account's assigned authority.
 
 ## Implemented workflows
@@ -524,7 +524,7 @@ is `LUSON_STARTUP_TIMEOUT_SECONDS`.
 | Refused | `invalid startup timeout configuration`, before TLS is loaded, before any listener exists and before the database is touched. |
 
 **The default is measured, not guessed.** On the fixture host (`postgres:17.9-bookworm`
-on a Docker bridge, cold empty database, all 91 migrations of `apps/api/migrations`
+on a Docker bridge, cold empty database, all pending migrations of `apps/api/migrations`
 pending) applying the whole embedded schema takes **281 ms** over five
 samples of `db.Apply` in `go test ./internal/db`, and the complete first startup
 through the server's own entry point — first connection included — takes
@@ -603,49 +603,51 @@ backup taken before an upgrade is the only way back: **restore the backup taken 
 upgrade, then deploy the image built from the same commit as that backup.**
 
 `make test-backup` proves the round trip against the repository's own PostgreSQL fixture.
-It installs a real dataset with `cmd/importer` (3 places, 95 catalog entries, 190
-variants, 570 balance rows, 1 provenance row, 1 account, 91 migrations), dumps it,
-restores it into a fresh empty database, and requires identical row counts of every
-installation table and of `schema_migrations`, an identical digest of the whole
-installation, `migrate check` passing and a real login as account `1` of `Almacén`
-through the running server. It then requires a truncated dump and a corrupted dump to be
-refused with the database untouched, a restore that fails after the data was copied to be
-rolled back, a wrong SHA-256 to be refused, and the restore to refuse a missing terminal
-and a confirmation that does not name the database. Measured there, for that size:
-**0.12–0.15 s** for the dump (714 802 bytes, 970 archive entries) and **0.41 s** for the
-restore.
+It installs a real dataset with `cmd/importer` (7 places, 81 catalog entries — 76
+batteries and 5 complementary products — 157 variants, 1,099 balance rows, 486 branch
+prices, 76 wholesale prices, 1 provenance row, 1 account), dumps it, restores it into a
+fresh empty database, and requires identical row counts of every installation table and
+of `schema_migrations`, an identical digest of the whole installation, `migrate check`
+passing and a real login as account `1` of `Almacén` through the running server. It then
+requires a truncated dump and a corrupted dump to be refused with the database untouched,
+a restore that fails after the data was copied to be rolled back, a wrong SHA-256 to be
+refused, and the restore to refuse a missing terminal and a confirmation that does not
+name the database. The round-trip script shipped before the real dataset still pins its
+old expected counts and is aligned with the reset/trial tooling follow-up; re-measure its
+dump size and timing there with `make test-backup`.
 
 ## Data and provenance
 
 | Contract | Implementation |
 | --- | --- |
-| Locations | `Almacén`, `Sucursal A`, `Sucursal B`, from `internal/catalog/locations.json` |
-| Source | External `/tmp/marca modelo amperaje.xlsx`, sheet `baae de datos` |
-| Catalog | 95 exact entries, 11 brands; all brands including MOTO and Solar rows |
-| Variants | 190 explicit L/R pairs, regardless of L/R-looking model suffixes |
-| Balances | 570 location/variant rows; nonnegative integer existing/reserved |
+| Locations | `Almacén`, `SUC 1`..`SUC 6`, from `internal/catalog/locations.json`; warehouse canonical name and branches verbatim trimmed |
+| Source | External `PDF-assets/datos-luson.xlsx`, sheets `PRECIOS`, `INFORMACION DE SUCURSALES`, `PRODUCTOS COMPLEMENTARIOS` (trimmed names) |
+| Catalog | 81 exact entries: 76 batteries across 8 brands plus 5 complementary products (`kind = 'other'`) |
+| Battery variants | 152 explicit L/R pairs; each complementary product has one null-polarity variant (157 variants total) |
+| Branch prices | 486 rows: 6 branches × 81 entries; batteries suggested=sheet and min=suggested−50 Bs, products min=suggested, warehouse 1 excluded |
+| Wholesale prices | 76 rows, batteries only, from `PRECIOS CLIENTES POR MAYOR` |
+| Balances | 1,099 location/variant rows (7 places × 157 variants), zero from the import; nonnegative integer existing/reserved in trials |
 | Availability | Stored generated SQL column `existing - reserved` |
 | Capacity | Positive `numeric(12,6)` Ah, exact Go decimal strings; never floats or integer truncation |
 
-Catalog metadata is real and Excel-derived; only the local-trial opening stock
-quantities are fictional.
+Catalog metadata and prices are real and Excel-derived; only the local-trial opening
+stock quantities are fictional. The source's doubtful rows load verbatim trimmed
+(`CAR BATTERY 80D31` at 80 Ah, `FM-POWER` model `150`, `TOYO BT50L`, the duplicated
+70 Ah `BT70`/`N70` models, brands such as `TOYO FREE`), and the complementary products
+load with their listed prices and no custom fields.
 
-`apps/api/fixtures/catalog.json` is derived, embedded into Go, and includes the
-source SHA-256, sheet, exact JSON decimal numbers, entry cell references, and the
-six excluded header triplets. The source workbook is not copied into this repo.
-The stdlib-only normalizer reads XLSX ZIP/XML without modifying the original.
-The 101 nonempty triplets **after row 4** comprise 95 records and six repeated
-headers (four groups on row 22; two on row 31), across BCD/FGH/JKL/NOP.
-The original row-4 headings are not counted as records.
+`apps/api/fixtures/catalog.json` is derived from `PDF-assets/datos-luson.xlsx` by
+`apps/api/fixtures/normalize.py`, embedded into Go, and includes the source SHA-256,
+the three sheet names, the dataset counts, exact JSON decimal numbers, entry cell
+references and the source branch/wholesale prices. The normalizer also writes
+`apps/api/internal/catalog/locations.json`; it reads XLSX ZIP/XML with the Python
+standard library without modifying the source workbook. The source workbook is not
+copied into this repo. Source comparison checks both fixtures entirely, not only one
+example; only intentional source maintenance should use `--write`, and an initialized
+database rejects a changed fixture fingerprint.
 
 Source SHA-256:
-`b48e97ce1abf24304951831cc07498098391a12c3587cda6448fa7aea8faeacf`.
-
-The fractional source records remain `TOYO_MOTO / 12N6,5_3B / 6.5` and
-`ULTRON_MOTO / YB6,5_BS / 6.5`. Brand underscores, model commas, spaces, and case
-are preserved. Source comparison checks the entire fixture, not only these two
-examples. Only intentional source maintenance should use the normalizer's
-`--write` option; an initialized database rejects a changed fixture fingerprint.
+`8d24a19582c733c663bab7f0efaf182dec6a7c554fea2d7943977cf48297d381`.
 
 ## Fictional opening quantities and preservation
 

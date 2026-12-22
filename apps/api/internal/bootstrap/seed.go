@@ -72,12 +72,25 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, profile config.Profile) error
 			}
 		}
 		for _, entry := range source.Catalog.Entries {
-			if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,brand,model,capacity_ah) VALUES($1,$2,$3,$4::numeric)", entry.ID, entry.Brand, entry.Model, string(entry.Capacity)); err != nil {
-				return err
+			switch entry.Kind {
+			case catalog.BatteryKind:
+				if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,kind,brand,model,capacity_ah) VALUES($1,'battery',$2,$3,$4::numeric)", entry.ID, entry.Brand, entry.Model, string(entry.Capacity)); err != nil {
+					return err
+				}
+			case catalog.OtherKind:
+				if _, err := tx.Exec(ctx, "INSERT INTO catalog_entries(id,kind,name) VALUES($1,'other',$2)", entry.ID, entry.Name); err != nil {
+					return err
+				}
+			default:
+				return errors.New("invalid catalog entry kind")
 			}
 		}
 		for _, variant := range source.Catalog.Variants() {
-			if _, err := tx.Exec(ctx, "INSERT INTO catalog_variants(id,catalog_entry_id,polarity) VALUES($1,$2,$3)", variant.ID, variant.CatalogID, string(variant.Polarity)); err != nil {
+			var polarity any
+			if variant.Polarity != "" {
+				polarity = string(variant.Polarity)
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO catalog_variants(id,catalog_entry_id,polarity) VALUES($1,$2,$3)", variant.ID, variant.CatalogID, polarity); err != nil {
 				return err
 			}
 			for _, location := range source.Locations {
@@ -209,13 +222,14 @@ func observe(ctx context.Context, tx pgx.Tx, source catalog.Catalog) (seedRows, 
 	for _, entry := range source.Entries {
 		entryIDs = append(entryIDs, int32(entry.ID))
 	}
-	variantIDs := make([]int32, 0, len(source.Entries)*2)
-	for _, variant := range source.Variants() {
+	fixtureVariants := source.Variants()
+	variantIDs := make([]int32, 0, len(fixtureVariants))
+	for _, variant := range fixtureVariants {
 		variantIDs = append(variantIDs, int32(variant.ID))
 	}
 	// Identity and authored labels only: an administrator may edit a capacity, so the
 	// check neither reads nor parses that value.
-	entries, err := tx.Query(ctx, "SELECT id,brand,model FROM catalog_entries WHERE id=ANY($1::integer[]) ORDER BY id", entryIDs)
+	entries, err := tx.Query(ctx, "SELECT id,coalesce(brand,''),coalesce(model,'') FROM catalog_entries WHERE id=ANY($1::integer[]) ORDER BY id", entryIDs)
 	if err != nil {
 		return rows, err
 	}
@@ -232,29 +246,31 @@ func observe(ctx context.Context, tx pgx.Tx, source catalog.Catalog) (seedRows, 
 	if err != nil {
 		return rows, err
 	}
-	variants, err := tx.Query(ctx, "SELECT id,catalog_entry_id,polarity FROM catalog_variants WHERE id=ANY($1::integer[]) ORDER BY id", variantIDs)
+	variantRows, err := tx.Query(ctx, "SELECT id,catalog_entry_id,polarity FROM catalog_variants WHERE id=ANY($1::integer[]) ORDER BY id", variantIDs)
 	if err != nil {
 		return rows, err
 	}
-	for variants.Next() {
+	for variantRows.Next() {
 		var row variantRow
-		var polarity string
-		if err := variants.Scan(&row.id, &row.entryID, &polarity); err != nil {
-			variants.Close()
+		var polarity *string
+		if err := variantRows.Scan(&row.id, &row.entryID, &polarity); err != nil {
+			variantRows.Close()
 			return rows, err
 		}
-		row.polarity = catalog.Polarity(polarity)
+		if polarity != nil {
+			row.polarity = catalog.Polarity(*polarity)
+		}
 		rows.variants = append(rows.variants, row)
 	}
-	err = variants.Err()
-	variants.Close()
+	err = variantRows.Err()
+	variantRows.Close()
 	if err != nil {
 		return rows, err
 	}
 	// The database answers only the pairs that are missing for the fixture variants of
-	// active batteries in the active branches: an intact matrix costs one bounded query
-	// that returns no rows, instead of loading every balance the deployment has. A
-	// retired battery is deliberately exempt, because a new branch no longer fans out
+	// active catalog entries in the active branches: an intact matrix costs one bounded
+	// query that returns no rows, instead of loading every balance the deployment has. A
+	// retired entry is deliberately exempt, because a new branch no longer fans out
 	// balances for it.
 	missing, err := tx.Query(ctx, `SELECT l.id,v.id FROM locations l
 CROSS JOIN unnest($1::integer[]) AS v(id)

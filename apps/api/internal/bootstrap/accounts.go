@@ -10,7 +10,7 @@ import (
 	"luson/api/internal/db"
 )
 
-// Credentials are supplied privately in location order: Almacén, A, B.
+// Credentials are supplied privately in location order: Almacén, SUC 1, SUC 2.
 type Credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
@@ -55,7 +55,7 @@ func Provision(ctx context.Context, pool *pgxpool.Pool, credentials []Credential
 		for _, location := range locations {
 			var name string
 			if err := tx.QueryRow(ctx, "SELECT name FROM locations WHERE id=$1", location.ID).Scan(&name); err != nil {
-				return errors.New("three existing locations required")
+				return errors.New("versioned locations required")
 			}
 			if name != location.Name {
 				return errors.New("location assignment mismatch")

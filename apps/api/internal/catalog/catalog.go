@@ -70,22 +70,84 @@ func (d Decimal) MarshalJSON() ([]byte, error) {
 	return []byte(value), nil
 }
 
+// Entry is one catalogue entry of the versioned source: a battery (brand, model and
+// capacity, with both branch suggested and wholesale source prices) or a complementary
+// other product (name and branch suggested source price). Min prices are derived from
+// the source price by the documented rule, never stored in the fixture.
 type Entry struct {
-	ID       int      `json:"id"`
-	Brand    string   `json:"brand"`
-	Model    string   `json:"model"`
-	Capacity Decimal  `json:"capacity_ah"`
-	Cells    []string `json:"cells"`
-}
-type Catalog struct {
-	SourceSHA        string     `json:"source_sha256"`
-	Sheet            string     `json:"sheet"`
-	NonemptyTriplets int        `json:"nonempty_triplets"`
-	ExcludedHeaders  [][]string `json:"excluded_headers"`
-	Entries          []Entry    `json:"entries"`
+	ID             int      `json:"id"`
+	Kind           Kind     `json:"kind"`
+	Brand          string   `json:"brand,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	Capacity       Decimal  `json:"capacity_ah,omitempty"`
+	Name           string   `json:"name,omitempty"`
+	SuggestedPrice Decimal  `json:"suggested_price"`
+	WholesalePrice *Decimal `json:"wholesale_price,omitempty"`
+	Cells          []string `json:"cells"`
 }
 
-const SourceSHA = "b48e97ce1abf24304951831cc07498098391a12c3587cda6448fa7aea8faeacf"
+// Counts records the exact dataset the versioned fixture declares as provenance.
+type Counts struct {
+	Locations       int `json:"locations"`
+	BatteryEntries  int `json:"battery_entries"`
+	OtherEntries    int `json:"other_entries"`
+	BatteryVariants int `json:"battery_variants"`
+	OtherVariants   int `json:"other_variants"`
+}
+
+type Catalog struct {
+	SourceSHA string   `json:"source_sha256"`
+	Sheets    []string `json:"sheets"`
+	Counts    Counts   `json:"counts"`
+	Entries   []Entry  `json:"entries"`
+}
+
+const SourceSHA = "8d24a19582c733c663bab7f0efaf182dec6a7c554fea2d7943977cf48297d381"
+
+const (
+	batteryEntryCount = 76
+	otherEntryCount   = 5
+	brandCount        = 8
+	priceFloorBs      = 5000 // 50.00 Bs in integer cents
+)
+
+var sourceSheets = []string{"PRECIOS", "INFORMACION DE SUCURSALES", "PRODUCTOS COMPLEMENTARIOS"}
+
+var expectedCounts = Counts{
+	Locations:       7,
+	BatteryEntries:  batteryEntryCount,
+	OtherEntries:    otherEntryCount,
+	BatteryVariants: batteryEntryCount * 2,
+	OtherVariants:   otherEntryCount,
+}
+
+// batteryBlocks are the source sheet's brand blocks: the merged brand cell and the data
+// rows of that brand. It is the grid the fixture's cells must match, laid out exactly as
+// the workbook PRECIOS sheet. Row 16, 29, 41, 47, 55, 69 and 80 carry a block header.
+var batteryBlocks = []struct{ start, end, brandRow int }{
+	{4, 15, 4},
+	{17, 28, 16},
+	{30, 40, 29},
+	{42, 46, 41},
+	{48, 54, 47},
+	{56, 68, 55},
+	{70, 79, 69},
+	{81, 86, 80},
+}
+
+func batteryCells() [][]string {
+	cells := make([][]string, 0, batteryEntryCount)
+	for _, block := range batteryBlocks {
+		for row := block.start; row <= block.end; row++ {
+			cells = append(cells, []string{
+				"B" + strconv.Itoa(block.brandRow),
+				"C" + strconv.Itoa(row),
+				"D" + strconv.Itoa(row),
+			})
+		}
+	}
+	return cells
+}
 
 func Load() (Catalog, error) { return Decode(fixtures.Catalog) }
 func Decode(data []byte) (Catalog, error) {
@@ -98,64 +160,190 @@ func Decode(data []byte) (Catalog, error) {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return c, errors.New("trailing catalog content")
 	}
-	if c.SourceSHA != SourceSHA || c.Sheet != "baae de datos" || c.NonemptyTriplets != 101 || len(c.ExcludedHeaders) != 6 || len(c.Entries) != 95 {
-		return c, errors.New("invalid catalog provenance or counts")
-	}
-	groups := []string{"BCD", "FGH", "JKL", "NOP"}
-	expected := [][]string{}
-	for _, row := range []int{22, 31} {
-		for i, g := range groups {
-			if row == 31 && i > 1 {
-				break
-			}
-			expected = append(expected, cellRefs(g, row))
-		}
-	}
-	for i, refs := range expected {
-		if strings.Join(refs, ",") != strings.Join(c.ExcludedHeaders[i], ",") {
-			return c, errors.New("invalid header provenance")
-		}
-	}
-	brands := map[string]bool{}
-	pairs := map[string]bool{}
-	cells := map[string]bool{}
-	for i, e := range c.Entries {
-		if e.ID != i+1 || e.Brand == "" || e.Model == "" || len(e.Cells) != 3 {
-			return c, errors.New("invalid catalog entry")
-		}
-		if _, err := ParseDecimal(string(e.Capacity)); err != nil {
-			return c, err
-		}
-		valid := false
-		for _, g := range groups {
-			for row := 5; row <= 42; row++ {
-				if row == 22 || row == 31 {
-					continue
-				}
-				if strings.Join(e.Cells, ",") == strings.Join(cellRefs(g, row), ",") {
-					valid = true
-				}
-			}
-		}
-		key := e.Brand + "\x00" + e.Model
-		if !valid || pairs[key] || cells[e.Cells[0]] {
-			return c, errors.New("invalid or duplicate source entry")
-		}
-		brands[e.Brand] = true
-		pairs[key] = true
-		cells[e.Cells[0]] = true
-	}
-	if len(brands) != 11 {
-		return c, errors.New("invalid brand count")
+	if err := validateCatalog(c); err != nil {
+		return c, err
 	}
 	return c, nil
 }
+
+// validateCatalog restates the versioned fixture's provenance, counts and source shape
+// for both the embedded file and a source assembled in memory.
+func validateCatalog(c Catalog) error {
+	if c.SourceSHA != SourceSHA || !sameStrings(c.Sheets, sourceSheets) || c.Counts != expectedCounts {
+		return errors.New("invalid catalog provenance or counts")
+	}
+	if len(c.Entries) != batteryEntryCount+otherEntryCount {
+		return errors.New("invalid catalog entry count")
+	}
+	wantBatteryCells := batteryCells()
+	brands := map[string]bool{}
+	pairs := map[string]bool{}
+	names := map[string]bool{}
+	batteries, others := 0, 0
+	for i, e := range c.Entries {
+		if e.ID != i+1 {
+			return errors.New("invalid catalog entry identity")
+		}
+		switch e.Kind {
+		case BatteryKind:
+			if batteries >= batteryEntryCount {
+				return errors.New("invalid battery count")
+			}
+			if e.Brand == "" || e.Model == "" || e.Name != "" ||
+				strings.TrimSpace(e.Brand) != e.Brand || strings.TrimSpace(e.Model) != e.Model {
+				return errors.New("invalid battery entry")
+			}
+			if _, err := ParseDecimal(string(e.Capacity)); err != nil {
+				return err
+			}
+			if len(e.Cells) != 3 || strings.Join(e.Cells, ",") != strings.Join(wantBatteryCells[batteries], ",") {
+				return errors.New("invalid battery source cells")
+			}
+			if e.WholesalePrice == nil {
+				return errors.New("battery entry without wholesale price")
+			}
+			if _, err := e.MinPriceText(); err != nil {
+				return err
+			}
+			if _, err := e.SuggestedPriceText(); err != nil {
+				return err
+			}
+			if _, err := e.WholesalePriceText(); err != nil {
+				return err
+			}
+			key := e.Brand + "\x00" + e.Model
+			if pairs[key] {
+				return errors.New("duplicate battery entry")
+			}
+			pairs[key] = true
+			brands[e.Brand] = true
+			batteries++
+		case OtherKind:
+			if others >= otherEntryCount {
+				return errors.New("invalid other product count")
+			}
+			if e.Name == "" || strings.TrimSpace(e.Name) != e.Name || e.Brand != "" || e.Model != "" || e.Capacity != "" || e.WholesalePrice != nil {
+				return errors.New("invalid complementary product entry")
+			}
+			row := 8 + others
+			wantCells := []string{"C" + strconv.Itoa(row), "D" + strconv.Itoa(row), "D6"}
+			if len(e.Cells) != 3 || strings.Join(e.Cells, ",") != strings.Join(wantCells, ",") {
+				return errors.New("invalid complementary product source cells")
+			}
+			if _, err := e.MinPriceText(); err != nil {
+				return err
+			}
+			if _, err := e.SuggestedPriceText(); err != nil {
+				return err
+			}
+			lowered := strings.ToLower(e.Name)
+			if names[lowered] {
+				return errors.New("duplicate complementary product")
+			}
+			names[lowered] = true
+			others++
+		default:
+			return errors.New("invalid catalog entry kind")
+		}
+	}
+	if batteries != batteryEntryCount || others != otherEntryCount || len(brands) != brandCount {
+		return errors.New("invalid catalog counts or brands")
+	}
+	return nil
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func cellRefs(group string, row int) []string {
 	refs := []string{}
 	for _, col := range group {
 		refs = append(refs, string(col)+strconv.Itoa(row))
 	}
 	return refs
+}
+
+var pricePattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$`)
+
+// priceCents parses a canonical source price into integer cents: a positive Bs amount
+// with at most two decimals and at most ten integral digits, the numeric(12,2) column.
+func priceCents(value Decimal) (int64, error) {
+	text := string(value)
+	if !pricePattern.MatchString(text) {
+		return 0, errors.New("invalid source price")
+	}
+	wholeText, fraction, _ := strings.Cut(text, ".")
+	whole, err := strconv.ParseInt(wholeText, 10, 64)
+	if err != nil {
+		return 0, errors.New("invalid source price")
+	}
+	for len(fraction) < 2 {
+		fraction += "0"
+	}
+	cents := int64(0)
+	if len(fraction) == 2 {
+		cents, err = strconv.ParseInt(fraction, 10, 64)
+		if err != nil {
+			return 0, errors.New("invalid source price")
+		}
+	}
+	total := whole*100 + cents
+	if total <= 0 {
+		return 0, errors.New("source price must be positive")
+	}
+	return total, nil
+}
+
+func formatCents(cents int64) string {
+	return fmt.Sprintf("%d.%02d", cents/100, cents%100)
+}
+
+// SuggestedPriceText is the branch suggested price of the entry as canonical two-decimal
+// money.
+func (e Entry) SuggestedPriceText() (string, error) {
+	cents, err := priceCents(e.SuggestedPrice)
+	if err != nil {
+		return "", err
+	}
+	return formatCents(cents), nil
+}
+
+// MinPriceText is the branch minimum price: for a battery the suggested price minus 50
+// Bs, and for an other product the same listed suggested price.
+func (e Entry) MinPriceText() (string, error) {
+	cents, err := priceCents(e.SuggestedPrice)
+	if err != nil {
+		return "", err
+	}
+	if e.Kind == BatteryKind {
+		cents -= priceFloorBs
+	}
+	if cents <= 0 {
+		return "", errors.New("branch minimum price must be positive")
+	}
+	return formatCents(cents), nil
+}
+
+// WholesalePriceText is the battery's wholesale source price as canonical two-decimal
+// money. Only a battery carries one.
+func (e Entry) WholesalePriceText() (string, error) {
+	if e.Kind != BatteryKind || e.WholesalePrice == nil {
+		return "", errors.New("only a battery has a wholesale price")
+	}
+	cents, err := priceCents(*e.WholesalePrice)
+	if err != nil {
+		return "", err
+	}
+	return formatCents(cents), nil
 }
 
 type Balance struct{ Existing, Reserved int64 }
@@ -176,7 +364,9 @@ const (
 
 type Variant struct {
 	ID, CatalogID int
-	Polarity      Polarity
+	// Polarity is L or R for a battery; an other product's single variant carries none
+	// (the empty value here, inserted as SQL NULL).
+	Polarity Polarity
 }
 
 // Location is one place a first installation starts with. The schema numbers them:
@@ -187,10 +377,10 @@ type Location struct {
 }
 
 // firstInstallationLocations is how many places a first installation declares: the
-// warehouse and the two branches the schema admits at installation time
-// (migration 001 admits identities 1..3). A later branch is allocated by
-// `create_branch_funded`, never by editing this file.
-const firstInstallationLocations = 3
+// warehouse and the six branches (migration 014 admits the warehouse identity and any
+// positive branch identity). A later branch is allocated by `create_branch_funded`,
+// never by editing this file.
+const firstInstallationLocations = 7
 
 // Source is the one versioned source a first installation is built from: the catalog
 // and the locations, decoded and validated together. The local-trial seed and the
@@ -226,12 +416,7 @@ func (s Source) Validate() error {
 	if s.Catalog.SourceSHA != SourceSHA || len(s.Catalog.Entries) == 0 {
 		return errors.New("invalid catalog source")
 	}
-	for i, entry := range s.Catalog.Entries {
-		if entry.ID != i+1 || entry.Brand == "" || entry.Model == "" {
-			return errors.New("invalid catalog entry identity")
-		}
-	}
-	return nil
+	return validateCatalog(s.Catalog)
 }
 
 // FixtureSHA256 is the digest of the embedded catalog bytes, the fingerprint an
@@ -299,9 +484,16 @@ func Locations() []Location {
 }
 func (c Catalog) Variants() []Variant {
 	result := make([]Variant, 0, len(c.Entries)*2)
+	nextID := 1
 	for _, e := range c.Entries {
-		for i, p := range []Polarity{Left, Right} {
-			result = append(result, Variant{(e.ID-1)*2 + i + 1, e.ID, p})
+		if e.Kind == OtherKind {
+			result = append(result, Variant{nextID, e.ID, ""})
+			nextID++
+			continue
+		}
+		for _, p := range []Polarity{Left, Right} {
+			result = append(result, Variant{nextID, e.ID, p})
+			nextID++
 		}
 	}
 	return result
