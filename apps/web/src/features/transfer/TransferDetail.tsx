@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TransferAuthority, TransferController, SourceInventoryController } from '../../useInventory';
 import { loadSourceInventory, SourceInventoryError, type SourceCatalog } from './sourceInventory';
-import { transferQuantityTotal, type TransferRecord } from '../../domains/transferModel';
+import { hasWarehouseStockHold, transferQuantityTotal, type TransferRecord } from '../../domains/transferModel';
 import { transferViewOwner } from './ui';
 import { ReceiptTable } from './TransferReceipt';
 import TransferDate from '../../shared/TransferDate';
@@ -222,6 +222,7 @@ export default function TransferDetail(props: TransferDetailProps) {
     && (session.identity.location.id === record.origin_location_id || session.identity.location.id === record.destination_location_id);
   const pendingApprover = pendingParticipant && session.identity.location.id === record.approver_location_id;
   const proposal = record.kind === 'send_to_warehouse';
+  const hold = hasWarehouseStockHold(record);
   const pendingProducts = proposal ? 'Productos propuestos' : 'Productos solicitados';
   const approvedParticipant = record.status === 'approved' && session?.authenticated
     && (session.identity.location.id === record.origin_location_id || session.identity.location.id === record.destination_location_id);
@@ -261,11 +262,11 @@ export default function TransferDetail(props: TransferDetailProps) {
       </header>
       <TransferItems record={record} stock={stock} compact />
       <div className="transfer-pending-advice transfer-stage-note">
-        <p><Icon name="info" />Disponibilidad orientativa; se valida al aprobar.</p>
+        <p><Icon name="info" />{hold ? `Disponibilidad orientativa en ${record.origin_location_name}. El stock de esta solicitud ya está reservado.` : 'Disponibilidad orientativa; se valida al aprobar.'}</p>
         {stock.unavailable && <p role="alert">No se pudo consultar el stock de origen. La {proposal ? 'propuesta' : 'solicitud'} completa sigue disponible para revisión.</p>}
       </div>
       <footer className="transfer-stage-panel-foot"><p>{!pendingApprover && <>Pendiente de aprobación de {record.approver_location_name}.<br /></>}
-        {proposal ? 'Esta propuesta todavía no reserva ni mueve stock. ' : ''}Al aprobar se reservan las cantidades, sin mover stock.</p>{props.actions?.(stock)}</footer>
+        {hold ? `La solicitud completa ya está reservada en ${record.origin_location_name} desde su creación. La aprobación solo confirma la solicitud, sin reservar de nuevo ni mover stock.` : <>{proposal ? 'Esta propuesta todavía no reserva ni mueve stock. ' : ''}Al aprobar se reservan las cantidades, sin mover stock.</>}</p>{props.actions?.(stock)}</footer>
     </section>
     <TransferDispatchAct record={record} />
     {historyOpen && <section id="pending-transfer-history" className="transfer-history pending transfer-stage-history" aria-label={transitHistoryLabel}>
@@ -275,7 +276,7 @@ export default function TransferDetail(props: TransferDetailProps) {
       <section aria-label={proposal ? 'Resumen de propuesta' : 'Resumen de solicitud'}>
         <dl><dt>Ubicación creadora</dt><dd>{record.creator_location_name}</dd>
           <dt>Requiere aprobación de</dt><dd>{record.approver_location_name}</dd></dl>
-        <p>Al aprobar se revalida y reserva {proposal ? 'la propuesta' : 'la solicitud'} completa en {record.origin_location_name}.</p>
+        <p>{hold ? `La solicitud completa en ${record.origin_location_name} ya está reservada desde su creación; aprobar solo confirma la solicitud, sin reservar de nuevo ni mover existencias.` : `Al aprobar se revalida y reserva ${proposal ? 'la propuesta' : 'la solicitud'} completa en ${record.origin_location_name}.`}</p>
         <p>Aprobar no mueve existencias ni aumenta el stock del destino.</p>
       </section>
     </section>}

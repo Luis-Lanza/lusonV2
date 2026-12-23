@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   canonicalTransferReceiptInput, previewTransferReceipt, canonicalTransferInput, newTransferRetryKey, parseTransferPage, parseTransferRecord, parseTransferCounts,
+  hasWarehouseStockHold, isWarehouseStockRequest,
   transferDetailPath, transferDirection, transferListPath, transferQuantityTotal, validateTransferActions,
   type TransferCreateInput, type TransferFlow,
 } from './transferModel';
@@ -705,5 +706,37 @@ describe('T3 the line is the shared catalogue identity', () => {
     expect(record.items[0].battery).not.toBeNull();
     expect(record.items[1].fields).not.toBeNull();
     expect(transferQuantityTotal(record)).toBe(6n);
+  });
+});
+
+describe('S10 warehouse stock hold direction', () => {
+  it('derives the hold only for a pending branch request_stock from Almacén', () => {
+    const pending = parse(wireRecord());
+    expect(isWarehouseStockRequest(pending)).toBe(true);
+    expect(hasWarehouseStockHold(pending)).toBe(true);
+    const approved = parse(wireRecord({ status: 'approved', decision_location_id: 1, decided_at: '2026-04-03T00:00:00Z' }));
+    expect(isWarehouseStockRequest(approved)).toBe(true);
+    expect(hasWarehouseStockHold(approved)).toBe(false);
+    const rejected = parse(wireRecord({ status: 'rejected', decision_location_id: 1, decided_at: '2026-04-03T00:00:00Z' }));
+    expect(isWarehouseStockRequest(rejected)).toBe(true);
+    expect(hasWarehouseStockHold(rejected)).toBe(false);
+    const cancelled = parse(cancellationWire(false));
+    expect(isWarehouseStockRequest(cancelled)).toBe(true);
+    expect(hasWarehouseStockHold(cancelled)).toBe(false);
+  });
+  it('keeps branch-to-branch requests, warehouse proposals and direct shipments outside the hold', () => {
+    const branchRequest = parse(wireRecord({ origin_location_id: 3, origin_location_name: 'Sucursal B',
+      approver_location_id: 3, approver_location_name: 'Sucursal B' }));
+    const proposal = parse(wireRecord({ kind: 'send_to_warehouse',
+      creator_location_id: 2, creator_location_name: 'Sucursal A', origin_location_id: 2, origin_location_name: 'Sucursal A',
+      destination_location_id: 1, destination_location_name: 'Almacén', approver_location_id: 1, approver_location_name: 'Almacén' }));
+    const direct = parse(wireRecord({ kind: 'direct_shipment', status: 'approved',
+      creator_location_id: 1, creator_location_name: 'Almacén', origin_location_id: 1, origin_location_name: 'Almacén',
+      destination_location_id: 2, destination_location_name: 'Sucursal A', approver_location_id: 1, approver_location_name: 'Almacén',
+      decision_location_id: 1, decided_at: wireRecord().created_at }));
+    for (const record of [branchRequest, proposal, direct]) {
+      expect(isWarehouseStockRequest(record)).toBe(false);
+      expect(hasWarehouseStockHold(record)).toBe(false);
+    }
   });
 });

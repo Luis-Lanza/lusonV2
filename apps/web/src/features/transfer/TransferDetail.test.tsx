@@ -33,6 +33,27 @@ it('T10 does not render personal evidence for an assigned nonparticipant detail'
   expect(screen.queryByText('Personal privado')).toBeNull();
 });
 
+describe('S10 warehouse stock hold presentation', () => {
+  it.each([2, 1])('states the pending request stock is already reserved for participant %s', async actor => {
+    const f = fixture(1, 2, actor);
+    render(f.element());
+    await loaded();
+    const products = screen.getByRole('region', { name: 'Productos solicitados' });
+    expect(products).toHaveTextContent('Disponibilidad orientativa en Almacén. El stock de esta solicitud ya está reservado.');
+    expect(products).toHaveTextContent('La solicitud completa ya está reservada en Almacén desde su creación.');
+    expect(products).toHaveTextContent('La aprobación solo confirma la solicitud, sin reservar de nuevo ni mover stock.');
+    expect(products).not.toHaveTextContent('se valida al aprobar');
+    expect(products).not.toHaveTextContent('Al aprobar se reservan las cantidades');
+    if (actor === 2) expect(products).toHaveTextContent('Pendiente de aprobación de Almacén.');
+    else expect(products).not.toHaveTextContent('Pendiente de aprobación de Almacén.');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver historial' }));
+    const summary = screen.getByLabelText('Resumen de solicitud');
+    expect(summary).toHaveTextContent('La solicitud completa en Almacén ya está reservada desde su creación');
+    expect(summary).toHaveTextContent('aprobar solo confirma la solicitud, sin reservar de nuevo ni mover existencias.');
+    expect(summary).not.toHaveTextContent('Al aprobar se revalida y reserva');
+  });
+});
+
 describe('U1 pending approver presentation', () => {
   it('keeps unknown stock advisory and recovers with passive refresh for the approver', async () => {
     let failing = true;
@@ -415,7 +436,9 @@ describe('A06b persisted outcome and history', () => {
         expect(within(metrics).getByLabelText(proposal ? 'Baterías propuestas' : 'Baterías solicitadas')).toHaveTextContent(/^18446744073709551614$/);
         if (record.status === 'pending') {
           expect(within(metrics).queryByLabelText('Baterías reservadas en esta solicitud')).not.toBeInTheDocument();
-          expect(history).not.toHaveTextContent(/aprobada|rechazada|reservad/i);
+          if (origin === 1 && record.kind === 'request_stock') expect(history).toHaveTextContent('La solicitud completa en Almacén ya está reservada desde su creación');
+          else expect(history).not.toHaveTextContent(/reservad/i);
+          expect(history).not.toHaveTextContent(/aprobada|rechazada/i);
         } else {
           if (record.status !== 'approved' && record.status !== 'rejected') throw new Error('Expected persisted Approved or Rejected decision');
           expect(events[1]).toHaveTextContent(record.status === 'approved' ? proposal ? 'Propuesta aprobada y stock reservado' : 'Solicitud aprobada y stock reservado' : proposal ? 'Propuesta rechazada' : 'Solicitud rechazada');

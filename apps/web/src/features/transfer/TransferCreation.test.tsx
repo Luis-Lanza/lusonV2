@@ -280,6 +280,8 @@ describe('R04b2b workspace', () => {
     await screen.findByRole('button', { name: 'Añadir Modelo 1 L' });
     const route = () => within(screen.getByRole('region', { name: 'Ruta física' }));
     expect(route().getByText(metadata.locations[assigned - 1].name, { selector: 'strong' })).toBeVisible();
+    expect(route().getByText('Requiere aprobación de Almacén · Reserva stock en Almacén al enviar la solicitud')).toBeVisible();
+    expect(route().queryByText('Requiere aprobación de Almacén · No genera reserva inmediata de stock')).toBeNull();
     flow('requestOther');
     await waitFor(() => expect(loader).toHaveBeenCalledTimes(2));
     expect(loader.mock.calls[1][0]).toBe(assigned === 2 ? 3 : 2);
@@ -466,7 +468,13 @@ describe('R04b2c2 explicit review', () => {
     fireEvent.click(add()); fireEvent.click(screen.getByRole('button', { name: 'Revisar solicitud' }));
     const dialog = screen.getByRole('dialog', { name: 'Revisar solicitud' });
     expect(within(dialog).getByText('75.125 Ah · L')).toBeVisible();
-    expect(within(dialog).getByText(/no reserva ni mueve stock/)).toBeVisible();
+    if (selected === 'requestWarehouse') {
+      expect(within(dialog).getByText(/se reserva su stock completo en Almacén/)).toBeVisible();
+      expect(within(dialog).queryByText(/no reserva ni mueve stock/)).not.toBeInTheDocument();
+    } else {
+      expect(within(dialog).getByText(/no reserva ni mueve stock/)).toBeVisible();
+      expect(within(dialog).queryByText(/se reserva su stock completo/)).not.toBeInTheDocument();
+    }
     expect(within(dialog).getByRole('button', { name: 'Enviar solicitud' })).toBeEnabled();
     expect(fetcher).not.toHaveBeenCalled(); fetcher.mockRestore();
   });
@@ -611,6 +619,7 @@ describe('R04b2c2 manual lifecycle', () => {
     await selectAndReview(); const before = recovery.getCurrent(h.controller.getTransferAuthority)!.attempt;
     fireEvent.click(screen.getByRole('button', { name: 'Enviar solicitud' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    if (code === 'insufficient_stock') expect(screen.getByRole('alert')).toHaveTextContent('El servidor rechazó la creación por stock insuficiente. No confirmó una solicitud creada. Revisá la selección o reintentá la misma solicitud.');
     expect(recovery.getCurrent(h.controller.getTransferAuthority)?.attempt).toEqual(before);
     expect(screen.queryByRole('region', { name: 'Resultado confirmado' })).not.toBeInTheDocument();
     expect(h.controller.settleUnauthorized).toHaveBeenCalledTimes(status === 401 ? 1 : 0);

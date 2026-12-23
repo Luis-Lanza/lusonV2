@@ -1912,8 +1912,14 @@ describe('R04c participant Pending', () => {
     const f = fixture(2); f.env.record = wire(Number(origin), Number(destination)); render(f.element()); await loaded();
     expect(screen.getByRole('table')).toHaveTextContent(String(label)); await detail();
     expect(screen.getByLabelText('Ruta física')).toHaveTextContent(`${locations[Number(origin) - 1]} → ${locations[Number(destination) - 1]}`);
-    expect(screen.getByRole('region', { name: destination === 1 ? 'Productos propuestos' : 'Productos solicitados' }))
-      .toHaveTextContent('Al aprobar se reservan las cantidades, sin mover stock.');
+    const products = screen.getByRole('region', { name: destination === 1 ? 'Productos propuestos' : 'Productos solicitados' });
+    if (Number(origin) === 1 && Number(destination) !== 1) {
+      expect(products).toHaveTextContent('La solicitud completa ya está reservada en Almacén desde su creación. La aprobación solo confirma la solicitud, sin reservar de nuevo ni mover stock.');
+      expect(products).not.toHaveTextContent('Al aprobar se reservan las cantidades');
+    } else {
+      expect(products).toHaveTextContent('Al aprobar se reservan las cantidades, sin mover stock.');
+      expect(products).not.toHaveTextContent('La solicitud completa ya está reservada');
+    }
   });
   it('keeps exact Ah, nanosecond UTC, quantities and physical creator/approver in detail', async () => {
     const f = fixture(); render(f.element()); await loaded(); await detail();
@@ -1928,7 +1934,8 @@ describe('R04c participant Pending', () => {
     expect(history).toHaveTextContent('Solicitud creada');
     expect(history).toHaveTextContent('Ubicación: Sucursal A');
     expect(within(history).getByText('31/12/2027 · 20:00 (hora Bolivia)')).toHaveAttribute('datetime', '2028-01-01T00:00:00.123456789Z');
-    expect(history).not.toHaveTextContent(/aprobada|rechazada|reservad|despacho|recepción/i);
+    expect(history).toHaveTextContent('La solicitud completa en Almacén ya está reservada desde su creación');
+    expect(history).not.toHaveTextContent(/aprobada|rechazada|despacho|recepción/i);
     expect(screen.queryByRole('button', { name: /Aprobar|Rechazar/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Empleado|Verificadas en origen/)).not.toBeInTheDocument();
     expect(isPassive(calls(f, true)[0])).toBe(false);

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { TransferController } from '../../useInventory';
 import type { useTransfers } from './useTransfers';
-import { transferQuantityTotal, type TransferRecord } from '../../domains/transferModel';
+import { isWarehouseStockRequest, transferQuantityTotal, type TransferRecord } from '../../domains/transferModel';
 import { captureDecisionRecord, matchesDecisionRecord, satisfiesDecision, type TransferDecision as Action } from './transferDecisionRecovery';
 import { detailAuthority, TransferItems, transferStatusLabel, type StockAdvice } from './TransferDetail';
 import { transferViewOwner } from './ui';
@@ -39,6 +39,7 @@ export default function TransferDecision(props: TransferDecisionProps) {
   const attempt = permitted ? transfers.decision : null;
   const busy = attempt?.phase === 'inFlight';
   const visibleReview = permitted && review?.fence === fence ? review : null;
+  const hold = !!visibleReview && isWarehouseStockRequest(visibleReview.record);
   const isolate = !!visibleReview && visibleReview.record.kind !== 'direct_shipment';
   // Register cleanup before the focus-restoration hook; busy/result renders keep isolation.
   useLayoutEffect(() => {
@@ -165,28 +166,40 @@ export default function TransferDecision(props: TransferDecisionProps) {
           compact={isolate} confirmation reject={visibleReview.action === 'reject'} />
         <div className="transfer-impact">{isolate && !reviewResult ? <>
           <p><Icon name="info" /><strong>{visibleReview.action === 'approve' ? 'Al confirmar:' : 'Al rechazar:'}</strong></p>
-          <ul>{visibleReview.action === 'approve' ? <>
+          <ul>{visibleReview.action === 'approve' ? (hold ? <>
+            <li>Las {transferQuantityTotal(visibleReview.record).toString()} baterías ya están reservadas en {visibleReview.record.origin_location_name} desde la creación de la solicitud.</li>
+            <li className="transfer-impact-warning">Aprobar solo confirma la solicitud: no vuelve a reservar ni libera esa reserva.</li>
+            <li>No se moverán existencias ni aumentará el stock de {visibleReview.record.destination_location_name}.</li>
+          </> : <>
             <li>Se validará la disponibilidad y se reservarán las {transferQuantityTotal(visibleReview.record).toString()} baterías en {visibleReview.record.origin_location_name}.</li>
             <li className="transfer-impact-warning">Si falta stock de alguna variante, no se aprobará ni reservará ninguna batería.</li>
             <li>No se moverán existencias ni aumentará el stock de {visibleReview.record.destination_location_name}.</li>
-          </> : <>
+          </>) : <>
             <li>Se rechazará {visibleReview.record.kind === 'send_to_warehouse' ? 'la propuesta' : 'la solicitud'} completa y se conservará el registro.</li>
-            <li>No se moverán existencias ni se modificarán reservas.</li>
+            <li>{hold ? `Se liberará la reserva de la solicitud en ${visibleReview.record.origin_location_name}. No se moverán existencias ni se modificarán otras reservas.` : 'No se moverán existencias ni se modificarán reservas.'}</li>
             <li className="transfer-impact-warning">Después de confirmar, esta {visibleReview.record.kind === 'send_to_warehouse' ? 'propuesta' : 'solicitud'} no podrá aprobarse ni editarse.</li>
           </>}</ul>
         </> : <><h3>{reviewResult ? 'Resultado de la decisión' : visibleReview.action === 'approve' ? 'Impacto de la confirmación' : 'Impacto del rechazo'}</h3>
           {reviewResult ? (reviewConfirmed ? <p role="status">{visibleReview.action === 'approve'
-            ? 'Solicitud aprobada correctamente. Se autorizó y reservó la solicitud completa; no se movieron existencias ni se acreditó stock en destino.'
-            : 'Solicitud rechazada correctamente. No se movieron existencias ni se modificaron reservas.'}</p>
-            : <p role="alert">La acción original no se confirmó. Se muestra el estado real de la solicitud, sin enviar otra decisión.</p>) : visibleReview.action === 'approve' ? <>
+            ? hold ? `Solicitud aprobada correctamente. La solicitud completa ya estaba reservada en ${visibleReview.record.origin_location_name}; aprobar no reservó de nuevo ni movió existencias.` : 'Solicitud aprobada correctamente. Se autorizó y reservó la solicitud completa; no se movieron existencias ni se acreditó stock en destino.'
+            : hold ? `Solicitud rechazada correctamente. Se liberó la reserva de la solicitud en ${visibleReview.record.origin_location_name}; no se movieron existencias.` : 'Solicitud rechazada correctamente. No se movieron existencias ni se modificaron reservas.'}</p>
+            : <p role="alert">La acción original no se confirmó. Se muestra el estado real de la solicitud, sin enviar otra decisión.</p>) : visibleReview.action === 'approve' ? (hold ? <>
+            <p>La solicitud completa ya está reservada en {visibleReview.record.origin_location_name} desde su creación.</p>
+            <p>Aprobar solo confirma la solicitud, sin reservar de nuevo ni liberar esa reserva.</p>
+            <p>No se moverán existencias ni aumentará el stock de {visibleReview.record.destination_location_name}.</p>
+          </> : <>
             <p>Se revalidará toda la solicitud y se reservarán sus cantidades completas en {visibleReview.record.origin_location_name}.</p>
             <p>Si alguna variante no tiene suficiente disponible, no se aprobará ni se reservará ninguna batería.</p>
             <p>El stock mostrado es orientativo. Aprobar no mueve existencias ni aumenta el stock del destino.</p>
+          </>) : (hold ? <>
+            <p>Se rechazará la solicitud completa. Estado al confirmar: Rechazada.</p>
+            <p>Se liberará la reserva de la solicitud en {visibleReview.record.origin_location_name}. No se moverán existencias ni se modificarán otras reservas.</p>
+            <p>Después de confirmar el rechazo, la solicitud no podrá aprobarse ni editarse.</p>
           </> : <>
             <p>Se rechazará la solicitud completa. Estado al confirmar: Rechazada.</p>
             <p>No se liberarán reservas ni se moverán existencias. El registro se conserva.</p>
             <p>Después de confirmar el rechazo, la solicitud no podrá aprobarse ni editarse.</p>
-          </>}</>}
+          </>)}</>}
         </div>
         {busy && <p role="status">Confirmando decisión…</p>}
         {error && <p role="alert">{error}</p>}
