@@ -166,22 +166,21 @@ export interface PurchaseSummary {
   readonly scrap_lines: number;
 }
 
-/** Un período del selector: el saldo abierto, una rendición cerrada, la viva o todo el historial. */
+/** Un período del selector: el saldo abierto, una rendición cerrada, la viva, la ventana o el historial. */
 export interface PurchasePeriod {
-  readonly kind: 'pending' | 'settlement' | 'open' | 'all';
+  readonly kind: 'pending' | 'settlement' | 'open' | 'current' | 'all';
   readonly closing_id: number | null;
   readonly from: string | null;
   readonly to: string | null;
   readonly label: string;
 }
 
-/** La página de documentos con el selector de períodos y la cabecera del período elegido. */
+/** La página de documentos con la cabecera del período elegido (sin el padrón retirado `periods`). */
 export interface PurchaseListing {
   readonly page: number;
   readonly page_size: number;
   readonly total_purchases: number;
   readonly purchases: readonly PurchaseSummary[];
-  readonly periods: readonly PurchasePeriod[];
   readonly period: PurchasePeriod;
   readonly totals: { readonly money: string | null; readonly used_units: string; readonly scrap_kg: string };
   readonly balance: {
@@ -307,13 +306,106 @@ export async function purchaseDocument(session: Session, id: number): Promise<Pu
  * La lista de documentos de la sucursal. Sin período es la que la pantalla pide al abrirse —el saldo
  * pendiente—, y con `all` el historial entero; las dos listan todos los documentos de la sucursal.
  */
+/** La página de `GET /api/metrics/periods`: las seis claves exactas del contrato (S4). */
+export interface PurchasePeriodsAnswer {
+  readonly search: string;
+  readonly page: number;
+  readonly page_size: number;
+  readonly total: number;
+  readonly pinned: readonly PurchasePeriod[];
+  readonly periods: readonly PurchasePeriod[];
+}
+
+const periodsAnswerKeys = ['page', 'page_size', 'periods', 'pinned', 'search', 'total'] as const;
+
+export async function purchasePeriods(session: Session, query: {
+  readonly search?: string; readonly page?: number;
+} = {}): Promise<PurchasePeriodsAnswer> {
+  const search = query.search ?? '';
+  const page = query.page ?? 1;
+  const params = new URLSearchParams();
+  if (search !== '') params.set('search', search);
+  params.set('page', String(page));
+  const path = `/api/metrics/periods?${params.toString()}`;
+  const raw = await get<Record<string, unknown>>(session, path);
+  const keys = Object.keys(raw).sort();
+  if (keys.length !== periodsAnswerKeys.length
+    || keys.some((key, index) => key !== periodsAnswerKeys[index])) {
+    throw new Error(`GET ${path} no publicó las seis claves del contrato: ${keys.join(', ')}`);
+  }
+  const answer = raw as unknown as PurchasePeriodsAnswer;
+  if (answer.page_size !== 12) {
+    throw new Error(`GET ${path} publicó page_size ${String(answer.page_size)} en vez de 12`);
+  }
+  if (answer.search !== search.trim() || answer.page !== page) {
+    throw new Error(`GET ${path} no repitió la consulta pedida`);
+  }
+  return answer;
+}
+
 export async function purchaseListing(session: Session, query: {
   readonly page?: number; readonly pageSize?: number; readonly period?: string;
 } = {}): Promise<PurchaseListing> {
   const page = query.page ?? 1;
   const pageSize = query.pageSize ?? 25;
   const period = query.period === undefined ? '' : `&period=${query.period}`;
-  return get<PurchaseListing>(session, `/api/purchases?page=${page}&page_size=${pageSize}${period}`);
+  const raw = await get<PurchaseListing & Record<string, unknown>>(
+    session, `/api/purchases?page=${page}&page_size=${pageSize}${period}`);
+  if (Object.prototype.hasOwnProperty.call(raw, 'periods')) {
+    throw new Error('GET /api/purchases publicó la clave retirada periods');
+  }
+  return raw as PurchaseListing;
+}
+
+function periodDayLabel(value: string | null): string {
+  if (value === null || value === '') return '';
+  const parsed = new Date(value);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat('es-BO', {
+    timeZone: 'America/La_Paz', day: 'numeric', month: 'short', year: 'numeric',
+  }).format(parsed).replace(/\./g, '');
+}
+
+/**
+ * Sustituye `GET /api/metrics/periods` en una página por una lista controlada de rendiciones: el mismo
+ * contrato de seis claves con `page_size: 12`, búsqueda literal sobre la etiqueta y el rango de días,
+ * y las anclas fijas siempre devueltas. Devuelve las peticiones que el selector hizo.
+ */
+export async function stubPurchasePeriods(page: Page, fixture: {
+  readonly pinned: readonly PurchasePeriod[];
+  readonly periods: readonly PurchasePeriod[];
+}): Promise<{ readonly requests: readonly { readonly search: string; readonly page: number }[] }> {
+  const requests: { readonly search: string; readonly page: number }[] = [];
+  const rows = fixture.periods.map(period => {
+    const from = periodDayLabel(period.from);
+    const to = periodDayLabel(period.to);
+    const range = from !== '' && to !== '' ? `${from} → ${to}` : '';
+    return { period, text: `${period.label} ${range}`.toLocaleLowerCase('es-BO') };
+  });
+  await page.route('**/api/metrics/periods*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() !== 'GET' || url.pathname !== '/api/metrics/periods') {
+      await route.continue();
+      return;
+    }
+    const search = (url.searchParams.get('search') ?? '').trim();
+    const pageNumber = Number(url.searchParams.get('page') ?? '1');
+    const needle = search.toLocaleLowerCase('es-BO');
+    const matches = needle === '' ? rows : rows.filter(row => row.text.includes(needle));
+    const start = (pageNumber - 1) * 12;
+    const slice = matches.slice(start, start + 12).map(row => row.period);
+    requests.push({ search, page: pageNumber });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        search, page: pageNumber, page_size: 12, total: matches.length,
+        pinned: fixture.pinned, periods: slice,
+      }),
+    });
+  });
+  return { requests };
 }
 
 /** Los modelos que el catálogo publica: la lista del campo de modelo, sin repetir marcas. */
@@ -550,9 +642,43 @@ export function receiptLine(dialog: Locator, label: string): Locator {
   return dialog.locator('tbody tr').filter({ hasText: label });
 }
 
-/** El selector de período del período que la pantalla está mostrando. */
-export function periodSelect(page: Page): Locator {
-  return page.getByLabel('Período', { exact: true });
+/** El disparador del selector de período: conserva el id histórico `purchases-period`. */
+export function periodTrigger(page: Page): Locator {
+  return page.locator('#purchases-period');
+}
+
+/** El diálogo modal del selector de período. */
+export function periodDialog(page: Page): Locator {
+  return page.getByRole('dialog', { name: 'Elegir período' });
+}
+
+/** Abre el selector de período de Compras y devuelve su diálogo. */
+export async function openPeriodPicker(page: Page): Promise<Locator> {
+  const trigger = periodTrigger(page);
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toBeEnabled();
+  const dialog = periodDialog(page);
+  if (await dialog.isVisible()) return dialog;
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Elige una opción del selector con el flujo real: abre el modal, espera la página y la pulsa. */
+export async function selectPurchasePeriod(page: Page, token: string): Promise<void> {
+  const trigger = periodTrigger(page);
+  await expect(trigger).toBeEnabled({ timeout: 10_000 });
+  if (await trigger.getAttribute('data-period-token') === token) return;
+  const dialog = await openPeriodPicker(page);
+  const option = dialog.locator(`[role="option"][data-period-token="${token}"]`);
+  await expect(dialog.getByRole('status')).not.toContainText('Buscando rendiciones…');
+  if (await option.count() === 0) {
+    await dialog.getByLabel('Buscar período').fill(token);
+    await expect(option).toBeVisible({ timeout: 10_000 });
+  }
+  await option.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toHaveAttribute('data-period-token', token, { timeout: 10_000 });
 }
 
 /** La frase que dice cuál es el período en pantalla, en palabras y sin tooltip. */

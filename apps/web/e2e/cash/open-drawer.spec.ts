@@ -53,9 +53,10 @@ test('la sucursal abre la caja operativa y lee su saldo y el libro del período'
   await expect(page.getByText('Las compras de chatarra y baterías usadas salen del fondo de compras', { exact: false })).toBeVisible();
 
   // El período en curso, que es el que arranca en el corte del último cierre, y las ventanas cerradas que
-  // el propio lector de métricas publica: la pantalla no ofrece ningún período que el servidor no nombre.
+  // la lectura paginada de períodos publica: la pantalla no ofrece ningún período que el servidor no nombre.
   const period = page.getByRole('group', { name: 'Período del libro' });
   const windows = await settlementWindows(branch);
+  const firstPage = windows.slice(0, 12);
   const trigger = period.locator('#cash-period');
   await expect(trigger).toHaveAttribute('data-period-token', 'live');
   await expect(trigger).toContainText('En curso · desde el último corte');
@@ -64,11 +65,13 @@ test('la sucursal abre la caja operativa y lee su saldo y el libro del período'
   const dialog = page.getByRole('dialog', { name: 'Elegir período' });
   const options = dialog.locator('[role="option"]');
   await expect(options.locator('strong'))
-    .toHaveText(['En curso · desde el último corte', ...windows.map(window => window.label)],
+    .toHaveText(['En curso · desde el último corte', ...firstPage.map(window => window.label)],
       { timeout: 10_000 });
-  await expect(options).toHaveCount(1 + windows.length, { timeout: 10_000 });
+  await expect(options).toHaveCount(1 + firstPage.length, { timeout: 10_000 });
   expect(await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-period-token'))))
-    .toEqual(['live', ...windows.map(window => String(window.closing_id))]);
+    .toEqual(['live', ...firstPage.map(window => String(window.closing_id))]);
+  await expect(dialog.getByRole('status')).toHaveText(windows.length === 0
+    ? 'Sin rendiciones cerradas' : `Mostrando 1–${firstPage.length} de ${windows.length}`);
   await expect(options.first()).toHaveAttribute('aria-selected', 'true');
   await dialog.getByRole('button', { name: 'Cancelar' }).click();
   await expect(dialog).toHaveCount(0);
@@ -95,10 +98,6 @@ test('la sucursal abre la caja operativa y lee su saldo y el libro del período'
   // El libro: el mismo que el contrato publica, fila por fila y en su orden.
   const ledger = bookOfPeriod(page);
   await expect(ledger.getByRole('heading', { name: 'Libro del período' })).toBeVisible();
-  await expect(ledger.locator('caption'))
-    .toHaveText('Cada movimiento queda firmado con su autor y su momento. Nada se edita ni se borra.');
-  await expect(ledger.getByRole('columnheader')).toHaveText(['Momento', 'Tipo', 'Motivo', 'Autor', 'Monto', 'Acciones']);
-  await expect(ledger.locator('tfoot td.cash-total')).toHaveText(signedText(centsOf(book.effective)));
   await expect(ledger.locator('.cash-truncated')).toHaveCount(book.truncated ? 1 : 0);
 
   const rows = ledger.locator('tbody tr[data-movement-id]');
@@ -123,7 +122,14 @@ test('la sucursal abre la caja operativa y lee su saldo y el libro del período'
   if (book.movements.length === 0) {
     // El período sin movimientos no es una tabla vacía: es un estado que dice qué no pasó.
     await expect(ledger).toContainText('Todavía no hay movimientos desde el corte');
+    await expect(ledger).toContainText(
+      'Cada movimiento queda firmado con su autor y su momento: nada se edita ni se borra.');
   } else {
+    await expect(ledger.locator('caption'))
+      .toHaveText('Cada movimiento queda firmado con su autor y su momento. Nada se edita ni se borra.');
+    await expect(ledger.getByRole('columnheader'))
+      .toHaveText(['Momento', 'Tipo', 'Motivo', 'Autor', 'Monto', 'Acciones']);
+    await expect(ledger.locator('tfoot td.cash-total')).toHaveText(signedText(centsOf(book.effective)));
     // Y la fila más nueva lleva su motivo completo, con la nota y el tipo que la firma.
     const newest = book.movements[book.movements.length - 1];
     await expect(ledger.locator('tbody tr[data-movement-id]').last().locator('td.cash-motive'))
