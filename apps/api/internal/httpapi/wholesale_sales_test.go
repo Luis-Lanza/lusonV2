@@ -458,7 +458,7 @@ func TestWholesaleSaleCollections(t *testing.T) {
 	for name, body := range map[string]string{
 		"mixed":          `{"amount":"1.00","method":"mixed"}`,
 		"uppercase":      `{"amount":"1.00","method":"CASH"}`,
-		"unknown":        `{"amount":"1.00","method":"cheque"}`,
+		"unknown":        `{"amount":"1.00","method":"voucher"}`,
 		"zero":           `{"amount":"0.00","method":"cash"}`,
 		"negative":       `{"amount":"-1.00","method":"cash"}`,
 		"number":         `{"amount":1,"method":"cash"}`,

@@ -59,10 +59,13 @@ Money is a **canonical decimal string** end to end (`"85000.00"`), stored in
 Capacities are catalogue decimals **as strings** too (`"35"`, `"6.5"`).
 
 How the total was paid is a **settlement of amounts, not a chosen label**: one sale
-records how much was paid with each admitted method (`cash`, `card`, `transfer`), and the
-amounts must add up to the total exactly. A sale can therefore be settled partly in cash
-and partly by transfer. The label `payment_method` is **derived by the database** from
-those amounts — `cash`, `card`, `transfer` or `mixed` — and is never an input.
+records how much was paid with each admitted method (`cash`, `card`, `transfer`, `cheque`),
+and the amounts must add up to the total exactly. A sale can therefore be settled partly in
+cash and partly by transfer or cheque. The label `payment_method` is **derived by the
+database** from those amounts — `cash`, `card`, `transfer`, `cheque` or `mixed` — and is
+never an input. A cheque is not cash and never enters the drawer (`cash_sales` counts only
+`cash_amount`); `card` remains valid in the API even though the counter screen does not
+offer it.
 
 ## Authorization
 
@@ -132,10 +135,10 @@ POST /api/sales
             {"serial_number":"ABC124","warranty_months":null}]}]}
 ```
 
-* `payments` is the settlement: `1` to `3` objects, each exactly `method` and `amount`.
-  * `method` is one of `cash`, `card`, `transfer`, each **at most once** per document.
-    The derived `mixed` is **never** an input: a body that sends it is
-    `400 invalid_request`.
+* `payments` is the settlement: `1` to `4` objects, each exactly `method` and `amount`.
+  * `method` is one of `cash`, `card`, `transfer`, `cheque`, each **at most once** per
+    document. The derived `mixed` is **never** an input, and neither is any other token:
+    a body that sends one is `400 invalid_request`.
   * `amount` is how much was paid with that method, as **canonical two-decimal text
     above zero** (`"96000.00"`). A JSON number, `"96000"`, `"96000.5"`, `"0.00"` or a
     negative amount is `400 invalid_request`.
@@ -211,8 +214,8 @@ POST /api/sales
 | `branch_location_id` | The branch that sold: always the actor's own location |
 | `branch_sequence` | The branch's own correlative, allocated by the database |
 | `warranty_number` | The warranty number of this document (see below) |
-| `payment_method` | The **derived** label of the settlement: `cash`, `card`, `transfer` or `mixed` |
-| `payments` | The settlement itself: one entry per method that actually paid, with its amount, in the frozen order `cash`, `card`, `transfer` |
+| `payment_method` | The **derived** label of the settlement: `cash`, `card`, `transfer`, `cheque` or `mixed` |
+| `payments` | The settlement itself: one entry per method that actually paid, with its amount, in the frozen order `cash`, `card`, `transfer`, `cheque` |
 | `customer` | The client of the warranty, exactly as persisted |
 | `total` | The exact sum of the line subtotals, canonical |
 | `created_by_account_id` | The session account that registered the sale |
@@ -265,7 +268,8 @@ GET /api/sales?search=&payment_method=&page=&page_size=
   (case-insensitive); a `%` or `_` in the operator's own words never becomes a SQL
   wildcard.
 * `payment_method` filters by a label the document can carry: one of `cash`, `card`,
-  `transfer` or the derived `mixed`. An unknown or empty label is `400 invalid_request`.
+  `transfer`, `cheque` or the derived `mixed`. An unknown or empty label is
+  `400 invalid_request`.
 * `page` is a canonical integer from 1 to 1000000 and defaults to 1.
 * `page_size` is one of `10`, `25`, `50` or `100` and defaults to 25.
 * The query is token-exact: repeated parameters, unknown keys, empty values, a bare
@@ -309,7 +313,7 @@ A page beyond the last one is legitimately empty and reports the same `total_sal
 The history never carries prices, the settlement, the serials or the address: the detail
 read does. It does carry the two unit counts, so a battery sold without warranty is
 legible from the list itself. A mixed sale is selected with `payment_method=mixed`, and the single-method
-filters (`cash`, `card`, `transfer`) never select it.
+filters (`cash`, `card`, `transfer`, `cheque`) never select it.
 
 `returns` is the one additive key of a row, and it is **always present**: a sale that never
 returned anything states the canonical zero `0.00` and `false`, never a missing key, because the
@@ -363,7 +367,7 @@ branch is not found either. A query string on this read is `400 invalid_request`
 The header is the history row's header — `payment_method` stays the derived label —
 plus the **client of the warranty** (`customer`, the same four keys the request carries,
 address included) and the **settlement** (`payments`, one entry per method that paid, in
-the frozen order `cash`, `card`, `transfer`). A product-only sale answers its client with all
+the frozen order `cash`, `card`, `transfer`, `cheque`). A product-only sale answers its client with all
 four values empty, and its `customer_name` is the empty string. `lines` is the full array
 instead of counts.
 Each line adds the catalogue identity of its variant — `catalog_entry_id` (the battery),
@@ -760,6 +764,14 @@ constraints: no method holds a negative amount, at least one method actually pai
 three amounts close against the total **exactly**. The label therefore cannot contradict
 its own money, and a settlement the application would accept is still refused by the
 database if it does not add up.
+
+Migration `097` replaces the fourth payment with `cheque`: `sales.cheque_amount` carries
+every stored amount over, the generated `payment_method` is rebuilt over the four amount
+columns with vocabulary `cash|card|transfer|cheque|mixed`, and the four bounds,
+`sales_payments_nonzero` and `sales_payments_total` close over `cheque_amount`. The
+settlement's fourth total is renamed `cheque_total`, and `record_branch_closing_offer()` and
+`admit_branch_closing_transition()` are restated whole to sum and freeze the cheque money
+on its own, never inside the cash drawer.
 
 ### The return document
 

@@ -364,11 +364,11 @@ func (e *env) closeFirstSettlement(t *testing.T, fund string) int64 {
 func (e *env) livePeriod(t *testing.T) closings.Closing {
 	t.Helper()
 	e.closeFirstSettlement(t, "500.00")
-	const qr = sales.PaymentMethod("qr")
+	const cheque = sales.PaymentCheque
 	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
 	e.sell(t, 2, 1, "50.00", sales.PaymentCard)
 	e.sell(t, 1, 1, "20.00", sales.PaymentTransfer)
-	e.sell(t, 2, 1, "30.00", qr)
+	e.sell(t, 2, 1, "30.00", cheque)
 	// The expense is recorded before the cut, because the ledger of the branch is closed while its
 	// settlement holds it: the period's only expense is the one already spent out of the till.
 	e.expense(t, 2, "12.50", "Flete del período")
@@ -889,7 +889,7 @@ func TestProposeFreezesTheRateAndOffersThePeriod(t *testing.T) {
 		t.Fatalf("the commission of the period is wrong: %+v", offer)
 	}
 	if offer.CashSales != "100.00" || offer.CardTotal != "50.00" || offer.TransferTotal != "20.00" ||
-		offer.QRTotal != "0.00" {
+		offer.ChequeTotal != "0.00" {
 		t.Fatalf("the money of the period must be split by method: %+v", offer)
 	}
 	if *offer.CountedCash != "600.00" || offer.ContributedCash != "0.00" ||
@@ -1405,7 +1405,7 @@ func TestAcceptanceClosesAndAppliesTheCount(t *testing.T) {
 	// The closure records the period it settled: the sale ledger's money and the commission.
 	if closed.SalesTotal != "100.00" || closed.CashSales != "100.00" ||
 		closed.CommissionAmount != "12.50" || closed.CardTotal != "0.00" ||
-		closed.TransferTotal != "0.00" || closed.QRTotal != "0.00" {
+		closed.TransferTotal != "0.00" || closed.ChequeTotal != "0.00" {
 		t.Fatalf("the closure must persist the period it settled: %+v", closed)
 	}
 	// S8: the expected cash, the shortage and the transfer are derived on read, with signs,
@@ -1580,18 +1580,18 @@ func TestProposeReadsTheCashExpensesOfThePeriodLedger(t *testing.T) {
 // what it counted, its contribution, the fund it leaves and its observation — because the
 // cash sales and the cash expenses of the period are the ledgers' own facts and no caller can
 // type them (S8, S12).
-// TestProposeReportsTheQRCollected pins S13 at the settlement: the QR money the branch
+// TestProposeReportsTheChequeCollected pins S13 at the settlement: the Cheque money the branch
 // collected in the period is reported on its own, next to the cash, card and transfer
 // totals of the same window, and it is never added to the drawer.
-func TestProposeReportsTheQRCollected(t *testing.T) {
+func TestProposeReportsTheChequeCollected(t *testing.T) {
 	e := fixture(t)
 	// The fourth method, stated by the text the database stores and derives.
-	const qr = sales.PaymentMethod("qr")
+	const cheque = sales.PaymentCheque
 	e.closeFirstSettlement(t, "0.00")
-	// The period: one sale paid only by QR and one settled in cash and QR.
-	e.sell(t, 1, 1, "100.00", qr)
+	// The period: one sale paid only by Cheque and one settled in cash and Cheque.
+	e.sell(t, 1, 1, "100.00", cheque)
 	e.sellPayments(t, 1, 1, "60.00",
-		sales.Payment{Method: qr, Amount: "40.00"},
+		sales.Payment{Method: cheque, Amount: "40.00"},
 		sales.Payment{Method: sales.PaymentCash, Amount: "20.00"})
 	opened, err := e.store.Open(e.ctx, warehouse(), 2)
 	if err != nil {
@@ -1608,35 +1608,35 @@ func TestProposeReportsTheQRCollected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the settlement could not be proposed: %v", err)
 	}
-	// 140.00 of the period was collected by QR and 20.00 in cash; nothing by card or
-	// transfer. The QR money is a total of its own, never cash.
-	if proposed.QRTotal != "140.00" || proposed.CashSales != "20.00" ||
+	// 140.00 of the period was collected by Cheque and 20.00 in cash; nothing by card or
+	// transfer. The Cheque money is a total of its own, never cash.
+	if proposed.ChequeTotal != "140.00" || proposed.CashSales != "20.00" ||
 		proposed.CardTotal != "0.00" || proposed.TransferTotal != "0.00" {
-		t.Fatalf("the offer must report the QR money on its own: %+v", proposed)
+		t.Fatalf("the offer must report the Cheque money on its own: %+v", proposed)
 	}
-	// The drawer only holds what was collected in cash, so the QR money enters no cash
+	// The drawer only holds what was collected in cash, so the Cheque money enters no cash
 	// identity: no expected cash, no difference and no settlement transfer.
 	if proposed.ExpectedCash != "20.00" {
 		t.Fatalf("the expected cash must be the cash collected only, got %q", proposed.ExpectedCash)
 	}
 	if proposed.TakenCash == nil || *proposed.TakenCash != "0.00" {
-		t.Fatalf("the QR money must not move the settlement transfer: %v", proposed.TakenCash)
+		t.Fatalf("the Cheque money must not move the settlement transfer: %v", proposed.TakenCash)
 	}
-	// The round the branch is asked to accept states the same QR money.
+	// The round the branch is asked to accept states the same Cheque money.
 	round := proposed.LatestRound()
-	if round == nil || round.Payload.QRTotal != "140.00" ||
+	if round == nil || round.Payload.ChequeTotal != "140.00" ||
 		round.Payload.CashSales != "20.00" || round.Payload.SalesTotal != "160.00" {
-		t.Fatalf("the offer payload must state the QR money of the period: %+v", round)
+		t.Fatalf("the offer payload must state the Cheque money of the period: %+v", round)
 	}
 	// The closure applies exactly the offer the branch accepted.
 	closed, err := e.store.Decide(e.ctx, identity(2), opened.ID, closings.DecisionAccepted, "")
 	if err != nil {
 		t.Fatalf("the branch must be able to accept the settlement: %v", err)
 	}
-	if closed.Status != closings.StatusClosed || closed.QRTotal != "140.00" ||
+	if closed.Status != closings.StatusClosed || closed.ChequeTotal != "140.00" ||
 		closed.CashSales != "20.00" || closed.CardTotal != "0.00" ||
 		closed.TransferTotal != "0.00" {
-		t.Fatalf("the closed settlement must keep the QR total it offered: %+v", closed)
+		t.Fatalf("the closed settlement must keep the Cheque total it offered: %+v", closed)
 	}
 }
 
@@ -1675,7 +1675,7 @@ func sheet(closing closings.Closing) string {
 }
 
 // assertPeriodMoney pins the money of the period of livePeriod as a settlement publishes it:
-// 200.00 sold in all, of which 100.00 was collected in cash and the rest by card, transfer and QR
+// 200.00 sold in all, of which 100.00 was collected in cash and the rest by card, transfer and Cheque
 // (50.00, 20.00 and 30.00), one expense of 12.50 and the 12.50% the fixture configures, which is
 // 25.00 of commission. The drawer identity follows from those facts alone: 500.00 inherited plus
 // 100.00 collected minus 12.50 spent is 587.50 of expected cash, and no electronic method enters
@@ -1684,7 +1684,7 @@ func assertPeriodMoney(t *testing.T, closing closings.Closing, state string) {
 	t.Helper()
 	if closing.SalesTotal != "200.00" || closing.CashSales != "100.00" ||
 		closing.CashExpenses != "12.50" || closing.CardTotal != "50.00" ||
-		closing.TransferTotal != "20.00" || closing.QRTotal != "30.00" ||
+		closing.TransferTotal != "20.00" || closing.ChequeTotal != "30.00" ||
 		closing.CommissionAmount != "25.00" {
 		t.Fatalf("a %s settlement must publish the money of its period: %+v", state, closing)
 	}
@@ -1705,7 +1705,7 @@ func TestOpenSettlementPublishesThePeriodOfItsWindow(t *testing.T) {
 
 	// The columns of the row are still the zeros the insert left: nothing was frozen by opening.
 	if stored := e.text(t, `SELECT sales_total::text||'/'||cash_sales::text||'/'||cash_expenses::text
-  ||'/'||card_total::text||'/'||transfer_total::text||'/'||qr_total::text||'/'||commission_amount::text
+  ||'/'||card_total::text||'/'||transfer_total::text||'/'||cheque_total::text||'/'||commission_amount::text
  FROM branch_closings WHERE id=$1`, opened.ID); stored != "0.00/0.00/0.00/0.00/0.00/0.00/0.00" {
 		t.Fatalf("an open row holds no frozen offer: %q", stored)
 	}
@@ -1761,7 +1761,7 @@ func TestProposalFreezesThePeriodTheDraftPublished(t *testing.T) {
 	offer := proposed.LatestRound().Payload
 	if offer.SalesTotal != drafted.SalesTotal || offer.CashSales != drafted.CashSales ||
 		offer.CashExpenses != drafted.CashExpenses || offer.CardTotal != drafted.CardTotal ||
-		offer.TransferTotal != drafted.TransferTotal || offer.QRTotal != drafted.QRTotal ||
+		offer.TransferTotal != drafted.TransferTotal || offer.ChequeTotal != drafted.ChequeTotal ||
 		offer.CommissionAmount != drafted.CommissionAmount {
 		t.Fatalf("the offer must state the period the draft published: %+v %+v", offer, drafted)
 	}
@@ -1821,7 +1821,7 @@ func TestListPublishesTheOpenPeriodOfTheDocument(t *testing.T) {
 	}
 	if row.SalesTotal != document.SalesTotal || row.CashSales != document.CashSales ||
 		row.CashExpenses != document.CashExpenses || row.CardTotal != document.CardTotal ||
-		row.TransferTotal != document.TransferTotal || row.QRTotal != document.QRTotal ||
+		row.TransferTotal != document.TransferTotal || row.ChequeTotal != document.ChequeTotal ||
 		row.CommissionAmount != document.CommissionAmount || row.ExpectedCash != document.ExpectedCash {
 		t.Fatalf("a list row must publish the period of its document: %+v %+v", row, document)
 	}

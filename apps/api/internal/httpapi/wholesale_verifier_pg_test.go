@@ -1049,7 +1049,7 @@ func TestWholesaleAbsentUnitWarrantyAndAmountRules(t *testing.T) {
 		`{"amount":1000,"method":"cash"}`, 400, "invalid_request")
 	// S10: the method vocabulary is the product's, and the paper's number is the series'.
 	f.expect(t, 1, "POST", fmt.Sprintf("%s/%d/collections", wholesaleSaleRoutePath, id),
-		`{"amount":"1000.00","method":"cheque"}`, 400, "invalid_request")
+		`{"amount":"1000.00","method":"voucher"}`, 400, "invalid_request")
 	_, pdf, headers := f.call(t, 1, "GET", fmt.Sprintf("%s/%d/sale.pdf", wholesaleSaleRoutePath, id), "")
 	if got := headers.Get("Content-Disposition"); got != `attachment; filename="venta-mayorista-`+number+`.pdf"` {
 		t.Fatalf("S9 the file name is not derived from the series: %q", got)

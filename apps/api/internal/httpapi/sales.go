@@ -912,7 +912,7 @@ func saleSellableQuery(raw string) (sales.SellableQuery, error) {
 }
 
 // salePaymentDTO is one amount of the settlement: the method that paid and the canonical
-// amount paid with it, in the frozen order cash, card, transfer, QR and never a method that
+// amount paid with it, in the frozen order cash, card, transfer, cheque and never a method that
 // did not pay.
 type salePaymentDTO struct {
 	Method string `json:"method"`
@@ -1156,7 +1156,7 @@ func saleMoneyText(money sales.Money) (string, bool) {
 	return string(money), true
 }
 
-// salePaymentRank is the frozen order of the settlement: cash, card, transfer, QR. It is not
+// salePaymentRank is the frozen order of the settlement: cash, card, transfer, cheque. It is not
 // the alphabetical one, so the order is read from the domain instead of being restated.
 func salePaymentRank(method sales.PaymentMethod) (int, bool) {
 	for rank, admitted := range sales.PaymentMethods() {
@@ -1172,7 +1172,7 @@ func salePaymentRank(method sales.PaymentMethod) (int, bool) {
 // so a label that contradicts its own money is never published.
 //
 // The whole range of the settlement is admitted, one payment per admitted method and no
-// more: the four-method sale is reachable since QR became the fourth payment, so the bound
+// more: the four-method sale is reachable since cheque became the fourth payment, so the bound
 // is the domain's own count of methods instead of a restated number that would drift from
 // it. A settlement beyond that count cannot be represented by four amounts at all.
 func saleDerivedLabel(payments []sales.Payment) (sales.PaymentMethod, bool) {

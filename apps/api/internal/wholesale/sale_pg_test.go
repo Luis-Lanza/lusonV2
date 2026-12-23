@@ -475,7 +475,7 @@ func TestSaleStoreCollections(t *testing.T) {
 		"zero":      {Amount: "0.00", Method: "cash"},
 		"negative":  {Amount: "-1.00", Method: "cash"},
 		"not_money": {Amount: "1,5", Method: "cash"},
-		"unknown":   {Amount: "1.00", Method: "cheque"},
+		"unknown":   {Amount: "1.00", Method: "voucher"},
 	} {
 		if _, err := s.Collect(ctx, warehouseIdentity(), owing.ID, in); !errors.Is(err, wholesale.ErrInvalid) {
 			t.Fatalf("%s must be an invalid collection: %v", name, err)

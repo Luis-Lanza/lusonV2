@@ -15,7 +15,7 @@ const StartupBudgetEnv = "LUSON_STARTUP_TIMEOUT_SECONDS"
 // DefaultStartupBudget is what an installation that declares nothing waits for.
 // It is not a guess. Measured against an isolated database created by the test
 // fixture (postgres:17.9-bookworm on a Docker bridge), a clean database at the
-// head of apps/api/migrations applies all 96 pending migrations in 281 ms, and
+// head of apps/api/migrations applies all 97 pending migrations in 281 ms, and
 // the whole first startup, first connection included, in 0.24 s. An earlier
 // measurement of 0.139-0.164 s was taken with a DSN that named the shared test
 // database instead of an isolated one, so it timed the wrong target and is

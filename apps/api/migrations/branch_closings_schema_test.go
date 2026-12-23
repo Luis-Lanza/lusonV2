@@ -68,7 +68,7 @@ func TestBranchClosingsSchemaStructure(t *testing.T) {
 		"commission_amount numeric(12,2) NOT NULL DEFAULT 0 CHECK (commission_amount >= 0)",
 		"card_total numeric(12,2) NOT NULL DEFAULT 0 CHECK (card_total >= 0)",
 		"transfer_total numeric(12,2) NOT NULL DEFAULT 0 CHECK (transfer_total >= 0)",
-		"qr_total numeric(12,2) NOT NULL DEFAULT 0 CHECK (qr_total >= 0)",
+		// The fourth total of 034 is renamed by 097, whose own schema test asserts cheque_total.
 		"counted_cash numeric(12,2) CHECK (counted_cash >= 0)",
 		// The admin's own contribution to the drawer (S10, L13).
 		"contributed_cash numeric(12,2) NOT NULL DEFAULT 0 CHECK (contributed_cash >= 0)",
@@ -353,9 +353,16 @@ func closeSettlement(t *testing.T, ctx context.Context, p *pgxpool.Pool, closing
 func settlementState(t *testing.T, ctx context.Context, p *pgxpool.Pool, closing int64) string {
 	t.Helper()
 	var state string
-	if err := p.QueryRow(ctx, `SELECT status||':'||coalesce(commission_rate_percent::text,'-')||':'
-         ||sales_total||':'||cash_sales||':'||card_total||':'||transfer_total||':'||qr_total||':'
-         ||commission_amount||':'||coalesce(commission_rate_percent::text,'-') FROM branch_closings WHERE id=$1`,
+	if err := p.QueryRow(ctx, `SELECT c.status||':'||coalesce(c.commission_rate_percent::text,'-')||':'
+         ||c.sales_total||':'||c.cash_sales||':'||c.card_total||':'||c.transfer_total||':'
+         ||coalesce(to_jsonb(c)->>(SELECT next.column_name FROM information_schema.columns current
+             JOIN information_schema.columns next ON next.table_name=current.table_name
+              AND next.table_schema=current.table_schema
+              AND next.ordinal_position=current.ordinal_position+1
+             WHERE current.table_schema='public' AND current.table_name='branch_closings'
+               AND current.column_name='transfer_total' LIMIT 1),'')||':'
+         ||c.commission_amount||':'||coalesce(c.commission_rate_percent::text,'-')
+         FROM branch_closings c WHERE c.id=$1`,
 		closing).Scan(&state); err != nil {
 		t.Fatalf("the settlement state could not be read: %v", err)
 	}
@@ -441,7 +448,6 @@ func TestBranchClosingsGuards(t *testing.T) {
 		`UPDATE branch_closings SET commission_amount=1.00 WHERE id=$1`,
 		`UPDATE branch_closings SET card_total=1.00 WHERE id=$1`,
 		`UPDATE branch_closings SET transfer_total=1.00 WHERE id=$1`,
-		`UPDATE branch_closings SET qr_total=1.00 WHERE id=$1`,
 		`UPDATE branch_closings SET commission_rate_percent=1.00 WHERE id=$1`,
 		`UPDATE branch_closings SET opening_cash=1.00 WHERE id=$1`,
 		`UPDATE branch_closings SET cut_at=now() WHERE id=$1`,
@@ -1016,6 +1022,59 @@ func TestBranchClosingsCorrections(t *testing.T) {
 	_, err = p.Exec(ctx, `TRUNCATE closing_corrections`)
 	refusal(t, err)
 	t.Logf("034: a closed settlement is corrected by an approved, immutable correction")
+}
+
+// applyMigration097 applies the cheque payment migration to a fixture stopped at 096,
+// exactly as the runner does, so the tests below can assert the current-schema counterpart
+// of the settlement's fourth total and its guards.
+func applyMigration097(t *testing.T, ctx context.Context, p *pgxpool.Pool) {
+	t.Helper()
+	migration, err := migrations.Files.ReadFile(migration097)
+	if err != nil {
+		t.Fatal("the cheque payment migration must be embedded", err)
+	}
+	if _, err := p.Exec(ctx, string(migration)); err != nil {
+		t.Fatalf("the cheque payment migration failed on a live database: %v", err)
+	}
+}
+
+// TestBranchClosingsChequeTotalColumnAndDraftGuard proves the current-schema counterpart of
+// the settlement's fourth total: branch_closings.cheque_total is numeric(12,2) NOT NULL
+// DEFAULT 0 with its non-negative bound named cheque, and a live settlement refuses to
+// rewrite it just like the other period totals.
+func TestBranchClosingsChequeTotalColumnAndDraftGuard(t *testing.T) {
+	ctx, p := chequeSaleFixture(t)
+	applyMigration097(t, ctx, p)
+
+	var dataType, nullable, defaultValue string
+	var precision, scale int
+	if err := p.QueryRow(ctx, `SELECT data_type,numeric_precision,numeric_scale,is_nullable,
+ column_default FROM information_schema.columns
+ WHERE table_schema='public' AND table_name='branch_closings' AND column_name='cheque_total'`).
+		Scan(&dataType, &precision, &scale, &nullable, &defaultValue); err != nil {
+		t.Fatalf("branch_closings.cheque_total must exist: %v", err)
+	}
+	if dataType != "numeric" || precision != 12 || scale != 2 || nullable != "NO" ||
+		!strings.HasPrefix(defaultValue, "0") {
+		t.Fatalf("branch_closings.cheque_total must be numeric(12,2) NOT NULL DEFAULT 0, got %s(%d,%d) %s %q",
+			dataType, precision, scale, nullable, defaultValue)
+	}
+	// The column's non-negative bound is a database constraint, not just a store rule.
+	_, err := p.Exec(ctx, `INSERT INTO branch_closings(branch_location_id,period_start,
+ cheque_total,opened_by_account_id) VALUES(3,now(),-1.00,1)`)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.ConstraintName != "branch_closings_cheque_total_check" {
+		t.Fatalf("a negative cheque_total must be refused by its bound, got %v", err)
+	}
+	// A live settlement starts with the honest zero and refuses to rewrite cheque_total.
+	closing := openSettlement(t, ctx, p, 2)
+	var fourth string
+	if err := p.QueryRow(ctx, `SELECT cheque_total::text FROM branch_closings WHERE id=$1`, closing).
+		Scan(&fourth); err != nil || fourth != "0.00" {
+		t.Fatalf("a fresh settlement must default cheque_total to 0.00, got %q %v", fourth, err)
+	}
+	_, err = p.Exec(ctx, `UPDATE branch_closings SET cheque_total=1.00 WHERE id=$1`, closing)
+	execRefusalMessage(t, err, "LC005", "not drafts")
 }
 
 // refusal asserts a statement was refused, whatever SQLSTATE the guard raised: the

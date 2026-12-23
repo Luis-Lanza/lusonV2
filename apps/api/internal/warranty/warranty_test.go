@@ -286,7 +286,7 @@ func TestRenderRefusesInvalidDocument(t *testing.T) {
 		{Method: "cash", Amount: "100.00"},
 		{Method: "card", Amount: "100.00"},
 		{Method: "transfer", Amount: "100.00"},
-		{Method: "qr", Amount: "100.00"},
+		{Method: "cheque", Amount: "100.00"},
 		{Method: "credit", Amount: "100.00"},
 	}
 	repeatedPayment := base
@@ -418,7 +418,7 @@ func TestRenderPaymentMethod(t *testing.T) {
 		{method: "cash", want: "Efectivo"},
 		{method: "card", want: "Tarjeta"},
 		{method: "transfer", want: "Transferencia"},
-		{method: "qr", want: "QR"},
+		{method: "cheque", want: "Cheque"},
 		{method: "credit", want: "credit"},
 	} {
 		t.Run(test.method, func(t *testing.T) {
@@ -465,27 +465,26 @@ func TestRenderMixedPaymentsRendersOneRowPerMethod(t *testing.T) {
 	}
 }
 
-// TestRenderQRAndFourPayments pins S13: the money collected by QR is electronic, so it is its own
-// payment row with its own amount, and a sale settled with all four admitted methods prints four
-// rows whose amounts still close against the stored total.
+// TestRenderChequeAndFourPayments pins S13: the money collected by cheque is its own
+// payment row with its own amount, and a sale settled with all four admitted methods prints
+// four rows whose amounts still close against the stored total.
 //
-// The rows are counted over the drawn text and not over the whole file: the embedded logo is a
-// 1616x656 raster whose compressed pixel stream happens to carry the bytes "QR" five times, so a
-// count over the document would count the brand, not the payment.
-func TestRenderQRAndFourPayments(t *testing.T) {
-	qrRows := func(data []byte) int {
-		return strings.Count(sheetContent(t, data), "(QR)Tj")
+// The rows are counted over the drawn text rather than the whole file, so the embedded logo
+// cannot be mistaken for a payment row.
+func TestRenderChequeAndFourPayments(t *testing.T) {
+	chequeRows := func(data []byte) int {
+		return strings.Count(sheetContent(t, data), "(Cheque)Tj")
 	}
 
-	qrOnly := smallDocument()
-	qrOnly.Payments = []warranty.Payment{{Method: "qr", Amount: "85000.00"}}
-	data := renderOK(t, qrOnly)
-	if got := qrRows(data); got != 1 {
-		t.Fatalf("the QR payment rendered %d rows, want exactly one", got)
+	chequeOnly := smallDocument()
+	chequeOnly.Payments = []warranty.Payment{{Method: "cheque", Amount: "85000.00"}}
+	data := renderOK(t, chequeOnly)
+	if got := chequeRows(data); got != 1 {
+		t.Fatalf("the Cheque payment rendered %d rows, want exactly one", got)
 	}
 	for _, want := range []string{"Bs 85.000,00", "Total: Bs 85.000,00"} {
 		if !bytes.Contains(data, []byte(want)) {
-			t.Fatalf("a QR-only document does not contain %q", want)
+			t.Fatalf("a Cheque-only document does not contain %q", want)
 		}
 	}
 
@@ -494,18 +493,18 @@ func TestRenderQRAndFourPayments(t *testing.T) {
 		{Method: "cash", Amount: "10000.00"},
 		{Method: "card", Amount: "20000.00"},
 		{Method: "transfer", Amount: "25000.00"},
-		{Method: "qr", Amount: "30000.00"},
+		{Method: "cheque", Amount: "30000.00"},
 	}
 	data = renderOK(t, four)
 	if got := bytes.Count(data, []byte("Formas de pago")); got != 1 {
 		t.Fatalf("payments block rendered %d times, want exactly one", got)
 	}
-	if got := qrRows(data); got != 1 {
-		t.Fatalf("the QR payment rendered %d rows, want exactly one", got)
+	if got := chequeRows(data); got != 1 {
+		t.Fatalf("the Cheque payment rendered %d rows, want exactly one", got)
 	}
 	// One row per method used, each with its own amount, in the order they were stored.
 	order := []string{"Formas de pago", "Efectivo", "Bs 10.000,00", "Tarjeta", "Bs 20.000,00",
-		"Transferencia", "Bs 25.000,00", "QR", "Bs 30.000,00", "Total: Bs 85.000,00"}
+		"Transferencia", "Bs 25.000,00", "Cheque", "Bs 30.000,00", "Total: Bs 85.000,00"}
 	previous := -1
 	for _, want := range order {
 		at := bytes.Index(data, []byte(want))

@@ -228,7 +228,7 @@ What the reset does:
    role (the equivalent of dropping and recreating the schema for the documented
    application role) — it never `DELETE`s or `TRUNCATE`s a guarded table, and every
    row/truncate guard stays installed and untouched;
-3. reapplies **every one of the 96 embedded migrations** and records them in
+3. reapplies **every one of the 97 embedded migrations** and records them in
    `schema_migrations`, so the database is the same full schema a first installation
    applies;
 4. loads the S1–S7 real dataset through the same import transaction as the no-argument

@@ -131,7 +131,7 @@ func TestSaleCollectionVocabulary(t *testing.T) {
 			t.Fatalf("%s is a method of the product", method)
 		}
 	}
-	for _, method := range []string{"mixed", "CASH", "qr", "", " cash", "other"} {
+	for _, method := range []string{"mixed", "CASH", "voucher", "", " cash", "other"} {
 		if wholesale.ValidMethod(method) {
 			t.Fatalf("%s is not a collection method", method)
 		}
@@ -148,7 +148,7 @@ func TestSaleCollectionVocabulary(t *testing.T) {
 		"padded":           {Amount: "0500.00", Method: "cash"},
 		"over_range":       {Amount: "10000000000.00", Method: "cash"},
 		"mixed":            {Amount: "500.00", Method: "mixed"},
-		"unknown_method":   {Amount: "500.00", Method: "cheque"},
+		"unknown_method":   {Amount: "500.00", Method: "voucher"},
 		"empty_method":     {Amount: "500.00", Method: ""},
 		"padded_method":    {Amount: "500.00", Method: " cash"},
 		"uppercase_method": {Amount: "500.00", Method: "CASH"},

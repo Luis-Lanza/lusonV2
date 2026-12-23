@@ -710,7 +710,7 @@ func TestSaleReturnIsBoundedByTheDrawer(t *testing.T) {
 }
 
 // TestSaleReturnComesBackAsCashWhateverPaidIt pins S3 for every method the counter admits: a sale
-// settled in cash, by card, by transfer, by QR or by a mix of them comes back as cash out of the
+// settled in cash, by card, by transfer, by Cheque or by a mix of them comes back as cash out of the
 // drawer, for the whole amount the document states. The method of the sale never decides how the
 // money returns -- there is no credit note and none is created -- so the drawer is what pays it:
 // the sale's own electronic columns buy nothing, and a till that does not hold the money refuses
@@ -740,8 +740,8 @@ func TestSaleReturnComesBackAsCashWhateverPaidIt(t *testing.T) {
 		"transfer": {payments: []sales.Payment{{Method: sales.PaymentTransfer, Amount: amount}},
 			recorded: "transfer", drawerBefore: "0.00", refused: true, till: "100000.00",
 			drawerAfter: "15000.00"},
-		"qr": {payments: []sales.Payment{{Method: sales.PaymentQR, Amount: amount}},
-			recorded: "qr", drawerBefore: "0.00", refused: true, till: "100000.00",
+		"cheque": {payments: []sales.Payment{{Method: sales.PaymentCheque, Amount: amount}},
+			recorded: "cheque", drawerBefore: "0.00", refused: true, till: "100000.00",
 			drawerAfter: "15000.00"},
 		"mixed": {payments: []sales.Payment{
 			// A mixed sale with no cash leg at all: the counter collected it by card and by
@@ -795,7 +795,7 @@ func TestSaleReturnComesBackAsCashWhateverPaidIt(t *testing.T) {
 				t.Fatalf("the document must state the money it pays: %+v", refunded)
 			}
 			// S3: one movement of the till's book, of the return's own kind, for the whole amount,
-			// naming the sale. Nothing else was written: no cash-back by card, transfer or QR.
+			// naming the sale. Nothing else was written: no cash-back by card, transfer or Cheque.
 			want := []movement{}
 			if tc.till != "" {
 				want = append(want, movement{Kind: "aporte", Amount: tc.till})

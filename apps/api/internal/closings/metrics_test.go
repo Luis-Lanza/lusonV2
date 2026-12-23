@@ -127,7 +127,7 @@ func TestMetricsPublishesTheClosedPeriodOfItsWindow(t *testing.T) {
 	}
 	if metrics.Sales.Total != "200.00" || metrics.Sales.Cash != "200.00" ||
 		metrics.Sales.Card != "0.00" || metrics.Sales.Transfer != "0.00" ||
-		metrics.Sales.QR != "0.00" || metrics.Sales.Commission != "25.00" {
+		metrics.Sales.Cheque != "0.00" || metrics.Sales.Commission != "25.00" {
 		t.Fatalf("the period must publish the money its closure froze: %+v", metrics.Sales)
 	}
 	// The volume is the one thing the closing does not state, so it is read from the sales of the
@@ -1517,7 +1517,7 @@ func TestMetricsCurrentWindowStartsAtTheLastCut(t *testing.T) {
 	// The money and the volume of the window: the sale after the cut and nothing of the closed one.
 	if window.Sales.Total != "200.00" || window.Sales.Cash != "200.00" ||
 		window.Sales.Card != "0.00" || window.Sales.Transfer != "0.00" ||
-		window.Sales.QR != "0.00" || window.Sales.Sales != 1 || window.Sales.Units != 2 {
+		window.Sales.Cheque != "0.00" || window.Sales.Sales != 1 || window.Sales.Units != 2 {
 		t.Fatalf("the window counts only the sales after its cut: %+v", window.Sales)
 	}
 	// S6: the total of the window is the total the same answer says the branch sold since that cut,
@@ -1842,7 +1842,7 @@ func TestTheRangeModeAgreesWithTheActa(t *testing.T) {
 			got.Sales.Total, acta.Sales.Total)
 	}
 	if got.Sales.Cash != acta.Sales.Cash || got.Sales.Card != acta.Sales.Card ||
-		got.Sales.Transfer != acta.Sales.Transfer || got.Sales.QR != acta.Sales.QR {
+		got.Sales.Transfer != acta.Sales.Transfer || got.Sales.Cheque != acta.Sales.Cheque {
 		t.Fatalf("the range's payment methods are not the acta's: %+v want %+v",
 			got.Sales, acta.Sales)
 	}

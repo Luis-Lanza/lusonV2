@@ -140,7 +140,7 @@ all match. A literal `%` or `_` has no wildcard meaning.
              "to": "2026-11-12T12:00:00Z", "label": "En curso"},
   "source": "live",
   "sales": {"total": "200.00", "batteries": "185.00", "cash": "100.00", "card": "50.00",
-            "transfer": "20.00", "qr": "30.00", "commission": "25.00", "sales": 4, "units": 4},
+            "transfer": "20.00", "cheque": "30.00", "commission": "25.00", "sales": 4, "units": 4},
   "cash": {"opening": "500.00", "sales": "100.00", "expenses": "12.50", "effective": "-12.50",
            "expected": "587.50", "counted": null, "difference": null},
   "fund": {"opening": "0.00", "purchases": "0.00", "expected": "0.00", "counted": null,
@@ -196,7 +196,7 @@ a response that does not close is rejected instead of shown.
 
 ### `sales`
 
-`total`, `cash`, `card`, `transfer`, `qr` and `commission` are the money of the
+`total`, `cash`, `card`, `transfer`, `cheque` and `commission` are the money of the
 period by source, with the commission beside the drawer and never inside it.
 `batteries` is how much of that `total` was sold in batteries: the rest of the
 money is the other products of the catalogue, so `total - batteries` is what the
@@ -287,7 +287,7 @@ card and the acta of the same drawer cannot state two different numbers:
 - `opening` is the `closing_cash` of the last closed settlement, which is what the database
   seeds a new opening with;
 - `sales` is the sum of the `cash_amount` of the branch's sales with `created_at >= since`;
-  card, transfer and QR never entered the drawer and are not terms of this sum;
+  card, transfer and cheque never entered the drawer and are not terms of this sum;
 - `expenses` is the **net** expense of the window: the signed effect of its `gasto` and
   `correccion` rows, read from `branch_cash_ledger`, so a correction of an expense lowers it;
 - `effective` is the signed effect of **every** row of the window: `+` for an `aporte`, `−`

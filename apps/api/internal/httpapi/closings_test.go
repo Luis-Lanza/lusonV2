@@ -473,7 +473,7 @@ func closingValue() closings.Closing {
 			{Kind: "recaudacion", Effective: "-100.00"},
 		},
 		CommissionBase: &base, CommissionAmount: "9600.00", CardTotal: "0.00",
-		TransferTotal: "0.00", QRTotal: "0.00",
+		TransferTotal: "0.00", ChequeTotal: "0.00",
 		CountedCash: &counted, ContributedCash: "0.00", ClosingCash: &fund,
 		OpenedByAccountID: 1, ExpectedCash: "96000.00", CashDifference: &difference,
 		TakenCash:           &taken,
@@ -490,7 +490,7 @@ func closingValue() closings.Closing {
 				SalesTotal: "96000.00", CommissionRatePercent: "10.00",
 				CommissionBase: &base, CommissionAmount: "9600.00", CashSales: "96000.00",
 				CashExpenses: "0.00",
-				CardTotal:    "0.00", TransferTotal: "0.00", QRTotal: "0.00",
+				CardTotal:    "0.00", TransferTotal: "0.00", ChequeTotal: "0.00",
 				CountedCash: &counted, ContributedCash: "0.00", ClosingCash: &fund,
 				PurchaseFundCounted: &purchaseCounted, PurchaseFundCash: &purchaseCash,
 				CountLines: []closings.ProposalCountLine{{VariantID: 3, ExpectedQuantity: 12,
@@ -532,7 +532,7 @@ func TestClosingRecord(t *testing.T) {
 	}
 	if offer := record.Rounds[0].Offer; offer.CommissionAmount != "9600.00" ||
 		offer.SalesTotal != "96000.00" || offer.CommissionBase == nil ||
-		*offer.CommissionBase != "96000.00" || offer.QRTotal != "0.00" || len(offer.CountLines) != 1 {
+		*offer.CommissionBase != "96000.00" || offer.ChequeTotal != "0.00" || len(offer.CountLines) != 1 {
 		t.Fatalf("the round must publish the offer it was answered with: %+v", offer)
 	}
 	// The purchase fund is the second envelope: it publishes its opening, the purchases of its
@@ -604,7 +604,7 @@ func TestClosingRecord(t *testing.T) {
 		"rate_short":     mutate(func(v *closings.Closing) { rate := closings.Percent("10.0"); v.CommissionRatePercent = &rate }),
 		"money_digits":   mutate(func(v *closings.Closing) { v.CashSales = "96000" }),
 		"money_float":    mutate(func(v *closings.Closing) { v.CashSales = "96000.5" }),
-		"money_empty":    mutate(func(v *closings.Closing) { v.QRTotal = "" }),
+		"money_empty":    mutate(func(v *closings.Closing) { v.ChequeTotal = "" }),
 		"expected_stale": mutate(func(v *closings.Closing) { signed := closings.Signed("1.00"); v.ExpectedCash = signed }),
 		"effective_stale": mutate(func(v *closings.Closing) {
 			// The signed effect of the window is what the expectation is built from: an effect that does not
@@ -1534,7 +1534,7 @@ type closingWireRecord struct {
 	CommissionAmount      string  `json:"commission_amount"`
 	CardTotal             string  `json:"card_total"`
 	TransferTotal         string  `json:"transfer_total"`
-	QRTotal               string  `json:"qr_total"`
+	ChequeTotal               string  `json:"cheque_total"`
 	Observation           string  `json:"observation"`
 	OpenedByAccountID     int64   `json:"opened_by_account_id"`
 	// The purchase fund is the second envelope: what it inherited, the purchases of the window, its
@@ -1574,7 +1574,7 @@ type closingWireRecord struct {
 			CommissionAmount      string  `json:"commission_amount"`
 			CashSales             string  `json:"cash_sales"`
 			CashExpenses          string  `json:"cash_expenses"`
-			QRTotal               string  `json:"qr_total"`
+			ChequeTotal               string  `json:"cheque_total"`
 			CountedCash           *string `json:"counted_cash"`
 			ContributedCash       string  `json:"contributed_cash"`
 			ClosingCash           *string `json:"closing_cash"`
@@ -1588,7 +1588,7 @@ var closingWireKeys = []string{"id", "branch_location_id", "branch_name", "statu
 	"cut_at", "closed_at", "commission_rate_percent", "opening_cash", "cash_sales", "cash_expenses",
 	"cash_effective", "expected_cash", "counted_cash", "cash_difference", "contributed_cash", "closing_cash",
 	"taken_cash", "sales_total", "commission_base", "commission_amount", "card_total",
-	"transfer_total", "qr_total",
+	"transfer_total", "cheque_total",
 	"observation", "opened_by_account_id", "purchase_fund_opening", "purchases_total",
 	"purchases_cash", "purchase_fund_expected", "purchase_fund_counted", "purchase_fund_difference",
 	"purchase_fund_cash", "count_lines", "material_lines", "rounds", "expenses", "corrections",
@@ -2081,7 +2081,7 @@ func TestClosingsDraftAndDerivedMoney(t *testing.T) {
 		*proposed.CommissionRatePercent != "10.00" || proposed.SalesTotal != "96000.00" ||
 		proposed.CommissionBase == nil || *proposed.CommissionBase != "96000.00" ||
 		proposed.CommissionAmount != "9600.00" || proposed.CashSales != "96000.00" ||
-		proposed.CardTotal != "0.00" || proposed.TransferTotal != "0.00" || proposed.QRTotal != "0.00" {
+		proposed.CardTotal != "0.00" || proposed.TransferTotal != "0.00" || proposed.ChequeTotal != "0.00" {
 		t.Fatalf("the offer must state the period and its commission: %+v", proposed)
 	}
 	// The commission is reported and enters no cash identity: the expected drawer is the inherited
@@ -3958,7 +3958,7 @@ func TestSettlementCycleEndToEnd(t *testing.T) {
 		second.SalesTotal != "96000.00" || second.CommissionRatePercent == nil ||
 		*second.CommissionRatePercent != "10.00" || second.CommissionAmount != "9600.00" ||
 		second.CashSales != "96000.00" || second.CashExpenses != "45.50" ||
-		second.CardTotal != "0.00" || second.TransferTotal != "0.00" || second.QRTotal != "0.00" ||
+		second.CardTotal != "0.00" || second.TransferTotal != "0.00" || second.ChequeTotal != "0.00" ||
 		second.ExpectedCash != "96254.50" || second.CountedCash == nil ||
 		*second.CountedCash != "96254.50" || *second.CashDifference != "0.00" ||
 		*second.TakenCash != "95754.50" || second.ContributedCash != "0.00" ||

@@ -652,7 +652,7 @@ type metricsSalesDTO struct {
 	Cash       string `json:"cash"`
 	Card       string `json:"card"`
 	Transfer   string `json:"transfer"`
-	QR         string `json:"qr"`
+	Cheque     string `json:"cheque"`
 	Commission string `json:"commission"`
 	Sales      int64  `json:"sales"`
 	Units      int64  `json:"units"`
@@ -963,7 +963,7 @@ func metricsSourceValid(source string) bool {
 // and non-negative counts.
 func metricsSalesRecord(sales closings.MetricsSales) (metricsSalesDTO, error) {
 	amounts := []closings.Money{sales.Total, sales.Batteries, sales.Cash, sales.Card, sales.Transfer,
-		sales.QR, sales.Commission}
+		sales.Cheque, sales.Commission}
 	for _, amount := range amounts {
 		if !metricsMoneyPattern.MatchString(string(amount)) {
 			return metricsSalesDTO{}, closings.ErrUnavailable
@@ -981,7 +981,7 @@ func metricsSalesRecord(sales closings.MetricsSales) (metricsSalesDTO, error) {
 	}
 	return metricsSalesDTO{Total: string(sales.Total), Batteries: string(sales.Batteries),
 		Cash: string(sales.Cash), Card: string(sales.Card), Transfer: string(sales.Transfer),
-		QR: string(sales.QR), Commission: string(sales.Commission), Sales: sales.Sales,
+		Cheque: string(sales.Cheque), Commission: string(sales.Commission), Sales: sales.Sales,
 		Units: sales.Units}, nil
 }
 
