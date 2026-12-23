@@ -22,8 +22,8 @@ Base `master` = `af371a3`.
 
 ## Tasks
 
-- [ ] **T1 — Variables del compose y guía.** `compose.yaml`: `LUSON_BIND_ADDRESS` y `LUSON_IMAGE` con los defaults de hoy; `docs/local-deployment.md`: la tabla de variables suma las dos. Specs: S3, S4, S12. Route: worker.
-- [ ] **T2 — Workflow de despliegue y página del servidor.** `.github/workflows/deploy.yml` (build a GHCR con tag por SHA, Tailscale OAuth `tag:ci`, known_hosts pineado, comando forzado `deploy <sha>`) y `docs/deployment-server.md`. Specs: S5, S6, S7, S9, S11. Route: worker.
+- [x] **T1 — Variables del compose y guía.** `compose.yaml`: `LUSON_BIND_ADDRESS` y `LUSON_IMAGE` con los defaults de hoy; `docs/local-deployment.md`: la tabla de variables suma las dos. Specs: S3, S4, S12. Route: worker. Commit: `38afe81`.
+- [x] **T2 — Workflow de despliegue y página del servidor.** `.github/workflows/deploy.yml` (build a GHCR con tag por SHA, Tailscale OAuth `tag:ci`, known_hosts pineado, comando forzado `deploy <sha>`) y `docs/deployment-server.md`. Specs: S5, S6, S7, S9, S11. Route: worker. Commit: `38afe81`; correcciones y test de contrato: ver `38afe81` + commit siguiente. Verificador independiente: PASS en S3, S4, S5, S6, S7, S9, S11, S12 con tres avisos, corregidos en el commit siguiente.
 - [ ] **T3 — Servidor: unidad, script y key de CI.** `luson.service`, `/usr/local/bin/luson-deploy`, sudoers acotado, `authorized_keys` con el comando forzado y `deploy.env`. Specs: S8, S9. Route: inline.
 - [ ] **T4 — Secrets de GitHub.** `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_CLIENT_SECRET`, `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS`, `SERVER_IP` cargados con `gh secret set`. Specs: S7. Route: inline.
 - [ ] **T5 — Instalación inicial.** Importer del mismo image con `LUSON_ADMIN_USERNAME=admin`. Specs: S5, S6. Route: inline.
