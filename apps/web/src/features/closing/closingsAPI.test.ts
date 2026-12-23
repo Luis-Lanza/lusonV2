@@ -47,9 +47,9 @@ const document = (overrides: Record<string, unknown> = {}) => ({
   expected_cash: '7015.00',
   counted_cash: '6980.00', cash_difference: '-35.00', contributed_cash: '0.00',
   closing_cash: '900.00', taken_cash: '6080.00', sales_total: '32480.00',
-  commission_base: '32480.00', commission_amount: '1461.60', card_total: '3240.00',
+  commission_base: '32480.00', commission_amount: '1461.60',
   transfer_total: '1180.00',
-  qr_total: '2760.00', observation: 'contado en persona', opened_by_account_id: 1,
+  cheque_total: '2760.00', observation: 'contado en persona', opened_by_account_id: 1,
   count_lines: [countedLine(), countedLine({ variant_id: 2, polarity: 'R', expected_quantity: 9 })],
   rounds: [], expenses: [], corrections: [], ...overrides,
 });
@@ -60,7 +60,7 @@ const offer = (overrides: Record<string, unknown> = {}) => ({
   period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z',
   sales_total: '32480.00', commission_rate_percent: '4.50', commission_base: '20000.00',
   commission_amount: '900.00', cash_sales: '6430.00', cash_expenses: '215.00',
-  card_total: '3240.00', transfer_total: '1180.00', qr_total: '2760.00',
+  transfer_total: '1180.00', cheque_total: '2760.00',
   counted_cash: '6980.00', contributed_cash: '0.00', closing_cash: '900.00',
   observation: '', count_lines: [{ variant_id: 1, expected_quantity: 12, counted_quantity: 12 }],
   ...overrides });
@@ -76,7 +76,7 @@ const openDocument = (overrides: Record<string, unknown> = {}) => document({
   cash_difference: null,
   closing_cash: null, taken_cash: null, sales_total: '0.00', commission_base: '0.00',
   commission_amount: '0.00',
-  card_total: '0.00', transfer_total: '0.00', qr_total: '0.00', observation: '',
+  transfer_total: '0.00', cheque_total: '0.00', observation: '',
   count_lines: [countedLine({ counted_quantity: null })], ...overrides,
 });
 
@@ -105,12 +105,12 @@ describe('the settlement document', () => {
     expect(closing.commission_rate_percent).toBe('4.50');
     expect(closing.opening_cash_cents).toBe(80000n);
     expect(closing.counted_cash_cents).toBe(698000n);
-    expect(closing.qr_total_cents).toBe(276000n);
+    expect(closing.cheque_total_cents).toBe(276000n);
     const rail = closingRail(closing);
     expect(rail.expected_cents).toBe(701500n);
     expect(rail.difference_cents).toBe(-3500n);
     expect(rail.taken_cents).toBe(608000n);
-    // The commission is a reported amount and the QR was never in the drawer (S9, S13).
+    // The commission is a reported amount and the cheque was never in the drawer (S9, S13).
     expect(rail.commission_cents).toBe(146160n);
     expect(rail.expected_cents).toBe(80000n + 643000n - 21500n);
   });
@@ -251,6 +251,13 @@ describe('the settlement document', () => {
     expect(() => parseClosing(JSON.stringify(document({ counted_cash: '6980,00' })))).toThrow();
     expect(() => parseClosing(JSON.stringify(document({
       count_lines: [countedLine({ variant_id: 2 }), countedLine()] })))).toThrow();
+  });
+
+  it('refuses the retired card_total in a document and in an offer as invalid shapes', () => {
+    expect(() => parseClosing(JSON.stringify(document({ card_total: '0.00' })))).toThrow();
+    expect(() => parseClosing(JSON.stringify(openDocument({ card_total: '0.00' })))).toThrow();
+    expect(() => parseClosing(JSON.stringify(document({
+      rounds: [round({ offer: offer({ card_total: '0.00' }) })] })))).toThrow();
   });
 
   it('reads one newest-first page of the branch history', () => {
@@ -495,8 +502,8 @@ describe('the purchase fund of the document', () => {
       opening_cash: '100.00', cash_sales: '0.00', cash_expenses: '45.50',
       cash_effective: '-15.50', expected_cash: '84.50',
       counted_cash: '84.50', cash_difference: '0.00', closing_cash: '84.50', taken_cash: '0.00',
-      sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00', card_total: '0.00',
-      transfer_total: '0.00', qr_total: '0.00',
+      sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00',
+      transfer_total: '0.00', cheque_total: '0.00',
     })));
     expect(settled.cash_effective_cents).toBe(-1550n);
     expect(settled.cash_expenses_cents).toBe(4550n);
@@ -524,8 +531,8 @@ describe('the purchase fund of the document', () => {
       opening_cash: '500.00', cash_sales: '100.00', cash_expenses: '30.00',
       cash_effective: '45.00', expected_cash: '645.00',
       counted_cash: '645.00', cash_difference: '0.00', closing_cash: '645.00', taken_cash: '0.00',
-      sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00', card_total: '0.00',
-      transfer_total: '0.00', qr_total: '0.00',
+      sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00',
+      transfer_total: '0.00', cheque_total: '0.00',
       cash_movement_totals: [
         { kind: 'aporte', effective: '200.00' },
         { kind: 'recaudacion', effective: '-100.00' },
@@ -550,8 +557,8 @@ describe('the purchase fund of the document', () => {
         opening_cash: '500.00', cash_sales: '100.00', cash_expenses: '30.00',
         cash_effective: '45.00', expected_cash: '645.00',
         counted_cash: '645.00', cash_difference: '0.00', closing_cash: '645.00', taken_cash: '0.00',
-        sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00', card_total: '0.00',
-        transfer_total: '0.00', qr_total: '0.00', cash_movement_totals: totals,
+        sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00',
+        transfer_total: '0.00', cheque_total: '0.00', cash_movement_totals: totals,
       })))).toThrow();
     off([{ kind: 'aporte', effective: '200.01' }, { kind: 'recaudacion', effective: '-100.00' },
       { kind: 'devolucion', effective: '-25.00' }]);

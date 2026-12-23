@@ -10,7 +10,7 @@ import (
 
 // Collect registers one payment against one named sale (S10). The amount may not exceed the
 // outstanding balance of that sale, the method is one payment of the product's own vocabulary
-// -- cash, card or transfer, never `mixed` -- and the moment is the database's clock. The
+// -- cash or transfer, never `card` or `mixed` -- and the moment is the database's clock. The
 // header row is locked for the rest of the transaction, so two payments of one sale are
 // serialised and can never spend the same money; the balance is read from the view the sale's
 // own detail publishes, so a screen and a refusal can never disagree.

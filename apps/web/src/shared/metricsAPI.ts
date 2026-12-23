@@ -75,9 +75,8 @@ export interface MetricsSales {
   /** The other products of the window, `total − batteries`, derived here and never published (S3). */
   readonly other_cents: bigint;
   readonly cash_cents: bigint;
-  readonly card_cents: bigint;
   readonly transfer_cents: bigint;
-  readonly qr_cents: bigint;
+  readonly cheque_cents: bigint;
   readonly commission_cents: bigint;
   readonly sales: number;
   readonly units: number;
@@ -480,7 +479,7 @@ function sourceValue(value: unknown, kind: MetricsPeriodKind): MetricsSource {
  * negative part, which is no answer this server could have written, so the whole answer is refused (S3).
  */
 function salesValue(value: unknown): MetricsSales {
-  const record = fields(value, ['total', 'batteries', 'cash', 'card', 'transfer', 'qr', 'commission',
+  const record = fields(value, ['total', 'batteries', 'cash', 'transfer', 'cheque', 'commission',
     'sales', 'units']);
   const total_cents = wireMoney(record.total, false);
   const batteries_cents = wireMoney(record.batteries, false);
@@ -488,9 +487,8 @@ function salesValue(value: unknown): MetricsSales {
   return Object.freeze({
     total_cents, batteries_cents, other_cents: total_cents - batteries_cents,
     cash_cents: wireMoney(record.cash, false),
-    card_cents: wireMoney(record.card, false),
     transfer_cents: wireMoney(record.transfer, false),
-    qr_cents: wireMoney(record.qr, false),
+    cheque_cents: wireMoney(record.cheque, false),
     commission_cents: wireMoney(record.commission, false),
     sales: count(record.sales, Number.MAX_SAFE_INTEGER),
     units: count(record.units, Number.MAX_SAFE_INTEGER),
@@ -576,7 +574,9 @@ function materialLine(value: unknown): MetricsMaterialLine {
 /**
  * The material sheet: the used units, the scrap by material and the delivery as one reading. A sheet
  * with any uncounted line states no delivery at all, so a half-counted sheet never reads as
- * delivered. A counted delivery is published as it was counted and may exceed the bought quantity.
+ * delivered. A sheet with no rows has no line to disagree with its delivered fields, which are either
+ * both counted or both absent. A counted delivery is published as it was counted and may exceed the
+ * bought quantity.
  */
 function materialsValue(value: unknown): MetricsMaterials {
   const record = fields(value, ['used_units', 'used_delivered_units', 'scrap_milli',
@@ -600,7 +600,11 @@ function materialsValue(value: unknown): MetricsMaterials {
   const allCounted = materialLines.every(line => line.delivered_milli !== null);
   const noneCounted = materialLines.every(line => line.delivered_milli === null);
   if (!allCounted && !noneCounted) return invalidResponse();
-  if (allCounted !== (scrap_delivered_milli !== null)) return invalidResponse();
+  // An empty sheet has no row to state a count (every over an empty list is both true and false), so
+  // its delivery state is driven by the delivered fields; with rows they must agree with the rows.
+  if (materialLines.length > 0 && allCounted !== (scrap_delivered_milli !== null)) {
+    return invalidResponse();
+  }
   if (scrap_delivered_milli !== null) {
     const delivered = materialLines.reduce((sum, line) => sum + (line.delivered_milli ?? 0n), 0n);
     if (delivered !== scrap_delivered_milli) return invalidResponse();

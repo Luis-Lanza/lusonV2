@@ -14,8 +14,8 @@ const closedPeriod = { kind: 'settlement', closing_id: 4, from: '2026-10-20T12:0
 // cover in Bolivia (S1, S3).
 const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T04:00:00Z',
   to: '2026-11-13T03:59:59Z', label: 'Del 12/11/2026 al 12/11/2026' };
-const sales = { total: '1000.00', batteries: '800.00', cash: '1000.00', card: '0.00',
-  transfer: '0.00', qr: '0.00', commission: '36.00', sales: 2, units: 3 };
+const sales = { total: '1000.00', batteries: '800.00', cash: '1000.00',
+  transfer: '0.00', cheque: '0.00', commission: '36.00', sales: 2, units: 3 };
 // A drawer that was counted 100 short of its own expectation: the figure states the count and the line
 // under it names the difference, never the expectation disguised as a count (S8).
 const cash = { opening: '0.00', sales: '1000.00', expenses: '0.00', expected: '1000.00',

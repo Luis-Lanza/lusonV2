@@ -229,25 +229,25 @@ describe('the sales history', () => {
     await waitFor(() => expect(h.reads().at(-1)?.url)
       .toBe('/api/sales?search=2-00012&payment_method=mixed&page=1&page_size=10'));
     const options = within(screen.getByLabelText('Forma de pago')).getAllByRole('option').map(option => option.textContent);
-    expect(options).toEqual(['Todas', 'Efectivo', 'Transferencia', 'Tarjeta', 'QR', 'Mixto']);
+    expect(options).toEqual(['Todas', 'Efectivo', 'Transferencia', 'Cheque', 'Mixto']);
   });
 
-  // S13: a sale collected by QR reads like the others, and the filter admits it.
-  it('shows a QR payment like the others and filters by it', async () => {
+  // S4: a sale collected by cheque reads like the others, and the filter admits it.
+  it('shows a cheque payment like the others and filters by it', async () => {
     const h = harness({
-      page: () => json(pageBody([summary({ payment_method: 'qr' })])),
+      page: () => json(pageBody([summary({ payment_method: 'cheque' })])),
       detail: () => json(detailBody({
         payment_method: 'mixed',
-        payments: [{ method: 'cash', amount: '100000.00' }, { method: 'qr', amount: '220000.00' }],
+        payments: [{ method: 'cash', amount: '100000.00' }, { method: 'cheque', amount: '220000.00' }],
       })),
     });
     await ready(h);
-    expect(within(rowOf(126)).getByText('QR')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Forma de pago'), { target: { value: 'qr' } });
-    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales?payment_method=qr&page=1&page_size=10'));
-    // The unfolded document names the QR amount beside the cash one.
+    expect(within(rowOf(126)).getByText('Cheque')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Forma de pago'), { target: { value: 'cheque' } });
+    await waitFor(() => expect(h.reads().at(-1)?.url).toBe('/api/sales?payment_method=cheque&page=1&page_size=10'));
+    // The unfolded document names the cheque amount beside the cash one.
     const { detail } = await openDetail();
-    expect(within(detail).getByText('QR')).toBeInTheDocument();
+    expect(within(detail).getByText('Cheque')).toBeInTheDocument();
     expect(within(detail).getByText('Bs 220.000,00')).toBeInTheDocument();
   });
 

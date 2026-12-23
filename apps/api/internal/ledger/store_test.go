@@ -709,6 +709,22 @@ func TestASaleIsADocumentThatStatesItsCodeAndItsState(t *testing.T) {
 	}
 }
 
+// TestAChequeSaleSpeaksChequeInTheLedger proves the payment vocabulary of the sale family: the
+// label the database derives from a cheque settlement is published as Cheque beside the
+// branch and the sale number.
+func TestAChequeSaleSpeaksChequeInTheLedger(t *testing.T) {
+	e := fixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	sold := e.sale(t, 2, 1, 1, "120.00", sales.PaymentCheque)
+	page := e.read(t, at(now.Add(-time.Hour), now.Add(time.Hour)))
+	if page.Total != 1 || len(page.Lines) != 1 || page.Lines[0].ID != fmt.Sprintf("sale-%d", sold.ID) {
+		t.Fatalf("the window must hold the one cheque sale, got %+v", page)
+	}
+	if page.Lines[0].Concept != "Venta 1 · Cheque" {
+		t.Fatalf("the concept must speak Cheque, got %q", page.Lines[0].Concept)
+	}
+}
+
 // TestACancelledSaleIsOneDocumentAndNeverANegativeEntry proves the decision this slice inherited (S4):
 // a `cancelacion` is the sale's own state, so the cancelled sale is exactly ONE line, it says
 // cancelled in its state, and it carries no amount. The only money the cancellation writes is the
@@ -777,7 +793,7 @@ func TestACancelledSaleIsOneDocumentAndNeverANegativeEntry(t *testing.T) {
 func TestADevolucionIsAnEntryWithANegativeAmountAndNoCode(t *testing.T) {
 	e := fixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	sold := e.sale(t, 2, 1, 1, "96.00", sales.PaymentCard)
+	sold := e.sale(t, 2, 1, 1, "96.00", sales.PaymentTransfer)
 	returned := e.saleReturn(t, 2, sold.ID, sales.ReturnPartial, "La batería no arrancó",
 		sales.ReturnLineInput{VariantID: 1, Quantity: 1})
 

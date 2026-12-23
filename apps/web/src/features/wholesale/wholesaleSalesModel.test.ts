@@ -9,7 +9,8 @@ import {
   removeWholesaleLine, setWholesaleQuantity, validateWholesaleCancellationMotive,
   validateWholesaleCollection, wholesaleCancellationPath, wholesaleCancellationRefusalMessage,
   wholesaleCancellationMotiveMessage, wholesaleCatalogueDetail, wholesaleCatalogueLabel,
-  wholesaleCollectionAmountMessage, wholesaleCollectionMethodMessage, wholesaleCollectionOverMessage,
+  wholesaleCollectionAmountMessage, wholesaleCollectionMethodLabels, wholesaleCollectionMethodMessage,
+  wholesaleCollectionMethods, wholesaleCollectionOverMessage,
   wholesaleCollectionPath, wholesaleCollectionPositiveMessage, wholesaleCollectionRefusalMessage,
   wholesaleIssueInput, wholesaleIssueRefusalMessage, wholesaleLineSubtotal, wholesalePaperFileName,
   wholesalePaperPath, wholesaleSaleOwedCents, wholesaleSaleStateLabel, wholesaleSalesHistoryPath,
@@ -155,6 +156,17 @@ describe('the issued document', () => {
     collections: [],
   });
 
+  it('admits only cash and transfer collections and refuses card in the document', () => {
+    const withCollection = (method: string) => JSON.stringify({
+      ...JSON.parse(issued), collected_at_issue: '0.00', collected: '1000.00', balance: '83000.00',
+      collections: [{ id: 1, sale_id: 1, amount: '1000.00', method,
+        collected_at: at, registered_by_account_id: 1 }],
+    });
+    expect(parseWholesaleSale(withCollection('cash')).collections[0].method).toBe('cash');
+    expect(parseWholesaleSale(withCollection('transfer')).collections[0].method).toBe('transfer');
+    expect(() => parseWholesaleSale(withCollection('card'))).toThrow();
+  });
+
   it('reads the assigned number, the money and the status of the document', () => {
     const sale = parseWholesaleSale(issued);
     expect(sale.number).toBe('VM-1-000001');
@@ -256,6 +268,11 @@ describe('the sales history of one business', () => {
 const target = { number: 'VM-1-000014', balance: '232000.00' };
 
 describe('a collection against one sale', () => {
+  it('offers only cash and transfer with their labels', () => {
+    expect(wholesaleCollectionMethods).toEqual(['cash', 'transfer']);
+    expect(wholesaleCollectionMethodLabels).toEqual({ cash: 'Efectivo', transfer: 'Transferencia' });
+  });
+
   it('carries the amount as canonical money and the method, and nothing else', () => {
     const validation = validateWholesaleCollection(target, '100.000,00', 'cash');
     expect(validation.valid).toBe(true);
@@ -266,7 +283,10 @@ describe('a collection against one sale', () => {
     // Integer cents end to end: the balance left is exact and never a float.
     expect(moneyCents(target.balance) - validation.cents).toBe(13200000n);
     expect(formatMoney(moneyCents(target.balance) - validation.cents)).toBe('Bs 132.000,00');
-    // A collection is one payment of the product's vocabulary: never `mixed`.
+    // A collection is one payment of the product's vocabulary: cash or transfer, never card or `mixed`.
+    expect(validateWholesaleCollection(target, '1,00', 'transfer').valid).toBe(true);
+    expect(validateWholesaleCollection(target, '1,00', 'card'))
+      .toEqual({ valid: false, message: wholesaleCollectionMethodMessage });
     expect(validateWholesaleCollection(target, '1,00', 'mixed'))
       .toEqual({ valid: false, message: wholesaleCollectionMethodMessage });
     // An amount must be greater than zero and must be an amount at all.

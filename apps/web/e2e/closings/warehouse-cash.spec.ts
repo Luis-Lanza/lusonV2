@@ -68,10 +68,10 @@ test('el Almacén declara la caja contada, el fondo que queda y la observación 
     expect(centsOf(saved.cash_difference ?? '0.00')).toBe(1250);
     expect(centsOf(saved.taken_cash ?? '0.00')).toBe(1250);
     // La colecta electrónica se informa aparte y no entra en ninguna identidad de caja.
-    await expect(summaryValue(drawerPanel(page), /^Tarjeta$/)).toHaveText(moneyText(centsOf(saved.card_total)));
+    await expect(summaryValue(drawerPanel(page), /^Tarjeta$/)).toHaveCount(0);
     await expect(summaryValue(drawerPanel(page), /^Transferencia$/))
       .toHaveText(moneyText(centsOf(saved.transfer_total)));
-    await expect(summaryValue(drawerPanel(page), /^QR$/)).toHaveText(moneyText(centsOf(saved.qr_total)));
+    await expect(summaryValue(drawerPanel(page), /^Cheque$/)).toHaveText(moneyText(centsOf(saved.cheque_total)));
 
     // La sucursal acepta: el cierre publica la caja que el Almacén declaró, sin reescribirla.
     const proposed = await proposeClosing(warehouse, opened.id);

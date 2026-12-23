@@ -47,6 +47,7 @@ test('el Almacén cobra contra una venta mayorista: la deuda baja en la venta y 
     const form = collectionForm(page, sale.number);
     await expect(form).toBeVisible();
     await expect(form).toContainText(`Esta venta debe ${money(total)}`);
+    await expect(form.getByLabel('Forma de pago').locator('option')).toHaveText(['Efectivo', 'Transferencia']);
     await form.getByLabel('Monto que entregó').fill(typed(payment));
     await form.getByLabel('Forma de pago').selectOption({ label: 'Transferencia' });
     // El saldo que va a quedar, publicado antes de confirmar: total menos lo entregado, en centavos.

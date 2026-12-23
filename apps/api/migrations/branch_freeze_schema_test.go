@@ -65,7 +65,6 @@ func TestBranchFreezeSchemaStructure(t *testing.T) {
 		"AND sale.created_at < NEW.cut_at",
 		"coalesce(sum(sale.cash_amount),0) AS cash",
 		"NEW.sales_total := sold;",
-		"NEW.qr_total := 0;",
 		"NEW.commission_amount := round(sold * NEW.commission_rate_percent / 100, 2);",
 
 		// The ledger rows of the closure, written while the row still reads as proposed
@@ -839,7 +838,6 @@ func TestBranchFreezeRecordsTheOfferAtProposal(t *testing.T) {
 		`UPDATE branch_closings SET status='closed',cash_sales=1.00 WHERE id=$1`,
 		`UPDATE branch_closings SET status='closed',card_total=1.00 WHERE id=$1`,
 		`UPDATE branch_closings SET status='closed',transfer_total=1.00 WHERE id=$1`,
-		`UPDATE branch_closings SET status='closed',qr_total=1.00 WHERE id=$1`,
 		`UPDATE branch_closings SET status='closed',commission_amount=1.00 WHERE id=$1`,
 	} {
 		_, err := p.Exec(ctx, statement, closing)
@@ -869,6 +867,53 @@ func TestBranchFreezeRecordsTheOfferAtProposal(t *testing.T) {
 // reservation of a counted variant blocks the closure, naming the variant, even when the
 // counted quantity covers the reservation. A reserved unit is stock the branch already
 // promised, so closing underneath it would promise it twice.
+// TestBranchFreezeChequeOfferAndClosedGuard proves the current-schema counterpart of the
+// offer and frozen guard: the proposal records the cheque money of its period on its own as
+// cheque_total, and a closing that would rewrite it is refused both on the transition and on
+// a closed acta.
+func TestBranchFreezeChequeOfferAndClosedGuard(t *testing.T) {
+	ctx, p := chequeSaleFixture(t)
+	applyMigration097(t, ctx, p)
+	first := openSettlement(t, ctx, p, 2)
+	countAll(t, ctx, p, first, map[int]int{1: 100, 2: 4})
+	closeSettlement(t, ctx, p, first, "0.00", "0.00", "0.00")
+	if err := issueSaleWithCheque(ctx, p, "CHEQUE-OFFER-1", "2500.00",
+		"0.00", "0.00", "0.00", "2500.00"); err != nil {
+		t.Fatalf("the cheque-only sale must be admitted: %v", err)
+	}
+	if err := issueSaleWithCheque(ctx, p, "CHEQUE-OFFER-2", "1500.00",
+		"1000.00", "0.00", "0.00", "500.00"); err != nil {
+		t.Fatalf("the cash-and-cheque sale must be admitted: %v", err)
+	}
+	closing := openSettlement(t, ctx, p, 2)
+	countAll(t, ctx, p, closing, map[int]int{1: 98, 2: 4})
+	proposeRound(t, ctx, p, closing, `{"fund":"0.00"}`)
+	if _, err := p.Exec(ctx, `UPDATE branch_closings SET status='proposed',counted_cash=1000.00,
+ contributed_cash=0.00,closing_cash=500.00 WHERE id=$1`, closing); err != nil {
+		t.Fatalf("the settlement could not be proposed: %v", err)
+	}
+	var salesTotal, cashSales, cardTotal, transferTotal, chequeTotal, commission string
+	if err := p.QueryRow(ctx, `SELECT sales_total::text,cash_sales::text,card_total::text,
+ transfer_total::text,cheque_total::text,commission_amount::text
+ FROM branch_closings WHERE id=$1`, closing).Scan(&salesTotal, &cashSales, &cardTotal,
+		&transferTotal, &chequeTotal, &commission); err != nil {
+		t.Fatalf("the offer could not be read: %v", err)
+	}
+	const offer = "4000.00:1000.00:0.00:0.00:3000.00:500.00"
+	if got := strings.Join([]string{salesTotal, cashSales, cardTotal, transferTotal, chequeTotal,
+		commission}, ":"); got != offer {
+		t.Fatalf("the proposal must record cheque_total of the period, got %s, want %s", got, offer)
+	}
+	decideRound(t, ctx, p, closing, "accepted", "")
+	_, err := p.Exec(ctx, `UPDATE branch_closings SET status='closed',cheque_total=1.00 WHERE id=$1`, closing)
+	execRefusalMessage(t, err, "LC005", "recorded when it is proposed")
+	if _, err := p.Exec(ctx, `UPDATE branch_closings SET status='closed' WHERE id=$1`, closing); err != nil {
+		t.Fatalf("the accepted round must close the settlement: %v", err)
+	}
+	_, err = p.Exec(ctx, `UPDATE branch_closings SET cheque_total=1.00 WHERE id=$1`, closing)
+	execRefusalMessage(t, err, "LC005", "not reopened")
+}
+
 func TestBranchFreezeRefusesTheClosureWithAnOpenReservation(t *testing.T) {
 	ctx, p := freezeFixture(t)
 	// The branch already promised two units of variant 1 to a transfer.

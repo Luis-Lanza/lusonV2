@@ -28,8 +28,8 @@ const periodsPage = (query: { search: string; page: number }, overrides: Record<
   });
 
 const sales = {
-  total: '4286400.00', batteries: '2100000.00', cash: '1842300.00', card: '1486900.00',
-  transfer: '612200.00', qr: '345000.00', commission: '192888.00', sales: 63, units: 78,
+  total: '4286400.00', batteries: '2100000.00', cash: '1842300.00',
+  transfer: '2099100.00', cheque: '345000.00', commission: '192888.00', sales: 63, units: 78,
 };
 const cash = {
   opening: '120000.00', sales: '1842300.00', expenses: '84500.00', expected: '1877800.00',
@@ -89,8 +89,8 @@ const settlementBody = (overrides: Record<string, unknown> = {}) => JSON.stringi
 });
 const olderBody = () => settlementBody({
   period: older,
-  sales: { ...sales, total: '1000000.00', batteries: '600000.00', cash: '1000000.00', card: '0.00',
-    transfer: '0.00', qr: '0.00', commission: '45000.00', sales: 10, units: 12 },
+  sales: { ...sales, total: '1000000.00', batteries: '600000.00', cash: '1000000.00',
+    transfer: '0.00', cheque: '0.00', commission: '45000.00', sales: 10, units: 12 },
   cash: { opening: '0.00', sales: '1000000.00', expenses: '0.00', expected: '1000000.00',
     counted: '1000000.00', difference: '0.00' },
   fund: { opening: '0.00', purchases: '0.00', expected: '0.00', counted: '0.00',
@@ -274,11 +274,16 @@ describe('branch metrics screen', () => {
     await selectPeriod('4');
     const mix = panel('Cómo se cobró');
     // One row per method and only its own reading: the total is the figure above, never repeated here.
-    expect(within(mix).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(mix).getAllByRole('listitem')).toHaveLength(3);
     expect(within(mix).getByText('Efectivo')).toBeInTheDocument();
+    expect(within(mix).getByText('Transferencia')).toBeInTheDocument();
+    expect(within(mix).getByText('Cheque')).toBeInTheDocument();
+    expect(within(mix).queryByText('Tarjeta')).toBeNull();
+    expect(within(mix).getByText('Bs 345.000,00')).toBeInTheDocument();
     expect(within(mix).getByText('Bs 1.842.300,00')).toBeInTheDocument();
+    expect(within(mix).getByText('Bs 2.099.100,00')).toBeInTheDocument();
     expect(within(mix).getByText('43,0 %')).toBeInTheDocument();
-    expect(within(mix).getByText('34,7 %')).toBeInTheDocument();
+    expect(within(mix).getByText('49,0 %')).toBeInTheDocument();
     expect(within(mix).getByText('8,0 %')).toBeInTheDocument();
     expect(within(mix).queryByText('Total')).toBeNull();
     // The commission of the period is not a row of this screen: it is settled with the acta.

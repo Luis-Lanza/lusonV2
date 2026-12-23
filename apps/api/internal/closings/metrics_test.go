@@ -126,8 +126,8 @@ func TestMetricsPublishesTheClosedPeriodOfItsWindow(t *testing.T) {
 		t.Fatalf("a closed settlement states its own origin, got %q", metrics.Source)
 	}
 	if metrics.Sales.Total != "200.00" || metrics.Sales.Cash != "200.00" ||
-		metrics.Sales.Card != "0.00" || metrics.Sales.Transfer != "0.00" ||
-		metrics.Sales.QR != "0.00" || metrics.Sales.Commission != "25.00" {
+		metrics.Sales.Transfer != "0.00" ||
+		metrics.Sales.Cheque != "0.00" || metrics.Sales.Commission != "25.00" {
 		t.Fatalf("the period must publish the money its closure froze: %+v", metrics.Sales)
 	}
 	// The volume is the one thing the closing does not state, so it is read from the sales of the
@@ -485,7 +485,7 @@ func TestMetricsOfTheWholeHistoryStatesNoEnvelope(t *testing.T) {
 	e := fixture(t)
 	e.closeFirstSettlement(t, "500.00")
 	e.sell(t, 1, 2, "100.00", sales.PaymentCash)
-	e.sell(t, 2, 1, "50.00", sales.PaymentCard)
+	e.sell(t, 2, 1, "50.00", sales.PaymentCheque)
 	e.fundLoad(t, 2, "10.00", "Carga de fondo del período")
 	e.purchaseLines(t, "metrics-history-material-01", "10.00",
 		[]purchases.UsedLineInput{{Model: "NS60ZL", Quantity: 2, UnitPrice: "5.00"}}, nil)
@@ -495,7 +495,7 @@ func TestMetricsOfTheWholeHistoryStatesNoEnvelope(t *testing.T) {
 		t.Fatalf("the whole history states its own origin, got %q", metrics.Source)
 	}
 	if metrics.Sales.Sales != 2 || metrics.Sales.Units != 3 || metrics.Sales.Total != "250.00" ||
-		metrics.Sales.Cash != "200.00" || metrics.Sales.Card != "50.00" {
+		metrics.Sales.Cash != "200.00" || metrics.Sales.Cheque != "50.00" {
 		t.Fatalf("the history must publish every sale of the branch: %+v", metrics.Sales)
 	}
 	// The commission of the history is what the closed settlements earned: the live period has not
@@ -761,10 +761,10 @@ func (e *env) closeContributionOf(t *testing.T, branch int64, contribution strin
 func TestMetricsTodayFollowsTheSettlementFormula(t *testing.T) {
 	e := fixture(t)
 	first := e.closeFirstSettlement(t, "500.00")
-	// Two cash sales after the cut, one by card that never entered the drawer, and one expense the
-	// branch paid out of it. The card sale is the term the formula must not read.
+	// Two cash sales after the cut, one by cheque that never entered the drawer, and one expense the
+	// branch paid out of it. The cheque sale is the term the formula must not read.
 	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
-	e.sell(t, 2, 1, "50.00", sales.PaymentCard)
+	e.sell(t, 2, 1, "50.00", sales.PaymentCheque)
 	e.sell(t, 1, 1, "40.00", sales.PaymentCash)
 	e.expense(t, 2, "30.00", "Flete de la tarde")
 	var cut time.Time
@@ -808,10 +808,10 @@ func TestMetricsTodayFollowsTheSettlementFormula(t *testing.T) {
 func TestMetricsTodayPublishesTheCommissionTheBranchIsEarning(t *testing.T) {
 	e := fixture(t)
 	first := e.closeFirstSettlement(t, "500.00")
-	// One cash sale and one by card: the commission is on the batteries sold, not on what reached the
+	// One cash sale and one by cheque: the commission is on the batteries sold, not on what reached the
 	// drawer, so the second one is a term of this reading even though the drawer never sees it.
 	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
-	e.sell(t, 1, 1, "40.00", sales.PaymentCard)
+	e.sell(t, 1, 1, "40.00", sales.PaymentCheque)
 	read := func(source string) closings.MetricsToday {
 		t.Helper()
 		switch source {
@@ -1516,8 +1516,8 @@ func TestMetricsCurrentWindowStartsAtTheLastCut(t *testing.T) {
 	}
 	// The money and the volume of the window: the sale after the cut and nothing of the closed one.
 	if window.Sales.Total != "200.00" || window.Sales.Cash != "200.00" ||
-		window.Sales.Card != "0.00" || window.Sales.Transfer != "0.00" ||
-		window.Sales.QR != "0.00" || window.Sales.Sales != 1 || window.Sales.Units != 2 {
+		window.Sales.Transfer != "0.00" ||
+		window.Sales.Cheque != "0.00" || window.Sales.Sales != 1 || window.Sales.Units != 2 {
 		t.Fatalf("the window counts only the sales after its cut: %+v", window.Sales)
 	}
 	// S6: the total of the window is the total the same answer says the branch sold since that cut,
@@ -1807,7 +1807,7 @@ func TestTheRangeModeAgreesWithTheActa(t *testing.T) {
 	// second settlement therefore covers a window that actually contains activity.
 	e.closeFirstSettlement(t, "500.00")
 	e.sell(t, 1, 2, "100.00", sales.PaymentCash)
-	e.sell(t, 2, 1, "50.00", sales.PaymentCard)
+	e.sell(t, 2, 1, "50.00", sales.PaymentCheque)
 	id := e.closeWindow(t, drawerOf("700.00"))
 	acta := metricsOf(t, e, id)
 	if acta.Sales.Sales < 1 {
@@ -1841,8 +1841,8 @@ func TestTheRangeModeAgreesWithTheActa(t *testing.T) {
 		t.Fatalf("the range's sales total is not the acta's: got %q want %q",
 			got.Sales.Total, acta.Sales.Total)
 	}
-	if got.Sales.Cash != acta.Sales.Cash || got.Sales.Card != acta.Sales.Card ||
-		got.Sales.Transfer != acta.Sales.Transfer || got.Sales.QR != acta.Sales.QR {
+	if got.Sales.Cash != acta.Sales.Cash ||
+		got.Sales.Transfer != acta.Sales.Transfer || got.Sales.Cheque != acta.Sales.Cheque {
 		t.Fatalf("the range's payment methods are not the acta's: %+v want %+v",
 			got.Sales, acta.Sales)
 	}

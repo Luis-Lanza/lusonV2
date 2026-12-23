@@ -586,7 +586,7 @@ export default function WholesaleBusinesses({ csrf, fetcher = globalThis.fetch }
                           {wholesaleCollectionMethods.map(method => <option key={method} value={method}>
                             {wholesaleCollectionMethodLabels[method]}</option>)}
                         </select>
-                        <span className="catalog-hint">Efectivo, tarjeta o transferencia: un cobro es un solo pago.</span>
+                        <span className="catalog-hint">Efectivo o transferencia: un cobro es un solo pago.</span>
                       </div>
                     </div>
                     <p className="wholesale-preview"><span>Saldo después del cobro</span>

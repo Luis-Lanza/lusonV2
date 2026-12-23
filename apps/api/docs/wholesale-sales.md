@@ -72,8 +72,8 @@ business agree and nobody has to invent an allocation across documents:
 
 * the **amount** must be greater than zero and may not exceed the **outstanding balance of the
   sale it names** (`400 exceeds_balance`, which states the balance that is left);
-* the **method** is one payment of the product's own vocabulary — `cash`, `card` or `transfer`.
-  There is **no `mixed`**, because a collection is one payment;
+* the **method** is one payment of the product's own vocabulary — `cash` or `transfer`.
+  There is **no `card`** and **no `mixed`**, because a collection is one payment;
 * the **moment** is the database's clock and the **account** is the session's; neither is part
   of the body;
 * the row is **written once** and never rewritten nor removed.
@@ -262,7 +262,7 @@ POST /api/wholesale/sales/{id}/collections
 | Field | Meaning |
 | --- | --- |
 | `amount` | **Mandatory.** Canonical money, greater than zero, never above the outstanding balance of this sale |
-| `method` | **Mandatory.** `cash`, `card` or `transfer`. `mixed` is not a collection |
+| `method` | **Mandatory.** `cash` or `transfer`. `card` and `mixed` are not collections |
 
 The body carries nothing else: the moment is the database's clock, the account is the
 session's, and the sale is the path. The answer is `201` with the payment this

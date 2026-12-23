@@ -279,7 +279,7 @@ export function matchesWholesaleSaleIssue(input: WholesaleIssueInput, sale: Whol
 // ---------------------------------------------------------------------------------
 
 export type WholesaleSaleStatus = 'issued' | 'cancelled';
-export type WholesalePaymentMethod = 'cash' | 'card' | 'transfer';
+export type WholesalePaymentMethod = 'cash' | 'transfer';
 
 export interface WholesaleSaleLine {
   readonly variant_id: number; readonly catalog_entry_id: number; readonly brand: string;
@@ -382,7 +382,7 @@ function saleLine(value: unknown): WholesaleSaleLine {
 function collection(value: unknown): WholesaleSaleCollection {
   const payment = fields(value, ['id', 'sale_id', 'amount', 'method', 'collected_at',
     'registered_by_account_id']);
-  if (payment.method !== 'cash' && payment.method !== 'card' && payment.method !== 'transfer') {
+  if (payment.method !== 'cash' && payment.method !== 'transfer') {
     return invalidResponse();
   }
   return Object.freeze({ id: integer(payment.id, 1, Number.MAX_SAFE_INTEGER),
@@ -636,9 +636,9 @@ export function wholesalePaperFileName(number: string): string {
 // A collection against one sale
 // ---------------------------------------------------------------------------------
 
-export const wholesaleCollectionMethods: readonly WholesalePaymentMethod[] = ['cash', 'card', 'transfer'];
+export const wholesaleCollectionMethods: readonly WholesalePaymentMethod[] = ['cash', 'transfer'];
 export const wholesaleCollectionMethodLabels: Record<WholesalePaymentMethod, string> = {
-  cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia',
+  cash: 'Efectivo', transfer: 'Transferencia',
 };
 /** One payment of a collection: an amount and one method, and nothing else. */
 export interface WholesaleCollectionInput {
@@ -651,7 +651,7 @@ export type WholesaleCollectionValidation =
 export const wholesaleCollectionAmountMessage = 'Escribí el monto del cobro, con hasta dos decimales.';
 export const wholesaleCollectionPositiveMessage = 'El cobro debe ser mayor que cero.';
 export const wholesaleCollectionMethodMessage =
-  'Elegí la forma de pago del cobro: efectivo, tarjeta o transferencia.';
+  'Elegí la forma de pago del cobro: efectivo o transferencia.';
 /** The refusal of a collection above the balance, naming the sale and what is left. */
 export function wholesaleCollectionOverMessage(saleNumber: string, balanceCents: bigint): string {
   return `El cobro no puede superar el saldo de la venta ${saleNumber}: queda ${formatMoney(balanceCents)}. `
@@ -668,7 +668,7 @@ export function validateWholesaleCollection(target: { readonly number: string; r
   let cents: bigint;
   try { cents = parseTypedMoney(typed); } catch { return { valid: false, message: wholesaleCollectionAmountMessage }; }
   if (cents <= 0n) return { valid: false, message: wholesaleCollectionPositiveMessage };
-  if (method !== 'cash' && method !== 'card' && method !== 'transfer') {
+  if (method !== 'cash' && method !== 'transfer') {
     return { valid: false, message: wholesaleCollectionMethodMessage };
   }
   const balanceCents = moneyCents(target.balance);
@@ -684,7 +684,7 @@ export function canonicalWholesaleCollectionInput(input: WholesaleCollectionInpu
   if (!record || typeof record !== 'object' || Object.keys(record).some(key =>
     !['amount', 'method'].includes(key))) throw new Error('Invalid collection');
   const method = record.method;
-  if (method !== 'cash' && method !== 'card' && method !== 'transfer') throw new Error('Invalid method');
+  if (method !== 'cash' && method !== 'transfer') throw new Error('Invalid method');
   const amountText = record.amount;
   if (typeof amountText !== 'string' || !canonicalCollected.test(amountText)) throw new Error('Invalid amount');
   if (moneyCents(amountText) <= 0n) throw new Error('Invalid amount');

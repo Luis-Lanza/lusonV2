@@ -729,7 +729,7 @@ async function branchSales(session) {
 // A settlement of the document: one method, a single method, or cash plus transfer.
 function settlement(totalCents, mode) {
   if (mode === 'cash') return [{ method: 'cash', amount: money(totalCents) }]
-  if (mode === 'card') return [{ method: 'card', amount: money(totalCents) }]
+  if (mode === 'cheque') return [{ method: 'cheque', amount: money(totalCents) }]
   const cash = totalCents / 2n
   return [
     { method: 'cash', amount: money(cash) },
@@ -762,7 +762,7 @@ async function phaseRetailSales(ctx, batteryEntryIDs, productVariants) {
       plan.push({
         marker: `CI-DMO-${letter}-${String(index + 1).padStart(2, '0')}`,
         customer: { ...CUSTOMERS[index], document: `CI-DMO-${letter}-${String(index + 1).padStart(2, '0')}` },
-        mode: ['cash', 'card', 'mixed', 'cash', 'card', 'mixed', 'cash', 'card'][index],
+        mode: ['cash', 'cheque', 'mixed', 'cash', 'cheque', 'mixed', 'cash', 'cheque'][index],
         lines: [
           {
             variant_id: candidate.variant,
@@ -791,7 +791,7 @@ async function phaseRetailSales(ctx, batteryEntryIDs, productVariants) {
     plan.push({
       marker: `CI-DMO-${letter}-10`,
       customer: { ...CUSTOMERS[9], document: `CI-DMO-${letter}-10` },
-      mode: 'card',
+      mode: 'cheque',
       lines: [
         { variant_id: productVariants.get(water), quantity: 1, unit_price: productPrice(water).suggested, units: [] },
         { variant_id: productVariants.get(grease), quantity: 1, unit_price: productPrice(grease).suggested, units: [] },

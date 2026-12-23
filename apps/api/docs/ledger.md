@@ -159,7 +159,7 @@ correction carries the opposite direction of the movement it answers.
 |---|---|---|---|---|
 | `cash` | entry (money) | — | — | the kind's word (plus the row's own description; an expense without a note states the label of its motive) |
 | `fund` | entry (money) | — | — | the fund kind's word plus the book's own description |
-| `sale` | document | the sale's `warranty_number` | `issued` · `cancelled` | `Venta <sequence> · <payment method>` |
+| `sale` | document | the sale's `warranty_number` | `issued` · `cancelled` | `Venta <sequence> · <payment method>` (`Efectivo`, `Transferencia`, `Cheque`, `Mixto`) |
 | `sale` (a `devolucion` of it) | entry (money) | — | — | `Devolución: <motive>` |
 | `purchase` | document | `#<id>` | `registered` · `reversed` · `reversal` | `Compra: <units> usadas, <n> chatarra` |
 | `settlement` | document | `#<id>` | `open` · `proposed` · `rejected` · `closed` | `Rendición <id>` |

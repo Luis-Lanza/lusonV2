@@ -33,8 +33,8 @@ interface OpenDocument {
   readonly problem: string;
 }
 
-type PaymentFilter = '' | 'cash' | 'card' | 'transfer' | 'qr' | 'mixed';
-const paymentFilters: readonly PaymentFilter[] = ['', 'cash', 'transfer', 'card', 'qr', 'mixed'];
+type PaymentFilter = '' | 'cash' | 'transfer' | 'cheque' | 'mixed';
+const paymentFilters: readonly PaymentFilter[] = ['', 'cash', 'transfer', 'cheque', 'mixed'];
 
 /** The return modal: one sale, the document it unfolds and the reason it could not be read. */
 interface ReturnModal {

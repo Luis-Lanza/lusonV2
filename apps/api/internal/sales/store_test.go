@@ -345,7 +345,7 @@ func TestSaleCoveredMoney(t *testing.T) {
 // unique variants, bounded quantities, canonical amounts and the exact total.
 func TestSaleValidate(t *testing.T) {
 	// A mixed sale: the payments are stated transfer-first and come back in the frozen
-	// order cash, card, transfer, with the sum closing exactly against the total.
+	// order cash, transfer, with the sum closing exactly against the total.
 	payload, err := sales.Validate(sales.CreateInput{
 		Payments: []sales.Payment{
 			{Method: sales.PaymentTransfer, Amount: "200000.00"},
@@ -402,7 +402,7 @@ func TestSaleValidate(t *testing.T) {
 	if payload.Total != "277001.00" {
 		t.Fatalf("the total must be the exact sum of the lines: %q", payload.Total)
 	}
-	// The payments are the frozen order cash, card, transfer, whatever order the client
+	// The payments are the frozen order cash, transfer, whatever order the client
 	// stated them in, and only the methods that actually paid.
 	if len(payload.Payments) != 2 ||
 		payload.Payments[0] != (sales.Payment{Method: sales.PaymentCash, Amount: "77001.00"}) ||
@@ -439,7 +439,9 @@ func TestSaleValidate(t *testing.T) {
 	}
 	for name, in := range map[string]sales.CreateInput{
 		"no_payments":      {Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "1.00", months(6))},
-		"unknown_method":   {Payments: []sales.Payment{{Method: "cheque", Amount: "1.00"}}, Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "1.00", months(6))},
+		"unknown_method":   {Payments: []sales.Payment{{Method: "voucher", Amount: "1.00"}}, Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "1.00", months(6))},
+		"retired_qr":       {Payments: []sales.Payment{{Method: "qr", Amount: "1.00"}}, Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "1.00", months(6))},
+		"retired_card":     {Payments: []sales.Payment{{Method: "card", Amount: "1.00"}}, Customer: sales.Customer{Name: "Cliente", Phone: "700-00000", Document: "V-123"}, Lines: onePiece(1, "1.00", months(6))},
 		"method_case":      {Payments: []sales.Payment{{Method: "CASH", Amount: "1.00"}}, Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "1.00", months(6))},
 		"derived_label":    {Payments: []sales.Payment{{Method: sales.PaymentMixed, Amount: "1.00"}}, Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "1.00", months(6))},
 		"repeated_method":  {Payments: []sales.Payment{{Method: sales.PaymentCash, Amount: "1.00"}, {Method: sales.PaymentCash, Amount: "1.00"}}, Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "1.00", months(6))},
@@ -535,8 +537,8 @@ func TestSalePaymentsMustClose(t *testing.T) {
 	}{
 		"short":        {[]sales.Payment{{Method: sales.PaymentCash, Amount: "400.00"}, {Method: sales.PaymentTransfer, Amount: "500.00"}}, "100.00", ""},
 		"over":         {[]sales.Payment{{Method: sales.PaymentCash, Amount: "400.00"}, {Method: sales.PaymentTransfer, Amount: "900.00"}}, "", "300.00"},
-		"short_single": {[]sales.Payment{{Method: sales.PaymentCard, Amount: "999.99"}}, "0.01", ""},
-		"over_single":  {[]sales.Payment{{Method: sales.PaymentCard, Amount: "1000.01"}}, "", "0.01"},
+		"short_single": {[]sales.Payment{{Method: sales.PaymentCheque, Amount: "999.99"}}, "0.01", ""},
+		"over_single":  {[]sales.Payment{{Method: sales.PaymentCheque, Amount: "1000.01"}}, "", "0.01"},
 	} {
 		_, err := sales.Validate(sales.CreateInput{Payments: tc.payments,
 			Customer: sales.Customer{Name: "Cliente"}, Lines: line})
@@ -571,7 +573,8 @@ func TestSaleValidQueries(t *testing.T) {
 		ok    bool
 	}{
 		"defaults": {sales.ListQuery{Page: 1, PageSize: 25}, true},
-		"filters":  {sales.ListQuery{Search: "2-000001", PaymentMethod: "card", Page: 2, PageSize: 10}, true},
+		"filters":  {sales.ListQuery{Search: "2-000001", PaymentMethod: "transfer", Page: 2, PageSize: 10}, true},
+		"retired_card": {sales.ListQuery{PaymentMethod: "card", Page: 1, PageSize: 10}, false},
 		// A mixed sale is a real row of the history, so its derived label is a filter a
 		// branch can use, even though no client can ever state it as an input.
 		"mixed":       {sales.ListQuery{PaymentMethod: "mixed", Page: 1, PageSize: 10}, true},
@@ -580,7 +583,7 @@ func TestSaleValidQueries(t *testing.T) {
 		"zero_page":   {sales.ListQuery{Page: 0, PageSize: 10}, false},
 		"over_page":   {sales.ListQuery{Page: 1_000_001, PageSize: 10}, false},
 		"bad_size":    {sales.ListQuery{Page: 1, PageSize: 15}, false},
-		"bad_method":  {sales.ListQuery{PaymentMethod: "cheque", Page: 1, PageSize: 10}, false},
+		"bad_method":  {sales.ListQuery{PaymentMethod: "voucher", Page: 1, PageSize: 10}, false},
 		"long_search": {sales.ListQuery{Search: strings.Repeat("a", 129), Page: 1, PageSize: 10}, false},
 		"nul_search":  {sales.ListQuery{Search: "a\x00b", Page: 1, PageSize: 10}, false},
 	} {
@@ -664,7 +667,7 @@ func TestSaleStoreGuards(t *testing.T) {
 	}
 	// A pure request shape is refused before the first statement.
 	for name, bad := range map[string]sales.CreateInput{
-		"unknown_method": {Payments: []sales.Payment{{Method: "cheque", Amount: "85000.00"}}, Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "85000.00", months(6))},
+		"unknown_method": {Payments: []sales.Payment{{Method: "voucher", Amount: "85000.00"}}, Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "85000.00", months(6))},
 		"no_payments":    {Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "85000.00", months(6))},
 		"open_sum":       {Payments: cashPayment("84999.99"), Customer: sales.Customer{Name: "Cliente"}, Lines: onePiece(1, "85000.00", months(6))},
 		"no_lines":       {Payments: cashPayment("85000.00"), Customer: sales.Customer{Name: "Cliente"}},
@@ -677,7 +680,7 @@ func TestSaleStoreGuards(t *testing.T) {
 	}
 	for name, query := range map[string]sales.ListQuery{
 		"bad_page":   {Page: 0, PageSize: 25},
-		"bad_method": {PaymentMethod: "cheque", Page: 1, PageSize: 25},
+		"bad_method": {PaymentMethod: "voucher", Page: 1, PageSize: 25},
 	} {
 		if _, err := e.store.List(e.ctx, clerk(2), query); !errors.Is(err, sales.ErrInvalid) {
 			t.Fatalf("%s must be an invalid request", name)
@@ -977,7 +980,7 @@ func TestSaleTwoLinesOneInvalidIsAtomic(t *testing.T) {
 	e.price(t, e.entryOf(t, 5), "10000", "12000", 2)
 	before := e.snapshot(t)
 	input := sales.CreateInput{
-		Payments: []sales.Payment{{Method: sales.PaymentCard, Amount: "95000.00"}},
+		Payments: []sales.Payment{{Method: sales.PaymentTransfer, Amount: "95000.00"}},
 		Customer: sales.Customer{Name: "Cliente", Phone: "700-00000", Document: "V-123"},
 		Lines: []sales.LineInput{
 			{VariantID: 3, Quantity: 1, UnitPrice: "85000.00", Units: units(1, months(6))},
@@ -1330,7 +1333,7 @@ func TestSaleReadAndListAreBranchScoped(t *testing.T) {
 	}
 	// The filters are literal and scoped to the branch.
 	second := sale(1, 1, "1200.00")
-	second.Payments = []sales.Payment{{Method: sales.PaymentCard, Amount: "1200.00"}}
+	second.Payments = []sales.Payment{{Method: sales.PaymentCheque, Amount: "1200.00"}}
 	second.Customer = sales.Customer{Name: "Beto 100%", Phone: "700-00000", Document: "V-123"}
 	if _, err := e.store.Create(e.ctx, clerk(2), second); err != nil {
 		t.Fatalf("the second sale failed: %v", err)
@@ -1344,7 +1347,7 @@ func TestSaleReadAndListAreBranchScoped(t *testing.T) {
 		"customer":   {sales.ListQuery{Search: "Beto", Page: 1, PageSize: 25}, 1},
 		"literal":    {sales.ListQuery{Search: "100%", Page: 1, PageSize: 25}, 1},
 		"underscore": {sales.ListQuery{Search: "_", Page: 1, PageSize: 25}, 0},
-		"card":       {sales.ListQuery{PaymentMethod: "card", Page: 1, PageSize: 25}, 1},
+		"cheque":     {sales.ListQuery{PaymentMethod: "cheque", Page: 1, PageSize: 25}, 1},
 		"cash":       {sales.ListQuery{PaymentMethod: "cash", Page: 1, PageSize: 25}, 1},
 		"no_match":   {sales.ListQuery{Search: "zzz", Page: 1, PageSize: 25}, 0},
 		"empty_page": {sales.ListQuery{Page: 1_000_000, PageSize: 10}, 0},
@@ -1384,7 +1387,7 @@ func TestSaleReadAndListAreBranchScoped(t *testing.T) {
 		"all":   {sales.ListQuery{Page: 1, PageSize: 25}, 3, ""},
 		"mixed": {sales.ListQuery{PaymentMethod: "mixed", Page: 1, PageSize: 25}, 1, sales.PaymentMixed},
 		"cash":  {sales.ListQuery{PaymentMethod: "cash", Page: 1, PageSize: 25}, 1, sales.PaymentCash},
-		"card":  {sales.ListQuery{PaymentMethod: "card", Page: 1, PageSize: 25}, 1, sales.PaymentCard},
+		"cheque": {sales.ListQuery{PaymentMethod: "cheque", Page: 1, PageSize: 25}, 1, sales.PaymentCheque},
 	} {
 		found, err := e.store.List(e.ctx, clerk(2), tc.query)
 		if err != nil {
@@ -1640,13 +1643,13 @@ func TestSaleMixedPayment(t *testing.T) {
 		t.Fatalf("both paid amounts must be returned in the frozen order: %+v", emitted.Payments)
 	}
 	// Both amounts, and the derived label, are the database's own columns.
-	var cash, card, transfer, label string
-	if err := e.pool.QueryRow(e.ctx, `SELECT cash_amount::text,card_amount::text,transfer_amount::text,
-  payment_method FROM sales WHERE id=$1`, emitted.ID).Scan(&cash, &card, &transfer, &label); err != nil {
+	var cash, transfer, cheque, label string
+	if err := e.pool.QueryRow(e.ctx, `SELECT cash_amount::text,transfer_amount::text,cheque_amount::text,
+  payment_method FROM sales WHERE id=$1`, emitted.ID).Scan(&cash, &transfer, &cheque, &label); err != nil {
 		t.Fatal("the persisted settlement could not be read")
 	}
-	if cash != "50000.00" || card != "0.00" || transfer != "120000.00" || label != "mixed" {
-		t.Fatalf("each amount must live under its own method: %s/%s/%s/%s", cash, card, transfer, label)
+	if cash != "50000.00" || transfer != "120000.00" || cheque != "0.00" || label != "mixed" {
+		t.Fatalf("each amount must live under its own method: %s/%s/%s/%s", cash, transfer, cheque, label)
 	}
 	// The detail keeps the same settlement, so the warranty can print one row per method.
 	detail, err := e.store.Read(e.ctx, clerk(2), emitted.ID)
@@ -1671,8 +1674,8 @@ func TestSaleMixedPayment(t *testing.T) {
 }
 
 // TestSaleSinglePaymentKeepsItsLabel pins the rest of the label rule: a sale paid with one
-// method is labelled with that method, so the common case still reads cash, card or
-// transfer and never 'mixed'.
+// method is labelled with that method, so the common case still reads cash, transfer or
+// cheque and never 'mixed'.
 func TestSaleSinglePaymentKeepsItsLabel(t *testing.T) {
 	e := fixture(t)
 	e.price(t, e.entryOf(t, 3), "1000", "1200", 2)
@@ -1760,9 +1763,9 @@ func TestSalePaymentSumIsTheDatabaseRule(t *testing.T) {
 		return tx.Commit(e.ctx)
 	}
 	// The amounts do not add up to the total, so the header itself is refused.
-	err := insert(`INSERT INTO sales(branch_location_id,cash_amount,card_amount,transfer_amount,
+	err := insert(`INSERT INTO sales(branch_location_id,cash_amount,transfer_amount,cheque_amount,
   customer_name,customer_phone,customer_document,total,created_by_account_id)
- VALUES(2,90000.01,90000.01,0.00,'Cliente','700-00000','V-123',180000.00,2) RETURNING id`)
+ VALUES(2,90000.01,0.00,90000.01,'Cliente','700-00000','V-123',180000.00,2) RETURNING id`)
 	var pg *pgconn.PgError
 	if !errors.As(err, &pg) || pg.Code != "23514" {
 		t.Fatalf("a settlement that does not close must be refused by the database: %v", err)
@@ -1771,9 +1774,9 @@ func TestSalePaymentSumIsTheDatabaseRule(t *testing.T) {
 		t.Fatalf("a refused settlement must not persist a header, got %d", n)
 	}
 	// The same document with amounts that close is admitted and labelled by the database.
-	if err := insert(`INSERT INTO sales(branch_location_id,cash_amount,card_amount,transfer_amount,
+	if err := insert(`INSERT INTO sales(branch_location_id,cash_amount,transfer_amount,cheque_amount,
   customer_name,customer_phone,customer_document,total,created_by_account_id)
- VALUES(2,90000.00,0.00,90000.00,'Cliente','700-00000','V-123',180000.00,2) RETURNING id`); err != nil {
+ VALUES(2,90000.00,90000.00,0.00,'Cliente','700-00000','V-123',180000.00,2) RETURNING id`); err != nil {
 		t.Fatalf("a settlement that closes must be admitted: %v", err)
 	}
 	var label string
@@ -1785,85 +1788,95 @@ func TestSalePaymentSumIsTheDatabaseRule(t *testing.T) {
 	}
 }
 
-// TestSaleQRPayment pins S13 in the point of sale: QR is the fourth amount of a sale. A
-// document paid only by QR is admitted and reports 'qr', a document where QR pays together
+// TestSaleChequePayment pins S13 in the point of sale: cheque is the fourth amount of a sale. A
+// document paid only by cheque is admitted and reports 'cheque', a document where cheque pays together
 // with cash reports 'mixed', all four methods together are still one sale, and the amounts
 // must close against the total exactly -- a settlement that does not close is refused with
 // the open side named and writes nothing.
-func TestSaleQRPayment(t *testing.T) {
+func TestSaleChequePayment(t *testing.T) {
 	e := fixture(t)
 	e.price(t, e.entryOf(t, 3), "1000", "1200", 2)
 	e.setStock(t, 2, 3, 10, 0)
 	// The fourth method is stated by the text the database stores and derives.
-	const qr = sales.PaymentMethod("qr")
-	// A sale paid only by QR.
+	const cheque = sales.PaymentMethod("cheque")
+	// A sale paid only by cheque.
 	only := sale(3, 1, "1000.00")
-	only.Payments = []sales.Payment{{Method: qr, Amount: "1000.00"}}
+	only.Payments = []sales.Payment{{Method: cheque, Amount: "1000.00"}}
 	emitted, err := e.store.Create(e.ctx, clerk(2), only)
 	if err != nil {
-		t.Fatalf("a sale settled by QR must be applied: %v", err)
+		t.Fatalf("a sale settled by cheque must be applied: %v", err)
 	}
-	if emitted.PaymentMethod != qr || len(emitted.Payments) != 1 ||
-		emitted.Payments[0] != (sales.Payment{Method: qr, Amount: "1000.00"}) {
-		t.Fatalf("a sale paid only by QR must read back as qr: %+v", emitted)
+	if emitted.PaymentMethod != cheque || len(emitted.Payments) != 1 ||
+		emitted.Payments[0] != (sales.Payment{Method: cheque, Amount: "1000.00"}) {
+		t.Fatalf("a sale paid only by cheque must read back as cheque: %+v", emitted)
 	}
 	// The amount lives under its own column and the label is the database's own.
-	var cash, card, transfer, qrAmount, label string
-	if err := e.pool.QueryRow(e.ctx, `SELECT cash_amount::text,card_amount::text,
-  transfer_amount::text,qr_amount::text,payment_method FROM sales WHERE id=$1`,
-		emitted.ID).Scan(&cash, &card, &transfer, &qrAmount, &label); err != nil {
-		t.Fatal("the persisted QR settlement could not be read")
+	var cash, transfer, chequeAmount, label string
+	if err := e.pool.QueryRow(e.ctx, `SELECT cash_amount::text,
+  transfer_amount::text,cheque_amount::text,payment_method FROM sales WHERE id=$1`,
+		emitted.ID).Scan(&cash, &transfer, &chequeAmount, &label); err != nil {
+		t.Fatal("the persisted cheque settlement could not be read")
 	}
-	if cash != "0.00" || card != "0.00" || transfer != "0.00" || qrAmount != "1000.00" ||
-		label != "qr" {
-		t.Fatalf("the QR amount must live under its own method: %s/%s/%s/%s/%s", cash, card,
-			transfer, qrAmount, label)
+	if cash != "0.00" || transfer != "0.00" || chequeAmount != "1000.00" || label != "cheque" {
+		t.Fatalf("the cheque amount must live under its own method: %s/%s/%s/%s", cash,
+			transfer, chequeAmount, label)
 	}
-	// QR plus cash is a mixed sale, and both amounts come back in the frozen order.
+	// cheque plus cash is a mixed sale, and both amounts come back in the frozen order.
 	mixed := sale(3, 1, "1000.00")
-	mixed.Payments = []sales.Payment{{Method: qr, Amount: "600.00"},
+	mixed.Payments = []sales.Payment{{Method: cheque, Amount: "600.00"},
 		{Method: sales.PaymentCash, Amount: "400.00"}}
 	paired, err := e.store.Create(e.ctx, clerk(2), mixed)
 	if err != nil {
-		t.Fatalf("a sale settled in cash and QR must be applied: %v", err)
+		t.Fatalf("a sale settled in cash and cheque must be applied: %v", err)
 	}
 	if paired.PaymentMethod != sales.PaymentMixed || len(paired.Payments) != 2 ||
 		paired.Payments[0] != (sales.Payment{Method: sales.PaymentCash, Amount: "400.00"}) ||
-		paired.Payments[1] != (sales.Payment{Method: qr, Amount: "600.00"}) {
-		t.Fatalf("cash and QR must be a mixed sale in the frozen order: %+v", paired)
+		paired.Payments[1] != (sales.Payment{Method: cheque, Amount: "600.00"}) {
+		t.Fatalf("cash and cheque must be a mixed sale in the frozen order: %+v", paired)
 	}
 	// Every admitted method at once is still one sale and still mixed.
 	all := sale(3, 1, "1000.00")
 	all.Payments = []sales.Payment{{Method: sales.PaymentCash, Amount: "100.00"},
-		{Method: sales.PaymentCard, Amount: "200.00"},
 		{Method: sales.PaymentTransfer, Amount: "300.00"},
-		{Method: qr, Amount: "400.00"}}
+		{Method: cheque, Amount: "600.00"}}
 	full, err := e.store.Create(e.ctx, clerk(2), all)
 	if err != nil {
-		t.Fatalf("a sale settled with all four methods must be applied: %v", err)
+		t.Fatalf("a sale settled with the three remaining methods must be applied: %v", err)
 	}
-	if full.PaymentMethod != sales.PaymentMixed || len(full.Payments) != 4 ||
-		full.Payments[3] != (sales.Payment{Method: qr, Amount: "400.00"}) {
-		t.Fatalf("four paying methods must be one mixed sale: %+v", full)
+	if full.PaymentMethod != sales.PaymentMixed || len(full.Payments) != 3 ||
+		full.Payments[0] != (sales.Payment{Method: sales.PaymentCash, Amount: "100.00"}) ||
+		full.Payments[1] != (sales.Payment{Method: sales.PaymentTransfer, Amount: "300.00"}) ||
+		full.Payments[2] != (sales.Payment{Method: cheque, Amount: "600.00"}) {
+		t.Fatalf("three paying methods must be one mixed sale in frozen order: %+v", full)
 	}
-	// The detail and the history report the same derived label, so the QR sale is legible
+	// A retired card method is refused before any database work and writes nothing.
+	beforeCard := e.snapshot(t)
+	retired := sale(3, 1, "1000.00")
+	retired.Payments = []sales.Payment{{Method: sales.PaymentMethod("card"), Amount: "1000.00"}}
+	if _, err := e.store.Create(e.ctx, clerk(2), retired); !errors.Is(err, sales.ErrInvalid) {
+		t.Fatalf("a sale paid by card must be refused as invalid: %v", err)
+	}
+	if e.snapshot(t) != beforeCard {
+		t.Fatal("a refused card sale must not write anything")
+	}
+	// The detail and the history report the same derived label, so the cheque sale is legible
 	// and filterable like any other.
 	detail, err := e.store.Read(e.ctx, clerk(2), emitted.ID)
-	if err != nil || detail.PaymentMethod != qr || len(detail.Payments) != 1 ||
+	if err != nil || detail.PaymentMethod != cheque || len(detail.Payments) != 1 ||
 		detail.Payments[0] != emitted.Payments[0] {
-		t.Fatalf("the detail of a QR sale must keep its label and its payment: %+v %v", detail, err)
+		t.Fatalf("the detail of a cheque sale must keep its label and its payment: %+v %v", detail, err)
 	}
-	page, err := e.store.List(e.ctx, clerk(2), sales.ListQuery{PaymentMethod: "qr", Page: 1,
+	page, err := e.store.List(e.ctx, clerk(2), sales.ListQuery{PaymentMethod: "cheque", Page: 1,
 		PageSize: 25})
 	if err != nil || page.TotalSales != 1 || len(page.Sales) != 1 ||
-		page.Sales[0].PaymentMethod != qr {
-		t.Fatalf("the history must filter the QR sale by its label: %+v %v", page, err)
+		page.Sales[0].PaymentMethod != cheque {
+		t.Fatalf("the history must filter the cheque sale by its label: %+v %v", page, err)
 	}
-	// The exact sum is the document rule, with QR as one more side of it.
+	// The exact sum is the document rule, with cheque as one more side of it.
 	existing, reserved := e.stock(t, 2, 3)
 	before := e.snapshot(t)
 	broken := sale(3, 1, "1000.00")
-	broken.Payments = []sales.Payment{{Method: qr, Amount: "900.00"},
+	broken.Payments = []sales.Payment{{Method: cheque, Amount: "900.00"},
 		{Method: sales.PaymentCash, Amount: "50.00"}}
 	_, err = e.store.Create(e.ctx, clerk(2), broken)
 	var mismatch *sales.PaymentsMismatch

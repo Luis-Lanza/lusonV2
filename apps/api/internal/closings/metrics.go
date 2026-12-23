@@ -34,7 +34,7 @@ type MetricsPeriod struct {
 
 // MetricsSales is the money and the volume of the period: the collection by payment method, the
 // commission the branch earned, the number of sales that produced it and the batteries it sold.
-// Cash is the drawer's money; card, transfer and QR never entered it.
+// Cash is the drawer's money; transfer and cheque never entered it.
 type MetricsSales struct {
 	Total Money
 	// Batteries is the part of Total the period sold as batteries: the subtotal of the sale lines whose
@@ -44,9 +44,8 @@ type MetricsSales struct {
 	// acta froze, and the client states the rest as other products. It is never greater than Total (S2, S3).
 	Batteries  Money
 	Cash       Money
-	Card       Money
 	Transfer   Money
-	QR         Money
+	Cheque     Money
 	Commission Money
 	Sales      int64
 	Units      int64
@@ -344,7 +343,7 @@ func (s *Store) periodMetrics(ctx context.Context, closing Closing) (Metrics, er
 		return Metrics{}, err
 	}
 	sales.Total, sales.Cash = closing.SalesTotal, closing.CashSales
-	sales.Card, sales.Transfer, sales.QR = closing.CardTotal, closing.TransferTotal, closing.QRTotal
+	sales.Transfer, sales.Cheque = closing.TransferTotal, closing.ChequeTotal
 	sales.Commission = closing.CommissionAmount
 	if err := sales.valid(); err != nil {
 		return Metrics{}, err
@@ -526,7 +525,7 @@ func (s *Store) windowMetrics(ctx context.Context, branch int64) (Metrics, error
 // valid admits the money and the volume of a period as facts: a negative amount is not a
 // collection, and a negative count is not a sale.
 func (m MetricsSales) valid() error {
-	for _, amount := range []Money{m.Total, m.Batteries, m.Cash, m.Card, m.Transfer, m.QR,
+	for _, amount := range []Money{m.Total, m.Batteries, m.Cash, m.Transfer, m.Cheque,
 		m.Commission} {
 		if _, ok := amountCents(amount); !ok {
 			return ErrUnavailable
@@ -551,7 +550,7 @@ func (m MetricsSales) valid() error {
 // it -- but the history has no closing to read, so the same statement answers for it.
 func salesFacts(ctx context.Context, q querier, branch int64, from, to *time.Time) (MetricsSales, error) {
 	where, args := windowOf(branch, from, to)
-	var total, batteries, cash, card, transfer, qr string
+	var total, batteries, cash, transfer, cheque string
 	var sales, units int64
 	err := q.QueryRow(ctx, `SELECT
  coalesce((SELECT sum(line.subtotal) FROM sale_lines line JOIN sales sale ON sale.id=line.sale_id
@@ -561,20 +560,19 @@ func salesFacts(ctx context.Context, q querier, branch int64, from, to *time.Tim
         JOIN catalog_entries entry ON entry.id=variant.catalog_entry_id
         WHERE `+where+` AND entry.kind='battery'),0)::numeric(12,2)::text,
  coalesce((SELECT sum(sale.cash_amount) FROM sales sale WHERE `+where+`),0)::numeric(12,2)::text,
- coalesce((SELECT sum(sale.card_amount) FROM sales sale WHERE `+where+`),0)::numeric(12,2)::text,
  coalesce((SELECT sum(sale.transfer_amount) FROM sales sale WHERE `+where+`),0)::numeric(12,2)::text,
- coalesce((SELECT sum(sale.qr_amount) FROM sales sale WHERE `+where+`),0)::numeric(12,2)::text,
+ coalesce((SELECT sum(sale.cheque_amount) FROM sales sale WHERE `+where+`),0)::numeric(12,2)::text,
  (SELECT count(*) FROM sales sale WHERE `+where+`),
  coalesce((SELECT sum(line.quantity) FROM sale_lines line JOIN sales sale ON sale.id=line.sale_id
-        WHERE `+where+`),0)`, args...).Scan(&total, &batteries, &cash, &card, &transfer, &qr,
+        WHERE `+where+`),0)`, args...).Scan(&total, &batteries, &cash, &transfer, &cheque,
 		&sales, &units)
 	if err != nil {
 		return MetricsSales{}, fail(ctx)
 	}
 	read := MetricsSales{Total: Money(total), Batteries: Money(batteries), Cash: Money(cash),
-		Card: Money(card), Transfer: Money(transfer), QR: Money(qr), Sales: sales, Units: units}
-	for _, amount := range []Money{read.Total, read.Batteries, read.Cash, read.Card, read.Transfer,
-		read.QR} {
+		Transfer: Money(transfer), Cheque: Money(cheque), Sales: sales, Units: units}
+	for _, amount := range []Money{read.Total, read.Batteries, read.Cash, read.Transfer,
+		read.Cheque} {
 		if _, ok := amountCents(amount); !ok {
 			return MetricsSales{}, ErrUnavailable
 		}
@@ -710,7 +708,7 @@ func todayMetrics(ctx context.Context, q querier, branch int64) (MetricsToday, e
 	}
 	// The cash that reached the drawer, the NET expense paid out of it, the signed effect of every
 	// movement of the window that belongs to no settlement, the total the branch sold and the part of it
-	// that earns a commission: the fourth is not a term of the drawer -- a card sale never enters it --
+	// that earns a commission: the cheque is not a term of the drawer -- a cheque sale never enters it --
 	// and the fifth is not a collection either, because a commission is settled when the settlement is
 	// proposed. Both are read over the same predicate as the others so they describe one window and not
 	// five (S4, S18).

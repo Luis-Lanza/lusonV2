@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addToCart, cartCount, cartTotal, centsToMoney, changeQuantity, customerProblem, defaultWarrantyMonths,
+  addToCart, cartCount, cartTotal, centsToMoney, changeQuantity, counterPaymentMethods, customerProblem, defaultWarrantyMonths,
   emptyCustomer, emptyPayments,
   fillRemaining, formatMoney, issuesWarranty, lineSubtotal, maxSaleUnits, maxSerialLength, maxWarrantyMonths,
   minWarrantyMonths,
@@ -8,7 +8,7 @@ import {
   moneySumMessage, parseTypedMoney, paymentAmount, paymentBreakdown, paymentLabel, paymentsTotal, paymentsWire,
   posAddressMessage, posCustomerDocumentMessage, posCustomerNameMessage, posCustomerPhoneMessage,
   posDuplicateSerialMessage, posEmptyCartMessage, posExcessMessage,
-  posMissingMessage, posMissingUnitMessage, posNoCustomerMessage, posNotSellableReason, posPriceFloorMessage,
+  posMissingMessage, posMissingUnitMessage, posNoCustomerMessage, posNotSellableReason, posPaymentMethodMessage, posPriceFloorMessage,
   posSerialLengthMessage,
   posSerialMessage, posUnitTotalMessage, posUnitsMessage, posWarrantyMessage, prepareSale, removeFromCart, serialSoldProblem,
   setPayment,
@@ -285,6 +285,11 @@ describe('the cart', () => {
 });
 
 describe('the payment split', () => {
+  it('offers exactly cash, transfer and cheque in that order and states the counter rule', () => {
+    expect(counterPaymentMethods).toEqual(['cash', 'transfer', 'cheque']);
+    expect(posPaymentMethodMessage).toBe('El mostrador cobra en efectivo, por transferencia o por cheque.');
+  });
+
   it('holds one amount per offered method and totals them exactly', () => {
     expect(paymentsTotal(emptyPayments)).toBe(0n);
     const split = setPaymentAmount(setPaymentAmount(emptyPayments, 'cash', 20_000_000n), 'transfer', 10_400_000n);
@@ -318,66 +323,74 @@ describe('the payment split', () => {
     expect(settlement(total, filled!)).toEqual({ status: 'exact', paid: total });
     // Every offered method already holds an amount and the split does not close: nothing is guessed.
     const both = setPaymentAmount(setPaymentAmount(setPaymentAmount(emptyPayments, 'cash', 1_000_000n),
-      'transfer', 1_000_000n), 'qr', 1_000_000n);
+      'transfer', 1_000_000n), 'cheque', 1_000_000n);
     expect(fillRemaining(both, total)).toBeNull();
     expect(fillRemaining(cash, 0n)).toBeNull();
+    // Resto fills the open amount into cheque once cash and transfer already hold money.
+    const twoPaid = setPaymentAmount(setPaymentAmount(emptyPayments, 'cash', 20_000_000n),
+      'transfer', 5_000_000n);
+    const rest = fillRemaining(twoPaid, total);
+    expect(rest).not.toBeNull();
+    expect(paymentAmount(rest!, 'cheque')).toBe(5_400_000n);
+    expect(settlement(total, rest!)).toEqual({ status: 'exact', paid: total });
   });
 
   it('reads a typed amount into the offered method and refuses the rest', () => {
     const split = setPayment(emptyPayments, 'cash', '200.000,00');
-    expect(split).toEqual({ ok: true, split: { cash_cents: 20_000_000n, transfer_cents: 0n, qr_cents: 0n } });
+    expect(split).toEqual({ ok: true, split: { cash_cents: 20_000_000n, transfer_cents: 0n, cheque_cents: 0n } });
     expect(setPayment(emptyPayments, 'cash', '')).toEqual({ ok: true, split: emptyPayments });
     expect(setPayment(emptyPayments, 'cash', 'dos mil')).toEqual({ ok: false, message: expect.any(String) });
-    // The counter offers cash, transfer and QR: a card is not a field of this screen.
+    // The counter offers cash, transfer and cheque: card and the retired qr are not fields of this screen.
     expect(setPayment(emptyPayments, 'card' as never, '10,00').ok).toBe(false);
+    expect(setPayment(emptyPayments, 'qr' as never, '10,00')).toEqual({ ok: false, message: posPaymentMethodMessage });
   });
 
-  // S13: the money collected by QR is its own amount of the settlement, so the seller may
-  // charge a sale by QR alone.
-  it('charges a sale by QR alone', () => {
-    const qr = setPayment(emptyPayments, 'qr', '96.000,00');
-    expect(qr).toEqual({ ok: true, split: { cash_cents: 0n, transfer_cents: 0n, qr_cents: 9_600_000n } });
-    if (!qr.ok) return;
-    expect(paymentAmount(qr.split, 'qr')).toBe(9_600_000n);
-    expect(paymentsTotal(qr.split)).toBe(9_600_000n);
-    expect(settlement(9_600_000n, qr.split)).toEqual({ status: 'exact', paid: 9_600_000n });
-    expect(isClosed(9_600_000n, qr.split)).toBe(true);
-    // QR is not cash: an empty cash field and a paid QR still close against the total.
-    expect(paymentAmount(qr.split, 'cash')).toBe(0n);
-    expect(paymentsWire(qr.split)).toEqual([{ method: 'qr', amount: '96000.00' }]);
+  // S1: cheque is its own amount of the settlement, never cash, so the seller may charge a
+  // sale by cheque alone.
+  it('charges a sale by cheque alone', () => {
+    const cheque = setPayment(emptyPayments, 'cheque', '96.000,00');
+    expect(cheque).toEqual({ ok: true, split: { cash_cents: 0n, transfer_cents: 0n, cheque_cents: 9_600_000n } });
+    if (!cheque.ok) return;
+    expect(paymentAmount(cheque.split, 'cheque')).toBe(9_600_000n);
+    expect(paymentsTotal(cheque.split)).toBe(9_600_000n);
+    expect(settlement(9_600_000n, cheque.split)).toEqual({ status: 'exact', paid: 9_600_000n });
+    expect(isClosed(9_600_000n, cheque.split)).toBe(true);
+    // Cheque is not cash: an empty cash field and a paid cheque still close against the total.
+    expect(paymentAmount(cheque.split, 'cash')).toBe(0n);
+    expect(paymentsWire(cheque.split)).toEqual([{ method: 'cheque', amount: '96000.00' }]);
   });
 
-  // S13: QR combines with the other methods, and the exact-sum rule keeps naming what is
+  // S1: cheque combines with the other methods, and the exact-sum rule keeps naming what is
   // missing or over against the total.
-  it('charges part of a sale by QR and keeps the exact-sum rule', () => {
+  it('charges part of a sale by cheque and keeps the exact-sum rule', () => {
     const total = 30_400_000n;
     const cash = setPayment(emptyPayments, 'cash', '200.000,00');
     expect(cash.ok).toBe(true);
     if (!cash.ok) return;
-    const mixed = setPaymentAmount(cash.split, 'qr', 10_400_000n);
-    expect(paymentAmount(mixed, 'qr')).toBe(10_400_000n);
+    const mixed = setPaymentAmount(cash.split, 'cheque', 10_400_000n);
+    expect(paymentAmount(mixed, 'cheque')).toBe(10_400_000n);
     expect(settlement(total, mixed)).toEqual({ status: 'exact', paid: total });
-    // Only the methods that paid travel, in the frozen order cash, card, transfer, QR.
+    // Only the methods that paid travel, in the frozen order cash, transfer, cheque.
     expect(paymentsWire(mixed)).toEqual([
-      { method: 'cash', amount: '200000.00' }, { method: 'qr', amount: '104000.00' },
+      { method: 'cash', amount: '200000.00' }, { method: 'cheque', amount: '104000.00' },
     ]);
     // One cent short or one cent over is refused with the side that is open.
-    const short = setPaymentAmount(mixed, 'qr', 10_399_999n);
+    const short = setPaymentAmount(mixed, 'cheque', 10_399_999n);
     expect(settlement(total, short)).toEqual({ status: 'missing', remaining: 1n });
     expect(moneySumMessage(total, short)).toBe(posMissingMessage(1n));
-    const over = setPaymentAmount(mixed, 'qr', 10_400_001n);
+    const over = setPaymentAmount(mixed, 'cheque', 10_400_001n);
     expect(settlement(total, over)).toEqual({ status: 'excess', excess: 1n });
     expect(moneySumMessage(total, over)).toBe(posExcessMessage(1n));
     // Resto fills the open amount into the first offered method that holds nothing: cash and
-    // transfer come before QR, so a QR sale is only written by the seller's own hand.
+    // transfer come before cheque, so a cheque sale is only written by the seller's own hand.
     expect(fillRemaining(setPaymentAmount(emptyPayments, 'cash', 20_000_000n), total))
-      .toEqual({ cash_cents: 20_000_000n, transfer_cents: 10_400_000n, qr_cents: 0n });
-    expect(paymentsWire(setPaymentAmount(emptyPayments, 'qr', 5_000n))).toEqual([{ method: 'qr', amount: '50.00' }]);
+      .toEqual({ cash_cents: 20_000_000n, transfer_cents: 10_400_000n, cheque_cents: 0n });
+    expect(paymentsWire(setPaymentAmount(emptyPayments, 'cheque', 5_000n))).toEqual([{ method: 'cheque', amount: '50.00' }]);
   });
 
   // PRESERVE: a surface that collects cash and transfer only (a purchase) keeps settling and
-  // reporting the two sides it always had, with no QR amount invented.
-  it('settles a two-sided amount that carries no QR', () => {
+  // reporting the two sides it always had, with no cheque amount invented.
+  it('settles a two-sided amount that carries no cheque', () => {
     const twoSides = { cash_cents: 20_000_000n, transfer_cents: 10_400_000n };
     expect(paymentsTotal(twoSides)).toBe(30_400_000n);
     expect(paymentAmount(twoSides, 'cash')).toBe(20_000_000n);
@@ -402,16 +415,17 @@ describe('the payment split', () => {
   it('labels every method the document can carry', () => {
     expect(paymentLabel('cash')).toBe('Efectivo');
     expect(paymentLabel('transfer')).toBe('Transferencia');
-    expect(paymentLabel('card')).toBe('Tarjeta');
-    expect(paymentLabel('qr')).toBe('QR');
+    expect(paymentLabel('card')).toBe('Forma de pago desconocida');
+    expect(paymentLabel('cheque')).toBe('Cheque');
+    expect(paymentLabel('qr')).toBe('Forma de pago desconocida');
     expect(paymentLabel('mixed')).toBe('Mixto');
     expect(paymentBreakdown([
       { method: 'cash', amount: '40000.00' }, { method: 'transfer', amount: '56000.00' },
     ])).toBe('Mixto: Bs 40.000,00 efectivo + Bs 56.000,00 transferencia');
-    // A mixed sale that includes QR names it as the electronic method it is.
+    // A mixed sale that includes cheque names it as the payment method it is.
     expect(paymentBreakdown([
-      { method: 'cash', amount: '40000.00' }, { method: 'qr', amount: '56000.00' },
-    ])).toBe('Mixto: Bs 40.000,00 efectivo + Bs 56.000,00 QR');
+      { method: 'cash', amount: '40000.00' }, { method: 'cheque', amount: '56000.00' },
+    ])).toBe('Mixto: Bs 40.000,00 efectivo + Bs 56.000,00 cheque');
   });
 });
 

@@ -206,8 +206,8 @@ POST /api/closings
  "commission_rate_percent":null,"opening_cash":"100.00",
  "cash_sales":"0.00","cash_expenses":"0.00","cash_effective":"0.00","expected_cash":"100.00",
  "counted_cash":null,"cash_difference":null,"contributed_cash":"0.00","closing_cash":null,
- "taken_cash":null,"sales_total":"0.00","commission_amount":"0.00","card_total":"0.00",
- "transfer_total":"0.00","qr_total":"0.00","observation":"","opened_by_account_id":1,
+ "taken_cash":null,"sales_total":"0.00","commission_amount":"0.00",
+ "transfer_total":"0.00","cheque_total":"0.00","observation":"","opened_by_account_id":1,
  "count_lines":[{"variant_id":1,"catalog_entry_id":1,"brand":"TOYO","model":"NS40ZL",
   "capacity_ah":"45","polarity":"L","expected_quantity":28,"counted_quantity":28,
   "held_in_case_quantity":0}],
@@ -234,7 +234,7 @@ POST /api/closings
 The answer is the whole settlement document, so a period the branch already sold shows its money
 here too: the settlement above is the first one of a branch, whose window is empty, and a later
 one publishes the derived `cash_sales`, `cash_expenses`, `cash_effective`, `sales_total`,
-`card_total`, `transfer_total`, `qr_total` and `commission_amount` of its own window (see
+`transfer_total`, `cheque_total` and `commission_amount` of its own window (see
 [Frozen from the proposal, derived before it](#frozen-from-the-proposal-derived-before-it)).
 
 The first settlement of a branch is the bootstrap: it settles an empty period (`period_start`
@@ -357,10 +357,10 @@ On a closed settlement, `counted_cash` and `closing_cash` are the numbers the br
 the deltas its accepted corrections journalled, so the three identities above always describe the
 drawer as it reads after them; how much a correction moved is published in its own `effects`.
 
-`commission_amount`, `card_total`, `transfer_total` and `qr_total` are **reported beside** the
+`commission_amount`, `transfer_total` and `cheque_total` are **reported beside** the
 drawer and are part of no cash identity in this document: the commission is never subtracted
 from the counted cash, never generates a cash movement and never enters any of the three
-identities above. Card, transfer and QR are money the branch collected and never holds in its
+identities above. Transfer and cheque are money the branch collected and never holds in its
 drawer, so they are published as their own amounts and are never added to `cash_sales`,
 `expected_cash`, `cash_difference` or `taken_cash`.
 
@@ -371,13 +371,13 @@ total from them, so the operator reads the exact amounts the proposal is about t
 
 ### Frozen from the proposal, derived before it
 
-`sales_total`, `cash_sales`, `cash_expenses`, `card_total`, `transfer_total`, `qr_total` and
+`sales_total`, `cash_sales`, `cash_expenses`, `transfer_total`, `cheque_total` and
 `commission_amount` are **frozen by the database when the warehouse proposes**, over the window
 `[period_start, cut_at)` of the settlement: they are the offer the branch is asked to accept, so
 nothing rewrites them afterwards — not a later sale, not a later change of the configured rate, not
 the closure.
 
-| State | What those seven fields publish |
+| State | What those six fields publish |
 |---|---|
 | `open` | **Derived**, from the same ledgers and the same window the proposal uses: the sale subtotals, the collection by payment method and the branch's expense ledger. Nothing is written; the row still holds its zeros. |
 | `proposed` | The columns the proposal froze: the offer the branch is deciding. |
@@ -386,7 +386,7 @@ the closure.
 
 Before the proposal there is nothing to freeze, so an `open` settlement publishes the period its
 ledgers hold at that instant — the cash in the drawer, the expenses of the window, the signed
-effect of its movements, the total sold, the electronic collection and the commission — and
+effect of its movements, the total sold, the transfer and cheque collection and the commission — and
 `expected_cash` follows from it (`opening_cash + cash_sales + cash_effective`). This is what makes the expectation of an open
 settlement real instead of zero, and it is the same arithmetic, over the same window, that the
 proposal records: the draft is a preview of exactly the numbers the branch will be asked to accept.
@@ -1041,12 +1041,12 @@ totals and the commission and the warehouse's round is added to the history:
  "opening_cash":"100.00","cash_sales":"96000.00","cash_effective":"0.00","expected_cash":"96100.00",
  "counted_cash":"96000.00","cash_difference":"-100.00","contributed_cash":"0.00",
  "closing_cash":"6000.00","taken_cash":"90000.00","sales_total":"96000.00",
- "commission_amount":"9600.00","card_total":"0.00","transfer_total":"0.00","qr_total":"0.00",
+ "commission_amount":"9600.00","transfer_total":"0.00","cheque_total":"0.00",
  "rounds":[{"id":1,"round":1,"decision":"","decision_reason":"",
   "offer":{"period_start":"2026-02-23T18:00:00Z","cut_at":"2026-03-23T18:30:00Z",
    "sales_total":"96000.00","commission_rate_percent":"10.00","commission_amount":"9600.00",
-   "cash_sales":"96000.00","cash_expenses":"0.00","card_total":"0.00","transfer_total":"0.00",
-   "qr_total":"0.00","counted_cash":"96000.00","contributed_cash":"0.00",
+   "cash_sales":"96000.00","cash_expenses":"0.00","transfer_total":"0.00",
+   "cheque_total":"0.00","counted_cash":"96000.00","contributed_cash":"0.00",
    "closing_cash":"6000.00","observation":"","count_lines":[]}}]}
 ```
 
@@ -1245,7 +1245,7 @@ Every route of this contract answers the whole settlement, with exactly these ke
 | `purchase_fund_expected`, `purchase_fund_counted`, `purchase_fund_difference` | The expectation of the envelope, what the warehouse counted in it and the sign of the difference; the count and the difference are `null` until it is counted, and the difference never blocks |
 | `purchase_fund_cash` | The amount the warehouse leaves in the envelope, which opens the next period; on a `closed` settlement the signed sum of the fund's book at its `closed_at` (migration 051), and on a live one the draft or the offer; `null` while the warehouse has not stated one and the settlement is not closed |
 | `sales_total`, `commission_amount` | The commission base and the reported commission of the period: derived from the ledgers and the configured rate while the settlement is `open`, frozen from the proposal on |
-| `card_total`, `transfer_total`, `qr_total` | The electronic collection of the period, published on its own, with the same frozen-or-derived rule |
+| `transfer_total`, `cheque_total` | The transfer and cheque collection of the period, published on its own, with the same frozen-or-derived rule |
 | `observation` | The free text of the drawer |
 | `opened_by_account_id` | The warehouse account that opened it |
 | `count_lines` | The sheet, ordered by `variant_id`, with `expected_quantity`, the `counted_quantity` the opener seeded from it, which is the warehouse's own number where it disagreed (`null` only on a sheet written before that seeding), and `held_in_case_quantity`, the units of the variant a battery case of this branch holds instead of the branch having them in stock: a fact derived on read from the cases, never a term of the expectation and never applied by the closure |
@@ -1330,7 +1330,7 @@ GET /api/closings?branch_location_id=2&page=1&page_size=25
   retired one is `409 branch_retired`, exactly like an opening.
 
 ```json
-// abbreviated: every row carries all 39 keys of the settlement document
+// abbreviated: every row carries all 38 keys of the settlement document
 {"page":1,"page_size":25,"total_closings":2,
  "closings":[
   {"id":2,"branch_location_id":2,"branch_name":"SUC 1","status":"open",
@@ -1338,7 +1338,7 @@ GET /api/closings?branch_location_id=2&page=1&page_size=25
    "commission_rate_percent":null,"opening_cash":"100.00","cash_sales":"40.00",
    "cash_expenses":"10.00","cash_effective":"-10.00","expected_cash":"130.00","counted_cash":null,
    "cash_difference":null,"sales_total":"40.00","commission_amount":"5.00",
-   "card_total":"0.00","transfer_total":"0.00","qr_total":"0.00","closing_cash":null,
+   "transfer_total":"0.00","cheque_total":"0.00","closing_cash":null,
    "taken_cash":null,"count_lines":[],"rounds":[],"expenses":[],"cash_movement_totals":[],
    "corrections":[]},
   {"id":1,"branch_location_id":2,"branch_name":"SUC 1","status":"closed",
@@ -1359,7 +1359,7 @@ shape of the table above, already validated and with its derived money computed 
 facts — so a history row and the settlement it summarises can never disagree. A row of a
 settlement the warehouse still holds therefore publishes the **derived** money of its period, the
 same way its document does: `cash_sales`, `cash_expenses`, `sales_total`, `commission_amount`,
-`card_total`, `transfer_total` and `qr_total` are filled in from the ledgers of its own window, and
+`transfer_total` and `cheque_total` are filled in from the ledgers of its own window, and
 `commission_rate_percent` stays `null` because nothing is frozen before the proposal. The count
 sheet, the expenses, the proposal rounds and the corrections belong to the single read: a row
 publishes them as empty arrays and `GET /api/closings/{id}` unfolds them. The material sheet, unlike

@@ -227,7 +227,7 @@ In short: take a backup with `scripts/backup-database.sh`, stop `app`, then run 
 importer with `--reset --confirm <database>` where `<database>` is the exact database
 name in the DSN path (`luson` for Compose, `luson_local` for the local database). It
 wipes schema `public` (dropping its objects instead of `DELETE`/`TRUNCATE`, so the row
-and truncate guards stay untouched), reapplies all 96 migrations and loads the real
+and truncate guards stay untouched), reapplies all 98 migrations and loads the real
 S1–S7 dataset (including the six branch accounts and six branch commission settings) in
 one transaction; a wrong or missing confirmation refuses before any connection and leaves
 the database unchanged, and a failed reset or import rolls back as one transaction. The
@@ -247,7 +247,7 @@ It proves the round trip instead of asserting that two commands exist. One fixtu
 cycle installs the real dataset with `cmd/importer` into a fresh database — 7 places,
 81 catalog entries (76 batteries and 5 complementary products), 157 variants, 1,099
 balance rows, 486 branch prices, 76 wholesale prices, 1 provenance row, 7 accounts
-(account `1` and the six branch operators), 6 commission settings and 96 applied
+(account `1` and the six branch operators), 6 commission settings and 98 applied
 migrations — and then:
 
 1. takes a backup with `backup-database.sh` and requires a timestamped file, mode
@@ -401,7 +401,7 @@ What it seeds, in this order (the closing is last because it freezes the branch)
 7. ten retail sales in each sale branch (`SUC 1` and `SUC 2`, ids 2 and 3): eight
    batteries sold at the branch's suggested price with one physical unit per piece,
    unique serials (`DMO-A-0001`…, `DMO-B-0001`…), terms of 6/12/24 months and a
-   couple sold with no term, settled in cash, by card and mixed cash + transfer;
+   couple sold with no term, settled in cash, by cheque and mixed cash + transfer;
    plus two product-only sales per branch that include the distilled water
    (`"units": []`);
 8. two warranty returns over sold serials, one per branch: the factory rejects one

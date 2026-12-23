@@ -49,15 +49,16 @@ func soldAt(t *testing.T, e *env, branch, variantID, quantity int64, unit string
 	return soldIn(t, e, clerk(int(branch)), variantID, quantity, unit)
 }
 
-// cardSale settles one sale with a card, so the branch's drawer collects no cash: the money of
-// that sale was never in the till and a return of it has nothing to pay with (S3, S19).
-func cardSale(variantID, quantity int64, unit string) sales.CreateInput {
+// transferSale settles one sale by transfer, so the branch's drawer collects no cash: the
+// money of that sale was never in the till and a return of it has nothing to pay with (S3,
+// S19).
+func transferSale(variantID, quantity int64, unit string) sales.CreateInput {
 	total, err := sales.LineTotal(sales.Money(unit), quantity)
 	if err != nil {
 		panic("fixture sale amount is not canonical: " + err.Error())
 	}
 	return sales.CreateInput{
-		Payments: []sales.Payment{{Method: sales.PaymentCard, Amount: total}},
+		Payments: []sales.Payment{{Method: sales.PaymentTransfer, Amount: total}},
 		Customer: sales.Customer{Name: "Cliente Mostrador", Phone: "700-00000", Document: "V-123"},
 		Lines: []sales.LineInput{{VariantID: variantID, Quantity: quantity,
 			UnitPrice: sales.Money(unit), Units: units(quantity, months(6))}},
@@ -686,16 +687,16 @@ func TestSaleReturnRefusesASaleIssuedBeforeTheSoldUnits(t *testing.T) {
 
 // TestSaleReturnIsBoundedByTheDrawer pins S3 and S19: the money of a return leaves the drawer of
 // the open period, and a return the till cannot pay is refused with its own class, so a sale
-// settled by card is not returnable until the branch records the cash it pays with.
+// settled by transfer is not returnable until the branch records the cash it pays with.
 func TestSaleReturnIsBoundedByTheDrawer(t *testing.T) {
 	e := fixture(t)
 	e.price(t, e.entryOf(t, 1), "85000", "96000", 2)
-	card, err := e.store.Create(e.ctx, clerk(2), cardSale(1, 1, "85000.00"))
+	sold, err := e.store.Create(e.ctx, clerk(2), transferSale(1, 1, "85000.00"))
 	if err != nil {
-		t.Fatalf("a card sale must be admitted: %v", err)
+		t.Fatalf("a transfer sale must be admitted: %v", err)
 	}
 	before := e.returnsSnapshot(t)
-	if _, err := e.store.Cancel(e.ctx, clerk(2), card.ID, returnKey(), reason); !errors.Is(err, sales.ErrDrawerInsufficient) {
+	if _, err := e.store.Cancel(e.ctx, clerk(2), sold.ID, returnKey(), reason); !errors.Is(err, sales.ErrDrawerInsufficient) {
 		t.Fatalf("a till that cannot pay must refuse the return as the drawer's own refusal: %v", err)
 	}
 	if e.returnsSnapshot(t) != before {
@@ -704,13 +705,13 @@ func TestSaleReturnIsBoundedByTheDrawer(t *testing.T) {
 	// The branch records the cash of its till, and then the same return is admitted: the bound
 	// is the drawer's and no exception of the return (S19).
 	e.fund(t, 2, "100000.00")
-	if _, err := e.store.Cancel(e.ctx, clerk(2), card.ID, returnKey(), reason); err != nil {
+	if _, err := e.store.Cancel(e.ctx, clerk(2), sold.ID, returnKey(), reason); err != nil {
 		t.Fatalf("the funded till must pay the return: %v", err)
 	}
 }
 
 // TestSaleReturnComesBackAsCashWhateverPaidIt pins S3 for every method the counter admits: a sale
-// settled in cash, by card, by transfer, by QR or by a mix of them comes back as cash out of the
+// settled in cash, by transfer, by cheque or by a mix of them comes back as cash out of the
 // drawer, for the whole amount the document states. The method of the sale never decides how the
 // money returns -- there is no credit note and none is created -- so the drawer is what pays it:
 // the sale's own electronic columns buy nothing, and a till that does not hold the money refuses
@@ -734,19 +735,16 @@ func TestSaleReturnComesBackAsCashWhateverPaidIt(t *testing.T) {
 	}{
 		"cash": {payments: []sales.Payment{{Method: sales.PaymentCash, Amount: amount}},
 			recorded: "cash", drawerBefore: amount, refused: false, till: "", drawerAfter: "0.00"},
-		"card": {payments: []sales.Payment{{Method: sales.PaymentCard, Amount: amount}},
-			recorded: "card", drawerBefore: "0.00", refused: true, till: "100000.00",
-			drawerAfter: "15000.00"},
 		"transfer": {payments: []sales.Payment{{Method: sales.PaymentTransfer, Amount: amount}},
 			recorded: "transfer", drawerBefore: "0.00", refused: true, till: "100000.00",
 			drawerAfter: "15000.00"},
-		"qr": {payments: []sales.Payment{{Method: sales.PaymentQR, Amount: amount}},
-			recorded: "qr", drawerBefore: "0.00", refused: true, till: "100000.00",
+		"cheque": {payments: []sales.Payment{{Method: sales.PaymentCheque, Amount: amount}},
+			recorded: "cheque", drawerBefore: "0.00", refused: true, till: "100000.00",
 			drawerAfter: "15000.00"},
 		"mixed": {payments: []sales.Payment{
-			// A mixed sale with no cash leg at all: the counter collected it by card and by
+			// A mixed sale with no cash leg at all: the counter collected it by cheque and by
 			// transfer, so the drawer of this branch holds nothing of it.
-			{Method: sales.PaymentCard, Amount: "40000.00"},
+			{Method: sales.PaymentCheque, Amount: "40000.00"},
 			{Method: sales.PaymentTransfer, Amount: "45000.00"}},
 			recorded: "mixed", drawerBefore: "0.00", refused: true, till: "100000.00",
 			drawerAfter: "15000.00"},
@@ -795,7 +793,7 @@ func TestSaleReturnComesBackAsCashWhateverPaidIt(t *testing.T) {
 				t.Fatalf("the document must state the money it pays: %+v", refunded)
 			}
 			// S3: one movement of the till's book, of the return's own kind, for the whole amount,
-			// naming the sale. Nothing else was written: no cash-back by card, transfer or QR.
+			// naming the sale. Nothing else was written: no cash-back by transfer, cheque or cash.
 			want := []movement{}
 			if tc.till != "" {
 				want = append(want, movement{Kind: "aporte", Amount: tc.till})

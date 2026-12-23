@@ -122,18 +122,18 @@ const (
 	maxCents = int64(999_999_999_999)
 )
 
-// The three methods a collection states. A collection is one payment, so the vocabulary has
-// no `mixed`: a settlement of several methods is the point of sale's, never a collection's.
+// The two methods a collection states. A collection is one payment, so the vocabulary has
+// no `mixed` and no retired card: a settlement of several methods is the point of sale's,
+// never a collection's.
 const (
 	MethodCash     = "cash"
-	MethodCard     = "card"
 	MethodTransfer = "transfer"
 )
 
-// ValidMethod admits the three methods of the product and nothing else.
+// ValidMethod admits the two methods of the product and nothing else.
 func ValidMethod(method string) bool {
 	switch method {
-	case MethodCash, MethodCard, MethodTransfer:
+	case MethodCash, MethodTransfer:
 		return true
 	}
 	return false
@@ -346,7 +346,7 @@ func CanonicalMotive(motive string) (string, error) {
 }
 
 // CanonicalCollect decides one payment: an amount greater than zero, canonical to the cent,
-// and one of the three methods the product names. `mixed` is not a collection (S10).
+// and one of the two methods the product names. `card` and `mixed` are not collections (S10).
 func CanonicalCollect(in CollectInput) (CollectInput, error) {
 	amount, err := ParseMoney(string(in.Amount))
 	if err != nil {
@@ -361,7 +361,7 @@ func CanonicalCollect(in CollectInput) (CollectInput, error) {
 	return CollectInput{Amount: amount, Method: in.Method}, nil
 }
 
-// ValidSaleQuery admits the history's own filter: the frozen page, one of the three admitted
+// ValidSaleQuery admits the history's own filter: the frozen page, one of the admitted
 // page sizes and an optional business that is a positive identity when it is stated.
 func ValidSaleQuery(q SaleQuery) bool {
 	return q.BusinessID >= 0 && ValidPage(q.Page, q.PageSize)

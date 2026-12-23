@@ -103,7 +103,7 @@ export const posCustomerDocumentMessage = 'Escribí el documento del cliente: la
 export const posWarrantyCustomerMessage = 'La garantía exige el nombre, el teléfono y el documento del cliente.';
 export const posNoCustomerMessage = 'Una venta sin baterías no lleva garantía: no pide ningún dato del cliente.';
 export const posCustomerTextMessage = 'El teléfono y el documento llevan como máximo 40 caracteres.';
-export const posPaymentMethodMessage = 'El mostrador cobra en efectivo, por transferencia o por QR.';
+export const posPaymentMethodMessage = 'El mostrador cobra en efectivo, por transferencia o por cheque.';
 
 export const posMissingMessage = (cents: bigint): string => `Faltan ${formatMoney(cents)} para cubrir el total.`;
 export const posExcessMessage = (cents: bigint): string => `Sobran ${formatMoney(cents)}: la suma no puede superar el total.`;
@@ -375,19 +375,17 @@ export function cartCount(cart: readonly CartLine[]): number {
 // ---------------------------------------------------------------------------------
 
 /**
- * The methods the counter offers: cash, transfer and the QR the branch collects
- * electronically. The contract admits card as well, but the counter has no card field, so a
- * card is not a way to charge here. QR is its own amount and never part of the cash: that
- * money does not exist in the drawer (S13).
+ * The methods the counter offers and the sale contract admits: cash, transfer and cheque.
+ * Cheque is its own amount and never part of the cash: that money does not exist in the drawer (S1).
  */
-export type CounterPaymentMethod = 'cash' | 'transfer' | 'qr';
-export const counterPaymentMethods: readonly CounterPaymentMethod[] = ['cash', 'transfer', 'qr'];
+export type CounterPaymentMethod = 'cash' | 'transfer' | 'cheque';
+export const counterPaymentMethods: readonly CounterPaymentMethod[] = ['cash', 'transfer', 'cheque'];
 
 const methodNames: Record<string, string> = {
-  cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', qr: 'QR', mixed: 'Mixto',
+  cash: 'Efectivo', transfer: 'Transferencia', cheque: 'Cheque', mixed: 'Mixto',
 };
 const methodNouns: Record<string, string> = {
-  cash: 'efectivo', card: 'tarjeta', transfer: 'transferencia', qr: 'QR',
+  cash: 'efectivo', transfer: 'transferencia', cheque: 'cheque',
 };
 
 export function paymentLabel(method: string): string {
@@ -396,27 +394,27 @@ export function paymentLabel(method: string): string {
 
 /**
  * The settlement of one sale: exactly one amount per offered method. Cash and transfer are
- * always present; QR is the electronic money the counter collects, and a surface that does
- * not collect it (a purchase, which is paid in cash or by transfer) leaves it absent, so its
- * settlement keeps the two sides it always had.
+ * always present; cheque is the money the counter collects and never part of the cash, and a
+ * surface that does not collect it (a purchase, which is paid in cash or by transfer) leaves
+ * it absent, so its settlement keeps the two sides it always had.
  */
 export interface PaymentSplit {
   readonly cash_cents: bigint;
   readonly transfer_cents: bigint;
-  readonly qr_cents?: bigint;
+  readonly cheque_cents?: bigint;
 }
 
 /** The amount field of each offered method, so no method is ever read from the wrong one. */
 const splitFields: Record<CounterPaymentMethod, keyof PaymentSplit> = {
-  cash: 'cash_cents', transfer: 'transfer_cents', qr: 'qr_cents',
+  cash: 'cash_cents', transfer: 'transfer_cents', cheque: 'cheque_cents',
 };
 
 export const emptyPayments: PaymentSplit = Object.freeze({
-  cash_cents: 0n, transfer_cents: 0n, qr_cents: 0n,
+  cash_cents: 0n, transfer_cents: 0n, cheque_cents: 0n,
 });
 
 function isCounterMethod(method: string): method is CounterPaymentMethod {
-  return method === 'cash' || method === 'transfer' || method === 'qr';
+  return method === 'cash' || method === 'transfer' || method === 'cheque';
 }
 
 export function paymentAmount(split: PaymentSplit, method: CounterPaymentMethod): bigint {
@@ -471,7 +469,7 @@ export function moneySumMessage(total: bigint, split: PaymentSplit): string {
 /**
  * The `Resto` shortcut: fills the open amount into the first offered method that holds
  * nothing. When every offered method already holds money it guesses nothing and answers
- * null, so a QR amount is never invented by the shortcut.
+ * null, so a cheque amount is never invented by the shortcut.
  */
 export function fillRemaining(split: PaymentSplit, total: bigint): PaymentSplit | null {
   const open = total - paymentsTotal(split);

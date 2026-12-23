@@ -280,7 +280,7 @@ export interface CollectionRecord {
   readonly id: number;
   readonly sale_id: number;
   readonly amount: string;
-  readonly method: 'cash' | 'card' | 'transfer';
+  readonly method: 'cash' | 'transfer';
   readonly collected_at: string;
   readonly registered_by_account_id: number;
 }
@@ -339,7 +339,7 @@ export async function arrangeSale(session: Session, draft: SaleIssueDraft): Prom
 
 /** Una entrega de plata contra una venta nombrada: el arreglo del cobro y de la deuda. */
 export async function arrangeCollection(session: Session, saleId: number,
-  payment: { readonly amount: string; readonly method: 'cash' | 'card' | 'transfer' }): Promise<CollectionRecord> {
+  payment: { readonly amount: string; readonly method: 'cash' | 'transfer' }): Promise<CollectionRecord> {
   return send<CollectionRecord>(session, 'post', `/api/wholesale/sales/${saleId}/collections`, payment, 201);
 }
 
