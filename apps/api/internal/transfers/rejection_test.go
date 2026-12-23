@@ -100,6 +100,7 @@ func a03WholeOutcomes(t *testing.T) {
 			in := input()
 			in.Kind, in.CounterpartyID = flow.kind, flow.counterparty
 			original := create(t, ctx, s, 2, in).Request
+			hold := flow.kind == transfers.RequestStock && flow.counterparty == 1
 			// Preserve actual owned reservations as well as independent holds.
 			other := in
 			other.RetryKey = "a03-other-approved-key-0002"
@@ -110,6 +111,7 @@ func a03WholeOutcomes(t *testing.T) {
 			a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=reserved+1 WHERE location_id=$1 AND variant_id IN(1,2)", original.Origin.ID)
 			immutable := a01Original(t, ctx, p, original.ID)
 			stock := a03StockSnapshot(t, ctx, p)
+			stockRows := stocks(t, ctx, p)
 			// A connection-local tracer sees application SQL only. Deferred
 			// database guards remain enabled and may inspect stock internally.
 			traced, probe, _ := a02Gated(t, ctx, p, "inventory", false)
@@ -131,7 +133,17 @@ func a03WholeOutcomes(t *testing.T) {
 			if !reflect.DeepEqual(t10BusinessRequest(got), t10BusinessRequest(want)) || decision != original.Approver.ID || decided.Before(original.CreatedAt) || a01Original(t, ctx, p, original.ID) != immutable {
 				t.Fatal("rejection did not preserve full immutable payload and server outcome")
 			}
-			if a03StockSnapshot(t, ctx, p) != stock {
+			if hold {
+				if !reflect.DeepEqual(stocks(t, ctx, p), holdStock(stockRows, original.Origin.ID, holdLines(original.Items), false)) {
+					t.Fatal("warehouse rejection did not release only its creation hold")
+				}
+				var exact bool
+				if p.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(a.released_at=r.decided_at AND a.consumed_at IS NULL)
+ FROM transfer_request_allocations a JOIN transfer_requests r ON r.id=a.request_id WHERE r.id=$1`, original.ID).Scan(&exact) != nil || !exact ||
+					holdScalar(t, ctx, p, `SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1 AND released_at IS NULL AND consumed_at IS NULL`, owned.ID) != 2 {
+					t.Fatal("warehouse rejection did not release only its own allocation history")
+				}
+			} else if a03StockSnapshot(t, ctx, p) != stock {
 				t.Fatal("rejection changed balances, independent holds or owned allocations")
 			}
 			terminal := outcomeSnapshot(t, ctx, p)
@@ -172,23 +184,24 @@ func a03UnavailableStock(t *testing.T) {
 	for _, tc := range []struct {
 		name, query string
 	}{
-		{"exhausted", "UPDATE inventory_balances SET reserved=existing WHERE location_id=1 AND variant_id IN(1,2)"},
-		{"missing", "DELETE FROM inventory_balances WHERE location_id=1 AND variant_id=2"},
+		{"exhausted", "UPDATE inventory_balances SET reserved=existing WHERE location_id=3 AND variant_id IN(1,2)"},
+		{"missing", "DELETE FROM inventory_balances WHERE location_id=3 AND variant_id=2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, p, s := fixture(t)
 			in := input()
+			in.CounterpartyID = 3
 			r := create(t, ctx, s, 2, in).Request
 			a01Exec(t, ctx, p, tc.query)
 			before := a03StockSnapshot(t, ctx, p)
 			traced, probe, _ := a02Gated(t, ctx, p, "inventory", false)
-			got, err := traced.Reject(ctx, actor(1), r.ID)
+			got, err := traced.Reject(ctx, actor(r.Approver.ID), r.ID)
 			if err != nil || got.Status != "rejected" || len(probe.arrived) != 0 {
 				t.Fatal("Pending rejection required application stock availability")
 			}
 			terminal := outcomeSnapshot(t, ctx, p)
 			retryStore, retryProbe, _ := a02Gated(t, ctx, p, "inventory", false)
-			retry, err := retryStore.Reject(ctx, actor(1), r.ID)
+			retry, err := retryStore.Reject(ctx, actor(r.Approver.ID), r.ID)
 			if err != nil || !reflect.DeepEqual(retry, got) || len(retryProbe.arrived) != 0 {
 				t.Fatal("Rejected retry required stock or changed result")
 			}

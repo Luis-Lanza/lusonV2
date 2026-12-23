@@ -118,6 +118,19 @@ func assigned(actor auth.Identity) bool {
 // Validate derives direction only from the trusted authenticated identity. It
 // rejects duplicate variants before sorting a copy, never modifies the cart,
 // and never adds quantities across lines (their sum could overflow int64).
+// pendingWarehouseHold is the one direction whose origin is the Almacén while
+// the request is still pending: a branch asks the warehouse for stock. It owns
+// its active reservation before approval; every other direction reserves later.
+func pendingWarehouseHold(kind Kind, origin int) bool {
+	return kind == RequestStock && origin == 1
+}
+
+// reservesAtCreation reports whether creation itself owns the whole cart's
+// reservation: direct shipments and pending warehouse requests.
+func reservesAtCreation(kind Kind, origin int) bool {
+	return kind == DirectShipment || pendingWarehouseHold(kind, origin)
+}
+
 func Validate(actor auth.Identity, input CreateInput) (Intent, error) {
 	if !assigned(actor) {
 		return Intent{}, ErrForbidden

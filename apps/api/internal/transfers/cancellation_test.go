@@ -48,9 +48,10 @@ func TestC01CancellationStore(t *testing.T) {
 				if !reflect.DeepEqual(t10BusinessRequest(restored), t10BusinessRequest(original)) {
 					t.Fatal("cancellation changed immutable payload or original approval history")
 				}
+				hold := flow.kind == transfers.RequestStock && flow.counterparty == 1
 				for i := range before {
 					for _, item := range got.Items {
-						if approved && before[i].Location == got.Origin.ID && int64(before[i].Variant) == int64(item.VariantID) {
+						if (approved || hold) && before[i].Location == got.Origin.ID && int64(before[i].Variant) == int64(item.VariantID) {
 							before[i].Reserved -= item.Quantity
 							before[i].Available += item.Quantity
 						}

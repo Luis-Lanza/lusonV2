@@ -40,14 +40,19 @@ func TestW01DirectShipmentConcurrency(t *testing.T) {
 			in.Items = []transfers.Line{{VariantID: 2, Quantity: 13}, {VariantID: 1, Quantity: 10}}
 			other := in
 			other.Items = []transfers.Line{{VariantID: 1, Quantity: 10}, {VariantID: 2, Quantity: 13}}
+			interaction := mode == "direct_before_approval" || mode == "approval_before_direct"
 			var pending transfers.Request
-			if mode == "direct_before_approval" || mode == "approval_before_direct" {
+			if interaction {
 				branch := in
 				branch.Kind, branch.CounterpartyID = transfers.RequestStock, 1
 				pending = create(t, ctx, s, 2, branch).Request
 			}
 			before := stocks(t, ctx, p)
-			winner, gate, release := a02Gated(t, ctx, p, "ORDER BY b.variant_id FOR UPDATE OF b", true)
+			gateMatch := "ORDER BY b.variant_id FOR UPDATE OF b"
+			if mode == "approval_before_direct" {
+				gateMatch = "UPDATE transfer_requests SET status="
+			}
+			winner, gate, release := a02Gated(t, ctx, p, gateMatch, true)
 			loser, waiting, _ := a02Gated(t, ctx, p, "pg_advisory_xact_lock(714025,1)", false)
 			if mode == "direct_competitors" {
 				other.RetryKey = "w01-competing-direct-02"
@@ -71,37 +76,56 @@ func TestW01DirectShipmentConcurrency(t *testing.T) {
 			}
 			a01Wait(t, ctx, p, a02Arrived(t, ctx, waiting), "advisory")
 			release()
-			var won transfers.Request
-			if firstApproval != nil {
-				r := a02Receive(t, ctx, firstApproval)
-				if r.err != nil {
-					t.Fatal("winning approval failed")
-				}
-				won = r.request
-			} else {
-				r := w01Receive(t, ctx, firstDirect)
-				if r.err != nil || r.result.Replayed {
-					t.Fatal("winning direct creation failed")
-				}
-				won = r.result.Request
-			}
-			if secondApproval != nil {
-				r := a02Receive(t, ctx, secondApproval)
-				a02Error(t, r.request, r.err, transfers.ErrInsufficientStock)
-			} else {
-				r := w01Receive(t, ctx, secondDirect)
-				if mode == "duplicate_key" {
-					if r.err != nil || !r.result.Replayed || !reflect.DeepEqual(r.result.Request, won) {
-						t.Fatal("same-key creation did not replay the winner")
+			if interaction {
+				var approved transfers.Request
+				var direct w01CreateReply
+				if mode == "direct_before_approval" {
+					direct = w01Receive(t, ctx, firstDirect)
+					r := a02Receive(t, ctx, secondApproval)
+					if r.err != nil || r.request.Status != "approved" {
+						t.Fatal("approval of the creation hold failed", r.err)
 					}
+					approved = r.request
 				} else {
-					want := transfers.ErrInsufficientStock
-					if mode == "changed_key_payload" {
-						want = transfers.ErrRetryConflict
+					r := a02Receive(t, ctx, firstApproval)
+					if r.err != nil || r.request.Status != "approved" {
+						t.Fatal("winning approval failed", r.err)
 					}
-					if !errors.Is(r.err, want) || !reflect.DeepEqual(r.result, transfers.CreateResult{}) {
-						t.Fatal("competing creation returned wrong failure or partial record")
-					}
+					approved = r.request
+					direct = w01Receive(t, ctx, secondDirect)
+				}
+				if !errors.Is(direct.err, transfers.ErrInsufficientStock) || !reflect.DeepEqual(direct.result, transfers.CreateResult{}) {
+					t.Fatal("direct creation did not respect the pending warehouse hold", direct.err)
+				}
+				if !reflect.DeepEqual(before, stocks(t, ctx, p)) ||
+					scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_allocations") != 2 ||
+					scalar(t, ctx, p, "SELECT count(*) FROM transfer_requests WHERE status='approved'") != 1 {
+					t.Fatal("serialized approval/direct interaction oversubscribed stock or duplicated ownership")
+				}
+				got, err := s.Get(ctx, actor(2), pending.ID)
+				if err != nil || !reflect.DeepEqual(got, approved) {
+					t.Fatal("winning warehouse approval changed persisted branch history")
+				}
+				return
+			}
+			var won transfers.Request
+			r := w01Receive(t, ctx, firstDirect)
+			if r.err != nil || r.result.Replayed {
+				t.Fatal("winning direct creation failed")
+			}
+			won = r.result.Request
+			r2 := w01Receive(t, ctx, secondDirect)
+			if mode == "duplicate_key" {
+				if r2.err != nil || !r2.result.Replayed || !reflect.DeepEqual(r2.result.Request, won) {
+					t.Fatal("same-key creation did not replay the winner")
+				}
+			} else {
+				want := transfers.ErrInsufficientStock
+				if mode == "changed_key_payload" {
+					want = transfers.ErrRetryConflict
+				}
+				if !errors.Is(r2.err, want) || !reflect.DeepEqual(r2.result, transfers.CreateResult{}) {
+					t.Fatal("competing creation returned wrong failure or partial record")
 				}
 			}
 			for i := range before {
@@ -114,12 +138,6 @@ func TestW01DirectShipmentConcurrency(t *testing.T) {
 			}
 			if !reflect.DeepEqual(before, stocks(t, ctx, p)) || scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_allocations") != 2 || scalar(t, ctx, p, "SELECT count(*) FROM transfer_requests WHERE status='approved'") != 1 {
 				t.Fatal("serialized consumers oversubscribed stock or duplicated owned reservations")
-			}
-			if mode == "direct_before_approval" {
-				got, err := s.Get(ctx, actor(2), pending.ID)
-				if err != nil || !reflect.DeepEqual(got, pending) {
-					t.Fatal("losing approval changed Pending branch history")
-				}
 			}
 		})
 	}

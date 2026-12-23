@@ -40,7 +40,7 @@ func TestA03RejectionConcurrency(t *testing.T) {
 func a03SameRequest(t *testing.T) {
 	ctx, p, s := fixture(t)
 	r := create(t, ctx, s, 2, input()).Request
-	stock := a03StockSnapshot(t, ctx, p)
+	stock := stocks(t, ctx, p)
 	winner, gate, release := a02Gated(t, ctx, p, "UPDATE transfer_requests SET status='rejected'", true)
 	loser, waiting, _ := a02Gated(t, ctx, p, "pg_advisory_xact_lock(714025,1)", false)
 	one := a03Start(ctx, winner, r.ID)
@@ -75,8 +75,14 @@ func a03SameRequest(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, first.request) || outcomeSnapshot(t, ctx, p) != before {
 		t.Fatal("concurrent rejection outcome was not persisted identically")
 	}
-	if a03StockSnapshot(t, ctx, p) != stock || scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_allocations") != 0 {
-		t.Fatal("concurrent rejection changed stock or created allocations")
+	if !reflect.DeepEqual(stocks(t, ctx, p), holdStock(stock, r.Origin.ID, holdLines(r.Items), false)) {
+		t.Fatal("concurrent rejection did not release the warehouse hold exactly once")
+	}
+	var exact bool
+	if p.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(a.released_at=rr.decided_at AND a.consumed_at IS NULL)
+ FROM transfer_request_allocations a JOIN transfer_requests rr ON rr.id=a.request_id WHERE rr.id=$1`, r.ID).Scan(&exact) != nil || !exact ||
+		scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_allocations") != 2 {
+		t.Fatal("concurrent rejection duplicated release or lost allocation history")
 	}
 	a01Invariant(t, ctx, p)
 }
@@ -148,6 +154,16 @@ func a03DecisionRace(t *testing.T, approvalFirst bool) {
 		t.Fatal("first actual domain decision did not win")
 	}
 	a02Error(t, second.request, second.err, transfers.ErrDecisionConflict)
+	if approvalFirst {
+		// Warehouse approval keeps the creation hold without a second reservation.
+		wantAllocations = allocations
+		wantStock = stock
+	} else {
+		// Warehouse rejection releases only the request's creation hold; the
+		// released allocation rows remain as history.
+		wantStock = holdStock(stock, r.Origin.ID, holdLines(r.Items), false)
+		wantAllocations = allocations
+	}
 	if !reflect.DeepEqual(stocks(t, ctx, p), wantStock) || scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_allocations") != wantAllocations {
 		t.Fatal("decision race changed independent holds or left partial reservations")
 	}

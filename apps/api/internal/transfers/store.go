@@ -47,8 +47,10 @@ func retryLock(creator int, key string) int64 {
 
 // Create serializes only this actor/key, then checks replay before acquiring
 // stock locks. Every selected source row is locked in ascending variant order.
-// Branch Pending writes no balances. Direct creation reserves the complete cart
-// under the same integrity-before-row lock order as approval/dispatch/cancel.
+// Pending branch requests to a branch or warehouse write no balances; a pending
+// request_stock to the Almacén reserves its complete cart at creation, like a
+// direct shipment, under the same integrity-before-row lock order as
+// approval/dispatch/cancel.
 func (s *Store) Create(ctx context.Context, actor auth.Identity, input CreateInput) (CreateResult, error) {
 	if ctx == nil || s == nil || s.pool == nil {
 		return CreateResult{}, ErrUnavailable
@@ -105,7 +107,7 @@ func (s *Store) Create(ctx context.Context, actor auth.Identity, input CreateInp
 		if mixed {
 			return CreateResult{}, ErrInvalid
 		}
-		if n.Kind == DirectShipment {
+		if reservesAtCreation(n.Kind, n.OriginID) {
 			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(714025,1)"); err != nil {
 				return CreateResult{}, fail(ctx)
 			}
@@ -157,14 +159,18 @@ func (s *Store) Create(ctx context.Context, actor auth.Identity, input CreateInp
 			if _, err := tx.Exec(ctx, "INSERT INTO transfer_request_items(request_id,variant_id,quantity) VALUES($1,$2,$3)", id, int32(line.VariantID), line.Quantity); err != nil {
 				return CreateResult{}, fail(ctx)
 			}
-			if n.Kind == DirectShipment {
+			if reservesAtCreation(n.Kind, n.OriginID) {
 				// Whole-cart availability was checked before any writes. Each
 				// addition is bounded by existing stock, not a summed cart total.
 				tag, err := tx.Exec(ctx, "UPDATE inventory_balances SET reserved=reserved+$3 WHERE location_id=$1 AND variant_id=$2", n.OriginID, int32(line.VariantID), line.Quantity)
 				if err != nil || tag.RowsAffected() != 1 {
 					return CreateResult{}, fail(ctx)
 				}
-				if _, err := tx.Exec(ctx, "INSERT INTO transfer_request_allocations(request_id,variant_id,quantity) VALUES($1,$2,$3)", id, int32(line.VariantID), line.Quantity); err != nil {
+				if n.Kind == DirectShipment {
+					if _, err := tx.Exec(ctx, "INSERT INTO transfer_request_allocations(request_id,variant_id,quantity) VALUES($1,$2,$3)", id, int32(line.VariantID), line.Quantity); err != nil {
+						return CreateResult{}, fail(ctx)
+					}
+				} else if _, err := tx.Exec(ctx, "INSERT INTO transfer_request_allocations(request_id,variant_id,origin_location_id,quantity) VALUES($1,$2,$3,$4)", id, int32(line.VariantID), n.OriginID, line.Quantity); err != nil {
 					return CreateResult{}, fail(ctx)
 				}
 			}

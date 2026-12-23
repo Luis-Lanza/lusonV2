@@ -43,8 +43,14 @@ func fenceDecision(t *testing.T, f *transferHTTPFixture, id, status string) {
 		}
 	}
 	exec("SELECT pg_advisory_xact_lock(714025,1)")
+	var kind string
+	var origin int
+	if tx.QueryRow(f.ctx, "SELECT kind,origin_location_id FROM transfer_requests WHERE id=$1", id).Scan(&kind, &origin) != nil {
+		t.Fatal("guarded outcome direction lookup failed")
+	}
+	hold := kind == "request_stock" && origin == 1
 	expectedStock := f.baseline
-	if status == "approved" {
+	if status == "approved" && !hold {
 		if tx.QueryRow(f.ctx, `SELECT jsonb_agg(to_jsonb(b)||jsonb_build_object('reserved',b.reserved+coalesce(i.quantity,0),'available',b.available-coalesce(i.quantity,0)) ORDER BY b.location_id,b.variant_id)::text
  FROM inventory_balances b LEFT JOIN (SELECT i.* FROM transfer_request_items i JOIN transfer_requests r ON r.id=i.request_id WHERE i.request_id=$1) i
  ON b.variant_id=i.variant_id AND b.location_id=(SELECT origin_location_id FROM transfer_requests WHERE id=$1)`, id).Scan(&expectedStock) != nil {
@@ -56,19 +62,47 @@ func fenceDecision(t *testing.T, f *transferHTTPFixture, id, status string) {
  FROM transfer_request_items i JOIN transfer_requests r ON r.id=i.request_id
  WHERE i.request_id=$1 AND b.location_id=r.origin_location_id AND b.variant_id=i.variant_id`, id)
 	}
+	if hold && status == "rejected" {
+		if tx.QueryRow(f.ctx, `SELECT jsonb_agg(to_jsonb(b)||jsonb_build_object('reserved',b.reserved-coalesce(i.quantity,0),'available',b.available+coalesce(i.quantity,0)) ORDER BY b.location_id,b.variant_id)::text
+ FROM inventory_balances b LEFT JOIN (SELECT i.* FROM transfer_request_items i JOIN transfer_requests r ON r.id=i.request_id WHERE i.request_id=$1) i
+ ON b.variant_id=i.variant_id AND b.location_id=(SELECT origin_location_id FROM transfer_requests WHERE id=$1)`, id).Scan(&expectedStock) != nil {
+			t.Fatal("expected pending hold release snapshot failed")
+		}
+	}
 	exec("UPDATE transfer_requests SET status=$2 WHERE id=$1", id, status)
 	if tx.Commit(f.ctx) != nil {
 		t.Fatal("HTTP guarded outcome commit failed")
 	}
 	var exact bool
 	wantAllocations := 0
-	if status == "approved" {
+	if status == "approved" || hold {
 		wantAllocations = 2
 	}
-	if f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=$2 AND NOT EXISTS(
+	if hold {
+		if status == "approved" {
+			if f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=$2
+ AND bool_and(a.consumed_at IS NULL AND a.released_at IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_allocations a JOIN transfer_request_items i USING(request_id,variant_id)
+  WHERE a.request_id=$1 AND a.quantity<>i.quantity)
+ FROM transfer_request_allocations a WHERE a.request_id=$1`, id, wantAllocations).Scan(&exact) != nil || !exact {
+				t.Fatal("guarded hold approval changed active owned allocations")
+			}
+		} else {
+			if f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=$2
+ AND bool_and(a.released_at=r.decided_at AND a.consumed_at IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_allocations a JOIN transfer_request_items i USING(request_id,variant_id)
+  WHERE a.request_id=$1 AND a.quantity<>i.quantity)
+ FROM transfer_request_allocations a JOIN transfer_requests r ON r.id=a.request_id WHERE a.request_id=$1`, id, wantAllocations).Scan(&exact) != nil || !exact {
+				t.Fatal("guarded hold rejection did not release exact owned allocations")
+			}
+		}
+	} else if f.p.QueryRow(f.ctx, `SELECT (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=$2 AND NOT EXISTS(
  SELECT 1 FROM transfer_request_allocations a JOIN transfer_request_items i USING(request_id,variant_id)
- WHERE a.request_id=$1 AND a.quantity<>i.quantity)`, id, wantAllocations).Scan(&exact) != nil || !exact || f.stock(t) != expectedStock {
-		t.Fatal("guarded decision changed unexpected stock or owned allocations")
+ WHERE a.request_id=$1 AND a.quantity<>i.quantity)`, id, wantAllocations).Scan(&exact) != nil || !exact {
+		t.Fatal("guarded decision changed unexpected owned allocations")
+	}
+	if f.stock(t) != expectedStock {
+		t.Fatal("guarded decision changed unexpected stock")
 	}
 	// Exact ownership and all 1099 expected balances are proved before reset.
 	f.baseline = expectedStock

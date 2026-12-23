@@ -10,8 +10,9 @@ import (
 )
 
 // Cancel seals a creator-owned Pending or Approved request before dispatch.
-// SQL owns the release of active reservations; the public API never edits stock
-// or deletes history. Authorization precedes even a read-only duplicate retry.
+// SQL owns the release of active reservations, including a pending request_stock
+// to the Almacén; the public API never edits stock or deletes history.
+// Authorization precedes even a read-only duplicate retry.
 func (s *Store) Cancel(ctx context.Context, actor auth.Identity, id int64) (Request, error) {
 	if ctx == nil || s == nil || s.pool == nil {
 		return Request{}, ErrUnavailable
@@ -62,8 +63,9 @@ func (s *Store) Cancel(ctx context.Context, actor auth.Identity, id int64) (Requ
 		}
 		return r, nil
 	case "pending", "approved":
-		// The transition locks source balances sorted, then releases only its
-		// own complete active allocations without deducting physical stock.
+		// The transition releases the pending warehouse hold or an approved
+		// request's own complete active allocations without deducting physical
+		// stock; other pending directions own nothing to release.
 	default:
 		return Request{}, ErrDecisionConflict
 	}

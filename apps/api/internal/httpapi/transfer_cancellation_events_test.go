@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"testing"
 )
 
@@ -87,17 +88,40 @@ func TestC01CancellationEvents(t *testing.T) {
 			if approved {
 				proof(w)
 			} else {
-				f.unchanged(t)
+				expected := f.balanceRows(t, f.baseline)
+				for _, item := range original.Items {
+					quantity, err := strconv.ParseInt(item.Quantity, 10, 64)
+					if err != nil || quantity <= 0 {
+						t.Fatal("pending cancellation quantity not canonical")
+					}
+					for i := range expected {
+						if expected[i].LocationID == original.OriginLocationID && expected[i].VariantID == item.VariantID {
+							expected[i].Reserved -= quantity
+							expected[i].Available += quantity
+						}
+					}
+				}
+				if !reflect.DeepEqual(expected, f.balanceRows(t, f.stock(t))) {
+					t.Fatal("pending warehouse cancellation did not release its hold exactly")
+				}
+				var exact bool
+				if f.p.QueryRow(f.ctx, `SELECT
+ (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=(SELECT count(*) FROM transfer_request_items WHERE request_id=$1)
+ AND bool_and(a.released_at=r.cancelled_at AND a.consumed_at IS NULL AND a.origin_location_id=r.origin_location_id)
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_items i LEFT JOIN transfer_request_allocations a
+  ON a.request_id=i.request_id AND a.variant_id=i.variant_id
+  WHERE i.request_id=$1 AND (a.request_id IS NULL OR a.quantity<>i.quantity))
+ FROM transfer_request_allocations a JOIN transfer_requests r ON r.id=a.request_id
+ WHERE a.request_id=$1`, original.ID).Scan(&exact) != nil || !exact {
+					t.Fatal("pending warehouse cancellation did not retain released allocations")
+				}
+				f.baseline = f.stock(t)
 			}
 			want := transferObject(t, w, 200)
 			cancellationMetadata(t, f, original.ID, want, 2)
-			expected := [][]string{{"transfers"}, {"transfers"}, nil}
-			payloads := []string{"transfers:1", "transfers:2"}
-			if approved {
-				revisions[0] += 2
-				expected = [][]string{{"inventory", "transfers"}, {"inventory", "transfers"}, {"inventory"}}
-				payloads = append([]string{"inventory:0"}, payloads...)
-			}
+			expected := [][]string{{"inventory", "transfers"}, {"inventory", "transfers"}, {"inventory"}}
+			payloads := []string{"inventory:0", "transfers:1", "transfers:2"}
+			revisions[0] += 2
 			revisions[1]++
 			revisions[2]++
 			for _, payload := range payloads {

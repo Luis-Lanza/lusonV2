@@ -9,7 +9,10 @@ import (
 )
 
 func TestRequiredActionListLifecyclePagination(t *testing.T) {
-	ctx, _, s := fixture(t)
+	ctx, p, s := fixture(t)
+	if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=100 WHERE location_id=1 AND variant_id=1"); err != nil {
+		t.Fatal("owned warehouse list stock setup failed")
+	}
 	var ids []int64
 	for i := 0; i < 3; i++ {
 		in := input()

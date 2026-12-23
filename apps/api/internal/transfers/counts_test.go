@@ -36,6 +36,9 @@ func TestA04CountsDependencies(t *testing.T) {
 
 func TestA04CountsStates(t *testing.T) {
 	ctx, p, s := fixture(t)
+	if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=200 WHERE location_id=1 AND variant_id IN(1,2)"); err != nil {
+		t.Fatal("owned counts stock setup failed")
+	}
 	check := func(want [3]transfers.Totals) {
 		t.Helper()
 		before := outcomeSnapshot(t, ctx, p)

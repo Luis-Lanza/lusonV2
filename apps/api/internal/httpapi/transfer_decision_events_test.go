@@ -167,8 +167,12 @@ func TestA04DecisionLive(t *testing.T) {
 				status := "rejected"
 				var expected [3][]string
 				var raw []string
+				hold := flow.kind == "request_stock" && flow.counterparty == 1
+				inventoryChanged := action == "approve" && !hold || action == "reject" && hold
 				if action == "approve" {
 					status = "approved"
+				}
+				if inventoryChanged {
 					revisions[0] += 2 // two actual changed balance rows, one coalesced hint
 					raw = append(raw, "inventory:0")
 					for i := range expected {
@@ -280,6 +284,9 @@ func TestA04DecisionLiveRefusals(t *testing.T) {
 				if mode == "later_item_shortage" && action == "reject" {
 					continue
 				}
+				if mode == "later_item_shortage" && flow.kind == "request_stock" && flow.counterparty == 1 {
+					continue // the hold already owns its reservation: approval never rechecks stock
+				}
 				t.Run(flow.name+"/"+action+"/"+mode, func(t *testing.T) {
 					env := eventFixture(t)
 					f := env.f
@@ -307,7 +314,11 @@ func TestA04DecisionLiveRefusals(t *testing.T) {
 						t.Cleanup(mutationServer.Close)
 						w := decisionNetwork(t, f, mutationServer, f.newRequest(original.ApproverLocationID, "POST", "/api/transfers/"+original.ID+"/"+action, "{}"))
 						expectTransferError(t, w, 503, "service_unavailable")
-						decisionFailureProof(t, f, g)
+						wantReloads := 2
+						if action == "approve" && flow.kind == "request_stock" && flow.counterparty == 1 {
+							wantReloads = 3
+						}
+						decisionFailureProof(t, f, g, wantReloads)
 						mutationServer.Close()
 					case "later_item_shortage":
 						w := decisionNetwork(t, f, server, f.newRequest(original.ApproverLocationID, "POST", "/api/transfers/"+original.ID+"/approve", "{}"))

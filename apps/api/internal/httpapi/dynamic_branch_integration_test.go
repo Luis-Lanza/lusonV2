@@ -144,7 +144,7 @@ func t8Lifecycle(t *testing.T, f *t5Fixture, creator, origin, destination string
 		t.Fatal("physical direction")
 	}
 	initialReservation := int64(0)
-	if kind == "direct_shipment" {
+	if kind == "direct_shipment" || (kind == "request_stock" && from == 1) {
 		initialReservation = 2
 	}
 	check(beforeOrigin, initialReservation, beforeDestination)
@@ -354,7 +354,11 @@ func TestT8NewBranchCancellation(t *testing.T) {
 			if r.Status != "pending" {
 				t.Fatal("cancellation request setup")
 			}
-			t8Stock(t, f, origin, originStock, 0)
+			createdReserved := int64(0)
+			if !approved && origin == 1 {
+				createdReserved = 2
+			}
+			t8Stock(t, f, origin, originStock, createdReserved)
 			t8Stock(t, f, destination, destinationStock, 0)
 			path := "/api/transfers/" + r.ID
 			if approved {

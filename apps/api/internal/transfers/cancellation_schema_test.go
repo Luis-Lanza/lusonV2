@@ -112,9 +112,6 @@ func TestC01CancellationSchemaGuards(t *testing.T) {
 				"UPDATE transfer_request_allocations SET released_at=statement_timestamp() WHERE request_id=$1",
 				"DELETE FROM transfer_request_allocations WHERE request_id=$1",
 			} {
-				if !approved && (query == "UPDATE transfer_request_allocations SET released_at=statement_timestamp() WHERE request_id=$1" || query == "DELETE FROM transfer_request_allocations WHERE request_id=$1") {
-					continue
-				}
 				if _, err := p.Exec(ctx, query, r.ID); !sqlState(err, "23514") {
 					t.Fatal("SQL cancellation tamper/bypass not refused with 23514", query)
 				}
@@ -122,17 +119,24 @@ func TestC01CancellationSchemaGuards(t *testing.T) {
 					t.Fatal("refused SQL changed lifecycle or inventory")
 				}
 			}
-			// Pending cannot acquire ownership then erase its obligation through
-			// cancellation in the same transaction; deferred guards use final rows.
+			// A non-hold Pending request cannot acquire ownership then erase its
+			// obligation through cancellation in the same transaction; deferred
+			// guards use final rows. The warehouse hold direction is released by
+			// the schema on that transition instead.
 			if !approved {
+				in := input()
+				in.CounterpartyID = 3
+				in.RetryKey = "cancellation-pending-branch-key"
+				branch := create(t, ctx, s, 2, in).Request
+				branchBefore := outcomeSnapshot(t, ctx, p)
 				tx := a01Begin(t, ctx, p)
-				a01Allocate(t, ctx, tx, r.ID, false)
-				a01Reserve(t, ctx, tx, r.ID)
-				a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='cancelled' WHERE id=$1", r.ID)
+				a01Allocate(t, ctx, tx, branch.ID, false)
+				a01Reserve(t, ctx, tx, branch.ID)
+				a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='cancelled' WHERE id=$1", branch.ID)
 				if !sqlState(tx.Commit(ctx), "23514") {
 					t.Fatal("cancelled Pending committed allocation ownership")
 				}
-				if outcomeSnapshot(t, ctx, p) != before {
+				if outcomeSnapshot(t, ctx, p) != branchBefore {
 					t.Fatal("deferred refusal left ownership or release")
 				}
 			}
@@ -156,15 +160,13 @@ func TestC01CancellationSchemaGuards(t *testing.T) {
 					t.Fatal("history refusal changed cancellation")
 				}
 			}
-			if approved {
-				for _, mutation := range []string{"released_at=NULL", "consumed_at=statement_timestamp()", "released_at=statement_timestamp()", "quantity=quantity+1"} {
-					if _, err := p.Exec(ctx, "UPDATE transfer_request_allocations SET "+mutation+" WHERE request_id=$1", r.ID); !sqlState(err, "23514") {
-						t.Fatal("released history mutation admitted")
-					}
+			for _, mutation := range []string{"released_at=NULL", "consumed_at=statement_timestamp()", "released_at=statement_timestamp()", "quantity=quantity+1"} {
+				if _, err := p.Exec(ctx, "UPDATE transfer_request_allocations SET "+mutation+" WHERE request_id=$1", r.ID); !sqlState(err, "23514") {
+					t.Fatal("released history mutation admitted")
 				}
-				if outcomeSnapshot(t, ctx, p) != settled {
-					t.Fatal("released history mutation changed state")
-				}
+			}
+			if outcomeSnapshot(t, ctx, p) != settled {
+				t.Fatal("released history mutation changed state")
 			}
 		})
 	}
@@ -220,9 +222,18 @@ func TestC01PendingCancellationSchema(t *testing.T) {
 			ctx, p, s := fixture(t)
 			in := input()
 			in.Kind, in.CounterpartyID = flow.kind, flow.counterparty
+			hold := flow.kind == transfers.RequestStock && flow.counterparty == 1
 			r := create(t, ctx, s, 2, in).Request
 			before := stocks(t, ctx, p)
-			t.Cleanup(func() { unchanged(t, before, stocks(t, ctx, p)) })
+			want := before
+			if hold {
+				want = holdStock(before, r.Origin.ID, holdLines(r.Items), false)
+			}
+			t.Cleanup(func() {
+				if !reflect.DeepEqual(stocks(t, ctx, p), want) {
+					t.Fatal("Pending cancellation changed unexpected inventory")
+				}
+			})
 
 			// Include original approval history in the immutable snapshot. A
 			// Pending cancellation must preserve its absence, not invent approval.
@@ -250,15 +261,31 @@ func TestC01PendingCancellationSchema(t *testing.T) {
  AND decision_location_id IS NULL AND decided_at IS NULL
  AND dispatch_location_id IS NULL AND dispatched_at IS NULL
  AND receipt_location_id IS NULL AND received_at IS NULL
- AND NOT EXISTS(SELECT 1 FROM transfer_request_allocations WHERE request_id=$1)
  FROM transfer_requests WHERE id=$1`, r.ID).Scan(&valid) != nil || !valid {
-				t.Fatal("Pending cancellation fabricated approval, dispatch, receipt or ownership")
+				t.Fatal("Pending cancellation fabricated approval, dispatch or receipt metadata")
+			}
+			if hold {
+				var released bool
+				if p.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(a.released_at=r.cancelled_at AND a.consumed_at IS NULL)
+ FROM transfer_request_allocations a JOIN transfer_requests r ON r.id=a.request_id WHERE r.id=$1`, r.ID).Scan(&released) != nil || !released {
+					t.Fatal("warehouse Pending cancellation did not retain exact released allocation history")
+				}
+			} else if func() int64 {
+				var n int64
+				if p.QueryRow(ctx, "SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1", r.ID).Scan(&n) != nil {
+					t.Fatal("allocation count failed")
+				}
+				return n
+			}() != 0 {
+				t.Fatal("non-hold Pending cancellation created allocation ownership")
 			}
 			var after string
 			if p.QueryRow(ctx, originalQuery, r.ID).Scan(&after) != nil || after != original {
 				t.Fatal("cancellation changed original request, items or approval history")
 			}
-			unchanged(t, before, stocks(t, ctx, p))
+			if !reflect.DeepEqual(stocks(t, ctx, p), want) {
+				t.Fatal("Pending cancellation changed unexpected inventory")
+			}
 		})
 	}
 }

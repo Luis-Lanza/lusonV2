@@ -266,6 +266,11 @@ func TestR03Events(t *testing.T) {
 			for _, i := range tc.affected {
 				expected[i] = []string{"transfers"}
 			}
+			if tc.kind == "request_stock" && tc.counterparty == 1 {
+				for i := range expected {
+					expected[i] = append(expected[i], "inventory")
+				}
+			}
 			eventBoundary(t, env, clients, expected)
 			replay := transferWireRecord(t, env.f.request(t, 2, "POST", "/api/transfers", body), 200)
 			if replay.ID != created.ID {

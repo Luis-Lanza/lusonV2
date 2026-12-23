@@ -65,9 +65,28 @@ func TestC01PendingCancellationHTTP(t *testing.T) {
 			var persisted bool
 			if f.p.QueryRow(f.ctx, `SELECT status='cancelled'
  AND decision_location_id IS NULL AND decided_at IS NULL
- AND NOT EXISTS(SELECT 1 FROM transfer_request_allocations WHERE request_id=$1)
  FROM transfer_requests WHERE id=$1`, id).Scan(&persisted) != nil || !persisted {
-				t.Fatal("HTTP cancellation was not persisted without approval or ownership")
+				t.Fatal("HTTP cancellation was not persisted without fabricated approval")
+			}
+			hold := flow.kind == "request_stock" && flow.counterparty == 1
+			if hold {
+				var released bool
+				if f.p.QueryRow(f.ctx, `SELECT
+ (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=(SELECT count(*) FROM transfer_request_items WHERE request_id=$1)
+ AND bool_and(a.released_at=r.cancelled_at AND a.consumed_at IS NULL AND a.origin_location_id=r.origin_location_id)
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_items i LEFT JOIN transfer_request_allocations a
+  ON a.request_id=i.request_id AND a.variant_id=i.variant_id
+  WHERE i.request_id=$1 AND (a.request_id IS NULL OR a.quantity<>i.quantity))
+ FROM transfer_request_allocations a JOIN transfer_requests r ON r.id=a.request_id
+ WHERE a.request_id=$1`, id).Scan(&released) != nil || !released {
+					t.Fatal("HTTP Pending warehouse cancellation did not retain exact released allocations")
+				}
+			}
+			if !hold {
+				var empty bool
+				if f.p.QueryRow(f.ctx, "SELECT count(*)=0 FROM transfer_request_allocations WHERE request_id=$1", id).Scan(&empty) != nil || !empty {
+					t.Fatal("HTTP non-hold Pending cancellation created ownership")
+				}
 			}
 			gotItems, gotUnrelated := decisionRows(t, f, id)
 			if items != gotItems || unrelated != gotUnrelated {
