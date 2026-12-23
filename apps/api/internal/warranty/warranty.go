@@ -122,7 +122,7 @@ type Document struct {
 }
 
 // Payment is one amount of the sale paid with one method, as it was stored. Method is
-// the persisted code ("cash", "card", "transfer" or "cheque") and Amount is the canonical
+// the persisted code ("cash", "transfer" or "cheque") and Amount is the canonical
 // amount paid with it; a sale paid with two methods carries two payments. Methods are never
 // repeated, so the same money is never printed twice.
 type Payment struct {
@@ -177,9 +177,9 @@ const (
 	maxSerialLength   = 64
 	minWarrantyMonths = 1
 	maxWarrantyMonths = 120
-	// maxPayments is the number of admitted payment methods: cash, card, transfer and cheque.
+	// maxPayments is the number of admitted payment methods: cash, transfer and cheque.
 	// A sale carries at most one amount per method.
-	maxPayments = 4
+	maxPayments = 3
 )
 
 // columns is the table of the sheet, measured for the usable band of the Carta page (S1): the
@@ -224,7 +224,6 @@ var moneyPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,9})\.[0-9]{2}$`)
 
 var paymentLabels = map[string]string{
 	"cash":     "Efectivo",
-	"card":     "Tarjeta",
 	"transfer": "Transferencia",
 	"cheque":   "Cheque",
 }

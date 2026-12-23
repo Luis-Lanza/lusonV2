@@ -793,7 +793,7 @@ func TestACancelledSaleIsOneDocumentAndNeverANegativeEntry(t *testing.T) {
 func TestADevolucionIsAnEntryWithANegativeAmountAndNoCode(t *testing.T) {
 	e := fixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	sold := e.sale(t, 2, 1, 1, "96.00", sales.PaymentCard)
+	sold := e.sale(t, 2, 1, 1, "96.00", sales.PaymentTransfer)
 	returned := e.saleReturn(t, 2, sold.ID, sales.ReturnPartial, "La batería no arrancó",
 		sales.ReturnLineInput{VariantID: 1, Quantity: 1})
 

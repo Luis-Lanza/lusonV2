@@ -31,7 +31,7 @@ readonly TARGET_DB=backup_roundtrip_target
 readonly ADMIN_USERNAME=roundtrip-admin
 # locations, catalog_entries, catalog_variants, inventory_balances,
 # initialization_metadata, auth_accounts, schema_migrations.
-readonly EXPECTED_COUNTS='7,81,157,1099,1,7,97'
+readonly EXPECTED_COUNTS='7,81,157,1099,1,7,98'
 
 step() { printf '%s: %s\n' "${TOOL}" "$*" >&2; }
 log() { printf '%s: %s\n' "${TOOL}" "$*" >&2; }

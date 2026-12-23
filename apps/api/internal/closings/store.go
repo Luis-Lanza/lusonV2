@@ -1689,7 +1689,7 @@ func (s *Store) CashLedger(ctx context.Context, actor auth.Identity, from, to *t
 			book.Opening, book.Since = opening, &cut
 		}
 	}
-	// The cash the sales of the same window collected: a card sale never entered this drawer, so only
+	// The cash the sales of the same window collected: a cheque sale never entered this drawer, so only
 	// the cash amount of the sale is read.
 	var sales string
 	if err := s.pool.QueryRow(ctx, `SELECT coalesce(sum(sale.cash_amount),0)::numeric(12,2)::text
@@ -2165,7 +2165,7 @@ func checkCorrectionMaterials(ctx context.Context, q querier, closingID int64, l
 
 // Propose is the warehouse's offer. In one transaction it freezes the period numbers from
 // the sale ledger of the branch — the sales total that is the commission base, the cash
-// amount and the card and transfer amounts — inserts the round that carries the whole offer
+// amount and the transfer and cheque amounts — inserts the round that carries the whole offer
 // and flips the settlement to proposed, where the database freezes the configured rate.
 //
 // The round is mandatory and ordered before the state change: the database refuses a closure
@@ -2276,7 +2276,7 @@ func (s *Store) Propose(ctx context.Context, actor auth.Identity, id int64) (Clo
 		SalesTotal: totals.salesTotal, CommissionRatePercent: rate, CommissionAmount: commission,
 		CommissionBase: &totals.commissionBase,
 		CashSales:      totals.cash, CashExpenses: totals.expenses,
-		CardTotal: totals.card, TransferTotal: totals.transfer, ChequeTotal: totals.cheque,
+		TransferTotal: totals.transfer, ChequeTotal: totals.cheque,
 		CountedCash: draft.CountedCash, ContributedCash: draft.ContributedCash,
 		ClosingCash: draft.ClosingCash, Observation: draft.Observation,
 		PurchaseFundCounted: draft.PurchaseFundCounted, PurchaseFundCash: draft.PurchaseFundCash,
@@ -2336,7 +2336,7 @@ func (s *Store) Propose(ctx context.Context, actor auth.Identity, id int64) (Clo
 // periodTotals reads the money of one period from the ledgers: the sales total -- "Plata del
 // período", the sum of every sold subtotal, S6 --, the base the commission is paid on (the sum of
 // the subtotals of the battery lines of that same window, S1, S2), the cash the branch collected, the
-// card, transfer and cheque amounts of the same sales (S13), the net cash expense the branch
+// transfer and cheque amounts of the same sales (S13), the net cash expense the branch
 // recorded as it happened (S12) and the signed effect of every movement of the window (S4, S13).
 // One statement, so every number describes the same window of the same transaction, and both the
 // proposal and the closure call it, so an offered period can never differ from the closed one.
@@ -2360,9 +2360,9 @@ func (s *Store) Propose(ctx context.Context, actor auth.Identity, id int64) (Clo
 // period expectation: counting them here as well would count the same money twice.
 func periodTotals(ctx context.Context, q querier, branch int16, from, to time.Time) (periodTotalsResult, error) {
 	var result periodTotalsResult
-	var total, base, cash, card, transfer, cheque, expenses, effective string
+	var total, base, cash, transfer, cheque, expenses, effective string
 	err := q.QueryRow(ctx, `WITH settled AS (
-    SELECT id,cash_amount,card_amount,transfer_amount,cheque_amount FROM sales
+    SELECT id,cash_amount,transfer_amount,cheque_amount FROM sales
     WHERE branch_location_id=$1 AND created_at >= $2 AND created_at < $3
 )
  SELECT coalesce((SELECT sum(line.subtotal) FROM sale_lines line
@@ -2373,7 +2373,6 @@ func periodTotals(ctx context.Context, q querier, branch int16, from, to time.Ti
         JOIN catalog_entries entry ON entry.id=variant.catalog_entry_id
         WHERE entry.kind='battery'),0)::numeric(12,2)::text,
        coalesce((SELECT sum(sale.cash_amount) FROM settled sale),0)::numeric(12,2)::text,
-       coalesce((SELECT sum(sale.card_amount) FROM settled sale),0)::numeric(12,2)::text,
        coalesce((SELECT sum(sale.transfer_amount) FROM settled sale),0)::numeric(12,2)::text,
        coalesce((SELECT sum(sale.cheque_amount) FROM settled sale),0)::numeric(12,2)::text,
        coalesce(-(SELECT sum(ledger.effective) FROM branch_cash_ledger ledger
@@ -2383,14 +2382,14 @@ func periodTotals(ctx context.Context, q querier, branch int16, from, to time.Ti
        coalesce((SELECT sum(ledger.effective) FROM branch_cash_ledger ledger
         WHERE ledger.branch_location_id=$1 AND ledger.closing_id IS NULL
           AND ledger.occurred_at >= $2 AND ledger.occurred_at < $3),0)::numeric(12,2)::text`,
-		branch, from, to).Scan(&total, &base, &cash, &card, &transfer, &cheque, &expenses, &effective)
+		branch, from, to).Scan(&total, &base, &cash, &transfer, &cheque, &expenses, &effective)
 	if err != nil {
 		return periodTotalsResult{}, fail(ctx)
 	}
-	result.salesTotal, result.commissionBase, result.cash, result.card, result.transfer, result.cheque,
-		result.expenses = Money(total), Money(base), Money(cash), Money(card), Money(transfer),
+	result.salesTotal, result.commissionBase, result.cash, result.transfer, result.cheque,
+		result.expenses = Money(total), Money(base), Money(cash), Money(transfer),
 		Money(cheque), Money(expenses)
-	for _, amount := range []Money{result.salesTotal, result.commissionBase, result.cash, result.card,
+	for _, amount := range []Money{result.salesTotal, result.commissionBase, result.cash,
 		result.transfer, result.cheque, result.expenses} {
 		if _, ok := amountCents(amount); !ok {
 			return periodTotalsResult{}, ErrUnavailable
@@ -2405,11 +2404,11 @@ func periodTotals(ctx context.Context, q querier, branch int16, from, to time.Ti
 
 // periodTotalsResult is the money of one settled period: the total the period sold, the base its
 // commission is paid on -- the battery lines of the same window --, the collection by payment method
-// -- cash in the drawer, card, transfer and cheque outside it --, the expenses the branch paid out of the
+// -- cash in the drawer, transfer and cheque outside it --, the expenses the branch paid out of the
 // drawer and the signed effect of every movement of the window, which is the term the drawer's
 // expectation is built from.
 type periodTotalsResult struct {
-	salesTotal, commissionBase, cash, card, transfer, cheque, expenses Money
+	salesTotal, commissionBase, cash, transfer, cheque, expenses Money
 	effective                                                          Signed
 }
 
@@ -2766,7 +2765,7 @@ func (s *Store) DecideCorrection(ctx context.Context, actor auth.Identity, corre
 const closingHeaderColumns = `c.id,c.branch_location_id,l.name,c.status,
   c.period_start,c.cut_at,c.closed_at,coalesce(c.commission_rate_percent::text,''),
   c.opening_cash::text,c.cash_sales::text,c.cash_expenses::text,c.sales_total::text,
-  c.commission_base::text,c.commission_amount::text,c.card_total::text,c.transfer_total::text,
+  c.commission_base::text,c.commission_amount::text,c.transfer_total::text,
   c.cheque_total::text,
   c.counted_cash::text,c.contributed_cash::text,c.closing_cash::text,c.observation,
   c.opened_by_account_id,c.purchase_fund_counted::text,c.purchase_fund_cash::text,
@@ -2821,7 +2820,7 @@ func scanClosing(ctx context.Context, row pgx.Row) (Closing, error) {
 		&closing.ID, &closing.BranchID, &closing.BranchName, &status,
 		&closing.PeriodStart, &closing.CutAt, &closing.ClosedAt, &rate,
 		&closing.OpeningCash, &closing.CashSales, &closing.CashExpenses, &closing.SalesTotal,
-		&commissionBase, &closing.CommissionAmount, &closing.CardTotal, &closing.TransferTotal,
+		&commissionBase, &closing.CommissionAmount, &closing.TransferTotal,
 		&closing.ChequeTotal,
 		&counted, &closing.ContributedCash, &fund, &closing.Observation,
 		&closing.OpenedByAccountID, &purchaseCounted, &purchaseCash, &countedDelta, &fundDelta)
@@ -2883,7 +2882,7 @@ func scanClosing(ctx context.Context, row pgx.Row) (Closing, error) {
 		closing.PurchaseFundCash = &amount
 	}
 	for _, stored := range []Money{closing.OpeningCash, closing.CashSales, closing.CashExpenses,
-		closing.SalesTotal, closing.CommissionAmount, closing.CardTotal, closing.TransferTotal,
+		closing.SalesTotal, closing.CommissionAmount, closing.TransferTotal,
 		closing.ChequeTotal, closing.ContributedCash} {
 		if _, ok := amountCents(stored); !ok {
 			return Closing{}, ErrUnavailable
@@ -3123,7 +3122,7 @@ func draftPeriod(ctx context.Context, q querier, closing *Closing) error {
 	// resolved: a branch without a configured rate still states what it sold in batteries (S2, S4).
 	base := totals.commissionBase
 	closing.CommissionBase = &base
-	closing.CardTotal, closing.TransferTotal, closing.ChequeTotal = totals.card, totals.transfer, totals.cheque
+	closing.TransferTotal, closing.ChequeTotal = totals.transfer, totals.cheque
 	rate := closing.CommissionRatePercent
 	if rate == nil {
 		configured, err := configuredRate(ctx, q, branch)
@@ -3518,7 +3517,7 @@ func decodePayload(stored string) (ProposalPayload, error) {
 		return ProposalPayload{}, ErrUnavailable
 	}
 	for _, amount := range []Money{payload.SalesTotal, payload.CommissionAmount,
-		payload.CashSales, payload.CashExpenses, payload.CardTotal, payload.TransferTotal,
+		payload.CashSales, payload.CashExpenses, payload.TransferTotal,
 		payload.ChequeTotal, payload.ContributedCash} {
 		if _, ok := amountCents(amount); !ok {
 			return ProposalPayload{}, ErrUnavailable

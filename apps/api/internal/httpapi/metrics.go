@@ -650,7 +650,6 @@ type metricsSalesDTO struct {
 	// states the rest as other products (S2, S3).
 	Batteries  string `json:"batteries"`
 	Cash       string `json:"cash"`
-	Card       string `json:"card"`
 	Transfer   string `json:"transfer"`
 	Cheque     string `json:"cheque"`
 	Commission string `json:"commission"`
@@ -962,7 +961,7 @@ func metricsSourceValid(source string) bool {
 // metricsSalesRecord renders the money and the volume of a period, admitting only canonical text
 // and non-negative counts.
 func metricsSalesRecord(sales closings.MetricsSales) (metricsSalesDTO, error) {
-	amounts := []closings.Money{sales.Total, sales.Batteries, sales.Cash, sales.Card, sales.Transfer,
+	amounts := []closings.Money{sales.Total, sales.Batteries, sales.Cash, sales.Transfer,
 		sales.Cheque, sales.Commission}
 	for _, amount := range amounts {
 		if !metricsMoneyPattern.MatchString(string(amount)) {
@@ -980,7 +979,7 @@ func metricsSalesRecord(sales closings.MetricsSales) (metricsSalesDTO, error) {
 		return metricsSalesDTO{}, closings.ErrUnavailable
 	}
 	return metricsSalesDTO{Total: string(sales.Total), Batteries: string(sales.Batteries),
-		Cash: string(sales.Cash), Card: string(sales.Card), Transfer: string(sales.Transfer),
+		Cash: string(sales.Cash), Transfer: string(sales.Transfer),
 		Cheque: string(sales.Cheque), Commission: string(sales.Commission), Sales: sales.Sales,
 		Units: sales.Units}, nil
 }

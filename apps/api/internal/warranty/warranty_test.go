@@ -171,8 +171,8 @@ func TestRenderLongDocumentKeepsEveryRow(t *testing.T) {
 	// The maximum admitted number of payments, so the block is as tall as it can get.
 	doc.Payments = []warranty.Payment{
 		{Method: "cash", Amount: "100.00"},
-		{Method: "card", Amount: "200.00"},
-		{Method: "transfer", Amount: "300.00"},
+		{Method: "transfer", Amount: "200.00"},
+		{Method: "cheque", Amount: "300.00"},
 	}
 
 	data := renderOK(t, doc)
@@ -210,7 +210,7 @@ func TestRenderLongDocumentKeepsEveryRow(t *testing.T) {
 	if got := bytes.Count(data, []byte("Formas de pago")); got != 1 {
 		t.Fatalf("payments block rendered %d times, want exactly one", got)
 	}
-	for _, want := range []string{"Efectivo", "Bs 100,00", "Tarjeta", "Bs 200,00", "Transferencia", "Bs 300,00"} {
+	for _, want := range []string{"Efectivo", "Bs 100,00", "Transferencia", "Bs 200,00", "Cheque", "Bs 300,00"} {
 		if got := bytes.Count(data, []byte(want)); got != 1 {
 			t.Fatalf("payment row %q rendered %d times, want exactly one", want, got)
 		}
@@ -280,11 +280,10 @@ func TestRenderRefusesInvalidDocument(t *testing.T) {
 	noDate.IssuedAt = time.Time{}
 	noPayments := base
 	noPayments.Payments = nil
-	// Four methods are the widest settlement a sale admits, so the refusal is the fifth.
+	// Three methods are the widest settlement a sale admits, so the refusal is the fourth.
 	tooManyPayments := base
 	tooManyPayments.Payments = []warranty.Payment{
 		{Method: "cash", Amount: "100.00"},
-		{Method: "card", Amount: "100.00"},
 		{Method: "transfer", Amount: "100.00"},
 		{Method: "cheque", Amount: "100.00"},
 		{Method: "credit", Amount: "100.00"},
@@ -318,7 +317,7 @@ func TestRenderRefusesInvalidDocument(t *testing.T) {
 		"empty branch":     noBranch,
 		"zero date":        noDate,
 		"no payments":      noPayments,
-		"five payments":    tooManyPayments,
+		"four payments":    tooManyPayments,
 		"repeated method":  repeatedPayment,
 		"zero payment":     zeroPayment,
 		"short payment":    shortPayment,
@@ -416,7 +415,7 @@ func TestRenderPaymentMethod(t *testing.T) {
 		want   string
 	}{
 		{method: "cash", want: "Efectivo"},
-		{method: "card", want: "Tarjeta"},
+		{method: "card", want: "card"},
 		{method: "transfer", want: "Transferencia"},
 		{method: "cheque", want: "Cheque"},
 		{method: "credit", want: "credit"},
@@ -427,6 +426,9 @@ func TestRenderPaymentMethod(t *testing.T) {
 			data := renderOK(t, doc)
 			if !bytes.Contains(data, []byte(test.want)) {
 				t.Fatalf("document does not contain %q", test.want)
+			}
+			if test.method == "card" && bytes.Contains(data, []byte("Tarjeta")) {
+				t.Fatal("the warranty must not render the retired card as Tarjeta")
 			}
 		})
 	}
@@ -465,13 +467,13 @@ func TestRenderMixedPaymentsRendersOneRowPerMethod(t *testing.T) {
 	}
 }
 
-// TestRenderChequeAndFourPayments pins S13: the money collected by cheque is its own
-// payment row with its own amount, and a sale settled with all four admitted methods prints
-// four rows whose amounts still close against the stored total.
+// TestRenderChequeAndThreePayments pins S13: the money collected by cheque is its own
+// payment row with its own amount, and a sale settled with the three remaining methods
+// prints three rows whose amounts still close against the stored total.
 //
 // The rows are counted over the drawn text rather than the whole file, so the embedded logo
 // cannot be mistaken for a payment row.
-func TestRenderChequeAndFourPayments(t *testing.T) {
+func TestRenderChequeAndThreePayments(t *testing.T) {
 	chequeRows := func(data []byte) int {
 		return strings.Count(sheetContent(t, data), "(Cheque)Tj")
 	}
@@ -488,14 +490,13 @@ func TestRenderChequeAndFourPayments(t *testing.T) {
 		}
 	}
 
-	four := smallDocument()
-	four.Payments = []warranty.Payment{
-		{Method: "cash", Amount: "10000.00"},
-		{Method: "card", Amount: "20000.00"},
-		{Method: "transfer", Amount: "25000.00"},
-		{Method: "cheque", Amount: "30000.00"},
+	three := smallDocument()
+	three.Payments = []warranty.Payment{
+		{Method: "cash", Amount: "15000.00"},
+		{Method: "transfer", Amount: "30000.00"},
+		{Method: "cheque", Amount: "40000.00"},
 	}
-	data = renderOK(t, four)
+	data = renderOK(t, three)
 	if got := bytes.Count(data, []byte("Formas de pago")); got != 1 {
 		t.Fatalf("payments block rendered %d times, want exactly one", got)
 	}
@@ -503,13 +504,13 @@ func TestRenderChequeAndFourPayments(t *testing.T) {
 		t.Fatalf("the Cheque payment rendered %d rows, want exactly one", got)
 	}
 	// One row per method used, each with its own amount, in the order they were stored.
-	order := []string{"Formas de pago", "Efectivo", "Bs 10.000,00", "Tarjeta", "Bs 20.000,00",
-		"Transferencia", "Bs 25.000,00", "Cheque", "Bs 30.000,00", "Total: Bs 85.000,00"}
+	order := []string{"Formas de pago", "Efectivo", "Bs 15.000,00",
+		"Transferencia", "Bs 30.000,00", "Cheque", "Bs 40.000,00", "Total: Bs 85.000,00"}
 	previous := -1
 	for _, want := range order {
 		at := bytes.Index(data, []byte(want))
 		if at < 0 {
-			t.Fatalf("a four-method document does not contain %q", want)
+			t.Fatalf("a three-method document does not contain %q", want)
 		}
 		if at < previous {
 			t.Fatalf("%q is rendered before the previous entry of the payments block", want)
@@ -533,7 +534,7 @@ func TestRenderSinglePaymentRendersOneRow(t *testing.T) {
 	if got := bytes.Count(data, []byte("Bs 85.000,00")); got != 2 {
 		t.Fatalf("payment amount rendered %d times plus the total, want 2", got)
 	}
-	for _, absent := range []string{"Tarjeta", "Transferencia"} {
+	for _, absent := range []string{"Tarjeta", "Transferencia", "Cheque"} {
 		if bytes.Contains(data, []byte(absent)) {
 			t.Fatalf("a document with one cash payment rendered %q", absent)
 		}
@@ -547,7 +548,7 @@ func TestRenderPrintsStoredTotalInsteadOfSummingPayments(t *testing.T) {
 	doc.Total = "85000.00"
 	doc.Payments = []warranty.Payment{
 		{Method: "cash", Amount: "10000.00"},
-		{Method: "card", Amount: "20000.00"},
+		{Method: "transfer", Amount: "20000.00"},
 	}
 
 	data := renderOK(t, doc)
@@ -586,8 +587,8 @@ func TestRenderKeepsPaymentsBlockTogetherAtThePageBottom(t *testing.T) {
 	}
 	doc.Payments = []warranty.Payment{
 		{Method: "cash", Amount: "100.00"},
-		{Method: "card", Amount: "200.00"},
-		{Method: "transfer", Amount: "300.00"},
+		{Method: "transfer", Amount: "200.00"},
+		{Method: "cheque", Amount: "300.00"},
 	}
 
 	data := renderOK(t, doc)
@@ -615,7 +616,7 @@ func TestRenderKeepsPaymentsBlockTogetherAtThePageBottom(t *testing.T) {
 			t.Fatalf("the payments block was split by a page break: found %q inside it", split)
 		}
 	}
-	for _, want := range []string{"Efectivo", "Bs 100,00", "Tarjeta", "Bs 200,00", "Transferencia", "Bs 300,00"} {
+	for _, want := range []string{"Efectivo", "Bs 100,00", "Transferencia", "Bs 200,00", "Cheque", "Bs 300,00"} {
 		if got := bytes.Count(data, []byte(want)); got != 1 {
 			t.Fatalf("payment row %q rendered %d times, want exactly one", want, got)
 		}

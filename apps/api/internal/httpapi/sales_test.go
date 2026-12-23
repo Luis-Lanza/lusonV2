@@ -68,7 +68,7 @@ func saleBody(variantID, quantity int64, unit string, warrantyMonths int) string
 		amount, variantID, quantity, unit, saleUnitsJSON(quantity, warrantyMonths))
 }
 
-const validSaleJSON = `{"payments":[{"method":"card","amount":"192000.00"}],"customer":{"name":"Ana Pérez","phone":"700-00000","document":"V-123","address":"Barrio Norte"},"lines":[{"variant_id":1,"quantity":2,"unit_price":"96000.00","units":[{"serial_number":"ABC123","warranty_months":6},{"serial_number":"ABC124","warranty_months":null}]}]}`
+const validSaleJSON = `{"payments":[{"method":"transfer","amount":"192000.00"}],"customer":{"name":"Ana Pérez","phone":"700-00000","document":"V-123","address":"Barrio Norte"},"lines":[{"variant_id":1,"quantity":2,"unit_price":"96000.00","units":[{"serial_number":"ABC123","warranty_months":6},{"serial_number":"ABC124","warranty_months":null}]}]}`
 
 func TestSaleDecoder(t *testing.T) {
 	replace := func(old, value string) string { return strings.Replace(validSaleJSON, old, value, 1) }
@@ -86,11 +86,11 @@ func TestSaleDecoder(t *testing.T) {
 			// admitted here and the store decides whether the amounts close.
 			`{"payments":[{"method":"cash","amount":"40000.00"},{"method":"transfer","amount":"56000.00"}],"customer":{"name":"C","phone":"","document":"","address":""},"lines":[{"variant_id":1,"quantity":1,"unit_price":"96000.00","units":[{"serial_number":"A5","warranty_months":6}]}]}`,
 			`{"payments":[{"method":"transfer","amount":"56000.00"},{"method":"cash","amount":"40000.00"}],"customer":{"name":"C","phone":"","document":"","address":""},"lines":[{"variant_id":1,"quantity":1,"unit_price":"96000.00","units":[{"serial_number":"A6","warranty_months":6}]}]}`,
-			// The four admitted methods, each paying once, is the widest settlement: Cheque is the
-			// fourth payment of a sale, so the decode admits the whole range.
-			`{"payments":[{"method":"cash","amount":"24000.00"},{"method":"card","amount":"24000.00"},{"method":"transfer","amount":"24000.00"},{"method":"cheque","amount":"24000.00"}],"customer":{"name":"C","phone":"","document":"","address":""},"lines":[{"variant_id":1,"quantity":1,"unit_price":"96000.00","units":[{"serial_number":"A7","warranty_months":6}]}]}`,
+			// The three admitted methods, each paying once, is the widest settlement: Cheque is the
+			// third payment of a sale, so the decode admits the whole range.
+			`{"payments":[{"method":"cash","amount":"32000.00"},{"method":"transfer","amount":"32000.00"},{"method":"cheque","amount":"32000.00"}],"customer":{"name":"C","phone":"","document":"","address":""},"lines":[{"variant_id":1,"quantity":1,"unit_price":"96000.00","units":[{"serial_number":"A7","warranty_months":6}]}]}`,
 			// The settlement may be stated in any order: the frozen one is the store's.
-			`{"payments":[{"method":"cheque","amount":"24000.00"},{"method":"transfer","amount":"24000.00"},{"method":"card","amount":"24000.00"},{"method":"cash","amount":"24000.00"}],"customer":{"name":"C","phone":"","document":"","address":""},"lines":[{"variant_id":1,"quantity":1,"unit_price":"96000.00","units":[{"serial_number":"A8","warranty_months":6}]}]}`,
+			`{"payments":[{"method":"cheque","amount":"32000.00"},{"method":"transfer","amount":"32000.00"},{"method":"cash","amount":"32000.00"}],"customer":{"name":"C","phone":"","document":"","address":""},"lines":[{"variant_id":1,"quantity":1,"unit_price":"96000.00","units":[{"serial_number":"A8","warranty_months":6}]}]}`,
 			// The two admitted polarities of one battery are two lines of one document,
 			// each with the units the seller registers for it.
 			`{"payments":[{"method":"cash","amount":"351000.50"}],"customer":{"name":"C","phone":"","document":"","address":""},"lines":[` +
@@ -180,29 +180,30 @@ func TestSaleDecoder(t *testing.T) {
 		"casefold":         replace(`"payments":`, `"Payments":`),
 		"duplicate":        replace(`"payments":`, `"payments":[{"method":"cash","amount":"1.00"}],"payments":`),
 		"escaped_dup":      replace(`"payments":`, `"\u0070ayments":[{"method":"cash","amount":"1.00"}],"payments":`),
-		"missing_payments": replace(`"payments":[{"method":"card","amount":"192000.00"}],`, ``),
+		"missing_payments": replace(`"payments":[{"method":"transfer","amount":"192000.00"}],`, ``),
 		"missing_customer": replace(`"customer":{"name":"Ana Pérez","phone":"700-00000","document":"V-123","address":"Barrio Norte"},`, ``),
 		"missing_lines":    replace(`,"lines":[{"variant_id":1,"quantity":2,"unit_price":"96000.00","units":[{"serial_number":"ABC123","warranty_months":6},{"serial_number":"ABC124","warranty_months":null}]}]`, ``),
 		// The settlement itself is exact: at most one payment per admitted method, each method
 		// once, and the amounts canonical two-decimal text. A fifth payment is refused because
 		// there is no fifth method to pay with, which is the real bound of the shape.
-		"payments_null":          replace(`[{"method":"card","amount":"192000.00"}]`, `null`),
-		"payments_not_array":     replace(`[{"method":"card","amount":"192000.00"}]`, `{"method":"card","amount":"192000.00"}`),
-		"payments_empty":         replace(`[{"method":"card","amount":"192000.00"}]`, `[]`),
-		"payments_five":          replace(`[{"method":"card","amount":"192000.00"}]`, `[{"method":"cash","amount":"1.00"},{"method":"card","amount":"1.00"},{"method":"transfer","amount":"1.00"},{"method":"cheque","amount":"1.00"},{"method":"cash","amount":"1.00"}]`),
-		"payment_null":           replace(`{"method":"card","amount":"192000.00"}`, `null`),
-		"payment_not_object":     replace(`{"method":"card","amount":"192000.00"}`, `[]`),
-		"payment_unknown":        replace(`"method":"card"`, `"method":"card","change":"0.00"`),
+		"payments_null":          replace(`[{"method":"transfer","amount":"192000.00"}]`, `null`),
+		"payments_not_array":     replace(`[{"method":"transfer","amount":"192000.00"}]`, `{"method":"transfer","amount":"192000.00"}`),
+		"payments_empty":         replace(`[{"method":"transfer","amount":"192000.00"}]`, `[]`),
+		"payments_four":          replace(`[{"method":"transfer","amount":"192000.00"}]`, `[{"method":"cash","amount":"1.00"},{"method":"transfer","amount":"1.00"},{"method":"cheque","amount":"1.00"},{"method":"cash","amount":"1.00"}]`),
+		"payment_null":           replace(`{"method":"transfer","amount":"192000.00"}`, `null`),
+		"payment_not_object":     replace(`{"method":"transfer","amount":"192000.00"}`, `[]`),
+		"payment_unknown":        replace(`"method":"transfer"`, `"method":"transfer","change":"0.00"`),
 		"payment_duplicate":      replace(`"amount":"192000.00"`, `"amount":"192000.00","amount":"192000.00"`),
 		"payment_missing":        replace(`,"amount":"192000.00"`, ``),
-		"payment_no_method":      replace(`{"method":"card","amount":"192000.00"}`, `{"amount":"192000.00"}`),
-		"payment_repeated":       replace(`[{"method":"card","amount":"192000.00"}]`, `[{"method":"cash","amount":"100000.00"},{"method":"cash","amount":"92000.00"}]`),
-		"unknown_method":         replace(`"card"`, `"voucher"`),
-		"retired_qr":             replace(`"card"`, `"qr"`),
-		"empty_method":           replace(`"card"`, `""`),
-		"method_case":            replace(`"card"`, `"CARD"`),
-		"numeric_method":         replace(`"card"`, `2`),
-		"mixed_input":            replace(`"card"`, `"mixed"`),
+		"payment_no_method":      replace(`{"method":"transfer","amount":"192000.00"}`, `{"amount":"192000.00"}`),
+		"payment_repeated":       replace(`[{"method":"transfer","amount":"192000.00"}]`, `[{"method":"cash","amount":"100000.00"},{"method":"cash","amount":"92000.00"}]`),
+		"unknown_method":         replace(`"transfer"`, `"voucher"`),
+		"retired_card":           replace(`"transfer"`, `"card"`),
+		"retired_qr":             replace(`"transfer"`, `"qr"`),
+		"empty_method":           replace(`"transfer"`, `""`),
+		"method_case":            replace(`"transfer"`, `"TRANSFER"`),
+		"numeric_method":         replace(`"transfer"`, `2`),
+		"mixed_input":            replace(`"transfer"`, `"mixed"`),
 		"payment_amount_numeric": replace(`"192000.00"`, `192000`),
 		"payment_amount_null":    replace(`"192000.00"`, `null`),
 		"payment_no_fraction":    replace(`"192000.00"`, `"192000"`),
@@ -332,7 +333,7 @@ func TestSaleListQuery(t *testing.T) {
 		ok   bool
 	}{
 		"defaults":      {"", sales.ListQuery{Page: 1, PageSize: 25}, true},
-		"all":           {"search=2-000001&payment_method=card&page=2&page_size=10", sales.ListQuery{Search: "2-000001", PaymentMethod: "card", Page: 2, PageSize: 10}, true},
+		"all":           {"search=2-000001&payment_method=cheque&page=2&page_size=10", sales.ListQuery{Search: "2-000001", PaymentMethod: "cheque", Page: 2, PageSize: 10}, true},
 		"mixed":         {"payment_method=mixed", sales.ListQuery{PaymentMethod: "mixed", Page: 1, PageSize: 25}, true},
 		"transfer":      {"payment_method=transfer&page_size=50", sales.ListQuery{PaymentMethod: "transfer", Page: 1, PageSize: 50}, true},
 		"decoded":       {"search=Ana%20P%C3%A9rez", sales.ListQuery{Search: "Ana Pérez", Page: 1, PageSize: 25}, true},
@@ -351,6 +352,7 @@ func TestSaleListQuery(t *testing.T) {
 		"encoded_page":   {"page=%31", sales.ListQuery{}, false},
 		"bad_method":     {"payment_method=voucher", sales.ListQuery{}, false},
 		"retired_qr":     {"payment_method=qr", sales.ListQuery{}, false},
+		"retired_card":   {"payment_method=card", sales.ListQuery{}, false},
 		"empty_method":   {"payment_method=", sales.ListQuery{}, false},
 		"empty_search":   {"search=", sales.ListQuery{}, false},
 		"long_search":    {"search=" + strings.Repeat("a", 129), sales.ListQuery{}, false},
@@ -579,8 +581,8 @@ func TestSaleDocumentRecord(t *testing.T) {
 		record.Payments[0].Amount != "192000.00" {
 		t.Fatalf("the created sale must publish its settlement: %+v", record.Payments)
 	}
-	// A sale settled with two methods publishes both, in the frozen order cash, card,
-	// transfer, under the label the amounts derive.
+	// A sale settled with two methods publishes both, in the frozen order cash, transfer,
+	// under the label the amounts derive.
 	mixed := saleDocumentValue()
 	mixed.PaymentMethod = sales.PaymentMixed
 	mixed.Payments = []sales.Payment{{Method: sales.PaymentCash, Amount: "100000.00"},
@@ -592,23 +594,21 @@ func TestSaleDocumentRecord(t *testing.T) {
 		mixedRecord.PaymentMethod != "mixed" {
 		t.Fatalf("a mixed settlement must publish both amounts in order: %+v %v", mixedRecord.Payments, err)
 	}
-	// The widest settlement a document can carry is all four methods paying at once: the label the
-	// database derives from four positive amounts is 'mixed', and every amount is published in the
-	// frozen order, Cheque last. This is exactly the combination a three-method label published as an
-	// unavailable document.
-	four := saleDocumentValue()
-	four.PaymentMethod = sales.PaymentMixed
-	four.Payments = []sales.Payment{{Method: sales.PaymentCash, Amount: "80000.00"},
-		{Method: sales.PaymentCard, Amount: "40000.00"},
-		{Method: sales.PaymentTransfer, Amount: "40000.00"},
-		{Method: sales.PaymentCheque, Amount: "32000.00"}}
-	fourRecord, err := saleDocument(four)
-	if err != nil || fourRecord.PaymentMethod != "mixed" || len(fourRecord.Payments) != 4 ||
-		fourRecord.Payments[0].Method != "cash" || fourRecord.Payments[1].Method != "card" ||
-		fourRecord.Payments[2].Method != "transfer" || fourRecord.Payments[3].Method != "cheque" ||
-		fourRecord.Payments[3].Amount != "32000.00" {
-		t.Fatalf("a four-method sale must publish all four payments under mixed: %+v %v",
-			fourRecord.Payments, err)
+	// The widest settlement a document can carry is the three remaining methods paying at
+	// once: the label the database derives from three positive amounts is 'mixed', and every
+	// amount is published in the frozen order cash, transfer, cheque.
+	three := saleDocumentValue()
+	three.PaymentMethod = sales.PaymentMixed
+	three.Payments = []sales.Payment{{Method: sales.PaymentCash, Amount: "80000.00"},
+		{Method: sales.PaymentTransfer, Amount: "48000.00"},
+		{Method: sales.PaymentCheque, Amount: "64000.00"}}
+	threeRecord, err := saleDocument(three)
+	if err != nil || threeRecord.PaymentMethod != "mixed" || len(threeRecord.Payments) != 3 ||
+		threeRecord.Payments[0].Method != "cash" || threeRecord.Payments[1].Method != "transfer" ||
+		threeRecord.Payments[2].Method != "cheque" ||
+		threeRecord.Payments[2].Amount != "64000.00" {
+		t.Fatalf("a three-method sale must publish all three payments under mixed: %+v %v",
+			threeRecord.Payments, err)
 	}
 	// The number format is the frozen <branch id>-<sequence padded to 6 digits>.
 	for _, tc := range []struct {
@@ -651,9 +651,13 @@ func TestSaleDocumentRecord(t *testing.T) {
 		"unknown_method":  mutate(func(v *sales.Sale) { v.PaymentMethod = "voucher" }),
 		"no_payments":     mutate(func(v *sales.Sale) { v.Payments = nil }),
 		"label_disagrees": mutate(func(v *sales.Sale) { v.PaymentMethod = sales.PaymentMixed }),
-		"label_other":     mutate(func(v *sales.Sale) { v.PaymentMethod = sales.PaymentCard }),
+		"label_other":     mutate(func(v *sales.Sale) { v.PaymentMethod = sales.PaymentCheque }),
+		"label_card":      mutate(func(v *sales.Sale) { v.PaymentMethod = sales.PaymentMethod("card") }),
 		"payment_unknown": mutate(func(v *sales.Sale) {
 			v.Payments = []sales.Payment{{Method: "voucher", Amount: "192000.00"}}
+		}),
+		"payment_card": mutate(func(v *sales.Sale) {
+			v.Payments = []sales.Payment{{Method: sales.PaymentMethod("card"), Amount: "192000.00"}}
 		}),
 		"payment_mixed": mutate(func(v *sales.Sale) {
 			v.Payments = []sales.Payment{{Method: sales.PaymentMixed, Amount: "192000.00"}}
@@ -674,12 +678,11 @@ func TestSaleDocumentRecord(t *testing.T) {
 			v.Payments = []sales.Payment{{Method: sales.PaymentCash, Amount: "96000.00"},
 				{Method: sales.PaymentCash, Amount: "96000.00"}}
 		}),
-		// A settlement cannot carry more payments than admitted methods: the fifth one has no
+		// A settlement cannot carry more payments than admitted methods: the fourth one has no
 		// method to pay with, so the document is a stored shape this domain never wrote.
-		"payments_five": mutate(func(v *sales.Sale) {
+		"payments_four": mutate(func(v *sales.Sale) {
 			v.PaymentMethod = sales.PaymentMixed
 			v.Payments = []sales.Payment{{Method: sales.PaymentCash, Amount: "40000.00"},
-				{Method: sales.PaymentCard, Amount: "40000.00"},
 				{Method: sales.PaymentTransfer, Amount: "40000.00"},
 				{Method: sales.PaymentCheque, Amount: "40000.00"},
 				{Method: sales.PaymentCash, Amount: "32000.00"}}
@@ -730,7 +733,7 @@ func TestSaleDocumentRecord(t *testing.T) {
 
 func salePageValue() sales.Page {
 	return sales.Page{Page: 1, PageSize: 25, TotalSales: 1, Sales: []sales.Summary{{
-		ID: 7, BranchSequence: 1, WarrantyNumber: "2-000001", PaymentMethod: sales.PaymentCard,
+		ID: 7, BranchSequence: 1, WarrantyNumber: "2-000001", PaymentMethod: sales.PaymentCheque,
 		CustomerName: "Cliente Mostrador", Total: "192000.00",
 		CreatedAt: time.Date(2026, 11, 20, 14, 30, 0, 0, time.UTC), Lines: 1,
 		UnitsTotal: 2, UnitsWithWarranty: 1, BatteryUnits: 2, ReturnedAmount: "0.00",
@@ -747,7 +750,7 @@ func TestSalePageRecord(t *testing.T) {
 	}
 	row := record.Sales[0]
 	if row.ID != 7 || row.BranchSequence != 1 || row.WarrantyNumber != "2-000001" ||
-		row.PaymentMethod != "card" || row.CustomerName != "Cliente Mostrador" ||
+		row.PaymentMethod != "cheque" || row.CustomerName != "Cliente Mostrador" ||
 		row.Total != "192000.00" || row.CreatedAt != "2026-11-20T14:30:00Z" || row.Lines != 1 {
 		t.Fatalf("the history row does not match the frozen contract: %+v", row)
 	}
@@ -1391,9 +1394,9 @@ var saleCapacityWire = regexp.MustCompile(`^"[1-9][0-9]*(\.[0-9]*[1-9])?"$`)
 // saleCreatedWire admits only the frozen creation shape: one key holding ten document
 // keys, a three-key client, six-key lines and canonical money.
 // salePaymentsWire admits only the published settlement: one payment per admitted method at
-// most, each admitted method once, in the frozen order cash, card, transfer, Cheque, with canonical
-// money. The order and the count are read from the domain, so the fourth method is legible here
-// without restating it.
+// most, each admitted method once, in the frozen order cash, transfer, cheque, with canonical
+// money. The order and the count are read from the domain, so the three remaining methods are
+// legible here without restating them.
 func salePaymentsWire(t *testing.T, raw json.RawMessage) []salePaymentDTO {
 	t.Helper()
 	var rows []map[string]json.RawMessage
@@ -2119,7 +2122,8 @@ func TestSaleHTTPHistoryPagination(t *testing.T) {
 	if page := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?search=2-000002", ""))); page.TotalSales != 1 {
 		t.Fatalf("the literal search must find the warranty number: %+v", page)
 	}
-	if page := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?payment_method=card", ""))); page.TotalSales != 0 {
+	f.rejected(t, f.request(2, "GET", "/api/sales?payment_method=card", ""), 400, "invalid_request")
+	if page := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?payment_method=cheque", ""))); page.TotalSales != 0 {
 		t.Fatalf("the payment filter must exclude cash sales: %+v", page)
 	}
 }
@@ -2265,7 +2269,7 @@ func TestSaleHTTPMixedPayment(t *testing.T) {
 		mixed.Sales[0].ID != created.ID {
 		t.Fatalf("the history must filter a mixed sale by its label: %+v", mixed)
 	}
-	for _, method := range []string{"cash", "card", "transfer"} {
+	for _, method := range []string{"cash", "transfer", "cheque"} {
 		if other := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?payment_method="+method, ""))); other.TotalSales != 0 {
 			t.Fatalf("a %s filter must not select a mixed sale: %+v", method, other)
 		}
@@ -2280,30 +2284,30 @@ func TestSaleHTTPMixedPayment(t *testing.T) {
 		`{"error":"payments_mismatch","excess":"4000.00"}`)
 }
 
-// saleFourMethodBody is one document settled with all four admitted methods, stated Cheque first so
-// the frozen order of the answer is proven to be the store's and not the client's.
-func saleFourMethodBody(variantID, quantity int64, cash, card, transfer, cheque string) string {
+// saleThreeMethodBody is one document settled with the three remaining methods, stated Cheque
+// first so the frozen order of the answer is proven to be the store's and not the client's.
+func saleThreeMethodBody(variantID, quantity int64, cash, transfer, cheque string) string {
 	return fmt.Sprintf(`{"payments":[{"method":"cheque","amount":%q},{"method":"transfer","amount":%q},`+
-		`{"method":"card","amount":%q},{"method":"cash","amount":%q}],`+
+		`{"method":"cash","amount":%q}],`+
 		`"customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123","address":"Barrio Norte"},`+
 		`"lines":[{"variant_id":%d,"quantity":%d,"unit_price":"96000.00","units":%s}]}`,
-		cheque, transfer, card, cash, variantID, quantity, saleUnitsJSON(quantity, 6))
+		cheque, transfer, cash, variantID, quantity, saleUnitsJSON(quantity, 6))
 }
 
-// TestSaleHTTPFourMethods pins S13 over HTTP: a sale can pay with all four admitted methods at
-// once, the published label is the 'mixed' the four amounts derive, all four amounts come back in
-// the frozen order cash, card, transfer, Cheque, and the same settlement is read back from the detail
-// and filtered from the history. The label used to be derived for one, two and three payments
-// only, so this reachable document was published as unavailable.
-func TestSaleHTTPFourMethods(t *testing.T) {
+// TestSaleHTTPThreeMethods pins the remaining payment vocabulary over HTTP: a sale can pay
+// with the three admitted methods at once, the published label is the 'mixed' the three
+// amounts derive, all three amounts come back in the frozen order cash, transfer, cheque, and
+// the same settlement is read back from the detail and filtered from the history. Card is
+// refused as an invalid method.
+func TestSaleHTTPThreeMethods(t *testing.T) {
 	f := saleFixture(t)
 	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
-	body := saleFourMethodBody(1, 1, "20000.00", "20000.00", "28000.00", "28000.00")
+	body := saleThreeMethodBody(1, 1, "20000.00", "28000.00", "48000.00")
 	created := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales", body)))
-	want := []salePaymentDTO{{Method: "cash", Amount: "20000.00"}, {Method: "card", Amount: "20000.00"},
-		{Method: "transfer", Amount: "28000.00"}, {Method: "cheque", Amount: "28000.00"}}
+	want := []salePaymentDTO{{Method: "cash", Amount: "20000.00"},
+		{Method: "transfer", Amount: "28000.00"}, {Method: "cheque", Amount: "48000.00"}}
 	if created.PaymentMethod != "mixed" || created.Total != "96000.00" || len(created.Payments) != len(want) {
-		t.Fatalf("a four-method sale must publish what it was paid with: %+v", created)
+		t.Fatalf("a three-method sale must publish what it was paid with: %+v", created)
 	}
 	for i, payment := range want {
 		if created.Payments[i] != payment {
@@ -2321,20 +2325,23 @@ func TestSaleHTTPFourMethods(t *testing.T) {
 		}
 	}
 	// The history filters the derived label, and no single method selects the row: the label of
-	// the document is 'mixed' and its money is four amounts.
+	// the document is 'mixed' and its money is three amounts.
 	if mixed := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?payment_method=mixed", ""))); mixed.TotalSales != 1 ||
 		len(mixed.Sales) != 1 || mixed.Sales[0].PaymentMethod != "mixed" || mixed.Sales[0].ID != created.ID {
-		t.Fatalf("the history must filter a four-method sale by its label: %+v", mixed)
+		t.Fatalf("the history must filter a three-method sale by its label: %+v", mixed)
 	}
-	for _, method := range []string{"cash", "card", "transfer", "cheque"} {
+	for _, method := range []string{"cash", "transfer", "cheque"} {
 		if other := salePageWire(t, f.serve(t, f.request(2, "GET", "/api/sales?payment_method="+method, ""))); other.TotalSales != 0 {
 			t.Fatalf("a %s filter must not select a mixed sale: %+v", method, other)
 		}
 	}
-	// The exact sum still holds with four sides: the same document one cent short is refused and
-	// writes nothing.
+	// Card is refused as a sale method, and the exact sum still holds with three sides: the
+	// same document one cent short is refused and writes nothing.
+	f.rejected(t, f.request(2, "POST", "/api/sales",
+		`{"payments":[{"method":"card","amount":"96000.00"}],"customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123","address":"Barrio Norte"},"lines":[{"variant_id":1,"quantity":1,"unit_price":"96000.00","units":`+saleUnitsJSON(1, 6)+`}]}`),
+		400, "invalid_request")
 	f.rejectedMismatch(t, f.request(2, "POST", "/api/sales",
-		saleFourMethodBody(1, 1, "20000.00", "20000.00", "28000.00", "27999.99")),
+		saleThreeMethodBody(1, 1, "20000.00", "28000.00", "47999.99")),
 		`{"error":"payments_mismatch","missing":"0.01"}`)
 }
 
@@ -3265,16 +3272,16 @@ func TestSaleReturnHTTPWarrantyOfAReturnedUnit(t *testing.T) {
 func TestSaleReturnHTTPDrawerRefusal(t *testing.T) {
 	f := saleFixture(t)
 	f.price(t, f.entryOf(t, 1), "85000", "96000", 2)
-	// A sale settled by card collected no cash: there is nothing in the till to pay it back with.
-	card := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales",
-		saleSettlementBody(1, 1, `[{"method":"card","amount":"96000.00"}]`))))
+	// A sale settled by transfer collected no cash: there is nothing in the till to pay it back with.
+	sold := saleCreatedWire(t, f.serve(t, f.request(2, "POST", "/api/sales",
+		saleSettlementBody(1, 1, `[{"method":"transfer","amount":"96000.00"}]`))))
 	key := saleReturnKey()
-	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(card.ID),
+	f.rejectedReturn(t, f.request(2, "POST", saleReturnPath(sold.ID),
 		saleCancellationBody(key, saleReturnReason)), 409, "drawer_insufficient")
 	// The branch records the cash of its till and the very same document is admitted: the same key
 	// was never stored, because the refusal wrote nothing.
 	f.fund(t, 2, "100000.00")
-	document := saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(card.ID),
+	document := saleReturnWire(t, f.serve(t, f.request(2, "POST", saleReturnPath(sold.ID),
 		saleCancellationBody(key, saleReturnReason))))
 	if document.Amount != "96000.00" || document.Kind != "cancelacion" {
 		t.Fatalf("the funded till must pay the return: %+v", document)

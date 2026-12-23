@@ -186,7 +186,7 @@ func TestResetAndImport(t *testing.T) {
 		for table, want := range map[string]int{
 			"locations": 7, "catalog_entries": 81, "catalog_variants": 157,
 			"inventory_balances": 1099, "branch_prices": 486, "wholesale_prices": 76,
-			"initialization_metadata": 1, "auth_accounts": 7, "branch_settings": 6, "schema_migrations": 97,
+			"initialization_metadata": 1, "auth_accounts": 7, "branch_settings": 6, "schema_migrations": 98,
 			"suppliers": 0, "supplier_offers": 0, "stock_entries": 0, "stock_entry_lines": 0,
 			"sales": 0, "sale_lines": 0, "auth_sessions": 0,
 		} {

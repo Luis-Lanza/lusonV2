@@ -454,8 +454,10 @@ func TestWholesaleSaleCollections(t *testing.T) {
 	if f.saleSnapshot(t) != before {
 		t.Fatal("a refused payment writes nothing")
 	}
-	// A collection is one payment, so `mixed` and the other methods are invalid.
+	// A collection is one payment of cash or transfer, so card, `mixed` and the other
+	// methods are invalid.
 	for name, body := range map[string]string{
+		"card":           `{"amount":"1.00","method":"card"}`,
 		"mixed":          `{"amount":"1.00","method":"mixed"}`,
 		"uppercase":      `{"amount":"1.00","method":"CASH"}`,
 		"unknown":        `{"amount":"1.00","method":"voucher"}`,
@@ -585,7 +587,7 @@ func TestWholesaleSaleCancellation(t *testing.T) {
 	}
 	// The v1 limit of L7: a sale with a collection is not cancelled, and the refusal names it.
 	if w := f.serve(t, f.request(1, http.MethodPost, wholesaleSaleRoutePath+"/2/collections",
-		`{"amount":"1000.00","method":"card"}`)); w.Code != http.StatusCreated {
+		`{"amount":"1000.00","method":"transfer"}`)); w.Code != http.StatusCreated {
 		t.Fatalf("the collection fixture failed: %d %s", w.Code, w.Body.String())
 	}
 	w = f.serve(t, f.request(1, http.MethodPost, wholesaleSaleRoutePath+"/2/cancellation",

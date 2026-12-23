@@ -359,14 +359,14 @@ func (e *env) closeFirstSettlement(t *testing.T, fund string) int64 {
 }
 
 // livePeriod walks the branch to a settlement the warehouse still holds over a period that has
-// money of every source: one sale paid in cash and one by each electronic method, and one expense
+// money of every source: one sale paid in cash, one by transfer and two by cheque, and one expense
 // the branch recorded before the cut. It is the state a read has to fill in from the ledgers.
 func (e *env) livePeriod(t *testing.T) closings.Closing {
 	t.Helper()
 	e.closeFirstSettlement(t, "500.00")
 	const cheque = sales.PaymentCheque
 	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
-	e.sell(t, 2, 1, "50.00", sales.PaymentCard)
+	e.sell(t, 2, 1, "50.00", cheque)
 	e.sell(t, 1, 1, "20.00", sales.PaymentTransfer)
 	e.sell(t, 2, 1, "30.00", cheque)
 	// The expense is recorded before the cut, because the ledger of the branch is closed while its
@@ -842,7 +842,7 @@ func TestProposeFreezesTheRateAndOffersThePeriod(t *testing.T) {
 	// methods and is settled again.
 	e.closeFirstSettlement(t, "500.00")
 	e.sell(t, 1, 1, "100.00", sales.PaymentCash)
-	e.sell(t, 2, 1, "50.00", sales.PaymentCard)
+	e.sell(t, 2, 1, "50.00", sales.PaymentCheque)
 	e.sell(t, 1, 1, "20.00", sales.PaymentTransfer)
 	opened, err := e.store.Open(e.ctx, warehouse(), 2)
 	if err != nil {
@@ -888,8 +888,8 @@ func TestProposeFreezesTheRateAndOffersThePeriod(t *testing.T) {
 		offer.CommissionAmount != "21.25" {
 		t.Fatalf("the commission of the period is wrong: %+v", offer)
 	}
-	if offer.CashSales != "100.00" || offer.CardTotal != "50.00" || offer.TransferTotal != "20.00" ||
-		offer.ChequeTotal != "0.00" {
+	if offer.CashSales != "100.00" || offer.TransferTotal != "20.00" ||
+		offer.ChequeTotal != "50.00" {
 		t.Fatalf("the money of the period must be split by method: %+v", offer)
 	}
 	if *offer.CountedCash != "600.00" || offer.ContributedCash != "0.00" ||
@@ -930,7 +930,7 @@ func TestProposeFreezesTheRateAndOffersThePeriod(t *testing.T) {
 	// sale totals and the commission of the period, so the settlement the branch is shown
 	// already states them and the closure is not allowed to rewrite them.
 	if proposed.SalesTotal != "170.00" || proposed.CommissionAmount != "21.25" ||
-		proposed.CardTotal != "50.00" || proposed.TransferTotal != "20.00" {
+		proposed.ChequeTotal != "50.00" || proposed.TransferTotal != "20.00" {
 		t.Fatalf("the offer must state the period the branch is accepting: %+v", proposed)
 	}
 	// A proposed settlement is not proposed twice: the branch is deciding it.
@@ -1404,7 +1404,7 @@ func TestAcceptanceClosesAndAppliesTheCount(t *testing.T) {
 	}
 	// The closure records the period it settled: the sale ledger's money and the commission.
 	if closed.SalesTotal != "100.00" || closed.CashSales != "100.00" ||
-		closed.CommissionAmount != "12.50" || closed.CardTotal != "0.00" ||
+		closed.CommissionAmount != "12.50" ||
 		closed.TransferTotal != "0.00" || closed.ChequeTotal != "0.00" {
 		t.Fatalf("the closure must persist the period it settled: %+v", closed)
 	}
@@ -1581,8 +1581,8 @@ func TestProposeReadsTheCashExpensesOfThePeriodLedger(t *testing.T) {
 // cash sales and the cash expenses of the period are the ledgers' own facts and no caller can
 // type them (S8, S12).
 // TestProposeReportsTheChequeCollected pins S13 at the settlement: the Cheque money the branch
-// collected in the period is reported on its own, next to the cash, card and transfer
-// totals of the same window, and it is never added to the drawer.
+// collected in the period is reported on its own, next to the cash and transfer totals of the
+// same window, and it is never added to the drawer.
 func TestProposeReportsTheChequeCollected(t *testing.T) {
 	e := fixture(t)
 	// The fourth method, stated by the text the database stores and derives.
@@ -1608,10 +1608,10 @@ func TestProposeReportsTheChequeCollected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the settlement could not be proposed: %v", err)
 	}
-	// 140.00 of the period was collected by Cheque and 20.00 in cash; nothing by card or
-	// transfer. The Cheque money is a total of its own, never cash.
+	// 140.00 of the period was collected by Cheque and 20.00 in cash; nothing by transfer.
+	// The Cheque money is a total of its own, never cash.
 	if proposed.ChequeTotal != "140.00" || proposed.CashSales != "20.00" ||
-		proposed.CardTotal != "0.00" || proposed.TransferTotal != "0.00" {
+		proposed.TransferTotal != "0.00" {
 		t.Fatalf("the offer must report the Cheque money on its own: %+v", proposed)
 	}
 	// The drawer only holds what was collected in cash, so the Cheque money enters no cash
@@ -1634,8 +1634,7 @@ func TestProposeReportsTheChequeCollected(t *testing.T) {
 		t.Fatalf("the branch must be able to accept the settlement: %v", err)
 	}
 	if closed.Status != closings.StatusClosed || closed.ChequeTotal != "140.00" ||
-		closed.CashSales != "20.00" || closed.CardTotal != "0.00" ||
-		closed.TransferTotal != "0.00" {
+		closed.CashSales != "20.00" || closed.TransferTotal != "0.00" {
 		t.Fatalf("the closed settlement must keep the Cheque total it offered: %+v", closed)
 	}
 }
@@ -1675,16 +1674,16 @@ func sheet(closing closings.Closing) string {
 }
 
 // assertPeriodMoney pins the money of the period of livePeriod as a settlement publishes it:
-// 200.00 sold in all, of which 100.00 was collected in cash and the rest by card, transfer and Cheque
-// (50.00, 20.00 and 30.00), one expense of 12.50 and the 12.50% the fixture configures, which is
+// 200.00 sold in all, of which 100.00 was collected in cash and the rest by transfer and Cheque
+// (20.00 and 80.00), one expense of 12.50 and the 12.50% the fixture configures, which is
 // 25.00 of commission. The drawer identity follows from those facts alone: 500.00 inherited plus
 // 100.00 collected minus 12.50 spent is 587.50 of expected cash, and no electronic method enters
 // it (S2, S8, S13).
 func assertPeriodMoney(t *testing.T, closing closings.Closing, state string) {
 	t.Helper()
 	if closing.SalesTotal != "200.00" || closing.CashSales != "100.00" ||
-		closing.CashExpenses != "12.50" || closing.CardTotal != "50.00" ||
-		closing.TransferTotal != "20.00" || closing.ChequeTotal != "30.00" ||
+		closing.CashExpenses != "12.50" ||
+		closing.TransferTotal != "20.00" || closing.ChequeTotal != "80.00" ||
 		closing.CommissionAmount != "25.00" {
 		t.Fatalf("a %s settlement must publish the money of its period: %+v", state, closing)
 	}
@@ -1705,8 +1704,8 @@ func TestOpenSettlementPublishesThePeriodOfItsWindow(t *testing.T) {
 
 	// The columns of the row are still the zeros the insert left: nothing was frozen by opening.
 	if stored := e.text(t, `SELECT sales_total::text||'/'||cash_sales::text||'/'||cash_expenses::text
-  ||'/'||card_total::text||'/'||transfer_total::text||'/'||cheque_total::text||'/'||commission_amount::text
- FROM branch_closings WHERE id=$1`, opened.ID); stored != "0.00/0.00/0.00/0.00/0.00/0.00/0.00" {
+  ||'/'||transfer_total::text||'/'||cheque_total::text||'/'||commission_amount::text
+ FROM branch_closings WHERE id=$1`, opened.ID); stored != "0.00/0.00/0.00/0.00/0.00/0.00" {
 		t.Fatalf("an open row holds no frozen offer: %q", stored)
 	}
 
@@ -1760,7 +1759,7 @@ func TestProposalFreezesThePeriodTheDraftPublished(t *testing.T) {
 	assertPeriodMoney(t, proposed, "proposed")
 	offer := proposed.LatestRound().Payload
 	if offer.SalesTotal != drafted.SalesTotal || offer.CashSales != drafted.CashSales ||
-		offer.CashExpenses != drafted.CashExpenses || offer.CardTotal != drafted.CardTotal ||
+		offer.CashExpenses != drafted.CashExpenses ||
 		offer.TransferTotal != drafted.TransferTotal || offer.ChequeTotal != drafted.ChequeTotal ||
 		offer.CommissionAmount != drafted.CommissionAmount {
 		t.Fatalf("the offer must state the period the draft published: %+v %+v", offer, drafted)
@@ -1820,7 +1819,7 @@ func TestListPublishesTheOpenPeriodOfTheDocument(t *testing.T) {
 		t.Fatalf("the settlement could not be read: %v", err)
 	}
 	if row.SalesTotal != document.SalesTotal || row.CashSales != document.CashSales ||
-		row.CashExpenses != document.CashExpenses || row.CardTotal != document.CardTotal ||
+		row.CashExpenses != document.CashExpenses ||
 		row.TransferTotal != document.TransferTotal || row.ChequeTotal != document.ChequeTotal ||
 		row.CommissionAmount != document.CommissionAmount || row.ExpectedCash != document.ExpectedCash {
 		t.Fatalf("a list row must publish the period of its document: %+v %+v", row, document)
@@ -4296,12 +4295,12 @@ func (e *env) book(t *testing.T, branch int, kind, amount, description string, c
 // it stated. It is the only way a `devolucion` row of the till can exist: the money of a return is
 // written by the document that states it, at the depth only a trigger reaches, and a bare ledger insert
 // is refused by name (LV033). The sale is issued by the point of sale -- one battery with its serial at
-// the price the test states, paid by card so no cash of the sale enters the drawer the assertions read
+// the price the test states, paid by cheque so no cash of the sale enters the drawer the assertions read
 // -- and the whole line comes back, so the money the document returns is the money it was sold for (S14,
 // S17).
 func (e *env) saleReturn(t *testing.T, variant int64, unitPrice string) int64 {
 	t.Helper()
-	e.sell(t, variant, 1, unitPrice, sales.PaymentCard)
+	e.sell(t, variant, 1, unitPrice, sales.PaymentCheque)
 	var sale int64
 	if err := e.pool.QueryRow(e.ctx, `SELECT id FROM sales
  WHERE branch_location_id=2 ORDER BY id DESC LIMIT 1`).Scan(&sale); err != nil {
@@ -4616,7 +4615,7 @@ func TestCashLedgerLeavesTheSettlementsTransfersOutOfTheBook(t *testing.T) {
 // of its window by the kind of movement the branch wrote, one entry per kind present and none for a kind
 // nobody wrote, so the lines it prints beside its net expense are the terms its expectation was computed
 // from. The window below holds every kind at once: a cash sale of 100.00, an aporte of 200.00, a gasto of
-// 30.00, a recaudacion of 100.00 and the return of a battery sold by card for 25.00. The effect is
+// 30.00, a recaudacion of 100.00 and the return of a battery sold by cheque for 25.00. The effect is
 // +200.00 - 30.00 - 100.00 - 25.00 = +45.00, the expectation is 500.00 + 100.00 + 45.00 = 645.00, and the
 // terms the acta prints add up to it: the expense net of its corrections, the contribution, the collection
 // and the return, each with the sign its kind carries.

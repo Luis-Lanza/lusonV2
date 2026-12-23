@@ -493,7 +493,7 @@ See [first installation](docs/first-installation.md).
 
 The same binary has the documented destructive **reset-and-seed** route for a database
 that already holds data: `importer --reset --confirm <database>`, after taking a backup
-with `scripts/backup-database.sh`. It drops schema `public`, reapplies all 97 migrations
+with `scripts/backup-database.sh`. It drops schema `public`, reapplies all 98 migrations
 and loads the real S1–S7 dataset in one transaction, never `DELETE`s or `TRUNCATE`s a
 guarded table, and refuses a wrong or missing confirmation before any connection or
 write. The normal no-argument run keeps its refusals unchanged. The exact production

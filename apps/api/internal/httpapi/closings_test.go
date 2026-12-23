@@ -472,7 +472,7 @@ func closingValue() closings.Closing {
 			{Kind: "aporte", Effective: "100.00"},
 			{Kind: "recaudacion", Effective: "-100.00"},
 		},
-		CommissionBase: &base, CommissionAmount: "9600.00", CardTotal: "0.00",
+		CommissionBase: &base, CommissionAmount: "9600.00",
 		TransferTotal: "0.00", ChequeTotal: "0.00",
 		CountedCash: &counted, ContributedCash: "0.00", ClosingCash: &fund,
 		OpenedByAccountID: 1, ExpectedCash: "96000.00", CashDifference: &difference,
@@ -490,7 +490,7 @@ func closingValue() closings.Closing {
 				SalesTotal: "96000.00", CommissionRatePercent: "10.00",
 				CommissionBase: &base, CommissionAmount: "9600.00", CashSales: "96000.00",
 				CashExpenses: "0.00",
-				CardTotal:    "0.00", TransferTotal: "0.00", ChequeTotal: "0.00",
+				TransferTotal: "0.00", ChequeTotal: "0.00",
 				CountedCash: &counted, ContributedCash: "0.00", ClosingCash: &fund,
 				PurchaseFundCounted: &purchaseCounted, PurchaseFundCash: &purchaseCash,
 				CountLines: []closings.ProposalCountLine{{VariantID: 3, ExpectedQuantity: 12,
@@ -1532,7 +1532,6 @@ type closingWireRecord struct {
 	SalesTotal            string  `json:"sales_total"`
 	CommissionBase        *string `json:"commission_base"`
 	CommissionAmount      string  `json:"commission_amount"`
-	CardTotal             string  `json:"card_total"`
 	TransferTotal         string  `json:"transfer_total"`
 	ChequeTotal               string  `json:"cheque_total"`
 	Observation           string  `json:"observation"`
@@ -1587,7 +1586,7 @@ type closingWireRecord struct {
 var closingWireKeys = []string{"id", "branch_location_id", "branch_name", "status", "period_start",
 	"cut_at", "closed_at", "commission_rate_percent", "opening_cash", "cash_sales", "cash_expenses",
 	"cash_effective", "expected_cash", "counted_cash", "cash_difference", "contributed_cash", "closing_cash",
-	"taken_cash", "sales_total", "commission_base", "commission_amount", "card_total",
+	"taken_cash", "sales_total", "commission_base", "commission_amount",
 	"transfer_total", "cheque_total",
 	"observation", "opened_by_account_id", "purchase_fund_opening", "purchases_total",
 	"purchases_cash", "purchase_fund_expected", "purchase_fund_counted", "purchase_fund_difference",
@@ -2081,7 +2080,7 @@ func TestClosingsDraftAndDerivedMoney(t *testing.T) {
 		*proposed.CommissionRatePercent != "10.00" || proposed.SalesTotal != "96000.00" ||
 		proposed.CommissionBase == nil || *proposed.CommissionBase != "96000.00" ||
 		proposed.CommissionAmount != "9600.00" || proposed.CashSales != "96000.00" ||
-		proposed.CardTotal != "0.00" || proposed.TransferTotal != "0.00" || proposed.ChequeTotal != "0.00" {
+		proposed.TransferTotal != "0.00" || proposed.ChequeTotal != "0.00" {
 		t.Fatalf("the offer must state the period and its commission: %+v", proposed)
 	}
 	// The commission is reported and enters no cash identity: the expected drawer is the inherited
@@ -3958,7 +3957,7 @@ func TestSettlementCycleEndToEnd(t *testing.T) {
 		second.SalesTotal != "96000.00" || second.CommissionRatePercent == nil ||
 		*second.CommissionRatePercent != "10.00" || second.CommissionAmount != "9600.00" ||
 		second.CashSales != "96000.00" || second.CashExpenses != "45.50" ||
-		second.CardTotal != "0.00" || second.TransferTotal != "0.00" || second.ChequeTotal != "0.00" ||
+		second.TransferTotal != "0.00" || second.ChequeTotal != "0.00" ||
 		second.ExpectedCash != "96254.50" || second.CountedCash == nil ||
 		*second.CountedCash != "96254.50" || *second.CashDifference != "0.00" ||
 		*second.TakenCash != "95754.50" || second.ContributedCash != "0.00" ||
@@ -4968,7 +4967,7 @@ func closingCashLedgerOf(t *testing.T, f *closingHTTPFixture, from, to string) c
 
 // sellBattery issues one battery of the branch through the point of sale the fixture mounts and returns
 // the identity of the document it wrote. A return answers a sale that exists, so this is the sale: it is
-// priced at the amount the test states and paid by card, so the cash of the document never enters the
+// priced at the amount the test states and paid by cheque, so the cash of the document never enters the
 // drawer the assertions read and the money of the return is the money it was sold for (S14).
 func (f *closingHTTPFixture) sellBattery(t *testing.T, branch, variant int64, unitPrice string) int64 {
 	t.Helper()
@@ -4983,7 +4982,7 @@ func (f *closingHTTPFixture) sellBattery(t *testing.T, branch, variant int64, un
 		t.Fatalf("the price of the battery the return answers could not be stated: %v", err)
 	}
 	f.stockBranch(t, branch, []int64{variant}, 5)
-	body := fmt.Sprintf(`{"payments":[{"method":"card","amount":%q}],`+
+	body := fmt.Sprintf(`{"payments":[{"method":"cheque","amount":%q}],`+
 		`"customer":{"name":"Cliente Mostrador","phone":"700-00000","document":"V-123",`+
 		`"address":"Av. Colón 1234"},"lines":[{"variant_id":%d,"quantity":1,`+
 		`"unit_price":%q,"units":%s}]}`, unitPrice, variant, unitPrice, saleUnitsJSON(1, 0))
@@ -5055,7 +5054,7 @@ func TestClosingsCashLedgerPublishesASaleReturn(t *testing.T) {
 	if book.Since == nil || *book.Since != closed.CutAt || book.Until != nil {
 		t.Fatalf("the book must open at the cut of the last closure and close nowhere: %+v", book)
 	}
-	// The sale was settled by card, so the window collected no cash: the contribution puts money into the
+	// The sale was settled by cheque, so the window collected no cash: the contribution puts money into the
 	// drawer and the return takes it out, and the expectation carries both exactly once.
 	if book.Opening != "100.00" || book.Sales != "0.00" || book.Effective != "4000.00" ||
 		book.Expected != "4100.00" || book.Truncated {
@@ -5271,7 +5270,7 @@ func TestClosingsActaAndBookAreOneArithmetic(t *testing.T) {
 // TestClosingsActaPublishesEveryKindOfItsWindow pins S17 over the wire: the acta publishes the money of its
 // window by the kind of movement the branch wrote, so the lines it prints beside its net expense are the
 // terms its expectation was computed from. The window holds every kind at once -- an aporte of 30000.00,
-// a gasto of 30.00, a recaudacion of 100.00 and the return of a battery sold by card for 25000.00 -- and
+// a gasto of 30.00, a recaudacion of 100.00 and the return of a battery sold by cheque for 25000.00 -- and
 // the printed terms add up to the expectation it prints:
 // 500.00 + 0.00 - 30.00 + 30000.00 - 100.00 - 25000.00 = 5370.00.
 func TestClosingsActaPublishesEveryKindOfItsWindow(t *testing.T) {

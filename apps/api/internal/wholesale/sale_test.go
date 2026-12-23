@@ -123,15 +123,15 @@ func TestSaleLineTotal(t *testing.T) {
 }
 
 // TestSaleCollectionVocabulary pins a collection (S10): one payment, of an amount greater
-// than zero, with one of the three methods the product already names. A collection is one
-// payment, so `mixed` is not one of them.
+// than zero, with one of the two methods the product names. A collection is one payment,
+// so `mixed` is not one of them and the retired card method is refused.
 func TestSaleCollectionVocabulary(t *testing.T) {
-	for _, method := range []string{"cash", "card", "transfer"} {
+	for _, method := range []string{"cash", "transfer"} {
 		if !wholesale.ValidMethod(method) {
 			t.Fatalf("%s is a method of the product", method)
 		}
 	}
-	for _, method := range []string{"mixed", "CASH", "voucher", "", " cash", "other"} {
+	for _, method := range []string{"card", "mixed", "CASH", "voucher", "", " cash", "other"} {
 		if wholesale.ValidMethod(method) {
 			t.Fatalf("%s is not a collection method", method)
 		}
@@ -147,6 +147,7 @@ func TestSaleCollectionVocabulary(t *testing.T) {
 		"precision":        {Amount: "500.001", Method: "cash"},
 		"padded":           {Amount: "0500.00", Method: "cash"},
 		"over_range":       {Amount: "10000000000.00", Method: "cash"},
+		"card":             {Amount: "500.00", Method: "card"},
 		"mixed":            {Amount: "500.00", Method: "mixed"},
 		"unknown_method":   {Amount: "500.00", Method: "voucher"},
 		"empty_method":     {Amount: "500.00", Method: ""},

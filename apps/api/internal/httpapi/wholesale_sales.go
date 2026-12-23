@@ -822,7 +822,7 @@ var wholesaleSaleNumberPattern = regexp.MustCompile(`^VM-[1-9][0-9]{0,4}-[0-9]{6
 // wholesaleSaleRecord validates the persisted document once more before echoing it: every
 // amount is canonical money, the number is the warehouse's own series, the status is one of the
 // two states, the cancellation is a fact with its motive or no fact at all, every line is a
-// battery with its frozen money and every payment is one of the three methods.
+// battery with its frozen money and every payment is one of the two methods.
 func wholesaleSaleRecord(sale wholesale.Sale) (wholesaleSaleDTO, error) {
 	unavailable := func() (wholesaleSaleDTO, error) { return wholesaleSaleDTO{}, wholesale.ErrUnavailable }
 	if sale.ID < 1 || !wholesaleSaleNumberPattern.MatchString(sale.Number) ||

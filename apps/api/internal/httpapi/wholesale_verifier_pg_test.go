@@ -394,7 +394,7 @@ func TestWholesaleSaleCoreDocument(t *testing.T) {
 	// one cent left: one cent more than the balance is refused
 	pay("0.02", "transfer", 400, "exceeds_balance")
 	pay("0.01", "transfer", 201, "")
-	pay("0.01", "card", 400, "exceeds_balance")
+	pay("0.01", "card", 400, "invalid_request")
 	// S11: a business that owes money still buys, with no limit and no date.
 	b2 := f.business(t, "Comercial El Deber", "", "", "")
 	for i := 0; i < 3; i++ {

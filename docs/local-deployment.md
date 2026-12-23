@@ -294,7 +294,7 @@ The confirmation word must equal the database name in the DSN path (`luson` for 
 `luson_local` for the local database); a wrong or missing confirmation word is refused before
 any connection or write and leaves the database untouched. The reset runs one
 transaction under the initialization lock: it drops every object of schema `public`
-owned by the connecting role and reapplies all 97 migrations without any `DELETE` or
+owned by the connecting role and reapplies all 98 migrations without any `DELETE` or
 `TRUNCATE` on a guarded table, then runs the same import as a first installation (7
 places, 81 catalog entries, 157 variants, 1,099 zero balances, 486 branch prices, 76
 wholesale prices, import provenance, the first administrator, the six branch accounts
@@ -347,7 +347,7 @@ builds the binaries and installs the real dataset with `cmd/importer`) prints th
 current fresh-install counts — 7 places, 81 catalog entries (76 batteries and 5
 complementary products), 157 variants, 1,099 balance rows, 486 branch prices, 76
 wholesale prices, 1 provenance row, 7 accounts (the first administrator plus the six
-branch operators), 6 commission settings, 97 applied migrations, 81 tables —
+branch operators), 6 commission settings, 98 applied migrations, 81 tables —
 together with the dump size, archive entries and the backup and restore durations
 of the host that runs it. Run it on the deployment's hardware instead of relying on
 a number copied from another host.

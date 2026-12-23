@@ -377,7 +377,7 @@ func salePayment(d *json.Decoder) (sales.Payment, error) {
 			var method string
 			method, err = transferString(d)
 			payment.Method = sales.PaymentMethod(method)
-			// Only the four admitted methods are inputs of a settlement.
+			// Only the three admitted methods are inputs of a settlement.
 			if err == nil && !payment.Method.Valid() {
 				err = sales.ErrInvalid
 			}
@@ -848,7 +848,7 @@ func saleListQuery(raw string) (sales.ListQuery, error) {
 		}
 	}
 	// The store's own query contract is the final word: only the frozen page sizes and
-	// the recorded labels are admitted, which are the four methods a client may state
+	// the recorded labels are admitted, which are the three methods a client may state
 	// plus the 'mixed' the database derives for a settlement with more than one.
 	if !sales.ValidListQuery(query) {
 		return query, sales.ErrInvalid
@@ -912,7 +912,7 @@ func saleSellableQuery(raw string) (sales.SellableQuery, error) {
 }
 
 // salePaymentDTO is one amount of the settlement: the method that paid and the canonical
-// amount paid with it, in the frozen order cash, card, transfer, cheque and never a method that
+// amount paid with it, in the frozen order cash, transfer, cheque and never a method that
 // did not pay.
 type salePaymentDTO struct {
 	Method string `json:"method"`
@@ -1156,7 +1156,7 @@ func saleMoneyText(money sales.Money) (string, bool) {
 	return string(money), true
 }
 
-// salePaymentRank is the frozen order of the settlement: cash, card, transfer, cheque. It is not
+// salePaymentRank is the frozen order of the settlement: cash, transfer, cheque. It is not
 // the alphabetical one, so the order is read from the domain instead of being restated.
 func salePaymentRank(method sales.PaymentMethod) (int, bool) {
 	for rank, admitted := range sales.PaymentMethods() {
@@ -1172,9 +1172,9 @@ func salePaymentRank(method sales.PaymentMethod) (int, bool) {
 // so a label that contradicts its own money is never published.
 //
 // The whole range of the settlement is admitted, one payment per admitted method and no
-// more: the four-method sale is reachable since cheque became the fourth payment, so the bound
-// is the domain's own count of methods instead of a restated number that would drift from
-// it. A settlement beyond that count cannot be represented by four amounts at all.
+// more: the three-method sale is the widest document the counter can write, so the bound is
+// the domain's own count of methods instead of a restated number that would drift from it.
+// A settlement beyond that count cannot be represented by three amounts at all.
 func saleDerivedLabel(payments []sales.Payment) (sales.PaymentMethod, bool) {
 	switch {
 	case len(payments) == 1:

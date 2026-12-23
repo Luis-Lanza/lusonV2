@@ -1705,7 +1705,6 @@ type closingOfferDTO struct {
 	CommissionAmount      string  `json:"commission_amount"`
 	CashSales             string  `json:"cash_sales"`
 	CashExpenses          string  `json:"cash_expenses"`
-	CardTotal             string  `json:"card_total"`
 	TransferTotal         string  `json:"transfer_total"`
 	ChequeTotal           string  `json:"cheque_total"`
 	CountedCash           *string `json:"counted_cash"`
@@ -1775,7 +1774,6 @@ type closingDTO struct {
 	// a backfilled number nobody multiplied (S5, S6).
 	CommissionBase    *string               `json:"commission_base"`
 	CommissionAmount  string                `json:"commission_amount"`
-	CardTotal         string                `json:"card_total"`
 	TransferTotal     string                `json:"transfer_total"`
 	ChequeTotal       string                `json:"cheque_total"`
 	Observation       string                `json:"observation"`
@@ -2216,9 +2214,9 @@ func closingRecord(closing closings.Closing) (closingDTO, error) {
 	} else if closing.Status != closings.StatusOpen {
 		return unavailable()
 	}
-	amounts := make([]string, 0, 9)
+	amounts := make([]string, 0, 8)
 	for _, amount := range []closings.Money{closing.OpeningCash, closing.CashSales,
-		closing.CashExpenses, closing.SalesTotal, closing.CommissionAmount, closing.CardTotal,
+		closing.CashExpenses, closing.SalesTotal, closing.CommissionAmount,
 		closing.TransferTotal, closing.ChequeTotal, closing.ContributedCash} {
 		text, ok := closingAmountText(amount)
 		if !ok {
@@ -2478,10 +2476,10 @@ func closingRecord(closing closings.Closing) (closingDTO, error) {
 		CommissionRatePercent: rate, OpeningCash: amounts[0], CashSales: amounts[1],
 		CashExpenses: amounts[2], CashEffective: effectiveText, ExpectedCash: expectedText,
 		CountedCash:    countedCash,
-		CashDifference: differenceText, ContributedCash: amounts[8], ClosingCash: closingCash,
+		CashDifference: differenceText, ContributedCash: amounts[7], ClosingCash: closingCash,
 		TakenCash: takenText, SalesTotal: amounts[3], CommissionBase: commissionBase,
 		CommissionAmount: amounts[4],
-		CardTotal:        amounts[5], TransferTotal: amounts[6], ChequeTotal: amounts[7],
+		TransferTotal:    amounts[5], ChequeTotal: amounts[6],
 		Observation: closing.Observation, OpenedByAccountID: closing.OpenedByAccountID,
 		PurchaseFundOpening: purchaseFundOpening, PurchasesTotal: purchasesTotal,
 		PurchasesCash: purchasesCash, PurchaseFundExpected: purchaseFundExpectedText,
@@ -2698,9 +2696,9 @@ func closingOfferRecord(payload closings.ProposalPayload) (closingOfferDTO, bool
 	if err != nil || commission != payload.CommissionAmount {
 		return closingOfferDTO{}, false
 	}
-	amounts := make([]string, 0, 6)
+	amounts := make([]string, 0, 5)
 	for _, amount := range []closings.Money{payload.SalesTotal, payload.CommissionAmount,
-		payload.CashSales, payload.CashExpenses, payload.CardTotal, payload.TransferTotal} {
+		payload.CashSales, payload.CashExpenses, payload.TransferTotal} {
 		text, ok := closingAmountText(amount)
 		if !ok {
 			return closingOfferDTO{}, false
@@ -2757,7 +2755,7 @@ func closingOfferRecord(payload closings.ProposalPayload) (closingOfferDTO, bool
 	return closingOfferDTO{PeriodStart: periodStart, CutAt: cutAt, SalesTotal: amounts[0],
 		CommissionBase: commissionBase, CommissionRatePercent: string(rate),
 		CommissionAmount: amounts[1], CashSales: amounts[2],
-		CashExpenses: amounts[3], CardTotal: amounts[4], TransferTotal: amounts[5], ChequeTotal: chequeTotal,
+		CashExpenses: amounts[3], TransferTotal: amounts[4], ChequeTotal: chequeTotal,
 		CountedCash: countedCash, ContributedCash: contributed, ClosingCash: closingCash,
 		PurchaseFundCounted: purchaseCounted, PurchaseFundCash: purchaseCash,
 		Observation: payload.Observation, CountLines: lines}, true

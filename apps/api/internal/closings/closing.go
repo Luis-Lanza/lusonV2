@@ -841,7 +841,6 @@ type ProposalPayload struct {
 	CommissionAmount      Money   `json:"commission_amount"`
 	CashSales             Money   `json:"cash_sales"`
 	CashExpenses          Money   `json:"cash_expenses"`
-	CardTotal             Money   `json:"card_total"`
 	TransferTotal         Money   `json:"transfer_total"`
 	ChequeTotal           Money   `json:"cheque_total"`
 	CountedCash           *Money  `json:"counted_cash"`
@@ -874,7 +873,7 @@ type Round struct {
 
 // Closing is one persisted settlement exactly as this vertical reads it. The money of the
 // period is the database's; the derived numbers are computed here on read and never written.
-// SalesTotal, CommissionAmount, CardTotal, TransferTotal, ChequeTotal and CashExpenses are written
+// SalesTotal, CommissionAmount, TransferTotal, ChequeTotal and CashExpenses are written
 // by the proposal transition, which records the offer the branch is asked to accept, and the
 // closure freezes them: a closed settlement can never state a period other than the one it was
 // accepted on. Before that transition nothing has written them, so a settlement the warehouse
@@ -917,7 +916,6 @@ type Closing struct {
 	// rather than a backfilled number nobody multiplied (S5, S6, S8).
 	CommissionBase    *Money `json:"commission_base"`
 	CommissionAmount  Money  `json:"commission_amount"`
-	CardTotal         Money  `json:"card_total"`
 	TransferTotal     Money  `json:"transfer_total"`
 	ChequeTotal       Money  `json:"cheque_total"`
 	CountedCash       *Money `json:"counted_cash"`

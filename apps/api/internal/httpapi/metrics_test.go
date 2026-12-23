@@ -29,7 +29,7 @@ import (
 // metricsWireKeys is the frozen key set of the answer, and the key sets of the objects it carries.
 var (
 	metricsWireKeys          = []string{"period", "source", "sales", "cash", "fund", "materials", "top_models", "stock", "today", "fund_today"}
-	metricsSalesWireKeys     = []string{"total", "batteries", "cash", "card", "transfer", "cheque", "commission", "sales", "units"}
+	metricsSalesWireKeys     = []string{"total", "batteries", "cash", "transfer", "cheque", "commission", "sales", "units"}
 	metricsCashWireKeys      = []string{"opening", "sales", "expenses", "effective", "expected", "counted", "difference"}
 	metricsFundWireKeys      = []string{"opening", "purchases", "expected", "counted", "difference", "replacement"}
 	metricsMaterialsWireKeys = []string{"used_units", "used_delivered_units", "scrap_milli", "scrap_delivered_milli", "materials"}
@@ -139,7 +139,6 @@ type metricsAnswerWire struct {
 		Total      string `json:"total"`
 		Batteries  string `json:"batteries"`
 		Cash       string `json:"cash"`
-		Card       string `json:"card"`
 		Transfer   string `json:"transfer"`
 		Cheque         string `json:"cheque"`
 		Commission string `json:"commission"`
@@ -275,7 +274,7 @@ func metricsAnswer(t *testing.T, w *httptest.ResponseRecorder, status int) metri
 		t.Fatalf("metrics answer is not decodable: %s", w.Body.String())
 	}
 	for _, money := range []string{answer.Sales.Total, answer.Sales.Batteries, answer.Sales.Cash,
-		answer.Sales.Card, answer.Sales.Transfer, answer.Sales.Cheque, answer.Sales.Commission} {
+		answer.Sales.Transfer, answer.Sales.Cheque, answer.Sales.Commission} {
 		if !metricsMoneyWire.MatchString(money) {
 			t.Fatalf("sales money %q is not canonical: %s", money, w.Body.String())
 		}
@@ -707,7 +706,7 @@ func validMetrics() closings.Metrics {
 	fundCut := metricsTodayMoment()
 	return closings.Metrics{
 		Source: "settlement",
-		Sales: closings.MetricsSales{Total: "10.00", Batteries: "10.00", Cash: "10.00", Card: "0.00",
+		Sales: closings.MetricsSales{Total: "10.00", Batteries: "10.00", Cash: "10.00",
 			Transfer: "0.00", Cheque: "0.00", Commission: "1.00", Sales: 1, Units: 2},
 		Cash: &closings.MetricsCash{Opening: "0.00", Sales: "10.00", Expenses: "0.00",
 			Effective: "0.00", Expected: expected, Counted: &counted, Difference: &expected},
@@ -1615,7 +1614,7 @@ func TestMetricsHTTPCurrentWindow(t *testing.T) {
 	// The money, the volume and the commission of the window: the sale after the last cut only. The
 	// window sold only batteries, so its share is the whole total (S2).
 	if answer.Sales.Total != "192000.00" || answer.Sales.Batteries != "192000.00" ||
-		answer.Sales.Cash != "192000.00" || answer.Sales.Card != "0.00" ||
+		answer.Sales.Cash != "192000.00" ||
 		answer.Sales.Sales != 1 || answer.Sales.Units != 2 {
 		t.Fatalf("the window counts only the sales after its cut: %+v", answer.Sales)
 	}
@@ -2064,7 +2063,6 @@ func TestTheWarehouseReadsEveryBranchRangeOverHTTP(t *testing.T) {
 			Total      string `json:"total"`
 			Batteries  string `json:"batteries"`
 			Cash       string `json:"cash"`
-			Card       string `json:"card"`
 			Transfer   string `json:"transfer"`
 			Cheque         string `json:"cheque"`
 			Commission string `json:"commission"`

@@ -371,7 +371,6 @@ SELECT sale.created_at AS sort_at,
        'Venta ' || sale.branch_sequence::text || ' · ' ||
        (CASE sale.payment_method
             WHEN 'cash' THEN 'Efectivo'
-            WHEN 'card' THEN 'Tarjeta'
             WHEN 'transfer' THEN 'Transferencia'
             WHEN 'cheque' THEN 'Cheque'
             WHEN 'mixed' THEN 'Mixto'

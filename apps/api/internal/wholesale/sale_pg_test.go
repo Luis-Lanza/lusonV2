@@ -432,7 +432,7 @@ func TestSaleStoreCollections(t *testing.T) {
 	// nothing at all.
 	counted := saleCount(t, ctx, p, `SELECT count(*) FROM wholesale_collections`)
 	_, err = s.Collect(ctx, warehouseIdentity(), issued.ID,
-		wholesale.CollectInput{Amount: "3000.01", Method: "card"})
+		wholesale.CollectInput{Amount: "3000.01", Method: "transfer"})
 	var overpaid *wholesale.Overpayment
 	if !errors.As(err, &overpaid) || overpaid.SaleID != issued.ID ||
 		overpaid.Balance != "3000.00" || !errors.Is(err, wholesale.ErrInvalid) {
@@ -605,7 +605,7 @@ func TestSaleStoreIsolation(t *testing.T) {
 		t.Fatalf("the fixture sale was not issued: %v", err)
 	}
 	if _, err := s.Collect(ctx, warehouseIdentity(), sale.ID,
-		wholesale.CollectInput{Amount: "500.00", Method: "card"}); err != nil {
+		wholesale.CollectInput{Amount: "500.00", Method: "transfer"}); err != nil {
 		t.Fatalf("the fixture collection failed: %v", err)
 	}
 	another, err := s.Issue(ctx, warehouseIdentity(), wholesale.IssueInput{BusinessID: business,
