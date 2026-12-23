@@ -23,7 +23,7 @@ const retiredSelector = [closed, live, allPeriod];
 // and the other products are the rest of the total, never a third figure of their own (S2, S3).
 const sales = {
   total: '4286400.00', batteries: '2100000.00', cash: '1842300.00', card: '1486900.00',
-  transfer: '612200.00', qr: '345000.00', commission: '192888.00', sales: 63, units: 78,
+  transfer: '612200.00', cheque: '345000.00', commission: '192888.00', sales: 63, units: 78,
 };
 // The drawer closes on the server's own rule — opening + sales + the signed effect of the movements of
 // the window — and never on `opening + sales − expenses`: this window paid 84500.00 of gastos and no
@@ -140,7 +140,7 @@ describe('metrics wire contract', () => {
     expect(answer.sales).toEqual({
       total_cents: 428640000n, batteries_cents: 210000000n, other_cents: 218640000n,
       cash_cents: 184230000n, card_cents: 148690000n, transfer_cents: 61220000n,
-      qr_cents: 34500000n, commission_cents: 19288800n, sales: 63, units: 78,
+      cheque_cents: 34500000n, commission_cents: 19288800n, sales: 63, units: 78,
     });
     expect(answer.cash).toEqual({
       opening_cents: 12000000n, sales_cents: 184230000n, expenses_cents: 8450000n,

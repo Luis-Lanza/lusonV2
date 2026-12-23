@@ -77,7 +77,7 @@ export interface MetricsSales {
   readonly cash_cents: bigint;
   readonly card_cents: bigint;
   readonly transfer_cents: bigint;
-  readonly qr_cents: bigint;
+  readonly cheque_cents: bigint;
   readonly commission_cents: bigint;
   readonly sales: number;
   readonly units: number;
@@ -480,7 +480,7 @@ function sourceValue(value: unknown, kind: MetricsPeriodKind): MetricsSource {
  * negative part, which is no answer this server could have written, so the whole answer is refused (S3).
  */
 function salesValue(value: unknown): MetricsSales {
-  const record = fields(value, ['total', 'batteries', 'cash', 'card', 'transfer', 'qr', 'commission',
+  const record = fields(value, ['total', 'batteries', 'cash', 'card', 'transfer', 'cheque', 'commission',
     'sales', 'units']);
   const total_cents = wireMoney(record.total, false);
   const batteries_cents = wireMoney(record.batteries, false);
@@ -490,7 +490,7 @@ function salesValue(value: unknown): MetricsSales {
     cash_cents: wireMoney(record.cash, false),
     card_cents: wireMoney(record.card, false),
     transfer_cents: wireMoney(record.transfer, false),
-    qr_cents: wireMoney(record.qr, false),
+    cheque_cents: wireMoney(record.cheque, false),
     commission_cents: wireMoney(record.commission, false),
     sales: count(record.sales, Number.MAX_SAFE_INTEGER),
     units: count(record.units, Number.MAX_SAFE_INTEGER),

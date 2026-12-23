@@ -83,7 +83,7 @@ const closingDocument = (overrides: Record<string, unknown> = {}) => ({
   expected_cash: '0.00', cash_movement_totals: [], counted_cash: null, cash_difference: null,
   contributed_cash: '0.00', closing_cash: null, taken_cash: null,
   sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00',
-  card_total: '0.00', transfer_total: '0.00', qr_total: '0.00', observation: '',
+  card_total: '0.00', transfer_total: '0.00', cheque_total: '0.00', observation: '',
   opened_by_account_id: 1,
   count_lines: [countedLine({ expected_quantity: 4, counted_quantity: null })],
   material_lines: [], rounds: [], expenses: [], corrections: [],
@@ -345,7 +345,7 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       commission_amount: !bootstrap && opened ? '1461.60' : '0.00',
       card_total: !bootstrap && opened ? '3240.00' : '0.00',
       transfer_total: !bootstrap && opened ? '1180.00' : '0.00',
-      qr_total: !bootstrap && opened ? '2760.00' : '0.00',
+      cheque_total: !bootstrap && opened ? '2760.00' : '0.00',
       observation: state.observation, opened_by_account_id: 1,
       purchase_fund_opening: purchaseOpening, purchases_total: purchases, purchases_cash: purchases,
       purchase_fund_expected: purchaseExpected, purchase_fund_counted: purchaseCounted,
@@ -451,7 +451,7 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
         commission_rate_percent: '4.50', commission_amount: state.bootstrap ? '0.00' : '1461.60',
         cash_sales: state.bootstrap ? '0.00' : '6430.00',
         cash_expenses: state.bootstrap ? '0.00' : '215.00', card_total: '3240.00',
-        transfer_total: '1180.00', qr_total: '2760.00',
+        transfer_total: '1180.00', cheque_total: '2760.00',
         counted_cash: state.countedCash, contributed_cash: state.contributedCash,
         closing_cash: state.fund,
         purchase_fund_counted: state.purchaseCounted, purchase_fund_cash: state.purchaseCash,
@@ -1214,7 +1214,7 @@ describe('the numbers rail (S8, S9, S13)', () => {
     expect(within(aside).getByText('Ventas del período').parentElement).toHaveTextContent('Bs 32.480,00');
     // The commission base is every sale of the period, so the electronic collection is inside it:
     // the note states it where the warehouse reads the commission (S13).
-    expect(within(aside).getByText(/también lo cobrado por QR/)).toBeInTheDocument();
+    expect(within(aside).getByText(/también lo cobrado por cheque/)).toBeInTheDocument();
     expect(aside).not.toHaveTextContent('8.476,60');
   });
 
@@ -1228,24 +1228,24 @@ describe('the numbers rail (S8, S9, S13)', () => {
     expect(commission).toHaveTextContent(/Sólo las baterías pagan comisión/i);
     expect(commission).not.toHaveTextContent(/La base es todo lo vendido/i);
     expect(within(commission as HTMLElement).getByText('Baterías del período (base)')).toBeInTheDocument();
-    // The rest of the note is the one it already stated: the QR money is inside the base and the
-    // commission is reported apart from the drawer.
-    expect(commission).toHaveTextContent(/también lo cobrado por QR/);
+    // The rest of the note is the one it already stated: the cheque money is inside the base and
+    // the commission is reported apart from the drawer.
+    expect(commission).toHaveTextContent(/también lo cobrado por cheque/);
     expect(commission).toHaveTextContent(/no se descuenta de la caja/);
   });
 
-  it('reports QR as money collected outside the drawer and never adds it to the till', async () => {
+  it('reports Cheque as money collected outside the drawer and never adds it to the till', async () => {
     const h = server({ status: 'proposed' });
     await ready(h);
     await screen.findByRole('heading', { name: /^Sopocachi · / });
     const aside = rail();
     const electronic = within(aside).getByText('Electrónico fuera de caja').closest('.closing-group')!;
-    expect(within(electronic as HTMLElement).getByText('QR').parentElement).toHaveTextContent('Bs 2.760,00');
+    expect(within(electronic as HTMLElement).getByText('Cheque').parentElement).toHaveTextContent('Bs 2.760,00');
     expect(within(electronic as HTMLElement).getByText('Tarjeta').parentElement).toHaveTextContent('Bs 3.240,00');
     expect(within(aside).getByText('Caja esperada').parentElement).not.toHaveTextContent('2.760,00');
     expect(within(aside).getByText('Caja contada').parentElement).not.toHaveTextContent('2.760,00');
     // The commission block is read before the electronic collection it is calculated over: the
-    // warehouse sees the rate first and the QR amount right after, neither below the fund (S13).
+    // warehouse sees the rate first and the cheque amount right after, neither below the fund (S13).
     const commission = within(aside).getByText('Comisión del período').closest('.closing-group')!;
     expect(commission.compareDocumentPosition(electronic) & Node.DOCUMENT_POSITION_FOLLOWING)
       .toBeTruthy();

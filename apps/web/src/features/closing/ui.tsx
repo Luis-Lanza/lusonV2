@@ -1577,7 +1577,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                   <div><dt>Porcentaje congelado</dt><dd>{closingRateText(rail.rate_percent)}</dd></div>
                   <div className="total"><dt>Comisión</dt><dd>{closingMoneyText(rail.commission_cents)}</dd></div>
                 </dl>
-                <small className="closing-muted">Sólo las baterías pagan comisión: los demás productos del catálogo no. No depende de cómo se cobró, también lo cobrado por QR, y se informa aparte: no se descuenta de la caja.</small>
+                <small className="closing-muted">Sólo las baterías pagan comisión: los demás productos del catálogo no. No depende de cómo se cobró, también lo cobrado por cheque, y se informa aparte: no se descuenta de la caja.</small>
               </div>
 
               <div className="closing-group">
@@ -1585,7 +1585,7 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
                 <dl className="closing-summary">
                   <div><dt>Tarjeta</dt><dd>{closingMoneyText(rail.card_cents)}</dd></div>
                   <div><dt>Transferencia</dt><dd>{closingMoneyText(rail.transfer_cents)}</dd></div>
-                  <div><dt>QR</dt><dd>{closingMoneyText(rail.qr_cents)}</dd></div>
+                  <div><dt>Cheque</dt><dd>{closingMoneyText(rail.cheque_cents)}</dd></div>
                 </dl>
                 <small className="closing-muted">Ese dinero no está en la caja física: se informa, no se suma a ninguna igualdad de caja y sí cuenta para la comisión.</small>
               </div>

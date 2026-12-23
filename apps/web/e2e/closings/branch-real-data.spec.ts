@@ -301,7 +301,7 @@ test('la rendición de la sucursal muestra el dinero y el stock reales que publi
     const rate = required(document.commission_rate_percent, 'la propuesta no congeló la tasa de comisión');
     const card = centsOf(document.card_total);
     const transfer = centsOf(document.transfer_total);
-    const qr = centsOf(document.qr_total);
+    const cheque = centsOf(document.cheque_total);
     const closingCash = centsOf(required(document.closing_cash, 'el documento no tiene fondo en la caja'));
 
     // Las identidades del servidor y los hechos que esta corrida armó: todos los términos son reales
@@ -448,7 +448,7 @@ test('la rendición de la sucursal muestra el dinero y el stock reales que publi
     // La colecta electrónica se informa aparte con los montos del documento.
     await expect(summaryValue(cashPanel, /^Tarjeta$/)).toHaveText(moneyText(card));
     await expect(summaryValue(cashPanel, /^Transferencia$/)).toHaveText(moneyText(transfer));
-    await expect(summaryValue(cashPanel, /^QR$/)).toHaveText(moneyText(qr));
+    await expect(summaryValue(cashPanel, /^Cheque$/)).toHaveText(moneyText(cheque));
 
     // La solapa de chatarra: el sobre de compras y los materiales rendidos.
     await page.getByRole('tab', { name: /^Chatarra/ }).click();

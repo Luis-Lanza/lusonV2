@@ -71,7 +71,7 @@ test('el Almacén declara la caja contada, el fondo que queda y la observación 
     await expect(summaryValue(drawerPanel(page), /^Tarjeta$/)).toHaveText(moneyText(centsOf(saved.card_total)));
     await expect(summaryValue(drawerPanel(page), /^Transferencia$/))
       .toHaveText(moneyText(centsOf(saved.transfer_total)));
-    await expect(summaryValue(drawerPanel(page), /^QR$/)).toHaveText(moneyText(centsOf(saved.qr_total)));
+    await expect(summaryValue(drawerPanel(page), /^Cheque$/)).toHaveText(moneyText(centsOf(saved.cheque_total)));
 
     // La sucursal acepta: el cierre publica la caja que el Almacén declaró, sin reescribirla.
     const proposed = await proposeClosing(warehouse, opened.id);

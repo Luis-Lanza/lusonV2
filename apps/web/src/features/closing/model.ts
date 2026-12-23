@@ -165,7 +165,7 @@ export interface ClosingOffer {
   readonly cash_expenses_cents: bigint;
   readonly card_total_cents: bigint;
   readonly transfer_total_cents: bigint;
-  readonly qr_total_cents: bigint;
+  readonly cheque_total_cents: bigint;
   readonly counted_cash_cents: bigint;
   readonly contributed_cash_cents: bigint;
   readonly closing_cash_cents: bigint;
@@ -337,7 +337,7 @@ export interface Closing {
   readonly commission_amount_cents: bigint;
   readonly card_total_cents: bigint;
   readonly transfer_total_cents: bigint;
-  readonly qr_total_cents: bigint;
+  readonly cheque_total_cents: bigint;
   readonly observation: string;
   readonly opened_by_account_id: number;
   readonly count_lines: readonly ClosingCountLine[];
@@ -544,7 +544,7 @@ export interface ClosingRail {
   readonly commission_cents: bigint;
   readonly card_cents: bigint;
   readonly transfer_cents: bigint;
-  readonly qr_cents: bigint;
+  readonly cheque_cents: bigint;
 }
 
 /**
@@ -578,7 +578,7 @@ export function closingRail(closing: Closing): ClosingRail {
     commission_cents: closing.commission_amount_cents,
     card_cents: closing.card_total_cents,
     transfer_cents: closing.transfer_total_cents,
-    qr_cents: closing.qr_total_cents,
+    cheque_cents: closing.cheque_total_cents,
   });
 }
 
@@ -1984,7 +1984,7 @@ export function closingOfferRail(closing: Closing, offer: ClosingOffer): Closing
     commission_cents: offer.commission_amount_cents,
     card_cents: offer.card_total_cents,
     transfer_cents: offer.transfer_total_cents,
-    qr_cents: offer.qr_total_cents,
+    cheque_cents: offer.cheque_total_cents,
   });
 }
 

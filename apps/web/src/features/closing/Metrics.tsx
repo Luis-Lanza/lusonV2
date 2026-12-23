@@ -223,7 +223,7 @@ function CollectionMix({ answer }: { answer: BranchAnswer }) {
   const { sales } = answer;
   const methods: readonly (readonly [string, bigint])[] = [
     ['Efectivo', sales.cash_cents], ['Tarjeta', sales.card_cents],
-    ['Transferencia', sales.transfer_cents], ['QR', sales.qr_cents],
+    ['Transferencia', sales.transfer_cents], ['Cheque', sales.cheque_cents],
   ];
   return <section aria-labelledby="metrics-mix-title">
     <h2 id="metrics-mix-title">Cómo se cobró</h2>

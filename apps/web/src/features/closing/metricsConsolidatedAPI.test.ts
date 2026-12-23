@@ -15,7 +15,7 @@ const closedPeriod = { kind: 'settlement', closing_id: 4, from: '2026-10-20T12:0
 const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T00:00:00Z',
   to: '2026-11-13T00:00:00Z', label: 'Del 12/11/2026 al 13/11/2026' };
 const sales = { total: '1000.00', batteries: '800.00', cash: '1000.00', card: '0.00',
-  transfer: '0.00', qr: '0.00', commission: '36.00', sales: 2, units: 3 };
+  transfer: '0.00', cheque: '0.00', commission: '36.00', sales: 2, units: 3 };
 const cash = { opening: '0.00', sales: '1000.00', expenses: '0.00', expected: '1000.00',
   counted: '1000.00', difference: '0.00' };
 const fund = { opening: '500.00', purchases: '200.00', expected: '300.00', counted: null,

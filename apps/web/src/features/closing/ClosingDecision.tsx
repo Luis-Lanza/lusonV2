@@ -527,7 +527,7 @@ export default function ClosingDecision({
                   <div className="total"><dt>Fondo que queda en la caja</dt>
                     <dd>{rail.fund_cents === null ? 'Sin contar' : closingMoneyText(rail.fund_cents)}</dd></div>
                 </dl>
-                <p className="closing-help">La comisión se calcula sobre todo lo vendido en el período, también lo cobrado por QR: no depende de cómo se pagó. Se informa aparte y no se descuenta de la caja. La diferencia de caja queda registrada tal cual: no se borra al cerrar y no se reparte.</p>
+                <p className="closing-help">La comisión se calcula sobre todo lo vendido en el período, también lo cobrado por cheque: no depende de cómo se pagó. Se informa aparte y no se descuenta de la caja. La diferencia de caja queda registrada tal cual: no se borra al cerrar y no se reparte.</p>
                 {closing.expenses.length > 0 && <fieldset className="closing-expenses"
                   aria-label="Gastos del período">
                   <h3>Gastos del período</h3>
@@ -554,7 +554,7 @@ export default function ClosingDecision({
                 <dl className="closing-summary">
                   <div><dt>Tarjeta</dt><dd>{closingMoneyText(rail.card_cents)}</dd></div>
                   <div><dt>Transferencia</dt><dd>{closingMoneyText(rail.transfer_cents)}</dd></div>
-                  <div><dt>QR</dt><dd>{closingMoneyText(rail.qr_cents)}</dd></div>
+                  <div><dt>Cheque</dt><dd>{closingMoneyText(rail.cheque_cents)}</dd></div>
                 </dl>
                 <small className="closing-muted">Ese dinero no está en la caja física: se informa y no se suma a ninguna igualdad de caja.</small>
               </div>

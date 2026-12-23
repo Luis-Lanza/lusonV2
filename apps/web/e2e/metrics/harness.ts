@@ -116,7 +116,7 @@ export interface MetricsSales {
   readonly cash: string;
   readonly card: string;
   readonly transfer: string;
-  readonly qr: string;
+  readonly cheque: string;
   readonly commission: string;
   readonly sales: number;
   readonly units: number;

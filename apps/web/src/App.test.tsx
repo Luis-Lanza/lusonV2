@@ -2202,7 +2202,7 @@ describe('branch metrics', () => {
   const metricsBody = {
     period: allPeriod, source: 'history',
     sales: { total: '0.00', batteries: '0.00', cash: '0.00', card: '0.00', transfer: '0.00',
-      qr: '0.00', commission: '0.00', sales: 0, units: 0 },
+      cheque: '0.00', commission: '0.00', sales: 0, units: 0 },
     cash: null, fund: null, materials: null, top_models: [], stock: { units: 0 },
     // The drawer of today is published whatever the period is, so even the history states it.
     // A branch the warehouse never configured and that sold nothing: the drawer, the base and the
@@ -2472,14 +2472,14 @@ describe('branch settlement decision', () => {
     counted_cash: '6980.00',
     cash_difference: '-35.00', contributed_cash: '0.00', closing_cash: '900.00',
     taken_cash: '6080.00', sales_total: '32480.00', commission_amount: '1461.60',
-    card_total: '3240.00', transfer_total: '1180.00', qr_total: '2760.00', observation: '',
+    card_total: '3240.00', transfer_total: '1180.00', cheque_total: '2760.00', observation: '',
     opened_by_account_id: 1,
     count_lines: [countLine(1, 12, 12), countLine(2, 9, 8, { model: 'Power', capacity_ah: '110' }),
       countLine(3, 14, 13, { model: 'Blue', capacity_ah: '60' })],
     rounds: [{ id: 1, round: 1, offer: {
       period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z', sales_total: '32480.00',
       commission_rate_percent: '4.50', commission_amount: '1461.60', cash_sales: '6430.00',
-      cash_expenses: '215.00', card_total: '3240.00', transfer_total: '1180.00', qr_total: '2760.00',
+      cash_expenses: '215.00', card_total: '3240.00', transfer_total: '1180.00', cheque_total: '2760.00',
       counted_cash: '6980.00', contributed_cash: '0.00', closing_cash: '900.00', observation: '',
       count_lines: [{ variant_id: 1, expected_quantity: 12, counted_quantity: 12 },
         { variant_id: 2, expected_quantity: 9, counted_quantity: 8 },
@@ -2771,7 +2771,7 @@ describe('the consolidated metrics of every branch', () => {
     metrics: {
       period: closedPeriod, source: 'settlement',
       sales: { total: '1000.00', batteries: '800.00', cash: '1000.00', card: '0.00',
-        transfer: '0.00', qr: '0.00', commission: '36.00', sales: 2, units: 3 },
+        transfer: '0.00', cheque: '0.00', commission: '36.00', sales: 2, units: 3 },
       cash: { opening: '0.00', sales: '1000.00', expenses: '0.00', expected: '1000.00',
         counted: '900.00', difference: '-100.00' },
       fund: { opening: '500.00', purchases: '200.00', expected: '300.00', counted: null,

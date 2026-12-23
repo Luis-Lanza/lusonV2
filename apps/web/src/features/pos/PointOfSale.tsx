@@ -68,13 +68,13 @@ interface CatalogueState {
 }
 /** What the seller has typed in one line, before it is admitted into the cart. */
 interface LineDraft { readonly quantity: string; readonly price: string; readonly bulk: string }
-/** One amount field per method the counter offers: cash, transfer and QR. */
-interface PaymentDrafts { readonly cash: string; readonly transfer: string; readonly qr: string }
+/** One amount field per method the counter offers: cash, transfer and cheque. */
+interface PaymentDrafts { readonly cash: string; readonly transfer: string; readonly cheque: string }
 
-const noPayments: PaymentDrafts = { cash: '', transfer: '', qr: '' };
+const noPayments: PaymentDrafts = { cash: '', transfer: '', cheque: '' };
 /** The label of each offered method, so the counter names it the way the document does. */
 const paymentFields: Readonly<Record<CounterPaymentMethod, string>> = {
-  cash: 'Efectivo', transfer: 'Transferencia', qr: 'QR',
+  cash: 'Efectivo', transfer: 'Transferencia', cheque: 'Cheque',
 };
 const blockedReason = (variantID: number) => `pos-blocked-${variantID}`;
 /** A zero field shows nothing instead of `0,00`, so the seller sees it as unpaid. */
@@ -364,7 +364,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
     setProblem('');
     setSplit(filled);
     setPayDrafts({ cash: entryOf(paymentAmount(filled, 'cash')),
-      transfer: entryOf(paymentAmount(filled, 'transfer')), qr: entryOf(paymentAmount(filled, 'qr')) });
+      transfer: entryOf(paymentAmount(filled, 'transfer')), cheque: entryOf(paymentAmount(filled, 'cheque')) });
   }
 
   function openConfirmation() {
@@ -689,7 +689,7 @@ export default function PointOfSale({ csrf, branch = 'esta sucursal', brands = [
                 onClick={rest}>Resto</button>
             </div>
           </fieldset>
-          <p className="pos-hint">Un solo monto es una venta normal; más de uno queda como Mixto. El QR es dinero electrónico: no es efectivo y no entra en la caja. Si la suma no es exactamente el total, el cobro queda deshabilitado.</p>
+          <p className="pos-hint">Un solo monto es una venta normal; más de uno queda como Mixto. El cheque no es efectivo y no entra en la caja. Si la suma no es exactamente el total, el cobro queda deshabilitado.</p>
           <div className="pos-customer">
             {cart.length > 0 && !warrantySale && <p className="pos-hint">{posNoCustomerMessage}</p>}
             <label htmlFor="pos-customer-name">Cliente

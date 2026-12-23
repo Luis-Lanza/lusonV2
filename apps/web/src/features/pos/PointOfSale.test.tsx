@@ -548,6 +548,21 @@ describe('the counter units', () => {
 });
 
 describe('the counter settlement', () => {
+  it('offers exactly Efectivo, Transferencia and Cheque with the counter hint', async () => {
+    const h = harness();
+    await ready(h);
+    const group = screen.getByRole('group', { name: /Formas de pago/ });
+    expect(within(group).getAllByRole('textbox').map(input => input.id))
+      .toEqual(['pos-payment-cash', 'pos-payment-transfer', 'pos-payment-cheque']);
+    for (const label of ['Efectivo', 'Transferencia', 'Cheque']) {
+      expect(within(group).getByLabelText(label)).toBeInTheDocument();
+    }
+    expect(screen.queryByLabelText('Tarjeta')).toBeNull();
+    expect(screen.queryByLabelText('QR')).toBeNull();
+    expect(screen.getByText('Un solo monto es una venta normal; más de uno queda como Mixto. El cheque no es efectivo y no entra en la caja. Si la suma no es exactamente el total, el cobro queda deshabilitado.'))
+      .toBeInTheDocument();
+  });
+
   it('keeps the charge disabled until the sum closes exactly, and issues the warranty', async () => {
     const h = harness();
     await ready(h);
@@ -671,36 +686,36 @@ describe('the counter settlement', () => {
     expect(h.writes()).toHaveLength(0);
   });
 
-  // S13: the counter collects by QR, alone or mixed with the other methods, and the charge
+  // S1: the counter collects by cheque, alone or mixed with the other methods, and the charge
   // stays disabled until the amounts on the screen sum exactly to the total.
-  it('charges a sale by QR alone, and refuses a sum that does not close', async () => {
+  it('charges a sale by cheque alone, and refuses a sum that does not close', async () => {
     const h = harness({ sale: () => new Response(JSON.stringify({ sale: {
-      ...JSON.parse(issuedBody()).sale, payment_method: 'qr',
-      payments: [{ method: 'qr', amount: '96000.00' }],
+      ...JSON.parse(issuedBody()).sale, payment_method: 'cheque',
+      payments: [{ method: 'cheque', amount: '96000.00' }],
     } }), { status: 201, headers: { 'Content-Type': 'application/json' } }) });
     await ready(h);
     addToSale('CAR NS40ZL');
     typeSerial();
     closeLine();
     completeClient();
-    // The QR field carries its own amount: it is not cash and not a transfer.
-    fireEvent.change(screen.getByLabelText('QR'), { target: { value: '46.000,00' } });
+    // The cheque field carries its own amount: it is not cash and not a transfer.
+    fireEvent.change(screen.getByLabelText('Cheque'), { target: { value: '46.000,00' } });
     expect(charge()).toBeDisabled();
     expect(screen.getByText('Faltan Bs 50.000,00 para cubrir el total.')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('QR'), { target: { value: '96.000,00' } });
+    fireEvent.change(screen.getByLabelText('Cheque'), { target: { value: '96.000,00' } });
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
     expect(charge()).toBeEnabled();
     submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
-    expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([{ method: 'qr', amount: '96000.00' }]);
-    expect(screen.getByText(/QR: Bs 96\.000,00/)).toBeInTheDocument();
+    expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([{ method: 'cheque', amount: '96000.00' }]);
+    expect(screen.getByText(/Cheque: Bs 96\.000,00/)).toBeInTheDocument();
   });
 
-  it('charges a sale partly by QR and partly in cash', async () => {
-    // The answered document repeats the exact settlement the counter sent: cash and QR.
+  it('charges a sale partly by cheque and partly in cash', async () => {
+    // The answered document repeats the exact settlement the counter sent: cash and cheque.
     const h = harness({ sale: () => new Response(JSON.stringify({ sale: {
       ...JSON.parse(issuedBody()).sale, payment_method: 'mixed',
-      payments: [{ method: 'cash', amount: '50000.00' }, { method: 'qr', amount: '46000.00' }],
+      payments: [{ method: 'cash', amount: '50000.00' }, { method: 'cheque', amount: '46000.00' }],
     } }), { status: 201, headers: { 'Content-Type': 'application/json' } }) });
     await ready(h);
     addToSale('CAR NS40ZL');
@@ -708,15 +723,43 @@ describe('the counter settlement', () => {
     closeLine();
     completeClient();
     fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '50.000,00' } });
-    fireEvent.change(screen.getByLabelText('QR'), { target: { value: '46.000,00' } });
+    fireEvent.change(screen.getByLabelText('Cheque'), { target: { value: '46.000,00' } });
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
     submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
-    // The settlement travels in the frozen order cash, card, transfer, QR.
+    // The settlement travels in the frozen order cash, card, transfer, cheque.
     expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([
-      { method: 'cash', amount: '50000.00' }, { method: 'qr', amount: '46000.00' },
+      { method: 'cash', amount: '50000.00' }, { method: 'cheque', amount: '46000.00' },
     ]);
-    expect(screen.getByText(/Mixto: Bs 50\.000,00 efectivo \+ Bs 46\.000,00 QR/)).toBeInTheDocument();
+    expect(screen.getByText(/Mixto: Bs 50\.000,00 efectivo \+ Bs 46\.000,00 cheque/)).toBeInTheDocument();
+  });
+
+  it('fills the Resto into cheque when cash and transfer already hold money', async () => {
+    const h = harness({ sale: () => new Response(JSON.stringify({ sale: {
+      ...JSON.parse(issuedBody()).sale, payment_method: 'mixed',
+      payments: [
+        { method: 'cash', amount: '30000.00' },
+        { method: 'transfer', amount: '20000.00' },
+        { method: 'cheque', amount: '46000.00' },
+      ],
+    } }), { status: 201, headers: { 'Content-Type': 'application/json' } }) });
+    await ready(h);
+    addToSale('CAR NS40ZL');
+    typeSerial();
+    closeLine();
+    completeClient();
+    fireEvent.change(screen.getByLabelText('Efectivo'), { target: { value: '30.000,00' } });
+    fireEvent.change(screen.getByLabelText('Transferencia'), { target: { value: '20.000,00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Resto' }));
+    expect(screen.getByLabelText('Cheque')).toHaveValue('46.000,00');
+    expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
+    submitCharge();
+    await screen.findByText('Venta #126 · Garantía 2-000126');
+    expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([
+      { method: 'cash', amount: '30000.00' },
+      { method: 'transfer', amount: '20000.00' },
+      { method: 'cheque', amount: '46000.00' },
+    ]);
   });
 
   it('surfaces the amount the server says is missing', async () => {

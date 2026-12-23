@@ -102,7 +102,7 @@ export interface SellableQuery {
 
 export interface SalesQuery {
   readonly search: string;
-  readonly payment_method: '' | 'cash' | 'card' | 'transfer' | 'qr' | 'mixed';
+  readonly payment_method: '' | 'cash' | 'card' | 'transfer' | 'cheque' | 'mixed';
   readonly page: number;
   readonly page_size: number;
 }
@@ -294,10 +294,10 @@ export const maxSaleID = 2_147_483_647;
 export const maxSaleText = 128;
 
 /** The labels a row of the history may carry: the four methods that pay plus 'mixed'. */
-const recordedMethods: readonly string[] = ['cash', 'card', 'transfer', 'qr', 'mixed'];
+const recordedMethods: readonly string[] = ['cash', 'card', 'transfer', 'cheque', 'mixed'];
 /** The methods a client may state as a payment of the sale, in the frozen order. */
-const inputMethods: readonly string[] = ['cash', 'card', 'transfer', 'qr'];
-const frozenOrder: readonly string[] = ['cash', 'card', 'transfer', 'qr'];
+const inputMethods: readonly string[] = ['cash', 'card', 'transfer', 'cheque'];
+const frozenOrder: readonly string[] = ['cash', 'card', 'transfer', 'cheque'];
 
 function invalidResponse(): never { throw new Error('Respuesta inválida del servidor.'); }
 function invalidPayload(): never { throw new Error('Venta inválida.'); }
