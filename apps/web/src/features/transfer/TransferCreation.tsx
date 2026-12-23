@@ -9,7 +9,7 @@ import { TransferAPIError, type TransferCreateResult } from './transferAPI';
 import type { TransferCreateInput } from '../../domains/transferModel';
 import TransferReview from './TransferReview';
 import type { TransferCart } from './transferCart';
-import { transferCatalogueKindLabels, transferCatalogueKinds, transferDirection, transferFlow, validTransferLocation } from '../../domains/transferModel';
+import { isWarehouseStockRequest, transferCatalogueKindLabels, transferCatalogueKinds, transferDirection, transferFlow, validTransferLocation } from '../../domains/transferModel';
 import type { TransferFlow } from '../../domains/transferModel';
 import type { SourceInventoryController, TransferAuthority, TransferController } from '../../useInventory';
 import { isTransferFocusTarget } from './transferModalFocus';
@@ -201,6 +201,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
   const displayedPage = Math.min(page, lastPage);
   const pageRows = rows.slice((displayedPage - 1) * 25, displayedPage * 25);
   const direct = direction.kind === 'direct_shipment';
+  const reserveAtCreation = isWarehouseStockRequest(direction);
   const title = direct ? 'Crear envío' : flow === 'sendWarehouse' ? 'Proponer envío a Almacén' : direction.origin_location_id !== 1 ? 'Solicitar a otra sucursal' : kind === 'other' ? 'Solicitar productos' : 'Solicitar baterías';
   const productKind = kind === 'other';
   // One kind per document, so the kind changes only before anything is selected.
@@ -426,7 +427,7 @@ export default function TransferCreation({ controller, metadata, onBack, loader 
     }}>{routes.map(route => <option key={route.value} value={route.value}>{route.label}</option>)}</select></label>
     {!direct && <div className="creation-route">
       <div><span>Origen</span><strong>{sourceName}</strong></div><b aria-hidden="true">→</b><div><span>Destino</span><strong>{location(direction.destination_location_id)}</strong></div>
-      <p>Requiere aprobación de {location(direction.approver_location_id)} · No genera reserva inmediata de stock</p>
+      <p>Requiere aprobación de {location(direction.approver_location_id)} · {reserveAtCreation ? `Reserva stock en ${sourceName} al enviar la solicitud` : 'No genera reserva inmediata de stock'}</p>
     </div>}
     </section>
     {direct && <p className="creation-route-notice">La creación autoriza y reserva el envío completo. No requiere aprobación del destino; el despacho se confirma por separado.</p>}

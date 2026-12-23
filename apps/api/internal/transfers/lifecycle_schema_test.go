@@ -116,11 +116,28 @@ func a01Invariant(t *testing.T, ctx context.Context, p *pgxpool.Pool) {
  (r.status='approved' AND EXISTS(SELECT 1 FROM transfer_request_items i
  LEFT JOIN transfer_request_allocations a USING(request_id,variant_id)
  WHERE i.request_id=r.id AND (a.request_id IS NULL OR a.quantity<>i.quantity OR a.origin_location_id<>r.origin_location_id))) OR
- (r.status<>'approved' AND EXISTS(SELECT 1 FROM transfer_request_allocations a WHERE a.request_id=r.id))`) != 0 {
+ (r.status='pending' AND r.kind='request_stock' AND r.origin_location_id=1 AND EXISTS(SELECT 1 FROM transfer_request_allocations a WHERE a.request_id=r.id) AND (
+  EXISTS(SELECT 1 FROM transfer_request_items i LEFT JOIN transfer_request_allocations a USING(request_id,variant_id)
+   WHERE i.request_id=r.id AND (a.request_id IS NULL OR a.quantity<>i.quantity OR a.origin_location_id<>r.origin_location_id
+    OR a.consumed_at IS NOT NULL OR a.released_at IS NOT NULL))
+  OR EXISTS(SELECT 1 FROM transfer_request_allocations a LEFT JOIN transfer_request_items i USING(request_id,variant_id)
+   WHERE a.request_id=r.id AND i.request_id IS NULL))) OR
+ (r.status='pending' AND NOT(r.kind='request_stock' AND r.origin_location_id=1)
+  AND EXISTS(SELECT 1 FROM transfer_request_allocations a WHERE a.request_id=r.id)) OR
+ (r.status='rejected' AND r.kind='request_stock' AND r.origin_location_id=1 AND EXISTS(SELECT 1 FROM transfer_request_allocations a WHERE a.request_id=r.id) AND (
+  EXISTS(SELECT 1 FROM transfer_request_items i LEFT JOIN transfer_request_allocations a USING(request_id,variant_id)
+   WHERE i.request_id=r.id AND (a.request_id IS NULL OR a.quantity<>i.quantity OR a.origin_location_id<>r.origin_location_id
+    OR a.consumed_at IS NOT NULL OR a.released_at IS DISTINCT FROM r.decided_at))
+  OR EXISTS(SELECT 1 FROM transfer_request_allocations a LEFT JOIN transfer_request_items i USING(request_id,variant_id)
+   WHERE a.request_id=r.id AND i.request_id IS NULL))) OR
+ (r.status='rejected' AND NOT(r.kind='request_stock' AND r.origin_location_id=1)
+  AND EXISTS(SELECT 1 FROM transfer_request_allocations a WHERE a.request_id=r.id)) OR
+ (r.status='cancelled' AND EXISTS(SELECT 1 FROM transfer_request_allocations a WHERE a.request_id=r.id))`) != 0 {
 		t.Fatal("committed lifecycle invariant violated")
 	}
 	if scalar(t, ctx, p, `SELECT count(*) FROM
- (SELECT origin_location_id,variant_id,sum(quantity) AS owned FROM transfer_request_allocations GROUP BY 1,2) a
+ (SELECT origin_location_id,variant_id,sum(quantity) AS owned FROM transfer_request_allocations
+  WHERE consumed_at IS NULL AND released_at IS NULL GROUP BY 1,2) a
  LEFT JOIN inventory_balances b ON b.location_id=a.origin_location_id AND b.variant_id=a.variant_id
  WHERE b.reserved IS NULL OR b.reserved::numeric<a.owned`) != 0 {
 		t.Fatal("committed allocation coverage invariant violated")
@@ -143,24 +160,31 @@ func a01WholeApproval(t *testing.T) {
 			in.Kind, in.CounterpartyID = flow.kind, flow.counterparty
 			r := create(t, ctx, s, 2, in)
 			original := a01Original(t, ctx, p, r.Request.ID)
+			hold := flow.kind == transfers.RequestStock && flow.counterparty == 1
 			// Independent holds must survive and need not equal owned totals.
-			a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=1 WHERE location_id=$1 AND variant_id IN(1,2)", flow.source)
+			a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=reserved+1 WHERE location_id=$1 AND variant_id IN(1,2)", flow.source)
 			before := stocks(t, ctx, p)
 			tx := a01Begin(t, ctx, p)
-			a01Approve(t, ctx, tx, r.Request.ID, false)
+			if hold {
+				a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
+			} else {
+				a01Approve(t, ctx, tx, r.Request.ID, false)
+			}
 			a01Commit(t, ctx, tx)
 			if a01Original(t, ctx, p, r.Request.ID) != original {
 				t.Fatal("approval changed original payload or items")
 			}
 			want := append([]stockRow(nil), before...)
-			for i := range want {
-				if want[i].Location == flow.source && (want[i].Variant == 1 || want[i].Variant == 2) {
-					quantity := int64(1)
-					if want[i].Variant == 1 {
-						quantity = 2
+			if !hold {
+				for i := range want {
+					if want[i].Location == flow.source && (want[i].Variant == 1 || want[i].Variant == 2) {
+						quantity := int64(1)
+						if want[i].Variant == 1 {
+							quantity = 2
+						}
+						want[i].Reserved += quantity
+						want[i].Available -= quantity
 					}
-					want[i].Reserved += quantity
-					want[i].Available -= quantity
 				}
 			}
 			if !reflect.DeepEqual(want, stocks(t, ctx, p)) {
@@ -182,7 +206,7 @@ func a01Immutability(t *testing.T) {
 			original := a01Original(t, ctx, p, r.Request.ID)
 			tx := a01Begin(t, ctx, p)
 			if outcome == "approved" {
-				a01Approve(t, ctx, tx, r.Request.ID, false)
+				a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
 			} else {
 				a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='rejected' WHERE id=$1", r.Request.ID)
 			}
@@ -210,10 +234,6 @@ func a01Immutability(t *testing.T) {
 				"UPDATE transfer_request_allocations SET quantity=quantity", "DELETE FROM transfer_request_allocations", "TRUNCATE transfer_request_allocations",
 				"TRUNCATE inventory_balances", "TRUNCATE locations CASCADE",
 			} {
-				// Row guards do not fire for an empty Rejected allocation table.
-				if outcome == "rejected" && (query == "UPDATE transfer_request_allocations SET quantity=quantity" || query == "DELETE FROM transfer_request_allocations") {
-					continue
-				}
 				if _, err := p.Exec(ctx, query); err == nil {
 					t.Fatalf("immutable table mutation accepted: %s", query)
 				}
@@ -287,9 +307,14 @@ func a01AllocationFailures(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, p, s := fixture(t)
-			r := create(t, ctx, s, 2, input())
+			// Pending branch requests own no allocation until approval; the
+			// warehouse hold direction is admitted and guarded separately.
+			in := input()
+			in.CounterpartyID = 3
+			r := create(t, ctx, s, 2, in)
+			origin := r.Request.Origin.ID
 			if name == "missing_balance" {
-				a01Exec(t, ctx, p, "DELETE FROM inventory_balances WHERE location_id=1 AND variant_id=1")
+				a01Exec(t, ctx, p, "DELETE FROM inventory_balances WHERE location_id=$1 AND variant_id=1", origin)
 			}
 			before := stocksOrMissing(t, ctx, p, name == "missing_balance")
 			original := a01Original(t, ctx, p, r.Request.ID)
@@ -298,19 +323,21 @@ func a01AllocationFailures(t *testing.T) {
 			switch name {
 			case "extra_variant", "wrong_quantity", "wrong_source", "duplicate":
 				a01Allocate(t, ctx, tx, r.Request.ID, false)
-				query := "INSERT INTO transfer_request_allocations VALUES($1,3,1,1)"
+				query := "INSERT INTO transfer_request_allocations(request_id,variant_id,origin_location_id,quantity) VALUES($1,3,$2,1)"
+				args := []any{r.Request.ID, origin}
 				if name == "wrong_quantity" {
-					query = "INSERT INTO transfer_request_allocations VALUES($1,1,1,3)"
+					query = "INSERT INTO transfer_request_allocations(request_id,variant_id,origin_location_id,quantity) VALUES($1,1,$2,3)"
 				} else if name == "wrong_source" {
-					query = "INSERT INTO transfer_request_allocations VALUES($1,1,3,2)"
+					query = "INSERT INTO transfer_request_allocations(request_id,variant_id,origin_location_id,quantity) VALUES($1,1,$2,2)"
+					args = []any{r.Request.ID, 1}
 				} else if name == "duplicate" {
-					query = "INSERT INTO transfer_request_allocations VALUES($1,1,1,2)"
+					query = "INSERT INTO transfer_request_allocations(request_id,variant_id,origin_location_id,quantity) VALUES($1,1,$2,2)"
 				}
-				_, err = tx.Exec(ctx, query, r.Request.ID)
+				_, err = tx.Exec(ctx, query, args...)
 			case "missing_all":
 				a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
 			case "missing_one":
-				a01Exec(t, ctx, tx, "INSERT INTO transfer_request_allocations VALUES($1,1,1,2)", r.Request.ID)
+				a01Exec(t, ctx, tx, "INSERT INTO transfer_request_allocations(request_id,variant_id,origin_location_id,quantity) VALUES($1,1,$2,2)", r.Request.ID, origin)
 				a01Reserve(t, ctx, tx, r.Request.ID)
 				a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
 			case "pending_owns", "rejected_owns":
@@ -321,6 +348,7 @@ func a01AllocationFailures(t *testing.T) {
 				}
 			case "aggregate_undercoverage":
 				in := input()
+				in.CounterpartyID = 3
 				in.RetryKey = "second-aggregate-key-0001"
 				r2 := create(t, ctx, s, 2, in)
 				a01Approve(t, ctx, tx, r.Request.ID, false)
@@ -333,10 +361,10 @@ func a01AllocationFailures(t *testing.T) {
 			case "delete_balance", "relocate_balance":
 				a01Approve(t, ctx, tx, r.Request.ID, false)
 				if name == "delete_balance" {
-					a01Exec(t, ctx, tx, "DELETE FROM inventory_balances WHERE location_id=1 AND variant_id=1")
+					a01Exec(t, ctx, tx, "DELETE FROM inventory_balances WHERE location_id=$1 AND variant_id=1", origin)
 				} else {
-					a01Exec(t, ctx, tx, "DELETE FROM inventory_balances WHERE location_id=3 AND variant_id=1")
-					a01Exec(t, ctx, tx, "UPDATE inventory_balances SET location_id=3 WHERE location_id=1 AND variant_id=1")
+					a01Exec(t, ctx, tx, "DELETE FROM inventory_balances WHERE location_id=1 AND variant_id=1")
+					a01Exec(t, ctx, tx, "UPDATE inventory_balances SET location_id=1 WHERE location_id=$1 AND variant_id=1", origin)
 				}
 			}
 			if err == nil {
@@ -400,10 +428,11 @@ func a01FinalRows(t *testing.T) {
 			r := create(t, ctx, s, 2, input())
 			tx := a01Begin(t, ctx, p)
 			// Queue an invalid intermediate balance image, then restore final
-			// coverage. Allocate while Pending, then decide: queued NEW images
-			// are not the final state and must not cause a false rejection.
+			// coverage. The pending warehouse hold already owns its allocations:
+			// queued NEW images are not the final state and must not refuse.
 			a01Exec(t, ctx, tx, "UPDATE inventory_balances SET reserved=0 WHERE location_id=1 AND variant_id IN(1,2)")
-			a01Approve(t, ctx, tx, r.Request.ID, true)
+			a01Reserve(t, ctx, tx, r.Request.ID)
+			a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
 			if immediate {
 				a01Exec(t, ctx, tx, "SET CONSTRAINTS ALL IMMEDIATE")
 			}
@@ -482,20 +511,20 @@ func a01CreationDecision(t *testing.T) {
 }
 
 func a01NumericSum(t *testing.T) {
-	ctx, p, s := fixture(t)
+	ctx, p, _ := fixture(t)
 	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=$1 WHERE location_id=1 AND variant_id=1", int64(math.MaxInt64))
-	in := input()
-	in.Items = []transfers.Line{{VariantID: 1, Quantity: math.MaxInt64}}
-	r := create(t, ctx, s, 2, in)
-	in.RetryKey = "numeric-overflow-key-0002"
-	r2 := create(t, ctx, s, 2, in)
+	lines := []transfers.Line{{VariantID: 1, Quantity: math.MaxInt64}}
+	// Legacy pending requests carry no hold until the raw lifecycle writer
+	// approves them; two individually valid max-int items exceed SUM capacity.
+	first := rawPendingWarehouse(t, ctx, p, "numeric-overflow-key-0001", lines)
+	second := rawPendingWarehouse(t, ctx, p, "numeric-overflow-key-0002", lines)
 	tx := a01Begin(t, ctx, p)
-	a01Approve(t, ctx, tx, r.Request.ID, false)
+	a01Approve(t, ctx, tx, first, false)
 	a01Commit(t, ctx, tx)
 	before := stocks(t, ctx, p)
 	tx = a01Begin(t, ctx, p)
-	a01Allocate(t, ctx, tx, r2.Request.ID, false)
-	a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r2.Request.ID)
+	a01Allocate(t, ctx, tx, second, false)
+	a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", second)
 	if err := tx.Commit(ctx); !sqlState(err, "23514") {
 		t.Fatal("SUM greater than int64 did not fail cleanly with coverage SQLSTATE 23514")
 	}
@@ -564,7 +593,8 @@ func a01DecisionFirst(t *testing.T) {
 	ctx, p, s := fixture(t)
 	r := create(t, ctx, s, 2, input())
 	tx := a01Begin(t, ctx, p)
-	a01Allocate(t, ctx, tx, r.Request.ID, false)
+	// The pending warehouse hold already owns its complete active allocation set.
+	a01Exec(t, ctx, tx, "SELECT pg_advisory_xact_lock(714025,1)")
 	other := a01Begin(t, ctx, p)
 	done := make(chan error, 1)
 	go func() {
@@ -572,7 +602,6 @@ func a01DecisionFirst(t *testing.T) {
 		done <- err
 	}()
 	a01Wait(t, ctx, p, other.Conn().PgConn().PID(), "advisory")
-	a01Reserve(t, ctx, tx, r.Request.ID)
 	a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
 	a01Commit(t, ctx, tx)
 	before := stocks(t, ctx, p)
@@ -589,32 +618,39 @@ func a01DecisionFirst(t *testing.T) {
 func a01ReductionFirst(t *testing.T) {
 	ctx, p, s := fixture(t)
 	r := create(t, ctx, s, 2, input())
+	held := stocks(t, ctx, p)
 	tx := a01Begin(t, ctx, p)
 	a01Exec(t, ctx, tx, "UPDATE inventory_balances SET existing=0,reserved=0 WHERE location_id=1 AND variant_id IN(1,2)")
 	other := a01Begin(t, ctx, p)
 	done := make(chan error, 1)
 	go func() {
-		_, err := other.Exec(ctx, `INSERT INTO transfer_request_allocations(request_id,variant_id,quantity)
- SELECT request_id,variant_id,quantity FROM transfer_request_items WHERE request_id=$1`, r.Request.ID)
+		_, err := other.Exec(ctx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
 		done <- err
 	}()
 	a01Wait(t, ctx, p, other.Conn().PgConn().PID(), "advisory")
-	a01Commit(t, ctx, tx)
-	before := stocks(t, ctx, p)
+	if err := tx.Commit(ctx); !sqlState(err, "23514") {
+		t.Fatal("pending warehouse hold allowed committed balance reduction below active ownership")
+	}
 	if <-done != nil {
-		t.Fatal("waiting allocation statement failed")
+		t.Fatal("waiting submission failed after the reduction rolled back")
 	}
-	a01Exec(t, ctx, other, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
-	if err := other.Commit(ctx); !sqlState(err, "23514") {
-		t.Fatal("waiting approval ignored committed balance reduction")
+	if err := other.Commit(ctx); err != nil {
+		t.Fatal("approval of the intact hold failed after the reduction rolled back", err)
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), held) {
+		t.Fatal("rolled-back reduction or intact hold approval changed balances")
+	}
 	a01Invariant(t, ctx, p)
 }
 
 func a01CompetingApprovals(t *testing.T) {
 	ctx, p, s := fixture(t)
+	// Two pending send_to_warehouse requests own no hold until approval; their
+	// two individually valid approvals exceed the branch origin stock.
+	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=18 WHERE location_id=2 AND variant_id=1")
+	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=16 WHERE location_id=2 AND variant_id=2")
 	in := input()
+	in.Kind = transfers.SendToWarehouse
 	in.Items = []transfers.Line{{VariantID: 1, Quantity: 10}, {VariantID: 2, Quantity: 13}}
 	r := create(t, ctx, s, 2, in)
 	in.RetryKey = "competing-approval-key-0002"
@@ -635,7 +671,7 @@ func a01CompetingApprovals(t *testing.T) {
 		t.Fatal("competing allocation insert failed")
 	}
 	_, err := other.Exec(ctx, `UPDATE inventory_balances b SET reserved=b.reserved+i.quantity
- FROM transfer_request_items i WHERE i.request_id=$1 AND b.location_id=1 AND b.variant_id=i.variant_id`, r2.Request.ID)
+ FROM transfer_request_items i WHERE i.request_id=$1 AND b.location_id=2 AND b.variant_id=i.variant_id`, r2.Request.ID)
 	if !sqlState(err, "23514") {
 		t.Fatal("competing approval exceeded physical stock without failing")
 	}
@@ -651,7 +687,7 @@ func a01DecisionRace(t *testing.T) {
 	ctx, p, s := fixture(t)
 	r := create(t, ctx, s, 2, input())
 	tx := a01Begin(t, ctx, p)
-	a01Approve(t, ctx, tx, r.Request.ID, true)
+	a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", r.Request.ID)
 	other := a01Begin(t, ctx, p)
 	done := make(chan error, 1)
 	go func() {
@@ -701,6 +737,8 @@ func a01Prelocking(t *testing.T) {
 		_ = first.Rollback(ctx)
 		a01Commit(t, ctx, second)
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), holdStock(before, 1, holdLines(r.Request.Items), false)) {
+		t.Fatal("committed warehouse rejection did not release the creation hold")
+	}
 	a01Invariant(t, ctx, p)
 }

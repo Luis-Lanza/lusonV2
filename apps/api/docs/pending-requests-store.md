@@ -1,10 +1,14 @@
 # Immutable transfer requests and whole-request decisions
 
 `internal/transfers` creates durable, participant-private Pending requests,
-approves whole requests with atomic source reservations and rejects whole requests
-without inventory changes. `Dispatch` consumes approved requests at their
-physical origin with atomic stock deduction. Creation does not hold stock;
-approval/rejection themselves do not dispatch or receive. The guarded HTTP API
+approves whole requests and rejects whole requests. A branch `request_stock` to
+the Almacén (origin 1) reserves its complete cart at creation while still
+Pending; approval confirms that existing hold without reserving again, and
+rejection releases it. Every other Pending branch direction holds no stock until
+approval, which reserves atomically at the physical origin; its rejection makes
+no inventory change. `Dispatch` consumes approved requests at their physical
+origin with atomic stock deduction. Approval/rejection themselves do not dispatch
+or receive. The guarded HTTP API
 and commit-only invalidations are documented in [transfers-api.md](transfers-api.md).
 `Receive` finalizes at the destination with exact line-level quantities and
 immutable exceptions; only expected minimums become available stock.
@@ -234,9 +238,15 @@ Creation uses READ COMMITTED, a 10-second operation deadline and a bounded rollb
 context. For a new key, all selected physical-source balance rows are locked in
 ascending variant order. Missing catalog/balance rows and insufficient available
 stock reject the whole request before insertion. A competing stock mutation is
-revalidated after its row lock releases. Header and every item commit together;
-Pending requests do not consume availability, even when several request the same
-stock. Approval must independently revalidate and reserve later.
+revalidated after its row lock releases. Header and every item commit together.
+A branch `request_stock` to the Almacén (origin 1) reserves its complete cart
+inside that creation transaction under the integrity advisory lock and ascending
+variant locks, inserting one active allocation per item while the request stays
+Pending; a concurrent request sees the hold already subtracted from availability
+and is refused whole, and approval only confirms that existing hold. Every other
+Pending branch direction does not consume availability at creation, even when
+several request the same stock; its approval must independently revalidate and
+reserve later.
 
 Migration 003 adds only `transfer_requests` and `transfer_request_items`, plus
 supporting sequence/functions/triggers. It preserves migrations 001/002. Database
@@ -275,9 +285,11 @@ its timestamp comes from the server statement and cannot precede creation.
 `transfer_request_allocations` owns each request/variant once, with an immutable
 item foreign key, exact item quantity and header-derived physical origin.
 Deferred checks inspect **current final rows**, including under `SET CONSTRAINTS
-ALL IMMEDIATE`: Approved owns every item, while Pending/Rejected own none. Every
-source balance must cover the numeric sum of owned allocations. Equality is not
-required: independent holds remain valid. Physical `existing` is unchanged by
+ALL IMMEDIATE`: at A01a only Approved owns every item, while Pending/Rejected own
+none (migration 099 later admits the pending hold of a branch `request_stock` to
+the Almacén). Every source balance must cover the numeric sum of owned
+allocations. Equality is not required: independent holds remain valid. Physical
+`existing` is unchanged by
 allocation storage itself, and the existing balance constraints still apply.
 Allocation updates/deletes/truncation are forbidden. Balance deletion/relocation
 cannot strand allocations; balance truncation is forbidden because it bypasses
@@ -396,9 +408,11 @@ payload, reference and persisted outcome/time. Lost replies can be recovered
 through participant `Get`, same-action retry or reordered original creation
 replay. Neither Pending rejection nor Rejected retry issues application inventory
 queries or balance/allocation writes, even with exhausted availability or a
-missing balance. Deferred database guards remain enabled and may inspect stock
-integrity internally: this is not a promise of zero database stock inspection.
-No independent holds or request-owned reservations are released; rejection
+missing balance; on a Pending `request_stock` to the Almacén the schema's header
+transition itself releases the creation hold (migration 099). Deferred database
+guards remain enabled and may inspect stock integrity internally: this is not a
+promise of zero database stock inspection. No independent holds are released,
+and of request-owned reservations only the warehouse hold above is; rejection
 cannot replace an Approved outcome. There is no reason field or new retry key.
 
 `TestA03RejectionDependencies`, `TestA03RejectionStore` and

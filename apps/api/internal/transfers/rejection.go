@@ -9,9 +9,11 @@ import (
 	"luson/api/internal/auth"
 )
 
-// Reject closes an authorized whole Pending request without reserving stock.
-// The caller supplies an authenticated identity; the persisted approver is
-// authoritative. Direct shipments have no later approval/rejection workflow.
+// Reject closes an authorized whole Pending request. A pending request_stock to
+// the Almacén releases its creation-time hold through the schema on that status
+// transition; every other direction touches no stock. The caller supplies an
+// authenticated identity; the persisted approver is authoritative. Direct
+// shipments have no later approval/rejection workflow.
 func (s *Store) Reject(ctx context.Context, actor auth.Identity, id int64) (Request, error) {
 	if ctx == nil || s == nil || s.pool == nil {
 		return Request{}, ErrUnavailable
@@ -76,8 +78,9 @@ func (s *Store) Reject(ctx context.Context, actor auth.Identity, id int64) (Requ
 	default:
 		return Request{}, ErrUnavailable
 	}
-	// Guards derive decision actor/time from the persisted request. No stock,
-	// allocation, independent hold or owned reservation is changed/released.
+	// Guards derive decision actor/time from the persisted request. The header
+	// transition releases only the schema-owned hold of a pending warehouse
+	// request; Go issues no stock, allocation or release writes for it.
 	tag, err := tx.Exec(ctx, "UPDATE transfer_requests SET status='rejected' WHERE id=$1", id)
 	if err != nil || tag.RowsAffected() != 1 {
 		return Request{}, fail(ctx)

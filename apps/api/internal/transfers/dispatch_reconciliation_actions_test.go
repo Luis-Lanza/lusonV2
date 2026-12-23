@@ -182,6 +182,7 @@ func TestDRDiscoveryStoreLatestPagination(t *testing.T) {
 			// S7: neither state may create required work any more.
 			discoveryCheck(t, ctx, s, r, 2)
 			discoveryCheck(t, ctx, s, r, 1)
+			a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=100 WHERE location_id=1 AND variant_id=1")
 			for i := 0; i < 11; i++ {
 				in := input()
 				in.RetryKey = fmt.Sprintf("discovery-newer-%03d", i)

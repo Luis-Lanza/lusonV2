@@ -466,6 +466,14 @@ export function validateTransferActions(page: TransferPage, assigned?: number): 
 export function transferQuantityTotal(record: TransferRecord): bigint {
   return record.items.reduce((total, item) => total + item.quantity, 0n);
 }
+/** A branch's request_stock whose origin is the Almacén holds its stock from creation. */
+export function isWarehouseStockRequest(record: Pick<TransferRecord, 'kind' | 'origin_location_id'>): boolean {
+  return record.kind === 'request_stock' && record.origin_location_id === 1;
+}
+/** Only a pending branch request to the Almacén owns its reservation before approval. */
+export function hasWarehouseStockHold(record: Pick<TransferRecord, 'kind' | 'origin_location_id' | 'status'>): boolean {
+  return record.status === 'pending' && isWarehouseStockRequest(record);
+}
 export function newTransferRetryKey(crypto: Pick<Crypto, 'getRandomValues'> | undefined = globalThis.crypto): string {
   try {
     if (!crypto || typeof crypto.getRandomValues !== 'function') throw new Error();

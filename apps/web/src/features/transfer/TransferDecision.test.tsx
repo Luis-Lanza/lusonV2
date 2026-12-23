@@ -13,8 +13,15 @@ const decisionCompletion = {
   approve: 'Solicitud aprobada correctamente. Se autorizó y reservó la solicitud completa; no se movieron existencias ni se acreditó stock en destino.',
   reject: 'Solicitud rechazada correctamente. No se movieron existencias ni se modificaron reservas.',
 };
+const isWarehouseHold = (origin: number, destination: number) => origin === 1 && destination !== 1;
+const holdCompletion = (origin: number, action: 'approve' | 'reject') => action === 'approve'
+  ? `Solicitud aprobada correctamente. La solicitud completa ya estaba reservada en ${names[origin - 1]}; aprobar no reservó de nuevo ni movió existencias.`
+  : `Solicitud rechazada correctamente. Se liberó la reserva de la solicitud en ${names[origin - 1]}; no se movieron existencias.`;
+const completionFor = (origin: number, destination: number, action: 'approve' | 'reject') => isWarehouseHold(origin, destination)
+  ? holdCompletion(origin, action) : decisionCompletion[action];
 function expectNoDecisionCompletion(dialog: HTMLElement) {
   for (const message of Object.values(decisionCompletion)) expect(within(dialog).queryByText(message)).not.toBeInTheDocument();
+  for (const action of ['approve', 'reject'] as const) expect(within(dialog).queryByText(holdCompletion(1, action))).not.toBeInTheDocument();
 }
 
 function wire(origin = 1, destination = 2, status = 'pending', id = '9007199254740993') {
@@ -252,15 +259,27 @@ describe('A06a explicit immutable confirmations', () => {
       expect(within(table).getAllByRole('columnheader')).toHaveLength(3);
       expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
       expect(within(dialog).queryByRole('spinbutton')).not.toBeInTheDocument();
-      expect(dialog).toHaveTextContent(action === 'approve'
-        ? `se reservarán las 18446744073709551614 baterías en ${names[origin - 1]}`
-        : 'No se moverán existencias ni se modificarán reservas');
+      const hold = isWarehouseHold(origin, destination);
+      if (hold) {
+        expect(dialog).toHaveTextContent(action === 'approve'
+          ? `Las 18446744073709551614 baterías ya están reservadas en ${names[origin - 1]} desde la creación de la solicitud.`
+          : `Se liberará la reserva de la solicitud en ${names[origin - 1]}. No se moverán existencias ni se modificarán otras reservas.`);
+        if (action === 'approve') expect(dialog).toHaveTextContent('Aprobar solo confirma la solicitud: no vuelve a reservar ni libera esa reserva.');
+        expect(dialog).not.toHaveTextContent('se reservarán las 18446744073709551614 baterías');
+        expect(dialog).not.toHaveTextContent('No se moverán existencias ni se modificarán reservas.');
+      } else {
+        expect(dialog).toHaveTextContent(action === 'approve'
+          ? `se reservarán las 18446744073709551614 baterías en ${names[origin - 1]}`
+          : 'No se moverán existencias ni se modificarán reservas');
+        expect(dialog).not.toHaveTextContent('ya están reservadas en');
+      }
       expect(dialog).not.toHaveTextContent('cancelar antes');
       expect(f.fetch).not.toHaveBeenCalled();
       confirm(action);
       await waitFor(() => expect(f.controller.confirmTransferDecision).toHaveBeenCalledOnce());
       expect(f.fetch).toHaveBeenCalledExactlyOnceWith(`/api/transfers/9007199254740993/${action}`, expect.objectContaining({ method: 'POST', body: '{}', credentials: 'same-origin', cache: 'no-store' }));
-      expect(within(dialog).getByText(decisionCompletion[action])).toBeVisible();
+      expect(within(dialog).getByText(completionFor(origin, destination, action))).toBeVisible();
+      if (hold) expect(within(dialog).queryByText(decisionCompletion[action])).not.toBeInTheDocument();
       expect(within(dialog).getByRole('heading', { name: `${destination === 1 ? 'Propuesta' : 'Solicitud'} ${action === 'approve' ? 'Aprobada' : 'Rechazada'} confirmada` })).toBeVisible();
       expect(dialog).toHaveTextContent(action === 'approve' ? 'Estado confirmado: Aprobada.' : 'Estado confirmado: Rechazada.');
       expect(within(dialog).queryByText(/^Se revalidará toda la solicitud/)).not.toBeInTheDocument();
@@ -439,10 +458,13 @@ describe('A06a controller-owned uncertain outcome recovery', () => {
     expect(document.body.textContent?.includes('decisión distinta')).toBe((action === 'approve') !== (status === 'approved'));
     const dialog = screen.getByRole('dialog');
     expect(dialog).toHaveTextContent(status === 'approved' ? 'Estado confirmado: Aprobada.' : 'Estado confirmado: Rechazada.');
-    if ((action === 'approve') === (status === 'approved')) expect(within(dialog).getByText(decisionCompletion[action])).toBeVisible();
-    else {
+    if ((action === 'approve') === (status === 'approved')) {
+      expect(within(dialog).getByText(completionFor(1, 2, action))).toBeVisible();
+      expect(within(dialog).queryByText(decisionCompletion[action])).not.toBeInTheDocument();
+    } else {
       expect(within(dialog).getByText('La acción original no se confirmó. Se muestra el estado real de la solicitud, sin enviar otra decisión.')).toBeVisible();
       expectNoDecisionCompletion(dialog);
+      for (const holdAction of ['approve', 'reject'] as const) expect(within(dialog).queryByText(holdCompletion(1, holdAction))).not.toBeInTheDocument();
     }
     expect(within(dialog).queryByText(/^(Se revalidará toda la solicitud|Se rechazará la solicitud completa)/)).not.toBeInTheDocument();
     expect(f.controller.confirmTransferDecision).toHaveBeenCalledWith(expect.anything(), status);

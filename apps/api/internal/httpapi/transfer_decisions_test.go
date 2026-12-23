@@ -51,14 +51,26 @@ func decisionServe(t *testing.T, f *transferHTTPFixture, r *http.Request, origin
 func decisionProof(t *testing.T, f *transferHTTPFixture, original transferDTO) func(*httptest.ResponseRecorder) {
 	t.Helper()
 	before := fenceSnapshot(t, f)
+	beforeStock := f.stock(t)
 	items, unrelated := decisionRows(t, f, original.ID)
-	var expected string
-	if err := f.p.QueryRow(f.ctx, `SELECT jsonb_agg(to_jsonb(b)||jsonb_build_object(
+	hold := original.Kind == transfers.RequestStock && original.OriginLocationID == 1
+	approvedExpected, rejectedExpected := beforeStock, beforeStock
+	if hold {
+		if err := f.p.QueryRow(f.ctx, `SELECT jsonb_agg(to_jsonb(b)||jsonb_build_object(
+ 'reserved',b.reserved-coalesce(i.quantity,0),
+ 'available',b.available+coalesce(i.quantity,0)) ORDER BY b.location_id,b.variant_id)::text
+ FROM inventory_balances b LEFT JOIN transfer_request_items i
+ ON i.request_id=$1 AND i.variant_id=b.variant_id AND b.location_id=$2`, original.ID, original.OriginLocationID).Scan(&rejectedExpected); err != nil {
+			t.Fatal("expected hold release transformation unavailable")
+		}
+	} else {
+		if err := f.p.QueryRow(f.ctx, `SELECT jsonb_agg(to_jsonb(b)||jsonb_build_object(
  'reserved',b.reserved+coalesce(i.quantity,0),
  'available',b.available-coalesce(i.quantity,0)) ORDER BY b.location_id,b.variant_id)::text
  FROM inventory_balances b LEFT JOIN transfer_request_items i
- ON i.request_id=$1 AND i.variant_id=b.variant_id AND b.location_id=$2`, original.ID, original.OriginLocationID).Scan(&expected); err != nil {
-		t.Fatal("expected full reservation transformation unavailable")
+ ON i.request_id=$1 AND i.variant_id=b.variant_id AND b.location_id=$2`, original.ID, original.OriginLocationID).Scan(&approvedExpected); err != nil {
+			t.Fatal("expected full reservation transformation unavailable")
+		}
 	}
 	return func(w *httptest.ResponseRecorder) {
 		if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Access-Control-Allow-Origin") != "" || len(w.Result().Cookies()) != 0 {
@@ -91,16 +103,33 @@ func decisionProof(t *testing.T, f *transferHTTPFixture, original transferDTO) f
  WHERE i.request_id=$1 AND (a.request_id IS NULL OR a.quantity<>i.quantity))
  AND NOT EXISTS(SELECT 1 FROM transfer_request_allocations a
  LEFT JOIN transfer_request_items i USING(request_id,variant_id)
- WHERE a.request_id=$1 AND i.request_id IS NULL)`, original.ID).Scan(&exact) != nil || !exact || f.stock(t) != expected {
+ WHERE a.request_id=$1 AND i.request_id IS NULL)`, original.ID).Scan(&exact) != nil || !exact || f.stock(t) != approvedExpected {
 				t.Fatal("approval changed unexpected balances or owned allocation set")
 			}
-			f.baseline = expected
+			f.baseline = approvedExpected
+		} else if hold {
+			var exact bool
+			if f.p.QueryRow(f.ctx, `SELECT
+ (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=(SELECT count(*) FROM transfer_request_items WHERE request_id=$1)
+ AND bool_and(a.released_at=r.decided_at AND a.consumed_at IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_items i
+ LEFT JOIN transfer_request_allocations a USING(request_id,variant_id)
+ WHERE i.request_id=$1 AND (a.request_id IS NULL OR a.quantity<>i.quantity
+  OR a.origin_location_id<>$2))
+ FROM transfer_request_allocations a JOIN transfer_requests r ON r.id=a.request_id
+ WHERE a.request_id=$1`, original.ID, original.OriginLocationID).Scan(&exact) != nil || !exact || f.stock(t) != rejectedExpected {
+				t.Fatal("warehouse rejection did not release its exact own hold")
+			}
+			f.baseline = rejectedExpected
 		} else {
 			var empty bool
 			if f.p.QueryRow(f.ctx, "SELECT count(*)=0 FROM transfer_request_allocations WHERE request_id=$1", original.ID).Scan(&empty) != nil || !empty {
 				t.Fatal("rejection created owned allocations")
 			}
-			f.unchanged(t)
+			if f.stock(t) != rejectedExpected {
+				t.Fatal("non-hold rejection changed balances")
+			}
+			f.baseline = rejectedExpected
 		}
 	}
 }
@@ -562,12 +591,12 @@ func decisionFailure(t *testing.T, f *transferHTTPFixture) {
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION a04_fail_decision()`)
 }
 
-func decisionFailureProof(t *testing.T, f *transferHTTPFixture, g *decisionTrace) {
+func decisionFailureProof(t *testing.T, f *transferHTTPFixture, g *decisionTrace, wantReloads int) {
 	t.Helper()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	var reached bool
-	if f.p.QueryRow(f.ctx, "SELECT is_called AND last_value=1 FROM a04_failure_seen").Scan(&reached) != nil || !reached || g.updates != 1 || g.reloads != 2 || !g.commit || g.commitOK {
+	if f.p.QueryRow(f.ctx, "SELECT is_called AND last_value=1 FROM a04_failure_seen").Scan(&reached) != nil || !reached || g.updates != 1 || g.reloads != wantReloads || !g.commit || g.commitOK {
 		t.Fatal("HTTP deferred failure did not follow successful status UPDATE/reload and failed COMMIT")
 	}
 }
@@ -582,7 +611,11 @@ func TestA04DecisionFailuresAndAuthority(t *testing.T) {
 			f.handler = decisionTraced(t, f, g)
 			before := fenceSnapshot(t, f)
 			expectTransferError(t, f.request(t, 1, "POST", "/api/transfers/"+original.ID+"/"+action, "{}"), 503, "service_unavailable")
-			decisionFailureProof(t, f, g)
+			wantReloads := 2
+			if action == "approve" {
+				wantReloads = 3 // hold verification, pre-decision load and post-update reload
+			}
+			decisionFailureProof(t, f, g, wantReloads)
 			if fenceSnapshot(t, f) != before || !reflect.DeepEqual(transferWireRecord(t, f.request(t, 2, "GET", "/api/transfers/"+original.ID, ""), 200), original) {
 				t.Fatal("failed HTTP COMMIT exposed a partial outcome or left writes")
 			}

@@ -2,8 +2,11 @@
 
 Authenticated branches can create immutable Pending requests. The assigned
 warehouse can create an authorized, reserved `direct_shipment` to either branch.
-Only physical origin and destination can read either kind. Branch Pending
-creation does **not** reserve or change stock. This read API
+Only physical origin and destination can read either kind. A branch
+`request_stock` to the Almacén (origin location 1) reserves its stock at request
+creation while still Pending; every other branch Pending direction
+(`send_to_warehouse` and branch-to-branch `request_stock`) does **not** reserve
+or change stock at creation and instead reserves at approval. This read API
 also exposes persisted Approved/Rejected/In-transit/Received/Cancelled outcomes
 and guarded whole-request approval, rejection, origin-only dispatch,
 destination-only receipt and creator-only cancellation before dispatch.
@@ -140,12 +143,14 @@ header, no line, no reservation, no balance change. A document of either kind
 alone is admitted unchanged, and creation replay by actor/retry key/payload
 fingerprint keeps answering the original document rather than re-judging it.
 
-Nothing about stock changes with the kind. Approval reserves, dispatch deducts,
-receipt credits, cancellation releases, and count corrections and restitution
-each apply to `(location, variant)` only. The origin availability check keeps its
-existing predicate — it filters a retired entry — and there is no special
-zero-stock rule for a product: approval refuses a shortage exactly the way it
-refuses an empty battery.
+Nothing about stock changes with the kind. A branch `request_stock` to the
+Almacén reserves at request creation; every other pending direction reserves at
+approval; direct shipment reserves at creation. Dispatch deducts, receipt
+credits, cancellation/rejection release the owned hold or reservation, and count
+corrections and restitution each apply to `(location, variant)` only. The origin
+availability check keeps its existing predicate — it filters a retired entry —
+and there is no special zero-stock rule for a product: a non-hold approval
+refuses a shortage exactly the way it refuses an empty battery.
 
 ## Direct warehouse creation
 
@@ -232,11 +237,22 @@ persisted transfer record. Original reference, creation time, items and quantiti
 are retained. Decision actor and UTC timestamp come from the persisted server
 outcome, not the request. A decision response does not require Location.
 
-Approval atomically rechecks all physical-origin availability and reserves all
-items with one exact request-owned allocation set. It does not deduct physical
-stock or increase destination availability. Rejection closes Pending without
-changing inventory or allocations. Any failed transaction rolls back the whole
-request; later-item shortage cannot leave earlier reservations behind.
+For a Pending branch `request_stock` to the Almacén, creation already atomically
+checked availability and reserved the complete cart under the shared advisory and
+ascending row locks, inserting one exact active allocation per item while the
+request stayed Pending. Approval verifies that existing complete active allocation
+set (failing closed if any item is missing, released or mismatched), does not
+re-read availability as new demand, does not increase `reserved` again and does
+not insert a second allocation, then transitions the request to Approved. For
+every other pending direction approval atomically rechecks all physical-origin
+availability and reserves all items with one exact request-owned allocation set.
+Neither approval path deducts physical stock or increases destination
+availability. Rejection closes Pending without changing inventory or allocations
+for other directions; rejecting a Pending `request_stock` to the Almacén releases
+its creation hold (origin `reserved` lowered, own allocations marked
+`released_at` equal to `decided_at`, no physical stock movement). Any failed
+transaction rolls back the whole request; later-item shortage cannot leave earlier
+reservations behind.
 
 An already-completed same-action request returns the current persisted outcome
 without rechecking stock or emitting another change. After dispatch, authorized
@@ -326,14 +342,18 @@ creation or original approval. Pending cancellation does not fabricate decision
 metadata. Approved cancellation preserves the original `decision_location_id`
 and `decided_at`. Neither carries dispatch or receipt metadata.
 
-Pending cancellation changes no inventory or allocation. Approved cancellation
-atomically decrements only this request's reservations at its physical origin;
-all physical `existing` stock, destination balances, unrelated allocations and
-independent holds survive. Allocation rows remain immutable history, marked
-`released_at` equal to `cancelled_at`, not deleted or marked `consumed_at`.
-Active ownership requires both markers absent. SQL header transitions own these
-effects and enforce complete ownership/coverage; partial writes or failed commits
-roll back metadata, reservations and release markers together.
+Pending cancellation of a branch `request_stock` to the Almacén releases its
+creation-time hold (origin `reserved` lowered, own allocations marked
+`released_at` equal to `cancelled_at`, no physical stock movement). Pending
+cancellation of every other direction changes no inventory or allocation.
+Approved cancellation atomically decrements only this request's reservations at
+its physical origin; all physical `existing` stock, destination balances,
+unrelated allocations and independent holds survive. Allocation rows remain
+immutable history, marked `released_at` equal to `cancelled_at`, not deleted or
+marked `consumed_at`. Active ownership requires both markers absent. SQL header
+transitions own these effects and enforce complete ownership/coverage; partial
+writes or failed commits roll back metadata, reservations and release markers
+together.
 
 An identical creator retry returns the same persisted cancellation read-only,
 without checking current availability or emitting another hint. Participant GET,
@@ -346,7 +366,9 @@ alone does not prove that an uncertain POST failed. Do not silently replay.
 
 Commit-only hints reuse existing participant transfer invalidations (refetch
 selected-status detail/list and counts). Approved release also emits existing
-inventory hints; Pending emits none. Rollback, refused operations, GET and
+inventory hints; so does Pending cancellation of a branch `request_stock` to the
+Almacén, which releases its creation-time reservation. Pending cancellation of
+every other direction emits none. Rollback, refused operations, GET and
 duplicate retries emit no mutation hints. Cancelled is terminal and absent from
 both Pending totals and required-action counts. Cancellation UI/recovery controls,
 manual acceptance and native review are not established by this backend contract.

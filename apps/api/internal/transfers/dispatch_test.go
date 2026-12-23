@@ -37,7 +37,7 @@ func TestD01DispatchStore(t *testing.T) {
 			got, err := s.Dispatch(ctx, actor(r.Origin.ID), r.ID)
 			a02Error(t, got, err, transfers.ErrDecisionConflict)
 			// Keep independent holds alongside this request's ownership.
-			a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=1 WHERE location_id=$1 AND variant_id IN (1,2)", r.Origin.ID)
+			a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=reserved+1 WHERE location_id=$1 AND variant_id IN (1,2)", r.Origin.ID)
 			approved, err := s.Approve(ctx, actor(r.Approver.ID), r.ID)
 			if err != nil {
 				t.Fatal(err)

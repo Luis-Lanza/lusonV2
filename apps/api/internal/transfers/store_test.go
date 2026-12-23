@@ -94,7 +94,12 @@ func TestR01PendingStore(t *testing.T) {
 		if total != 16511 {
 			t.Fatal("opening stock source formula changed")
 		}
-		t.Cleanup(func() { unchanged(t, before, stocks(t, ctx, p)) })
+		want := append([]stockRow(nil), before...)
+		t.Cleanup(func() {
+			if !reflect.DeepEqual(stocks(t, ctx, p), want) {
+				t.Fatal("legal Pending flows changed unexpected inventory")
+			}
+		})
 		for _, tc := range []struct {
 			name                              string
 			kind                              transfers.Kind
@@ -112,6 +117,12 @@ func TestR01PendingStore(t *testing.T) {
 				r, err := s.Create(ctx, actor(2), in)
 				if err != nil || r.Replayed || r.Request.ID <= 0 || r.Request.Origin.ID != tc.origin || r.Request.Destination.ID != tc.destination || r.Request.Approver.ID != (map[transfers.Kind]int{transfers.RequestStock: tc.origin, transfers.SendToWarehouse: 1})[tc.kind] || r.Request.Status != "pending" || len(r.Request.Items) != 2 || r.Request.Creator.Name != "SUC 1" || r.Request.Reference != fmt.Sprintf("TR-%03d", r.Request.ID) {
 					t.Fatal("legal Pending request was not persisted with physical direction")
+				}
+				if tc.kind == transfers.RequestStock && tc.counterparty == 1 {
+					want = holdStock(want, 1, holdLines(r.Request.Items), true)
+				}
+				if !reflect.DeepEqual(stocks(t, ctx, p), want) {
+					t.Fatal("legal Pending flow changed unexpected inventory")
 				}
 			})
 		}
@@ -252,6 +263,8 @@ func testRetryAndParticipants(t *testing.T) {
 	if other.Request.ID == first.Request.ID || other.Replayed {
 		t.Fatal("retry key not actor scoped")
 	}
+	want := holdStock(before, 1, holdLines(first.Request.Items), true)
+	want = holdStock(want, 1, holdLines(other.Request.Items), true)
 	for _, id := range []int{1, 2} {
 		got, err := s.Get(ctx, actor(id), first.Request.ID)
 		if err != nil || !reflect.DeepEqual(got, first.Request) {
@@ -266,10 +279,12 @@ func testRetryAndParticipants(t *testing.T) {
 	if _, err := s.Get(ctx, actor(0), first.Request.ID); !errors.Is(err, transfers.ErrForbidden) {
 		t.Fatal("unassigned read admitted")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), want) {
+		t.Fatal("pending warehouse holds changed unexpected inventory or allocations")
+	}
 	// Only this test changes stock. A valid replay checks its immutable payload
 	// first; a new key must revalidate the now unavailable physical source.
-	if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=0 WHERE location_id=1 AND variant_id IN (1,2)"); err != nil {
+	if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=reserved WHERE location_id=1 AND variant_id IN (1,2)"); err != nil {
 		t.Fatal("test stock decrease failed")
 	}
 	decreased := stocks(t, ctx, p)
@@ -305,7 +320,9 @@ func testExactCatalog(t *testing.T) {
 		item.Name != catalog.BatteryName("TOYO", "NS40ZL") || item.Detail != catalog.BatteryDetail("40", "L") {
 		t.Fatal("catalog or bigint precision changed")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), holdStock(before, 1, holdLines(r.Request.Items), true)) {
+		t.Fatal("max-int warehouse hold changed unexpected inventory")
+	}
 }
 func testFullCart(t *testing.T) {
 	ctx, p, s := fixture(t)
@@ -328,11 +345,16 @@ func testFullCart(t *testing.T) {
 			t.Fatal("complete cart item/canonical order changed")
 		}
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), holdStock(before, 1, holdLines(r.Request.Items), true)) {
+		t.Fatal("complete cart warehouse hold changed unexpected inventory")
+	}
 }
 
 func testConcurrentReferences(t *testing.T) {
 	ctx, p, s := fixture(t)
+	if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=200 WHERE location_id=1 AND variant_id=1"); err != nil {
+		t.Fatal("owned warehouse reference stock setup failed")
+	}
 	before := stocks(t, ctx, p)
 	if _, err := p.Exec(ctx, "SELECT setval('transfer_requests_id_seq',999,true)"); err != nil {
 		t.Fatal("owned sequence boundary setup failed")
@@ -370,16 +392,20 @@ func testConcurrentReferences(t *testing.T) {
 		}
 	}
 	ids := map[int64]bool{}
+	want := append([]stockRow(nil), before...)
 	for r := range results {
 		if ids[r.Request.ID] || r.Request.ID < 1000 || r.Request.Reference != fmt.Sprintf("TR-%03d", r.Request.ID) || r.Replayed {
 			t.Fatal("global reference allocation collided or truncated")
 		}
 		ids[r.Request.ID] = true
+		want = holdStock(want, 1, holdLines(r.Request.Items), true)
 	}
 	if len(ids) != workers || scalar(t, ctx, p, "SELECT count(*) FROM transfer_requests") != workers || scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_items") != workers*2 {
 		t.Fatal("parallel allocation incomplete")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), want) {
+		t.Fatal("parallel warehouse holds changed unexpected inventory")
+	}
 }
 func testConcurrentRetry(t *testing.T) {
 	ctx, p, s := fixture(t)
@@ -414,6 +440,7 @@ func testConcurrentRetry(t *testing.T) {
 	}
 	var first int64
 	originals := 0
+	want := append([]stockRow(nil), before...)
 	for r := range results {
 		if first == 0 {
 			first = r.Request.ID
@@ -423,6 +450,7 @@ func testConcurrentRetry(t *testing.T) {
 		}
 		if !r.Replayed {
 			originals++
+			want = holdStock(want, 1, holdLines(r.Request.Items), true)
 		}
 	}
 	if originals != 1 || scalar(t, ctx, p, "SELECT count(*) FROM transfer_requests") != 1 || scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_items") != 2 {
@@ -431,7 +459,11 @@ func testConcurrentRetry(t *testing.T) {
 	// Two different canonical payloads racing the same new key: one winner,
 	// one stable conflict, regardless of scheduling.
 	key := "parallel-conflicting-retry-key"
-	conflicts := make(chan error, 2)
+	type conflictReply struct {
+		result transfers.CreateResult
+		err    error
+	}
+	conflicts := make(chan conflictReply, 2)
 	start = make(chan struct{})
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
@@ -441,18 +473,19 @@ func testConcurrentRetry(t *testing.T) {
 			in := input()
 			in.RetryKey = key
 			in.Items[0].Quantity += int64(i)
-			_, err := s.Create(ctx, actor(2), in)
-			conflicts <- err
+			result, err := s.Create(ctx, actor(2), in)
+			conflicts <- conflictReply{result, err}
 		}(i)
 	}
 	close(start)
 	wg.Wait()
 	close(conflicts)
 	wins, refusals := 0, 0
-	for err := range conflicts {
-		if err == nil {
+	for got := range conflicts {
+		if got.err == nil {
 			wins++
-		} else if errors.Is(err, transfers.ErrRetryConflict) {
+			want = holdStock(want, 1, holdLines(got.result.Request.Items), true)
+		} else if errors.Is(got.err, transfers.ErrRetryConflict) {
 			refusals++
 		} else {
 			t.Fatal("conflicting concurrency returned unstable error")
@@ -461,7 +494,9 @@ func testConcurrentRetry(t *testing.T) {
 	if wins != 1 || refusals != 1 || scalar(t, ctx, p, "SELECT count(*) FROM transfer_requests") != 2 {
 		t.Fatal("conflicting payloads both committed")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), want) {
+		t.Fatal("concurrent warehouse retries changed unexpected inventory")
+	}
 }
 func testRollback(t *testing.T) {
 	ctx, p, s := fixture(t)
@@ -484,7 +519,9 @@ func testRollback(t *testing.T) {
 	if r.Replayed {
 		t.Fatal("failed transaction retained retry key")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), holdStock(before, 1, holdLines(r.Request.Items), true)) {
+		t.Fatal("recovered warehouse creation did not reserve its own hold")
+	}
 }
 func sqlState(err error, code string) bool {
 	var pg *pgconn.PgError
@@ -494,6 +531,7 @@ func testDatabaseGuards(t *testing.T) {
 	ctx, p, s := fixture(t)
 	before := stocks(t, ctx, p)
 	r := create(t, ctx, s, 2, input())
+	want := holdStock(before, 1, holdLines(r.Request.Items), true)
 	for _, query := range []string{
 		"UPDATE transfer_requests SET status='pending'", "UPDATE transfer_requests SET retry_key='other-valid-retry-key'",
 		"UPDATE transfer_requests SET origin_location_id=3", "UPDATE transfer_requests SET payload_sha256=decode(repeat('00',32),'hex')",
@@ -607,7 +645,9 @@ func testDatabaseGuards(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, r.Request) {
 		t.Fatal("SQL attempts changed complete request")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), want) {
+		t.Fatal("SQL attempts changed warehouse hold inventory")
+	}
 }
 
 // This group is pure: the placeholder pool is never connected, queried or
@@ -760,5 +800,7 @@ func testCanceledStock(t *testing.T) {
 	if r.Replayed {
 		t.Fatal("canceled transaction retained retry authority")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), holdStock(before, 1, holdLines(r.Request.Items), true)) {
+		t.Fatal("post-cancel warehouse creation did not reserve its own hold")
+	}
 }

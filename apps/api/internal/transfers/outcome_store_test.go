@@ -48,10 +48,13 @@ func TestA01bOutcomeStore(t *testing.T) {
 				pendingInput.RetryKey = "outcome-pending-key-0001"
 				pending := create(t, ctx, s, 2, pendingInput).Request
 				immutable := a01Original(t, ctx, p, original.ID)
+				hold := flow.kind == transfers.RequestStock && flow.counterparty == 1
 				tx := a01Begin(t, ctx, p)
 				a01Exec(t, ctx, tx, "SELECT pg_advisory_xact_lock(714025,1)")
-				if status == "approved" {
+				if status == "approved" && !hold {
 					a01Approve(t, ctx, tx, original.ID, false)
+				} else if status == "approved" {
+					a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='approved' WHERE id=$1", original.ID)
 				} else {
 					a01Exec(t, ctx, tx, "UPDATE transfer_requests SET status='rejected' WHERE id=$1", original.ID)
 				}

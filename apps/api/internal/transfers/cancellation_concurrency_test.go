@@ -74,9 +74,9 @@ func TestC01CancellationConcurrency(t *testing.T) {
 			}
 			for i := range before {
 				for _, item := range r.Items {
-					if race.approved && before[i].Location == r.Origin.ID && int64(before[i].Variant) == int64(item.VariantID) {
+					if before[i].Location == r.Origin.ID && int64(before[i].Variant) == int64(item.VariantID) {
 						before[i].Reserved -= item.Quantity
-						if race.first == "dispatch" {
+						if race.approved && race.first == "dispatch" {
 							before[i].Existing -= item.Quantity
 						} else {
 							before[i].Available += item.Quantity

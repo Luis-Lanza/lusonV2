@@ -75,7 +75,10 @@ Each participant counter increases for its committed headers. Transactional
 NOTIFY metadata contains only `transfers:<audience>`; it has no request ID,
 request bytes, key, hash or credential. The existing deferred completeness and
 item failures roll back both counters and notifications. Replay performs no
-header INSERT, so emits neither. Pending emits **transfers only** and neither
+header INSERT, so emits neither. A Pending `request_stock` to the Almacén
+(origin 1) is the one pending direction whose committed creation reserves its
+cart, so it also updates reserved balances and emits the existing inventory
+invalidation; every other Pending creation emits **transfers only** and neither
 changes nor reserves any of the 1099 balances.
 
 Meaningful existing/reserved UPDATEs and balance INSERT/DELETE increase the
@@ -107,8 +110,13 @@ request IDs, DTOs, outcomes or decision fields. The existing broker maps this to
 its generic private `transfers` event; consumers refetch authorized snapshots.
 No broker, HTTP route, outcome fence or browser contract is changed here.
 
-Actual Reject commits transfer invalidation only, with no inventory changes.
-Actual Approve also produces the existing reserved-balance inventory invalidation.
+Actual Reject commits transfer invalidation only, with no inventory changes,
+except that rejecting a Pending `request_stock` to the Almacén releases its
+creation hold and therefore also produces the existing reserved-balance
+inventory invalidation. Actual Approve produces the existing reserved-balance
+inventory invalidation for every other Pending branch direction, while approving
+that warehouse hold confirms its existing reservation without touching balances
+and emits transfer invalidation only.
 Both revisions and notifications are transactional: staged outcomes are invisible
 outside the transaction, and explicit rollback or deferred commit failure leaves
 neither revisions nor published transfer/inventory notifications behind.
@@ -133,8 +141,12 @@ JSON object. The full persisted outcome is returned with 200, including the
 original immutable payload and server-derived decision metadata.
 
 A committed status change invalidates both physical participants privately.
-Approval also emits the existing globally authorized inventory invalidation;
-rejection emits no inventory change. A third account receives no transfer hint.
+Approval also emits the existing globally authorized inventory invalidation for
+every other Pending branch direction, while approving a Pending `request_stock`
+to the Almacén confirms its existing hold without inventory changes; rejection
+emits no inventory change for every other direction, while rejecting that
+warehouse hold releases its creation hold and emits the normal inventory
+invalidation. A third account receives no transfer hint.
 Clients refetch participant detail, the selected terminal-status list and
 Pending/action counts; events themselves contain neither IDs nor outcome data.
 A Pending request contributes one action only at its persisted approver, so a

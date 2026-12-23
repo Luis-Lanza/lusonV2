@@ -94,7 +94,8 @@ func a02WholeOutcomes(t *testing.T) {
 			in.Kind, in.CounterpartyID = flow.kind, flow.counterparty
 			original := create(t, ctx, s, 2, in).Request
 			immutable := a01Original(t, ctx, p, original.ID)
-			a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=1 WHERE location_id=$1 AND variant_id IN(1,2)", original.Origin.ID)
+			hold := flow.kind == transfers.RequestStock && flow.counterparty == 1
+			a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=reserved+1 WHERE location_id=$1 AND variant_id IN(1,2)", original.Origin.ID)
 			before := stocks(t, ctx, p)
 			got, err := s.Approve(ctx, actor(original.Approver.ID), original.ID)
 			if err != nil {
@@ -112,11 +113,13 @@ func a02WholeOutcomes(t *testing.T) {
 				t.Fatal("approval did not return the complete original payload and persisted decision")
 			}
 			wantStock := append([]stockRow(nil), before...)
-			for i := range wantStock {
-				for _, item := range original.Items {
-					if wantStock[i].Location == original.Origin.ID && int64(wantStock[i].Variant) == int64(item.VariantID) {
-						wantStock[i].Reserved += item.Quantity
-						wantStock[i].Available -= item.Quantity
+			if !hold {
+				for i := range wantStock {
+					for _, item := range original.Items {
+						if wantStock[i].Location == original.Origin.ID && int64(wantStock[i].Variant) == int64(item.VariantID) {
+							wantStock[i].Reserved += item.Quantity
+							wantStock[i].Available -= item.Quantity
+						}
 					}
 				}
 			}
@@ -184,16 +187,18 @@ func a02Shortages(t *testing.T) {
 		name  string
 		query string
 	}{
-		{"first_item", "UPDATE inventory_balances SET existing=1 WHERE location_id=1 AND variant_id=1"},
-		{"later_item", "UPDATE inventory_balances SET existing=0 WHERE location_id=1 AND variant_id=2"},
-		{"missing_balance", "DELETE FROM inventory_balances WHERE location_id=1 AND variant_id=2"},
+		{"first_item", "UPDATE inventory_balances SET existing=1 WHERE location_id=3 AND variant_id=1"},
+		{"later_item", "UPDATE inventory_balances SET existing=0 WHERE location_id=3 AND variant_id=2"},
+		{"missing_balance", "DELETE FROM inventory_balances WHERE location_id=3 AND variant_id=2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, p, s := fixture(t)
-			r := create(t, ctx, s, 2, input()).Request
+			in := input()
+			in.CounterpartyID = 3
+			r := create(t, ctx, s, 2, in).Request
 			a01Exec(t, ctx, p, tc.query)
 			before := outcomeSnapshot(t, ctx, p)
-			got, err := s.Approve(ctx, actor(1), r.ID)
+			got, err := s.Approve(ctx, actor(r.Approver.ID), r.ID)
 			a02Error(t, got, err, transfers.ErrInsufficientStock)
 			if outcomeSnapshot(t, ctx, p) != before {
 				t.Fatal("shortage leaked an earlier reservation, allocation or decision")
@@ -205,23 +210,24 @@ func a02Shortages(t *testing.T) {
 
 func a02Int64(t *testing.T) {
 	ctx, p, s := fixture(t)
-	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=$1 WHERE location_id=1 AND variant_id IN(1,2)", int64(math.MaxInt64))
+	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=$1 WHERE location_id=3 AND variant_id IN(1,2)", int64(math.MaxInt64))
 	in := input()
+	in.CounterpartyID = 3
 	in.Items = []transfers.Line{{VariantID: 1, Quantity: math.MaxInt64 - 1}, {VariantID: 2, Quantity: math.MaxInt64 - 1}}
 	r := create(t, ctx, s, 2, in).Request
 	in.RetryKey = "overflow-shortage-key-0002"
 	in.Items = []transfers.Line{{VariantID: 1, Quantity: math.MaxInt64}}
 	second := create(t, ctx, s, 2, in).Request
-	a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=1 WHERE location_id=1 AND variant_id IN(1,2)")
-	got, err := s.Approve(ctx, actor(1), r.ID)
+	a01Exec(t, ctx, p, "UPDATE inventory_balances SET reserved=1 WHERE location_id=3 AND variant_id IN(1,2)")
+	got, err := s.Approve(ctx, actor(r.Approver.ID), r.ID)
 	if err != nil || got.Status != "approved" {
 		t.Fatal("valid independent int64 quantities must not be summed or overflow")
 	}
-	if scalar(t, ctx, p, "SELECT count(*) FROM inventory_balances WHERE location_id=1 AND variant_id IN(1,2) AND reserved=existing AND available=0") != 2 {
+	if scalar(t, ctx, p, "SELECT count(*) FROM inventory_balances WHERE location_id=3 AND variant_id IN(1,2) AND reserved=existing AND available=0") != 2 {
 		t.Fatal("near-MaxInt64 reservation was not exact")
 	}
 	before := outcomeSnapshot(t, ctx, p)
-	got, err = s.Approve(ctx, actor(1), second.ID)
+	got, err = s.Approve(ctx, actor(r.Approver.ID), second.ID)
 	a02Error(t, got, err, transfers.ErrInsufficientStock)
 	if outcomeSnapshot(t, ctx, p) != before {
 		t.Fatal("overflow-provoking shortage changed persisted state")
@@ -231,7 +237,9 @@ func a02Int64(t *testing.T) {
 
 func a02Midwrite(t *testing.T) {
 	ctx, p, s := fixture(t)
-	r := create(t, ctx, s, 2, input()).Request
+	in := input()
+	in.CounterpartyID = 3
+	r := create(t, ctx, s, 2, in).Request
 	// Additional test-only guards strengthen, never disable, real constraints.
 	// Fail the second allocation after the first item has actually been written.
 	a01Exec(t, ctx, p, "CREATE SEQUENCE a02_midwrite_seen")
@@ -248,7 +256,7 @@ func a02Midwrite(t *testing.T) {
  END $$`)
 	a01Exec(t, ctx, p, "CREATE TRIGGER a02_fail_second BEFORE INSERT ON transfer_request_allocations FOR EACH ROW EXECUTE FUNCTION a02_fail_second()")
 	before := outcomeSnapshot(t, ctx, p)
-	got, err := s.Approve(ctx, actor(1), r.ID)
+	got, err := s.Approve(ctx, actor(r.Approver.ID), r.ID)
 	a02Error(t, got, err, transfers.ErrUnavailable)
 	// Sequence state is nontransactional test instrumentation: it proves the
 	// failure was reached with the first allocation present, not a setup error.

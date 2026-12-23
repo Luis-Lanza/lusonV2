@@ -6,7 +6,7 @@ import type { TransferCreateResult } from './transferAPI';
 import type { TransferAuthority, TransferController } from '../../useInventory';
 import { useTransfers } from './useTransfers';
 import TransferDate from '../../shared/TransferDate';
-import { validTransferLocation } from '../../domains/transferModel';
+import { isWarehouseStockRequest, validTransferLocation } from '../../domains/transferModel';
 import './transfer-review.css';
 
 export interface TransferReviewProps {
@@ -57,6 +57,7 @@ export default function TransferReview(props: TransferReviewProps) {
   if (!permitted || props.snapshot.epoch !== authority.epoch) return null;
   const { snapshot, result } = props;
   const direct = snapshot.attempt.kind === 'direct_shipment';
+  const hold = isWarehouseStockRequest(snapshot.direction);
   const outcomeLabel = result?.record.status === 'approved' ? direct ? 'Pendiente de despacho' : 'Aprobada' : result?.record.status === 'rejected' ? 'Rechazada' : result?.record.status === 'in_transit' ? 'En tránsito' : result?.record.status === 'received' ? 'Recibida' : result?.record.status === 'cancelled' ? 'Cancelada' : 'Pending';
   const location = (id: number) => props.metadata.locations.find(l => l.id === id)?.name ?? 'Ubicación no disponible';
   const total = snapshot.items.reduce((sum, line) => sum + BigInt(line.quantity), 0n);
@@ -97,8 +98,10 @@ export default function TransferReview(props: TransferReviewProps) {
       {direct && (!result || result.record.status === 'approved') && <div className="review-notice"><p>La creación autoriza y reserva todas las cantidades en Almacén, sin mover existencias ni acreditar el destino.</p>
         <p>Queda Pendiente de despacho. El despacho es una acción separada; podés cancelar antes de despachar. El destino no debe aprobar.</p></div>}
       {!direct && (!result || result.record.status === 'pending') && <div className="review-notice"><p>La solicitud quedará Pending, pendiente de aprobación de {location(snapshot.direction.approver_location_id)}.</p>
-        <p>Enviar la solicitud no reserva ni mueve stock. La aprobación deberá revalidar y reservar la solicitud completa.</p>
-        <p>El servidor comprobará la disponibilidad al crear. Un reintento con la misma solicitud puede devolver el registro original.</p></div>}
+        {hold ? <p>Al enviar la solicitud se reserva su stock completo en {location(snapshot.direction.origin_location_id)}. La aprobación solo confirma la solicitud, sin reservar de nuevo.</p>
+          : <p>Enviar la solicitud no reserva ni mueve stock. La aprobación deberá revalidar y reservar la solicitud completa.</p>}
+        {hold ? <p>El servidor comprobará la disponibilidad al crear; si falta stock de alguna variante, rechazará la solicitud completa sin crear ni reservar nada. Un reintento con la misma solicitud puede devolver el registro original.</p>
+          : <p>El servidor comprobará la disponibilidad al crear. Un reintento con la misma solicitud puede devolver el registro original.</p>}</div>}
       {!result && <p className="review-immutable">{direct ? 'Una vez creado, el envío no puede editarse. Podés cancelarlo antes del despacho.' : 'Una vez enviada, la solicitud no puede editarse.'}</p>}
       {!result && snapshot.phase === 'ready' && <p>Revisión preparada, todavía no enviada.</p>}
       {!result && snapshot.phase === 'unknown' && <p role="status">No pudimos confirmar el resultado. La solicitud puede haberse creado. Reintentá esta misma solicitud para comprobarlo.</p>}

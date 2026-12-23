@@ -43,7 +43,7 @@ func TestDynamicIndependentOperatorsHTTP(t *testing.T) {
 	if replay.ID != created.ID || created.CreatorLocationID != 2 {
 		t.Fatal("location retry identity changed")
 	}
-	eventBoundary(t, env, clients, [][]string{{"transfers"}, {"transfers"}, {"transfers"}, nil})
+	eventBoundary(t, env, clients, [][]string{{"transfers", "inventory"}, {"transfers", "inventory"}, {"transfers", "inventory"}, {"inventory"}})
 	path := "/api/transfers/" + created.ID
 	if f.request(t, 5, "GET", path, "").Code != 200 {
 		t.Fatal("same branch participant excluded")

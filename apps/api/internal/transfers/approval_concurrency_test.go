@@ -119,7 +119,10 @@ func TestA02ApprovalConcurrency(t *testing.T) {
 
 func a02Competing(t *testing.T, same bool) {
 	ctx, p, s := fixture(t)
+	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=18 WHERE location_id=2 AND variant_id=1")
+	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=16 WHERE location_id=2 AND variant_id=2")
 	in := input()
+	in.Kind = transfers.SendToWarehouse
 	in.Items = []transfers.Line{{VariantID: 2, Quantity: 13}, {VariantID: 1, Quantity: 10}}
 	first := create(t, ctx, s, 2, in).Request
 	second := first
@@ -153,7 +156,7 @@ func a02Competing(t *testing.T, same bool) {
 	if scalar(t, ctx, p, "SELECT count(*) FROM transfer_requests WHERE status='approved'") != 1 || scalar(t, ctx, p, "SELECT count(*) FROM transfer_request_allocations") != 2 {
 		t.Fatal("concurrent approvals duplicated decisions or owned holds")
 	}
-	if scalar(t, ctx, p, "SELECT reserved FROM inventory_balances WHERE location_id=1 AND variant_id=1") != 10 || scalar(t, ctx, p, "SELECT reserved FROM inventory_balances WHERE location_id=1 AND variant_id=2") != 13 {
+	if scalar(t, ctx, p, "SELECT reserved FROM inventory_balances WHERE location_id=2 AND variant_id=1") != 10 || scalar(t, ctx, p, "SELECT reserved FROM inventory_balances WHERE location_id=2 AND variant_id=2") != 13 {
 		t.Fatal("concurrent reservations were not exact")
 	}
 	a01Invariant(t, ctx, p)
@@ -162,7 +165,7 @@ func a02Competing(t *testing.T, same bool) {
 func a02ApprovalFirst(t *testing.T) {
 	ctx, p, s := fixture(t)
 	r := create(t, ctx, s, 2, input()).Request
-	winner, gate, release := a02Gated(t, ctx, p, "ORDER BY b.variant_id FOR UPDATE OF b", true)
+	winner, gate, release := a02Gated(t, ctx, p, "UPDATE transfer_requests SET status=", true)
 	done := a02Start(ctx, winner, r.ID)
 	a02Arrived(t, ctx, gate)
 	tx := a01Begin(t, ctx, p)
@@ -219,10 +222,12 @@ func a02BalanceRaces(t *testing.T) {
 			}
 			t.Run(change.name+"/"+order, func(t *testing.T) {
 				ctx, p, s := fixture(t)
-				r := create(t, ctx, s, 2, input()).Request
+				in := input()
+				in.Kind = transfers.SendToWarehouse
+				r := create(t, ctx, s, 2, in).Request
 				tx := a01Begin(t, ctx, p)
 				if !approvalFirst {
-					a01Exec(t, ctx, tx, "UPDATE inventory_balances SET "+change.before+" WHERE location_id=1 AND variant_id=1")
+					a01Exec(t, ctx, tx, "UPDATE inventory_balances SET "+change.before+" WHERE location_id=2 AND variant_id=1")
 					waiting, gate, _ := a02Gated(t, ctx, p, "pg_advisory_xact_lock(714025,1)", false)
 					done := a02Start(ctx, waiting, r.ID)
 					pid := a02Arrived(t, ctx, gate)
@@ -240,7 +245,7 @@ func a02BalanceRaces(t *testing.T) {
 					a02Arrived(t, ctx, gate)
 					changed := make(chan error, 1)
 					go func() {
-						_, err := tx.Exec(ctx, "UPDATE inventory_balances SET "+change.after+" WHERE location_id=1 AND variant_id=1")
+						_, err := tx.Exec(ctx, "UPDATE inventory_balances SET "+change.after+" WHERE location_id=2 AND variant_id=1")
 						changed <- err
 					}()
 					a01Wait(t, ctx, p, tx.Conn().PgConn().PID(), "advisory")
@@ -297,7 +302,10 @@ func a02CreationFirst(t *testing.T) {
 
 func a02CreationSecond(t *testing.T) {
 	ctx, p, s := fixture(t)
+	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=18 WHERE location_id=2 AND variant_id=1")
+	a01Exec(t, ctx, p, "UPDATE inventory_balances SET existing=16 WHERE location_id=2 AND variant_id=2")
 	in := input()
+	in.Kind = transfers.SendToWarehouse
 	in.Items = []transfers.Line{{VariantID: 1, Quantity: 10}, {VariantID: 2, Quantity: 13}}
 	r := create(t, ctx, s, 2, in).Request
 	winner, gate, release := a02Gated(t, ctx, p, "ORDER BY b.variant_id FOR UPDATE OF b", true)

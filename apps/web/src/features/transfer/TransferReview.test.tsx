@@ -137,7 +137,14 @@ describe('R04b2c2 review dialog', () => {
     expect(within(dialog).getAllByText(/^75\.125 Ah · [LR]$/)).toHaveLength(2);
     expect(within(dialog).getByText('L')).toBeVisible(); expect(within(dialog).getByText('R')).toBeVisible();
     expect(dialog).toHaveTextContent(`pendiente de aprobación de ${flow === 'requestOther' ? 'Sucursal B' : 'Almacén'}`);
-    expect(dialog).toHaveTextContent('no reserva ni mueve stock'); expect(dialog).not.toHaveTextContent('Crear y reservar');
+    if (flow === 'requestWarehouse') {
+      expect(dialog).toHaveTextContent('Al enviar la solicitud se reserva su stock completo en Almacén. La aprobación solo confirma la solicitud, sin reservar de nuevo.');
+      expect(dialog).not.toHaveTextContent('no reserva ni mueve stock');
+    } else {
+      expect(dialog).toHaveTextContent('no reserva ni mueve stock');
+      expect(dialog).not.toHaveTextContent('se reserva su stock completo');
+    }
+    expect(dialog).not.toHaveTextContent('Crear y reservar');
     expect(dialog).not.toHaveTextContent('cancelarla'); expect(h.props.onSend).not.toHaveBeenCalled();
   });
   it('focuses close, traps Tab both ways, honors Escape, and restores the triggering element', () => {

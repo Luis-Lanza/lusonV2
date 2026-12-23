@@ -88,6 +88,10 @@ func TestR02ListPostgres(t *testing.T) {
 		proposal := create(t, ctx, s, 2, in)
 		warehouseB := create(t, ctx, s, 3, input())
 		proposalB := create(t, ctx, s, 3, in)
+		wantStock := holdStock(holdStock(before, 1, holdLines(warehouse.Request.Items), true), 1, holdLines(warehouseB.Request.Items), true)
+		if !reflect.DeepEqual(stocks(t, ctx, p), wantStock) {
+			t.Fatal("warehouse pending creations changed unexpected inventory")
+		}
 		for _, tc := range []struct {
 			name string
 			id   int
@@ -104,7 +108,9 @@ func TestR02ListPostgres(t *testing.T) {
 				}
 			})
 		}
-		unchanged(t, before, stocks(t, ctx, p))
+		if !reflect.DeepEqual(stocks(t, ctx, p), wantStock) {
+			t.Fatal("participant list read changed warehouse hold inventory")
+		}
 	})
 	t.Run("pagination_and_private_empty", testListPagination)
 	t.Run("lossless_complete_catalog", testListExact)
@@ -156,16 +162,21 @@ func registerListAudit(t *testing.T, p *pgxpool.Pool) {
 }
 func testListPagination(t *testing.T) {
 	ctx, p, s := fixture(t)
+	if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=200 WHERE location_id=1 AND variant_id IN(1,2)"); err != nil {
+		t.Fatal("owned list pagination stock setup failed")
+	}
 	before := stocks(t, ctx, p)
 	empty, err := s.List(ctx, actor(1), transfers.Query{})
 	if err != nil || empty.Total != 0 || empty.Records == nil || len(empty.Records) != 0 || empty.Page != 1 || empty.PageSize != 25 {
 		t.Fatal("valid empty list shape/defaults incorrect")
 	}
 	want := make([]transfers.Request, 51)
+	wantStock := append([]stockRow(nil), before...)
 	for i := range want {
 		in := input()
 		in.RetryKey = fmt.Sprintf("list-pagination-key-%03d", i)
 		want[len(want)-1-i] = create(t, ctx, s, 2, in).Request
+		wantStock = holdStock(wantStock, 1, holdLines(want[len(want)-1-i].Items), true)
 	}
 	for _, tc := range []struct {
 		name        string
@@ -195,7 +206,9 @@ func testListPagination(t *testing.T) {
 			t.Fatal("uninvolved account learned a private count/record")
 		}
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(wantStock, stocks(t, ctx, p)) {
+		t.Fatal("list pagination warehouse holds changed unexpected inventory")
+	}
 }
 func testListExact(t *testing.T) {
 	ctx, p, s := fixture(t)
@@ -234,7 +247,9 @@ func testListExact(t *testing.T) {
 	if !battery {
 		t.Fatal("complete catalog metadata not listed")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	if !reflect.DeepEqual(stocks(t, ctx, p), holdStock(before, 1, holdLines(r.Request.Items), true)) {
+		t.Fatal("lossless warehouse hold changed unexpected inventory")
+	}
 }
 
 type countTraceKey struct{}
@@ -313,7 +328,10 @@ func testListSnapshot(t *testing.T) {
 	if err != nil || fresh.Total != 2 || !t10ListEqual(t, fresh.Records, []transfers.Request{second.Request, first.Request}) {
 		t.Fatal("fresh snapshot did not include committed writer")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	wantStock := holdStock(holdStock(before, 1, holdLines(first.Request.Items), true), 1, holdLines(second.Request.Items), true)
+	if !reflect.DeepEqual(wantStock, stocks(t, ctx, p)) {
+		t.Fatal("list snapshot warehouse holds changed unexpected inventory")
+	}
 }
 func testListCancelSnapshot(t *testing.T) {
 	ctx, p, _ := fixture(t)
@@ -361,6 +379,9 @@ func testListCancelSnapshot(t *testing.T) {
 
 func testListConcurrent(t *testing.T) {
 	ctx, p, s := fixture(t)
+	if _, err := p.Exec(ctx, "UPDATE inventory_balances SET existing=100 WHERE location_id=1 AND variant_id IN(1,2)"); err != nil {
+		t.Fatal("owned concurrent list stock setup failed")
+	}
 	before := stocks(t, ctx, p)
 	// First commit is an explicit handshake; subsequent lists overlap a writer
 	// without requiring any particular scheduler timing or arbitrary sleeps.
@@ -409,7 +430,13 @@ func testListConcurrent(t *testing.T) {
 	if err != nil || final.Total != 12 || len(final.Records) != 12 {
 		t.Fatal("final committed snapshot incomplete")
 	}
-	unchanged(t, before, stocks(t, ctx, p))
+	wantStock := append([]stockRow(nil), before...)
+	for _, req := range final.Records {
+		wantStock = holdStock(wantStock, 1, holdLines(req.Items), true)
+	}
+	if !reflect.DeepEqual(wantStock, stocks(t, ctx, p)) {
+		t.Fatal("concurrent list warehouse holds changed unexpected inventory")
+	}
 }
 func testListErrors(t *testing.T) {
 	ctx, p, s := fixture(t)

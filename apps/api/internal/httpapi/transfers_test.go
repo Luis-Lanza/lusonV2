@@ -331,6 +331,87 @@ func (f *transferHTTPFixture) newRequest(actor int, verb, path, body string) *ht
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	return r
 }
+
+type httpStockBalance struct {
+	LocationID int   `json:"location_id"`
+	VariantID  int   `json:"variant_id"`
+	Existing   int64 `json:"existing"`
+	Reserved   int64 `json:"reserved"`
+	Available  int64 `json:"available"`
+}
+
+func (f *transferHTTPFixture) balanceRows(t *testing.T, text string) []httpStockBalance {
+	t.Helper()
+	var rows []httpStockBalance
+	if json.Unmarshal([]byte(text), &rows) != nil {
+		t.Fatal("stock baseline decode failed")
+	}
+	return rows
+}
+
+func (f *transferHTTPFixture) verifyHoldTransform(t *testing.T, dto transferDTO, release bool) {
+	t.Helper()
+	if dto.Kind != transfers.RequestStock || dto.OriginLocationID != 1 {
+		t.Fatal("non-warehouse request reached the pending hold fixture")
+	}
+	expected := f.balanceRows(t, f.baseline)
+	for _, item := range dto.Items {
+		quantity, err := strconv.ParseInt(item.Quantity, 10, 64)
+		if err != nil || quantity <= 0 {
+			t.Fatal("pending hold quantity not canonical")
+		}
+		found := false
+		for i := range expected {
+			if expected[i].LocationID != dto.OriginLocationID || expected[i].VariantID != item.VariantID {
+				continue
+			}
+			found = true
+			if release {
+				expected[i].Reserved -= quantity
+				expected[i].Available += quantity
+			} else {
+				expected[i].Reserved += quantity
+				expected[i].Available -= quantity
+			}
+		}
+		if !found {
+			t.Fatal("pending hold balance row missing")
+		}
+	}
+	actual := f.balanceRows(t, f.stock(t))
+	if !reflect.DeepEqual(expected, actual) {
+		t.Fatal("pending warehouse hold changed unexpected balances")
+	}
+	id, err := strconv.ParseInt(dto.ID, 10, 64)
+	if err != nil {
+		t.Fatal("pending hold id not canonical")
+	}
+	var exact bool
+	if release {
+		if f.p.QueryRow(f.ctx, `SELECT
+ (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=$3
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_items i LEFT JOIN transfer_request_allocations a USING(request_id,variant_id)
+  WHERE i.request_id=$1 AND (a.request_id IS NULL OR a.quantity<>i.quantity OR a.origin_location_id<>$2
+   OR a.consumed_at IS NOT NULL
+   OR a.released_at IS DISTINCT FROM (SELECT cancelled_at FROM transfer_requests WHERE id=$1)))
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_allocations a LEFT JOIN transfer_request_items i USING(request_id,variant_id)
+  WHERE a.request_id=$1 AND i.request_id IS NULL)`, id, dto.OriginLocationID, len(dto.Items)).Scan(&exact) != nil || !exact {
+			t.Fatal("pending warehouse cancellation did not retain exact released allocations")
+		}
+	} else {
+		if f.p.QueryRow(f.ctx, `SELECT
+ (SELECT count(*) FROM transfer_request_allocations WHERE request_id=$1)=$3
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_items i LEFT JOIN transfer_request_allocations a USING(request_id,variant_id)
+  WHERE i.request_id=$1 AND (a.request_id IS NULL OR a.quantity<>i.quantity OR a.origin_location_id<>$2
+   OR a.consumed_at IS NOT NULL OR a.released_at IS NOT NULL))
+ AND NOT EXISTS(SELECT 1 FROM transfer_request_allocations a LEFT JOIN transfer_request_items i USING(request_id,variant_id)
+  WHERE a.request_id=$1 AND i.request_id IS NULL)`, id, dto.OriginLocationID, len(dto.Items)).Scan(&exact) != nil || !exact {
+			t.Fatal("pending warehouse creation did not own its complete active allocation set")
+		}
+	}
+	f.baseline = f.stock(t)
+}
+
 func (f *transferHTTPFixture) serve(t *testing.T, r *http.Request) *httptest.ResponseRecorder {
 	t.Helper()
 	w := httptest.NewRecorder()
@@ -338,7 +419,24 @@ func (f *transferHTTPFixture) serve(t *testing.T, r *http.Request) *httptest.Res
 	if w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Fatal("transfer security headers changed")
 	}
-	f.unchanged(t)
+	adopted := false
+	if r.Method == "POST" && w.Code == 201 && r.URL.Path == "/api/transfers" {
+		var dto transferDTO
+		if json.Unmarshal(w.Body.Bytes(), &dto) == nil && dto.Kind == transfers.RequestStock && dto.OriginLocationID == 1 && dto.Status == "pending" {
+			f.verifyHoldTransform(t, dto, false)
+			adopted = true
+		}
+	}
+	if r.Method == "POST" && w.Code == 200 && strings.HasSuffix(r.URL.Path, "/cancel") {
+		var dto transferDTO
+		if json.Unmarshal(w.Body.Bytes(), &dto) == nil && dto.Kind == transfers.RequestStock && dto.OriginLocationID == 1 && dto.Status == "cancelled" && dto.DecisionLocationID == nil && f.stock(t) != f.baseline {
+			f.verifyHoldTransform(t, dto, true)
+			adopted = true
+		}
+	}
+	if !adopted {
+		f.unchanged(t)
+	}
 	return w
 }
 func (f *transferHTTPFixture) request(t *testing.T, actor int, verb, path, body string) *httptest.ResponseRecorder {
@@ -656,8 +754,15 @@ func testTransferFlows(t *testing.T, f *transferHTTPFixture) {
 				t.Fatal("nine inventory/account matrix regression")
 			}
 			for _, item := range page.Items {
-				if item.Existing != int64((item.VariantID*7+location*11)%31) || item.Reserved != 0 || item.Available != item.Existing {
-					t.Fatal("opening inventory changed")
+				wantReserved := int64(0)
+				if location == 1 && item.VariantID == 1 {
+					wantReserved = 4
+				}
+				if location == 1 && item.VariantID == 2 {
+					wantReserved = 2
+				}
+				if item.Existing != int64((item.VariantID*7+location*11)%31) || item.Reserved != wantReserved || item.Available != item.Existing-wantReserved {
+					t.Fatal("inventory changed beyond the committed warehouse holds")
 				}
 			}
 		}
@@ -767,14 +872,14 @@ func testTransferGuards(t *testing.T) {
 func testTransferExact(t *testing.T) {
 	f := transferFixture(t)
 	// Deliberate owned-fixture setup, not an HTTP effect; recapture all 1099 rows.
-	if _, err := f.p.Exec(f.ctx, "UPDATE inventory_balances SET existing=$1 WHERE location_id=1", int64(math.MaxInt64)); err != nil {
+	if _, err := f.p.Exec(f.ctx, "UPDATE inventory_balances SET existing=$1 WHERE location_id=3", int64(math.MaxInt64)); err != nil {
 		t.Fatal("owned lossless stock setup failed")
 	}
 	if _, err := f.p.Exec(f.ctx, "SELECT setval('transfer_requests_id_seq',9007199254740992,true)"); err != nil {
 		t.Fatal("owned lossless reference setup failed")
 	}
 	f.baseline = f.stock(t)
-	body := transferCart(152, "9223372036854775807")
+	body := strings.Replace(transferCart(152, "9223372036854775807"), `"counterparty_location_id":1`, `"counterparty_location_id":3`, 1)
 	w := f.request(t, 2, "POST", "/api/transfers", body)
 	dto := transferWireRecord(t, w, 201)
 	if dto.ID != "9007199254740993" || dto.Reference != "TR-9007199254740993" || len(dto.Items) != 152 {
@@ -798,7 +903,7 @@ func testTransferExact(t *testing.T) {
 	if !battery {
 		t.Fatal("complete catalog metadata lost")
 	}
-	for _, actor := range []int{1, 2} {
+	for _, actor := range []int{2, 3} {
 		if !reflect.DeepEqual(dto, transferWireRecord(t, f.request(t, actor, "GET", "/api/transfers/"+dto.ID, ""), 200)) {
 			t.Fatal("lossless detail differs")
 		}
@@ -809,20 +914,24 @@ func testTransferExact(t *testing.T) {
 	}
 	// Explicit fixture-only availability change proves HTTP replay still uses
 	// the original immutable record rather than revalidating present stock.
-	if _, err := f.p.Exec(f.ctx, "UPDATE inventory_balances SET existing=0 WHERE location_id=1"); err != nil {
+	if _, err := f.p.Exec(f.ctx, "UPDATE inventory_balances SET existing=0 WHERE location_id=3"); err != nil {
 		t.Fatal("owned replay stock setup failed")
 	}
 	f.baseline = f.stock(t)
 	if !reflect.DeepEqual(dto, transferWireRecord(t, f.request(t, 2, "POST", "/api/transfers", body), 200)) {
 		t.Fatal("max-int64 replay differs after availability change")
 	}
-	total, records := transferWirePage(t, f.request(t, 3, "GET", "/api/transfers", ""))
+	total, records := transferWirePage(t, f.request(t, 1, "GET", "/api/transfers", ""))
 	if total != 0 || len(records) != 0 {
 		t.Fatal("unrelated account learned large private request")
 	}
 }
 func testTransferPagination(t *testing.T) {
 	f := transferFixture(t)
+	if _, err := f.p.Exec(f.ctx, "UPDATE inventory_balances SET existing=100 WHERE location_id=1 AND variant_id=1"); err != nil {
+		t.Fatal("owned pagination stock setup failed")
+	}
+	f.baseline = f.stock(t)
 	var expected []transferDTO
 	for i := 0; i < 26; i++ {
 		body := strings.Replace(validTransferJSON, "http-retry-key-00001", fmt.Sprintf("http-pagination-key-%03d", i), 1)
@@ -867,6 +976,7 @@ func testTransferPagination(t *testing.T) {
 	close(results)
 	newCount := 0
 	var id string
+	var created transferDTO
 	for w := range results {
 		if w.Code == 201 {
 			newCount++
@@ -878,10 +988,30 @@ func testTransferPagination(t *testing.T) {
 			t.Fatal("concurrent retries allocated multiple IDs")
 		}
 		id = dto.ID
+		created = dto
 	}
 	if newCount != 1 {
 		t.Fatal("concurrent retries did not create exactly once")
 	}
+	// The goroutines bypassed the fixture wrapper; prove the single new
+	// creation hold exactly before accepting the new baseline.
+	expectedStock := f.balanceRows(t, f.baseline)
+	for _, item := range created.Items {
+		quantity, err := strconv.ParseInt(item.Quantity, 10, 64)
+		if err != nil || quantity <= 0 {
+			t.Fatal("concurrent retry quantity not canonical")
+		}
+		for i := range expectedStock {
+			if expectedStock[i].LocationID == created.OriginLocationID && expectedStock[i].VariantID == item.VariantID {
+				expectedStock[i].Reserved += quantity
+				expectedStock[i].Available -= quantity
+			}
+		}
+	}
+	if !reflect.DeepEqual(expectedStock, f.balanceRows(t, f.stock(t))) {
+		t.Fatal("concurrent retry warehouse hold changed unexpected balances")
+	}
+	f.baseline = f.stock(t)
 	total, _ = transferWirePage(t, f.request(t, 2, "GET", "/api/transfers", ""))
 	if total != 27 {
 		t.Fatal("durable retry count differs")
