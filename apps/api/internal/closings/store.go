@@ -2409,7 +2409,7 @@ func periodTotals(ctx context.Context, q querier, branch int16, from, to time.Ti
 // expectation is built from.
 type periodTotalsResult struct {
 	salesTotal, commissionBase, cash, transfer, cheque, expenses Money
-	effective                                                          Signed
+	effective                                                    Signed
 }
 
 // configuredRate reads the rate the branch is configured with. A branch without one cannot

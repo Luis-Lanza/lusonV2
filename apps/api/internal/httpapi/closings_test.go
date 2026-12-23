@@ -489,7 +489,7 @@ func closingValue() closings.Closing {
 				PeriodStart: time.Date(2026, 2, 23, 18, 0, 0, 0, time.UTC), CutAt: closed,
 				SalesTotal: "96000.00", CommissionRatePercent: "10.00",
 				CommissionBase: &base, CommissionAmount: "9600.00", CashSales: "96000.00",
-				CashExpenses: "0.00",
+				CashExpenses:  "0.00",
 				TransferTotal: "0.00", ChequeTotal: "0.00",
 				CountedCash: &counted, ContributedCash: "0.00", ClosingCash: &fund,
 				PurchaseFundCounted: &purchaseCounted, PurchaseFundCash: &purchaseCash,
@@ -1533,7 +1533,7 @@ type closingWireRecord struct {
 	CommissionBase        *string `json:"commission_base"`
 	CommissionAmount      string  `json:"commission_amount"`
 	TransferTotal         string  `json:"transfer_total"`
-	ChequeTotal               string  `json:"cheque_total"`
+	ChequeTotal           string  `json:"cheque_total"`
 	Observation           string  `json:"observation"`
 	OpenedByAccountID     int64   `json:"opened_by_account_id"`
 	// The purchase fund is the second envelope: what it inherited, the purchases of the window, its
@@ -1573,7 +1573,7 @@ type closingWireRecord struct {
 			CommissionAmount      string  `json:"commission_amount"`
 			CashSales             string  `json:"cash_sales"`
 			CashExpenses          string  `json:"cash_expenses"`
-			ChequeTotal               string  `json:"cheque_total"`
+			ChequeTotal           string  `json:"cheque_total"`
 			CountedCash           *string `json:"counted_cash"`
 			ContributedCash       string  `json:"contributed_cash"`
 			ClosingCash           *string `json:"closing_cash"`

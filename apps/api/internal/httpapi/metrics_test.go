@@ -140,7 +140,7 @@ type metricsAnswerWire struct {
 		Batteries  string `json:"batteries"`
 		Cash       string `json:"cash"`
 		Transfer   string `json:"transfer"`
-		Cheque         string `json:"cheque"`
+		Cheque     string `json:"cheque"`
 		Commission string `json:"commission"`
 		Sales      int64  `json:"sales"`
 		Units      int64  `json:"units"`
@@ -2064,7 +2064,7 @@ func TestTheWarehouseReadsEveryBranchRangeOverHTTP(t *testing.T) {
 			Batteries  string `json:"batteries"`
 			Cash       string `json:"cash"`
 			Transfer   string `json:"transfer"`
-			Cheque         string `json:"cheque"`
+			Cheque     string `json:"cheque"`
 			Commission string `json:"commission"`
 			Sales      int64  `json:"sales"`
 			Units      int64  `json:"units"`

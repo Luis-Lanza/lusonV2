@@ -133,7 +133,6 @@ func cardRetirementFixture(t *testing.T) (context.Context, *pgxpool.Pool) {
 	return ctx, p
 }
 
-
 // issueSaleWithoutCard is one complete sale of variant 1 after 098 removes the card column,
 // with the three remaining amounts the caller states.
 func issueSaleWithoutCard(ctx context.Context, p *pgxpool.Pool, serial, price, cash,

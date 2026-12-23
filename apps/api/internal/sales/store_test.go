@@ -572,8 +572,8 @@ func TestSaleValidQueries(t *testing.T) {
 		query sales.ListQuery
 		ok    bool
 	}{
-		"defaults": {sales.ListQuery{Page: 1, PageSize: 25}, true},
-		"filters":  {sales.ListQuery{Search: "2-000001", PaymentMethod: "transfer", Page: 2, PageSize: 10}, true},
+		"defaults":     {sales.ListQuery{Page: 1, PageSize: 25}, true},
+		"filters":      {sales.ListQuery{Search: "2-000001", PaymentMethod: "transfer", Page: 2, PageSize: 10}, true},
 		"retired_card": {sales.ListQuery{PaymentMethod: "card", Page: 1, PageSize: 10}, false},
 		// A mixed sale is a real row of the history, so its derived label is a filter a
 		// branch can use, even though no client can ever state it as an input.
@@ -1384,9 +1384,9 @@ func TestSaleReadAndListAreBranchScoped(t *testing.T) {
 		want  int
 		label sales.PaymentMethod
 	}{
-		"all":   {sales.ListQuery{Page: 1, PageSize: 25}, 3, ""},
-		"mixed": {sales.ListQuery{PaymentMethod: "mixed", Page: 1, PageSize: 25}, 1, sales.PaymentMixed},
-		"cash":  {sales.ListQuery{PaymentMethod: "cash", Page: 1, PageSize: 25}, 1, sales.PaymentCash},
+		"all":    {sales.ListQuery{Page: 1, PageSize: 25}, 3, ""},
+		"mixed":  {sales.ListQuery{PaymentMethod: "mixed", Page: 1, PageSize: 25}, 1, sales.PaymentMixed},
+		"cash":   {sales.ListQuery{PaymentMethod: "cash", Page: 1, PageSize: 25}, 1, sales.PaymentCash},
 		"cheque": {sales.ListQuery{PaymentMethod: "cheque", Page: 1, PageSize: 25}, 1, sales.PaymentCheque},
 	} {
 		found, err := e.store.List(e.ctx, clerk(2), tc.query)
