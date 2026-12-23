@@ -1,0 +1,34 @@
+{
+  "title": "Selectores de período y rendición para muchas rendiciones",
+  "brief": "Cuando la sucursal acumula 12, 24 o 100 rendiciones, elegir período en Métricas, Caja y Compras deja de ser un desplegable plano: tres direcciones para un selector con búsqueda, teclado, paginado en servidor y un solo componente en las tres pantallas.",
+  "artboards": [
+    {
+      "file": "01-un-modal-con-busqueda.html",
+      "title": "Dirección 01 · Un solo modal con búsqueda",
+      "tradeoff": "Unifica el modal que ya existe en Métricas y Caja y lo lleva a Compras; mantenerlo igual en las tres pantallas exige opciones fijas por pantalla y un modal con scroll y paginado propio.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-campo-en-la-barra.html",
+      "title": "Dirección 02 · Campo con búsqueda en la barra",
+      "tradeoff": "Lo más rápido para quien ya sabe el número o la fecha; pierde el fondo atenuado y el espacio del modal para explicar cada opción, y los extremos quedan comprimidos en chips.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-riel-de-rendiciones.html",
+      "title": "Dirección 03 · Riel de rendiciones",
+      "tradeoff": "Muestra el rango y el estado de cada rendición y pagina de verdad; agrega un panel lateral y dos pasos en vez de escribir una búsqueda.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "04-estados-y-390.html",
+      "title": "Dirección 01 · Estados y 390 px",
+      "tradeoff": "Los estados que no se ven en la pantalla base: sin coincidencias sin perder las anclas, teclado con paginado del servidor y el modal como hoja completa a 390 px.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

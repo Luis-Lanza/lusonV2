@@ -98,7 +98,7 @@ export function dateText(value: string): string {
 // El contrato: la respuesta de `GET /api/metrics` de un período, con sus propios nombres
 // ---------------------------------------------------------------------------------
 
-export type MetricsPeriodKind = 'current' | 'settlement' | 'open' | 'all';
+export type MetricsPeriodKind = 'current' | 'settlement' | 'open' | 'pending' | 'all';
 export type MetricsSource = 'settlement' | 'live' | 'history';
 
 /** Un período del selector: la ventana, una rendición, la que está en curso o todo el historial. */
@@ -209,7 +209,6 @@ export interface MetricsFundToday {
 }
 
 export interface MetricsAnswer {
-  readonly periods: readonly MetricsPeriod[];
   readonly period: MetricsPeriod;
   readonly source: MetricsSource;
   readonly sales: MetricsSales;
@@ -232,6 +231,124 @@ export function periodToken(period: MetricsPeriod): string {
   return period.closing_id === null ? period.kind : String(period.closing_id);
 }
 
+/** Una página de `GET /api/metrics/periods`: las seis claves exactas del contrato (S4). */
+export interface MetricsPeriodsAnswer {
+  readonly search: string;
+  readonly page: number;
+  readonly page_size: number;
+  readonly total: number;
+  readonly pinned: readonly MetricsPeriod[];
+  readonly periods: readonly MetricsPeriod[];
+}
+
+const periodsAnswerKeys = ['page', 'page_size', 'periods', 'pinned', 'search', 'total'] as const;
+
+/**
+ * `GET /api/metrics/periods?search=&page=`: la lista paginada del selector. Cada respuesta se afirma
+ * contra el contrato de seis claves, con `page_size: 12`; cualquier otra forma se rechaza entera.
+ */
+export async function periodsAnswer(session: Session, query: {
+  readonly search?: string; readonly page?: number;
+} = {}): Promise<MetricsPeriodsAnswer> {
+  const search = query.search ?? '';
+  const page = query.page ?? 1;
+  const params = new URLSearchParams();
+  if (search !== '') params.set('search', search);
+  params.set('page', String(page));
+  const path = `/api/metrics/periods?${params.toString()}`;
+  const reply = await session.request.get(path);
+  if (reply.status() !== 200) {
+    throw new Error(`GET ${path} respondió ${reply.status()}: ${await reply.text()}`);
+  }
+  const raw = (await reply.json()) as Record<string, unknown>;
+  const keys = Object.keys(raw).sort();
+  if (keys.length !== periodsAnswerKeys.length
+    || keys.some((key, index) => key !== periodsAnswerKeys[index])) {
+    throw new Error(`GET ${path} no publicó las seis claves del contrato: ${keys.join(', ')}`);
+  }
+  const answer = raw as unknown as MetricsPeriodsAnswer;
+  if (answer.page_size !== 12) {
+    throw new Error(`GET ${path} publicó page_size ${String(answer.page_size)} en vez de 12`);
+  }
+  if (answer.search !== search.trim()) {
+    throw new Error(`GET ${path} publicó la búsqueda «${answer.search}» en vez de «${search.trim()}»`);
+  }
+  if (answer.page !== page) {
+    throw new Error(`GET ${path} publicó la página ${String(answer.page)} en vez de ${page}`);
+  }
+  return answer;
+}
+
+/** Todas las páginas de closed rendiciones que el contrato publica para una búsqueda. */
+export async function allBranchPeriods(session: Session,
+  search = ''): Promise<MetricsPeriodsAnswer> {
+  const first = await periodsAnswer(session, { search, page: 1 });
+  const periods = [...first.periods];
+  const pages = Math.ceil(first.total / first.page_size);
+  for (let page = 2; page <= pages; page += 1) {
+    const next = await periodsAnswer(session, { search, page });
+    periods.push(...next.periods);
+  }
+  return { ...first, periods };
+}
+
+/** El texto de un día como la fila y el buscador del servidor lo escriben (es-BO, `22 dic 2026`). */
+export function periodDayLabel(value: string | null): string {
+  if (value === null || value === '') return '';
+  const parsed = new Date(value);
+  if (!Number.isFinite(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat('es-BO', {
+    timeZone: 'America/La_Paz', day: 'numeric', month: 'short', year: 'numeric',
+  }).format(parsed).replace(/\./g, '');
+}
+
+/** El rango de días que la fila de una rendición cerrada muestra: `D MMM YYYY → D MMM YYYY`. */
+export function periodRangeLabel(period: MetricsPeriod): string {
+  const from = periodDayLabel(period.from);
+  const to = periodDayLabel(period.to);
+  return from !== '' && to !== '' ? `${from} → ${to}` : '';
+}
+
+/**
+ * Sustituye `GET /api/metrics/periods` en una página por una lista controlada de 100+ rendiciones: el
+ * mismo contrato de seis claves, con `page_size: 12`, búsqueda literal sobre la etiqueta y el rango de
+ * días, y anclas fijas nunca filtradas. Devuelve las peticiones que el selector hizo, para afirmarlas.
+ */
+export async function stubBranchPeriods(page: Page, fixture: {
+  readonly pinned: readonly MetricsPeriod[];
+  readonly periods: readonly MetricsPeriod[];
+}): Promise<{ readonly requests: readonly { readonly search: string; readonly page: number }[] }> {
+  const requests: { readonly search: string; readonly page: number }[] = [];
+  const rows = fixture.periods.map(period => ({
+    period,
+    text: `${period.label} ${periodRangeLabel(period)}`.toLocaleLowerCase('es-BO'),
+  }));
+  await page.route('**/api/metrics/periods*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() !== 'GET' || url.pathname !== '/api/metrics/periods') {
+      await route.continue();
+      return;
+    }
+    const search = (url.searchParams.get('search') ?? '').trim();
+    const pageNumber = Number(url.searchParams.get('page') ?? '1');
+    const needle = search.toLocaleLowerCase('es-BO');
+    const matches = needle === '' ? rows : rows.filter(row => row.text.includes(needle));
+    const start = (pageNumber - 1) * 12;
+    const slice = matches.slice(start, start + 12).map(row => row.period);
+    requests.push({ search, page: pageNumber });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        search, page: pageNumber, page_size: 12, total: matches.length,
+        pinned: fixture.pinned, periods: slice,
+      }),
+    });
+  });
+  return { requests };
+}
+
 /**
  * `GET /api/metrics?period=…`: la respuesta del contrato de un período de la sucursal de la sesión.
  * La lectura es evidencia sólo cuando repite el período que se pidió, así que eso también se afirma.
@@ -242,7 +359,11 @@ export async function metricsAnswer(session: Session, token: string): Promise<Me
   if (reply.status() !== 200) {
     throw new Error(`GET ${path} respondió ${reply.status()}: ${await reply.text()}`);
   }
-  const answer = (await reply.json()) as MetricsAnswer;
+  const raw = (await reply.json()) as MetricsAnswer & Record<string, unknown>;
+  if (Object.prototype.hasOwnProperty.call(raw, 'periods')) {
+    throw new Error(`GET ${path} publicó la clave retirada periods`);
+  }
+  const answer = raw as MetricsAnswer;
   if (periodToken(answer.period) !== token) {
     throw new Error(`GET ${path} publicó el período ${periodToken(answer.period)} en vez de ${token}`);
   }
@@ -379,8 +500,16 @@ export async function selectPeriod(page: Page, token: string): Promise<void> {
   const trigger = periodTrigger(page);
   // Elegir la opción que ya está elegida no dispara un acto del operador: no hay nada que esperar.
   if (await trigger.getAttribute('data-period-token') === token) return;
+  await expect(trigger).toBeEnabled({ timeout: 10_000 });
   const dialog = await openPeriodPicker(page);
-  await dialog.locator(`[role="option"][data-period-token="${token}"]`).click();
+  const option = dialog.locator(`[role="option"][data-period-token="${token}"]`);
+  // La primera página puede no traer una rendición antigua: el buscador del servidor la trae.
+  await expect(dialog.getByRole('status')).not.toContainText('Buscando rendiciones…');
+  if (await option.count() === 0) {
+    await dialog.getByLabel('Buscar período').fill(token);
+    await expect(option).toBeVisible({ timeout: 10_000 });
+  }
+  await option.click();
   await expect(dialog).toHaveCount(0);
   try {
     await expect(trigger).toHaveAttribute('data-period-token', token, { timeout: 10_000 });
@@ -419,8 +548,8 @@ async function text(box: Locator): Promise<string> {
  * una rendición que se abre o se cierra cambia el selector mientras la suite corre.
  */
 export async function openingOf(session: Session): Promise<MetricsPeriod> {
-  const catalogue = await metricsAnswer(session, 'all');
-  return openingPeriod(catalogue.periods);
+  const selector = await periodsAnswer(session, { page: 1 });
+  return openingPeriod(selector.pinned);
 }
 
 /**

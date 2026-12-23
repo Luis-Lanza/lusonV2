@@ -2141,14 +2141,19 @@ describe('branch purchases', () => {
     if (url === '/api/purchases/last-prices') return Promise.resolve(purchasesResponse({ models: [], materials: [] }));
     if (url === '/api/purchases/received') return Promise.resolve(purchasesResponse({ used: [], scrap: [] }));
     if (url === '/api/warranty-cases/used-stock') return Promise.resolve(purchasesResponse({ stock: [] }));
-    if (url.startsWith('/api/purchases?page=')) return Promise.resolve(purchasesResponse({
-      page: 1, page_size: 25, total_purchases: 0, purchases: [],
-      // The screen opens on the pending period, so the answer carries the selector, that period, the
-      // three zeros of a branch that bought nothing and the empty balance they read.
-      periods: [
+    // The period roster is its own read of the contract: the pinned anchors and one page of closed
+    // settlements, never part of the listing answer (S5, S6).
+    if (url.startsWith('/api/metrics/periods?')) return Promise.resolve(purchasesResponse({
+      search: '', page: 1, page_size: 12, total: 0,
+      pinned: [
         { kind: 'pending', closing_id: null, from: null, to: null, label: 'Pendiente' },
         { kind: 'all', closing_id: null, from: null, to: null, label: 'Todo el historial' },
       ],
+      periods: [] }));
+    if (url.startsWith('/api/purchases?page=')) return Promise.resolve(purchasesResponse({
+      page: 1, page_size: 25, total_purchases: 0, purchases: [],
+      // The screen opens on the pending period, so the answer carries that period, the three zeros of
+      // a branch that bought nothing and the empty balance they read.
       period: { kind: 'pending', closing_id: null, from: null, to: null, label: 'Pendiente' },
       totals: { money: null, used_units: '0', scrap_kg: '0.000' },
       balance: { used: [], scrap: [] } }));
@@ -2193,8 +2198,9 @@ describe('branch metrics', () => {
   // The period the screen opens on, and the body it reads when another period is chosen.
   const currentPeriod = { kind: 'current', closing_id: null, from: '2026-11-01T12:00:00Z', to: null,
     label: 'Desde el último corte' };
+  const pendingPeriod = { kind: 'pending', closing_id: null, from: null, to: null, label: 'Pendiente' };
   const metricsBody = {
-    periods: [closedPeriod, allPeriod], period: allPeriod, source: 'history',
+    period: allPeriod, source: 'history',
     sales: { total: '0.00', batteries: '0.00', cash: '0.00', card: '0.00', transfer: '0.00',
       qr: '0.00', commission: '0.00', sales: 0, units: 0 },
     cash: null, fund: null, materials: null, top_models: [], stock: { units: 0 },
@@ -2208,11 +2214,15 @@ describe('branch metrics', () => {
       used_units: 0, scrap_milli: 0 } };
   // The screen opens on the window since the last cut (S10): a computed period with no acta, so it
   // states no drawer and says when it will be counted.
-  const metricsWindow = { ...metricsBody, periods: [currentPeriod, closedPeriod, allPeriod],
-    period: currentPeriod, source: 'live' };
-  const metricsSetup = () => setup(branchSession, url => url.includes('period=current')
-    ? Promise.resolve(metricsAnswer(metricsWindow))
-    : url.startsWith('/api/metrics?') ? Promise.resolve(metricsAnswer(metricsBody)) : undefined);
+  const metricsWindow = { ...metricsBody, period: currentPeriod, source: 'live' };
+  const metricsSetup = () => setup(branchSession, url => url.startsWith('/api/metrics/periods?')
+    ? Promise.resolve(metricsAnswer({
+      search: '', page: 1, page_size: 12, total: 1,
+      pinned: [currentPeriod, pendingPeriod, allPeriod], periods: [closedPeriod],
+    }))
+    : url.includes('period=current')
+      ? Promise.resolve(metricsAnswer(metricsWindow))
+      : url.startsWith('/api/metrics?') ? Promise.resolve(metricsAnswer(metricsBody)) : undefined);
   const metricsCalls = (mock: ReturnType<typeof setup>) =>
     mock.mock.calls.filter(([url]) => String(url).startsWith('/api/metrics'));
 
@@ -2597,11 +2607,14 @@ describe('branch settlement decision', () => {
 });
 
 describe('narrow period picker dialog (T8)', () => {
-  it('keeps the dialog named, its close glyph decorative and its result announced', () => {
-    render(<PeriodPicker id="test-period" value="live" options={[
-      { token: 'live', label: 'En curso', description: 'En vivo', tag: 'Actual' },
-      { token: '4', label: 'Rendición #4', description: '1 nov → 12 nov', tag: 'Cerrada' },
-    ]} onChange={() => {}} />);
+  it('keeps the dialog named, its close glyph decorative and its result announced', async () => {
+    const loader = vi.fn(async (search: string) => (search === ''
+      ? { total: 1, options: [{ token: '4', label: 'Rendición #4',
+        description: '1 nov 2026 → 12 nov 2026', tag: 'Cerrada' }] }
+      : { total: 0, options: [] }));
+    render(<PeriodPicker id="test-period" value="live"
+      anchors={[{ token: 'live', label: 'En curso', description: 'En vivo', tag: 'Actual' }]}
+      loadPage={loader} onChange={() => {}} />);
     const trigger = screen.getByRole('button', { name: /Período/ });
     trigger.focus();
     fireEvent.click(trigger);
@@ -2614,10 +2627,10 @@ describe('narrow period picker dialog (T8)', () => {
     expect(dialog.querySelector('.ui-modal-actions')).not.toBeNull();
     const close = within(dialog).getByRole('button', { name: 'Cerrar' });
     expect(close.querySelector('[aria-hidden="true"]')?.textContent).toBe('×');
-    expect(within(dialog).getByRole('status')).toHaveTextContent(
-      'Mostrando 2 de 2 períodos');
+    await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('Mostrando 1–1 de 1'));
     fireEvent.change(within(dialog).getByLabelText('Buscar período'), { target: { value: 'zzz' } });
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Sin coincidencias para «zzz»');
+    await waitFor(() => expect(within(dialog).getByRole('status'))
+      .toHaveTextContent('Sin coincidencias para «zzz»'), { timeout: 1500 });
   });
 });
 
@@ -2756,7 +2769,7 @@ describe('the consolidated metrics of every branch', () => {
   const row = {
     branch_location_id: 2, branch_name: 'Sucursal A', state: 'metrics', closing_id: 4,
     metrics: {
-      periods: [closedPeriod, allPeriod], period: closedPeriod, source: 'settlement',
+      period: closedPeriod, source: 'settlement',
       sales: { total: '1000.00', batteries: '800.00', cash: '1000.00', card: '0.00',
         transfer: '0.00', qr: '0.00', commission: '36.00', sales: 2, units: 3 },
       cash: { opening: '0.00', sales: '1000.00', expenses: '0.00', expected: '1000.00',

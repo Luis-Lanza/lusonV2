@@ -1,7 +1,7 @@
 import {
   branchA, closePeriodPicker, contractFigures, expect, expectSamePeriod, metricsAnswer, openMetrics, openPeriodPicker,
-  openingOf, periodToken, periodTrigger, provenanceText, selectPeriod, shownFigures, stamp, test,
-  type MetricsPeriod,
+  openingOf, openingPeriod, periodsAnswer, periodToken, periodTrigger, provenanceText, selectPeriod,
+  shownFigures, stamp, test, type MetricsPeriod,
 } from './harness';
 
 /**
@@ -29,6 +29,12 @@ function pickOther(periods: readonly MetricsPeriod[], opening: string): string |
   return chosen === undefined ? null : periodToken(chosen);
 }
 
+/** Las anclas que la pantalla de Métricas ofrece: current/open/all, nunca pending. */
+function metricsAnchors(pinned: readonly MetricsPeriod[]): readonly MetricsPeriod[] {
+  return pinned.filter(period => period.kind === 'current' || period.kind === 'open'
+    || period.kind === 'all');
+}
+
 test('la sucursal elige un período del selector y la pantalla muestra el período que el contrato publica',
   async ({ page, api }) => {
     const branch = await api.as(branchA);
@@ -36,10 +42,12 @@ test('la sucursal elige un período del selector y la pantalla muestra el perío
     await expect(async () => {
       // Las ventanas que el servidor publica ahora: se releen en cada intento, porque el selector de una
       // sucursal que se está rindiendo cambia mientras la prueba corre.
-      const periods = (await metricsAnswer(branch, 'all')).periods;
-      const opening = await openingOf(branch);
+      const catalogue = await periodsAnswer(branch, { page: 1 });
+      const anchors = metricsAnchors(catalogue.pinned);
+      const periods = [...anchors, ...catalogue.periods];
+      const opening = openingPeriod(catalogue.pinned);
 
-      // El selector ofrece exactamente los períodos que el contrato publica, en su orden, y ninguno más.
+      // El selector ofrece exactamente la página publicada y las anclas de la pantalla, en su orden.
       await openMetrics(page);
       const trigger = periodTrigger(page);
       await expect(trigger).toHaveAttribute('data-period-token', periodToken(opening), { timeout: 3_000 });
@@ -50,6 +58,8 @@ test('la sucursal elige un período del selector y la pantalla muestra el perío
       await expect(options).toHaveCount(periods.length, { timeout: 3_000 });
       expect(await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-period-token'))))
         .toEqual(periods.map(period => periodToken(period)));
+      await expect(dialog.getByRole('status')).toHaveText(catalogue.total === 0
+        ? 'Sin rendiciones cerradas' : `Mostrando 1–${catalogue.periods.length} de ${catalogue.total}`);
       await closePeriodPicker(page);
 
       const token = pickOther(periods, periodToken(opening));
@@ -57,7 +67,8 @@ test('la sucursal elige un período del selector y la pantalla muestra el perío
         // La sucursal no tiene otra ventana que elegir y el selector no inventa una: la única opción es el
         // historial. La ventana desde el último corte no existe sin un cierre y el servidor la rechaza con
         // su propio código; la pantalla no ofrece un período que el contrato no publique (S4, S7).
-        expect(periods.map(period => period.kind)).toEqual(['all']);
+        expect(anchors.map(period => period.kind)).toEqual(['all']);
+        expect(catalogue.total).toBe(0);
         await expect(trigger).toHaveAttribute('data-period-token', periodToken(opening));
         await expect(stamp(page)).toHaveText('Todo el historial de la sucursal');
         const refused = await branch.request.get('/api/metrics?period=current');

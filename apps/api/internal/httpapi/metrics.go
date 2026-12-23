@@ -4,9 +4,11 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"luson/api/internal/auth"
 	"luson/api/internal/catalog"
@@ -19,6 +21,11 @@ import (
 // account reads the branch it belongs to, exactly like its settlements and its sales, so the route
 // cannot be asked for someone else's numbers.
 const metricsCollectionPath = "/api/metrics"
+
+// metricsPeriodsPath is the branch's own searchable, paginated period list (S4): the only other
+// literal of the metrics collection. It hangs beside the metrics read and never captures a period
+// token or a closing id, because it is a literal path of its own.
+const metricsPeriodsPath = metricsCollectionPath + "/periods"
 
 // The two literals of the administrator's consolidated read. They live here and not beside the other
 // settlement paths because they are the only routes of that collection needing both stores: the selector of
@@ -102,6 +109,7 @@ func NewWithMetrics(base http.Handler, service *auth.Service, cfg config.Auth,
 	api := &API{service, cfg}
 	mux := http.NewServeMux()
 	mux.HandleFunc(metricsCollectionPath, api.metrics(purchaseStore, store))
+	mux.HandleFunc(metricsPeriodsPath, api.metricsPeriods(purchaseStore))
 	// The administrator's consolidated read is registered here, where both stores are in hand: its selector
 	// is the named branch's own history and its numbers are that branch's own read, so a wrapper holding
 	// only one of the two could not answer it (S1-S4). The route is a literal of its own and never the whole
@@ -142,7 +150,7 @@ func NewWithMetrics(base http.Handler, service *auth.Service, cfg config.Auth,
 // owner of a path the settlement contract answers, which is why the consolidated literal is named in so many
 // words and never matched by a prefix.
 func metricsRoute(path string) bool {
-	if path == metricsCollectionPath || path == metricsBranchesPath {
+	if path == metricsCollectionPath || path == metricsPeriodsPath || path == metricsBranchesPath {
 		return true
 	}
 	trimmed, ok := strings.CutPrefix(path, metricsBranchesPrefix)
@@ -218,6 +226,201 @@ func (a *API) metrics(purchaseStore *purchases.Store, store *closings.Store) htt
 		}
 		respond(w, 200, record)
 	}
+}
+
+// metricsPeriodsQuery is one request of the branch's period list: the search already trimmed and the
+// page in the frozen bound, both judged before the store is asked.
+type metricsPeriodsQuery struct {
+	Search string
+	Page   int
+}
+
+// metricsPeriodsQueryOf reads the query of the new read: optional `search` and optional `page`, each
+// at most once and in its canonical spelling. Repeated, unknown, empty, padded or encoded-alias keys
+// and values are rejections, never defaults; only the free-text search is unescaped, and it is
+// validated as UTF-8 without NUL, trimmed and bounded to 128 characters. Absent, empty and blank
+// searches are no filter, and page defaults to 1.
+func metricsPeriodsQueryOf(raw string, force bool) (metricsPeriodsQuery, error) {
+	query := metricsPeriodsQuery{Page: 1}
+	if raw == "" {
+		if force {
+			return metricsPeriodsQuery{}, purchases.ErrInvalid
+		}
+		return query, nil
+	}
+	if len(raw) > 4096 {
+		return metricsPeriodsQuery{}, purchases.ErrInvalid
+	}
+	seen := make(map[string]bool)
+	for _, part := range strings.Split(raw, "&") {
+		key, value, ok := strings.Cut(part, "=")
+		if !ok || key == "" || seen[key] {
+			return metricsPeriodsQuery{}, purchases.ErrInvalid
+		}
+		seen[key] = true
+		switch key {
+		case "search":
+			decoded, err := url.QueryUnescape(value)
+			if err != nil || !utf8.ValidString(decoded) || strings.ContainsRune(decoded, 0) {
+				return metricsPeriodsQuery{}, purchases.ErrInvalid
+			}
+			trimmed := strings.TrimSpace(decoded)
+			if utf8.RuneCountInString(trimmed) > purchases.MaxPeriodSearch {
+				return metricsPeriodsQuery{}, purchases.ErrInvalid
+			}
+			query.Search = trimmed
+		case "page":
+			page, err := closingPathID(value, closingMaxPage)
+			if err != nil {
+				return metricsPeriodsQuery{}, purchases.ErrInvalid
+			}
+			query.Page = int(page)
+		default:
+			return metricsPeriodsQuery{}, purchases.ErrInvalid
+		}
+	}
+	if query.Page < 1 || query.Page > closingMaxPage {
+		return metricsPeriodsQuery{}, purchases.ErrInvalid
+	}
+	return query, nil
+}
+
+// metricsPeriodsDTO is the whole answer of the branch's period list (S4): the accepted search, the
+// page contract, the filtered total, the fixed anchors and one page of closed settlements. The keys
+// are exactly these six, in the order the design states them.
+type metricsPeriodsDTO struct {
+	Search   string              `json:"search"`
+	Page     int                 `json:"page"`
+	PageSize int                 `json:"page_size"`
+	Total    int64               `json:"total"`
+	Pinned   []purchasePeriodDTO `json:"pinned"`
+	Periods  []purchasePeriodDTO `json:"periods"`
+}
+
+// metricsPeriods serves the branch's own searchable, paginated period list (S4): a read-only GET
+// with the same identity as GET /api/metrics (branch account only, no CSRF because it writes
+// nothing). The query is judged before the store is asked and every answer fails closed if the
+// store's page is not the shape this contract writes.
+func (a *API) metricsPeriods(purchaseStore *purchases.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !method(w, r, http.MethodGet) {
+			return
+		}
+		actor, ok := a.inventoryIdentity(w, r)
+		if !ok {
+			return
+		}
+		// The base wrapper publishes this token for a session that still must change its password;
+		// this route is mounted beside it in the metrics wrapper, so the same refusal is stated here.
+		if actor.MustChangePassword {
+			failure(w, 403, "password_change_required")
+			return
+		}
+		query, err := metricsPeriodsQueryOf(r.URL.RawQuery, r.URL.ForceQuery)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		page, err := purchaseStore.PeriodsPage(r.Context(), actor,
+			purchases.PeriodPageQuery{Search: query.Search, Page: query.Page})
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		record, err := metricsPeriodsPageRecord(page)
+		if err != nil {
+			metricsFailure(w, err)
+			return
+		}
+		respond(w, 200, record)
+	}
+}
+
+// metricsPeriodsPageRecord admits one page of the period list whole: the accepted search, the fixed
+// page contract, non-negative total, the pinned anchors in their frozen order and at most one page
+// of closed settlements descending by cut and id. A page this server could not have written fails
+// closed instead of reaching the screen.
+func metricsPeriodsPageRecord(page purchases.PeriodPage) (metricsPeriodsDTO, error) {
+	unavailable := func() (metricsPeriodsDTO, error) {
+		return metricsPeriodsDTO{}, purchases.ErrUnavailable
+	}
+	if !purchaseText(page.Search) ||
+		utf8.RuneCountInString(page.Search) > purchases.MaxPeriodSearch ||
+		strings.TrimSpace(page.Search) != page.Search ||
+		page.Page < 1 || page.Page > closingMaxPage ||
+		page.PageSize != purchases.PeriodPageSize || page.Total < 0 ||
+		len(page.Periods) > page.PageSize {
+		return unavailable()
+	}
+	offset := int64(page.Page-1) * int64(page.PageSize)
+	if len(page.Periods) > 0 &&
+		(offset >= page.Total || int64(len(page.Periods)) > page.Total-offset) {
+		return unavailable()
+	}
+	pinned, err := metricsPinnedPeriodRecords(page.Pinned)
+	if err != nil {
+		return unavailable()
+	}
+	periods := make([]purchasePeriodDTO, 0, len(page.Periods))
+	var previousCut time.Time
+	var previousID int64
+	for _, period := range page.Periods {
+		if period.Kind != purchases.PeriodSettlement || period.To == nil || period.To.IsZero() {
+			return unavailable()
+		}
+		record, err := metricsPeriodEntry(period)
+		if err != nil || record.ClosingID == nil || *record.ClosingID < 1 {
+			return unavailable()
+		}
+		if previousID > 0 && (period.To.After(previousCut) ||
+			(period.To.Equal(previousCut) && *record.ClosingID >= previousID)) {
+			return unavailable()
+		}
+		previousCut, previousID = *period.To, *record.ClosingID
+		periods = append(periods, record)
+	}
+	return metricsPeriodsDTO{Search: page.Search, Page: page.Page, PageSize: page.PageSize,
+		Total: page.Total, Pinned: pinned, Periods: periods}, nil
+}
+
+// metricsPinnedPeriodRecords admits the fixed anchors of the branch's period list: only the four
+// anchor kinds, each at most once, in the selector's frozen order (computed window, live period,
+// pending balance, whole history) with the pending balance and the whole history always present.
+func metricsPinnedPeriodRecords(periods []purchases.Period) ([]purchasePeriodDTO, error) {
+	unavailable := func() ([]purchasePeriodDTO, error) {
+		return nil, purchases.ErrUnavailable
+	}
+	rank := map[purchases.PeriodKind]int{
+		metricsCurrentKind:      0,
+		purchases.PeriodOpen:    1,
+		purchases.PeriodPending: 2,
+		purchases.PeriodAll:     3,
+	}
+	published := make([]purchasePeriodDTO, 0, len(periods))
+	last := -1
+	pending, all := false, false
+	for _, period := range periods {
+		position, ok := rank[period.Kind]
+		if !ok || position <= last {
+			return unavailable()
+		}
+		last = position
+		record, err := metricsPeriodEntry(period)
+		if err != nil {
+			return unavailable()
+		}
+		if period.Kind == purchases.PeriodPending {
+			pending = true
+		}
+		if period.Kind == purchases.PeriodAll {
+			all = true
+		}
+		published = append(published, record)
+	}
+	if !pending || !all || len(published) == 0 {
+		return unavailable()
+	}
+	return published, nil
 }
 
 // metricsPeriodQuery reads the period of the wire: the same tokens the Compras contract reads plus the
@@ -364,12 +567,12 @@ func metricsFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// metricsDTO is the whole answer of one period: the selector, the period that was chosen, where
-// its numbers came from, and the accounts themselves. A null account is a period that has none,
-// never a zero: the history states no drawer, and a period whose successor was not opened states
-// no replacement.
+// metricsDTO is the whole answer of one period: the period that was chosen, where its numbers came
+// from, and the accounts themselves. A null account is a period that has none, never a zero: the
+// history states no drawer, and a period whose successor was not opened states no replacement. The
+// metrics answer no longer publishes the period selector (S5): the chosen period is still validated
+// against the branch's periods, and the selector list is read from GET /api/metrics/periods.
 type metricsDTO struct {
-	Periods   []purchasePeriodDTO  `json:"periods"`
 	Period    purchasePeriodDTO    `json:"period"`
 	Source    string               `json:"source"`
 	Sales     metricsSalesDTO      `json:"sales"`
@@ -572,7 +775,7 @@ func metricsRecord(periods []purchases.Period, chosen purchases.Period,
 	if err != nil {
 		return metricsDTO{}, err
 	}
-	record := metricsDTO{Periods: selector, Period: period, Source: metrics.Source,
+	record := metricsDTO{Period: period, Source: metrics.Source,
 		Sales: sales, Top: make([]metricsModelDTO, 0, len(metrics.Top)),
 		Stock: metricsStockDTO{Units: metrics.Stock.Units}, Today: today, FundToday: fundToday}
 	if record.Stock.Units < 0 {

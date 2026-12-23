@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { closingDifferenceName, closingMaterialQuantityText } from './model';
 import { moneyText } from '../../shared/money';
 import TransferDate from '../../shared/TransferDate';
-import PeriodPicker, { periodDayText } from '../../shared/ui/PeriodPicker';
+import PeriodPicker, {
+  periodOptionFromWire, type PeriodOption, type PeriodSearchPage,
+} from '../../shared/ui/PeriodPicker';
+import { createPeriodsAPI, periodsErrorMessages, periodsUnavailable, PeriodsAPIError } from '../../shared/periodsAPI';
 import {
-  createMetricsAPI, metricsErrorMessages, metricsPeriodToken, MetricsAPIError,
+  createMetricsAPI, metricsErrorMessages, MetricsAPIError,
   metricsUnavailable, type MetricsAnswer, type MetricsFundToday, type MetricsMaterials,
   type MetricsModel, type MetricsPeriod, type MetricsPeriodKind, type MetricsSource,
   type MetricsToday,
@@ -28,9 +31,8 @@ type BranchPeriodKind = Exclude<MetricsPeriodKind, 'range'>;
 type BranchSource = Exclude<MetricsSource, 'range'>;
 type BranchPeriod = Omit<MetricsPeriod, 'kind'> & { readonly kind: BranchPeriodKind };
 
-/** One answer of this screen: the branch's own periods, its own origin and its own accounts. */
-interface BranchAnswer extends Omit<MetricsAnswer, 'periods' | 'period' | 'source'> {
-  readonly periods: readonly BranchPeriod[];
+/** One answer of this screen: its own period, its own origin and its own accounts. */
+interface BranchAnswer extends Omit<MetricsAnswer, 'period' | 'source'> {
   readonly period: BranchPeriod;
   readonly source: BranchSource;
 }
@@ -42,8 +44,7 @@ interface BranchAnswer extends Omit<MetricsAnswer, 'periods' | 'period' | 'sourc
  * ever be composed for a period this screen cannot read (S8).
  */
 export function isBranchAnswer(answer: MetricsAnswer): answer is BranchAnswer {
-  return answer.period.kind !== 'range' && answer.source !== 'range'
-    && answer.periods.every(period => period.kind !== 'range');
+  return answer.period.kind !== 'range' && answer.source !== 'range';
 }
 
 /** The three states of one read, in the order the screen travels them. */
@@ -51,12 +52,10 @@ interface MetricsState {
   readonly phase: 'loading' | 'ready' | 'error';
   readonly answer: BranchAnswer | null;
   readonly problem: string;
-  /** The selector stays while a period is read and dies with a refused answer. */
-  readonly periods: readonly MetricsPeriod[];
 }
 
 const initialMetricsState: MetricsState = Object.freeze({
-  phase: 'loading', answer: null, problem: '', periods: [],
+  phase: 'loading', answer: null, problem: '',
 });
 
 /** A quantity is written by the settlement's own formatter: `78` units and `214,500` kilos. */
@@ -342,8 +341,25 @@ function ScrapStrip({ materials, fundToday, kind }: {
  * remains part of the contract the shell passes — the header of the app names the branch, so the
  * screen does not repeat it.
  */
+/** The anchors of this screen, in the contract's frozen order: no pending balance is offered here. */
+const metricsAnchorKinds = ['current', 'open', 'all'] as const;
+
 export default function Metrics({ branch, fetcher = globalThis.fetch }: MetricsProps) {
   const api = useMemo(() => createMetricsAPI(fetcher), [fetcher]);
+  const periodsAPI = useMemo(() => createPeriodsAPI(fetcher), [fetcher]);
+  const [anchors, setAnchors] = useState<readonly PeriodOption[]>([]);
+  const [anchorsLoading, setAnchorsLoading] = useState(true);
+  const [anchorsProblem, setAnchorsProblem] = useState('');
+  const [periodsRevision, setPeriodsRevision] = useState(0);
+  const knownPeriods = useRef(new Map<string, PeriodOption>());
+  // The closed settlements are paged by the shared picker, 12 at a time, with the server search.
+  const loadPeriods = useMemo(() => async (search: string, page: number, signal?: AbortSignal):
+  Promise<PeriodSearchPage> => {
+    const answer = await periodsAPI.read(search, page, signal);
+    const options = answer.periods.map(periodOptionFromWire);
+    for (const option of options) knownPeriods.current.set(option.token, option);
+    return { total: answer.total, options };
+  }, [periodsAPI]);
   // The whole history is the only default this contract has, and the selector names it from the
   // first answer on: no period is ever guessed (S2, S6).
   // The screen opens on the window since the last cut, the only period that moves with the branch
@@ -354,15 +370,45 @@ export default function Metrics({ branch, fetcher = globalThis.fetch }: MetricsP
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<MetricsState>(initialMetricsState);
 
+  // The fixed anchors of the selector are read once from the branch's period list and retried on demand:
+  // the metrics answer no longer publishes the roster (S5, S6).
+  useEffect(() => {
+    // The revision counter is the refetch trigger of a retried period list read.
+    void periodsRevision;
+    const controller = new AbortController();
+    setAnchorsLoading(true);
+    setAnchorsProblem('');
+    void (async () => {
+      try {
+        const answer = await periodsAPI.read('', 1, controller.signal);
+        if (controller.signal.aborted) return;
+        const list = metricsAnchorKinds.flatMap(kind => {
+          const period = answer.pinned.find(entry => entry.kind === kind);
+          return period === undefined ? [] : [periodOptionFromWire(period)];
+        });
+        for (const option of list) knownPeriods.current.set(option.token, option);
+        setAnchors(list);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof PeriodsAPIError && error.code === 'aborted') return;
+        setAnchors([]);
+        setAnchorsProblem(error instanceof PeriodsAPIError
+          ? periodsErrorMessages[error.code] ?? periodsUnavailable : periodsUnavailable);
+      } finally {
+        if (!controller.signal.aborted) setAnchorsLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [periodsAPI, periodsRevision]);
+
   // The period this screen reads: the token the selector names and the generation that asked for it again.
   // The descriptor is built once per token and generation -- never once per render -- so the effect below
   // re-runs on a retry or on another period and never on a repaint.
   const request = useMemo(() => ({ token: periodToken, generation: revision }), [periodToken, revision]);
   useEffect(() => {
     const controller = new AbortController();
-    // The selector stays while a period is read; every figure waits for the same answer.
-    setState(current => ({ phase: 'loading', answer: null, problem: '',
-      periods: current.periods }));
+    // Every figure waits for the same answer.
+    setState({ phase: 'loading', answer: null, problem: '' });
     void (async () => {
       try {
         const answer = await api.read(request.token, controller.signal);
@@ -370,7 +416,7 @@ export default function Metrics({ branch, fetcher = globalThis.fetch }: MetricsP
         // whole, exactly like a payload the server could not have written (S8, S5b).
         if (!isBranchAnswer(answer)) throw new MetricsAPIError('invalid_response', null);
         if (!controller.signal.aborted) {
-          setState({ phase: 'ready', answer, problem: '', periods: answer.periods });
+          setState({ phase: 'ready', answer, problem: '' });
         }
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -385,7 +431,7 @@ export default function Metrics({ branch, fetcher = globalThis.fetch }: MetricsP
           return;
         }
         // An answer this client cannot trust is refused whole: no selector, no figure, no panel.
-        setState({ phase: 'error', answer: null, periods: [],
+        setState({ phase: 'error', answer: null,
           problem: metricsErrorMessages[code] ?? metricsUnavailable });
       }
     })();
@@ -393,21 +439,7 @@ export default function Metrics({ branch, fetcher = globalThis.fetch }: MetricsP
   }, [api, request]);
 
   const answer = state.answer;
-  const periods = state.periods;
-  const periodOptions = periods.map(period => {
-    const token = metricsPeriodToken(period);
-    const from = periodDayText(period.from);
-    const to = periodDayText(period.to);
-    const description = period.kind === 'all'
-      ? 'Todo lo que la sucursal hizo desde el comienzo'
-      : period.kind === 'current'
-        ? (from === '' ? 'Desde el último corte' : `Desde el corte del ${from}`)
-        : `${from} → ${to}`;
-    const tag = period.kind === 'settlement' ? 'Cerrada'
-      : period.kind === 'all' ? 'Historial' : 'Actual';
-    return { token, label: period.label, description, tag,
-      keywords: [period.label, period.kind, from, to, period.from ?? '', period.to ?? ''].join(' ') };
-  });
+  const selectedOption = answer === null ? undefined : periodOptionFromWire(answer.period);
 
   return <section className="metrics-workspace" aria-labelledby="metrics-title">
     <div className="metrics-topline">
@@ -419,16 +451,23 @@ export default function Metrics({ branch, fetcher = globalThis.fetch }: MetricsP
         </p>}
       </div>
 
-      {periods.length > 0 && <PeriodPicker id="metrics-period" label="Período"
-        value={periodToken} options={periodOptions}
-        disabled={state.phase === 'loading'} title="Elegir período"
-        subtitle={`Métricas de la sucursal · ${branch}`}
-        onChange={chosen => {
-          // Only a period this server published can be asked for.
-          if (!periods.some(period => metricsPeriodToken(period) === chosen)) return;
-          picked.current = true;
-          setPeriodToken(chosen);
-        }} />}
+      {state.phase !== 'error' && anchorsProblem === '' && !anchorsLoading && anchors.length > 0
+        && <PeriodPicker id="metrics-period" label="Período"
+          value={periodToken} anchors={anchors} loadPage={loadPeriods}
+          selectedOption={selectedOption}
+          disabled={state.phase === 'loading'} title="Elegir período"
+          subtitle={`Métricas de la sucursal · ${branch}`}
+          onChange={chosen => {
+            // Only a period the picker offered can be asked for.
+            if (!knownPeriods.current.has(chosen)) return;
+            picked.current = true;
+            setPeriodToken(chosen);
+          }} />}
+      {anchorsProblem !== '' && <p className="metrics-problem" role="alert">{anchorsProblem}
+        <button type="button" onClick={() => setPeriodsRevision(value => value + 1)}>
+          Reintentar períodos
+        </button>
+      </p>}
     </div>
 
     {answer === null && state.problem === ''

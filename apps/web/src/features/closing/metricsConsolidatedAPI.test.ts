@@ -12,7 +12,6 @@ const json = (body: string, status = 200, type = 'application/json') =>
 // carries that very answer, so the row adds a branch and a state and no arithmetic of its own (S4, S10).
 const closedPeriod = { kind: 'settlement', closing_id: 4, from: '2026-10-20T12:00:00Z',
   to: '2026-11-01T12:00:00Z', label: 'Rendición #4' };
-const allPeriod = { kind: 'all', closing_id: null, from: null, to: null, label: 'Todo el historial' };
 const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T00:00:00Z',
   to: '2026-11-13T00:00:00Z', label: 'Del 12/11/2026 al 13/11/2026' };
 const sales = { total: '1000.00', batteries: '800.00', cash: '1000.00', card: '0.00',
@@ -34,11 +33,11 @@ const fundToday = { since: '2026-11-01T12:00:00Z', opening: '0.00', purchases: '
   effective: '-200.00', balance: '-200.00', documents: 1, used_units: 3, scrap_milli: 1500 };
 
 /** The last settlement a branch signed, as that branch's own read publishes it. */
-const settlementAnswer = () => ({ periods: [closedPeriod, allPeriod], period: closedPeriod,
+const settlementAnswer = () => ({ period: closedPeriod,
   source: 'settlement', sales, cash, fund, materials, top_models: topModels, stock, today,
   fund_today: fundToday });
 /** The administrator's calendar window: one period, its own origin and no acta at all (S5b, S9). */
-const rangeAnswer = () => ({ periods: [rangePeriod], period: rangePeriod, source: 'range',
+const rangeAnswer = () => ({ period: rangePeriod, source: 'range',
   sales: { ...sales, commission: '0.00' }, cash: null, fund: null, materials: null,
   top_models: topModels, stock, today, fund_today: fundToday });
 
@@ -54,7 +53,7 @@ describe('the consolidated read of every branch', () => {
     const second = { ...closedPeriod, closing_id: 7 };
     const rows = parseConsolidatedMetrics(body([row(), { ...row(), branch_location_id: 3,
       branch_name: 'Sucursal B', closing_id: 7,
-      metrics: { ...settlementAnswer(), periods: [second, allPeriod], period: second } }]));
+      metrics: { ...settlementAnswer(), period: second } }]));
     expect(rows).toHaveLength(2);
     expect(rows.map(entry => [entry.branch_location_id, entry.branch_name, entry.state,
       entry.closing_id]))

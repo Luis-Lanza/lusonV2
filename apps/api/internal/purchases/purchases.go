@@ -473,6 +473,16 @@ const (
 	PeriodOpen PeriodKind = "open"
 	// PeriodAll is the whole history: exactly what the screen showed before periods existed.
 	PeriodAll PeriodKind = "all"
+	// PeriodCurrent is the computed window since the last cut. It belongs only to the metrics
+	// period list and is never a selection of the Compras contract, which keeps its three tokens.
+	PeriodCurrent PeriodKind = "current"
+)
+
+const (
+	// PeriodPageSize is the fixed page size of the branch's period list.
+	PeriodPageSize = 12
+	// MaxPeriodSearch is the maximum number of characters the period search accepts.
+	MaxPeriodSearch = 128
 )
 
 // PeriodSelection is the period a listing asks for. ClosingID is positive only for
@@ -507,6 +517,55 @@ type Period struct {
 	From      *time.Time
 	To        *time.Time
 	Label     string
+}
+
+// PeriodPageQuery is one request of the branch's period list: the optional trimmed search and the
+// canonical page, both judged by the store before the first statement is issued.
+type PeriodPageQuery struct {
+	Search string
+	Page   int
+}
+
+// PeriodPage is one page of the branch's closed settlements with the fixed anchors applicable to the
+// branch. Periods is the matching closed settlements of the page, newest cut first; Pinned is the
+// anchors in the selector's frozen order; Total is every matching closed settlement, not the page.
+type PeriodPage struct {
+	Search   string
+	Page     int
+	PageSize int
+	Total    int64
+	Pinned   []Period
+	Periods  []Period
+}
+
+// periodZone is the calendar the rendered range states its days in: Bolivia's, written as a fixed
+// offset and never looked up by name, exactly like the metrics calendar window. Bolivia has not
+// observed daylight saving since 1932, so one offset is the whole rule.
+var periodZone = time.FixedZone("America/La_Paz", -4*60*60)
+
+// periodMonthNames are the es-BO short month names the web's Intl.DateTimeFormat produces; September
+// is "sept" and not "sep", and every name is lowercase without a trailing period.
+var periodMonthNames = [...]string{"ene", "feb", "mar", "abr", "may", "jun",
+	"jul", "ago", "sept", "oct", "nov", "dic"}
+
+// periodDayText is the project's day rendering (apps/web/src/shared/ui/PeriodPicker.tsx periodDayText):
+// the numeric day without leading zero, the lowercase es-BO short month and the numeric year in the
+// branch's own timezone.
+func periodDayText(moment time.Time) string {
+	local := moment.In(periodZone)
+	return strconv.Itoa(local.Day()) + " " + periodMonthNames[int(local.Month())-1] + " " +
+		strconv.Itoa(local.Year())
+}
+
+// periodRenderedText is the visible text a closed settlement row shows and the server search matches
+// literally: the label plus the day range the web prints. A period this function cannot render is a
+// shape the list never wrote.
+func periodRenderedText(period Period) (string, bool) {
+	if period.Kind != PeriodSettlement || period.From == nil || period.To == nil ||
+		period.From.IsZero() || period.To.IsZero() || period.From.After(*period.To) {
+		return "", false
+	}
+	return period.Label + " " + periodDayText(*period.From) + " → " + periodDayText(*period.To), true
 }
 
 // BalanceUsed is one model of the pending balance: what the branch bought of it net of the

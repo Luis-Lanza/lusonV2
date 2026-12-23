@@ -4,10 +4,12 @@ import {
   closingSignedText,
 } from './model';
 import TransferDate from '../../shared/TransferDate';
-import PeriodPicker, { periodDayText } from '../../shared/ui/PeriodPicker';
+import PeriodPicker, {
+  periodOptionFromWire, type PeriodOption, type PeriodSearchPage,
+} from '../../shared/ui/PeriodPicker';
 import Drawer from '../../shared/ui/Drawer';
 import { centsToMoney, moneyText, parseTypedMoney } from '../../shared/money';
-import { createMetricsAPI, metricsPeriodToken, MetricsAPIError, type MetricsPeriod } from '../../shared/metricsAPI';
+import { createPeriodsAPI } from '../../shared/periodsAPI';
 import { subscribeCatalogueInvalidation } from '../../useInventory';
 import {
   CashAPIError, cashCatalogueUnavailable, cashErrorMessages, cashEvidenceRefusal, cashKindLabels,
@@ -95,14 +97,20 @@ function movementCount(count: number, one: string, many: string): string | null 
  * card that writes a gasto, an aporte or a recaudación, and the correction of one row. It is not the
  * purchase fund: the two boxes are named apart and neither moves the other (S3).
  */
+/** The one fixed anchor of this screen: the live drawer window, always pinned first. */
+const cashLiveAnchors: readonly PeriodOption[] = Object.freeze([{
+  token: 'live', label: 'En curso · desde el último corte',
+  description: 'En vivo hasta el próximo corte', tag: 'Actual', keywords: 'en curso actual live',
+}]);
+
 export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashProps) {
   const api = useMemo(() => createCashAPI(fetcher), [fetcher]);
-  const metrics = useMemo(() => createMetricsAPI(fetcher), [fetcher]);
+  const periodsAPI = useMemo(() => createPeriodsAPI(fetcher), [fetcher]);
   const [state, setState] = useState<BookState>(initialBookState);
-  const [periods, setPeriods] = useState<readonly MetricsPeriod[]>([]);
-  const [periodsProblem, setPeriodsProblem] = useState('');
-  /** The chosen window: the live one (no bounds) or the id of one closed settlement. */
+  /** The chosen window: the live one (no bounds) or the closed settlement the loader offered. */
   const [selection, setSelection] = useState('live');
+  const [chosenOption, setChosenOption] = useState<PeriodOption | null>(null);
+  const knownPeriods = useRef(new Map<string, PeriodOption>());
   const [revision, setRevision] = useState(0);
 
   const [kind, setKind] = useState<CashWrittenKind>('gasto');
@@ -187,39 +195,20 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
   useEffect(() => subscribeCatalogueInvalidation(
     () => setCatalogueAttempt(current => current + 1)), []);
 
-  // The windows the screen may ask for are the ones the metrics reader already publishes with their
-  // instants: the closed settlements. The live one is the store's own default window, which starts at
-  // the last cut with the amount that closure left in the drawer, so no instant is invented here (S12).
-  // The windows of the screen are a read of the metrics contract, and the retry of that read is a generation
-  // of the same question: the descriptor is that pair, so the effect below re-runs on a retry and never on a
-  // repaint.
-  const periodsRequest = useMemo(() => ({
-    generation: revision,
-    read: (signal: AbortSignal) => metrics.read('all', signal),
-  }), [metrics, revision]);
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const answer = await periodsRequest.read(controller.signal);
-        if (controller.signal.aborted) return;
-        setPeriods(answer.periods);
-        setPeriodsProblem('');
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        if (error instanceof MetricsAPIError && error.code === 'aborted') return;
-        setPeriods([]);
-        setPeriodsProblem(
-          'No se pudieron leer los cierres de la sucursal: el libro muestra el período en curso. Reintentar los vuelve a pedir.');
-      }
-    })();
-    return () => controller.abort();
-  }, [periodsRequest]);
+  // The closed settlements of the book come from the shared server loader (12 per page, search and
+  // pagination); the live anchor above is fixed. Listing the windows never reads the whole metrics
+  // history (S6).
+  const loadPeriods = useMemo(() => async (search: string, page: number, signal?: AbortSignal):
+  Promise<PeriodSearchPage> => {
+    const answer = await periodsAPI.read(search, page, signal);
+    const options = answer.periods.map(periodOptionFromWire);
+    for (const option of options) knownPeriods.current.set(option.token, option);
+    return { total: answer.total, options };
+  }, [periodsAPI]);
 
-  const windows = periods.filter(period => period.kind === 'settlement');
-  const chosen = windows.find(period => metricsPeriodToken(period) === selection) ?? null;
-  const from = chosen === null ? null : chosen.from;
-  const to = chosen === null ? null : chosen.to;
+  const chosen = chosenOption;
+  const from = chosen === null ? null : chosen.from ?? null;
+  const to = chosen === null ? null : chosen.to ?? null;
 
   // The book this screen reads: the window it asks for and the generation that asked for it again. The two
   // bounds are the chosen settlement's own instants, and the generation is the read's identity, so a retry
@@ -440,17 +429,6 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
       movementCount(kinds.correccion, 'corrección', 'correcciones'),
       movementCount(kinds.devolucion, 'devolución', 'devoluciones'),
     ].filter(note => note !== null).join(' · ') || 'sin movimientos en el período';
-  const liveOption = { token: 'live', label: 'En curso · desde el último corte',
-    description: 'En vivo hasta el próximo corte', tag: chosen === null ? 'Actual' : undefined,
-    keywords: 'en curso actual live' };
-  const periodOptions = windows.map(period => {
-    const from = periodDayText(period.from);
-    const to = periodDayText(period.to);
-    return { token: metricsPeriodToken(period), label: period.label,
-      description: from === '' && to === '' ? 'Período cerrado' : `${from} → ${to}`, tag: 'Cerrada',
-      keywords: [period.label, from, to, period.from ?? '', period.to ?? ''].join(' ') };
-  });
-
   return <section className="cash-workspace" aria-labelledby="cash-title">
     <header className="cash-heading">
       <h1 id="cash-title">Caja operativa</h1>
@@ -464,15 +442,23 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
     <fieldset className="cash-period" aria-label="Período del libro">
       <PeriodPicker id="cash-period" label="Período"
         value={chosen === null ? 'live' : selection}
-        pinned={liveOption} options={periodOptions}
+        anchors={cashLiveAnchors} loadPage={loadPeriods}
+        selectedOption={chosen ?? undefined}
         disabled={state.phase === 'loading'} title="Elegir período"
         subtitle={`Caja operativa · ${branch}`}
         onChange={picked => {
-          // Only a window this server published can be asked for.
-          if (picked !== 'live' && !windows.some(period => metricsPeriodToken(period) === picked)) return;
+          let next: PeriodOption | null;
+          if (picked === 'live') next = null;
+          else {
+            const option = knownPeriods.current.get(picked);
+            // Only a closed settlement the server loader offered can be asked for.
+            if (option === undefined || option.kind !== 'settlement') return;
+            next = option;
+          }
           // The correction belongs to the row of the window on screen: changing the window closes it.
           setCorrecting(null);
           setCorrectionProblem('');
+          setChosenOption(next);
           setSelection(picked);
         }} />
       <p className="cash-provenance">
@@ -481,16 +467,14 @@ export default function Cash({ csrf, branch, fetcher = globalThis.fetch }: CashP
           : <>Al cierre del <TransferDate value={chosen.to} /></>}
       </p>
       <p className="cash-period-note">
-        {periodsProblem !== ''
-          ? periodsProblem
-          : chosen !== null
-            ? <>{`${chosen.label} · cerrada · corte `}<TransferDate value={chosen.to} />
-              {', período desde '}<TransferDate value={chosen.from} />
-              {'. El libro y los cuatro números son los de ese cierre.'}</>
-            : book !== null && book.since !== null
-              ? <>Desde el corte del <TransferDate value={book.since} />
-                {', con lo que ese cierre dejó en el cajón.'}</>
-              : 'Desde el comienzo de la sucursal: todavía no hay un cierre que haya dejado un saldo.'}
+        {chosen !== null
+          ? <>{`${chosen.label} · cerrada · corte `}<TransferDate value={chosen.to} />
+            {', período desde '}<TransferDate value={chosen.from} />
+            {'. El libro y los cuatro números son los de ese cierre.'}</>
+          : book !== null && book.since !== null
+            ? <>Desde el corte del <TransferDate value={book.since} />
+              {', con lo que ese cierre dejó en el cajón.'}</>
+            : 'Desde el comienzo de la sucursal: todavía no hay un cierre que haya dejado un saldo.'}
       </p>
     </fieldset>
 

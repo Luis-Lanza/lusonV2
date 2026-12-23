@@ -11,17 +11,21 @@ const closedPeriod = (id: number, from: string, to: string) =>
 const livePeriod = (id: number, from: string, to: string) =>
   ({ kind: 'open', closing_id: id, from, to, label: 'En curso' });
 const allPeriod = { kind: 'all', closing_id: null, from: null, to: null, label: 'Todo el historial' };
+const pendingPeriod = { kind: 'pending', closing_id: null, from: null, to: null, label: 'Pendiente' };
 // The window since the last closed cut: computed at the read, with no closing of its own (S3, S4).
 const currentPeriod = { kind: 'current', closing_id: null, from: '2026-11-01T12:00:00Z', to: null,
   label: 'Desde el último corte' };
 const closed = closedPeriod(4, '2026-10-20T12:00:00Z', '2026-11-01T12:00:00Z');
 const older = closedPeriod(3, '2026-10-01T12:00:00Z', '2026-10-20T12:00:00Z');
 const live = livePeriod(5, '2026-11-01T12:00:00Z', '2026-11-12T12:00:00Z');
-// The selector the server publishes for a branch that is not inside a settlement: the window since the
-// last cut first, then the closed settlements newest first, then the whole history (S4).
-const periods = [currentPeriod, closed, older, allPeriod];
-// A branch inside a live settlement has no window to publish: «En curso» covers that same stretch.
-const livePeriods = [closed, live, allPeriod];
+// One page of the branch's period list read (`GET /api/metrics/periods`): the anchors the server pins
+// and one page of closed settlements. The anchors of this screen are current, open and all; pending is
+// pinned by the contract and never offered here.
+const periodsPage = (query: { search: string; page: number }, overrides: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    search: query.search, page: query.page, page_size: 12, total: 2,
+    pinned: [currentPeriod, pendingPeriod, allPeriod], periods: [closed, older], ...overrides,
+  });
 
 const sales = {
   total: '4286400.00', batteries: '2100000.00', cash: '1842300.00', card: '1486900.00',
@@ -80,7 +84,7 @@ const fundToday = {
 };
 
 const settlementBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  periods, period: closed, source: 'settlement', sales, cash, fund, materials,
+  period: closed, source: 'settlement', sales, cash, fund, materials,
   top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
 });
 const olderBody = () => settlementBody({
@@ -97,7 +101,7 @@ const olderBody = () => settlementBody({
     capacity_ah: '75', units: 12, money: '1000000.00' }],
 });
 const liveBody = () => JSON.stringify({
-  periods: livePeriods, period: live, source: 'live', sales,
+  period: live, source: 'live', sales,
   cash: { ...cash, counted: null, difference: null },
   fund: { ...fund, counted: null, difference: null, replacement: null },
   materials: { used_units: 78, used_delivered_units: null, scrap_milli: 214500,
@@ -107,7 +111,7 @@ const liveBody = () => JSON.stringify({
 // The window since the last cut: the money and the ranking of that stretch, and no acta, so the
 // three accounts are null and the figures say why (S5, S8).
 const currentBody = () => JSON.stringify({
-  periods: [currentPeriod, closed, older, allPeriod], period: currentPeriod, source: 'live', sales,
+  period: currentPeriod, source: 'live', sales,
   cash: null, fund: null, materials: null,
   // One window, one total: the period collected what the line of today says was sold, and the battery
   // base of that same window is the `batteries` the period states beside it (S2, S6).
@@ -115,7 +119,7 @@ const currentBody = () => JSON.stringify({
   top_models: topModels, stock, fund_today: fundToday,
 });
 const historyBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  periods, period: allPeriod, source: 'history', sales, cash: null, fund: null, materials: null,
+  period: allPeriod, source: 'history', sales, cash: null, fund: null, materials: null,
   top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
 });
 // The calendar window of the administrator's consolidated read: it is a period of that screen and of no
@@ -123,11 +127,12 @@ const historyBody = (overrides: Record<string, unknown> = {}) => JSON.stringify(
 const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T00:00:00Z',
   to: '2026-11-13T00:00:00Z', label: 'Del 12/11/2026 al 13/11/2026' };
 const rangeBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  periods: [rangePeriod], period: rangePeriod, source: 'range', sales, cash: null, fund: null,
+  period: rangePeriod, source: 'range', sales, cash: null, fund: null,
   materials: null, top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
 });
 
 type Route = (token: string) => Response;
+type PeriodsRoute = (search: string, page: number) => Response;
 const defaultRoutes: Route = token => {
   if (token === '4') return json(settlementBody());
   if (token === '3') return json(olderBody());
@@ -143,24 +148,34 @@ const notFound = () => new Response('{"error":"not_found"}',
 // The screen opens on the window since the last cut (S10), so every branch is read for it first. A
 // route that does not answer it gets the base window; the tests of a branch without one (a live
 // settlement, or no closed settlement at all) pass `notFound` and the screen falls back to history.
-function setup(route: Route = defaultRoutes, current: Route = () => json(currentBody())) {
+function setup(route: Route = defaultRoutes, current: Route = () => json(currentBody()),
+  periodsRoute: PeriodsRoute = (search, page) => json(periodsPage({ search, page }))) {
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init = {}) => {
     const url = String(input);
-    const match = /^\/api\/metrics\?period=(.+)$/.exec(url);
-    if (!match) throw new Error('Unexpected mocked URL: ' + url);
-    // Reading metrics is a read: the screen never writes, whatever period is on screen.
+    // Both reads are reads: the screen never writes, whatever period is on screen.
     expect(init.method ?? 'GET').toBe('GET');
     expect(init.body).toBeUndefined();
+    const periodsMatch = /^\/api\/metrics\/periods\?(.*)$/.exec(url);
+    if (periodsMatch) {
+      const parameters = new URL(url, 'http://test').searchParams;
+      return periodsRoute(parameters.get('search') ?? '', Number(parameters.get('page')));
+    }
+    const match = /^\/api\/metrics\?period=(.+)$/.exec(url);
+    if (!match) throw new Error('Unexpected mocked URL: ' + url);
     return match[1] === 'current' ? current(match[1]) : route(match[1]);
   });
   render(<Metrics branch="Sucursal A" fetcher={fetch} />);
-  const calls = () => fetch.mock.calls.map(([url]) => String(url));
-  return { fetch, calls };
+  const urls = () => fetch.mock.calls.map(([url]) => String(url));
+  const calls = () => urls().filter(url => url.startsWith('/api/metrics?period='));
+  const periodCalls = () => urls().filter(url => url.startsWith('/api/metrics/periods?'));
+  return { fetch, calls, periodCalls };
 }
 
 /** Chooses one period of the picker the server published. */
 async function selectPeriod(token: string) {
-  fireEvent.click(await screen.findByRole('button', { name: /Período/ }));
+  const trigger = await screen.findByRole('button', { name: /Período/ });
+  await waitFor(() => expect(trigger).toBeEnabled());
+  fireEvent.click(trigger);
   const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
   const option = await waitFor(() => {
     const found = within(dialog).getAllByRole('option')
@@ -180,21 +195,25 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('branch metrics screen', () => {
   it('opens on the window since the last cut and names where its numbers come from', async () => {
-    const { calls } = setup();
+    const { calls, periodCalls } = setup();
     // The screen starts on the window that moves with the branch today (S10).
     await waitFor(() => expect(calls()).toEqual(['/api/metrics?period=current']));
+    await waitFor(() => expect(periodCalls()).toEqual(['/api/metrics/periods?page=1']));
     expect(await screen.findByText(/se mueve con cada venta/)).toBeInTheDocument();
     expect(screen.getByText(/Desde el corte del/)).toBeInTheDocument();
-    const trigger = screen.getByRole('button', { name: /Período/ });
+    const trigger = await screen.findByRole('button', { name: /Período/ });
+    await waitFor(() => expect(trigger).toBeEnabled());
     expect(trigger).toHaveAttribute('data-period-token', 'current');
     expect(trigger).toHaveTextContent('Desde el último corte');
 
-    // Only a period this server published can be asked for, in the server's own order.
+    // The fixed anchors stay on top of the closed settlements, and Pensiente is never offered here.
     fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(4));
     const offered = within(dialog).getAllByRole('option')
       .map(option => option.getAttribute('data-period-token'));
-    expect(offered).toEqual(['current', '4', '3', 'all']);
+    expect(offered).toEqual(['current', 'all', '4', '3']);
+    expect(within(dialog).queryByText('Pendiente')).not.toBeInTheDocument();
     expect(within(dialog).queryByText('Rendición #999')).not.toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -214,6 +233,7 @@ describe('branch metrics screen', () => {
     expect(await screen.findByText('Todo el historial de la sucursal')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
     const trigger = screen.getByRole('button', { name: /Período/ });
+    await waitFor(() => expect(trigger).toBeEnabled());
     expect(trigger).toHaveAttribute('data-period-token', 'all');
     expect(trigger).toHaveTextContent('Todo el historial');
   });
@@ -421,9 +441,7 @@ describe('branch metrics screen', () => {
   });
 
   it('states the scrap a window bought even though it has no sheet yet', async () => {
-    const windowPeriods = [currentPeriod, closed, older, allPeriod];
-    setup(token => token === 'current' ? json(currentBody())
-      : json(historyBody({ periods: windowPeriods })));
+    setup(token => token === 'current' ? json(currentBody()) : json(historyBody()));
     await selectPeriod('current');
     const scrap = panel('Chatarra comprada');
     // The window has no material sheet: it states the kilos the branch bought since the cut.
@@ -469,7 +487,9 @@ describe('branch metrics screen', () => {
   });
 
   it('states the expectation of a live period and never a counted zero', async () => {
-    setup(token => json(token === 'all' ? historyBody({ periods: livePeriods }) : liveBody()), notFound);
+    setup(token => json(token === 'all' ? historyBody() : liveBody()), notFound,
+      (search, page) => json(periodsPage({ search, page },
+        { pinned: [live, pendingPeriod, allPeriod], periods: [], total: 0 })));
     await selectPeriod('5');
     const figures = panel('Lo que dejó el período');
     // Nobody counted the drawer yet: the figure is the expectation and it says so.
@@ -565,22 +585,23 @@ describe('branch metrics screen', () => {
   });
 
   it('offers the window since the last cut first and reads it without an acta', async () => {
-    // This branch has no live settlement: its selector carries the window first, then the closed
-    // settlements, then the history — the same list every answer publishes (S4).
-    const windowPeriods = [currentPeriod, closed, older, allPeriod];
+    // This branch has no live settlement: its selector carries the window and the whole history as its
+    // fixed anchors, above the closed settlements the server loader pages (S1, S4).
     const { calls } = setup(token => {
       if (token === 'current') return json(currentBody());
-      if (token === 'all') return json(historyBody({ periods: windowPeriods }));
-      return json(settlementBody({ periods: windowPeriods }));
+      if (token === 'all') return json(historyBody());
+      return json(settlementBody());
     });
     await waitFor(() => expect(calls()).toContain('/api/metrics?period=current'));
     const trigger = await screen.findByRole('button', { name: /Período/ });
+    await waitFor(() => expect(trigger).toBeEnabled());
     expect(trigger).toHaveAttribute('data-period-token', 'current');
     fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: 'Elegir período' });
+    const dialog = await screen.findByRole('dialog', { name: 'Elegir período' });
+    await waitFor(() => expect(within(dialog).getAllByRole('option')).toHaveLength(4));
     expect(within(dialog).getByRole('option', { name: /Desde el último corte/ })).toBeInTheDocument();
     expect(within(dialog).getAllByRole('option').map(option => option.getAttribute('data-period-token')))
-      .toEqual(['current', '4', '3', 'all']);
+      .toEqual(['current', 'all', '4', '3']);
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await selectPeriod('current');

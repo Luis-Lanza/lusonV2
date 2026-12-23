@@ -47,13 +47,14 @@ const metricsSources: readonly MetricsSource[] = ['settlement', 'live', 'history
 
 /**
  * A period of the selector: the window since the last cut, a closed settlement, the live one, the whole
- * history, or the calendar window of the administrator's consolidated read. A window -- computed from the
- * last closed cut or named as two instants -- is not a settlement: it opens and freezes nothing (S3, S4,
- * S5b).
+ * history, the pending balance of Compras or the calendar window of the administrator's consolidated
+ * read. A window -- computed from the last closed cut or named as two instants -- is not a settlement:
+ * it opens and freezes nothing (S3, S4, S5b). The pending balance is a fixed anchor of the branch's
+ * period list and is never a period the metrics selector itself offers.
  */
-export type MetricsPeriodKind = 'current' | 'settlement' | 'open' | 'all' | 'range';
+export type MetricsPeriodKind = 'current' | 'settlement' | 'open' | 'all' | 'range' | 'pending';
 const metricsPeriodKinds: readonly MetricsPeriodKind[] = ['current', 'settlement', 'open', 'all',
-  'range'];
+  'range', 'pending'];
 
 export interface MetricsPeriod {
   readonly kind: MetricsPeriodKind;
@@ -246,9 +247,8 @@ export interface MetricsFundToday {
   readonly scrap_milli: bigint;
 }
 
-/** The whole answer of one period: the selector, the chosen period, its origin and its accounts. */
+/** The whole answer of one period: the chosen period, its origin and its accounts. */
 export interface MetricsAnswer {
-  readonly periods: readonly MetricsPeriod[];
   readonly period: MetricsPeriod;
   readonly source: MetricsSource;
   readonly sales: MetricsSales;
@@ -428,6 +428,12 @@ function periodValue(value: unknown): MetricsPeriod {
     if (record.closing_id !== null || record.to !== null) return invalidResponse();
     return Object.freeze({ kind, closing_id: null, from: timestamp(record.from), to: null, label });
   }
+  if (kind === 'pending') {
+    // The pending balance is neither a closing nor a stretch of time: it anchors the period list of
+    // Compras and carries no document and no window at all (S1, S4).
+    if (record.closing_id !== null || record.from !== null || record.to !== null) return invalidResponse();
+    return Object.freeze({ kind, closing_id: null, from: null, to: null, label });
+  }
   if (kind === 'range') {
     // The calendar window of the consolidated read names no document, and both of its bounds are the
     // request's: a window nobody stated, or one without width, is not a stretch of time (S5b).
@@ -448,57 +454,6 @@ function periodValue(value: unknown): MetricsPeriod {
 /** The wire token of a period: the closing id for a settlement, the kind otherwise. */
 export function metricsPeriodToken(period: MetricsPeriod): string {
   return period.closing_id === null ? period.kind : String(period.closing_id);
-}
-
-/** Two published periods are the same only when every published field agrees. */
-function sameMetricsPeriod(left: MetricsPeriod, right: MetricsPeriod): boolean {
-  return left.kind === right.kind && left.closing_id === right.closing_id
-    && left.from === right.from && left.to === right.to && left.label === right.label;
-}
-
-/**
- * The selector of this contract is published in one frozen order: every closed settlement newest
- * first, then the live one when the branch is inside one, then the whole history. The pending balance
- * is never an entry. A list that is not that order, that repeats a period or that carries two live
- * settlements is not a selector this domain wrote.
- */
-function periodsValue(value: unknown): readonly MetricsPeriod[] {
-  if (!Array.isArray(value) || value.length === 0) return invalidResponse();
-  const periods = value.map(periodValue);
-  // A range is a whole selector by itself: the window the administrator named is the only period that
-  // read offers, so a list that kept it beside a settlement of somebody's history -- or beside a second
-  // range -- is not a selector any of these reads wrote (S5b). The rule the branch's selector already had
-  // stands unchanged: a settlement, a live period and the window since the last cut end with `all`.
-  const range = periods.some(period => period.kind === 'range');
-  if (range) {
-    if (periods.length !== 1) return invalidResponse();
-  } else if (periods[periods.length - 1].kind !== 'all') {
-    return invalidResponse();
-  }
-  const seen = new Set<string>();
-  let live = 0;
-  let previousClosing = Number.POSITIVE_INFINITY;
-  periods.forEach((period, index) => {
-    const identity = [period.kind, period.closing_id ?? '-', period.from ?? '-', period.to ?? '-',
-      period.label].join('|');
-    if (seen.has(identity)) invalidResponse();
-    seen.add(identity);
-    if (period.kind === 'all' && index !== periods.length - 1) invalidResponse();
-    // The window since the last cut is the most recent stretch of the branch and is published once,
-    // before every settlement: anywhere else it is not a selector this server wrote (S4).
-    if (period.kind === 'current' && index !== 0) invalidResponse();
-    if (period.kind === 'settlement') {
-      // The live settlement is the newest of the branch: a closed one after it, or an ascending
-      // closing id, is not the history this server read.
-      if (live > 0 || (period.closing_id ?? 0) >= previousClosing) invalidResponse();
-      previousClosing = period.closing_id ?? 0;
-    }
-    if (period.kind === 'open') {
-      if (live > 0) invalidResponse();
-      live += 1;
-    }
-  });
-  return Object.freeze(periods);
 }
 
 function sourceValue(value: unknown, kind: MetricsPeriodKind): MetricsSource {
@@ -835,17 +790,15 @@ function fundTodayValue(value: unknown): MetricsFundToday {
 }
 
 /**
- * Parses the metrics answer whole: the selector, the period that was chosen out of it, where its
- * numbers came from and the accounts themselves. The chosen period must be one of the selector's
- * own entries, and the history states no drawer and no envelope at all, so the words on screen and
- * the period they describe can never disagree (S6, S9).
+ * Parses the metrics answer whole: the period that was chosen, where its numbers came from and the
+ * accounts themselves. The answer no longer publishes the period selector (S5): the chosen period is
+ * still judged by the shared period parser, and the history states no drawer and no envelope at all,
+ * so the words on screen and the period they describe can never disagree (S6, S9).
  */
 export function parseMetricsAnswer(raw: string): MetricsAnswer {
-  const record = fields(decode(raw), ['periods', 'period', 'source', 'sales', 'cash', 'fund',
+  const record = fields(decode(raw), ['period', 'source', 'sales', 'cash', 'fund',
     'materials', 'top_models', 'stock', 'today', 'fund_today']);
-  const periods = periodsValue(record.periods);
   const period = periodValue(record.period);
-  if (!periods.some(entry => sameMetricsPeriod(entry, period))) return invalidResponse();
   const source = sourceValue(record.source, period.kind);
   const sales = salesValue(record.sales);
   const history = source === 'history';
@@ -871,13 +824,22 @@ export function parseMetricsAnswer(raw: string): MetricsAnswer {
   // The purchase envelope of today is stated by every source too: it is the second money box of the
   // branch, and without an open settlement there is no other screen that states it (S15).
   const fund_today = fundTodayValue(record.fund_today);
-  return Object.freeze({ periods, period, source, sales, cash, fund, materials, top_models, stock,
+  return Object.freeze({ period, source, sales, cash, fund, materials, top_models, stock,
     today, fund_today });
 }
 
 // ---------------------------------------------------------------------------------
 // Path and transport
 // ---------------------------------------------------------------------------------
+
+/**
+ * The strict wire primitives the shared period list read reuses, so both branch reads judge the same
+ * period DTO with one parser instead of two copies that could drift: strict JSON with no duplicate key,
+ * an exact key set, canonical counts and RFC3339 instants, and one period of the selector.
+ */
+export const metricsWire = Object.freeze({
+  decode, fields, count, timestamp, period: periodValue,
+});
 
 /** The period token this contract reads: the window since the last cut, the whole history or one
  * positive closing id. */

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -510,6 +511,164 @@ func (s *Store) ResolvePeriodOf(ctx context.Context, branch int16,
 		return nil, Period{}, ErrInvalid
 	}
 	return periods, period, nil
+}
+
+// validPeriodPageQuery admits the period list's request: a canonical page in the shared history
+// bound and a search this contract already trimmed, valid UTF-8 without NUL and at most 128
+// characters. A padded search is not silently rewritten here; the HTTP boundary trims the text it
+// accepts and the store judges the canonical request.
+func validPeriodPageQuery(query PeriodPageQuery) bool {
+	if query.Page < 1 || query.Page > MaxPage {
+		return false
+	}
+	if query.Search == "" {
+		return true
+	}
+	return boundedText(query.Search, 0, MaxPeriodSearch) &&
+		strings.TrimSpace(query.Search) == query.Search
+}
+
+// PeriodsPage reads one newest-first page of the branch's closed settlements with the server-side
+// literal search over the text each row renders (its label plus its es-BO day range) and the fixed
+// anchors applicable to the branch. The pending balance and the whole history are not closed
+// settlements: they never enter the page or the total, only the pinned anchors. The selector, the
+// page and the anchors are read in one repeatable-read transaction so a page and its total cannot
+// describe two different histories.
+func (s *Store) PeriodsPage(ctx context.Context, actor auth.Identity,
+	query PeriodPageQuery) (PeriodPage, error) {
+	result := PeriodPage{Search: query.Search, Page: query.Page, PageSize: PeriodPageSize,
+		Pinned: []Period{}, Periods: []Period{}}
+	if ctx == nil || s == nil || s.pool == nil {
+		return PeriodPage{}, ErrUnavailable
+	}
+	if !branchClerk(actor) {
+		return PeriodPage{}, ErrForbidden
+	}
+	if !validPeriodPageQuery(query) {
+		return PeriodPage{}, ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	branch, err := resolveBranch(ctx, s.pool, actor)
+	if err != nil {
+		return PeriodPage{}, err
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return PeriodPage{}, fail(ctx)
+	}
+	defer func() {
+		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		_ = tx.Rollback(cleanup)
+	}()
+	closed, live, err := loadPeriodPageRows(ctx, tx, branch)
+	if err != nil {
+		return PeriodPage{}, err
+	}
+	needle := strings.ToLower(query.Search)
+	matched := make([]Period, 0, len(closed))
+	for _, period := range closed {
+		if needle != "" {
+			text, ok := periodRenderedText(period)
+			if !ok {
+				return PeriodPage{}, ErrUnavailable
+			}
+			if !strings.Contains(strings.ToLower(text), needle) {
+				continue
+			}
+		}
+		matched = append(matched, period)
+	}
+	result.Total = int64(len(matched))
+	start := (query.Page - 1) * PeriodPageSize
+	if start < len(matched) {
+		end := start + PeriodPageSize
+		if end > len(matched) {
+			end = len(matched)
+		}
+		result.Periods = append(result.Periods, matched[start:end]...)
+	}
+	// The anchors keep the selector's frozen order: the computed window when the branch has a closed
+	// settlement and no live one covers it, the live period when it exists, the pending balance always
+	// and the whole history always.
+	if len(closed) > 0 && live == nil {
+		cut := closed[0].To
+		if cut == nil || cut.IsZero() {
+			return PeriodPage{}, ErrUnavailable
+		}
+		from := *cut
+		result.Pinned = append(result.Pinned, Period{Kind: PeriodCurrent, From: &from,
+			Label: "Desde el último corte"})
+	}
+	if live != nil {
+		result.Pinned = append(result.Pinned, *live)
+	}
+	result.Pinned = append(result.Pinned,
+		Period{Kind: PeriodPending, Label: "Pendiente"},
+		Period{Kind: PeriodAll, Label: "Todo el historial"})
+	if err := tx.Commit(ctx); err != nil {
+		return PeriodPage{}, fail(ctx)
+	}
+	return result, nil
+}
+
+// loadPeriodPageRows reads the branch's settlement headers ordered by cut and id descending, the
+// exact order the period list publishes, and returns its closed settlements newest first beside the
+// live settlement when one exists (open, proposed and rejected all keep the branch inside it). The
+// rows are judged here so a persisted state the list could not have produced fails closed; unlike
+// the selector read, the closed settlements are ordered by their own cut and id and not by the id
+// alone, because that is the ordering this read's contract states.
+func loadPeriodPageRows(ctx context.Context, q querier, branch int16) ([]Period, *Period, error) {
+	rows, err := q.Query(ctx, `SELECT id,status,period_start,cut_at,closed_at
+ FROM branch_closings WHERE branch_location_id=$1 ORDER BY cut_at DESC,id DESC`, branch)
+	if err != nil {
+		return nil, nil, fail(ctx)
+	}
+	defer rows.Close()
+	closed := make([]Period, 0, 8)
+	var live *Period
+	var previousCut time.Time
+	var previousID int64
+	for rows.Next() {
+		var id int64
+		var status string
+		var start, cut time.Time
+		var closedAt *time.Time
+		if rows.Scan(&id, &status, &start, &cut, &closedAt) != nil {
+			return nil, nil, fail(ctx)
+		}
+		if id < 1 || start.IsZero() || cut.IsZero() || start.After(cut) {
+			return nil, nil, ErrUnavailable
+		}
+		closingID, from, to := id, start, cut
+		switch status {
+		case "closed":
+			if closedAt == nil || closedAt.IsZero() || closedAt.Before(cut) {
+				return nil, nil, ErrUnavailable
+			}
+			if len(closed) > 0 && (cut.After(previousCut) ||
+				(cut.Equal(previousCut) && id >= previousID)) {
+				return nil, nil, ErrUnavailable
+			}
+			previousCut, previousID = cut, id
+			closed = append(closed, Period{Kind: PeriodSettlement,
+				ClosingID: &closingID, From: &from, To: &to,
+				Label: "Rendición #" + strconv.FormatInt(id, 10)})
+		case "open", "proposed", "rejected":
+			if live != nil {
+				return nil, nil, ErrUnavailable
+			}
+			live = &Period{Kind: PeriodOpen, ClosingID: &closingID, From: &from, To: &to,
+				Label: "En curso"}
+		default:
+			return nil, nil, ErrUnavailable
+		}
+	}
+	if rows.Err() != nil {
+		return nil, nil, fail(ctx)
+	}
+	return closed, live, nil
 }
 
 // loadPeriods reads the selector of one branch: the pending balance first, then every closed

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dirección 03 · Riel de rendiciones · Selectores de rendición</title>
+<meta name="description" content="Dirección 03: el período se elige de un riel lateral con la bandeja de rendiciones de la sucursal: búsqueda en servidor, filtros por estado y paginado 25/50/100 con el rango y el estado de cada rendición visibles.">
+<style>
+:root{--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,sans-serif;font-size:14px;color:#242124;background:var(--page)}
+p{margin:0}ul{margin:0;padding:0;list-style:none}h1,h2{margin:0}
+button{font:inherit;color:#242124;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:8px 12px;min-height:44px;cursor:pointer}
+button:hover{background:var(--tint)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--wine);outline-offset:2px}
+.primary{background:var(--wine);border-color:var(--wine);color:#FFFFFF;font-weight:600}
+.primary:hover{background:var(--hover)}
+input{font:inherit;color:#242124;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:8px 12px;min-height:44px;width:100%}
+input::placeholder{color:var(--muted);opacity:.75}
+
+.dir{background:#FFFFFF;border-bottom:1px solid var(--border);padding:14px 24px;display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+.dir b{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--wine)}
+.dir span{font-size:12px;color:var(--muted);line-height:1.5}
+
+.sidebar{position:fixed;left:0;top:52px;bottom:0;width:240px;background:#FFFFFF;border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;gap:12px}
+.brand{display:flex;gap:8px;align-items:center;padding:8px}
+.brand .logo{width:32px;height:32px;border-radius:8px;background:var(--wine);color:#FFFFFF;display:grid;place-items:center;font-weight:700}
+.brand strong{font-size:18px;font-weight:700;display:block;line-height:18px}
+.brand small{font-size:10px;color:var(--muted)}
+nav ul{display:grid;gap:4px}
+nav a{display:flex;justify-content:space-between;align-items:center;text-decoration:none;color:#242124;font-size:12px;font-weight:500;padding:8px 12px;border-radius:4px;border-left:2px solid transparent}
+nav a:hover{background:var(--tint)}
+nav a.active{background:var(--tint);border-left-color:var(--wine);color:var(--wine);font-weight:600}
+.identity{margin-top:auto;background:var(--page);border:1px solid var(--border);border-radius:4px;padding:10px;font-size:12px}
+.identity small{display:block;color:var(--muted);margin-top:2px}
+.topbar{position:fixed;left:240px;right:0;top:0;height:56px;background:#FFFFFF;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 24px 0 16px;z-index:3}
+.topbar strong{font-size:18px;font-weight:600}
+.topbar span{font-size:12px;color:var(--muted)}
+.topbar span b{color:#242124;font-weight:500}
+main{margin-left:240px;padding:80px 480px 24px 40px;display:grid;gap:16px;align-content:start}
+
+.panel{background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:24px}
+.panel h1{font-size:22px;font-weight:700;letter-spacing:-.015em}
+.sub{font-size:13px;color:var(--muted);line-height:1.6;margin-top:6px;max-width:70ch}
+.band{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.band>div{background:#FFFFFF;padding:16px 18px}
+.band dt{font-size:12px;color:var(--muted)}
+.band dd{margin:4px 0 0;font-size:22px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.band dd.wine{font-size:26px;color:var(--wine)}
+.pbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:12px 16px}
+.pbar label{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.period-btn{min-width:280px;display:flex;justify-content:space-between;align-items:center;gap:12px;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;min-height:44px;padding:8px 12px;font-size:13px;cursor:pointer}
+.period-btn .car{color:var(--muted)}
+.panel h2{font-size:16px;font-weight:600;margin-bottom:8px}
+
+/* side rail */
+.rail{position:fixed;top:56px;right:0;bottom:0;width:440px;background:#FFFFFF;border-left:1px solid var(--border);box-shadow:0 16px 48px rgb(0 0 0 / 20%);display:flex;flex-direction:column;z-index:6}
+.rail-head{padding:20px 24px 12px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.rail-head h2{font-size:18px;font-weight:600}
+.rail-head p{font-size:12px;color:var(--muted);line-height:1.5;margin-top:4px}
+.x{border:1px solid var(--border);background:#FFFFFF;border-radius:4px;min-height:36px;height:36px;width:36px;padding:0;color:var(--muted)}
+.rail-search{padding:12px 24px;display:grid;gap:8px;border-bottom:1px solid var(--border)}
+.rail-search label{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.state-chips{display:flex;gap:6px;flex-wrap:wrap}
+.state-chips span{display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border-radius:999px;border:1px solid var(--border);background:#FFFFFF;font-size:12px}
+.state-chips span.on{background:var(--tint);border-color:#D9B3C1;color:var(--wine);font-weight:600}
+.rail-list{flex:1;overflow:auto}
+.rail-list table{width:100%;border-collapse:collapse;font-size:13px}
+.rail-list th{position:sticky;top:0;background:var(--page);font-size:11px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);text-align:left;padding:10px 16px;border-bottom:1px solid var(--border)}
+.rail-list td{padding:10px 16px;border-bottom:1px solid var(--border);vertical-align:middle}
+.rail-list tr[aria-selected="true"] td{background:var(--tint)}
+.rail-list tr[aria-selected="true"] td:first-child{box-shadow:inset 2px 0 0 var(--wine)}
+.num{font-weight:600;font-variant-numeric:tabular-nums}
+.range{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;padding:6px 10px;border-radius:6px;background:var(--tint);color:var(--wine);font-size:12px;font-weight:600}
+.pill.closed{background:var(--page);color:var(--muted);border:1px solid var(--border)}
+.radio{display:inline-block;width:16px;height:16px;border-radius:50%;border:1px solid var(--muted);background:#FFFFFF;vertical-align:middle}
+tr[aria-selected="true"] .radio{border:5px solid var(--wine)}
+.rail-pager{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;background:var(--page);border-top:1px solid var(--border);font-size:11px;color:var(--muted)}
+.rail-pager .pc{display:flex;gap:6px;align-items:center}
+.rail-pager .pc button{min-height:32px;padding:5px 10px;font-size:11px}
+.rail-pager .pc .cur{background:var(--wine);color:#FFFFFF;border-color:var(--wine);font-weight:700;border-radius:3px;padding:7px 11px}
+.rail-foot{padding:12px 24px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:12px;background:#FFFFFF}
+</style>
+</head>
+<body>
+<div class="dir"><b>Dirección 03 · Riel de rendiciones</b><span>El botón de período abre un riel lateral con la bandeja real de rendiciones: búsqueda en el servidor, filtros por estado y paginado 25/50/100, con rango y estado por fila. Tradeoff: muestra contexto y pagina de verdad, pero agrega un panel lateral y navegar filas en vez de escribir una búsqueda.</span></div>
+
+<aside class="sidebar" aria-label="Navegación">
+  <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Control de Baterías</small></div></div>
+  <nav aria-label="Secciones de sucursal">
+    <ul>
+      <li><a href="#">Inventario <span class="badge">157</span></a></li>
+      <li><a href="#">Transferencias</a></li>
+      <li><a href="#">Ajustes</a></li>
+      <li><a href="#">Rendición de cuentas</a></li>
+      <li><a href="#">Punto de venta</a></li>
+      <li><a href="#">Historial de ventas</a></li>
+      <li><a href="#">Proformas</a></li>
+      <li><a href="#">Historial de proformas</a></li>
+      <li><a href="#">Compras</a></li>
+      <li><a href="#" class="active">Caja</a></li>
+      <li><a href="#">Métricas</a></li>
+      <li><a href="#">Garantías</a></li>
+    </ul>
+  </nav>
+  <div class="identity"><strong>rodrigo.fernandez</strong><small>SUC 1</small></div>
+</aside>
+<header class="topbar"><strong>Luson Caja</strong><span>Ubicación asignada: <b>SUC 1</b></span></header>
+
+<main>
+  <div class="panel">
+    <h1>Caja operativa</h1>
+    <p class="sub">El libro del cajón del mostrador de SUC 1: de acá sale el detergente y la escoba. Las compras de chatarra y baterías usadas salen del fondo de compras, que es otra caja.</p>
+  </div>
+
+  <dl class="band">
+    <div><dt>Quedó al cerrar</dt><dd>Bs 100,00</dd></div>
+    <div><dt>Ventas en efectivo del período</dt><dd>Bs 1.260,00</dd></div>
+    <div><dt>Esperado en el cajón</dt><dd class="wine">Bs 100,00</dd></div>
+  </dl>
+
+  <div class="pbar">
+    <label for="cash-period">Período</label>
+    <button id="cash-period" class="period-btn" type="button" aria-haspopup="dialog" aria-expanded="true">
+      <span><b>Rendición #103</b> · 15 dic 2026 → 22 dic 2026</span><span class="car" aria-hidden="true">▾</span>
+    </button>
+  </div>
+
+  <div class="panel"><h2>Libro del período</h2><p class="sub">El riel elige el período; acá queda el mismo libro de siempre.</p></div>
+</main>
+
+<aside class="rail" role="dialog" aria-modal="false" aria-labelledby="rail-title">
+  <div class="rail-head">
+    <div>
+      <h2 id="rail-title">Rendiciones de SUC 1</h2>
+      <p>Elegí una rendición cerrada o el período en curso. La venta en curso se mueve hasta el próximo corte.</p>
+    </div>
+    <button class="x" type="button" aria-label="Cerrar riel">✕</button>
+  </div>
+
+  <div class="rail-search">
+    <label for="rail-query">Buscar rendición</label>
+    <input id="rail-query" type="search" placeholder="Número o fecha — p. ej. 103 o dic 2026" autocomplete="off" spellcheck="false">
+    <div class="state-chips" aria-label="Estado">
+      <span class="on">Todas <b>104</b></span>
+      <span>Cerradas <b>103</b></span>
+      <span>En curso <b>1</b></span>
+    </div>
+  </div>
+
+  <div class="rail-list" aria-label="Rendiciones">
+    <table>
+      <thead><tr><th scope="col"></th><th scope="col">Rendición</th><th scope="col">Período</th><th scope="col">Estado</th></tr></thead>
+      <tbody>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#104</td><td class="range">22 dic 2026 → 5 ene 2027</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="true"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#103</td><td class="range">15 dic 2026 → 22 dic 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#102</td><td class="range">8 dic 2026 → 15 dic 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#101</td><td class="range">1 dic 2026 → 8 dic 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#100</td><td class="range">24 nov 2026 → 1 dic 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#99</td><td class="range">17 nov 2026 → 24 nov 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#98</td><td class="range">10 nov 2026 → 17 nov 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#97</td><td class="range">3 nov 2026 → 10 nov 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#96</td><td class="range">27 oct 2026 → 3 nov 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+        <tr aria-selected="false"><td><span class="radio" aria-hidden="true"></span></td><td class="num">#95</td><td class="range">20 oct 2026 → 27 oct 2026</td><td><span class="pill closed">Cerrada</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="rail-pager">
+    <span id="rail-count">Mostrando 1–10 de 104 · 25 por página</span>
+    <div class="pc"><button type="button" aria-label="Anterior" disabled>‹</button><span class="cur">1</span><button type="button">2</button><button type="button">3</button><button type="button" aria-label="Siguiente">›</button></div>
+  </div>
+  <div class="rail-foot">
+    <button type="button">Cancelar</button>
+    <button type="button" class="primary">Ver período</button>
+  </div>
+</aside>
+</body>
+</html>

@@ -165,10 +165,18 @@ A counter-document answers the same shape with negative `quantity`, `kg`, `amoun
 `total`, `paid_cash` and `paid_transfer`, `reverses_purchase_id` set and a non-empty
 `reason`. Used lines are ordered by model code, scrap lines by `material_id`.
 
-### `GET /api/purchases?page=1&page_size=25`
+### `GET /api/purchases?page=1&page_size=25&period=...`
 
 `page` is `1..1000000`, `page_size` is one of `10`, `25`, `50`, and `25` when
 absent. Newest first.
+
+`period` chooses the stretch of the listing. It accepts the same tokens the
+purchases contract reads: `pending` (the open balance: every document of the branch,
+with the balance derived from the closed settlements), `all` (the whole history; the
+default when the key is absent) and a positive closing `<id>` (a closed settlement of
+the branch, or the live settlement the selector offers as `En curso`). Another key, a
+repeated key, an empty value, a padded or zero id, or a closing id that names no
+settlement of this branch is `400 invalid_request`, never an empty list.
 
 ```json
 {
@@ -178,9 +186,25 @@ absent. Newest first.
   "purchases": [
     {"id": 7, "created_at": "2026-11-11T18:20:00Z", "total": "124200.00",
      "reverses_purchase_id": null, "reversed_by": null, "used_units": 1, "scrap_lines": 1}
-  ]
+  ],
+  "period": {"kind": "pending", "closing_id": null, "from": null, "to": null,
+             "label": "Pendiente"},
+  "totals": {"money": null, "used_units": "0", "scrap_kg": "0.000"},
+  "balance": {
+    "used": [{"model": "NS60ZL", "bought": "3", "delivered": "2", "balance": "1"}],
+    "scrap": [{"material_id": 1, "bought": "10.000", "delivered": "4.000", "balance": "6.000"}]
+  }
 }
 ```
+
+The answer carries `period` (the chosen period, using the shared period DTO), the
+`totals` of that period and, only for the pending period, the `balance` of the branch
+(`null` under any other period). It no longer publishes a `periods` key (S5): the
+selector list — fixed anchors plus the searchable, paginated closed settlements — is
+read from `GET /api/metrics/periods`, which publishes `pinned` and `periods` with the
+same period DTO (`kind`, `closing_id`, `from`, `to`, `label`). The chosen `period` is
+still validated against the branch's own periods, so an id the branch does not have
+is refused exactly as before.
 
 `used_units` is the sum of the used quantities of the document (negative for a
 counter-document) and `scrap_lines` is how many scrap lines it carries.

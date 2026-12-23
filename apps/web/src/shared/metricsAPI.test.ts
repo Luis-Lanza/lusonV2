@@ -15,7 +15,9 @@ const currentPeriod = { kind: 'current', closing_id: null, from: '2026-11-01T12:
   label: 'Desde el último corte' };
 const closed = closedPeriod(4, '2026-10-20T12:00:00Z', '2026-11-01T12:00:00Z');
 const live = livePeriod(5, '2026-11-01T12:00:00Z', '2026-11-12T12:00:00Z');
-const periods = [closed, live, allPeriod];
+// The retired period selector: this contract no longer publishes it, so an answer that still
+// carries the key is refused whole like any other key the route does not publish (S5).
+const retiredSelector = [closed, live, allPeriod];
 
 // The money of the period by kind and by method: `batteries` is the battery lines of the same window
 // and the other products are the rest of the total, never a third figure of their own (S2, S3).
@@ -86,13 +88,13 @@ const fundToday = {
   effective: '-150000.00', balance: '330000.00', documents: 4, used_units: 11, scrap_milli: 42500,
 };
 const settlementBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  periods, period: closed, source: 'settlement', sales, cash, fund, materials,
+  period: closed, source: 'settlement', sales, cash, fund, materials,
   top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
 });
 // The live period: nobody counted the drawer or the sheet yet, and the warehouse has not stated the
 // replacement. Every one of those is a null, never a zero.
 const liveBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  periods, period: live, source: 'live', sales,
+  period: live, source: 'live', sales,
   cash: { ...cash, counted: null, difference: null },
   // An envelope that spent more than it inherited is short: the expectation carries its sign.
   fund: { ...fund, purchases: '512000.00', expected: '-32000.00', counted: null, difference: null,
@@ -104,7 +106,7 @@ const liveBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
 // The window since the last cut: the money and the ranking of that stretch, and no acta to read a
 // drawer, an envelope or a sheet from (S5).
 const windowBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  periods: [currentPeriod, closed, allPeriod], period: currentPeriod, source: 'live', sales,
+  period: currentPeriod, source: 'live', sales,
   cash: null, fund: null, materials: null,
   // One window, one total: what the period collected is what the line of today says was sold, and the
   // battery base of that same window is the `batteries` of the period it states beside it (S2, S4).
@@ -114,7 +116,7 @@ const windowBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
 // The accumulated history: sales, catalogue and scrap, and no drawer at all (S9). The drawer of
 // today is still stated: it is the drawer of the branch, not a total of the period (S12).
 const historyBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  periods, period: allPeriod, source: 'history', sales, cash: null, fund: null, materials: null,
+  period: allPeriod, source: 'history', sales, cash: null, fund: null, materials: null,
   top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
 });
 // The calendar window of the administrator's consolidated read (S5b): one period that names the two
@@ -124,14 +126,14 @@ const historyBody = (overrides: Record<string, unknown> = {}) => JSON.stringify(
 const rangePeriod = { kind: 'range', closing_id: null, from: '2026-11-12T00:00:00Z',
   to: '2026-11-13T00:00:00Z', label: 'Del 12/11/2026 al 13/11/2026' };
 const rangeBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
-  periods: [rangePeriod], period: rangePeriod, source: 'range', sales, cash: null, fund: null,
+  period: rangePeriod, source: 'range', sales, cash: null, fund: null,
   materials: null, top_models: topModels, stock, today, fund_today: fundToday, ...overrides,
 });
 
 describe('metrics wire contract', () => {
   it('parses a closed settlement to the exact numbers the acta states', () => {
     const answer = parseMetricsAnswer(settlementBody());
-    expect(answer.periods).toHaveLength(3);
+    expect(answer).not.toHaveProperty('periods');
     expect(answer.period).toEqual(closed);
     expect(metricsPeriodToken(answer.period)).toBe('4');
     expect(answer.source).toBe('settlement');
@@ -250,22 +252,14 @@ describe('metrics wire contract', () => {
     expect(answer.materials).toBeNull();
     expect(answer.sales.total_cents).toBe(428640000n);
     expect(answer.top_models).toHaveLength(5);
-    // It is published once and first, before every settlement (S4).
-    expect(answer.periods.map(period => period.kind)).toEqual(['current', 'settlement', 'all']);
   });
 
-  it('refuses a window that is not the first period, or that names a closing or an end', () => {
-    const notFirst = JSON.parse(windowBody()) as Record<string, unknown>;
-    notFirst.periods = [closed, currentPeriod, allPeriod];
-    expect(() => parseMetricsAnswer(JSON.stringify(notFirst))).toThrow(metricsInvalidResponseMessage);
-
+  it('refuses a window that names a closing or an end', () => {
     const withClosing = JSON.parse(windowBody()) as Record<string, unknown>;
-    withClosing.periods = [{ ...currentPeriod, closing_id: 4 }, closed, allPeriod];
     withClosing.period = { ...currentPeriod, closing_id: 4 };
     expect(() => parseMetricsAnswer(JSON.stringify(withClosing))).toThrow(metricsInvalidResponseMessage);
 
     const withEnd = JSON.parse(windowBody()) as Record<string, unknown>;
-    withEnd.periods = [{ ...currentPeriod, to: '2026-11-12T12:00:00Z' }, closed, allPeriod];
     withEnd.period = { ...currentPeriod, to: '2026-11-12T12:00:00Z' };
     expect(() => parseMetricsAnswer(JSON.stringify(withEnd))).toThrow(metricsInvalidResponseMessage);
 
@@ -544,11 +538,14 @@ describe('metrics wire contract', () => {
 
   it.each([
     ['an extra field the contract does not publish', settlementBody({ extra: 1 })],
-    ['a period kind this contract never publishes', settlementBody({
-      periods: [{ kind: 'pending', closing_id: null, from: null, to: null, label: 'Pendiente' }, ...periods],
+    ['the retired period selector the route no longer publishes', settlementBody({
+      periods: retiredSelector,
     })],
-    ['a chosen period that is not one of the published periods', settlementBody({
-      period: closedPeriod(9, '2026-10-01T12:00:00Z', '2026-10-20T12:00:00Z'),
+    ['a period kind the branch route no longer publishes', settlementBody({
+      period: { kind: 'pending', closing_id: null, from: null, to: null, label: 'Pendiente' },
+    })],
+    ['a settlement period without a closing id', settlementBody({
+      period: { ...closed, closing_id: null },
     })],
     ['a source that disagrees with the period', settlementBody({ source: 'live' })],
     ['non-canonical money', settlementBody({ sales: { ...sales, total: '4286400.0' } })],
@@ -621,39 +618,29 @@ describe('metrics wire contract', () => {
       top_models: [{ ...productModel, units: 0 }],
     })],
     ['an account the history cannot state', historyBody({ cash })],
-    // The widening of the shared selector for the administrator's window relaxes nothing: a settlement,
-    // a live period and a history still end with the whole history (S4).
-    ['a selector that does not end with the whole history', settlementBody({
-      periods: [closed, live],
-    })],
-    ['a selector that repeats the history', settlementBody({ periods: [closed, allPeriod, allPeriod] })],
     ['a settlement that states a range as its origin', settlementBody({ source: 'range' })],
     ['a range that states a settlement as its origin', rangeBody({ source: 'settlement' })],
     ['a range that states the history as its origin', rangeBody({ source: 'history' })],
     ['a range that names a closing document', rangeBody({
-      periods: [{ ...rangePeriod, closing_id: 4 }], period: { ...rangePeriod, closing_id: 4 },
+      period: { ...rangePeriod, closing_id: 4 },
     })],
     ['a range without its lower bound', rangeBody({
-      periods: [{ ...rangePeriod, from: null }], period: { ...rangePeriod, from: null },
+      period: { ...rangePeriod, from: null },
     })],
     ['a range without its upper bound', rangeBody({
-      periods: [{ ...rangePeriod, to: null }], period: { ...rangePeriod, to: null },
+      period: { ...rangePeriod, to: null },
     })],
     ['a range whose bounds are the same instant', rangeBody({
-      periods: [{ ...rangePeriod, to: rangePeriod.from }], period: { ...rangePeriod, to: rangePeriod.from },
+      period: { ...rangePeriod, to: rangePeriod.from },
     })],
     ['a range that ends before it starts', rangeBody({
-      periods: [{ ...rangePeriod, from: '2026-11-14T00:00:00Z' }],
       period: { ...rangePeriod, from: '2026-11-14T00:00:00Z' },
     })],
     ['a range whose bound is not an instant', rangeBody({
-      periods: [{ ...rangePeriod, from: '2026-11-12' }], period: { ...rangePeriod, from: '2026-11-12' },
+      period: { ...rangePeriod, from: '2026-11-12' },
     })],
     ['a range without its label', rangeBody({
-      periods: [{ ...rangePeriod, label: '' }], period: { ...rangePeriod, label: '' },
-    })],
-    ['a range that shares the selector with a settlement', rangeBody({
-      periods: [closed, rangePeriod],
+      period: { ...rangePeriod, label: '' },
     })],
     ['a range that states a counted drawer', rangeBody({ cash })],
     ['a range that states an envelope', rangeBody({ fund })],
@@ -780,9 +767,6 @@ describe('metrics wire contract', () => {
 
   it('reads the calendar window of the consolidated read as a period of its own', () => {
     const answer = parseMetricsAnswer(rangeBody());
-    // One entry, and it is the window: a range never shares the selector with a settlement of the
-    // branch's history, because a calendar stretch is not a document someone signed (S5b).
-    expect(answer.periods).toHaveLength(1);
     expect(answer.period).toEqual(rangePeriod);
     expect(answer.source).toBe('range');
     // A range has no acta: the three accounts are null, which is the honest reading of a window that

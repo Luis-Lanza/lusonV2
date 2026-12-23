@@ -1,9 +1,15 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode,
+} from 'react';
 import { useDialogFocus } from './useDialogFocus';
 import './overlay.css';
 import './period-picker.css';
 
-/** One period the picker may offer: its wire token, its label and the literal text its search matches. */
+/**
+ * One period the picker may offer: its wire token, its label and the literal text its search matches.
+ * The optional `kind`/`from`/`to` fields carry the server period DTO into the row, where a closed
+ * settlement row renders its day range from the two instants and its `Cerrada` tag.
+ */
 export interface PeriodOption {
   /** Stable token the caller sends for this period. */
   readonly token: string;
@@ -15,6 +21,36 @@ export interface PeriodOption {
   readonly tag?: string;
   /** Extra literal text the search matches (dates, kind, token). */
   readonly keywords?: string;
+  /** Optional kind of the period: settlement rows carry `Cerrada` and a `Ver Rendición #N` confirm. */
+  readonly kind?: 'settlement' | 'current' | 'open' | 'pending' | 'all' | 'range';
+  /** Start instant of the window, as the wire publishes it (RFC3339 or null). */
+  readonly from?: string | null;
+  /** End instant of the window, as the wire publishes it (RFC3339 or null). */
+  readonly to?: string | null;
+}
+
+/** One page of closed settlements returned by the server-side search loader. */
+export interface PeriodSearchPage {
+  /** Total closed rendiciones that match the search, not only the loaded page. */
+  readonly total: number;
+  /** Closed rendiciones of this page, in server order (newest cut first). */
+  readonly options: readonly PeriodOption[];
+}
+
+/** The async page loader: the trimmed query text and the 1-based page. */
+export type PeriodSearchLoader = (
+  search: string,
+  page: number,
+  signal?: AbortSignal,
+) => Promise<PeriodSearchPage>;
+
+/** One period as `GET /api/metrics/periods` publishes it, enough to compose a row. */
+export interface PeriodWire {
+  readonly kind: 'settlement' | 'current' | 'open' | 'pending' | 'all' | 'range';
+  readonly closing_id: number | null;
+  readonly from: string | null;
+  readonly to: string | null;
+  readonly label: string;
 }
 
 export interface PeriodPickerProps {
@@ -24,10 +60,14 @@ export interface PeriodPickerProps {
   label?: string;
   /** The token currently chosen; a token this picker never offered is not presented as chosen. */
   value: string;
-  /** An optional pinned entry offered first (for example the live "en curso" window). */
-  pinned?: PeriodOption;
-  /** Every other period the server published, in the order it publishes them. */
-  options: readonly PeriodOption[];
+  /** The fixed anchors always rendered on top, never filtered by the search. */
+  anchors: readonly PeriodOption[];
+  /** The async page loader; its presence enables the server search and pagination. */
+  loadPage: PeriodSearchLoader;
+  /** The already-known chosen option, so the trigger names it before a page arrives. */
+  selectedOption?: PeriodOption;
+  /** Accessible label of the fixed anchors group. */
+  anchorsLabel?: string;
   /** Receives the token of the offered option that was chosen. */
   onChange: (token: string) => void;
   disabled?: boolean;
@@ -35,8 +75,6 @@ export interface PeriodPickerProps {
   title?: string;
   /** Quiet line under the modal heading. */
   subtitle?: ReactNode;
-  searchPlaceholder?: string;
-  emptyHint?: string;
 }
 
 /** A day label in the branch's timezone, used by callers to compose each period's literal search text. */
@@ -50,15 +88,69 @@ export function periodDayText(value: string | null | undefined): string {
 }
 
 /**
- * Searchable period selector shared by Caja and Métricas: the trigger is a button that shows the
- * chosen period and opens the shared overlay family as a modal, with a literal search over the
- * published options, arrow-key navigation and Enter to pick, Escape/close/backdrop to dismiss, the
- * dialog focus contract of `useDialogFocus`, a "Sin coincidencias" empty state and 44 px scrollable
- * rows inside the modal.
+ * Maps one period of the branch's period list read to the row the picker renders: the token the read
+ * accepts, the label the server published, the day range of the two instants (`D MMM YYYY → D MMM YYYY`)
+ * and the tag of its kind (`Cerrada`, `Saldo abierto`, `Historial` or `Actual`).
+ */
+export function periodOptionFromWire(period: PeriodWire): PeriodOption {
+  const from = periodDayText(period.from);
+  const to = periodDayText(period.to);
+  const range = from !== '' && to !== '' ? `${from} → ${to}` : '';
+  const description = period.kind === 'settlement' && range !== ''
+    ? range
+    : from !== '' ? `Desde el corte del ${from}` : undefined;
+  const tag = period.kind === 'settlement' ? 'Cerrada'
+    : period.kind === 'pending' ? 'Saldo abierto'
+      : period.kind === 'all' ? 'Historial' : 'Actual';
+  const token = period.closing_id === null ? period.kind : String(period.closing_id);
+  const keywords = [period.label, range, from, to, period.from ?? '', period.to ?? '', period.kind]
+    .filter(part => part !== '').join(' ');
+  return {
+    token, label: period.label,
+    ...(description === undefined ? {} : { description }),
+    tag, keywords, kind: period.kind, from: period.from, to: period.to,
+  };
+}
+
+function optionDescription(option: PeriodOption): ReactNode {
+  if (option.description !== undefined && option.description !== null) return option.description;
+  const from = periodDayText(option.from);
+  const to = periodDayText(option.to);
+  return from !== '' && to !== '' ? `${from} → ${to}` : undefined;
+}
+
+function optionTag(option: PeriodOption): string | undefined {
+  if (option.tag !== undefined && option.tag !== '') return option.tag;
+  return option.kind === 'settlement' ? 'Cerrada' : undefined;
+}
+
+function dedupeOptions(options: readonly PeriodOption[]): readonly PeriodOption[] {
+  const seen = new Set<string>();
+  const unique: PeriodOption[] = [];
+  for (const option of options) {
+    if (seen.has(option.token)) continue;
+    seen.add(option.token);
+    unique.push(option);
+  }
+  return unique;
+}
+
+/** The debounce the server search waits after the last keystroke before asking for page 1. */
+const searchDebounceMs = 250;
+
+type LoadingState = 'idle' | 'search' | 'more';
+
+/**
+ * Searchable period selector shared by Compras, Caja and Métricas: the trigger is a button that shows
+ * the chosen period and opens the shared overlay family as a modal. The fixed anchors stay on top and
+ * are never filtered by the search; the closed settlements come from the server with a ~250 ms debounce,
+ * accumulating pages of 12 with `Ver más rendiciones (quedan N)`, ignoring stale answers, keeping 44 px
+ * scrollable rows, arrow/Home/End/Enter/Escape keyboard navigation with `scrollIntoView` and the
+ * `useDialogFocus` contract.
  */
 export default function PeriodPicker({
-  id, label = 'Período', value, pinned, options, onChange, disabled = false,
-  title = 'Elegir período', subtitle, searchPlaceholder = 'Rendición #, desde, hasta', emptyHint,
+  id, label = 'Período', value, anchors, loadPage, selectedOption, anchorsLabel = 'Anclas fijas',
+  onChange, disabled = false, title = 'Elegir período', subtitle,
 }: PeriodPickerProps) {
   const baseId = (useId().replace(/[^a-zA-Z0-9_-]/g, '') || 'period-picker');
   const titleId = `${baseId}-title`;
@@ -68,64 +160,268 @@ export default function PeriodPicker({
   const valueId = `${baseId}-value`;
   const triggerId = id ?? `${baseId}-trigger`;
   const optionId = (index: number) => `${baseId}-option-${index}`;
+  const anchorList = anchors;
 
   const panelRef = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [loaded, setLoaded] = useState<readonly PeriodOption[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [loading, setLoading] = useState<LoadingState>('idle');
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [loadedSearch, setLoadedSearch] = useState('');
+  const [loadedPage, setLoadedPage] = useState(1);
 
-  const close = () => setOpen(false);
+  const openRef = useRef(false);
+  const requestRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const positionTokenRef = useRef<string | null>(null);
+  const optionRefs = useRef<Record<number, HTMLButtonElement | null>>({});
+  const activeRef = useRef(-1);
+  const anchorsRef = useRef<readonly PeriodOption[]>(anchorList);
+  anchorsRef.current = anchorList;
+
+  const close = () => {
+    openRef.current = false;
+    cancelPending();
+    setOpen(false);
+  };
   useDialogFocus(open, panelRef, false, close, '[data-period-search]');
 
-  const all = pinned === undefined ? [...options] : [pinned, ...options];
-  const selected = all.find(option => option.token === value) ?? null;
+  // Opening and dismissing the dialog are the two ends of every server request it made.
+  useEffect(() => () => {
+    if (debounceRef.current !== null) clearTimeout(debounceRef.current);
+    abortRef.current?.abort();
+    requestRef.current += 1;
+  }, []);
 
-  const needle = query.trim().toLocaleLowerCase();
-  const visible = all.filter(option => {
-    if (needle === '') return true;
-    const detail = typeof option.description === 'string' ? option.description : '';
-    const haystack = [option.label, detail, option.keywords ?? '', option.tag ?? '', option.token]
-      .join(' ').toLocaleLowerCase();
-    return haystack.includes(needle);
-  });
-  const active = visible.length === 0 ? -1 : Math.min(activeIndex, visible.length - 1);
-  const total = all.length;
+  const known = [...anchorList, ...loaded, ...(selectedOption === undefined ? [] : [selectedOption])];
+  const selected = known.find(option => option.token === value) ?? null;
+
+  const rows = [...anchorList, ...loaded];
+  const active = rows.length === 0 || activeIndex < 0 ? -1 : Math.min(activeIndex, rows.length - 1);
+  activeRef.current = active;
+  const trimmedQuery = query.trim();
+  const remaining = total === null ? 0 : Math.max(0, total - loaded.length);
+  const serverEmpty = loading === 'idle' && !searchFailed && total === 0 && trimmedQuery !== '';
+  const activeOption = active >= 0 ? rows[active] : undefined;
+  const confirmLabel = selected !== null && selected.kind === 'settlement'
+    ? `Ver ${selected.label}` : 'Ver período';
+
+  let serverResult: ReactNode;
+  if (loading === 'search' || (total === null && !searchFailed)) {
+    serverResult = 'Buscando rendiciones…';
+  } else if (searchFailed) {
+    serverResult = 'No se pudieron leer los períodos.';
+  } else if (trimmedQuery !== '') {
+    serverResult = total === 0
+      ? `Sin coincidencias para «${trimmedQuery}»`
+      : `${loaded.length} coincidencias de ${total}`;
+  } else if (total === 0) {
+    serverResult = 'Sin rendiciones cerradas';
+  } else {
+    serverResult = `Mostrando 1–${loaded.length} de ${total}`;
+  }
+  if (loading === 'more') {
+    serverResult = <>{serverResult}{' · Cargando más rendiciones…'}</>;
+  }
+
+  function scrollActiveIntoView(index: number) {
+    const element = optionRefs.current[index];
+    if (element !== null && element !== undefined && typeof element.scrollIntoView === 'function') {
+      element.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  function cancelPending() {
+    if (debounceRef.current !== null) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    abortRef.current?.abort();
+    abortRef.current = null;
+    requestRef.current += 1;
+  }
+
+  function requestPage(search: string, page: number, more: boolean) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = requestRef.current + 1;
+    requestRef.current = seq;
+    setSearchFailed(false);
+    setLoading(more ? 'more' : 'search');
+    if (!more) {
+      setLoaded([]);
+      setTotal(null);
+    }
+    setLoadedPage(page);
+    setLoadedSearch(search);
+    let promise: Promise<PeriodSearchPage>;
+    try {
+      promise = loadPage(search, page, controller.signal);
+    } catch {
+      if (seq === requestRef.current) {
+        setLoading('idle');
+        setSearchFailed(true);
+      }
+      return;
+    }
+    promise.then(result => {
+      if (seq !== requestRef.current || !openRef.current) return;
+      const fresh = dedupeOptions(result.options);
+      const anchorsNow = anchorsRef.current;
+      if (more) {
+        setLoaded(previous => dedupeOptions([...previous, ...fresh]));
+        setTotal(result.total);
+        setLoading('idle');
+        if (activeRef.current >= 0) scrollActiveIntoView(activeRef.current);
+        return;
+      }
+      setLoaded(fresh);
+      setTotal(result.total);
+      setLoading('idle');
+      const pendingToken = positionTokenRef.current;
+      positionTokenRef.current = null;
+      let nextActive = activeRef.current;
+      if (pendingToken !== null) {
+        nextActive = -1;
+        const anchorIndex = anchorsNow.findIndex(option => option.token === pendingToken);
+        if (anchorIndex >= 0) nextActive = anchorIndex;
+        else {
+          const rowIndex = fresh.findIndex(option => option.token === pendingToken);
+          if (rowIndex >= 0) nextActive = anchorsNow.length + rowIndex;
+        }
+      }
+      if (nextActive < 0 && fresh.length > 0) {
+        nextActive = search !== '' ? anchorsNow.length : 0;
+      }
+      setActiveIndex(nextActive);
+      activeRef.current = nextActive;
+    }, failure => {
+      if (seq !== requestRef.current || !openRef.current) return;
+      const aborted = controller.signal.aborted
+        || (typeof failure === 'object' && failure !== null && 'name' in failure
+          && (failure as { name?: string }).name === 'AbortError');
+      if (aborted) return;
+      setLoading('idle');
+      setSearchFailed(true);
+    });
+  }
 
   function openPicker() {
     if (disabled) return;
-    const selectedIndex = all.findIndex(option => option.token === value);
+    cancelPending();
+    openRef.current = true;
     setQuery('');
-    setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
+    setLoaded([]);
+    setTotal(null);
+    setLoading('idle');
+    setSearchFailed(false);
+    setLoadedSearch('');
+    setLoadedPage(1);
+    const anchorIndex = anchorList.findIndex(option => option.token === value);
+    if (anchorIndex >= 0) {
+      setActiveIndex(anchorIndex);
+      activeRef.current = anchorIndex;
+      positionTokenRef.current = null;
+    } else {
+      setActiveIndex(-1);
+      activeRef.current = -1;
+      positionTokenRef.current = value === '' ? null : value;
+    }
     setOpen(true);
+    requestPage('', 1, false);
   }
 
-  function choose(option: PeriodOption) {
-    const offered = (pinned !== undefined && pinned.token === option.token)
-      || options.some(candidate => candidate.token === option.token);
+  function choose(option: PeriodOption | undefined) {
+    if (option === undefined) return;
+    const offered = anchorList.some(candidate => candidate.token === option.token)
+      || loaded.some(candidate => candidate.token === option.token);
     if (!offered) return;
     onChange(option.token);
-    setOpen(false);
+    close();
+  }
+
+  function onInputChange(next: string) {
+    setQuery(next);
+    cancelPending();
+    setActiveIndex(-1);
+    activeRef.current = -1;
+    positionTokenRef.current = null;
+    setLoaded([]);
+    setTotal(null);
+    setSearchFailed(false);
+    setLoading('search');
+    setLoadedSearch(next.trim());
+    setLoadedPage(1);
+    debounceRef.current = setTimeout(() => {
+      debounceRef.current = null;
+      if (!openRef.current) return;
+      requestPage(next.trim(), 1, false);
+    }, searchDebounceMs);
+  }
+
+  function clearSearch() {
+    cancelPending();
+    setQuery('');
+    setActiveIndex(-1);
+    activeRef.current = -1;
+    positionTokenRef.current = null;
+    setLoadedSearch('');
+    setLoadedPage(1);
+    setSearchFailed(false);
+    requestPage('', 1, false);
+  }
+
+  function loadMore() {
+    if (loading !== 'idle' || total === null) return;
+    if (total - loaded.length <= 0) return;
+    requestPage(loadedSearch, loadedPage + 1, true);
   }
 
   function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (visible.length === 0) return;
-    const current = active < 0 ? 0 : active;
-    if (event.key === 'ArrowDown') {
+    if (rows.length === 0) return;
+    if (event.key === 'Enter') {
+      const option = active >= 0 ? rows[active] : undefined;
+      if (option === undefined) return;
       event.preventDefault();
-      setActiveIndex((current + 1) % visible.length);
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      setActiveIndex((current - 1 + visible.length) % visible.length);
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      setActiveIndex(0);
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      setActiveIndex(visible.length - 1);
-    } else if (event.key === 'Enter') {
-      event.preventDefault();
-      choose(visible[current]);
+      choose(option);
+      return;
     }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp'
+      && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const current = active;
+    const next = event.key === 'ArrowDown'
+      ? (current < 0 ? 0 : (current + 1) % rows.length)
+      : event.key === 'ArrowUp'
+        ? (current < 0 ? rows.length - 1 : (current - 1 + rows.length) % rows.length)
+        : event.key === 'Home' ? 0 : rows.length - 1;
+    setActiveIndex(next);
+    activeRef.current = next;
+    scrollActiveIntoView(next);
+  }
+
+  function renderOption(option: PeriodOption, index: number) {
+    const description = optionDescription(option);
+    const tag = optionTag(option);
+    return <button key={option.token} id={optionId(index)}
+      ref={element => { optionRefs.current[index] = element; }}
+      type="button" role="option" tabIndex={-1}
+      className='ui-period-option'
+      data-period-token={option.token} data-active={index === active ? 'true' : 'false'}
+      aria-selected={option.token === value} aria-current={option.token === value ? 'true' : undefined}
+      onMouseMove={() => { setActiveIndex(index); activeRef.current = index; }}
+      onClick={() => choose(option)}>
+      <span className="ui-period-option-main">
+        <strong>{option.label}</strong>
+        {description !== undefined && description !== null && <small>{description}</small>}
+      </span>
+      {tag !== undefined && <span className="ui-period-tag">{tag}</span>}
+    </button>;
   }
 
   return <>
@@ -158,40 +454,36 @@ export default function PeriodPicker({
         <div className="ui-period-body">
           <label htmlFor={searchId}>Buscar período</label>
           <input id={searchId} data-period-search type="search" value={query}
-            placeholder={searchPlaceholder} autoComplete="off"
+            placeholder="Número o fecha — p. ej. 104 o dic 2026" autoComplete="off" spellCheck={false}
             aria-controls={listId} aria-activedescendant={active >= 0 ? optionId(active) : undefined}
-            onChange={event => { setQuery(event.target.value); setActiveIndex(0); }}
+            onChange={event => onInputChange(event.target.value)}
             onKeyDown={onSearchKeyDown} />
-          <p className="ui-period-result" role="status">
-            {visible.length === 0
-              ? `Sin coincidencias para «${query.trim()}»`
-              : <>Mostrando <b>{visible.length}</b> de <b>{total}</b> períodos · ↑↓ para mover, Enter para elegir</>}
-          </p>
-          {visible.length > 0
-            ? <div className="ui-period-list" id={listId} role="listbox" aria-label="Períodos publicados">
-              {visible.map((option, index) => <button key={option.token} id={optionId(index)}
-                type="button" role="option" tabIndex={-1}
-                className='ui-period-option'
-                data-period-token={option.token} data-active={index === active ? 'true' : 'false'}
-                aria-selected={option.token === value} aria-current={option.token === value ? 'true' : undefined}
-                onMouseMove={() => setActiveIndex(index)} onClick={() => choose(option)}>
-                <span className="ui-period-option-main">
-                  <strong>{option.label}</strong>
-                  {option.description !== undefined && option.description !== null
-                    && <small>{option.description}</small>}
-                </span>
-                {option.tag !== undefined && option.tag !== '' && <span className="ui-period-tag">{option.tag}</span>}
-              </button>)}
-            </div>
-            : <div className="ui-period-empty">
-              <p><strong>Sin coincidencias</strong></p>
-              <p>{`Sin períodos para «${query.trim()}».`}</p>
-              <p>{emptyHint ?? `Probá con el número de rendición, el mes en texto o limpiá la búsqueda para ver los ${total} períodos publicados.`}</p>
-              <button type="button" onClick={() => { setQuery(''); setActiveIndex(0); }}>Limpiar búsqueda</button>
-            </div>}
+          <p className="ui-period-result" role="status">{serverResult}</p>
+          <div className="ui-period-list" id={listId} role="listbox" aria-label="Períodos disponibles">
+            {anchorList.length > 0 && <fieldset className="ui-period-group">
+              <legend className="ui-period-group-label">{anchorsLabel}</legend>
+              {anchorList.map((option, index) => renderOption(option, index))}
+            </fieldset>}
+            {loaded.length > 0 && <fieldset className="ui-period-group">
+              <legend className="ui-period-group-label">Rendiciones cerradas</legend>
+              {loaded.map((option, offset) => renderOption(option, anchorList.length + offset))}
+            </fieldset>}
+          </div>
+          {remaining > 0 && <button type="button" className="ui-period-more"
+            disabled={loading !== 'idle'} onClick={loadMore}>
+            {`Ver más rendiciones (quedan ${remaining})`}
+          </button>}
+          {serverEmpty && <div className="ui-period-empty">
+            <p><strong>{`No hay rendición que coincida con «${trimmedQuery}»`}</strong></p>
+            <button type="button" onClick={clearSearch}>Limpiar búsqueda</button>
+          </div>}
         </div>
         <fieldset className="ui-modal-actions ui-period-actions">
           <button type="button" onClick={close}>Cancelar</button>
+          <button type="button" className="primary ui-period-confirm"
+            disabled={activeOption === undefined} onClick={() => choose(activeOption)}>
+            {confirmLabel}
+          </button>
         </fieldset>
       </section>
     </div>}

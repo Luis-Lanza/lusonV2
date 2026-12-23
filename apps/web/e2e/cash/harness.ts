@@ -260,8 +260,8 @@ export async function arrangeGasto(session: Session,
   return created.id;
 }
 
-/** Las ventanas cerradas que la pantalla ofrece en su selector de período: las que el lector de métricas
- * ya publica con sus instantes, y ninguna inventada por la prueba (S8). */
+/** Las ventanas cerradas que la pantalla ofrece en su selector de período: las que la lectura paginada
+ * `GET /api/metrics/periods` publica con sus instantes, y ninguna inventada por la prueba (S4, S8). */
 export interface SettlementWindow {
   readonly closing_id: number;
   readonly from: string;
@@ -269,10 +269,56 @@ export interface SettlementWindow {
   readonly label: string;
 }
 
+interface PeriodsPage {
+  readonly search: string;
+  readonly page: number;
+  readonly page_size: number;
+  readonly total: number;
+  readonly pinned: readonly {
+    readonly kind: string; readonly closing_id: number | null;
+    readonly from: string | null; readonly to: string | null; readonly label: string;
+  }[];
+  readonly periods: readonly {
+    readonly kind: string; readonly closing_id: number | null;
+    readonly from: string | null; readonly to: string | null; readonly label: string;
+  }[];
+}
+
+const periodsPageKeys = ['page', 'page_size', 'periods', 'pinned', 'search', 'total'] as const;
+
+async function periodsPage(session: Session, query: {
+  readonly search?: string; readonly page?: number;
+} = {}): Promise<PeriodsPage> {
+  const search = query.search ?? '';
+  const page = query.page ?? 1;
+  const params = new URLSearchParams();
+  if (search !== '') params.set('search', search);
+  params.set('page', String(page));
+  const path = `/api/metrics/periods?${params.toString()}`;
+  const raw = await read<Record<string, unknown>>(session, path);
+  const keys = Object.keys(raw).sort();
+  if (keys.length !== periodsPageKeys.length
+    || keys.some((key, index) => key !== periodsPageKeys[index])) {
+    throw new Error(`GET ${path} no publicó las seis claves del contrato: ${keys.join(', ')}`);
+  }
+  const answer = raw as unknown as PeriodsPage;
+  if (answer.page_size !== 12) {
+    throw new Error(`GET ${path} publicó page_size ${String(answer.page_size)} en vez de 12`);
+  }
+  if (answer.search !== search.trim() || answer.page !== page) {
+    throw new Error(`GET ${path} no repitió la consulta pedida`);
+  }
+  return answer;
+}
+
 export async function settlementWindows(session: Session): Promise<readonly SettlementWindow[]> {
-  const answer = await read<{ periods: readonly { kind: string; closing_id: number | null; from: string | null; to: string | null; label: string }[] }>(
-    session, '/api/metrics?period=all');
-  return answer.periods
+  const first = await periodsPage(session, { page: 1 });
+  const periods = [...first.periods];
+  const pages = Math.ceil(first.total / first.page_size);
+  for (let page = 2; page <= pages; page += 1) {
+    periods.push(...(await periodsPage(session, { page })).periods);
+  }
+  return periods
     .filter(period => period.kind === 'settlement' && period.closing_id !== null
       && period.from !== null && period.to !== null)
     .map(period => ({

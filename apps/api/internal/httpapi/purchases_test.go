@@ -1278,7 +1278,6 @@ type purchaseListingWire struct {
 	PageSize       int                  `json:"page_size"`
 	TotalPurchases int64                `json:"total_purchases"`
 	Purchases      []map[string]any     `json:"purchases"`
-	Periods        []purchasePeriodWire `json:"periods"`
 	Period         purchasePeriodWire   `json:"period"`
 	Totals         purchaseTotalsWire   `json:"totals"`
 	Balance        *purchaseBalanceWire `json:"balance"`
@@ -1327,10 +1326,26 @@ func TestPurchaseListingRecord(t *testing.T) {
 	listing := purchases.Listing{Page: page, Periods: periods, Period: periods[0], Balance: balance,
 		Totals: purchases.Totals{UsedUnits: 1, ScrapKg: "6.000"}}
 	record, err := purchaseListingRecord(listing)
-	if err != nil || record.Balance == nil || len(record.Periods) != 3 ||
+	if err != nil || record.Balance == nil ||
 		record.Period.Kind != "pending" || record.Balance.Used[0].Bought != "3" ||
 		record.Balance.Scrap[0].Balance != "6.000" {
 		t.Fatalf("a complete pending listing must be published: %+v %v", record, err)
+	}
+	// S5: the listing answer must no longer publish the period selector on the wire; the chosen
+	// period and the rest of the contract stay intact.
+	rawRecord, marshalErr := json.Marshal(record)
+	if marshalErr != nil {
+		t.Fatalf("the listing record is not marshalable: %v", marshalErr)
+	}
+	var wireKeys map[string]json.RawMessage
+	if json.Unmarshal(rawRecord, &wireKeys) != nil {
+		t.Fatalf("the listing record is not decodable: %s", rawRecord)
+	}
+	if _, ok := wireKeys["periods"]; ok {
+		t.Fatalf("the listing answer must no longer publish periods: %s", rawRecord)
+	}
+	if _, ok := wireKeys["period"]; !ok {
+		t.Fatalf("the listing answer must keep the chosen period: %s", rawRecord)
 	}
 	// The pending header numbers carry no money at all and repeat the balance, in the published
 	// formats.
@@ -1484,37 +1499,31 @@ func TestPurchaseHTTPPeriods(t *testing.T) {
 			json.Unmarshal(w.Body.Bytes(), &wire) != nil {
 			t.Fatalf("the listing answer is not JSON: %d %s", w.Code, w.Body.String())
 		}
-		if len(body) != 8 {
-			t.Fatalf("the listing answer has %d keys, want 8: %s", len(body), w.Body.String())
+		if len(body) != 7 {
+			t.Fatalf("the listing answer has %d keys, want 7: %s", len(body), w.Body.String())
+		}
+		if _, ok := body["periods"]; ok {
+			t.Fatalf("the listing answer must no longer publish periods: %s", w.Body.String())
 		}
 		for _, key := range []string{"page", "page_size", "total_purchases", "purchases",
-			"periods", "period", "totals", "balance"} {
+			"period", "totals", "balance"} {
 			if _, ok := body[key]; !ok {
 				t.Fatalf("the listing answer is missing %q: %s", key, w.Body.String())
 			}
 		}
 		return body, wire
 	}
-	// Every period entry is exactly the five published keys, whatever its kind.
+	// The chosen period is exactly the five published keys, whatever its kind.
 	periodKeys := func(t *testing.T, raw map[string]json.RawMessage) {
 		t.Helper()
-		var entries []map[string]json.RawMessage
-		if json.Unmarshal(raw["periods"], &entries) != nil || len(entries) == 0 {
-			t.Fatalf("the selector is not an array: %s", raw["periods"])
-		}
-		for _, entry := range entries {
-			if len(entry) != 5 {
-				t.Fatalf("a period entry is not the frozen shape: %v", entry)
-			}
-			for _, key := range []string{"kind", "closing_id", "from", "to", "label"} {
-				if _, ok := entry[key]; !ok {
-					t.Fatalf("a period entry is missing %q: %v", key, entry)
-				}
-			}
-		}
 		var chosen map[string]json.RawMessage
 		if json.Unmarshal(raw["period"], &chosen) != nil || len(chosen) != 5 {
 			t.Fatalf("the chosen period is not the frozen shape: %s", raw["period"])
+		}
+		for _, key := range []string{"kind", "closing_id", "from", "to", "label"} {
+			if _, ok := chosen[key]; !ok {
+				t.Fatalf("the chosen period is missing %q: %v", key, chosen)
+			}
 		}
 	}
 
@@ -1533,14 +1542,14 @@ func TestPurchaseHTTPPeriods(t *testing.T) {
 		return totals
 	}
 
-	// An empty branch publishes its two periods, an empty balance and no documents.
+	// An empty branch publishes its chosen period, an empty balance and no documents; the period
+	// selector array is no longer part of the answer (S5).
 	body, wire := decode(f.serve(t, f.request(2, "GET", "/api/purchases?period=pending", "")))
 	periodKeys(t, body)
-	if len(wire.Periods) != 2 || wire.Periods[0].Kind != "pending" || wire.Periods[0].Label != "Pendiente" ||
-		wire.Periods[0].ClosingID != nil || wire.Periods[0].From != nil || wire.Periods[0].To != nil ||
-		wire.Periods[1].Kind != "all" || wire.Periods[1].Label != "Todo el historial" ||
-		wire.Period.Kind != "pending" || wire.TotalPurchases != 0 {
-		t.Fatalf("an empty branch must publish its two periods: %s", body)
+	if wire.Period.Kind != "pending" || wire.Period.Label != "Pendiente" ||
+		wire.Period.ClosingID != nil || wire.Period.From != nil || wire.Period.To != nil ||
+		wire.TotalPurchases != 0 {
+		t.Fatalf("an empty branch must publish its pending period: %s", body)
 	}
 	if wire.Balance == nil || len(wire.Balance.Used) != 0 || len(wire.Balance.Scrap) != 0 {
 		t.Fatalf("an empty balance must be an empty reading: %s", body["balance"])
@@ -1616,10 +1625,17 @@ func TestPurchaseHTTPPeriods(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, *wire.Period.From); err != nil {
 		t.Fatalf("from is not an RFC3339 instant: %q", *wire.Period.From)
 	}
-	if len(wire.Periods) != 4 || wire.Periods[1].Kind != "settlement" ||
-		wire.Periods[1].Label != "Rendición #"+strconv.FormatInt(closedID, 10) ||
-		wire.Periods[2].Label != "Rendición #"+strconv.FormatInt(firstClosed, 10) {
-		t.Fatalf("the closed settlement must be its own period: %s", body["periods"])
+	if wire.Period.Label != "Rendición #"+strconv.FormatInt(closedID, 10) {
+		t.Fatalf("the closed settlement must be its own period: %s", body["period"])
+	}
+	// Every closed settlement of the branch is still a selectable period.
+	earlierBody, earlier := decode(f.serve(t, f.request(2, "GET",
+		"/api/purchases?period="+strconv.FormatInt(firstClosed, 10), "")))
+	periodKeys(t, earlierBody)
+	if earlier.Period.Kind != "settlement" || earlier.Period.ClosingID == nil ||
+		*earlier.Period.ClosingID != firstClosed ||
+		earlier.Period.Label != "Rendición #"+strconv.FormatInt(firstClosed, 10) {
+		t.Fatalf("the first closed settlement must remain selectable: %s", earlierBody)
 	}
 	if wire.TotalPurchases != 1 || len(wire.Purchases) != 1 ||
 		jsonNumber(t, wire.Purchases[0]["id"]) != first.ID {
@@ -1676,7 +1692,7 @@ func TestPurchaseHTTPPeriods(t *testing.T) {
 	live := f.openSettlement(t, nil)
 	body, wire = decode(f.serve(t, f.request(2, "GET", "/api/purchases?period="+strconv.FormatInt(live, 10), "")))
 	if wire.Period.Kind != "open" || wire.Period.ClosingID == nil || *wire.Period.ClosingID != live ||
-		wire.Period.Label != "En curso" || wire.Balance != nil || len(wire.Periods) != 5 {
+		wire.Period.Label != "En curso" || wire.Balance != nil {
 		t.Fatalf("the period in progress must be selectable by its closing id: %s", body)
 	}
 	if wire.TotalPurchases != 1 || len(wire.Purchases) != 1 ||

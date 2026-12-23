@@ -128,9 +128,8 @@ export interface PurchaseTotals {
   readonly used_units: number;
   readonly scrap_kg_milli: bigint;
 }
-/** One page of the chosen period plus its selector, its period, its totals and the pending balance. */
+/** One page of the chosen period plus its period, its totals and the pending balance. */
 export interface PurchaseListing extends PurchasePage {
-  readonly periods: readonly PurchasePeriod[];
   readonly period: PurchasePeriod;
   readonly totals: PurchaseTotals;
   readonly balance: PurchaseBalance | null;
@@ -434,45 +433,6 @@ export function purchasePeriodToken(period: PurchasePeriod): string {
   return period.closing_id === null ? period.kind : String(period.closing_id);
 }
 
-/** Two published periods are the same only when every published field agrees. */
-function samePeriod(left: PurchasePeriod, right: PurchasePeriod): boolean {
-  return left.kind === right.kind && left.closing_id === right.closing_id
-    && left.from === right.from && left.to === right.to && left.label === right.label;
-}
-
-/**
- * The selector is published in one frozen order: the pending balance, every closed settlement
- * newest first, the live settlement and the whole history. A list that is not that order, that
- * repeats a period or that carries two live settlements is not a selector this domain wrote.
- */
-function periodsValue(value: unknown): readonly PurchasePeriod[] {
-  if (!Array.isArray(value) || value.length < 2) return invalidResponse();
-  const periods = value.map(periodValue);
-  if (periods[0].kind !== 'pending' || periods[periods.length - 1].kind !== 'all') return invalidResponse();
-  const seen = new Set<string>();
-  let live = 0;
-  let previousClosing = Number.POSITIVE_INFINITY;
-  periods.forEach((period, index) => {
-    const identity = [period.kind, period.closing_id ?? '-', period.from ?? '-', period.to ?? '-',
-      period.label].join('|');
-    if (seen.has(identity)) invalidResponse();
-    seen.add(identity);
-    if (period.kind === 'pending' && index !== 0) invalidResponse();
-    if (period.kind === 'all' && index !== periods.length - 1) invalidResponse();
-    if (period.kind === 'settlement') {
-      // The live settlement is the last settlement of the branch: a closed one after it, or an
-      // ascending closing id, is not the history this server read.
-      if (live > 0 || (period.closing_id ?? 0) >= previousClosing) invalidResponse();
-      previousClosing = period.closing_id ?? 0;
-    }
-    if (period.kind === 'open') {
-      if (live > 0) invalidResponse();
-      live += 1;
-    }
-  });
-  return Object.freeze(periods);
-}
-
 /**
  * A balance figure is published as canonical integer text, exactly like a money or weight amount:
  * a JSON number would let a quantity be read as a binary float.
@@ -554,18 +514,17 @@ function totalsValue(value: unknown, kind: PurchasePeriodKind, balance: Purchase
 }
 
 /**
- * Parses the listing whole: the page, the selector, the period that was chosen out of it, the totals of
- * that period and the balance only the pending period publishes. The chosen period must be one of the
- * selector's own entries and the listed documents must fall inside its window, so the numbers on screen
- * and the words that say which period they belong to can never disagree.
+ * Parses the listing whole: the page, the period that was chosen, the totals of that period and the
+ * balance only the pending period publishes. The chosen period is judged by its own kind and the listed
+ * documents must fall inside its window, so the numbers on screen and the words that say which period
+ * they belong to can never disagree. The listing no longer carries the period roster (S5): the selector
+ * is read from `GET /api/metrics/periods`.
  */
 export function parsePurchaseListing(raw: string): PurchaseListing {
   const record = fields(decode(raw), ['page', 'page_size', 'total_purchases', 'purchases',
-    'periods', 'period', 'totals', 'balance']);
+    'period', 'totals', 'balance']);
   const page = pageOf(record);
-  const periods = periodsValue(record.periods);
   const period = periodValue(record.period);
-  if (!periods.some(entry => samePeriod(entry, period))) return invalidResponse();
   const balance = record.balance === null ? null : balanceValue(record.balance);
   // The balance is what the branch holds now: a period that is a window publishes null instead.
   if ((period.kind === 'pending') !== (balance !== null)) return invalidResponse();
@@ -580,7 +539,7 @@ export function parsePurchaseListing(raw: string): PurchaseListing {
     }
   }
   return Object.freeze({ page: page.page, page_size: page.page_size,
-    total_purchases: page.total_purchases, purchases: page.purchases, periods, period, totals, balance });
+    total_purchases: page.total_purchases, purchases: page.purchases, period, totals, balance });
 }
 
 export function parsePurchaseModels(raw: string): readonly string[] {

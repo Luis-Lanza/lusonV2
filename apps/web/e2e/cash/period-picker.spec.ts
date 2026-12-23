@@ -3,18 +3,23 @@ import {
 } from './harness';
 
 /**
- * S4, S5 · el selector de período de la caja es un modal con búsqueda.
+ * S3, S4, S5 · el selector de período de la caja es el modal compartido con búsqueda y paginado en
+ * servidor.
  *
- * `#/caja` cambió su `<select>` por el modal compartido `PeriodPicker`: la prueba abre el cajón,
- * despliega el selector, escribe un término que deja una sola ventana, luego uno sin coincidencias y
- * limpia la búsqueda. El total que afirma es el que el contrato publica en ese momento —la ventana en
- * curso más las rendiciones cerradas—, nunca un número supuesto.
+ * `#/caja` lee sus ventanas cerradas de `GET /api/metrics/periods` —no de un padrón dentro de
+ * `GET /api/metrics`— y conserva su ancla fija «En curso · desde el último corte» arriba de la lista,
+ * nunca filtrada por la búsqueda. La prueba abre el cajón, despliega el selector, afirma la página de
+ * doce, busca una rendición concreta si la sucursal tiene alguna, recorre el estado vacío con su
+ * limpieza y comprueba que el ancla sigue visible aunque no haya coincidencias.
  */
 
 test('la caja busca en el modal de período y muestra el estado vacío con su limpieza', async ({ page, api }) => {
   const branch = await api.as(branchA);
   const windows = await settlementWindows(branch);
-  const total = 1 + windows.length;
+  const firstPage = windows.slice(0, 12);
+  const pageText = windows.length === 0
+    ? 'Sin rendiciones cerradas' : `Mostrando 1–${firstPage.length} de ${windows.length}`;
+  const tokens = ['live', ...firstPage.map(window => String(window.closing_id))];
 
   await openDrawer(page);
   const trigger = page.locator('#cash-period');
@@ -27,28 +32,41 @@ test('la caja busca en el modal de período y muestra el estado vacío con su li
   const search = dialog.getByLabel('Buscar período');
   await expect(search).toBeVisible();
   await expect(search).toBeFocused();
-  await expect(options).toHaveCount(total);
+  await expect(dialog.getByRole('status')).toHaveText(pageText);
+  await expect(options).toHaveCount(tokens.length);
+  expect(await options.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-period-token'))))
+    .toEqual(tokens);
   await expect(options.first()).toHaveAttribute('data-period-token', 'live');
+  await expect(options.first()).toContainText('En curso · desde el último corte');
+  await expect(options.first()).toContainText('Actual');
+  if (windows.length > 12) {
+    await expect(dialog.getByRole('button', { name: `Ver más rendiciones (quedan ${windows.length - 12})` }))
+      .toBeVisible();
+  }
 
-  // El término de la ventana en curso: la lista se angosta a una sola opción del contrato.
+  // Si la sucursal tiene una rendición cerrada, el buscador del servidor la encuentra por su número.
+  if (windows.length > 0) {
+    const first = windows[0];
+    await search.fill(first.label);
+    await expect(dialog.getByRole('status')).toHaveText(/^\d+ coincidencias de \d+$/);
+    await expect(dialog.locator(`[role="option"][data-period-token="${String(first.closing_id)}"]`))
+      .toBeVisible();
+    // El ancla fija sigue arriba aunque la búsqueda esté activa.
+    await expect(dialog.locator('[role="option"][data-period-token="live"]')).toBeVisible();
+  }
+
+  // Un término sin coincidencias: el estado vacío nombra el término, limpia y deja el ancla visible.
   await search.fill('en curso');
+  await expect(dialog.getByRole('status')).toHaveText('Sin coincidencias para «en curso»');
+  await expect(dialog).toContainText('No hay rendición que coincida con «en curso»');
+  await expect(dialog.getByRole('button', { name: 'Limpiar búsqueda' })).toBeVisible();
   await expect(options).toHaveCount(1);
   await expect(options.first()).toHaveAttribute('data-period-token', 'live');
-  await expect(dialog.getByRole('status'))
-    .toHaveText(`Mostrando 1 de ${total} períodos · ↑↓ para mover, Enter para elegir`);
-
-  // Un término sin coincidencias: el estado vacío nombra el término y ofrece limpiar la búsqueda.
-  const missing = `sin-coincidencia-${Date.now().toString(36)}`;
-  await search.fill(missing);
-  await expect(options).toHaveCount(0);
-  await expect(dialog.getByRole('status')).toHaveText(`Sin coincidencias para «${missing}»`);
-  await expect(dialog).toContainText('Sin coincidencias');
-  await expect(dialog).toContainText(`Sin períodos para «${missing}».`);
 
   await dialog.getByRole('button', { name: 'Limpiar búsqueda' }).click();
   await expect(search).toHaveValue('');
-  await expect(options).toHaveCount(total);
-  await expect(dialog.getByRole('status')).toContainText(`Mostrando ${total} de ${total} períodos`);
+  await expect(dialog.getByRole('status')).toHaveText(pageText);
+  await expect(options).toHaveCount(tokens.length);
 
   // Cerrar sin elegir no mueve la ventana en curso de la pantalla.
   await dialog.getByRole('button', { name: 'Cancelar' }).click();

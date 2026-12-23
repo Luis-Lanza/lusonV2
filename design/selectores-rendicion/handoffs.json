@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "chosen": "01-un-modal-con-busqueda.html",
+  "handoffs": {
+    "01-un-modal-con-busqueda.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2026-12-22T22:09:28.429Z",
+      "startedAt": null,
+      "implementedAt": "2026-12-23T00:08:55.332Z",
+      "note": "Implementado en la rama feat/selectores-rendicion: PeriodPicker único en Compras, Métricas y Caja con GET /api/metrics/periods (búsqueda y página de 12 en servidor), anclas fijas, estados vacío/teclado y hoja ≤767 px. 10 commits, tests unitarios Go/web y e2e verdes. Sin previewUrl: el trial local en 8443 corre la imagen anterior."
+    }
+  }
+}
