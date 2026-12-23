@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dirección 02 · Campo con búsqueda en la barra de período · Selectores de rendición</title>
+<meta name="description" content="Dirección 02: el período deja de ser modal y pasa a un campo con búsqueda en la barra; anclas rápidas en chips y resultados en un popover anclado que pagina desde el servidor.">
+<style>
+:root{--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,sans-serif;font-size:14px;color:#242124;background:var(--page)}
+p{margin:0}ul{margin:0;padding:0;list-style:none}h1,h2{margin:0}
+button{font:inherit;color:#242124;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:8px 12px;min-height:44px;cursor:pointer}
+button:hover{background:var(--tint)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--wine);outline-offset:2px}
+.primary{background:var(--wine);border-color:var(--wine);color:#FFFFFF;font-weight:600}
+.primary:hover{background:var(--hover)}
+input{font:inherit;color:#242124;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:8px 12px;min-height:44px;width:100%}
+input::placeholder{color:var(--muted);opacity:.75}
+
+.dir{background:#FFFFFF;border-bottom:1px solid var(--border);padding:14px 24px;display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+.dir b{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--wine)}
+.dir span{font-size:12px;color:var(--muted);line-height:1.5}
+
+.sidebar{position:fixed;left:0;top:52px;bottom:0;width:240px;background:#FFFFFF;border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column;gap:12px}
+.brand{display:flex;gap:8px;align-items:center;padding:8px}
+.brand .logo{width:32px;height:32px;border-radius:8px;background:var(--wine);color:#FFFFFF;display:grid;place-items:center;font-weight:700}
+.brand strong{font-size:18px;font-weight:700;display:block;line-height:18px}
+.brand small{font-size:10px;color:var(--muted)}
+nav ul{display:grid;gap:4px}
+nav a{display:flex;justify-content:space-between;align-items:center;text-decoration:none;color:#242124;font-size:12px;font-weight:500;padding:8px 12px;border-radius:4px;border-left:2px solid transparent}
+nav a:hover{background:var(--tint)}
+nav a.active{background:var(--tint);border-left-color:var(--wine);color:var(--wine);font-weight:600}
+.identity{margin-top:auto;background:var(--page);border:1px solid var(--border);border-radius:4px;padding:10px;font-size:12px}
+.identity small{display:block;color:var(--muted);margin-top:2px}
+.topbar{position:fixed;left:240px;right:0;top:0;height:56px;background:#FFFFFF;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 24px 0 16px;z-index:3}
+.topbar strong{font-size:18px;font-weight:600}
+.topbar span{font-size:12px;color:var(--muted)}
+.topbar span b{color:#242124;font-weight:500}
+main{margin-left:240px;padding:80px 24px 24px 40px;display:grid;gap:16px;align-content:start}
+
+.panel{background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:24px}
+.panel h1{font-size:22px;font-weight:600;letter-spacing:-.015em}
+.sub{font-size:13px;color:var(--muted);line-height:18px;margin-top:4px}
+h2.sec{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+
+.figures{background:#FFFFFF;border:1px solid var(--border);border-radius:4px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.fig{padding:18px 24px;border-left:1px solid var(--border);display:grid;gap:12px}
+.fig:first-child{border-left:0;padding-left:24px}
+.fig dt{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.fig dd{margin:0;font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.fig small{font-size:12px;color:var(--muted);display:block}
+
+/* period bar: the combobox replaces the modal trigger */
+.pbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:relative}
+.pbar label{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.combo{position:relative;width:320px}
+.combo input{padding-right:36px;font-size:13px}
+.combo .car{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#FFFFFF;border:1px solid var(--border);border-radius:999px;padding:4px 10px;font-size:12px;color:#242124;cursor:pointer;min-height:32px}
+.chip:hover{background:var(--tint)}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:#047857}
+.chip .dot.muted{background:var(--muted)}
+
+.popover{position:absolute;top:52px;left:0;width:420px;background:#FFFFFF;border:1px solid var(--border);border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);padding:8px;z-index:5;display:grid;gap:6px}
+.pop-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:6px 8px 0}
+.pop-head span{font-size:11px;color:var(--muted)}
+.pine{display:grid;gap:2px}
+.glabel{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:8px 8px 4px}
+.opt{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 10px;border-radius:4px;border:1px solid transparent;cursor:pointer;text-align:left;background:transparent;min-height:44px;width:100%}
+.opt:hover{background:var(--tint)}
+.opt[aria-selected="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 2px 0 0 var(--wine)}
+.opt .t{display:grid;gap:2px}
+.opt b{font-size:13px;font-weight:600}
+.opt small{font-size:11.5px;color:var(--muted)}
+.badge{display:inline-block;padding:2px 6px;border-radius:3px;background:var(--page);border:1px solid var(--border);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.badge.sel{background:#FFFFFF;color:var(--wine)}
+.pop-foot{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid var(--border);padding:8px 8px 2px}
+.pop-foot span{font-size:11.5px;color:var(--muted)}
+.more{background:transparent;border:0;color:var(--wine);font-weight:600;font-size:12px;min-height:32px;padding:4px 2px;cursor:pointer}
+.more:hover{background:var(--tint)}
+
+.today{display:flex;gap:24px;flex-wrap:wrap;color:var(--muted);font-size:12px;border-top:1px solid var(--border);padding-top:16px}
+.today b{color:#242124;font-size:13px}
+</style>
+</head>
+<body>
+<div class="dir"><b>Dirección 02 · Campo con búsqueda en la barra</b><span>El período deja de ser un modal: la barra de período es un campo de búsqueda con resultados anclados debajo y chips fijos para los extremos (último corte, en curso, historial). Tradeoff: es lo más rápido para quien ya sabe el número o la fecha, pero pierde el fondo atenuado y el espacio del modal para explicar cada opción.</span></div>
+
+<aside class="sidebar" aria-label="Navegación">
+  <div class="brand"><span class="logo" aria-hidden="true">L</span><div><strong>Luson</strong><small>Control de Baterías</small></div></div>
+  <nav aria-label="Secciones de sucursal">
+    <ul>
+      <li><a href="#">Inventario <span class="badge">157</span></a></li>
+      <li><a href="#">Transferencias <span class="badge">0</span></a></li>
+      <li><a href="#">Ajustes</a></li>
+      <li><a href="#">Rendición de cuentas</a></li>
+      <li><a href="#">Punto de venta</a></li>
+      <li><a href="#">Historial de ventas</a></li>
+      <li><a href="#">Proformas</a></li>
+      <li><a href="#">Historial de proformas</a></li>
+      <li><a href="#">Compras</a></li>
+      <li><a href="#">Caja</a></li>
+      <li><a href="#" class="active">Métricas</a></li>
+      <li><a href="#">Garantías <span class="badge">0</span></a></li>
+    </ul>
+  </nav>
+  <div class="identity"><strong>rodrigo.fernandez</strong><small>SUC 1</small></div>
+</aside>
+<header class="topbar"><strong>Luson Métricas</strong><span>Ubicación asignada: <b>SUC 1</b></span></header>
+
+<main>
+  <div class="panel">
+    <h1>Métricas de la sucursal</h1>
+    <p class="sub">Números al cierre del 22/12/2026 · 17:41 (hora Bolivia).</p>
+  </div>
+
+  <div class="pbar">
+    <label for="period-input">Período</label>
+    <div class="combo">
+      <input id="period-input" type="search" value="dic 2026" role="combobox" aria-expanded="true" aria-controls="period-pop" aria-autocomplete="list" placeholder="Número o fecha — p. ej. 103 o dic 2026" autocomplete="off" spellcheck="false">
+      <span class="car" aria-hidden="true">▾</span>
+      <!-- popover anchored to the field -->
+      <div class="popover" id="period-pop" role="listbox" aria-label="Resultados de período">
+        <div class="pine" id="period-list">
+          <button class="opt" type="button" role="option" aria-selected="false" data-q="rendicion 104 22 dic 2026 5 ene 2027 cerrada"><span class="t"><b>Rendición #104</b><small>22 dic 2026 → 5 ene 2027</small></span><span class="badge">Cerrada</span></button>
+          <button class="opt" type="button" role="option" aria-selected="true" data-q="rendicion 103 15 dic 2026 22 dic 2026 cerrada"><span class="t"><b>Rendición #103</b><small>15 dic 2026 → 22 dic 2026</small></span><span class="badge sel">Elegida</span></button>
+          <button class="opt" type="button" role="option" aria-selected="false" data-q="rendicion 102 8 dic 2026 15 dic 2026 cerrada"><span class="t"><b>Rendición #102</b><small>8 dic 2026 → 15 dic 2026</small></span><span class="badge">Cerrada</span></button>
+          <button class="opt" type="button" role="option" aria-selected="false" data-q="rendicion 101 1 dic 2026 8 dic 2026 cerrada"><span class="t"><b>Rendición #101</b><small>1 dic 2026 → 8 dic 2026</small></span><span class="badge">Cerrada</span></button>
+          <button class="opt" type="button" role="option" aria-selected="false" data-q="rendicion 100 24 nov 2026 1 dic 2026 cerrada"><span class="t"><b>Rendición #100</b><small>24 nov 2026 → 1 dic 2026</small></span><span class="badge">Cerrada</span></button>
+        </div>
+        <div class="pop-foot">
+          <span id="period-count">5 coincidencias de 104 períodos</span>
+          <button class="more" type="button">Ver más rendiciones (quedan 99)</button>
+        </div>
+      </div>
+    </div>
+    <div class="chips" aria-label="Períodos fijos">
+      <span class="chip"><i class="dot"></i>Último corte</span>
+      <span class="chip"><i class="dot muted"></i>Todo el historial</span>
+    </div>
+    <span class="sub">Busca por número o por fecha. Escribí <b>#103</b>, <b>15 dic</b> o <b>dic 2026</b>; los extremos quedan siempre en los chips.</span>
+  </div>
+
+  <dl class="figures">
+    <div class="fig"><dt>Plata del período</dt><dd>Bs 3.110,00</dd><small>5 ventas</small></div>
+    <div class="fig"><dt>Caja entregada</dt><dd>Bs 1.260,00</dd><small>contada · sin diferencia</small></div>
+    <div class="fig"><dt>Fondo que queda</dt><dd>Bs 1.400,00</dd><small>recambio del Almacén</small></div>
+    <div class="fig"><dt>Material entregado</dt><dd>5 u · 13,750 kg</dd><small>baterías usadas y chatarra</small></div>
+  </dl>
+
+  <div class="today">
+    <span>Efectivo en el cajón <b>Bs 100,00</b></span>
+    <span>Fondo de compras disponible <b>Bs 1.400,00</b></span>
+    <span>Vendido desde el corte <b>Sin ventas</b></span>
+    <span>Comisión devengada <b>Sin comisión todavía</b></span>
+  </div>
+</main>
+
+<script>
+(function(){
+  var input=document.getElementById('period-input'), list=document.getElementById('period-list'), count=document.getElementById('period-count');
+  function apply(){
+    var q=(input.value||'').trim().toLowerCase().replace(/[#]/g,'');
+    var shown=0;
+    list.querySelectorAll('.opt').forEach(function(b){
+      var hit=!q||b.dataset.q.indexOf(q)>=0||b.textContent.toLowerCase().replace(/#/g,'').indexOf(q)>=0;
+      b.hidden=!hit; if(hit) shown++;
+    });
+    count.textContent = q ? (shown+' coincidencias de 104 períodos') : ('Mostrando 1–12 de 104 períodos');
+  }
+  input.addEventListener('input', apply);
+})();
+</script>
+</body>
+</html>

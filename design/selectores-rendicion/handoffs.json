@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "chosen": "01-un-modal-con-busqueda.html",
+  "handoffs": {
+    "01-un-modal-con-busqueda.html": {
+      "status": "sent",
+      "queued": false,
+      "sentAt": "2026-12-22T22:09:28.429Z",
+      "startedAt": null,
+      "implementedAt": null
+    }
+  }
+}

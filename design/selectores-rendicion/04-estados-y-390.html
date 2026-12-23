@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dirección 01 · Estados y 390 px · Selectores de rendición</title>
+<meta name="description" content="Estados del modal único de período: búsqueda sin coincidencias con anclas fijas, navegación por teclado con paginado en servidor, y el mismo selector como hoja completa a 390 px.">
+<style>
+:root{--wine:#7A1F3D;--hover:#5B162D;--tint:#F5E8ED;--page:#F8F6F4;--border:#DED7DA;--muted:#6B6267}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,sans-serif;font-size:14px;color:#242124;background:var(--page)}
+p{margin:0}ul{margin:0;padding:0;list-style:none}h1,h2{margin:0}
+button{font:inherit;color:#242124;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:8px 12px;min-height:44px;cursor:pointer}
+button:hover{background:var(--tint)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--wine);outline-offset:2px}
+button:disabled{opacity:.55;cursor:not-allowed}
+.primary{background:var(--wine);border-color:var(--wine);color:#FFFFFF;font-weight:600}
+.primary:disabled{opacity:.72;background:var(--wine);color:#FFFFFF}
+input{font:inherit;color:#242124;background:#FFFFFF;border:1px solid var(--border);border-radius:4px;padding:8px 12px;min-height:44px;width:100%}
+input::placeholder{color:var(--muted);opacity:.75}
+
+.dir{background:#FFFFFF;border-bottom:1px solid var(--border);padding:14px 24px;display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+.dir b{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--wine)}
+.dir span{font-size:12px;color:var(--muted);line-height:1.5}
+
+.board{padding:24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 390px;gap:24px;align-items:start}
+.stage{display:grid;gap:10px;justify-items:center}
+.cap{font-size:12px;color:var(--muted);line-height:1.5;max-width:460px}
+.cap b{color:var(--wine);font-weight:600;font-size:11px;letter-spacing:.06em;text-transform:uppercase;display:block;margin-bottom:2px}
+
+/* modal, same component as 01 */
+.modal{width:min(440px,100%);background:#FFFFFF;border-radius:6px;box-shadow:0 16px 48px rgb(0 0 0 / 20%);padding:24px;display:grid;gap:14px}
+.mhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.mhead h2{font-size:18px;font-weight:600}
+.mhead p{font-size:12px;color:var(--muted);line-height:1.5;margin-top:4px}
+.x{border:1px solid var(--border);background:#FFFFFF;border-radius:4px;width:36px;height:36px;min-height:36px;padding:0;font-size:14px;color:var(--muted)}
+.field label{display:block;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.resultline{font-size:12px;color:var(--muted)}
+.list{display:grid;gap:2px;max-height:252px;overflow:auto;padding:2px}
+.glabel{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:8px 4px 4px}
+.opt{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:8px 10px;border-radius:4px;border:1px solid transparent;cursor:pointer;text-align:left;background:transparent;min-height:44px;width:100%}
+.opt:hover{background:var(--tint)}
+.opt[aria-selected="true"]{background:var(--tint);border-color:var(--wine);box-shadow:inset 2px 0 0 var(--wine)}
+.opt .t{display:grid;gap:2px}
+.opt b{font-size:13px;font-weight:600}
+.opt small{font-size:11.5px;color:var(--muted)}
+.badge{display:inline-block;padding:2px 6px;border-radius:3px;background:var(--page);border:1px solid var(--border);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap}
+.badge.sel{background:#FFFFFF;color:var(--wine)}
+.more{background:transparent;border:0;color:var(--wine);font-weight:600;font-size:12px;min-height:36px;padding:6px 4px;justify-self:start;cursor:pointer}
+.more:hover{background:var(--tint)}
+.mactions{display:flex;justify-content:flex-end;gap:12px;border:0;padding:0;margin:0}
+.empty{background:var(--page);border:1px dashed var(--border);border-radius:4px;padding:16px;display:grid;gap:8px;justify-items:start}
+.empty b{font-size:13px;font-weight:600}
+.empty p{font-size:12px;color:var(--muted);line-height:1.5}
+.link{background:transparent;border:0;color:var(--wine);font-weight:600;font-size:12px;min-height:36px;padding:4px 0;cursor:pointer;text-decoration:underline}
+kbd{font-family:inherit;font-size:11px;font-weight:600;border:1px solid var(--border);background:var(--page);border-radius:3px;padding:1px 5px;color:#242124}
+.grp{border:1px solid var(--border);border-radius:6px;padding:10px;display:grid;gap:8px;background:#FFFFFF}
+.grp .gtitle{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.opt.active{background:var(--tint);border-color:var(--wine);box-shadow:inset 2px 0 0 var(--wine)}
+
+/* phone frame, 390 */
+.phone{width:390px;border:1px solid var(--border);border-radius:12px;background:var(--page);overflow:hidden;display:flex;flex-direction:column;height:700px;box-shadow:0 1px 2px #2421240D;position:relative}
+.p-top{height:52px;background:#FFFFFF;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:16px;font-weight:600;flex:0 0 auto}
+.p-top span{font-size:11px;font-weight:500;color:var(--muted)}
+.p-body{padding:16px;display:grid;gap:12px;align-content:start}
+.p-body h1{font-size:20px;font-weight:600}
+.p-body .sub{font-size:12px;color:var(--muted);line-height:1.5}
+.p-band{display:grid;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.p-band>div{background:#FFFFFF;padding:10px 12px}
+.p-band dt{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.p-band dd{margin:2px 0 0;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#FFFFFF;border-top:1px solid var(--border);border-radius:12px 12px 0 0;box-shadow:0 16px 48px rgb(0 0 0 / 20%);padding:16px;display:grid;gap:12px}
+.sheet .grab{width:40px;height:4px;border-radius:999px;background:var(--border);justify-self:center}
+.sheet h2{font-size:18px;font-weight:600}
+.sheet .sub{font-size:12px;color:var(--muted);line-height:1.5;margin-top:2px}
+.pnav{position:absolute;left:0;right:0;bottom:0;height:64px;background:#FFFFFF;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:11px;color:var(--muted);z-index:0;visibility:hidden}
+</style>
+</head>
+<body>
+<div class="dir"><b>Dirección 01 · Estados y 390 px</b><span>Lo que el modal único tiene que mostrar cuando la sucursal acumula 104 rendiciones: sin coincidencias sin perder las anclas, fila activa por teclado con paginado en servidor, y el mismo selector como hoja completa por debajo de 767 px.</span></div>
+
+<div class="board">
+  <!-- A: no results -->
+  <div class="stage">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="state-empty-title">
+      <div class="mhead">
+        <div><h2 id="state-empty-title">Elegir período</h2><p>Compras · SUC 1 · el mismo modal en Métricas y Caja.</p></div>
+        <button class="x" type="button" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="field">
+        <label for="q-empty">Buscar período</label>
+        <input id="q-empty" type="search" value="999" placeholder="Número o fecha — p. ej. 104 o dic 2026" autocomplete="off" spellcheck="false">
+      </div>
+      <p class="resultline">Sin coincidencias para «999»</p>
+      <div class="list" aria-label="Períodos disponibles">
+        <div class="glabel">Fijo · sin corte</div>
+        <button class="opt" type="button" aria-selected="false"><span class="t"><b>Pendiente</b><small>Saldo abierto, sin corte</small></span><span class="badge">Saldo abierto</span></button>
+        <div class="glabel">Fijo · acumulado</div>
+        <button class="opt" type="button" aria-selected="false"><span class="t"><b>Todo el historial</b><small>Todo lo que la sucursal hizo desde el comienzo</small></span><span class="badge">Historial</span></button>
+      </div>
+      <div class="empty">
+        <b>No hay rendición que coincida con «999»</b>
+        <p>Las rendiciones van del #1 al #104. Probá con un número de los que ves en Rendición de cuentas o con una fecha, por ejemplo «dic 2026».</p>
+        <button class="link" type="button">Limpiar búsqueda</button>
+      </div>
+      <fieldset class="mactions">
+        <button type="button">Cancelar</button>
+        <button type="button" class="primary" disabled>Ver período</button>
+      </fieldset>
+    </section>
+    <p class="cap"><b>Sin coincidencias</b>La búsqueda vacía la lista pero nunca los fijos: Pendiente y Todo el historial siguen a un clic, y el botón de ver queda deshabilitado en vez de inventar un período.</p>
+  </div>
+
+  <!-- B: keyboard + pagination -->
+  <div class="stage">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="state-key-title">
+      <div class="mhead">
+        <div><h2 id="state-key-title">Elegir período</h2><p>Compras · SUC 1 · el mismo modal en Métricas y Caja.</p></div>
+        <button class="x" type="button" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="field">
+        <label for="q-key">Buscar período</label>
+        <input id="q-key" type="search" value="rendici" placeholder="Número o fecha — p. ej. 104 o dic 2026" autocomplete="off" spellcheck="false">
+      </div>
+      <p class="resultline"><b>Mostrando 1–12 de 104</b> · <kbd>↑↓</kbd> mover · <kbd>Enter</kbd> elige · <kbd>Esc</kbd> cierra</p>
+      <div class="grp">
+        <span class="gtitle">Rendiciones cerradas</span>
+        <button class="opt active" type="button" aria-selected="true"><span class="t"><b>Rendición #104</b><small>22 dic 2026 → 5 ene 2027</small></span><span class="badge sel">Activa · Enter</span></button>
+        <button class="opt" type="button" aria-selected="false"><span class="t"><b>Rendición #103</b><small>15 dic 2026 → 22 dic 2026</small></span><span class="badge">Cerrada</span></button>
+        <button class="opt" type="button" aria-selected="false"><span class="t"><b>Rendición #102</b><small>8 dic 2026 → 15 dic 2026</small></span><span class="badge">Cerrada</span></button>
+        <button class="opt" type="button" aria-selected="false"><span class="t"><b>Rendición #101</b><small>1 dic 2026 → 8 dic 2026</small></span><span class="badge">Cerrada</span></button>
+      </div>
+      <button class="more" type="button">Ver más rendiciones (quedan 92)</button>
+      <fieldset class="mactions">
+        <button type="button">Cancelar</button>
+        <button type="button" class="primary">Ver Rendición #104</button>
+      </fieldset>
+    </section>
+    <p class="cap"><b>Teclado y paginado del servidor</b>La fila activa se mantiene visible al desplazarse; el pie dice cuántas quedan y «Ver más» pide la página siguiente en vez de bajar las 104 de una.</p>
+  </div>
+
+  <!-- C: 390 sheet -->
+  <div class="stage">
+    <div class="phone" role="group" aria-label="Compras a 390 px con la hoja de período">
+      <div class="p-top">Luson Compras <span>SUC 1</span></div>
+      <div class="p-body">
+        <h1>Compras</h1>
+        <p class="sub">Baterías usadas y chatarra de la sucursal.</p>
+        <dl class="p-band">
+          <div><dt>Baterías usadas</dt><dd>0 u.</dd></div>
+          <div><dt>Chatarra</dt><dd>0,000 kg</dd></div>
+          <div><dt>Documentos</dt><dd>5</dd></div>
+        </dl>
+      </div>
+      <!-- bottom sheet = the modal at <=767 -->
+      <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <span class="grab" aria-hidden="true"></span>
+        <div class="mhead" style="align-items:flex-start">
+          <div><h2 id="sheet-title">Elegir período</h2><p class="sub">Compras · SUC 1</p></div>
+          <button class="x" type="button" aria-label="Cerrar">✕</button>
+        </div>
+        <div class="field">
+          <label for="q-mob">Buscar período</label>
+          <input id="q-mob" type="search" placeholder="Número o fecha — p. ej. 104 o dic 2026" autocomplete="off" spellcheck="false">
+        </div>
+        <p class="resultline">Mostrando 1–12 de 104 períodos</p>
+        <div class="list" role="listbox" aria-label="Períodos" style="max-height:228px">
+          <div class="glabel">Rendiciones cerradas</div>
+          <button class="opt" type="button" aria-selected="false"><span class="t"><b>Rendición #104</b><small>22 dic 2026 → 5 ene 2027</small></span><span class="badge">Cerrada</span></button>
+          <button class="opt" type="button" aria-selected="true"><span class="t"><b>Rendición #103</b><small>15 dic 2026 → 22 dic 2026</small></span><span class="badge sel">Elegida</span></button>
+          <button class="opt" type="button" aria-selected="false"><span class="t"><b>Rendición #102</b><small>8 dic 2026 → 15 dic 2026</small></span><span class="badge">Cerrada</span></button>
+          <button class="opt" type="button" aria-selected="false"><span class="t"><b>Rendición #101</b><small>1 dic 2026 → 8 dic 2026</small></span><span class="badge">Cerrada</span></button>
+        </div>
+        <div class="mactions" style="justify-content:stretch">
+          <button type="button" style="flex:1 1 100%">Ver período</button>
+        </div>
+      </section>
+    </div>
+    <p class="cap"><b>390 px</b>El modal se vuelve hoja completa con las acciones al pie, el mismo buscador y la misma lista paginada; las filas conservan 44 px de alto para el dedo.</p>
+  </div>
+</div>
+</body>
+</html>
