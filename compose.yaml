@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: luson-local:latest
+    image: "${LUSON_IMAGE:-luson-local:latest}"
     # A crashed process or a rebooted host comes back without a human; an intentional
     # stop (docker compose stop/down) stays stopped.
     restart: unless-stopped
@@ -31,7 +31,7 @@ services:
       # (any non-empty value, "0" included, turns it on).
       LUSON_REQUEST_LOG: "${LUSON_REQUEST_LOG-1}"
     ports:
-      - "127.0.0.1:${LUSON_HTTPS_PORT:?Explicit loopback HTTPS port required}:8443"
+      - "${LUSON_BIND_ADDRESS:-127.0.0.1}:${LUSON_HTTPS_PORT:?Explicit HTTPS port required}:8443"
     # Same probe as the image: the binary asks its own listener, no shell needed.
     healthcheck:
       test: [CMD, /usr/local/bin/server, healthcheck]

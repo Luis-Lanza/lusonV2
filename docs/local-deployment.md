@@ -44,8 +44,11 @@ Export **paths and nonsecret settings only**:
 | `LUSON_APP_UID`, `LUSON_APP_GID` | Optional matching **nonzero** host IDs; defaults1000:1000 |
 | `LUSON_STARTUP_TIMEOUT_SECONDS` | Optional startup budget in whole seconds, `1`–`3600`; default `90`. Budgets the connect and schema-apply steps only. |
 | `LUSON_REQUEST_LOG` | Optional per-request log switch. Compose defaults it to `1`; an explicitly **empty** value turns it off, and any non-empty value, `"0"` included, turns it on. |
+| `LUSON_BIND_ADDRESS` | Optional host address the app port is published on; default `127.0.0.1`. The default keeps the loopback publication and the local trial unchanged; the [production server deployment](deployment-server.md) sets the server's Tailscale address instead. |
+| `LUSON_IMAGE` | Optional image Compose runs; default `luson-local:latest`, the tag `docker compose build app` produces. The default keeps the local trial unchanged; the [production server deployment](deployment-server.md) sets an immutable GHCR tag for the deployed commit. |
 
-Compose publishes **127.0.0.1 only**. A local trusted origin may use localhost or
+Compose publishes on **127.0.0.1** by default; `LUSON_BIND_ADDRESS` overrides that
+address. A local trusted origin may use localhost or
 127.0.0.1 with a matching certificate SAN. Existing HTTPS policy permits the
 container listener `0.0.0.0:8443`; the loopback-only HTTP development policy is
 unchanged, not broadened for Docker. Never disable TLS trust in a browser.

@@ -1,0 +1,112 @@
+name: deploy
+
+# Production deployment (docs/deployment-server.md). After the existing `verify`
+# workflow finishes green for a push to master, build the image from that exact
+# commit, push it to GHCR tagged with the commit SHA, join the tailnet and ask
+# luson-server to deploy that SHA. verify.yml is not a reusable workflow, so this
+# is triggered by the completion of a verify run rather than by a job dependency.
+on:
+  workflow_run:
+    workflows: [verify]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+  packages: write
+
+# A deployment owns the running service of luson-server, so two of them must never
+# overlap. A queued run waits instead of cancelling the one in flight: a cancelled
+# deploy could stop between writing deploy.env and restarting the unit.
+concurrency:
+  group: deploy-luson-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Only a successful push to master deploys. The branches filter above already
+    # keeps pull_request runs out; the event and branch test repeats that at the
+    # job, so a green run of another event can never reach the production host.
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'master'
+    steps:
+      # The image is built from the commit verify built and tested, never from a
+      # moving branch tip that may have advanced since.
+      - name: check out the verified commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: log in to GHCR with the workflow token
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: set up buildx
+        uses: docker/setup-buildx-action@v3
+
+      # The tag is the full commit SHA of the verified run: the server never pulls
+      # `:latest`, so every deployed image names the commit it was built from.
+      - name: build and push the image tagged with the commit SHA
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/luis-lanza/lusonv2:${{ github.event.workflow_run.head_sha }}
+
+      # An OAuth client, not a 90-day auth key: the runner gets a short-lived tailnet
+      # identity tagged `tag:ci`, which is the identity the server's forced command
+      # authorizes in authorized_keys.
+      - name: join the tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_CLIENT_SECRET }}
+          tags: tag:ci
+
+      # The SSH key and the pinned known_hosts come from the repository secrets and
+      # are written to a private temporary directory, never to the checkout or the
+      # job log. StrictHostKeyChecking=yes with that file refuses an unknown or
+      # changed host key; the remote command string is exactly `deploy <sha>`, and
+      # the server's forced command is what actually runs. A non-zero exit from it
+      # fails this step and the job.
+      - name: deploy the verified commit over SSH
+        env:
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+          SERVER_IP: ${{ secrets.SERVER_IP }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          case "${DEPLOY_SHA}" in
+            ''|*[!0-9a-f]*)
+              echo "::error::the verified run carries no hexadecimal commit SHA"
+              exit 1
+              ;;
+          esac
+          if [ "${#DEPLOY_SHA}" -ne 40 ]; then
+            echo "::error::the deploy command takes the full 40-character commit SHA"
+            exit 1
+          fi
+          tmp=$(mktemp -d)
+          trap 'rm -rf "${tmp}"' EXIT HUP INT TERM
+          umask 077
+          printf '%s\n' "${SSH_PRIVATE_KEY}" >"${tmp}/id_deploy"
+          printf '%s\n' "${SSH_KNOWN_HOSTS}" >"${tmp}/known_hosts"
+          if ! ssh -i "${tmp}/id_deploy" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="${tmp}/known_hosts" \
+            -o ConnectTimeout=30 \
+            "luson-server@${SERVER_IP}" deploy "${DEPLOY_SHA}"; then
+            echo "::error::the deploy command on luson-server failed"
+            exit 1
+          fi
