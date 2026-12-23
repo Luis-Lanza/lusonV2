@@ -48,5 +48,5 @@ func TestDynamicRealtimeDelivery(t *testing.T) {
 	if _, err := f.store.Create(f.ctx, a, in); err != nil {
 		t.Fatal(err)
 	}
-	f.boundary(t, append(all, fourth), [][]Event{{Transfers}, nil, nil, {Transfers}})
+	f.boundary(t, append(all, fourth), [][]Event{{Transfers, Inventory}, {Inventory}, {Inventory}, {Transfers, Inventory}})
 }

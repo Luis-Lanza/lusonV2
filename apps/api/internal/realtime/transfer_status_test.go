@@ -94,11 +94,17 @@ func TestA04TransferStatusDecisions(t *testing.T) {
 				r := f.create(t, 2, f.input(flow.kind, flow.counterparty)).Request
 				l := a04Listen(t, f)
 				before, stock := f.revisions(t), f.stock(t)
+				hold := flow.kind == transfers.RequestStock && flow.origin == 1
 				decision, opposite := f.store.Reject, f.store.Approve
 				inventory := int64(0)
 				want := []string{fmt.Sprintf("transfers:%d", flow.origin), fmt.Sprintf("transfers:%d", flow.destination)}
 				if approve {
 					decision, opposite = f.store.Approve, f.store.Reject
+				}
+				// Warehouse-hold requests release inventory on pending rejection and
+				// confirm their existing hold on approval; every other direction still
+				// reserves only on approval and rejects without touching stock.
+				if (approve && !hold) || (!approve && hold) {
 					inventory = 1
 					want = append(want, "inventory:0")
 				}
@@ -110,7 +116,7 @@ func TestA04TransferStatusDecisions(t *testing.T) {
 				// a committed domain decision, not a listener/fixture failure.
 				a04Revisions(t, f, before, inventory, flow.origin, flow.destination)
 				l.boundary(t, f, want...)
-				if !approve {
+				if inventory == 0 {
 					f.unchanged(t, stock)
 				}
 				before, state := f.revisions(t), a04State(t, f)
@@ -141,7 +147,7 @@ func TestA04TransferStatusDecisions(t *testing.T) {
 
 func TestA04TransferStatusRollback(t *testing.T) {
 	f := brokerFixtureDB(t)
-	r := f.create(t, 2, f.input(transfers.RequestStock, 1)).Request
+	r := f.create(t, 2, f.input(transfers.RequestStock, 3)).Request
 	l := a04Listen(t, f)
 	before, state := f.revisions(t), a04State(t, f)
 	for _, failCommit := range []bool{false, true} {
@@ -154,7 +160,7 @@ func TestA04TransferStatusRollback(t *testing.T) {
 			// The same protected ordering as Approve, with complete valid
 			// ownership for rollback; deliberately missing ownership only
 			// for the deferred-failure case. No guard is disabled.
-			queries := []string{"SELECT pg_advisory_xact_lock(714025,1)", "UPDATE inventory_balances SET reserved=reserved+1 WHERE location_id=1 AND variant_id=1"}
+			queries := []string{"SELECT pg_advisory_xact_lock(714025,1)", "UPDATE inventory_balances SET reserved=reserved+1 WHERE location_id=3 AND variant_id=1"}
 			if !failCommit {
 				queries = append(queries, fmt.Sprintf("INSERT INTO transfer_request_allocations(request_id,variant_id,quantity) VALUES(%d,1,1)", r.ID))
 			}
@@ -169,7 +175,7 @@ func TestA04TransferStatusRollback(t *testing.T) {
 			if tx.QueryRow(f.ctx, "SELECT status FROM transfer_requests WHERE id=$1", r.ID).Scan(&status) != nil || status != "approved" {
 				t.Fatal("staged outcome not reloadable")
 			}
-			if tx.QueryRow(f.ctx, "SELECT revision FROM realtime_revisions WHERE scope='transfers:1'").Scan(&rev) != nil || rev != before["transfers:1"]+1 {
+			if tx.QueryRow(f.ctx, "SELECT revision FROM realtime_revisions WHERE scope='transfers:3'").Scan(&rev) != nil || rev != before["transfers:3"]+1 {
 				t.Fatal("status stage did not invalidate inside transaction")
 			}
 			l.boundary(t, f)
@@ -311,9 +317,13 @@ func TestA04TransferStatusDeferredDomainFailure(t *testing.T) {
 func TestA04TransferStatusMultirowSortedLocks(t *testing.T) {
 	f := brokerFixtureDB(t)
 	first := f.create(t, 2, f.input(transfers.RequestStock, 3)).Request
+	stock := f.stock(t)
 	second := f.create(t, 2, f.input(transfers.RequestStock, 1)).Request
+	if f.stock(t) == stock {
+		t.Fatal("pending warehouse hold did not reserve at creation")
+	}
 	l := a04Listen(t, f)
-	before, stock := f.revisions(t), f.stock(t)
+	before := f.revisions(t)
 	blocker, err := f.p.Begin(f.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -367,8 +377,8 @@ func TestA04TransferStatusMultirowSortedLocks(t *testing.T) {
 	case <-f.ctx.Done():
 		t.Fatal("multirow decision did not join")
 	}
-	l.boundary(t, f, "transfers:1", "transfers:2", "transfers:3")
-	a04Revisions(t, f, before, 0, 3, 2, 1, 2)
+	l.boundary(t, f, "transfers:1", "transfers:2", "transfers:3", "inventory:0")
+	a04Revisions(t, f, before, 1, 3, 2, 1, 2)
 	f.unchanged(t, stock)
 	before = f.revisions(t)
 	f.create(t, 3, f.input(transfers.RequestStock, 2))
@@ -407,7 +417,9 @@ func TestA04TransferStatusProtectedConcurrency(t *testing.T) {
 			case <-f.ctx.Done():
 				t.Fatal("actual decision stage absent")
 			}
-			// Actual Approve already owns inventory before transfer rows.
+			// Approving the pending warehouse hold confirms its creation-time
+			// reservation without touching inventory; rejecting it releases the
+			// hold in the same statement before transfer revision locks.
 			// Another protected decision waits on the advisory protocol, not
 			// those rows, even with a different inventory source/audience.
 			tr2 := &a04Trace{}
@@ -431,7 +443,7 @@ func TestA04TransferStatusProtectedConcurrency(t *testing.T) {
 			}
 			_, lockErr := probe.Exec(f.ctx, "SELECT scope FROM realtime_revisions WHERE scope='inventory' FOR UPDATE NOWAIT")
 			_ = probe.Rollback(f.ctx)
-			if (lockErr != nil) != approve {
+			if (lockErr != nil) != !approve {
 				t.Fatal("actual inventory-before-transfer lock evidence mismatch", lockErr)
 			}
 			tr3 := &a04Trace{}
@@ -467,7 +479,7 @@ func TestA04TransferStatusProtectedConcurrency(t *testing.T) {
 			}
 			want := []string{"transfers:1", "transfers:2", "transfers:2", "transfers:3", "transfers:2", "transfers:3"}
 			inv := int64(0)
-			if approve {
+			if !approve {
 				inv = 1
 				want = append(want, "inventory:0")
 			}

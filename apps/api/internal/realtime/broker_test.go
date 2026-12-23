@@ -373,17 +373,37 @@ func TestR03BrokerPostgres(t *testing.T) {
 func testBrokerFlows(t *testing.T, f *brokerFixture) {
 	b, all := f.start(t, nil)
 	before := f.stock(t)
-	original := f.revisions(t)
 	for _, tc := range []struct {
 		actor, counterparty, origin, destination int
 		kind                                     transfers.Kind
 	}{{2, 1, 1, 2, transfers.RequestStock}, {2, 3, 3, 2, transfers.RequestStock}, {2, 1, 2, 1, transfers.SendToWarehouse}} {
+		hold := tc.kind == transfers.RequestStock && tc.origin == 1
 		versions := f.revisions(t)
+		var existingBefore, reservedBefore int64
+		if hold {
+			if f.p.QueryRow(f.ctx, "SELECT existing,reserved FROM inventory_balances WHERE location_id=$1 AND variant_id=1", tc.origin).Scan(&existingBefore, &reservedBefore) != nil {
+				t.Fatal("owned hold stock fact query failed")
+			}
+		}
 		input := f.input(tc.kind, tc.counterparty)
 		result := f.create(t, tc.actor, input)
+		if hold {
+			var existing, reserved int64
+			if f.p.QueryRow(f.ctx, "SELECT existing,reserved FROM inventory_balances WHERE location_id=$1 AND variant_id=1", tc.origin).Scan(&existing, &reserved) != nil || existing != existingBefore || reserved != reservedBefore+1 {
+				t.Fatal("pending warehouse hold did not reserve exactly one line")
+			}
+		}
 		events := make([][]Event, 3)
-		events[tc.origin-1] = []Event{Transfers}
-		events[tc.destination-1] = []Event{Transfers}
+		if hold {
+			for i := range events {
+				events[i] = []Event{Inventory}
+			}
+			events[tc.origin-1] = []Event{Transfers, Inventory}
+			events[tc.destination-1] = []Event{Transfers, Inventory}
+		} else {
+			events[tc.origin-1] = []Event{Transfers}
+			events[tc.destination-1] = []Event{Transfers}
+		}
 		f.boundary(t, all, events)
 		after := f.revisions(t)
 		for location := 1; location <= 3; location++ {
@@ -396,8 +416,15 @@ func testBrokerFlows(t *testing.T, f *brokerFixture) {
 				t.Fatal("private audience revision changed incorrectly")
 			}
 		}
-		if after["inventory"] != original["inventory"] {
-			t.Fatal("Pending emitted inventory revision")
+		wantInventory := versions["inventory"]
+		if hold {
+			wantInventory++
+		}
+		if after["inventory"] != wantInventory {
+			t.Fatal("Pending inventory revision changed incorrectly")
+		}
+		if hold {
+			before = f.stock(t)
 		}
 		replay := f.create(t, tc.actor, input)
 		if !replay.Replayed || replay.Request.ID != result.Request.ID {
@@ -515,7 +542,7 @@ func testBrokerInventory(t *testing.T, f *brokerFixture) {
 		t.Fatal("actual owned mutation fact missing")
 	}
 	expected := f.stock(t)
-	f.create(t, 2, f.input(transfers.RequestStock, 1))
+	f.create(t, 2, f.input(transfers.SendToWarehouse, 1))
 	f.boundary(t, all, [][]Event{{Transfers}, {Transfers}, nil})
 	f.unchanged(t, expected)
 	versions = f.revisions(t)
@@ -564,6 +591,15 @@ func testBrokerInventory(t *testing.T, f *brokerFixture) {
 	var seen, held int64
 	if f.p.QueryRow(f.ctx, "SELECT existing,reserved FROM inventory_balances WHERE location_id=1 AND variant_id=1").Scan(&seen, &held) != nil || seen != existing+1 || held != reserved+1 {
 		t.Fatal("initialization reset operational stock")
+	}
+	versions = f.revisions(t)
+	f.create(t, 2, f.input(transfers.RequestStock, 1))
+	f.boundary(t, all, [][]Event{{Transfers, Inventory}, {Transfers, Inventory}, {Inventory}})
+	if f.revisions(t)["inventory"] != versions["inventory"]+1 {
+		t.Fatal("warehouse hold creation did not invalidate inventory")
+	}
+	if f.p.QueryRow(f.ctx, "SELECT reserved FROM inventory_balances WHERE location_id=1 AND variant_id=1").Scan(&held) != nil || held != reserved+2 {
+		t.Fatal("warehouse hold did not reserve at creation")
 	}
 }
 func testBrokerLockOrder(t *testing.T, f *brokerFixture) {
