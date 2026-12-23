@@ -366,7 +366,9 @@ alone does not prove that an uncertain POST failed. Do not silently replay.
 
 Commit-only hints reuse existing participant transfer invalidations (refetch
 selected-status detail/list and counts). Approved release also emits existing
-inventory hints; Pending emits none. Rollback, refused operations, GET and
+inventory hints; so does Pending cancellation of a branch `request_stock` to the
+Almacén, which releases its creation-time reservation. Pending cancellation of
+every other direction emits none. Rollback, refused operations, GET and
 duplicate retries emit no mutation hints. Cancelled is terminal and absent from
 both Pending totals and required-action counts. Cancellation UI/recovery controls,
 manual acceptance and native review are not established by this backend contract.
