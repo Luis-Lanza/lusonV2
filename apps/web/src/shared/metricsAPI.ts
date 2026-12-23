@@ -574,7 +574,9 @@ function materialLine(value: unknown): MetricsMaterialLine {
 /**
  * The material sheet: the used units, the scrap by material and the delivery as one reading. A sheet
  * with any uncounted line states no delivery at all, so a half-counted sheet never reads as
- * delivered. A counted delivery is published as it was counted and may exceed the bought quantity.
+ * delivered. A sheet with no rows has no line to disagree with its delivered fields, which are either
+ * both counted or both absent. A counted delivery is published as it was counted and may exceed the
+ * bought quantity.
  */
 function materialsValue(value: unknown): MetricsMaterials {
   const record = fields(value, ['used_units', 'used_delivered_units', 'scrap_milli',
@@ -598,7 +600,11 @@ function materialsValue(value: unknown): MetricsMaterials {
   const allCounted = materialLines.every(line => line.delivered_milli !== null);
   const noneCounted = materialLines.every(line => line.delivered_milli === null);
   if (!allCounted && !noneCounted) return invalidResponse();
-  if (allCounted !== (scrap_delivered_milli !== null)) return invalidResponse();
+  // An empty sheet has no row to state a count (every over an empty list is both true and false), so
+  // its delivery state is driven by the delivered fields; with rows they must agree with the rows.
+  if (materialLines.length > 0 && allCounted !== (scrap_delivered_milli !== null)) {
+    return invalidResponse();
+  }
   if (scrap_delivered_milli !== null) {
     const delivered = materialLines.reduce((sum, line) => sum + (line.delivered_milli ?? 0n), 0n);
     if (delivered !== scrap_delivered_milli) return invalidResponse();

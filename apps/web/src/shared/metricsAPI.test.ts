@@ -323,6 +323,39 @@ describe('metrics wire contract', () => {
     ]);
   });
 
+  it('parses the observed Rendición #2 sheet with used batteries and no scrap rows', () => {
+    // The live payload of closing #2: one used battery, no scrap rows and no delivery counted yet.
+    // An empty sheet has no row to contradict its null delivery state, so the valid answer reads.
+    const answer = parseMetricsAnswer(settlementBody({
+      period: closedPeriod(2, '2026-10-01T12:00:00Z', '2026-10-20T12:00:00Z'),
+      materials: { used_units: 1, used_delivered_units: null, scrap_milli: 0,
+        scrap_delivered_milli: null, materials: [] },
+    }));
+    expect(answer.period).toMatchObject({ closing_id: 2, label: 'Rendición #2' });
+    expect(answer.materials).toEqual({
+      used_units: 1, used_delivered_units: null, scrap_milli: 0n,
+      scrap_delivered_milli: null, materials: [],
+    });
+  });
+
+  it('admits an empty material sheet whose delivery was counted', () => {
+    // A sheet of used lines alone can be fully counted before any scrap is bought: the empty scrap
+    // list closes on a zero delivered weight, and the used delivery is stated beside it.
+    const answer = parseMetricsAnswer(settlementBody({
+      materials: { used_units: 1, used_delivered_units: 1, scrap_milli: 0,
+        scrap_delivered_milli: 0, materials: [] },
+    }));
+    expect(answer.materials).toEqual({
+      used_units: 1, used_delivered_units: 1, scrap_milli: 0n,
+      scrap_delivered_milli: 0n, materials: [],
+    });
+    // With no rows, the delivered scrap sum is zero: a counted total that does not close is refused.
+    expect(() => parseMetricsAnswer(settlementBody({
+      materials: { used_units: 1, used_delivered_units: 1, scrap_milli: 0,
+        scrap_delivered_milli: 1, materials: [] },
+    }))).toThrow(metricsInvalidResponseMessage);
+  });
+
   it('parses the drawer of today with its window, its expectation and its movements', () => {
     const answer = parseMetricsAnswer(settlementBody());
     // The window starts at the cut of the last closed settlement, and the expectation is the drawer's
@@ -588,6 +621,36 @@ describe('metrics wire contract', () => {
     })],
     ['a delivered total that is not the sum of its rows', settlementBody({
       materials: { ...materials, scrap_delivered_milli: 214501 },
+    })],
+    ['a half-counted material sheet', settlementBody({
+      materials: {
+        used_units: 78, used_delivered_units: null, scrap_milli: 214500,
+        scrap_delivered_milli: null,
+        materials: scrapRows.map((row, index) => ({
+          ...row, delivered_milli: index === 0 ? row.delivered_milli : null,
+        })),
+      },
+    })],
+    ['a material sheet whose used delivery is missing beside its scrap delivery', settlementBody({
+      materials: { ...materials, used_delivered_units: null },
+    })],
+    ['a material sheet whose scrap delivery is missing beside its used delivery', settlementBody({
+      materials: { ...materials, scrap_delivered_milli: null },
+    })],
+    ['a material row with no bought quantity', settlementBody({
+      materials: {
+        used_units: 0, used_delivered_units: null, scrap_milli: 0, scrap_delivered_milli: null,
+        materials: [{ material_id: 1, material: 'Cobre', bought_milli: 0, delivered_milli: null }],
+      },
+    })],
+    ['a material sheet that lists the same material twice', settlementBody({
+      materials: {
+        used_units: 0, used_delivered_units: null, scrap_milli: 2, scrap_delivered_milli: null,
+        materials: [
+          { material_id: 1, material: 'Cobre', bought_milli: 1, delivered_milli: null },
+          { material_id: 1, material: 'Cobre', bought_milli: 1, delivered_milli: null },
+        ],
+      },
     })],
     ['a ranking ordered by money instead of units', settlementBody({
       top_models: [topModels[3], topModels[0], topModels[1], topModels[2], topModels[4]],
