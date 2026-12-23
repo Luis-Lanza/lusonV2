@@ -75,7 +75,6 @@ export interface MetricsSales {
   /** The other products of the window, `total − batteries`, derived here and never published (S3). */
   readonly other_cents: bigint;
   readonly cash_cents: bigint;
-  readonly card_cents: bigint;
   readonly transfer_cents: bigint;
   readonly cheque_cents: bigint;
   readonly commission_cents: bigint;
@@ -480,7 +479,7 @@ function sourceValue(value: unknown, kind: MetricsPeriodKind): MetricsSource {
  * negative part, which is no answer this server could have written, so the whole answer is refused (S3).
  */
 function salesValue(value: unknown): MetricsSales {
-  const record = fields(value, ['total', 'batteries', 'cash', 'card', 'transfer', 'cheque', 'commission',
+  const record = fields(value, ['total', 'batteries', 'cash', 'transfer', 'cheque', 'commission',
     'sales', 'units']);
   const total_cents = wireMoney(record.total, false);
   const batteries_cents = wireMoney(record.batteries, false);
@@ -488,7 +487,6 @@ function salesValue(value: unknown): MetricsSales {
   return Object.freeze({
     total_cents, batteries_cents, other_cents: total_cents - batteries_cents,
     cash_cents: wireMoney(record.cash, false),
-    card_cents: wireMoney(record.card, false),
     transfer_cents: wireMoney(record.transfer, false),
     cheque_cents: wireMoney(record.cheque, false),
     commission_cents: wireMoney(record.commission, false),

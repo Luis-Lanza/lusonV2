@@ -83,7 +83,7 @@ const closingDocument = (overrides: Record<string, unknown> = {}) => ({
   expected_cash: '0.00', cash_movement_totals: [], counted_cash: null, cash_difference: null,
   contributed_cash: '0.00', closing_cash: null, taken_cash: null,
   sales_total: '0.00', commission_base: '0.00', commission_amount: '0.00',
-  card_total: '0.00', transfer_total: '0.00', cheque_total: '0.00', observation: '',
+  transfer_total: '0.00', cheque_total: '0.00', observation: '',
   opened_by_account_id: 1,
   count_lines: [countedLine({ expected_quantity: 4, counted_quantity: null })],
   material_lines: [], rounds: [], expenses: [], corrections: [],
@@ -343,7 +343,6 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
       sales_total: !bootstrap && opened ? '32480.00' : '0.00',
       commission_base: !bootstrap && opened ? '32480.00' : '0.00',
       commission_amount: !bootstrap && opened ? '1461.60' : '0.00',
-      card_total: !bootstrap && opened ? '3240.00' : '0.00',
       transfer_total: !bootstrap && opened ? '1180.00' : '0.00',
       cheque_total: !bootstrap && opened ? '2760.00' : '0.00',
       observation: state.observation, opened_by_account_id: 1,
@@ -450,7 +449,7 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
         sales_total: state.bootstrap ? '0.00' : '32480.00',
         commission_rate_percent: '4.50', commission_amount: state.bootstrap ? '0.00' : '1461.60',
         cash_sales: state.bootstrap ? '0.00' : '6430.00',
-        cash_expenses: state.bootstrap ? '0.00' : '215.00', card_total: '3240.00',
+        cash_expenses: state.bootstrap ? '0.00' : '215.00',
         transfer_total: '1180.00', cheque_total: '2760.00',
         counted_cash: state.countedCash, contributed_cash: state.contributedCash,
         closing_cash: state.fund,
@@ -1241,7 +1240,8 @@ describe('the numbers rail (S8, S9, S13)', () => {
     const aside = rail();
     const electronic = within(aside).getByText('Electrónico fuera de caja').closest('.closing-group')!;
     expect(within(electronic as HTMLElement).getByText('Cheque').parentElement).toHaveTextContent('Bs 2.760,00');
-    expect(within(electronic as HTMLElement).getByText('Tarjeta').parentElement).toHaveTextContent('Bs 3.240,00');
+    expect(within(electronic as HTMLElement).getByText('Transferencia').parentElement).toHaveTextContent('Bs 1.180,00');
+    expect(within(electronic as HTMLElement).queryByText('Tarjeta')).toBeNull();
     expect(within(aside).getByText('Caja esperada').parentElement).not.toHaveTextContent('2.760,00');
     expect(within(aside).getByText('Caja contada').parentElement).not.toHaveTextContent('2.760,00');
     // The commission block is read before the electronic collection it is calculated over: the

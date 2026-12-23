@@ -247,7 +247,6 @@ export interface ClosingDocument {
   readonly sales_total: string;
   readonly commission_base: string | null;
   readonly commission_amount: string;
-  readonly card_total: string;
   readonly transfer_total: string;
   readonly cheque_total: string;
   readonly observation: string;

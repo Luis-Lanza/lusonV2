@@ -25,7 +25,7 @@ const sheet = () => [
 const offer = (overrides: Record<string, unknown> = {}) => ({
   period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z', sales_total: '32480.00',
   commission_rate_percent: '4.50', commission_amount: '1461.60', cash_sales: '6430.00',
-  cash_expenses: '215.00', card_total: '3240.00', transfer_total: '1180.00', cheque_total: '2760.00',
+  cash_expenses: '215.00', transfer_total: '1180.00', cheque_total: '2760.00',
   counted_cash: '6980.00', contributed_cash: '0.00', closing_cash: '900.00', observation: '',
   // The envelope of the offer: what the warehouse counted and what it leaves (S1, S5, S6).
   purchase_fund_counted: '375.00', purchase_fund_cash: '1500.00',
@@ -77,7 +77,7 @@ const proposed = (overrides: Record<string, unknown> = {}) => ({
   counted_cash: '6980.00',
   cash_difference: '-35.00', contributed_cash: '0.00', closing_cash: '900.00',
   taken_cash: '6080.00', sales_total: '32480.00', commission_amount: '1461.60',
-  card_total: '3240.00', transfer_total: '1180.00', cheque_total: '2760.00',
+  transfer_total: '1180.00', cheque_total: '2760.00',
   // The second envelope of the document: Bs 2.000,00 inherited, Bs 1.621,00 spent in cash,
   // Bs 379,00 expected, Bs 375,00 counted, Bs 1.500,00 left for the next period (S1, S5, S6).
   purchase_fund_opening: '2000.00', purchases_total: '1621.00', purchases_cash: '1621.00',
@@ -90,7 +90,7 @@ const proposed = (overrides: Record<string, unknown> = {}) => ({
 const open = () => proposed({
   status: 'open', commission_rate_percent: null, counted_cash: null, cash_difference: null,
   closing_cash: null, taken_cash: null, cash_sales: '0.00', cash_expenses: '0.00',
-  cash_effective: '0.00', expected_cash: '800.00', sales_total: '0.00', commission_amount: '0.00', card_total: '0.00',
+  cash_effective: '0.00', expected_cash: '800.00', sales_total: '0.00', commission_amount: '0.00',
   transfer_total: '0.00', cheque_total: '0.00', observation: '',
   // A held settlement has an envelope nobody counted yet and no frozen offer to read it from.
   purchase_fund_counted: null, purchase_fund_difference: null, purchase_fund_cash: null,
@@ -503,31 +503,31 @@ describe('the two tabs and the three balances of the decision (S10, S13)', () =>
 });
 
 /**
- * The electronic collection of the offer: card, transfer and cheque are money the branch collected and
+ * The electronic collection of the offer: transfer and cheque are money the branch collected and
  * that is reported on its own. It is inside no cash identity of the drawer (S2), and a settlement
- * without electronic collection states three zeroes instead of looking like missing data.
+ * without electronic collection states the two zeroes instead of looking like missing data.
  */
 describe('the electronic collection of the offer (S2)', () => {
-  const collected = (card: string, transfer: string, cheque: string) => proposed({
-    card_total: card, transfer_total: transfer, cheque_total: cheque,
+  const collected = (transfer: string, cheque: string) => proposed({
+    transfer_total: transfer, cheque_total: cheque,
     rounds: [round(1, { offer: offer({
-      card_total: card, transfer_total: transfer, cheque_total: cheque }) })] });
+      transfer_total: transfer, cheque_total: cheque }) })] });
   const electronic = () => within(cash())
     .getByText('Electrónico · fuera de la caja').closest('.closing-group') as HTMLElement;
 
-  it('reports card, transfer and cheque of the offer outside the drawer it never enters', async () => {
-    const h = server(collected('2500.00', '1000.00', '500.00'));
+  it('reports transfer and cheque of the offer outside the drawer it never enters', async () => {
+    const h = server(collected('1000.00', '500.00'));
     await ready(h);
     const panel = cash();
     const block = electronic();
-    expect(within(block).getByText('Tarjeta').parentElement).toHaveTextContent('Bs 2.500,00');
     expect(within(block).getByText('Transferencia').parentElement).toHaveTextContent('Bs 1.000,00');
     expect(within(block).getByText('Cheque').parentElement).toHaveTextContent('Bs 500,00');
+    expect(within(block).queryByText('Tarjeta')).toBeNull();
     expect(block).toHaveTextContent(/no se suma a ninguna igualdad de caja/);
-    // S2: none of the three is inside the expected drawer, the difference or the fund left behind.
+    // S2: neither is inside the expected drawer, the difference or the fund left behind.
     const expected = within(panel).getByText('Caja esperada').parentElement!;
     expect(expected).toHaveTextContent('Bs 7.015,00');
-    for (const amount of ['2.500,00', '1.000,00', '500,00']) {
+    for (const amount of ['1.000,00', '500,00']) {
       expect(expected).not.toHaveTextContent(amount);
       expect(within(panel).getByText('Diferencia').parentElement).not.toHaveTextContent(amount);
       expect(within(panel).getByText('Fondo que queda en la caja').parentElement)
@@ -539,11 +539,12 @@ describe('the electronic collection of the offer (S2)', () => {
     const h = server(open());
     await ready(h);
     const block = electronic();
-    for (const label of ['Tarjeta', 'Transferencia', 'Cheque']) {
+    for (const label of ['Transferencia', 'Cheque']) {
       const row = within(block).getByText(label).parentElement!;
       expect(row).toHaveTextContent('Bs 0,00');
       expect(row).not.toHaveTextContent('Sin contar');
     }
+    expect(within(block).queryByText('Tarjeta')).toBeNull();
   });
 });
 

@@ -229,7 +229,7 @@ describe('the sales history', () => {
     await waitFor(() => expect(h.reads().at(-1)?.url)
       .toBe('/api/sales?search=2-00012&payment_method=mixed&page=1&page_size=10'));
     const options = within(screen.getByLabelText('Forma de pago')).getAllByRole('option').map(option => option.textContent);
-    expect(options).toEqual(['Todas', 'Efectivo', 'Transferencia', 'Tarjeta', 'Cheque', 'Mixto']);
+    expect(options).toEqual(['Todas', 'Efectivo', 'Transferencia', 'Cheque', 'Mixto']);
   });
 
   // S4: a sale collected by cheque reads like the others, and the filter admits it.

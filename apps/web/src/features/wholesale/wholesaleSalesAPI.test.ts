@@ -192,21 +192,35 @@ describe('the collection transport of one sale', () => {
   it('sends exactly the amount and the method, and admits only the payment it asked for', async () => {
     let sent = '';
     const h = harness({ collect: (id, body) => { sent = body;
-      return json(JSON.stringify(paymentBody(Number(id), { amount: '4000.00', method: 'card' })), 201); } });
+      return json(JSON.stringify(paymentBody(Number(id), { amount: '4000.00', method: 'transfer' })), 201); } });
     const payment = await createWholesaleSalesAPI(h.fetcher)
-      .collect(2, { amount: '4000.00', method: 'card' }, csrf);
+      .collect(2, { amount: '4000.00', method: 'transfer' }, csrf);
     expect(h.posts()[0].url).toBe('/api/wholesale/sales/2/collections');
     expect(h.posts()[0].init).toMatchObject({ method: 'POST', credentials: 'same-origin', cache: 'no-store',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } });
     const body = JSON.parse(sent);
     expect(Object.keys(body).sort()).toEqual(['amount', 'method']);
-    expect(body).toEqual({ amount: '4000.00', method: 'card' });
+    expect(body).toEqual({ amount: '4000.00', method: 'transfer' });
     // The moment is the database's, the account the session's and the sale the path: none travels.
     expect(sent).not.toMatch(/sale_id|collected_at|account|date/);
-    expect(payment).toMatchObject({ sale_id: 2, amount: '4000.00', method: 'card' });
+    expect(payment).toMatchObject({ sale_id: 2, amount: '4000.00', method: 'transfer' });
     // A payment of another sale or another amount is not the payment this client asked for.
     const mismatched = harness({ collect: () => json(JSON.stringify(paymentBody(2, { amount: '5000.00' })), 201) });
     await expect(createWholesaleSalesAPI(mismatched.fetcher)
+      .collect(2, { amount: '4000.00', method: 'cash' }, csrf))
+      .rejects.toMatchObject({ code: 'invalid_response', status: 201 });
+  });
+
+  it('refuses card before sending anything and refuses a card payment in the reply', async () => {
+    let calls = 0;
+    const fetcher = vi.fn<typeof fetch>(async () => { calls += 1;
+      return json(JSON.stringify(paymentBody(2, { amount: '4000.00', method: 'card' })), 201); });
+    const api = createWholesaleSalesAPI(fetcher);
+    await expect(api.collect(2, { amount: '4000.00', method: 'card' as never }, csrf))
+      .rejects.toMatchObject({ code: 'invalid_request', status: null });
+    expect(calls).toBe(0);
+    const h = harness({ collect: () => json(JSON.stringify(paymentBody(2, { amount: '4000.00', method: 'card' })), 201) });
+    await expect(createWholesaleSalesAPI(h.fetcher)
       .collect(2, { amount: '4000.00', method: 'cash' }, csrf))
       .rejects.toMatchObject({ code: 'invalid_response', status: 201 });
   });

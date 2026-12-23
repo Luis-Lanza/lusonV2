@@ -24,7 +24,7 @@ const countedLine = (overrides: Record<string, unknown> = {}) => ({
 const offerFor = (row: Record<string, unknown>, overrides: Record<string, unknown> = {}) => ({
   period_start: row.period_start, cut_at: row.cut_at, sales_total: '0.00',
   commission_rate_percent: '4.50', commission_base: '0.00', commission_amount: '0.00',
-  cash_sales: '0.00', cash_expenses: '0.00', card_total: '0.00', transfer_total: '0.00',
+  cash_sales: '0.00', cash_expenses: '0.00', transfer_total: '0.00',
   cheque_total: '0.00', counted_cash: '0.00', contributed_cash: '0.00', closing_cash: '0.00',
   observation: `Observación de la rendición #${String(row.id)}`,
   count_lines: [{ variant_id: 1, expected_quantity: 4, counted_quantity: 4 }],
@@ -62,7 +62,7 @@ const documentFor = (row: Record<string, unknown>, overrides: Record<string, unk
     counted_cash: open ? null : '0.00', cash_difference: open ? null : '0.00',
     contributed_cash: '0.00', closing_cash: open ? null : '0.00',
     taken_cash: open ? null : '0.00', sales_total: '0.00', commission_base: '0.00',
-    commission_amount: '0.00', card_total: '0.00', transfer_total: '0.00', cheque_total: '0.00',
+    commission_amount: '0.00', transfer_total: '0.00', cheque_total: '0.00',
     observation: `Observación de la rendición #${String(row.id)}`,
     opened_by_account_id: 1,
     count_lines: [countedLine({ counted_quantity: open ? null : 4 })],

@@ -24,6 +24,8 @@ test('el historial lista la venta con su número, su cliente, su cobro y su tota
   await expect(page.getByRole('button', { name: 'Historial de ventas' })).toBeEnabled();
   await page.getByRole('button', { name: 'Historial de ventas' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Historial de ventas' })).toBeVisible();
+  await expect(page.getByLabel('Forma de pago').locator('option'))
+    .toHaveText(['Todas', 'Efectivo', 'Transferencia', 'Cheque', 'Mixto']);
   expect(new URL(page.url()).hash).toBe('#/ventas/historial');
   await expect(page.getByRole('button', { name: 'Historial de ventas' })).toHaveAttribute('aria-current', 'page');
 

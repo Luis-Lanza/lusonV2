@@ -375,18 +375,17 @@ export function cartCount(cart: readonly CartLine[]): number {
 // ---------------------------------------------------------------------------------
 
 /**
- * The methods the counter offers: cash, transfer and cheque. The contract admits card as
- * well, but the counter has no card field, so a card is not a way to charge here. Cheque is
- * its own amount and never part of the cash: that money does not exist in the drawer (S1).
+ * The methods the counter offers and the sale contract admits: cash, transfer and cheque.
+ * Cheque is its own amount and never part of the cash: that money does not exist in the drawer (S1).
  */
 export type CounterPaymentMethod = 'cash' | 'transfer' | 'cheque';
 export const counterPaymentMethods: readonly CounterPaymentMethod[] = ['cash', 'transfer', 'cheque'];
 
 const methodNames: Record<string, string> = {
-  cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', cheque: 'Cheque', mixed: 'Mixto',
+  cash: 'Efectivo', transfer: 'Transferencia', cheque: 'Cheque', mixed: 'Mixto',
 };
 const methodNouns: Record<string, string> = {
-  cash: 'efectivo', card: 'tarjeta', transfer: 'transferencia', cheque: 'cheque',
+  cash: 'efectivo', transfer: 'transferencia', cheque: 'cheque',
 };
 
 export function paymentLabel(method: string): string {

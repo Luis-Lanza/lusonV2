@@ -93,7 +93,7 @@ test('la sucursal lee su comisión del período con los gastos y los movimientos
     await expect(expenses).not.toContainText(contribution);
 
     // La colecta electrónica se informa aparte de la caja y no se suma a ninguna identidad.
-    await expect(summaryValue(panel, /^Tarjeta$/)).toHaveText(moneyText(centsOf(document.card_total)));
+    await expect(summaryValue(panel, /^Tarjeta$/)).toHaveCount(0);
     await expect(summaryValue(panel, /^Transferencia$/)).toHaveText(moneyText(centsOf(document.transfer_total)));
     await expect(summaryValue(panel, /^Cheque$/)).toHaveText(moneyText(centsOf(document.cheque_total)));
 

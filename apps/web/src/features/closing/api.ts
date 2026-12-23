@@ -414,7 +414,7 @@ function commissionAgrees(commission_cents: bigint, base_cents: bigint | null | 
 
 function offer(value: unknown): ClosingOffer {
   const record = fields(value, ['period_start', 'cut_at', 'sales_total', 'commission_rate_percent',
-    'commission_amount', 'cash_sales', 'cash_expenses', 'card_total', 'transfer_total', 'cheque_total',
+    'commission_amount', 'cash_sales', 'cash_expenses', 'transfer_total', 'cheque_total',
     'counted_cash', 'contributed_cash', 'closing_cash', 'observation', 'count_lines'],
   ['purchase_fund_counted', 'purchase_fund_cash', 'commission_base']);
   const period_start = timestamp(record.period_start);
@@ -451,7 +451,6 @@ function offer(value: unknown): ClosingOffer {
     commission_amount_cents,
     cash_sales_cents: amount(record.cash_sales),
     cash_expenses_cents: amount(record.cash_expenses),
-    card_total_cents: amount(record.card_total),
     transfer_total_cents: amount(record.transfer_total),
     cheque_total_cents: amount(record.cheque_total),
     counted_cash_cents: counted_cash,
@@ -944,7 +943,7 @@ function readClosing(value: unknown): Closing {
     'period_start', 'cut_at', 'closed_at', 'commission_rate_percent', 'opening_cash', 'cash_sales',
     'cash_expenses', 'cash_effective', 'expected_cash', 'counted_cash', 'cash_difference',
     'contributed_cash',
-    'closing_cash', 'taken_cash', 'sales_total', 'commission_amount', 'card_total',
+    'closing_cash', 'taken_cash', 'sales_total', 'commission_amount',
     'transfer_total', 'cheque_total', 'observation', 'opened_by_account_id', 'count_lines', 'rounds',
     'expenses', 'corrections'],
   [...purchaseFundKeys, 'material_lines', 'commission_base', 'cash_movement_totals']);
@@ -1017,7 +1016,6 @@ function readClosing(value: unknown): Closing {
     sales_total_cents: amount(record.sales_total),
     commission_base_cents,
     commission_amount_cents: amount(record.commission_amount),
-    card_total_cents: amount(record.card_total),
     transfer_total_cents: amount(record.transfer_total),
     cheque_total_cents: amount(record.cheque_total),
     observation: freeText(record.observation, 1000),

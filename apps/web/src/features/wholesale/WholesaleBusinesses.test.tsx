@@ -345,6 +345,10 @@ describe('the sales history of a business', () => {
     fireEvent.click(within(saleRow('VM-1-000002')).getByRole('button', { name: 'Cobrar la venta VM-1-000002' }));
     // The form names the sale it pays against and shows the balance it would leave.
     expect(collectionForm('VM-1-000002').getByText(/Esta venta debe Bs 232\.000,00/)).toBeInTheDocument();
+    const method = collectionForm('VM-1-000002').getByLabelText('Forma de pago');
+    expect(within(method).getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Efectivo', 'Transferencia']);
+    expect(collectionForm('VM-1-000002').queryByText('Tarjeta')).toBeNull();
     fireEvent.change(collectionForm('VM-1-000002').getByLabelText('Monto que entregó'),
       { target: { value: '100.000,00' } });
     expect(collectionForm('VM-1-000002').getByText('Bs 132.000,00')).toBeInTheDocument();

@@ -552,7 +552,6 @@ export default function ClosingDecision({
               <div className="closing-group">
                 <h2>Electrónico · fuera de la caja</h2>
                 <dl className="closing-summary">
-                  <div><dt>Tarjeta</dt><dd>{closingMoneyText(rail.card_cents)}</dd></div>
                   <div><dt>Transferencia</dt><dd>{closingMoneyText(rail.transfer_cents)}</dd></div>
                   <div><dt>Cheque</dt><dd>{closingMoneyText(rail.cheque_cents)}</dd></div>
                 </dl>

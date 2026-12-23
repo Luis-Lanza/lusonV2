@@ -1583,7 +1583,6 @@ export default function ClosingWorkspace({ csrf, branches, fetcher = globalThis.
               <div className="closing-group">
                 <h4>Electrónico fuera de caja <span className="closing-calc">calculado</span></h4>
                 <dl className="closing-summary">
-                  <div><dt>Tarjeta</dt><dd>{closingMoneyText(rail.card_cents)}</dd></div>
                   <div><dt>Transferencia</dt><dd>{closingMoneyText(rail.transfer_cents)}</dd></div>
                   <div><dt>Cheque</dt><dd>{closingMoneyText(rail.cheque_cents)}</dd></div>
                 </dl>

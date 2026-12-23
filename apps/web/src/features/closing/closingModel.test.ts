@@ -80,7 +80,7 @@ const closing = (overrides: Partial<Closing> = {}): Closing => Object.freeze({
   cash_effective_cents: -21500n,
   counted_cash_cents: null, contributed_cash_cents: 0n, closing_cash_cents: null,
   sales_total_cents: 3248000n, commission_amount_cents: 146160n,
-  card_total_cents: 324000n, transfer_total_cents: 118000n, cheque_total_cents: 276000n,
+  transfer_total_cents: 118000n, cheque_total_cents: 276000n,
   observation: '', opened_by_account_id: 1, count_lines: lines, rounds: [], corrections: [],
   expenses: [], cash_movement_totals: [],
   material_lines: null,
@@ -93,7 +93,7 @@ const bootstrap = (overrides: Partial<Closing> = {}): Closing => closing({
   opening_cash_cents: 0n, cash_sales_cents: 0n, cash_expenses_cents: 0n,
   cash_effective_cents: 0n,
   sales_total_cents: 0n, commission_amount_cents: 0n,
-  card_total_cents: 0n, transfer_total_cents: 0n, cheque_total_cents: 0n, ...overrides,
+  transfer_total_cents: 0n, cheque_total_cents: 0n, ...overrides,
 });
 
 describe('S1 the settlement and its period', () => {
@@ -186,13 +186,15 @@ describe('S9 the commission is reported beside the drawer and inside no cash ide
   });
 
   it('keeps the electronic collection out of the till as well (S13)', () => {
-    const rail = closingRail(closing({ card_total_cents: 324000n, transfer_total_cents: 118000n,
+    const rail = closingRail(closing({ transfer_total_cents: 118000n,
       cheque_total_cents: 276000n }));
     expect(rail.expected_cents).toBe(701500n);
     expect(rail.expected_cents).toBe(rail.opening_cents + rail.cash_sales_cents
       + rail.cash_effective_cents);
     expect(rail.cheque_cents).toBe(276000n);
-    expect(rail.card_cents + rail.transfer_cents + rail.cheque_cents).toBe(718000n);
+    expect(rail.transfer_cents).toBe(118000n);
+    expect(rail.transfer_cents + rail.cheque_cents).toBe(394000n);
+    expect(rail).not.toHaveProperty('card_cents');
     expect(rail.expected_cents).not.toBe(rail.opening_cents + rail.cash_sales_cents
       + rail.cash_effective_cents + rail.cheque_cents);
   });
@@ -1091,7 +1093,7 @@ const offerLines = completeLines.map(entry => Object.freeze({
 const offer = (overrides: Partial<ClosingOffer> = {}): ClosingOffer => Object.freeze({
   period_start: '2026-08-12T18:00:00Z', cut_at: '2026-09-12T18:30:00Z',
   sales_total_cents: 3248000n, commission_rate_percent: '4.50', commission_amount_cents: 146160n,
-  cash_sales_cents: 643000n, cash_expenses_cents: 21500n, card_total_cents: 324000n,
+  cash_sales_cents: 643000n, cash_expenses_cents: 21500n,
   transfer_total_cents: 118000n, cheque_total_cents: 276000n,
   counted_cash_cents: 698000n, contributed_cash_cents: 0n, closing_cash_cents: 90000n,
   purchase_fund_counted_cents: 37500n, purchase_fund_cash_cents: 150000n,

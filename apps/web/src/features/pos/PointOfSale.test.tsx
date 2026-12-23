@@ -727,7 +727,7 @@ describe('the counter settlement', () => {
     expect(screen.getByText('Suma Bs 96.000,00 · cubre el total')).toBeInTheDocument();
     submitCharge();
     await screen.findByText('Venta #126 · Garantía 2-000126');
-    // The settlement travels in the frozen order cash, card, transfer, cheque.
+    // The settlement travels in the frozen order cash, transfer, cheque.
     expect(JSON.parse(String(h.writes()[0].init.body)).payments).toEqual([
       { method: 'cash', amount: '50000.00' }, { method: 'cheque', amount: '46000.00' },
     ]);

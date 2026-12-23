@@ -370,7 +370,7 @@ describe('the payment split', () => {
     const mixed = setPaymentAmount(cash.split, 'cheque', 10_400_000n);
     expect(paymentAmount(mixed, 'cheque')).toBe(10_400_000n);
     expect(settlement(total, mixed)).toEqual({ status: 'exact', paid: total });
-    // Only the methods that paid travel, in the frozen order cash, card, transfer, cheque.
+    // Only the methods that paid travel, in the frozen order cash, transfer, cheque.
     expect(paymentsWire(mixed)).toEqual([
       { method: 'cash', amount: '200000.00' }, { method: 'cheque', amount: '104000.00' },
     ]);
@@ -415,7 +415,7 @@ describe('the payment split', () => {
   it('labels every method the document can carry', () => {
     expect(paymentLabel('cash')).toBe('Efectivo');
     expect(paymentLabel('transfer')).toBe('Transferencia');
-    expect(paymentLabel('card')).toBe('Tarjeta');
+    expect(paymentLabel('card')).toBe('Forma de pago desconocida');
     expect(paymentLabel('cheque')).toBe('Cheque');
     expect(paymentLabel('qr')).toBe('Forma de pago desconocida');
     expect(paymentLabel('mixed')).toBe('Mixto');
