@@ -1,0 +1,148 @@
+name: deploy-manual
+
+# On-demand production deployment (docs/deployment-server.md). Unlike deploy.yml,
+# which deploys the commit verify just tested, this workflow lets an operator
+# deploy an explicit commit SHA by hand: verify it exists in GHCR (`build=false`),
+# or check that SHA out, build and push its image first (`build=true`), then ask
+# luson-server to deploy it over SSH. It shares the deploy-luson-server lock with
+# deploy.yml so the two can never overlap.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: full 40-character lowercase hexadecimal commit SHA to deploy
+        required: true
+        type: string
+      build:
+        description: build and push the image for that SHA before deploying it
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+# A deployment owns the running service of luson-server, so two of them must never
+# overlap. A queued run waits instead of cancelling the one in flight: a cancelled
+# deploy could stop between writing deploy.env and restarting the unit.
+concurrency:
+  group: deploy-luson-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The server's forced command only accepts deploy <40 lowercase hex sha>, so
+      # reject a malformed dispatch before touching GHCR, the tailnet or the host.
+      - name: validate the dispatched commit SHA
+        env:
+          DEPLOY_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          case "${DEPLOY_SHA}" in
+            ''|*[!0-9a-f]*)
+              echo "::error::the sha input must be the full 40-character lowercase hexadecimal commit SHA"
+              exit 1
+              ;;
+          esac
+          if [ "${#DEPLOY_SHA}" -ne 40 ]; then
+            echo "::error::the sha input must be the full 40-character lowercase hexadecimal commit SHA"
+            exit 1
+          fi
+
+      # Both branches need GHCR: the inspection reads the package metadata and the
+      # build pushes the new image, so log in once with the workflow token.
+      - name: log in to GHCR with the workflow token
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: set up buildx
+        uses: docker/setup-buildx-action@v3
+
+      # With build=false the image must already exist for the exact SHA; fail with
+      # a clear hint that build=true is what builds and pushes it on demand.
+      - name: verify the image exists unless building it
+        if: ${{ !inputs.build }}
+        env:
+          DEPLOY_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/luis-lanza/lusonv2:${DEPLOY_SHA}"
+          if ! docker buildx imagetools inspect "${image}" >/dev/null; then
+            echo "::error::${image} is not published in GHCR; dispatch this workflow again with build=true to build and push it"
+            exit 1
+          fi
+
+      # The image is built from the exact dispatched commit, never from a moving
+      # branch tip, and tagged with that same full SHA. The server never pulls
+      # `:latest`, so the tag names the commit it was built from.
+      - name: check out the dispatched commit
+        if: ${{ inputs.build }}
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+
+      - name: build and push the image tagged with the dispatched SHA
+        if: ${{ inputs.build }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/luis-lanza/lusonv2:${{ inputs.sha }}
+
+      # An OAuth client, not a 90-day auth key: the runner gets a short-lived tailnet
+      # identity tagged `tag:ci`, which is the identity the server's forced command
+      # authorizes in authorized_keys.
+      - name: join the tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_CLIENT_SECRET }}
+          tags: tag:ci
+
+      # The SSH key and the pinned known_hosts come from the repository secrets and
+      # are written to a private temporary directory, never to the checkout or the
+      # job log. StrictHostKeyChecking=yes with that file refuses an unknown or
+      # changed host key; the remote command string is exactly `deploy <sha>`, and
+      # the server's forced command is what actually runs. A non-zero exit from it
+      # fails this step and the job.
+      - name: deploy the dispatched commit over SSH
+        env:
+          DEPLOY_SHA: ${{ inputs.sha }}
+          SERVER_IP: ${{ secrets.SERVER_IP }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          case "${DEPLOY_SHA}" in
+            ''|*[!0-9a-f]*)
+              echo "::error::the deploy command takes the full 40-character lowercase hexadecimal commit SHA"
+              exit 1
+              ;;
+          esac
+          if [ "${#DEPLOY_SHA}" -ne 40 ]; then
+            echo "::error::the deploy command takes the full 40-character lowercase hexadecimal commit SHA"
+            exit 1
+          fi
+          tmp=$(mktemp -d)
+          trap 'rm -rf "${tmp}"' EXIT HUP INT TERM
+          umask 077
+          printf '%s\n' "${SSH_PRIVATE_KEY}" >"${tmp}/id_deploy"
+          printf '%s\n' "${SSH_KNOWN_HOSTS}" >"${tmp}/known_hosts"
+          if ! ssh -i "${tmp}/id_deploy" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="${tmp}/known_hosts" \
+            -o ConnectTimeout=30 \
+            "luson-server@${SERVER_IP}" deploy "${DEPLOY_SHA}"; then
+            echo "::error::the deploy command on luson-server failed"
+            exit 1
+          fi
