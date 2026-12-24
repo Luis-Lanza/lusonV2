@@ -23,7 +23,8 @@ The server runs Docker 29.10.2 with Compose v5.8.1 and Tailscale 1.106.6. There 
 Coolify and no image build on the server: the host has 1.9 GiB of RAM and a Celeron, so
 GitHub Actions builds the complete image (web bundle plus the four Go binaries) and
 publishes it to GHCR. The server only pulls an immutable tag and runs it with the
-`compose.yaml` already in this repository.
+`compose.yaml` of the deployed commit; `/usr/local/bin/luson-deploy` keeps the checkout
+at that commit.
 
 **Only Tailscale reaches the application.** The app port is published on the server's
 `tailscale0` address (`LUSON_BIND_ADDRESS=100.87.2.50`), never on `0.0.0.0` and never on
@@ -127,32 +128,77 @@ WantedBy=multi-user.target
 ```
 
 `docker compose down` without `--volumes` stops and removes the containers but keeps the
-named `pgdata` volume, so a restart never discards the database. The `luson-server`
+named `pgdata` volume, so a restart never discards the database. Because
+`/usr/local/bin/luson-deploy` checks out the deployed SHA before restarting the unit,
+the relative `-f compose.yaml` resolves to that commit's file. The `luson-server`
 account owns the checkout and the secrets directory and can reach the Docker socket; its
 only sudo privilege is the single line under "Host authorization" below.
 
 ## `/usr/local/bin/luson-deploy`
 
 `/usr/local/bin/luson-deploy` is the forced command of the CI key in
-`authorized_keys`. It accepts exactly one argument string, `deploy <sha>`, where `<sha>`
-is the full 40-character hexadecimal commit SHA of the verified run; anything else is
-refused with a non-zero exit before touching the deployment.
+`authorized_keys`. Its canonical source is `deploy/luson-deploy.sh` in this repository,
+a POSIX `/bin/sh` script installed on the host as `/usr/local/bin/luson-deploy`
+(`root:root`, mode `0755`). It accepts exactly one argument string, `deploy <sha>`,
+where `<sha>` is a full 40-character lowercase hexadecimal commit SHA; any other input
+is refused with exit `2` before touching the deployment.
+
+Its paths and parameters are environment variables with the production values as
+defaults:
+
+| Variable | Production default |
+| --- | --- |
+| `LUSON_DEPLOY_REPO` | `/home/luson-server/luson` |
+| `LUSON_DEPLOY_SECRETS_DIR` | `/home/luson-server/luson-secrets` |
+| `LUSON_DEPLOY_BACKUP_DIR` | `/home/luson-server/luson-backups` |
+| `LUSON_DEPLOY_GIT_REMOTE` | `origin` |
+| `LUSON_DEPLOY_IMAGE_REPO` | `ghcr.io/luis-lanza/lusonv2` |
+| `LUSON_DEPLOY_HEALTH_ATTEMPTS` | `45` |
+| `LUSON_DEPLOY_HEALTH_INTERVAL` | `2` |
+
+The defaults are what the host uses; overriding them lets the script run against a
+temporary repository and directory with stand-in commands on a test `PATH`.
 
 For an accepted SHA the script:
 
-1. pulls `ghcr.io/luis-lanza/lusonv2:<sha>` from GHCR;
-2. records the image of the previous `deploy.env` as the rollback target;
-3. writes `deploy.env` with `LUSON_IMAGE=ghcr.io/luis-lanza/lusonv2:<sha>` (mode `0600`);
-4. restarts the unit with `sudo /usr/bin/systemctl restart luson.service`;
-5. waits for the application healthcheck (`/usr/local/bin/server healthcheck` inside the
-   `app` container) to pass within the startup budget;
-6. if the new version does not become healthy, restores the previous image in
-   `deploy.env`, restarts the unit again and exits non-zero when it could not leave a
-   healthy version running.
+1. records the previous image from `deploy.env` and the previous checkout `HEAD`;
+2. if the target image `ghcr.io/luis-lanza/lusonv2:<sha>` differs from the previous
+   image, takes a pre-upgrade backup before touching the checkout, `deploy.env` or the
+   unit: with working directory `/home/luson-server/luson`,
+   `COMPOSE_ENV_FILES=/home/luson-server/luson-secrets/luson.env,/home/luson-server/luson-secrets/deploy.env`
+   and `./scripts/backup-database.sh --output /home/luson-server/luson-backups`, using
+   the version that is currently running and forwarding the printed path and SHA-256
+   to the log; if the backup fails, exits `1` without changing anything;
+3. if the checkout `HEAD` is not `<sha>`, synchronizes it: `git fetch --prune origin`,
+   then checks that `<sha>` is a commit and, when it is missing, runs
+   `git fetch origin <sha>`; a failed fetch or an absent commit aborts with exit `1`
+   leaving the checkout, `deploy.env` and the unit unchanged. With the commit present
+   it runs `git checkout --force --detach <sha>`; if the checkout fails it aborts with
+   exit `1` leaving the previous checkout. Every Compose operation uses
+   `-f /home/luson-server/luson/compose.yaml` from that commit;
+4. pulls the target image (`docker pull ghcr.io/luis-lanza/lusonv2:<sha>`) before
+   changing `deploy.env`; a failed pull restores the previous checkout and exits `1`
+   without changing `deploy.env`;
+5. writes `deploy.env` atomically with mode `0600` and
+   `LUSON_IMAGE=ghcr.io/luis-lanza/lusonv2:<sha>`;
+6. restarts the unit with `sudo /usr/bin/systemctl restart luson.service`;
+7. polls the application healthcheck (`/usr/local/bin/server healthcheck` inside the
+   `app` container) up to `45` times, `2` seconds apart, within the startup budget;
+8. if the new version does not become healthy, restores the previous image in
+   `deploy.env`, pulls that image, restores the previous checkout `HEAD`, restarts the
+   unit again and exits `1`.
 
-A deployment that leaves the new version healthy exits `0`; any refusal, failed pull,
-failed healthcheck or failed rollback exits non-zero. The script writes no secret to
-command arguments, the environment or its output.
+Redeploying the SHA that is already deployed is idempotent. When `deploy.env` already
+names that image and the checkout is already at that commit, it is a no-op that exits
+`0` with no backup, no pull, no restart and no rewrite of `deploy.env`. When the
+checkout is not at that commit (for example the server's checkout lagging behind the
+image), it synchronizes the checkout and restarts with the healthcheck, without a
+backup.
+
+A deployment that leaves the new version healthy exits `0`; any refusal, failed backup,
+failed fetch or checkout, failed pull, failed healthcheck or failed rollback exits
+non-zero. The script writes no secret to command arguments, the environment or its
+output.
 
 ## Host authorization
 
@@ -199,9 +245,9 @@ The job:
    `deploy <full 40-char push SHA>`;
 4. fails the job on any non-zero exit from that command.
 
-A `concurrency` group (`deploy-luson-server`, `cancel-in-progress: false`) makes two
-deploys wait instead of overlapping and never cancels a deploy in flight. No other
-secret is hardcoded in the workflow.
+A `concurrency` group (`deploy-luson-server`, `cancel-in-progress: false`) shared with
+the manual workflow makes two deploys wait instead of overlapping and never cancels a
+deploy in flight. No other secret is hardcoded in the workflow.
 
 The repository secrets to load (for example with `gh secret set`, never in the
 repository) are:
@@ -214,18 +260,56 @@ repository) are:
 | `SSH_KNOWN_HOSTS` | Pinned public host key line of the server for the default SSH port, verified out of band: `100.87.2.50 ssh-ed25519 AAAA...` |
 | `SERVER_IP` | `100.87.2.50` |
 
+## Manual deployment workflow
+
+`.github/workflows/deploy-manual.yml` is the on-demand workflow for redeploying or
+rebuilding a specific commit without a new push to `master`. It is triggered with
+`workflow_dispatch` and takes two inputs:
+
+| Input | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `sha` | required string | — | Full 40-character lowercase hexadecimal commit SHA to deploy |
+| `build` | boolean | `false` | Whether to build and publish the image for that SHA before deploying |
+
+A `sha` that is not 40 lowercase hexadecimal characters fails with an `::error::`
+message before anything else runs.
+
+With `build=false` the workflow logs in to GHCR with `GITHUB_TOKEN` and verifies that
+`ghcr.io/luis-lanza/lusonv2:<sha>` exists (`docker buildx imagetools inspect`); if it is
+missing, the workflow fails with a message that names `build=true`. Use `build=false`
+to redeploy an existing verified image: retrying a deployment that failed, or rolling
+back to a previously deployed SHA.
+
+With `build=true` the workflow checks out that SHA, builds the image from it and
+publishes it under the same tag. Use `build=true` when the image for that SHA is not in
+GHCR yet or needs to be rebuilt from the commit.
+
+In both cases the workflow joins the tailnet with the OAuth client (tagged `tag:ci`),
+then runs over SSH as `luson-server@${{ secrets.SERVER_IP }}` with
+`StrictHostKeyChecking=yes` and the same repository secrets as `deploy.yml`, executing
+exactly the forced command `deploy <sha>`. It requests `contents: read` and
+`packages: write`. Its `concurrency` group is `deploy-luson-server` with
+`cancel-in-progress: false`, the same group `deploy.yml` uses, so a manual deployment
+and an automatic one wait for each other rather than overlapping.
+
 ## Rollback
 
 A failed healthcheck is rolled back automatically by `/usr/local/bin/luson-deploy`. To
-go back to a commit that was healthy before, **deploy the previous SHA**: re-run the
-deploy workflow run of that commit (GitHub keeps its `head_sha`), or from an authorized
+go back to a commit that was healthy before, **deploy the previous SHA**: run the manual
+workflow `.github/workflows/deploy-manual.yml` with that `sha` and `build=false` (the
+image of a previously deployed commit is already in GHCR), or from an authorized
 tailnet machine run `ssh luson-server@100.87.2.50 deploy <previous-sha>`, which goes
-through the same forced command and health gate.
+through the same forced command and health gate. Redeploying a previous SHA also
+switches the checkout back to that commit, so Compose runs that commit's `compose.yaml`
+again.
 
 If the newer image applied a migration, an older image refuses to start against that
-database: restore the backup taken **before** the upgrade and then deploy the matching
-image, exactly as [the downgrade rule and backup procedure](local-deployment.md#backup-and-restore)
-state. That is why one backup is taken before every upgrade.
+database: restore the pre-upgrade backup taken automatically by the deploy before the
+upgrade (or a daily timer backup from before the upgrade, if it covers the version to
+return to) and then deploy the image built from the same commit as that backup, exactly
+as [the downgrade rule and backup procedure](local-deployment.md#backup-and-restore)
+state. That is why the deploy takes a backup with the running version before every
+upgrade that changes the image.
 
 ## Backup and its schedule
 
@@ -247,7 +331,9 @@ at 07:30 UTC (03:30 in La Paz), and keeps the rotation policy in
 [the local deployment guide](local-deployment.md#retention-the-operators-policy-never-a-default-action):
 the two most recent backups on the host, at least one copy off the host, and deletion of
 dumps older than the chosen window only after verifying that the newest one restores.
-One backup is taken manually before every upgrade.
+`/usr/local/bin/luson-deploy` takes a pre-upgrade backup automatically whenever it
+switches images (see its step list above); the daily timer and the manual command remain
+available for backups taken outside a deployment.
 
 ## First installation
 
