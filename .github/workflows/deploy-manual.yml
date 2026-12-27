@@ -3,9 +3,10 @@ name: deploy-manual
 # On-demand production deployment (docs/deployment-server.md). Unlike deploy.yml,
 # which deploys the commit verify just tested, this workflow lets an operator
 # deploy an explicit commit SHA by hand: verify it exists in GHCR (`build=false`),
-# or check that SHA out, build and push its image first (`build=true`), then ask
-# luson-server to deploy it over SSH. It shares the deploy-luson-server lock with
-# deploy.yml so the two can never overlap.
+# or check that SHA out, build and push its image first (`build=true`), then pull
+# the image on the runner and stream it to luson-server over SSH for it to load and
+# deploy. It shares the deploy-luson-server lock with deploy.yml so the two can
+# never overlap.
 on:
   workflow_dispatch:
     inputs:
@@ -36,8 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      # The server's forced command only accepts deploy <40 lowercase hex sha>, so
-      # reject a malformed dispatch before touching GHCR, the tailnet or the host.
+      # The server's forced command only accepts deploy-stream <40 lowercase hex sha>
+      # (and deploy <sha>), so reject a malformed dispatch before touching GHCR, the
+      # tailnet or the host.
       - name: validate the dispatched commit SHA
         env:
           DEPLOY_SHA: ${{ inputs.sha }}
@@ -107,12 +109,17 @@ jobs:
           oauth-secret: ${{ secrets.TS_OAUTH_CLIENT_SECRET }}
           tags: tag:ci
 
-      # The SSH key and the pinned known_hosts come from the repository secrets and
-      # are written to a private temporary directory, never to the checkout or the
-      # job log. StrictHostKeyChecking=yes with that file refuses an unknown or
-      # changed host key; the remote command string is exactly `deploy <sha>`, and
-      # the server's forced command is what actually runs. A non-zero exit from it
-      # fails this step and the job.
+      # This step runs after imagetools inspect (build=false) or build and push
+      # (build=true), so the image exists in GHCR before the runner pulls it. The
+      # server's outbound path to GHCR is slow, so the runner pulls the image into
+      # its own daemon and streams it over the SSH tunnel instead of asking the
+      # server to pull it. The SSH key and the pinned known_hosts come from the
+      # repository secrets and are written to a private temporary directory, never
+      # to the checkout or the job log. StrictHostKeyChecking=yes with that file
+      # refuses an unknown or changed host key; the remote command string is exactly
+      # `deploy-stream <sha>`, and the server's forced command is what actually
+      # runs. pipefail makes a failure of any part of the pipe fail this step, which
+      # prints the ::error:: line and exits non-zero.
       - name: deploy the dispatched commit over SSH
         env:
           DEPLOY_SHA: ${{ inputs.sha }}
@@ -131,18 +138,20 @@ jobs:
             echo "::error::the deploy command takes the full 40-character lowercase hexadecimal commit SHA"
             exit 1
           fi
+          IMAGE="ghcr.io/luis-lanza/lusonv2:${DEPLOY_SHA}"
+          docker pull "ghcr.io/luis-lanza/lusonv2:${DEPLOY_SHA}"
           tmp=$(mktemp -d)
           trap 'rm -rf "${tmp}"' EXIT HUP INT TERM
           umask 077
           printf '%s\n' "${SSH_PRIVATE_KEY}" >"${tmp}/id_deploy"
           printf '%s\n' "${SSH_KNOWN_HOSTS}" >"${tmp}/known_hosts"
-          if ! ssh -i "${tmp}/id_deploy" \
+          if ! docker save "$IMAGE" | gzip -1 | ssh -i "${tmp}/id_deploy" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="${tmp}/known_hosts" \
             -o ConnectTimeout=30 \
-            "luson-server@${SERVER_IP}" deploy "${DEPLOY_SHA}"; then
+            "luson-server@${SERVER_IP}" deploy-stream "${DEPLOY_SHA}"; then
             echo "::error::the deploy command on luson-server failed"
             exit 1
           fi

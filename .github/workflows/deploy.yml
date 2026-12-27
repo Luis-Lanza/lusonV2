@@ -2,9 +2,10 @@ name: deploy
 
 # Production deployment (docs/deployment-server.md). After the existing `verify`
 # workflow finishes green for a push to master, build the image from that exact
-# commit, push it to GHCR tagged with the commit SHA, join the tailnet and ask
-# luson-server to deploy that SHA. verify.yml is not a reusable workflow, so this
-# is triggered by the completion of a verify run rather than by a job dependency.
+# commit, push it to GHCR tagged with the commit SHA, join the tailnet and stream
+# that image to luson-server so it loads and deploys that SHA. verify.yml is not a
+# reusable workflow, so this is triggered by the completion of a verify run rather
+# than by a job dependency.
 on:
   workflow_run:
     workflows: [verify]
@@ -71,12 +72,15 @@ jobs:
           oauth-secret: ${{ secrets.TS_OAUTH_CLIENT_SECRET }}
           tags: tag:ci
 
-      # The SSH key and the pinned known_hosts come from the repository secrets and
-      # are written to a private temporary directory, never to the checkout or the
-      # job log. StrictHostKeyChecking=yes with that file refuses an unknown or
-      # changed host key; the remote command string is exactly `deploy <sha>`, and
-      # the server's forced command is what actually runs. A non-zero exit from it
-      # fails this step and the job.
+      # The server's outbound path to GHCR is slow, so the runner pulls the image
+      # into its own daemon and streams it over the SSH tunnel instead of asking
+      # the server to pull it. The SSH key and the pinned known_hosts come from the
+      # repository secrets and are written to a private temporary directory, never
+      # to the checkout or the job log. StrictHostKeyChecking=yes with that file
+      # refuses an unknown or changed host key; the remote command string is exactly
+      # `deploy-stream <sha>`, and the server's forced command is what actually
+      # runs. pipefail makes a failure of any part of the pipe fail this step, which
+      # prints the ::error:: line and exits non-zero.
       - name: deploy the verified commit over SSH
         env:
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -95,18 +99,20 @@ jobs:
             echo "::error::the deploy command takes the full 40-character commit SHA"
             exit 1
           fi
+          IMAGE="ghcr.io/luis-lanza/lusonv2:${DEPLOY_SHA}"
+          docker pull "ghcr.io/luis-lanza/lusonv2:${DEPLOY_SHA}"
           tmp=$(mktemp -d)
           trap 'rm -rf "${tmp}"' EXIT HUP INT TERM
           umask 077
           printf '%s\n' "${SSH_PRIVATE_KEY}" >"${tmp}/id_deploy"
           printf '%s\n' "${SSH_KNOWN_HOSTS}" >"${tmp}/known_hosts"
-          if ! ssh -i "${tmp}/id_deploy" \
+          if ! docker save "$IMAGE" | gzip -1 | ssh -i "${tmp}/id_deploy" \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="${tmp}/known_hosts" \
             -o ConnectTimeout=30 \
-            "luson-server@${SERVER_IP}" deploy "${DEPLOY_SHA}"; then
+            "luson-server@${SERVER_IP}" deploy-stream "${DEPLOY_SHA}"; then
             echo "::error::the deploy command on luson-server failed"
             exit 1
           fi

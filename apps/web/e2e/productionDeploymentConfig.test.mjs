@@ -116,6 +116,10 @@ test('compose refuses to resolve without LUSON_HTTPS_PORT', () => {
 });
 
 const workflow = readFileSync(path.join(repoRoot, '.github/workflows/deploy.yml'), 'utf8');
+const manualWorkflow = readFileSync(
+  path.join(repoRoot, '.github/workflows/deploy-manual.yml'),
+  'utf8',
+);
 
 test('deploy workflow triggers after verify completes on master with the expected permissions and concurrency', () => {
   assert.match(
@@ -135,11 +139,18 @@ test('deploy workflow triggers after verify completes on master with the expecte
   );
 });
 
-test('deploy workflow pins the host key and runs the forced deploy command over SSH', () => {
+test('deploy workflow pins the host key and streams the image with deploy-stream over SSH', () => {
   assert.match(workflow, /StrictHostKeyChecking=yes/);
   assert.match(workflow, /UserKnownHostsFile=/);
   assert.doesNotMatch(workflow, /StrictHostKeyChecking=no/);
+  assert.match(workflow, /-o IdentitiesOnly=yes/);
+  assert.match(workflow, /-o BatchMode=yes/);
+  assert.match(workflow, /-o ConnectTimeout=30/);
   assert.match(
+    workflow,
+    /luson-server@\$\{SERVER_IP\}" deploy-stream "\$\{DEPLOY_SHA\}"/,
+  );
+  assert.doesNotMatch(
     workflow,
     /luson-server@\$\{SERVER_IP\}" deploy "\$\{DEPLOY_SHA\}"/,
   );
@@ -148,6 +159,44 @@ test('deploy workflow pins the host key and runs the forced deploy command over 
     /DEPLOY_SHA:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\}\}/,
   );
   assert.match(workflow, /"\$\{#DEPLOY_SHA\}" -ne 40/);
+});
+
+test('deploy and manual workflows stream the saved image with gzip and deploy-stream under pipefail', () => {
+  for (const [name, text] of [
+    ['deploy.yml', workflow],
+    ['deploy-manual.yml', manualWorkflow],
+  ]) {
+    assert.match(
+      text,
+      /set -euo pipefail/,
+      `${name} must run the streaming pipe under set -euo pipefail`,
+    );
+    assert.match(
+      text,
+      /docker pull "ghcr\.io\/luis-lanza\/lusonv2:\$\{DEPLOY_SHA\}"/,
+      `${name} must pull the image on the runner`,
+    );
+    assert.match(
+      text,
+      /docker save "\$IMAGE" \| gzip -1 \| ssh/,
+      `${name} must save the image with gzip and stream it over ssh`,
+    );
+    assert.match(
+      text,
+      /luson-server@\$\{SERVER_IP\}" deploy-stream "\$\{DEPLOY_SHA\}"/,
+      `${name} must send the image with deploy-stream <sha>`,
+    );
+    assert.doesNotMatch(
+      text,
+      /luson-server@\$\{SERVER_IP\}" deploy "\$\{DEPLOY_SHA\}"/,
+      `${name} must not ask the server to run deploy <sha>`,
+    );
+    assert.match(
+      text,
+      /::error::the deploy command on luson-server failed/,
+      `${name} must report a failed deploy over ssh`,
+    );
+  }
 });
 
 test('deploy workflow pushes the GHCR image tagged by verified commit SHA with Tailscale OAuth', () => {
@@ -201,4 +250,11 @@ test('deployment docs pin the bare host known_hosts form and list only forwarded
     docs,
     /LUSON_STARTUP_TIMEOUT_SECONDS[\s\S]{0,200}?documented in `docs\/local-deployment\.md`[\s\S]{0,200}?not forward[\s\S]{0,200}?default applies/,
   );
+});
+
+test('deployment docs document deploy-stream and why the workflows stream the image', () => {
+  assert.match(docs, /`deploy-stream <sha>`/);
+  assert.match(docs, /stdin/);
+  assert.match(docs, /docker load/);
+  assert.match(docs, /~20 KB\/s/);
 });

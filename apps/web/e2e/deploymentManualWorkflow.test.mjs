@@ -121,15 +121,52 @@ test('manual deploy workflow joins the tailnet with OAuth and runs the forced de
   assert.match(manual, /StrictHostKeyChecking=yes/);
   assert.doesNotMatch(manual, /StrictHostKeyChecking=no/);
   assert.match(manual, /UserKnownHostsFile=/);
+  assert.match(manual, /-o IdentitiesOnly=yes/);
+  assert.match(manual, /-o BatchMode=yes/);
+  assert.match(manual, /-o ConnectTimeout=30/);
+  assert.match(manual, /set -euo pipefail/);
   assert.match(
     manual,
-    /luson-server@\$\{SERVER_IP\}" deploy "\$\{DEPLOY_SHA\}"/,
-    'the remote command must be the server forced command deploy <sha>',
+    /docker pull "ghcr\.io\/luis-lanza\/lusonv2:\$\{DEPLOY_SHA\}"/,
+    'the runner must pull the image into its own daemon',
   );
+  assert.match(
+    manual,
+    /docker save "\$IMAGE" \| gzip -1 \| ssh/,
+    'the runner must stream the saved image to the server over ssh',
+  );
+  assert.match(
+    manual,
+    /luson-server@\$\{SERVER_IP\}" deploy-stream "\$\{DEPLOY_SHA\}"/,
+    'the remote command must be the server forced command deploy-stream <sha>',
+  );
+  assert.doesNotMatch(
+    manual,
+    /luson-server@\$\{SERVER_IP\}" deploy "\$\{DEPLOY_SHA\}"/,
+    'the manual workflow must not ask the server to run deploy <sha>',
+  );
+  assert.match(manual, /::error::the deploy command on luson-server failed/);
   assert.match(manual, /SSH_PRIVATE_KEY:\s*\$\{\{\s*secrets\.SSH_PRIVATE_KEY\s*\}\}/);
   assert.match(manual, /SSH_KNOWN_HOSTS:\s*\$\{\{\s*secrets\.SSH_KNOWN_HOSTS\s*\}\}/);
   assert.match(manual, /SERVER_IP:\s*\$\{\{\s*secrets\.SERVER_IP\s*\}\}/);
   assert.doesNotMatch(manual, /100\.87\.2\.50/, 'the server IP must come from the secret, never be hardcoded');
+});
+
+test('manual deploy workflow pulls the image on the runner after verifying or building it', () => {
+  const inspect = manual.indexOf('docker buildx imagetools inspect');
+  const build = manual.indexOf('uses: docker/build-push-action@v6');
+  const pull = manual.indexOf('docker pull "ghcr.io/luis-lanza/lusonv2:${DEPLOY_SHA}"');
+  assert.ok(inspect >= 0, 'deploy-manual.yml must verify the image with imagetools inspect');
+  assert.ok(build >= 0, 'deploy-manual.yml must build and push the image when build is true');
+  assert.ok(pull >= 0, 'deploy-manual.yml must pull the image on the runner');
+  assert.ok(
+    pull > inspect,
+    'with build=false the runner pull must happen after imagetools inspect succeeds',
+  );
+  assert.ok(
+    pull > build,
+    'with build=true the runner pull must happen after build and push',
+  );
 });
 
 test('verify and deploy keep their trigger, concurrency and forced-command contracts', () => {
@@ -150,6 +187,14 @@ test('verify and deploy keep their trigger, concurrency and forced-command contr
   );
   assert.match(deploy, /StrictHostKeyChecking=yes/);
   assert.doesNotMatch(deploy, /StrictHostKeyChecking=no/);
-  assert.match(deploy, /luson-server@\$\{SERVER_IP\}" deploy "\$\{DEPLOY_SHA\}"/);
+  assert.match(deploy, /-o IdentitiesOnly=yes/);
+  assert.match(deploy, /-o BatchMode=yes/);
+  assert.match(deploy, /-o ConnectTimeout=30/);
+  assert.match(deploy, /set -euo pipefail/);
+  assert.match(deploy, /docker pull "ghcr\.io\/luis-lanza\/lusonv2:\$\{DEPLOY_SHA\}"/);
+  assert.match(deploy, /docker save "\$IMAGE" \| gzip -1 \| ssh/);
+  assert.match(deploy, /luson-server@\$\{SERVER_IP\}" deploy-stream "\$\{DEPLOY_SHA\}"/);
+  assert.doesNotMatch(deploy, /luson-server@\$\{SERVER_IP\}" deploy "\$\{DEPLOY_SHA\}"/);
+  assert.match(deploy, /::error::the deploy command on luson-server failed/);
   assert.match(deploy, /DEPLOY_SHA:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\}\}/);
 });
