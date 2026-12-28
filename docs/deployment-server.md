@@ -2,9 +2,9 @@
 
 This page documents the real deployment of the company's system on the Debian host
 `luson-server`: reachable **only** through the Tailscale tailnet `taildc0df1.ts.net`,
-with the image built by GitHub Actions and published to GHCR, and the deployment
-triggered over SSH from Actions. The local trial stays exactly as
-[the local deployment guide](local-deployment.md) describes it.
+with the image built by GitHub Actions and published to GHCR, and the production
+deployment run manually from an operator laptop over the tailnet. The local trial stays
+exactly as [the local deployment guide](local-deployment.md) describes it.
 
 ## Topology and requirements
 
@@ -18,15 +18,16 @@ triggered over SSH from Actions. The local trial stays exactly as
 | Private secrets directory | `/home/luson-server/luson-secrets`, mode `0700`, files mode `0600` owned by uid `1000` |
 | Systemd unit | `luson.service` |
 | Forced deploy command | `/usr/local/bin/luson-deploy` |
+| Laptop deploy script | `deploy/deploy-from-laptop.sh` |
 
 The server runs Docker 29.10.2 with Compose v5.8.1 and Tailscale 1.106.6. There is no
 Coolify and no image build on the server: the host has 1.9 GiB of RAM and a Celeron, so
 GitHub Actions builds the complete image (web bundle plus the four Go binaries) and
 publishes it to GHCR. The server only runs an immutable tag with the `compose.yaml` of
 the deployed commit; `/usr/local/bin/luson-deploy` keeps the checkout at that commit.
-The workflows pull the image on the GitHub runner and stream it to the server, because
-the server's outbound connection to GHCR is ~20 KB/s while the runner reaches GHCR
-quickly.
+GitHub Actions does not deploy: an operator with a laptop pulls the image from GHCR at
+the laptop's own speed (~5 MB/s) and streams it to the server over the tailnet, because
+the server's outbound connection to GHCR is ~20 KB/s.
 
 **Only Tailscale reaches the application.** The app port is published on the server's
 `tailscale0` address (`LUSON_BIND_ADDRESS=100.87.2.50`), never on `0.0.0.0` and never on
@@ -138,7 +139,7 @@ only sudo privilege is the single line under "Host authorization" below.
 
 ## `/usr/local/bin/luson-deploy`
 
-`/usr/local/bin/luson-deploy` is the forced command of the CI key in
+`/usr/local/bin/luson-deploy` is the forced command of the deployment key in
 `authorized_keys`. Its canonical source is `deploy/luson-deploy.sh` in this repository,
 a POSIX `/bin/sh` script installed on the host as `/usr/local/bin/luson-deploy`
 (`root:root`, mode `0755`). It accepts exactly two argument strings, `deploy <sha>` and
@@ -153,10 +154,12 @@ daemon and then requires `ghcr.io/luis-lanza/lusonv2:<sha>` to exist locally wit
 touching the checkout, `deploy.env` or the unit. The stream is always consumed, also
 when the deploy turns out to be a no-op. After loading, `deploy-stream` follows the
 same flow as `deploy` except that it never runs `docker pull` for the target image
-because the image is already in the local daemon. It is what the workflows use: the
-server's outbound path to GHCR is ~20 KB/s, so a 33 MB `docker pull` on the host does
-not fit in the workflow timeout, while the runner reaches GHCR quickly and sends the
-image over the tailnet SSH tunnel.
+because the image is already in the local daemon. It is the subcommand the laptop
+script `deploy/deploy-from-laptop.sh` invokes: the laptop pulls the image from GHCR and
+streams it to the server, because the server's outbound path to GHCR is ~20 KB/s while
+a 33 MB `docker pull` on the host is slow and a laptop reaches GHCR quickly.
+`deploy <sha>` remains the alternative path that pulls the image on the server itself
+(slow, ~20 KB/s).
 
 Its paths and parameters are environment variables with the production values as
 defaults:
@@ -219,16 +222,19 @@ output.
 
 ## Host authorization
 
-The CI key is authorized only for the forced command, with forwarding and a shell
-disabled:
+The deployment key is authorized only for the forced command, with forwarding and a
+shell disabled:
 
 ```text
-restrict,command="/usr/local/bin/luson-deploy" ssh-ed25519 <CI public key> ci-deploy@lusonv2
+restrict,command="/usr/local/bin/luson-deploy" ssh-ed25519 <deployment public key> deploy@lusonv2
 ```
 
-The matching private key is the GitHub secret `SSH_PRIVATE_KEY`; it is used for
-deploying only, never for cloning or pushing the repository (the server's checkout uses
-the separate read-only deploy key `~/.ssh/luson_deploy`).
+The matching private key stays on the operator laptop; it is used for deploying only,
+never for cloning or pushing the repository (the server's checkout uses the separate
+read-only deploy key `~/.ssh/luson_deploy`).
+
+The server's public host key is pinned out of band for the default SSH port:
+`100.87.2.50 ssh-ed25519 AAAA...`.
 
 The single sudoers line, in `/etc/sudoers.d/luson-deploy` (mode `0440`, checked with
 `visudo -cf`), is exactly:
@@ -239,96 +245,84 @@ luson-server ALL=(root) NOPASSWD: /usr/bin/systemctl restart luson.service
 
 No other privilege is granted to the deployment account.
 
-## GitHub Actions deployment
+## GitHub Actions image publishing
 
-`.github/workflows/deploy.yml` drives the whole path. It runs **only on `master`**, and
-only after the repository's existing `verify` workflow finishes successfully for a push
-(`workflow_run`, because `verify.yml` is not a reusable workflow). It checks out
-`github.event.workflow_run.head_sha`, so the image is built from the exact commit that
-was verified rather than from a branch tip that may have moved.
+`.github/workflows/deploy.yml` publishes the production image. It runs **only on
+`master`**, and only after the repository's existing `verify` workflow finishes
+successfully for a push (`workflow_run`, because `verify.yml` is not a reusable
+workflow). It checks out `github.event.workflow_run.head_sha`, so the image is built
+from the exact commit that was verified rather than from a branch tip that may have
+moved.
 
-The job:
+The job runs with `contents: read`, `packages: write` and `timeout-minutes: 30`, and:
 
-1. builds the image from that commit and pushes it with `docker/build-push-action` to
-   `ghcr.io/luis-lanza/lusonv2:${{ github.event.workflow_run.head_sha }}` using the
-   workflow token (`contents: read`, `packages: write` in the workflow permissions);
-2. joins the tailnet with `tailscale/github-action@v3` and the OAuth client
-   (`TS_OAUTH_CLIENT_ID` / `TS_OAUTH_CLIENT_SECRET`), tagged `tag:ci` — a short-lived
-   identity, not a 90-day auth key;
-3. pulls the image into the runner's own daemon
-   (`docker pull "ghcr.io/luis-lanza/lusonv2:<full 40-char push SHA>"`), because the
-   server's outbound path to GHCR is ~20 KB/s while the runner reaches GHCR quickly;
-4. writes the private key and the pinned `known_hosts` from the secrets to a private
-   temporary directory, and runs over SSH as `luson-server@${{ secrets.SERVER_IP }}`
-   with `IdentitiesOnly=yes`, `BatchMode=yes`, `ConnectTimeout=30`,
-   `StrictHostKeyChecking=yes` and `UserKnownHostsFile` pointing at that file
-   (`StrictHostKeyChecking=no` is never used), streaming the saved image with
-   `docker save "$IMAGE" | gzip -1 | ssh ... deploy-stream <full 40-char push SHA>`
-   under `set -euo pipefail`; the forced command on the server loads the image and
-   deploys that SHA;
-5. fails the job with `::error::the deploy command on luson-server failed` on any
-   non-zero exit from the pipe or SSH.
+1. checks out the verified commit;
+2. logs in to GHCR with the workflow token (`GITHUB_TOKEN`);
+3. sets up buildx;
+4. builds the image and pushes it with `docker/build-push-action` to
+   `ghcr.io/luis-lanza/lusonv2:${{ github.event.workflow_run.head_sha }}`.
 
-A `concurrency` group (`deploy-luson-server`, `cancel-in-progress: false`) shared with
-the manual workflow makes two deploys wait instead of overlapping and never cancels a
-deploy in flight. No other secret is hardcoded in the workflow.
+The job does **not** deploy: publishing the image to GHCR is all GitHub Actions does.
+There is no separate manual GitHub Actions workflow; production deploys always run
+from the operator laptop.
 
-The repository secrets to load (for example with `gh secret set`, never in the
-repository) are:
+## Manual production deploy from the laptop
 
-| Secret | Value |
-| --- | --- |
-| `TS_OAUTH_CLIENT_ID` | Tailscale OAuth client id with permission to tag `tag:ci` |
-| `TS_OAUTH_CLIENT_SECRET` | Matching OAuth client secret |
-| `SSH_PRIVATE_KEY` | Private key matching the `authorized_keys` line above |
-| `SSH_KNOWN_HOSTS` | Pinned public host key line of the server for the default SSH port, verified out of band: `100.87.2.50 ssh-ed25519 AAAA...` |
-| `SERVER_IP` | `100.87.2.50` |
+The production path is:
 
-## Manual deployment workflow
+**merge to `master` → `verify` → `deploy.yml` publishes the image in GHCR → a person
+with the laptop runs `sh deploy/deploy-from-laptop.sh <sha>`.**
 
-`.github/workflows/deploy-manual.yml` is the on-demand workflow for redeploying or
-rebuilding a specific commit without a new push to `master`. It is triggered with
-`workflow_dispatch` and takes two inputs:
+Prerequisites on the laptop:
 
-| Input | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `sha` | required string | — | Full 40-character lowercase hexadecimal commit SHA to deploy |
-| `build` | boolean | `false` | Whether to build and publish the image for that SHA before deploying |
+- `docker login ghcr.io` with a GitHub token that has the `read:packages` scope, so the
+  laptop can pull the published image from GHCR;
+- SSH access to `luson-server@100.87.2.50` through the tailnet with a key authorized for
+  the forced command above.
 
-A `sha` that is not 40 lowercase hexadecimal characters fails with an `::error::`
-message before anything else runs.
+`sh deploy/deploy-from-laptop.sh <sha>` takes a full 40-character lowercase hexadecimal
+commit SHA whose image is already published in GHCR for that commit. The script pulls
+`ghcr.io/luis-lanza/lusonv2:<sha>` on the laptop and streams it with
+`docker save "$IMAGE" | gzip -1` over SSH to `luson-server@100.87.2.50`, where the
+server's `deploy-stream <sha>` subcommand loads it (`docker load`) and then performs the
+deployment: pre-upgrade backup, checkout synchronization to `<sha>`, atomic `deploy.env`
+written with mode `0600`, restart of `luson.service`, and healthcheck with automatic
+rollback if the new version does not become healthy. `LUSON_IMAGE_REPO` overrides the
+image repository and `LUSON_DEPLOY_HOST` overrides the SSH host when testing the script
+with stand-in commands.
 
-With `build=false` the workflow logs in to GHCR with `GITHUB_TOKEN` and verifies that
-`ghcr.io/luis-lanza/lusonv2:<sha>` exists (`docker buildx imagetools inspect`); if it is
-missing, the workflow fails with a message that names `build=true`. Use `build=false`
-to redeploy an existing verified image: retrying a deployment that failed, or rolling
-back to a previously deployed SHA.
+`deploy <sha>` remains the alternative that asks the server to pull the image itself
+from GHCR; it is slow (~20 KB/s from the server) and goes through the same forced
+command and health gate. `deploy-stream <sha>` is the subcommand the laptop script
+invokes, reading the image archive from stdin.
 
-With `build=true` the workflow checks out that SHA, builds the image from it and
-publishes it under the same tag. Use `build=true` when the image for that SHA is not in
-GHCR yet or needs to be rebuilt from the commit.
+## Checking the running version and health
 
-In both cases, after the image exists in GHCR (verified by `build=false` or built and
-pushed by `build=true`), the workflow joins the tailnet with the OAuth client (tagged
-`tag:ci`), pulls the image into the runner's daemon and streams it over SSH as
-`luson-server@${{ secrets.SERVER_IP }}` with `StrictHostKeyChecking=yes` and the same
-repository secrets as `deploy.yml`, executing exactly the forced command
-`deploy-stream <sha>` with `docker save "$IMAGE" | gzip -1` under
-`set -euo pipefail`. The server's outbound path to GHCR is ~20 KB/s, so streaming the
-image from the runner avoids the server pull; a failed pipe or SSH exit prints
-`::error::the deploy command on luson-server failed` and fails the job. It requests
-`contents: read` and `packages: write`. Its `concurrency` group is
-`deploy-luson-server` with `cancel-in-progress: false`, the same group `deploy.yml`
-uses, so a manual deployment and an automatic one wait for each other rather than
-overlapping.
+To see which image and commit are running on the server, inspect `deploy.env` for
+`LUSON_IMAGE` in `/home/luson-server/luson-secrets/deploy.env` (the immutable image tag
+of the deployed commit) and the checkout HEAD:
+
+```sh
+grep '^LUSON_IMAGE=' /home/luson-server/luson-secrets/deploy.env
+git -C /home/luson-server/luson rev-parse HEAD
+```
+
+Both should name the same commit SHA. To confirm health, check the containers with
+`docker ps` (the `app` and `db` containers should be up and healthy) and the HTTPS
+origin, which should answer with HTTPS 200:
+
+```sh
+docker ps
+curl -fsS -o /dev/null -w '%{http_code}\n' https://luson-server.taildc0df1.ts.net/
+```
 
 ## Rollback
 
 A failed healthcheck is rolled back automatically by `/usr/local/bin/luson-deploy`. To
-go back to a commit that was healthy before, **deploy the previous SHA**: run the manual
-workflow `.github/workflows/deploy-manual.yml` with that `sha` and `build=false` (the
-image of a previously deployed commit is already in GHCR), or from an authorized
-tailnet machine run `ssh luson-server@100.87.2.50 deploy <previous-sha>`, which goes
+go back to a commit that was healthy before, **deploy the previous SHA**: from the
+laptop run `sh deploy/deploy-from-laptop.sh <previous-sha>` (the image of a previously
+deployed commit is already in GHCR), or from an authorized tailnet machine run
+`ssh luson-server@100.87.2.50 deploy <previous-sha>` (slow, ~20 KB/s), which goes
 through the same forced command and health gate. Redeploying a previous SHA also
 switches the checkout back to that commit, so Compose runs that commit's `compose.yaml`
 again.
