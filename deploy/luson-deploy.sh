@@ -1,6 +1,7 @@
 #!/bin/sh
 # Canonical source of /usr/local/bin/luson-deploy, the forced command for the
-# GitHub Actions production deploy. Accepts exactly "deploy <40 lowercase hex>".
+# GitHub Actions production deploy. Accepts exactly "deploy <40 lowercase hex>"
+# or "deploy-stream <40 lowercase hex>" (the latter loads the image from stdin).
 set -eu
 
 REPO=${LUSON_DEPLOY_REPO:-/home/luson-server/luson}
@@ -15,19 +16,40 @@ DEPLOY_ENV=$SECRETS_DIR/deploy.env
 LUSON_ENV=$SECRETS_DIR/luson.env
 
 CMD=${SSH_ORIGINAL_COMMAND:-}
+MODE=""
 SHA=""
 case "$CMD" in
-  'deploy '*) SHA=${CMD#deploy } ;;
+  'deploy-stream '*)
+    MODE=deploy-stream
+    SHA=${CMD#deploy-stream }
+    ;;
+  'deploy '*)
+    MODE=deploy
+    SHA=${CMD#deploy }
+    ;;
 esac
 case "$SHA" in
   ''|*[!0-9a-f]*) echo "luson-deploy: refused command" >&2; exit 2 ;;
 esac
-if [ "${#SHA}" -ne 40 ]; then
+if [ "$MODE" = "" ] || [ "${#SHA}" -ne 40 ]; then
   echo "luson-deploy: refused command" >&2
   exit 2
 fi
 
 IMAGE=$IMAGE_REPO:$SHA
+
+if [ "$MODE" = "deploy-stream" ]; then
+  if ! docker load; then
+    cat >/dev/null 2>&1 || true
+    echo "luson-deploy: loading image failed" >&2
+    exit 1
+  fi
+  if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    cat >/dev/null 2>&1 || true
+    echo "luson-deploy: loading image failed" >&2
+    exit 1
+  fi
+fi
 
 prev_image=""
 if [ -f "$DEPLOY_ENV" ]; then
@@ -125,11 +147,13 @@ fi
 sync_checkout
 
 if [ "$same_image" -eq 0 ]; then
-  echo "luson-deploy: pulling $IMAGE"
-  if ! docker pull "$IMAGE"; then
-    echo "luson-deploy: pull failed" >&2
-    restore_checkout
-    exit 1
+  if [ "$MODE" = "deploy" ]; then
+    echo "luson-deploy: pulling $IMAGE"
+    if ! docker pull "$IMAGE"; then
+      echo "luson-deploy: pull failed" >&2
+      restore_checkout
+      exit 1
+    fi
   fi
   if ! write_deploy_env "$IMAGE"; then
     echo "luson-deploy: writing deploy.env failed" >&2

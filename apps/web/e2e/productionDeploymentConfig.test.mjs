@@ -117,7 +117,7 @@ test('compose refuses to resolve without LUSON_HTTPS_PORT', () => {
 
 const workflow = readFileSync(path.join(repoRoot, '.github/workflows/deploy.yml'), 'utf8');
 
-test('deploy workflow triggers after verify completes on master with the expected permissions and concurrency', () => {
+test('deploy workflow triggers after verify completes on master with the expected permissions and no deploy lock', () => {
   assert.match(
     workflow,
     /^on:\s*\n\s*workflow_run:\s*\n\s*workflows:\s*\[verify\]\s*\n\s*types:\s*\[completed\]\s*\n\s*branches:\s*\[master\]/m,
@@ -125,43 +125,41 @@ test('deploy workflow triggers after verify completes on master with the expecte
   assert.match(workflow, /^permissions:\s*$/m);
   assert.match(workflow, /^\s+contents:\s*read\s*$/m);
   assert.match(workflow, /^\s+packages:\s*write\s*$/m);
+  assert.match(workflow, /^\s+timeout-minutes:\s*30\s*$/m);
+  assert.doesNotMatch(workflow, /^concurrency:\s*$/m);
   assert.match(
     workflow,
-    /^concurrency:\s*\n\s*group:\s*deploy-luson-server\s*\n\s*cancel-in-progress:\s*false\s*$/m,
-  );
-  assert.match(
-    workflow,
-    /github\.event\.workflow_run\.conclusion == 'success'[\s\S]*?github\.event\.workflow_run\.head_branch == 'master'/,
+    /github\.event\.workflow_run\.conclusion == 'success'[\s\S]*?github\.event\.workflow_run\.event == 'push'[\s\S]*?github\.event\.workflow_run\.head_branch == 'master'/,
   );
 });
 
-test('deploy workflow pins the host key and runs the forced deploy command over SSH', () => {
-  assert.match(workflow, /StrictHostKeyChecking=yes/);
-  assert.match(workflow, /UserKnownHostsFile=/);
-  assert.doesNotMatch(workflow, /StrictHostKeyChecking=no/);
-  assert.match(
-    workflow,
-    /luson-server@\$\{SERVER_IP\}" deploy "\$\{DEPLOY_SHA\}"/,
-  );
-  assert.match(
-    workflow,
-    /DEPLOY_SHA:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\}\}/,
-  );
-  assert.match(workflow, /"\$\{#DEPLOY_SHA\}" -ne 40/);
+test('deploy workflow only builds and publishes the image and never deploys over tailnet or SSH', () => {
+  assert.doesNotMatch(workflow, /tailnet/i);
+  assert.doesNotMatch(workflow, /tailscale/i);
+  assert.doesNotMatch(workflow, /ssh/i);
+  assert.doesNotMatch(workflow, /TS_OAUTH_CLIENT_ID/);
+  assert.doesNotMatch(workflow, /TS_OAUTH_CLIENT_SECRET/);
+  assert.doesNotMatch(workflow, /SERVER_IP/);
+  assert.doesNotMatch(workflow, /SSH_PRIVATE_KEY/);
+  assert.doesNotMatch(workflow, /SSH_KNOWN_HOSTS/);
+  assert.doesNotMatch(workflow, /deploy-stream/);
+  assert.doesNotMatch(workflow, /luson-server/);
 });
 
-test('deploy workflow pushes the GHCR image tagged by verified commit SHA with Tailscale OAuth', () => {
+test('deploy workflow checks out the verified commit, logs in to GHCR and pushes the image tagged with that SHA', () => {
+  assert.match(workflow, /uses:\s*actions\/checkout@v7/);
+  assert.match(workflow, /ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\}\}/);
+  assert.match(workflow, /uses:\s*docker\/login-action@v3/);
+  assert.match(workflow, /registry:\s*ghcr\.io/);
+  assert.match(workflow, /username:\s*\$\{\{\s*github\.actor\s*\}\}/);
+  assert.match(workflow, /password:\s*\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}/);
+  assert.match(workflow, /uses:\s*docker\/setup-buildx-action@v3/);
+  assert.match(workflow, /uses:\s*docker\/build-push-action@v6/);
+  assert.match(workflow, /push:\s*true/);
   assert.match(
     workflow,
     /^\s*tags:\s*ghcr\.io\/luis-lanza\/lusonv2:\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\}\}\s*$/m,
   );
-  assert.match(
-    workflow,
-    /ref:\s*\$\{\{\s*github\.event\.workflow_run\.head_sha\s*\}\}/,
-  );
-  assert.match(workflow, /oauth-client-id:\s*\$\{\{\s*secrets\.TS_OAUTH_CLIENT_ID\s*\}\}/);
-  assert.match(workflow, /oauth-secret:\s*\$\{\{\s*secrets\.TS_OAUTH_CLIENT_SECRET\s*\}\}/);
-  assert.match(workflow, /^\s*tags:\s*tag:ci\s*$/m);
 });
 
 const docs = readFileSync(path.join(repoRoot, 'docs/deployment-server.md'), 'utf8');
@@ -201,4 +199,21 @@ test('deployment docs pin the bare host known_hosts form and list only forwarded
     docs,
     /LUSON_STARTUP_TIMEOUT_SECONDS[\s\S]{0,200}?documented in `docs\/local-deployment\.md`[\s\S]{0,200}?not forward[\s\S]{0,200}?default applies/,
   );
+});
+
+test('deployment docs describe the manual laptop deploy path and how to inspect the running version and health', () => {
+  assert.match(docs, /sh deploy\/deploy-from-laptop\.sh <sha>/);
+  assert.match(docs, /docker login ghcr\.io/);
+  assert.match(docs, /read:packages/);
+  assert.match(docs, /luson-server@100\.87\.2\.50/);
+  assert.match(docs, /`LUSON_IMAGE`[^\n]*\/home\/luson-server\/luson-secrets\/deploy\.env/);
+  assert.match(docs, /git -C \/home\/luson-server\/luson rev-parse HEAD/);
+  assert.match(docs, /docker ps/);
+  assert.match(docs, /HTTPS 200/);
+  assert.match(docs, /`deploy <sha>`/);
+  assert.match(docs, /`deploy-stream <sha>`/);
+  assert.match(docs, /~20 KB\/s/);
+  assert.match(docs, /stdin/);
+  assert.match(docs, /docker load/);
+  assert.doesNotMatch(docs, /deploy-manual\.yml/);
 });

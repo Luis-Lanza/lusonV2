@@ -127,6 +127,24 @@ if [ "$1" = "pull" ]; then
   echo "fake-docker: pulled $image"
   exit 0
 fi
+if [ "$1" = "load" ]; then
+  payload=$(cat)
+  printf 'load-stdin:%s\\n' "$payload" >> "$log"
+  if [ "\${FAKE_DOCKER_FAIL_LOAD:-0}" = "1" ]; then
+    echo "docker: load failed" >&2
+    exit 1
+  fi
+  exit 0
+fi
+if [ "$1" = "image" ] && [ "$2" = "inspect" ]; then
+  image="$3"
+  if [ -n "\${FAKE_DOCKER_MISSING_IMAGE:-}" ] && [ "$image" = "$FAKE_DOCKER_MISSING_IMAGE" ]; then
+    echo "docker: no such image: $image" >&2
+    exit 1
+  fi
+  echo '[{}]'
+  exit 0
+fi
 if [ "$1" = "compose" ]; then
   all="$*"
   case " $all " in
@@ -220,7 +238,7 @@ function createFixture(options = {}) {
   return { root, bin, repo, secrets, backups, state, log, deployEnv };
 }
 
-function runDeploy(fixture, command, envOverrides = {}) {
+function runDeploy(fixture, command, envOverrides = {}, input = '') {
   const env = {
     PATH: `${fixture.bin}:${process.env.PATH ?? '/usr/bin:/bin'}`,
     HOME: fixture.root,
@@ -243,6 +261,7 @@ function runDeploy(fixture, command, envOverrides = {}) {
     env,
     encoding: 'utf8',
     timeout: 20000,
+    input,
   });
 }
 
@@ -767,4 +786,225 @@ test('S1-S2 same image with checkout behind that fails healthcheck restores chec
     log.filter((line) => line === 'sudo /usr/bin/systemctl restart luson.service').length,
     2,
   );
+});
+
+test('S1 deploy-stream refuses malformed commands with exit 2 without touching anything', (t) => {
+  const fixture = createFixture({
+    head: PREV_SHA,
+    prevImage: PREV_IMAGE,
+    commits: [NEXT_SHA],
+  });
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
+  const deployEnvBefore = snapshotDeployEnv(fixture);
+
+  const refused = [
+    'deploy-stream',
+    'deploy-stream ',
+    'deploy-stream nope',
+    `deploy-stream ${'A'.repeat(40)}`,
+    `deploy-stream ${'g'.repeat(40)}`,
+    `deploy-stream ${'1'.repeat(39)}`,
+    `deploy-stream ${'1'.repeat(41)}`,
+    `deploy-stream ${NEXT_SHA} extra`,
+    `deploy-stream  ${NEXT_SHA}`,
+  ];
+
+  for (const command of refused) {
+    const result = runDeploy(fixture, command);
+    assert.equal(result.status, 2, `${JSON.stringify(command)}: ${result.stderr}`);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, 'luson-deploy: refused command\n');
+  }
+
+  assert.deepEqual(events(fixture), []);
+  assert.equal(currentHead(fixture), PREV_SHA);
+  assertDeployEnvUntouched(fixture, deployEnvBefore);
+});
+
+test('S1-S2-S3 deploy-stream loads the image from stdin and then deploys without pulling the target image', (t) => {
+  const fixture = createFixture({
+    head: PREV_SHA,
+    prevImage: PREV_IMAGE,
+    deployEnvMode: 0o644,
+    commits: [NEXT_SHA],
+  });
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
+
+  const result = runDeploy(
+    fixture,
+    `deploy-stream ${NEXT_SHA}`,
+    {},
+    'image-stream-payload',
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.ok(!result.stdout.includes(`luson-deploy: pulling ${NEXT_IMAGE}`));
+  assertLine(result.stdout, 'luson-deploy: restarting luson.service');
+  assertLine(result.stdout, `luson-deploy: healthy ${NEXT_IMAGE}`);
+  assert.ok(result.stdout.includes(`${fixture.backups}/luson-test.dump`));
+  assert.ok(result.stdout.includes('sha256: abc123def456'));
+
+  const log = events(fixture);
+  const loadIndex = eventIndex(log, (line) => line === 'docker load', 'docker load');
+  const loadStdinIndex = eventIndex(
+    log,
+    (line) => line === 'load-stdin:image-stream-payload',
+    'stdin consumed by docker load',
+  );
+  const inspectIndex = eventIndex(
+    log,
+    (line) => line === `docker image inspect ${NEXT_IMAGE}`,
+    'image inspect',
+  );
+  const headIndex = eventIndex(
+    log,
+    (line) => line === `git -C ${fixture.repo} rev-parse HEAD`,
+    'checkout HEAD read',
+  );
+  const backupIndex = eventIndex(
+    log,
+    (line) => line.startsWith(`backup --output ${fixture.backups} `),
+    'backup invocation',
+  );
+  const fetchIndex = eventIndex(
+    log,
+    (line) => line === `git -C ${fixture.repo} fetch --prune origin`,
+    'prune fetch',
+  );
+  const checkoutIndex = eventIndex(
+    log,
+    (line) => line === `git -C ${fixture.repo} checkout --force --detach ${NEXT_SHA}`,
+    'checkout',
+  );
+  const restartIndex = eventIndex(
+    log,
+    (line) => line === 'sudo /usr/bin/systemctl restart luson.service',
+    'systemd restart',
+  );
+  const healthIndex = eventIndex(
+    log,
+    (line) => line === 'healthcheck',
+    'healthcheck',
+  );
+
+  assert.ok(loadIndex < loadStdinIndex);
+  assert.ok(loadStdinIndex < inspectIndex);
+  assert.ok(inspectIndex < headIndex);
+  assert.ok(headIndex < backupIndex);
+  assert.ok(backupIndex < fetchIndex);
+  assert.ok(fetchIndex < checkoutIndex);
+  assert.ok(checkoutIndex < restartIndex);
+  assert.ok(restartIndex < healthIndex);
+  assert.ok(!log.some((line) => line.startsWith('docker pull ')));
+  assert.ok(!log.some((line) => line.startsWith('sleep ')));
+
+  const backupLine = log[backupIndex];
+  assert.ok(backupLine.includes(` cwd=${fixture.repo} `));
+  assert.ok(
+    backupLine.includes(
+      `COMPOSE_ENV_FILES=${fixture.secrets}/luson.env,${fixture.deployEnv}`,
+    ),
+  );
+  assert.ok(backupLine.includes(`deploy_env=LUSON_IMAGE=${PREV_IMAGE}`));
+  assert.ok(backupLine.includes(`head=${PREV_SHA}`));
+
+  assert.equal(currentHead(fixture), NEXT_SHA);
+  assert.equal(
+    readFileSync(fixture.deployEnv, 'utf8'),
+    `LUSON_IMAGE=${NEXT_IMAGE}\n`,
+  );
+  assert.equal(statSync(fixture.deployEnv).mode & 0o777, 0o600);
+  assert.deepEqual(readdirSync(fixture.secrets).sort(), ['deploy.env', 'luson.env']);
+});
+
+test('S2 deploy-stream docker load failure exits 1 without backup, checkout, deploy.env or unit changes', (t) => {
+  const fixture = createFixture({
+    head: PREV_SHA,
+    prevImage: PREV_IMAGE,
+    commits: [NEXT_SHA],
+  });
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
+  const deployEnvBefore = snapshotDeployEnv(fixture);
+
+  const result = runDeploy(
+    fixture,
+    `deploy-stream ${NEXT_SHA}`,
+    { FAKE_DOCKER_FAIL_LOAD: '1' },
+    'image-stream-payload',
+  );
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^luson-deploy: loading image failed$/m);
+  assert.equal(currentHead(fixture), PREV_SHA);
+  assertDeployEnvUntouched(fixture, deployEnvBefore);
+  const log = events(fixture);
+  assert.ok(log.includes('docker load'));
+  assert.ok(log.includes('load-stdin:image-stream-payload'));
+  assert.ok(!log.some((line) => line.startsWith('docker image inspect ')));
+  assert.ok(!log.some((line) => line.startsWith('backup ')));
+  assert.ok(!log.some((line) => line.startsWith('git ')));
+  assert.ok(!log.some((line) => line.startsWith('sudo ')));
+});
+
+test('S2 deploy-stream missing image after load exits 1 without backup, checkout, deploy.env or unit changes', (t) => {
+  const fixture = createFixture({
+    head: PREV_SHA,
+    prevImage: PREV_IMAGE,
+    commits: [NEXT_SHA],
+  });
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
+  const deployEnvBefore = snapshotDeployEnv(fixture);
+
+  const result = runDeploy(
+    fixture,
+    `deploy-stream ${NEXT_SHA}`,
+    { FAKE_DOCKER_MISSING_IMAGE: NEXT_IMAGE },
+    'image-stream-payload',
+  );
+
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'luson-deploy: loading image failed\n');
+  assert.equal(currentHead(fixture), PREV_SHA);
+  assertDeployEnvUntouched(fixture, deployEnvBefore);
+  const log = events(fixture);
+  assert.ok(log.includes('docker load'));
+  assert.ok(log.includes('load-stdin:image-stream-payload'));
+  assert.ok(log.includes(`docker image inspect ${NEXT_IMAGE}`));
+  assert.ok(!log.some((line) => line.startsWith('backup ')));
+  assert.ok(!log.some((line) => line.startsWith('git ')));
+  assert.ok(!log.some((line) => line.startsWith('sudo ')));
+});
+
+test('S2-S3 deploy-stream same SHA and checkout is a no-op that still consumes stdin, exits 0 and does not back up or restart', (t) => {
+  const fixture = createFixture({
+    head: NEXT_SHA,
+    prevImage: NEXT_IMAGE,
+    deployEnvMode: 0o644,
+    commits: [NEXT_SHA],
+  });
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
+  const deployEnvBefore = snapshotDeployEnv(fixture);
+
+  const result = runDeploy(
+    fixture,
+    `deploy-stream ${NEXT_SHA}`,
+    {},
+    'image-stream-payload',
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `luson-deploy: healthy ${NEXT_IMAGE}\n`);
+  assert.equal(result.stderr, '');
+  assertDeployEnvUntouched(fixture, deployEnvBefore);
+  assert.equal(currentHead(fixture), NEXT_SHA);
+  const log = events(fixture);
+  assert.deepEqual(log, [
+    'docker load',
+    'load-stdin:image-stream-payload',
+    `docker image inspect ${NEXT_IMAGE}`,
+    `git -C ${fixture.repo} rev-parse HEAD`,
+  ]);
 });
