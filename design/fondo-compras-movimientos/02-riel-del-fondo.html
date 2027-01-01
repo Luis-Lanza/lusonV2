@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compras · riel del fondo — Lusón</title>
+<style>
+  :root{
+    --wine:#7A1F3D; --hover:#5B162D; --tint:#F5E8ED; --page:#F8F6F4; --border:#DED7DA;
+    --muted:#6B6267; --ink:#242124; --surface:#FFFFFF;
+    --received-bg:#ECFDF5; --received-border:#A7F3D0; --received-ink:#047857;
+    --approved-bg:#EDF7F0; --restitution-border:#A7D9C3; --approved-ink:#22633B;
+    --correction-border:#D9B3C1; --warning-bg:#FFFBEF; --warning-border:#E8CF86; --warning-ink:#805400;
+    --shortage-bg:#FFF0F0; --shortage-border:#FFDAD6; --action-alert:#BA1A1A;
+    --disabled-ink:#595459; --shadow:0 1px 2px #2421240D;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--page);color:var(--ink);font:14px/1.45 Inter,sans-serif;-webkit-font-smoothing:antialiased}
+  a{color:inherit}
+  :focus-visible{outline:2px solid var(--wine);outline-offset:3px}
+  .skip{position:absolute;left:-9999px;top:0;z-index:10;background:var(--surface);color:var(--wine);
+    border:1px solid var(--wine);border-radius:4px;padding:8px 12px;font-weight:600;font-size:13px;text-decoration:none}
+  .skip:focus{left:8px;top:8px}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+  .app{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+  .sidebar{background:var(--surface);border-right:1px solid var(--border);padding:16px 12px}
+  .brand{display:flex;align-items:center;gap:8px;padding:4px 12px 20px;font-weight:700;font-size:16px;letter-spacing:.02em}
+  .brand .mark{width:22px;height:22px;border-radius:6px;background:var(--wine);display:grid;place-items:center;color:var(--surface);font-size:12px}
+  .side-nav{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+  .side-nav a{display:flex;align-items:center;padding:9px 12px;border-radius:6px;color:var(--ink);text-decoration:none;
+    font-size:13px;border-left:2px solid transparent}
+  .side-nav a:hover{background:var(--page)}
+  .side-nav a[aria-current="page"]{background:var(--tint);color:var(--wine);font-weight:600;border-left-color:var(--wine)}
+
+  .app-header{height:56px;background:var(--surface);border-bottom:1px solid var(--border);
+    display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 40px}
+  .app-header .where{font-weight:600;font-size:13px}
+  .app-header .who{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:13px}
+  .avatar{width:28px;height:28px;border-radius:50%;background:var(--tint);color:var(--wine);display:grid;place-items:center;font-weight:700;font-size:12px}
+
+  main{padding:18px 40px 24px}
+  h1{margin:0 0 2px;font-size:22px;font-weight:700;line-height:1.2;letter-spacing:-.015em}
+  .lede{margin:0;color:var(--muted);font-size:13px;max-width:82ch}
+  .lede b{color:var(--ink);font-weight:600}
+
+  .btn{font:inherit;font-size:13px;padding:8px 12px;border-radius:4px;border:1px solid var(--muted);
+    background:var(--surface);color:var(--ink);cursor:pointer;min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  .btn:hover{background:var(--tint)}
+  .btn.primary{background:var(--wine);border-color:var(--wine);color:var(--surface);font-weight:600}
+  .btn.primary:hover{background:var(--hover);border-color:var(--hover)}
+
+  .cols{display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:20px;align-items:start;margin-top:10px}
+  .col-left{min-width:0}
+
+  .metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:0 0 12px;background:var(--surface);
+    border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow);overflow:hidden}
+  .metrics > div{padding:10px 14px;border-left:1px solid var(--border)}
+  .metrics > div:first-child{border-left:0;background:var(--tint)}
+  .metrics dt{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  .metrics dd{margin:2px 0 0;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+  .metrics dd.sub{margin-top:2px;font-size:11px;color:var(--muted);font-weight:400}
+  .metrics .total dd{color:var(--wine);font-size:24px}
+  .metrics .total dd.sub{margin-top:2px;font-size:11px;color:var(--muted);font-weight:400}
+
+  .tabs-row{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;border-bottom:1px solid var(--border);margin-bottom:12px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap}
+  .tabs [role="tab"]{appearance:none;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;
+    padding:10px 14px;font:inherit;font-size:13px;font-weight:500;color:var(--muted);cursor:pointer;min-height:44px}
+  .tabs [role="tab"]:hover{background:var(--tint)}
+  .tabs [role="tab"][aria-selected="true"]{color:var(--wine);border-bottom-color:var(--wine);font-weight:600}
+  .tabs .count{color:var(--muted);font-weight:400;font-size:12px;padding-left:4px}
+  .tabs-row .actions{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+
+  .panel{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow)}
+  .purchases-panel{padding:14px 16px 12px}
+  table.ptable{width:100%;border-collapse:collapse;font-size:12px}
+  .ptable th{text-align:left;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--muted);padding:6px 8px 6px 0;border-bottom:1px solid var(--border);white-space:nowrap}
+  .ptable td{padding:7px 8px 7px 0;border-bottom:1px solid var(--border);vertical-align:middle}
+  .ptable tbody tr:last-child td{border-bottom:0}
+  .ptable .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ptable th.num{text-align:right}
+  .ptable tfoot td{border-top:1px solid var(--border);border-bottom:0;padding-top:8px;font-weight:700}
+  .ptable tfoot .label{font-weight:600;color:var(--muted);font-size:12px}
+  .model{font-weight:600}
+  .unit{display:block;color:var(--muted);font-size:11px;font-weight:400}
+  .share{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+  .bar{display:block;width:80px;height:6px;background:var(--tint);border-radius:999px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--wine);border-radius:999px}
+  .pct{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+  .note{margin:10px 0 0;padding:8px 12px;background:var(--warning-bg);border:1px solid var(--warning-border);
+    color:var(--warning-ink);border-radius:4px;font-size:12px;line-height:1.5}
+  .note strong{font-weight:600}
+  .foot{margin:8px 0 0;font-size:11px;color:var(--muted)}
+
+  .rail{min-width:0}
+  .rail h2{margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .rail .panel{padding:10px 14px}
+  .saldo{padding-bottom:6px;border-bottom:1px solid var(--border);margin-bottom:4px}
+  .saldo p{margin:0}
+  .saldo .k{font-size:12px;color:var(--muted)}
+  .saldo .v{margin:2px 0;font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--wine)}
+  .saldo .s{font-size:12px;color:var(--muted)}
+
+  table.mini{width:100%;border-collapse:collapse;font-size:12px}
+  .mini th{text-align:left;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--muted);padding:4px 6px 5px 0;border-bottom:1px solid var(--border);white-space:nowrap}
+  .mini th.num,.mini td.num{text-align:right}
+  .mini td{padding:4px 0;border-bottom:1px solid var(--border);vertical-align:top}
+  .mini tbody tr:last-child td{border-bottom:0}
+  .mini td.mv{padding-right:8px}
+  .mini .line{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap}
+  .mini .desc{font-size:12px;color:var(--ink)}
+  .mini .meta{display:block;font-size:11px;color:var(--muted);margin-top:1px}
+  .mini .meta.ref{color:var(--muted)}
+  .mini td.num{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600;padding-left:6px}
+  .mini td.act{text-align:right;padding-left:6px;padding-right:0;white-space:nowrap;width:1%}
+  .mini tfoot td{border-top:1px solid var(--border);border-bottom:0;padding-top:8px;font-weight:700}
+  .mini tfoot .label{font-size:12px;font-weight:600;color:var(--muted)}
+  .mini tfoot .num{color:var(--wine)}
+
+  .kind{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
+    border-radius:3px;padding:2px 6px;border:1px solid var(--border);white-space:nowrap}
+  .kind.compra{background:var(--page);border-color:var(--border);color:var(--muted)}
+  .kind.aporte{background:var(--received-bg);border-color:var(--received-border);color:var(--received-ink)}
+  .kind.rep{background:var(--approved-bg);border-color:var(--restitution-border);color:var(--approved-ink)}
+  .kind.correccion{background:var(--tint);border-color:var(--correction-border);color:var(--wine)}
+  .in{color:var(--received-ink)}
+  .out{color:var(--action-alert)}
+
+  .fix{font:inherit;font-size:11px;color:var(--wine);background:none;border:0;padding:3px 0;text-decoration:underline;
+    text-underline-offset:2px;cursor:pointer;min-height:24px}
+  .fix:hover{color:var(--hover)}
+  .fix:focus-visible{outline:2px solid var(--wine);outline-offset:2px;border-radius:3px}
+  .fix[disabled]{color:var(--disabled-ink);text-decoration:none;cursor:not-allowed}
+
+  .panel.form{margin-top:10px}
+  .formhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .formhead h3{margin:0;font-size:13px;font-weight:600}
+  .kinds-note{margin:2px 0 6px;font-size:12px;color:var(--muted)}
+  .stack{display:grid;gap:8px}
+  .field{display:grid;gap:4px}
+  .field label{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .field input,.field textarea{font:inherit;font-size:13px;color:var(--ink);background:var(--surface);
+    border:1px solid var(--muted);border-radius:4px;padding:10px 12px;min-height:44px;width:100%}
+  .field textarea{min-height:52px;resize:vertical}
+  .field input:focus-visible,.field textarea:focus-visible{outline:2px solid var(--wine);outline-offset:2px}
+  .stamp{margin:0;font-size:12px;color:var(--muted)}
+  .btn.block{width:100%;min-height:44px;font-size:13px}
+  .rule{margin:8px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
+  .rule b{color:var(--ink);font-weight:600}
+
+  @media (max-width:1100px){ .cols{grid-template-columns:1fr} }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Saltar al contenido</a>
+<div class="app">
+  <aside class="sidebar" aria-label="Navegación lateral">
+    <div class="brand"><span class="mark" aria-hidden="true">L</span>Lusón</div>
+    <nav aria-label="Secciones">
+      <ul class="side-nav">
+        <li><a href="#/inventario">Inventario</a></li>
+        <li><a href="#/transferencias">Transferencias</a></li>
+        <li><a href="#/rendicion">Rendición de cuentas</a></li>
+        <li><a href="#/ventas">Punto de venta</a></li>
+        <li><a href="#/ventas/historial">Historial de ventas</a></li>
+        <li><a href="#/compras" aria-current="page">Compras</a></li>
+        <li><a href="#/caja">Caja</a></li>
+        <li><a href="#/metricas">Métricas</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <div>
+    <header class="app-header">
+      <span class="where">Sucursal Centro</span>
+      <span class="who"><span>María Quispe · encargada</span><span class="avatar" aria-hidden="true">MQ</span></span>
+    </header>
+
+    <main id="main">
+      <h1>Compras</h1>
+      <p class="lede">La sucursal compra baterías usadas y chatarra. <b>El fondo de compras</b> vive en el riel: saldo, movimientos y aporte a la vista.</p>
+
+      <div class="cols">
+        <div class="col-left">
+          <dl class="metrics" aria-label="Resumen de compras del mes">
+            <div class="total">
+              <dt>Total del mes</dt>
+              <dd>Bs 3.743.600,00</dd>
+              <dd class="sub">12 documentos · lo que salió de caja</dd>
+            </div>
+            <div>
+              <dt>Baterías usadas</dt>
+              <dd>20 u.</dd>
+              <dd class="sub">Bs 459.000,00 · no se revenden</dd>
+            </div>
+            <div>
+              <dt>Chatarra</dt>
+              <dd>410,700 kg</dd>
+              <dd class="sub">Bs 3.284.600,00 · cobre, aluminio, plomo, bronce</dd>
+            </div>
+          </dl>
+
+          <div class="tabs-row">
+            <div class="tabs" role="tablist" aria-label="Secciones de Compras">
+              <button role="tab" type="button" id="tab-usadas" aria-selected="true" aria-controls="panel-usadas">Baterías usadas <span class="count">20 u. · Bs 459.000,00</span></button>
+              <button role="tab" type="button" id="tab-chatarra" aria-selected="false" aria-controls="panel-chatarra" tabindex="-1">Chatarra <span class="count">410,700 kg</span></button>
+              <button role="tab" type="button" id="tab-documentos" aria-selected="false" aria-controls="panel-documentos" tabindex="-1">Documentos <span class="count">12</span></button>
+            </div>
+            <div class="actions">
+              <button class="btn primary" type="button">Registrar compra</button>
+            </div>
+          </div>
+
+          <div class="panel purchases-panel" id="panel-usadas" role="tabpanel" aria-labelledby="tab-usadas">
+            <table class="ptable">
+              <caption class="sr-only">Baterías usadas recibidas en el mes</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Modelo</th>
+                  <th scope="col" class="num">Cantidad</th>
+                  <th scope="col" class="num">Valor recibido</th>
+                  <th scope="col" class="num">Participación</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td class="model">NS60ZL</td><td class="num">12<span class="unit">unidades</span></td><td class="num">Bs 300.000,00</td><td><div class="share"><span class="bar" aria-hidden="true"><i style="width:65%"></i></span><span class="pct">65 %</span></div></td></tr>
+                <tr><td class="model">NS40ZL</td><td class="num">5<span class="unit">unidades</span></td><td class="num">Bs 105.000,00</td><td><div class="share"><span class="bar" aria-hidden="true"><i style="width:23%"></i></span><span class="pct">23 %</span></div></td></tr>
+                <tr><td class="model">12N5-3B</td><td class="num">3<span class="unit">unidades</span></td><td class="num">Bs 54.000,00</td><td><div class="share"><span class="bar" aria-hidden="true"><i style="width:12%"></i></span><span class="pct">12 %</span></div></td></tr>
+              </tbody>
+              <tfoot>
+                <tr><td class="label">20 unidades</td><td class="num"></td><td class="num">Bs 459.000,00</td><td class="num">100 %</td></tr>
+              </tfoot>
+            </table>
+            <p class="note"><strong>Es recibido, no disponible.</strong> Estas baterías usadas no se revenden, no entran al catálogo ni descuentan stock de venta. La cifra es lo que la sucursal gastó.</p>
+            <p class="foot">Última compra usada: #7, 11/11/2026 18:20 · 1 unidad de NS60ZL.</p>
+          </div>
+          <div id="panel-chatarra" role="tabpanel" aria-labelledby="tab-chatarra" hidden></div>
+          <div id="panel-documentos" role="tabpanel" aria-labelledby="tab-documentos" hidden></div>
+        </div>
+
+        <aside class="rail" aria-labelledby="rail-h">
+          <h2 id="rail-h">Fondo de compras</h2>
+
+          <section class="panel" aria-label="Saldo y movimientos recientes del fondo de compras">
+            <div class="saldo">
+              <p class="k">Fondo de compras disponible</p>
+              <p class="v">Bs 2.450,00</p>
+              <p class="s">saldo del libro · al 15/11 · 11:20</p>
+            </div>
+            <table class="mini">
+              <caption class="sr-only">Movimientos recientes del fondo de compras</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Movimiento</th>
+                  <th scope="col" class="num">Monto</th>
+                  <th scope="col" class="act"><span class="sr-only">Corrección</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="mv">
+                    <span class="line"><span class="kind aporte">Aporte</span><span class="desc">Aporte del dueño</span></span>
+                    <span class="meta">15/11 · 11:20 · María Quispe</span>
+                  </td>
+                  <td class="num in">+ Bs 1.900,00</td>
+                  <td class="act"><button class="fix" type="button" aria-label="Corregir el movimiento #5">Corregir</button></td>
+                </tr>
+                <tr>
+                  <td class="mv">
+                    <span class="line"><span class="kind correccion">Corrección</span><span class="desc">Devuelve el excedente</span></span>
+                    <span class="meta ref">→ movimiento #1</span>
+                    <span class="meta">15/11 · 11:02 · María Quispe</span>
+                  </td>
+                  <td class="num out">− Bs 450,00</td>
+                  <td class="act"><button class="fix" type="button" disabled title="Una corrección no se corrige" aria-label="El movimiento #4 es una corrección y no se corrige">—</button></td>
+                </tr>
+                <tr>
+                  <td class="mv">
+                    <span class="line"><span class="kind compra">Compra</span><span class="desc">Compra de chatarra</span></span>
+                    <span class="meta">14/11 · 09:40 · María Quispe</span>
+                  </td>
+                  <td class="num out">− Bs 210,00</td>
+                  <td class="act"><button class="fix" type="button" aria-label="Corregir el movimiento #2">Corregir</button></td>
+                </tr>
+                <tr>
+                  <td class="mv">
+                    <span class="line"><span class="kind rep">Reposición</span><span class="desc">Cierre del 13/11</span></span>
+                    <span class="meta">13/11 · 18:30 · María Quispe</span>
+                  </td>
+                  <td class="num in">+ Bs 1.640,00</td>
+                  <td class="act"><button class="fix" type="button" aria-label="Corregir el movimiento #1">Corregir</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section class="panel form" aria-labelledby="h-registrar">
+            <div class="formhead">
+              <h3 id="h-registrar">Registrar movimiento</h3>
+              <span class="kind aporte">Aporte</span>
+            </div>
+            <p class="kinds-note">Solo aporte: no hay salida manual de dinero.</p>
+            <form class="stack" aria-label="Registrar aporte en el fondo de compras">
+              <div class="field">
+                <label for="monto">Monto en bolivianos</label>
+                <input id="monto" inputmode="decimal" value="2.450,00" aria-describedby="hora">
+              </div>
+              <div class="field">
+                <label for="motivo">Motivo</label>
+                <textarea id="motivo" aria-describedby="hora">Aporte del dueño para compra de chatarra</textarea>
+              </div>
+              <p id="hora" class="stamp">La hora y el autor los pone el sistema, no se escriben.</p>
+              <button class="btn primary block" type="submit">Registrar aporte</button>
+            </form>
+            <p class="rule"><b>Corregir</b> pide monto y motivo, hasta lo que queda por corregir; una corrección no se corrige.</p>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

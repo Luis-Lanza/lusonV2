@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "chosen": "01-pestana-fondo.html",
+  "handoffs": {
+    "01-pestana-fondo.html": {
+      "status": "in_progress",
+      "queued": false,
+      "sentAt": "2027-01-01T22:23:02.585Z",
+      "startedAt": "2027-01-01T22:23:15.692Z",
+      "implementedAt": null,
+      "feature": "odd/tasks/fondo-compras-movimientos.md",
+      "note": "Implementando la dirección elegida en apps/web (T2): pestaña Fondo en Compras con saldo, libro, Registrar movimiento y Corregir."
+    }
+  }
+}
