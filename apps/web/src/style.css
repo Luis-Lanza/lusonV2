@@ -865,8 +865,8 @@ th:nth-child(4), td:nth-child(4) { text-align: center; }
 .purchases-metrics dd { margin: 4px 0 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .purchases-metrics .purchases-metric-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 400; }
 .purchases-metrics .purchases-metric-total dd { color: var(--wine); font-size: 24px; }
-.purchases-tabs-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
-.purchases-tabs { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.purchases-tabs-row { display: flex; align-items: flex-end; justify-content: flex-start; gap: 8px 16px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+.purchases-tabs { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin-right: auto; }
 .purchases-tabs button { appearance: none; min-height: 44px; padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; }
 .purchases-tabs button[aria-selected="true"] { border-bottom-color: var(--wine); color: var(--wine); font-weight: 600; }
 .purchases-tabs .count { padding-left: 4px; color: var(--muted); font-size: 12px; font-weight: 400; }
@@ -929,6 +929,90 @@ th:nth-child(4), td:nth-child(4) { text-align: center; }
   .purchases-register { margin-bottom: 8px; width: 100%; }
   .purchase-line, .purchase-settle { grid-template-columns: minmax(0, 1fr); }
   .purchases-bar { width: 64px; }
+}
+
+/* Fondo de compras: the Fondo tab of Compras (design/fondo-compras-movimientos/01-pestana-fondo.html).
+   It reuses the purchases panel/table and the shared kind/notice treatments; only the fund band,
+   marked action and the two fund drawers add rules here, built from the declared tokens. */
+.purchases-fund-register { margin-bottom: 6px; min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+.purchases-fund-panel { gap: 12px; }
+.purchases-fund-band-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.purchases-fund-band { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0;
+  background: var(--border); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.purchases-fund-band-cell { background: white; padding: 12px 16px; min-width: 0; }
+.purchases-fund-band-cell dt { color: var(--muted); font-size: 12px; }
+.purchases-fund-band-cell dd { margin: 4px 0 0; }
+.purchases-fund-band-value { display: block; font-size: 20px; font-weight: 700; letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.purchases-fund-band-sub { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.purchases-fund-lead { background: var(--tint); }
+.purchases-fund-lead .purchases-fund-band-value { font-size: 26px; color: var(--wine); }
+.purchases-fund-in { color: #047857; }
+.purchases-fund-out { color: #ba1a1a; }
+.purchases-fund-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.purchases-fund-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.purchases-fund-meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.purchases-fund-notice { margin: 0; padding: 8px 12px; border: 1px solid #a7f3d0; border-radius: 4px;
+  background: #ecfdf5; color: #047857; font-size: 12px; line-height: 1.5; }
+.purchases-fund-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0;
+  padding: 12px; border: 1px solid #ffdad6; border-radius: 4px; background: #fff0f0;
+  color: #991515; font-size: 13px; line-height: 18px; }
+.purchases-fund-problem button { min-height: 44px; color: #991515; border-color: #ccaaaa; background: white; }
+.purchases-fund-frozen { display: grid; gap: 8px; padding: 12px; border: 1px solid #e8cf86;
+  border-left: 3px solid var(--wine); border-radius: 4px; background: #fffbef; color: #805400;
+  font-size: 13px; line-height: 18px; }
+.purchases-fund-frozen strong { color: #242124; font-weight: 600; }
+.purchases-fund-frozen p { margin: 0; }
+.purchases-fund-truncated { margin: 0; padding: 10px 12px; border: 1px solid #e8cf86; border-radius: 4px;
+  background: #fffbef; color: #805400; font-size: 12px; line-height: 18px; }
+.purchases .purchases-fund-table .num { text-align: right; font-variant-numeric: tabular-nums;
+  white-space: nowrap; }
+.purchases-fund-when { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.purchases-fund-motive { min-width: 0; overflow-wrap: anywhere; }
+.purchases-fund-ref { display: block; color: var(--muted); font-size: 12px; }
+.purchases-fund-author { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.purchases-fund-amount { font-weight: 600; }
+.purchases-fund-action { text-align: right; white-space: nowrap; }
+.purchases-fund-kind { display: inline-block; padding: 2px 6px; border: 1px solid var(--border);
+  border-radius: 3px; background: var(--page); color: var(--muted); font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.purchases-fund-kind-aporte { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.purchases-fund-kind-reposicion { background: #edf7f0; border-color: #a7d9c3; color: #22633b; }
+.purchases-fund-kind-correccion { background: var(--tint); border-color: #d9b3c1; color: var(--wine); }
+.purchases-fund-fix { min-height: 44px; padding: 8px 12px; background: none; border-color: transparent;
+  color: var(--wine); font-size: 12px; font-weight: 600; text-decoration: underline;
+  text-underline-offset: 3px; }
+.purchases-fund-fix:not(:disabled):hover { background: var(--tint); }
+.purchases-fund-fix:disabled { color: var(--muted); text-decoration: none; }
+.purchases-fund-nofix { color: var(--muted); }
+.purchases-fund-reason { display: block; max-width: 160px; margin-left: auto; color: var(--muted);
+  font-size: 11px; line-height: 16px; white-space: normal; }
+.purchases-fund-drawer .purchases-fund-form { display: grid; gap: 8px; }
+.purchases-fund-form label { color: var(--muted); font-size: 12px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; }
+.purchases-fund-form input, .purchases-fund-form textarea { width: 100%; min-height: 44px;
+  padding: 10px 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.purchases-fund-form textarea { min-height: 64px; resize: vertical; }
+.purchases-fund-kinds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 0;
+  padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--page); }
+.purchases-fund-kinds button { min-height: 44px; padding: 8px 6px; background: white;
+  border-color: var(--muted); color: #242124; font-size: 12px; font-weight: 600; }
+.purchases-fund-stamp, .purchases-fund-note { margin: 0; color: var(--muted); font-size: 12px;
+  line-height: 18px; }
+.purchases-fund-facts { display: grid; gap: 4px; margin: 0; }
+.purchases-fund-facts > div { display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; }
+.purchases-fund-facts dt { color: var(--muted); font-size: 12px; }
+.purchases-fund-facts dd { margin: 0; font-size: 13px; font-weight: 600; text-align: right;
+  font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) {
+  .purchases-fund-band { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+  .purchases-fund-register { margin-bottom: 8px; width: 100%; }
+  .purchases-fund-band-cell { padding: 12px 16px; }
+  .purchases-fund-band-value { font-size: 20px; }
+  .purchases-fund-lead .purchases-fund-band-value { font-size: 22px; }
 }
 
 /* Métricas de la sucursal, warehouse-free branch screen (design/metricas-minimal/

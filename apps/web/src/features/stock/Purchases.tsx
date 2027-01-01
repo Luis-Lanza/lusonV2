@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import TransferDate from '../../shared/TransferDate';
+import Drawer from '../../shared/ui/Drawer';
 import HistoryPager from '../../shared/ui/HistoryPager';
 import PeriodPicker, {
   periodOptionFromWire, type PeriodOption, type PeriodSearchPage,
 } from '../../shared/ui/PeriodPicker';
 import { createPeriodsAPI, periodsErrorMessages, periodsUnavailable, PeriodsAPIError } from '../../shared/periodsAPI';
 import { settlement, type PaymentSplit } from '../../domains/pointOfSaleModel';
-import { formatMoney, parseTypedMoney, typedMoney } from '../../shared/money';
+import { centsToMoney, formatDifference, formatMoney, moneyText, parseTypedMoney, typedMoney } from '../../shared/money';
 import {
   buildPurchaseInput, canonicalPurchaseModelCode, canonicalPurchaseReason, canonicalPurchaseReversalInput,
   formatKg, formatSignedMoney, lineAmountCents, newPurchaseOperationKey,
@@ -16,8 +17,10 @@ import {
   type PurchaseDraft, type PurchaseHistoryRow, type PurchaseLine, type PurchaseReversalInput,
 } from './purchaseModel';
 import {
-  createPurchaseAPI, PurchaseAPIError, purchaseErrorMessages, purchaseFailureIsDefinite, purchaseHistoryUnavailable,
-  purchaseModelsUnavailable, purchaseReceivedUnavailable, type PurchaseBalance,
+  createFundAPI, createPurchaseAPI, FundAPIError, fundErrorMessages, fundKindLabels, fundLedgerUnavailable,
+  purchaseErrorMessages, PurchaseAPIError, purchaseFailureIsDefinite, purchaseHistoryUnavailable,
+  purchaseModelsUnavailable, purchaseReceivedUnavailable, type FundCorrectionInput, type FundLedger,
+  type FundLedgerEntry, type FundMovementInput, type PurchaseBalance,
   type PurchaseBalanceUsed, type PurchaseDocument, type PurchaseErrorCode, type PurchaseLastPrices,
   type PurchaseMaterial, type PurchasePeriod, type PurchaseReceived, type PurchaseTotals,
 } from './purchasesAPI';
@@ -27,9 +30,9 @@ import { subscribeWarrantyInvalidation } from '../../useInventory';
 import '../../shared/administration.css';
 import './stock-entry.css';
 
-/** The received hero tabs: the two material kinds plus the documents themselves. */
-type PurchaseTab = 'used' | 'scrap' | 'documents';
-const purchaseTabs: readonly PurchaseTab[] = ['used', 'scrap', 'documents'];
+/** The hero tabs: the two material kinds, the documents themselves and the purchase fund book. */
+type PurchaseTab = 'used' | 'scrap' | 'documents' | 'fondo';
+const purchaseTabs: readonly PurchaseTab[] = ['used', 'scrap', 'documents', 'fondo'];
 /** The anchors of Compras, in the order the field states them: no `current` and no closed settlement. */
 const purchaseAnchorKinds = ['pending', 'open', 'all'] as const;
 
@@ -81,6 +84,12 @@ interface LoanTermsState {
   readonly rows: readonly UsedStockRow[];
   readonly problem: string;
 }
+interface FundState {
+  readonly phase: 'loading' | 'ready' | 'error';
+  readonly ledger: FundLedger | null;
+  readonly problem: string;
+}
+type FundDialog = { readonly kind: 'movement' } | { readonly kind: 'correction'; readonly entry: FundLedgerEntry };
 
 export interface PurchasesProps {
   // The parent remounts this section per session fence, so a rotated session or
@@ -105,6 +114,16 @@ const draftLineKey = (line: DraftLine): string =>
   line.kind === 'used' ? `used:${line.model}` : `scrap:${line.material_id}`;
 
 const draftProblem = 'Revisá el modelo o material, la cantidad y el precio de cada línea.';
+/** The fund form refuses with the same words as Caja operativa before it asks the server. */
+const fundAmountMessage = 'Escribí un monto válido, con hasta dos decimales.';
+const fundZeroMessage = 'Escribí un monto mayor a cero: el libro no registra movimientos en cero.';
+const fundDescriptionMessage = 'Escribí el motivo del movimiento.';
+const fundMaxDescription = 500;
+const fundCorrectedRowReason = 'Ya está corregido por completo.';
+const fundFrozenRowReason = 'La sucursal está congelada: no se corrige mientras dure la rendición.';
+
+/** The magnitude of a signed amount: a legacy reposición may carry its sign in the ledger. */
+const magnitudeOf = (value: bigint): bigint => (value < 0n ? -value : value);
 
 function parsedLine(line: DraftLine): PurchaseLine | null {
   try {
@@ -152,6 +171,7 @@ const receiptPrintStyle = `@media print {
 
 export default function Purchases({ csrf, branch = 'esta sucursal', location, fetcher = globalThis.fetch }: PurchasesProps) {
   const api = useMemo(() => createPurchaseAPI(fetcher), [fetcher]);
+  const fundAPI = useMemo(() => createFundAPI(fetcher), [fetcher]);
   const stockAPI = useMemo(() => createWarrantyCasesAPI(fetcher), [fetcher]);
   const periodsAPI = useMemo(() => createPeriodsAPI(fetcher), [fetcher]);
   const [tab, setTab] = useState<PurchaseTab>('used');
@@ -195,6 +215,16 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
   const [draftMessage, setDraftMessage] = useState('');
   const [draftFailure, setDraftFailure] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const [fund, setFund] = useState<FundState>({ phase: 'loading', ledger: null, problem: '' });
+  const [fundRevision, setFundRevision] = useState(0);
+  const [fundDialog, setFundDialog] = useState<FundDialog | null>(null);
+  const [fundAmount, setFundAmount] = useState('');
+  const [fundReason, setFundReason] = useState('');
+  const [fundProblem, setFundProblem] = useState('');
+  const [fundNotice, setFundNotice] = useState('');
+  const [fundBusy, setFundBusy] = useState(false);
+  const [frozen, setFrozen] = useState(false);
 
   const [issuedStatus, setIssuedStatus] = useState('');
   const [receipt, setReceipt] = useState<ReceiptState | null>(null);
@@ -383,6 +413,29 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
   // A loan takes a used battery out of the branch and the delivery of the exchange settles it: the
   // guarantee invalidation re-reads the loan terms, so the saldo moves without a reload (S24).
   useEffect(() => subscribeWarrantyInvalidation(() => setLoansRevision(value => value + 1)), []);
+
+  useEffect(() => {
+    // The fund book is read once for the screen and again after every aporte or correction (S6).
+    void fundRevision;
+    const controller = new AbortController();
+    const alive = () => mounted.current && !controller.signal.aborted && !lifetime.current.signal.aborted;
+    setFund({ phase: 'loading', ledger: null, problem: '' });
+    void (async () => {
+      try {
+        const ledger = await fundAPI.ledger(undefined, undefined, controller.signal);
+        if (alive()) setFund({ phase: 'ready', ledger, problem: '' });
+      } catch (failure) {
+        if (!alive()) return;
+        const code = failure instanceof FundAPIError ? failure.code : 'invalid_response';
+        if (code === 'aborted') return;
+        setFund({ phase: 'error', ledger: null,
+          problem: code === 'forbidden' ? fundErrorMessages.forbidden
+            : code === 'invalid_request' ? fundErrorMessages.invalid_request
+              : fundLedgerUnavailable });
+      }
+    })();
+    return () => controller.abort();
+  }, [fundAPI, fundRevision]);
 
   function forgetAttempt() { operationKey.current = null; }
   function resetForms() {
@@ -697,6 +750,142 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
     tabButtons.current[next]?.focus();
   };
 
+  // ---- purchase fund (S6–S8) -------------------------------------------------
+  const fundLedger = fund.ledger;
+  const fundReady = fund.phase === 'ready' && fundLedger !== null;
+  const fundMovements = fundLedger?.movements ?? [];
+  const fundTabCount = fundReady ? formatMoney(fundLedger.balance_cents) : '…';
+  const fundLeadMovements = fundMovements.filter(entry => entry.kind === 'aporte'
+    || entry.kind === 'reposicion' || entry.kind === 'correccion');
+  const fundOutMovements = fundMovements.filter(entry => entry.kind === 'compra'
+    || entry.kind === 'devolucion');
+  const sumFundEffects = (entries: readonly FundLedgerEntry[]): bigint =>
+    entries.reduce((total, entry) => total + entry.effect_cents, 0n);
+  const fundKindCount = (entries: readonly FundLedgerEntry[], kind: FundLedgerEntry['kind'],
+    one: string, many: string): string | null => {
+    const count = entries.filter(entry => entry.kind === kind).length;
+    return count === 0 ? null : `${count} ${count === 1 ? one : many}`;
+  };
+  const fundSummary = (entries: readonly FundLedgerEntry[], kinds: readonly string[]): string => {
+    const parts = kinds.map(kind => {
+      if (kind === 'aporte') return fundKindCount(entries, 'aporte', 'aporte', 'aportes');
+      if (kind === 'reposicion') return fundKindCount(entries, 'reposicion', 'reposición', 'reposiciones');
+      if (kind === 'correccion') return fundKindCount(entries, 'correccion', 'corrección', 'correcciones');
+      if (kind === 'compra') return fundKindCount(entries, 'compra', 'compra', 'compras');
+      return fundKindCount(entries, 'devolucion', 'devolución', 'devoluciones');
+    }).filter((part): part is string => part !== null);
+    return parts.length === 0 ? 'sin movimientos' : parts.join(' · ');
+  };
+  /** The money one movement still has to answer: its original amount minus the corrections against it. */
+  function remainingOf(entry: FundLedgerEntry): bigint {
+    const corrected = fundMovements
+      .filter(movement => movement.kind === 'correccion' && movement.corrects_id === entry.id)
+      .reduce((total, movement) => total + magnitudeOf(movement.amount_cents), 0n);
+    return magnitudeOf(entry.amount_cents) - corrected;
+  }
+  function fundBlockedReason(entry: FundLedgerEntry): string | null {
+    if (frozen) return fundFrozenRowReason;
+    if (remainingOf(entry) <= 0n) return fundCorrectedRowReason;
+    return null;
+  }
+  function typedFundCents(typed: string): { cents: bigint } | { problem: string } {
+    let cents: bigint;
+    try { cents = parseTypedMoney(typed); } catch { return { problem: fundAmountMessage }; }
+    if (cents <= 0n) return { problem: fundZeroMessage };
+    return { cents };
+  }
+  /** The Spanish refusal, with both quantities of the fund's bound stated like the till's drawer (S8). */
+  function fundRefusalText(failure: unknown, requested: bigint): string {
+    if (failure instanceof FundAPIError) {
+      if (failure.code === 'fund_insufficient') {
+        const balance = failure.balance_cents ?? fundLedger?.balance_cents ?? null;
+        const asked = failure.requested_cents ?? requested;
+        if (balance === null) return fundErrorMessages.fund_insufficient;
+        return `${fundErrorMessages.fund_insufficient} El fondo tiene ${moneyText(balance)} y el movimiento pide ${moneyText(asked)}.`;
+      }
+      return fundErrorMessages[failure.code] ?? fundErrorMessages.invalid_response;
+    }
+    return fundErrorMessages.invalid_response;
+  }
+  function openFundMovement() {
+    if (fundBusy || frozen) return;
+    setFundDialog({ kind: 'movement' });
+    setFundAmount(''); setFundReason(''); setFundProblem(''); setFundNotice('');
+    setTab('fondo');
+  }
+  function openFundCorrection(entry: FundLedgerEntry) {
+    if (fundBusy || frozen || entry.kind === 'correccion' || remainingOf(entry) <= 0n) return;
+    setFundDialog({ kind: 'correction', entry });
+    setFundAmount(''); setFundReason(''); setFundProblem(''); setFundNotice('');
+  }
+  function closeFundDialog() {
+    if (fundBusy) return;
+    setFundDialog(null); setFundProblem('');
+  }
+  async function submitFundMovement(event?: FormEvent) {
+    event?.preventDefault();
+    if (fundBusy || frozen) return;
+    setFundProblem(''); setFundNotice('');
+    const typed = typedFundCents(fundAmount);
+    if ('problem' in typed) { setFundProblem(typed.problem); return; }
+    const motive = fundReason.trim();
+    if (motive === '') { setFundProblem(fundDescriptionMessage); return; }
+    const input: FundMovementInput = { kind: 'aporte', amount: centsToMoney(typed.cents), description: motive };
+    setFundBusy(true);
+    try {
+      await fundAPI.record(input, csrf, lifetime.current.signal);
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      setFundDialog(null); setFundAmount(''); setFundReason('');
+      setFundNotice('Aporte registrado en el libro del fondo de compras.');
+      setFundRevision(value => value + 1);
+    } catch (failure) {
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      if (failure instanceof FundAPIError && failure.code === 'branch_frozen') {
+        setFrozen(true); setFundProblem('');
+      } else {
+        setFundProblem(fundRefusalText(failure, typed.cents));
+      }
+    } finally {
+      if (mounted.current) setFundBusy(false);
+    }
+  }
+  async function submitFundCorrection(event?: FormEvent) {
+    event?.preventDefault();
+    if (fundBusy || frozen || fundDialog?.kind !== 'correction') return;
+    const target = fundDialog.entry;
+    setFundProblem(''); setFundNotice('');
+    const typed = typedFundCents(fundAmount);
+    if ('problem' in typed) { setFundProblem(typed.problem); return; }
+    const motive = fundReason.trim();
+    if (motive === '') { setFundProblem(fundDescriptionMessage); return; }
+    const input: FundCorrectionInput = { corrects_id: target.id,
+      amount: centsToMoney(typed.cents), description: motive };
+    setFundBusy(true);
+    try {
+      await fundAPI.correct(input, csrf, lifetime.current.signal);
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      setFundDialog(null); setFundAmount(''); setFundReason('');
+      setFundNotice(`Corrección registrada para el movimiento #${target.id}.`);
+      setFundRevision(value => value + 1);
+    } catch (failure) {
+      if (!mounted.current || lifetime.current.signal.aborted) return;
+      if (failure instanceof FundAPIError && failure.code === 'branch_frozen') {
+        setFrozen(true); setFundProblem('');
+      } else {
+        setFundProblem(fundRefusalText(failure, typed.cents));
+      }
+    } finally {
+      if (mounted.current) setFundBusy(false);
+    }
+  }
+  const frozenNotice = <div className="purchases-fund-frozen" role="alert">
+    <strong>La sucursal está congelada por una rendición en curso.</strong>
+    <p>El Almacén está rindiendo la cuenta de esta sucursal: mientras la rendición esté abierta no se
+      registra ni se corrige el fondo de compras, porque el dinero que se cuenta no puede moverse
+      debajo del conteo.</p>
+    <p>Cuando la rendición se cierre vas a poder volver a registrar y corregir.</p>
+  </div>;
+
   return <section className="stock-entry purchases" aria-labelledby="purchases-title">
     <header className="purchases-heading"><h1 id="purchases-title">Compras</h1></header>
     {/* Only after a document is issued; never a permanent row above the metrics. */}
@@ -811,7 +1000,14 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
             onClick={() => setTab('documents')}>
             Documentos <span className="count">{documentsTabCount}</span>
           </button>
+          <button ref={element => { tabButtons.current.fondo = element; }} type="button" role="tab"
+            id="purchases-tab-fondo" aria-selected={tab === 'fondo'} aria-controls="purchases-panel-fondo"
+            tabIndex={tab === 'fondo' ? 0 : -1} onClick={() => setTab('fondo')}>
+            Fondo <span className="count">{fundTabCount}</span>
+          </button>
         </div>
+        <button type="button" className="purchases-fund-register"
+          disabled={frozen || fundBusy} onClick={openFundMovement}>Registrar movimiento</button>
         <button ref={registerTrigger} type="button" className="primary purchases-register"
           disabled={busy} onClick={openDraft}>Registrar compra</button>
       </div>
@@ -1014,6 +1210,127 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
           onPageSize={next => { if (purchaseHistoryPageSizes.includes(next)) { setHistoryPage(1); setHistorySize(next); } }}
           onPrevious={() => { if (historyPage > 1) setHistoryPage(historyPage - 1); }}
           onNext={nextHistoryPage} />
+      </div>
+
+      <div className="stock-entry-panel purchases-panel purchases-fund-panel" id="purchases-panel-fondo"
+        role="tabpanel" aria-labelledby="purchases-tab-fondo" hidden={tab !== 'fondo'}
+        aria-busy={fund.phase === 'loading'}>
+        {tab === 'fondo' && <>
+          {frozen && frozenNotice}
+          {fundNotice !== '' && <p role="status" className="purchases-fund-notice">{fundNotice}</p>}
+          {fund.phase === 'loading'
+            && <p className="stock-message" role="status">Consultando el libro del fondo de compras…</p>}
+          {fund.phase === 'error' && <p role="alert" className="purchases-fund-problem">
+            {fund.problem}
+            <button type="button" onClick={() => setFundRevision(value => value + 1)}>Reintentar</button>
+          </p>}
+          {fundReady && fundLedger && <>
+            <fieldset className="purchases-fund-band-fieldset" aria-label="Saldo del fondo de compras">
+            <dl className="purchases-fund-band">
+              <div className="purchases-fund-band-cell purchases-fund-lead">
+                <dt>Fondo de compras disponible</dt>
+                <dd>
+                  <span className="purchases-fund-band-value">{formatMoney(fundLedger.balance_cents)}</span>
+                  <span className="purchases-fund-band-sub">saldo del libro</span>
+                </dd>
+              </div>
+              <div className="purchases-fund-band-cell">
+                <dt>Aportes y correcciones</dt>
+                <dd>
+                  <span className={`purchases-fund-band-value${
+                    sumFundEffects(fundLeadMovements) > 0n ? ' purchases-fund-in'
+                      : sumFundEffects(fundLeadMovements) < 0n ? ' purchases-fund-out' : ''}`}>
+                    {formatDifference(sumFundEffects(fundLeadMovements))}
+                  </span>
+                  <span className="purchases-fund-band-sub">
+                    {(fundLedger.truncated ? 'lista parcial · ' : '')
+                      + fundSummary(fundLeadMovements, ['aporte', 'reposicion', 'correccion'])}
+                  </span>
+                </dd>
+              </div>
+              <div className="purchases-fund-band-cell">
+                <dt>Compras y devoluciones</dt>
+                <dd>
+                  <span className={`purchases-fund-band-value${
+                    sumFundEffects(fundOutMovements) < 0n ? ' purchases-fund-out'
+                      : sumFundEffects(fundOutMovements) > 0n ? ' purchases-fund-in' : ''}`}>
+                    {formatDifference(sumFundEffects(fundOutMovements))}
+                  </span>
+                  <span className="purchases-fund-band-sub">
+                    {(fundLedger.truncated ? 'lista parcial · ' : '')
+                      + fundSummary(fundOutMovements, ['compra', 'devolucion'])}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+            </fieldset>
+
+            <div className="purchases-fund-head">
+              <h2 id="purchases-fund-ledger-title">Libro del fondo</h2>
+              <span className="purchases-fund-meta">
+                {`${fundMovements.length} ${fundMovements.length === 1 ? 'movimiento' : 'movimientos'}`}
+              </span>
+            </div>
+
+            {fundMovements.length === 0
+              ? <p className="stock-message">Todavía no hay movimientos en el libro del fondo de compras.</p>
+              : <div className="stock-table-wrap"><table className="stock-table purchases-table purchases-fund-table">
+                <caption className="sr-only">Movimientos del fondo de compras</caption>
+                <thead><tr>
+                  <th scope="col">Momento</th>
+                  <th scope="col">Tipo</th>
+                  <th scope="col">Motivo</th>
+                  <th scope="col">Autor</th>
+                  <th scope="col" className="num">Monto</th>
+                  <th scope="col"><span className="sr-only">Acciones</span></th>
+                </tr></thead>
+                <tbody>{fundMovements.map(entry => {
+                  const blocked = entry.kind === 'correccion' ? null : fundBlockedReason(entry);
+                  return <tr key={entry.id} data-fund-movement-id={entry.id}>
+                    <td data-label="Momento" className="purchases-fund-when">
+                      <TransferDate value={entry.occurred_at} /></td>
+                    <td data-label="Tipo"><span className={`purchases-fund-kind purchases-fund-kind-${entry.kind}`}>
+                      {fundKindLabels[entry.kind]}</span></td>
+                    <td data-label="Motivo" className="purchases-fund-motive">
+                      {entry.description}
+                      {entry.corrects_id !== null && <span className="purchases-fund-ref">
+                        {`Corrige el movimiento #${entry.corrects_id}`}</span>}
+                    </td>
+                    <td data-label="Autor" className="purchases-fund-author">{entry.created_by_username}</td>
+                    <td data-label="Monto" className={`num purchases-fund-amount ${
+                      entry.effect_cents < 0n ? 'purchases-fund-out' : 'purchases-fund-in'}`}>
+                      {formatDifference(entry.effect_cents)}</td>
+                    <td data-label="Acciones" className="purchases-fund-action">
+                      {entry.kind === 'correccion'
+                        ? <span className="purchases-fund-nofix"
+                            title="Una corrección no se corrige"
+                            aria-label={`El movimiento #${entry.id} es una corrección y no se corrige`}>—</span>
+                        : <>
+                          <button type="button" className="purchases-fund-fix"
+                            aria-label={`Corregir el movimiento #${entry.id}`}
+                            title={blocked ?? undefined}
+                            disabled={blocked !== null || fundBusy}
+                            onClick={() => openFundCorrection(entry)}>Corregir</button>
+                          {blocked !== null && <span className="purchases-fund-reason">{blocked}</span>}
+                        </>}
+                    </td>
+                  </tr>;
+                })}</tbody>
+                <tfoot><tr>
+                  <td colSpan={4} className="label">Saldo del libro</td>
+                  <td className="num purchases-fund-amount">{formatMoney(fundLedger.balance_cents)}</td>
+                  <td />
+                </tr></tfoot>
+              </table></div>}
+            {fundLedger.truncated && <p className="purchases-fund-truncated" role="status">
+              El libro tiene más movimientos de los que se listan acá: la lista son los 500 movimientos
+              más nuevos y el saldo de arriba es el de todo el libro.
+            </p>}
+            <p className="purchases-footline">Solo acepta aportes y correcciones: no hay salida manual de
+              dinero. Con una rendición viva la sucursal queda congelada y no se registra ni se corrige
+              hasta que cierre.</p>
+          </>}
+        </>}
       </div>
     </section>
 
@@ -1261,5 +1578,64 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
         <button type="button" onClick={closeReceipt}>Volver</button>
       </footer>
     </section></div>}
+
+    {fundDialog?.kind === 'movement' && <Drawer open onClose={closeFundDialog} busy={fundBusy}
+      title="Registrar movimiento" subtitle={`Compras · Fondo de compras · ${branch}`}
+      closeLabel="Cerrar" initialFocusSelector="#purchases-fund-amount"
+      panelId="purchases-fund-movement-drawer" className="purchases-fund-drawer ui-overlay-adaptive"
+      footer={<>
+        <button type="button" disabled={fundBusy} onClick={closeFundDialog}>Cancelar</button>
+        {!frozen && <button type="button" className="primary" disabled={fundBusy}
+          onClick={() => void submitFundMovement()}>Registrar aporte</button>}
+      </>}>
+      {frozen ? frozenNotice : <form id="purchases-fund-movement-form" className="purchases-fund-form"
+        role="group" aria-label="Registrar aporte al fondo de compras"
+        onSubmit={event => void submitFundMovement(event)}>
+        <fieldset className="purchases-fund-kinds" aria-label="Tipo de movimiento">
+          <button type="button" aria-pressed="true" disabled={fundBusy}>Aporte</button>
+        </fieldset>
+        <label htmlFor="purchases-fund-amount">Monto en bolivianos</label>
+        <input id="purchases-fund-amount" inputMode="decimal" value={fundAmount} disabled={fundBusy}
+          onChange={event => setFundAmount(event.target.value)} />
+        <label htmlFor="purchases-fund-reason">Motivo</label>
+        <textarea id="purchases-fund-reason" value={fundReason} disabled={fundBusy}
+          maxLength={fundMaxDescription} onChange={event => setFundReason(event.target.value)} />
+        <p className="purchases-fund-stamp">La hora y el autor los pone el sistema, no se escriben.</p>
+        {fundProblem !== '' && <p role="alert" className="purchases-fund-problem">{fundProblem}</p>}
+      </form>}
+    </Drawer>}
+
+    {fundDialog?.kind === 'correction' && <Drawer open onClose={closeFundDialog} busy={fundBusy}
+      title={`Corregir el movimiento #${fundDialog.entry.id}`}
+      subtitle={`Compras · Fondo de compras · ${branch}`}
+      closeLabel="Cerrar" initialFocusSelector="#purchases-fund-correction-amount"
+      panelId="purchases-fund-correction-drawer" className="purchases-fund-drawer ui-overlay-adaptive"
+      footer={<>
+        <button type="button" disabled={fundBusy} onClick={closeFundDialog}>Cancelar</button>
+        {!frozen && <button type="button" className="primary" disabled={fundBusy}
+          onClick={() => void submitFundCorrection()}>Registrar corrección</button>}
+      </>}>
+      {frozen ? frozenNotice : <form id="purchases-fund-correction-form" className="purchases-fund-form"
+        role="group" aria-label={`Corrección del movimiento #${fundDialog.entry.id}`}
+        onSubmit={event => void submitFundCorrection(event)}>
+        <dl className="purchases-fund-facts">
+          <div><dt>Movimiento</dt>
+            <dd>{`${fundKindLabels[fundDialog.entry.kind]} · ${formatMoney(
+              magnitudeOf(fundDialog.entry.amount_cents))}`}</dd></div>
+          <div><dt>Queda por corregir</dt>
+            <dd>{`Quedan ${formatMoney(remainingOf(fundDialog.entry))} de ${formatMoney(
+              magnitudeOf(fundDialog.entry.amount_cents))} por corregir.`}</dd></div>
+        </dl>
+        <label htmlFor="purchases-fund-correction-amount">Monto de la corrección</label>
+        <input id="purchases-fund-correction-amount" inputMode="decimal" value={fundAmount}
+          disabled={fundBusy} onChange={event => setFundAmount(event.target.value)} />
+        <label htmlFor="purchases-fund-correction-reason">Motivo de la corrección</label>
+        <textarea id="purchases-fund-correction-reason" value={fundReason} disabled={fundBusy}
+          maxLength={fundMaxDescription} onChange={event => setFundReason(event.target.value)} />
+        <p className="purchases-fund-note">El movimiento original no se edita: se responde con otro del
+          signo contrario y el tope es lo que todavía falta corregir. Una corrección no se corrige.</p>
+        {fundProblem !== '' && <p role="alert" className="purchases-fund-problem">{fundProblem}</p>}
+      </form>}
+    </Drawer>}
   </section>;
 }
