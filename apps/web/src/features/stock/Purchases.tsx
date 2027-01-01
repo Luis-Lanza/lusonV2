@@ -117,6 +117,9 @@ const draftProblem = 'Revisá el modelo o material, la cantidad y el precio de c
 /** The fund form refuses with the same words as Caja operativa before it asks the server. */
 const fundAmountMessage = 'Escribí un monto válido, con hasta dos decimales.';
 const fundZeroMessage = 'Escribí un monto mayor a cero: el libro no registra movimientos en cero.';
+const fundNewAmountEqualMessage = 'El monto nuevo es igual a lo que queda por corregir: no hay nada que corregir.';
+const fundNewAmountGreaterMessage = 'El monto nuevo no puede superar lo que queda por corregir.';
+const fundCorrectionPreviewHint = 'Ingresá el monto nuevo para ver la corrección que se registrará.';
 const fundDescriptionMessage = 'Escribí el motivo del movimiento.';
 const fundMaxDescription = 500;
 const fundCorrectedRowReason = 'Ya está corregido por completo.';
@@ -794,6 +797,9 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
     if (cents <= 0n) return { problem: fundZeroMessage };
     return { cents };
   }
+  function typedNewFundCents(typed: string): { cents: bigint } | { problem: string } {
+    try { return { cents: parseTypedMoney(typed) }; } catch { return { problem: fundAmountMessage }; }
+  }
   /** The Spanish refusal, with both quantities of the fund's bound stated like the till's drawer (S8). */
   function fundRefusalText(failure: unknown, requested: bigint): string {
     if (failure instanceof FundAPIError) {
@@ -853,13 +859,20 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
     event?.preventDefault();
     if (fundBusy || frozen || fundDialog?.kind !== 'correction') return;
     const target = fundDialog.entry;
+    const remaining = remainingOf(target);
     setFundProblem(''); setFundNotice('');
-    const typed = typedFundCents(fundAmount);
+    const typed = typedNewFundCents(fundAmount);
     if ('problem' in typed) { setFundProblem(typed.problem); return; }
+    if (typed.cents >= remaining) {
+      setFundProblem(typed.cents === remaining
+        ? fundNewAmountEqualMessage : fundNewAmountGreaterMessage);
+      return;
+    }
+    const correction = remaining - typed.cents;
     const motive = fundReason.trim();
     if (motive === '') { setFundProblem(fundDescriptionMessage); return; }
     const input: FundCorrectionInput = { corrects_id: target.id,
-      amount: centsToMoney(typed.cents), description: motive };
+      amount: centsToMoney(correction), description: motive };
     setFundBusy(true);
     try {
       await fundAPI.correct(input, csrf, lifetime.current.signal);
@@ -872,12 +885,20 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
       if (failure instanceof FundAPIError && failure.code === 'branch_frozen') {
         setFrozen(true); setFundProblem('');
       } else {
-        setFundProblem(fundRefusalText(failure, typed.cents));
+        setFundProblem(fundRefusalText(failure, correction));
       }
     } finally {
       if (mounted.current) setFundBusy(false);
     }
   }
+  const correctionPreviewCents = (() => {
+    if (fundDialog?.kind !== 'correction') return null;
+    try {
+      const newCents = parseTypedMoney(fundAmount);
+      const remaining = remainingOf(fundDialog.entry);
+      return newCents < remaining ? remaining - newCents : null;
+    } catch { return null; }
+  })();
   const frozenNotice = <div className="purchases-fund-frozen" role="alert">
     <strong>La sucursal está congelada por una rendición en curso.</strong>
     <p>El Almacén está rindiendo la cuenta de esta sucursal: mientras la rendición esté abierta no se
@@ -1626,9 +1647,15 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
             <dd>{`Quedan ${formatMoney(remainingOf(fundDialog.entry))} de ${formatMoney(
               magnitudeOf(fundDialog.entry.amount_cents))} por corregir.`}</dd></div>
         </dl>
-        <label htmlFor="purchases-fund-correction-amount">Monto de la corrección</label>
+        <label htmlFor="purchases-fund-correction-amount">Monto nuevo</label>
         <input id="purchases-fund-correction-amount" inputMode="decimal" value={fundAmount}
-          disabled={fundBusy} onChange={event => setFundAmount(event.target.value)} />
+          disabled={fundBusy} aria-describedby="purchases-fund-correction-preview"
+          onChange={event => setFundAmount(event.target.value)} />
+        <p id="purchases-fund-correction-preview" className="purchases-fund-preview">
+          {correctionPreviewCents !== null
+            ? `Se registrará una corrección de ${formatMoney(correctionPreviewCents)}.`
+            : fundCorrectionPreviewHint}
+        </p>
         <label htmlFor="purchases-fund-correction-reason">Motivo de la corrección</label>
         <textarea id="purchases-fund-correction-reason" value={fundReason} disabled={fundBusy}
           maxLength={fundMaxDescription} onChange={event => setFundReason(event.target.value)} />

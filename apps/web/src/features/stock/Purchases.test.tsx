@@ -1006,19 +1006,42 @@ describe('registering a purchase fund movement', () => {
 });
 
 describe('correcting a purchase fund movement', () => {
-  it('opens Corregir el movimiento #N with the remaining amount computed from existing corrections', async () => {
+  const previewHint = 'Ingresá el monto nuevo para ver la corrección que se registrará.';
+
+  it('opens Corregir el movimiento #N asking for Monto nuevo with the remaining amount', async () => {
     setup();
     const panel = await openFund();
     fireEvent.click(await within(panel).findByRole('button', { name: 'Corregir el movimiento #1' }));
     const dialog = await screen.findByRole('dialog', { name: 'Corregir el movimiento #1' });
     expect(within(dialog).getByText('Quedan Bs 1.190,00 de Bs 1.640,00 por corregir.'))
       .toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Monto de la corrección')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Monto nuevo')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Monto de la corrección')).not.toBeInTheDocument();
+    expect(within(dialog).getByText(previewHint)).toBeInTheDocument();
     expect(within(dialog).getByLabelText('Motivo de la corrección')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Registrar corrección' })).toBeInTheDocument();
   });
 
-  it('validates the correction before posting, then records it and re-reads the book', async () => {
+  it('previews the computed correction live and tolerates empty or mid-typing amounts', async () => {
+    setup();
+    const panel = await openFund();
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Corregir el movimiento #1' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Corregir el movimiento #1' });
+    const input = within(dialog).getByLabelText('Monto nuevo');
+    fireEvent.change(input, { target: { value: '1.' } });
+    expect(within(dialog).getByText(previewHint)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '1.000,00' } });
+    expect(within(dialog).getByText('Se registrará una corrección de Bs 190,00.'))
+      .toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '999,50' } });
+    expect(within(dialog).getByText('Se registrará una corrección de Bs 190,50.'))
+      .toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '' } });
+    expect(within(dialog).getByText(previewHint)).toBeInTheDocument();
+  });
+
+  it('validates the new amount and motive before posting, then sends the computed correction', async () => {
     const { fetch, fundLedgerCalls, fundPosts } = setup();
     const panel = await openFund();
     const before = fundLedgerCalls().length;
@@ -1027,7 +1050,11 @@ describe('correcting a purchase fund movement', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
     expect(await within(dialog).findByRole('alert'))
       .toHaveTextContent('Escribí un monto válido, con hasta dos decimales.');
-    fireEvent.change(within(dialog).getByLabelText('Monto de la corrección'), { target: { value: '1.190,00' } });
+    fireEvent.change(within(dialog).getByLabelText('Monto nuevo'), { target: { value: '1.190,123' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
+    expect(await within(dialog).findByRole('alert'))
+      .toHaveTextContent('Escribí un monto válido, con hasta dos decimales.');
+    fireEvent.change(within(dialog).getByLabelText('Monto nuevo'), { target: { value: '999,50' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
     expect(await within(dialog).findByRole('alert'))
       .toHaveTextContent('Escribí el motivo del movimiento.');
@@ -1038,20 +1065,58 @@ describe('correcting a purchase fund movement', () => {
     expect(fundPosts()).toHaveLength(1);
     const call = fetch.mock.calls.find(([url]) => String(url) === '/api/closings/fund-corrections');
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({
-      corrects_id: 1, amount: '1190.00', description: 'Devuelve el saldo que no correspondía',
+      corrects_id: 1, amount: '190.50', description: 'Devuelve el saldo que no correspondía',
     });
     const notice = await screen.findByText('Corrección registrada para el movimiento #1.');
     expect(notice).toHaveAttribute('role', 'status');
     await waitFor(() => expect(fundLedgerCalls().length).toBe(before + 1));
   });
 
-  it('maps correction_exceeds, correction_target_invalid and the insufficient fund refusal', async () => {
+  it('records a Monto nuevo of zero as the full remaining correction', async () => {
+    const { fetch, fundPosts } = setup();
+    const panel = await openFund();
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Corregir el movimiento #1' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Corregir el movimiento #1' });
+    fireEvent.change(within(dialog).getByLabelText('Monto nuevo'), { target: { value: '0,00' } });
+    expect(within(dialog).getByText('Se registrará una corrección de Bs 1.190,00.'))
+      .toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Motivo de la corrección'),
+      { target: { value: 'El movimiento no debió existir' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(fundPosts()).toHaveLength(1);
+    const call = fetch.mock.calls.find(([url]) => String(url) === '/api/closings/fund-corrections');
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      corrects_id: 1, amount: '1190.00', description: 'El movimiento no debió existir',
+    });
+  });
+
+  it('rejects a Monto nuevo equal to or greater than remaining without any request', async () => {
+    const { fundPosts } = setup();
+    const panel = await openFund();
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Corregir el movimiento #1' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Corregir el movimiento #1' });
+    const input = within(dialog).getByLabelText('Monto nuevo');
+    fireEvent.change(within(dialog).getByLabelText('Motivo de la corrección'), { target: { value: 'Ajuste' } });
+    fireEvent.change(input, { target: { value: '1.190,00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
+    expect(await within(dialog).findByRole('alert'))
+      .toHaveTextContent('El monto nuevo es igual a lo que queda por corregir: no hay nada que corregir.');
+    expect(fundPosts()).toHaveLength(0);
+    fireEvent.change(input, { target: { value: '1.190,01' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
+    expect(await within(dialog).findByRole('alert'))
+      .toHaveTextContent('El monto nuevo no puede superar lo que queda por corregir.');
+    expect(fundPosts()).toHaveLength(0);
+  });
+
+  it('maps stale correction_exceeds, correction_target_invalid and the insufficient fund refusal', async () => {
     let reply = () => json(JSON.stringify({ error: 'correction_exceeds' }), 409);
     setup({ fundCorrection: () => reply() });
     const panel = await openFund();
     fireEvent.click(await within(panel).findByRole('button', { name: 'Corregir el movimiento #1' }));
     const dialog = await screen.findByRole('dialog', { name: 'Corregir el movimiento #1' });
-    fireEvent.change(within(dialog).getByLabelText('Monto de la corrección'), { target: { value: '1.190,00' } });
+    fireEvent.change(within(dialog).getByLabelText('Monto nuevo'), { target: { value: '1.000,00' } });
     fireEvent.change(within(dialog).getByLabelText('Motivo de la corrección'), { target: { value: 'Ajuste' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
     expect(await within(dialog).findByRole('alert'))
@@ -1061,11 +1126,11 @@ describe('correcting a purchase fund movement', () => {
     expect(await within(dialog).findByRole('alert'))
       .toHaveTextContent('Ese movimiento no se puede corregir');
     reply = () => json(JSON.stringify({
-      error: 'fund_insufficient', balance: '20.00', requested: '1190.00' }), 409);
+      error: 'fund_insufficient', balance: '20.00', requested: '190.00' }), 409);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar corrección' }));
     const alert = await within(dialog).findByRole('alert');
     expect(alert).toHaveTextContent('El fondo tiene Bs 20,00');
-    expect(alert).toHaveTextContent('el movimiento pide Bs 1.190,00');
+    expect(alert).toHaveTextContent('el movimiento pide Bs 190,00');
   });
 
   it('disables Corregir on a fully corrected movement and offers no correction on a correction row', async () => {

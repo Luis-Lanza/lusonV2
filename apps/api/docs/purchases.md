@@ -149,7 +149,13 @@ the *Corregir* action on every movement that is not a correction. The row of act
 bolivianos* and *Motivo*, using the same validation and format as Caja operativa (canonical two
 decimals, greater than zero, mandatory motive; the system stamps moment and author) and the same
 success tone. Each correctable row opens *Corregir el movimiento #N* with «Quedan X de Y por
-corregir», *Monto de la corrección* and *Motivo de la corrección*. While a live settlement freezes
+corregir», *Monto nuevo* (the corrected value of the original movement: canonical decimal up to two
+decimals, ≥ 0 and strictly less than what remains) with the live preview «Se registrará una
+corrección de Bs X» computed as remaining minus the new amount, and *Motivo de la corrección*. A new
+amount of 0 corrects all that remains; an amount equal to or greater than remaining is refused in
+the form, and the system sends the computed correction as `amount` to
+`POST /api/closings/fund-corrections` (the server keeps its bound, and `correction_exceeds` is shown
+if the state was stale). The Caja operativa correction dialog is unchanged. While a live settlement freezes
 the branch the screen shows the frozen notice and refuses both actions (`409 branch_frozen`); a
 `409 fund_insufficient` refusal shows the balance and the requested amount in the same pattern as
 `drawer_insufficient`.
