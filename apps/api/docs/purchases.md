@@ -79,9 +79,80 @@ beside the closure that replaces the fund.
 
 A fund that was **never stated is zero**, not unknown. There is no exception any more:
 a branch whose book is empty holds nothing and its purchase is refused, exactly like a
-branch that has spent everything it had. The fund is loaded by the closing that states
-it (`reposicion`) or by the founding of the branch (`aporte`); this contract only spends
-it.
+branch that has spent everything it had. The fund is fed by the closing that states its
+`reposicion` or takes back a `devolucion`, by the founding of the branch (`aporte`) and by
+the branch's own `aporte` and `correccion` movements registered through the settlement
+contract below; this contract only spends it.
+
+## Fund movements of the branch
+
+The branch registers money it puts into its own purchase fund and corrects a wrong fund
+movement through the branch-only routes of the settlement contract (migrations 048/052/053/054,
+S1–S5, S8–S9). The warehouse has no purchase fund of its own (`403 forbidden`), the branch is
+always the session's own and the instant is the database's:
+
+| Route | Method | Result |
+|---|---|---|
+| `/api/closings/fund-movements` | POST | 201 with the recorded `aporte` of the purchase fund |
+| `/api/closings/fund-corrections` | POST | 201 with the recorded `correccion` of one fund movement |
+| `/api/closings/fund-ledger` | GET | 200 with the fund book over one window and the whole-book balance |
+
+`POST /api/closings/fund-movements` accepts exactly
+`{"kind":"aporte","amount":"<canonical decimal>","description":"<text>"}`. `kind` accepts only
+`aporte`: there is no manual money-out kind (S2), money leaves the fund only through a purchase's
+`compra` or a closure's `devolucion` (the database still refuses a branch-written `devolucion`
+with LF001). The amount is canonical two-decimal text greater than zero and the description is
+canonical non-blank text of at most 500 characters. The answer is the movement with `id`,
+`branch_location_id`, `kind`, `amount`, `description`, `occurred_at` and
+`created_by_account_id`; refusals are `400 invalid_request`, `403 forbidden`,
+`409 branch_frozen` (LC001) and `503 service_unavailable`, and none writes anything nor touches
+`branch_cash_movements`.
+
+`POST /api/closings/fund-corrections` accepts exactly
+`{"corrects_id":<id>,"amount":"<canonical decimal>","description":"<text>"}` and appends a
+`correccion` with the opposite effect of the movement it answers (a correction of an `aporte`
+takes money back out, and one of a `compra` returns it). The sum of the corrections of one
+movement never exceeds `abs(amount)` of the original (LF002), a `correccion` is never corrected
+(LF001), and the fund never goes negative (LF003). The answer adds `corrects_id`. Refusals:
+`400 invalid_request` for a malformed body, `400 correction_target_invalid` for an unknown,
+foreign or non-correctable target, `409 correction_exceeds` for a correction above the tope,
+`409 branch_frozen`, `403 forbidden` and `503 service_unavailable`.
+
+`GET /api/closings/fund-ledger?from=<RFC3339>&to=<RFC3339>` returns
+`{since,until,balance,truncated,movements[]}`. Both bounds are optional and at most once with the
+same query rules as the drawer's book (unknown, repeated or empty keys are `400 invalid_request`).
+Each movement states `id`, `kind`, the signed `effect` (`aporte`/`reposicion` add, `compra`/`devolucion`
+subtract, a `correccion` inverts the effect of the row it answers), `amount`, `description`,
+`occurred_at`, the author (`created_by_account_id` and `created_by_username`) and `corrects_id`
+(`null` except on a correction). The list keeps the newest 500 rows of the range, oldest first,
+and `truncated` states that the range holds more; `balance` is always the signed sum of the whole
+book.
+
+The settlement's **Fondo esperado** (`purchase_fund_expected`) is the one rule: its
+`purchase_fund_opening` plus the signed effect of the period's non-closing fund movements. A
+`compra` subtracts, an `aporte` and a `reposicion` add, a `devolucion` subtracts, and a
+`correccion` — including a purchase reversal's correction — carries the opposite direction of the
+row it answers. A movement at exactly `period_start` belongs to the opening and not to the window
+when that instant is the previous closure's `closed_at` (the legacy opening row of migration 048);
+the first period, whose boundary is its earliest activity among sales, drawer movements and fund
+movements, includes a fund movement at that initial instant. New proposed, rejected and closed
+settlements freeze the expectation derived at proposal and closure, while a historical non-open
+settlement keeps the expectation it published under the previous `opening - purchases_cash`
+formula; closed actas are never recalculated, and a later movement belongs to the following
+period, whose opening is the fund the closure left.
+
+On the Compras screen (`#/compras`) the fund is visible in the **Fondo** tab beside *Baterías
+usadas*, *Chatarra* and *Documentos*: it shows the available fund balance (the book's balance) and
+the movements with moment, kind, description/reason, author, signed amount (green in, red out) and
+the *Corregir* action on every movement that is not a correction. The row of actions carries
+**Registrar movimiento** beside *Registrar compra*; its dialog offers **Aporte** with *Monto en
+bolivianos* and *Motivo*, using the same validation and format as Caja operativa (canonical two
+decimals, greater than zero, mandatory motive; the system stamps moment and author) and the same
+success tone. Each correctable row opens *Corregir el movimiento #N* with «Quedan X de Y por
+corregir», *Monto de la corrección* and *Motivo de la corrección*. While a live settlement freezes
+the branch the screen shows the frozen notice and refuses both actions (`409 branch_frozen`); a
+`409 fund_insufficient` refusal shows the balance and the requested amount in the same pattern as
+`drawer_insufficient`.
 
 ## The document
 

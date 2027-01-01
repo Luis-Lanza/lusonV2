@@ -219,24 +219,29 @@ func ExpectedCash(opening, cashSales, cashExpenses Money) (Signed, error) {
 }
 
 // PurchaseFundExpected derives what the purchase envelope should hold at the cut: the amount the
-// previous closure left in it minus the cash the branch spent on purchases of the period, net of
-// the counter-documents that returned money — those are stored with negative amounts, so they
-// subtract by construction and can make the net itself negative (S3, S11). That is why the cash of
-// the purchases is read as a signed amount while the inherited balance is not: an envelope that
-// spent more than it inherited is a shortage, exactly as a negative expectation states. The
-// envelope is money of its own: no contribution of the warehouse and no money of a sale enters this
-// identity, and the commission and the three cash identities of the drawer are untouched (S12).
-func PurchaseFundExpected(opening Money, purchasesCash Signed) (Signed, error) {
+// previous closure left in it plus the signed effect of the non-closing movements of its window
+// (S9). That effect is the sum `purchase_fund_ledger` publishes: a `compra` subtracts the cash the
+// purchase paid, an `aporte` and a `reposicion` add, a `devolucion` takes back, and a `correccion`
+// carries the opposite direction of the movement it answers (a purchase-reversal correction
+// included). The boundary and legacy rules, and the frozen expectation of a closed/rejected
+// settlement, live in the store's derivation (migrations 100, S9, S11). Both terms are signed
+// because a window that spent more than it inherited is a shortage, exactly as a negative
+// expectation states. The envelope is money of its own: no contribution of the warehouse and no
+// money of a sale enters this identity, and the commission and the three cash identities of the
+// drawer are untouched (S12).
+func PurchaseFundExpected(opening Money, effective Signed) (Signed, error) {
 	openingCents, ok := amountCents(opening)
 	if !ok {
 		return "", ErrInvalid
 	}
-	spentCents, ok := purchasesCash.Cents()
+	effectCents, ok := effective.Cents()
 	if !ok {
 		return "", ErrInvalid
 	}
-	// Both terms are bounded by numeric(12,2), so the difference stays inside int64.
-	return signedFromCents(openingCents - spentCents), nil
+	if openingCents+effectCents > maxCents || openingCents+effectCents < -maxCents {
+		return "", ErrInvalid
+	}
+	return signedFromCents(openingCents + effectCents), nil
 }
 
 // CashDifference is the counted cash against the expected one: negative is a shortage and

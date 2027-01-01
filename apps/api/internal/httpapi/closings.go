@@ -217,6 +217,9 @@ func (a *API) closingRoutes(store *closings.Store) http.Handler {
 	mux.HandleFunc(closingsCashEvidencePath, a.closingCashEvidence(store))
 	mux.HandleFunc(closingsCashCorrectionsPath, a.closingCashCorrections(store))
 	mux.HandleFunc(closingsCashLedgerPath, a.closingCashLedger(store))
+	mux.HandleFunc(closingsFundMovementsPath, a.closingFundMovements(store))
+	mux.HandleFunc(closingsFundCorrectionsPath, a.closingFundCorrections(store))
+	mux.HandleFunc(closingsFundLedgerPath, a.closingFundLedger(store))
 	mux.HandleFunc(closingsCashCategoriesPath, a.closingCashCategories(store))
 	mux.HandleFunc(closingCashCategoryAdminPath, a.adminCashCategories(store))
 	mux.HandleFunc(closingCashCategoryAdminRenamePath, a.adminCashCategoryRename(store))
@@ -254,6 +257,7 @@ func closingFailure(w http.ResponseWriter, err error) {
 	var target *closings.CorrectionTargetInvalid
 	var exceeds *closings.CorrectionExceeds
 	var drawer *closings.DrawerInsufficient
+	var fund *closings.FundInsufficient
 	switch {
 	case errors.As(err, &pending):
 		// The sheet of a live settlement never lacks a counted quantity: the opener seeds it with
@@ -301,6 +305,10 @@ func closingFailure(w http.ResponseWriter, err error) {
 		// the settlement (S4). It answers before the state conflict it unwraps to.
 		respond(w, 409, map[string]any{"error": "drawer_insufficient",
 			"balance": string(drawer.Balance), "requested": string(drawer.Requested)})
+	case errors.As(err, &fund):
+		// The movement would leave the purchase fund below zero (LF003, S8). The refusal states both
+		// quantities in the same pattern as the drawer's: what the fund holds and what the movement asks.
+		closingFundFailure(w, fund)
 	case errors.Is(err, closings.ErrNoCommissionRate):
 		// The missing fact is the rate itself, which is what the code names: without it no
 		// branch can be proposed (S6).
@@ -1792,15 +1800,16 @@ type closingDTO struct {
 	// The purchase fund is the branch's second envelope, counted and settled apart from the drawer
 	// (S1). purchase_fund_opening is the amount the previous closure left in it, purchases_total and
 	// purchases_cash are the sums of the purchases of the window — counter-documents included, so they
-	// already subtract — and purchase_fund_expected is opening minus that cash (S3, S11).
-	// purchase_fund_counted is what the warehouse counted and purchase_fund_difference is that count
-	// against the expectation: informational, never a block, and null while uncounted. purchase_fund_cash
-	// is the amount the warehouse leaves in it, which opens the next period (S5, S6): on a closed
-	// settlement it is the number that settlement published -- the book's sum at its own instant when its
-	// closure wrote the movement that reconciled the book to it, and the amount it stated otherwise, so a
-	// historical acta is never recalculated (S9, migration 052) -- and a live one publishes the draft or
-	// the offer the warehouse stated. None of these amounts enters the drawer's identities nor the
-	// commission (S12).
+	// already subtract — and purchase_fund_expected is the signed one rule: the opening plus the signed
+	// effect of the period's non-closing fund movements (S3, S9, S11); a closed or rejected settlement
+	// keeps the expectation it froze (migration 100). purchase_fund_counted is what the warehouse
+	// counted and purchase_fund_difference is that count against the expectation: informational, never a
+	// block, and null while uncounted. purchase_fund_cash is the amount the warehouse leaves in it,
+	// which opens the next period (S5, S6): on a closed settlement it is the number that settlement
+	// published -- the book's sum at its own instant when its closure wrote the movement that
+	// reconciled the book to it, and the amount it stated otherwise, so a historical acta is never
+	// recalculated (S9, migration 052) -- and a live one publishes the draft or the offer the
+	// warehouse stated. None of these amounts enters the drawer's identities nor the commission (S12).
 	PurchaseFundOpening    string  `json:"purchase_fund_opening"`
 	PurchasesTotal         string  `json:"purchases_total"`
 	PurchasesCash          string  `json:"purchases_cash"`
@@ -2354,7 +2363,7 @@ func closingRecord(closing closings.Closing) (closingDTO, error) {
 		return unavailable()
 	}
 	purchaseFundExpected, err := closings.PurchaseFundExpected(closing.PurchaseFundOpening,
-		closings.Signed(closing.PurchasesCash))
+		closing.PurchaseFundEffective)
 	if err != nil || purchaseFundExpected != closing.PurchaseFundExpected {
 		return unavailable()
 	}
