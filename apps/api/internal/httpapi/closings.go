@@ -256,6 +256,7 @@ func closingFailure(w http.ResponseWriter, err error) {
 	var notClosed *closings.CorrectionNotClosed
 	var target *closings.CorrectionTargetInvalid
 	var exceeds *closings.CorrectionExceeds
+	var noChange *closings.CorrectionNoChange
 	var drawer *closings.DrawerInsufficient
 	var fund *closings.FundInsufficient
 	switch {
@@ -298,6 +299,9 @@ func closingFailure(w http.ResponseWriter, err error) {
 		// The corrections of one movement never exceed the amount that movement stated (LC031, S6): the
 		// branch states less, and the book stays the sum of what it states.
 		failure(w, 409, "correction_exceeds")
+	case errors.As(err, &noChange):
+		// The new amount equals the movement's current net value (S4): there is no correction to write.
+		failure(w, 409, "correction_no_change")
 	case errors.As(err, &drawer):
 		// The movement spends more than the branch's till holds (LC032, S1). The refusal states both
 		// quantities -- what the drawer holds and what the movement asked -- so the operator states a

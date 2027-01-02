@@ -101,10 +101,163 @@ func TestFundMovementRecordIsTheBranchOwn(t *testing.T) {
 	}
 }
 
-// TestFundCorrectionRefusalsAreNotOutages pins S4 at the store: a correction answers a movement
-// of its own branch with the opposite effect, the tope is the sum of the corrections against the
-// original amount (LF002), and an unknown, foreign or correction target is the named target
-// refusal (LF001) rather than an outage.
+// TestFundCorrectionLowersAndRaisesTheMovement pins S4's new contract at the store: the branch
+// states the new value of the original movement, the server computes the compensating amount and
+// its direction under the branch lock, an equal value is `CorrectionNoChange` and writes nothing,
+// and a new value above the original is admitted with the same direction as the original.
+func TestFundCorrectionLowersAndRaisesTheMovement(t *testing.T) {
+	e := fixture(t)
+	original, err := e.store.RecordFundMovement(e.ctx, identity(2), "aporte",
+		closings.Money("100.00"), "Aporte inicial")
+	if err != nil {
+		t.Fatalf("the initial fund aporte must be admitted: %v", err)
+	}
+	lower, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("70.00"), "Aporte mal cargado")
+	if err != nil {
+		t.Fatalf("a movement of its own branch must be correctable: %v", err)
+	}
+	if lower.ID <= original.ID || lower.Kind != "correccion" || lower.CorrectsID == nil ||
+		*lower.CorrectsID != original.ID || lower.Amount != "30.00" ||
+		lower.Direction != "reduce" || lower.Effective != "-30.00" ||
+		lower.BranchID != 2 || lower.CreatedByAccountID != 2 {
+		t.Fatalf("the lower correction is not the row this book states: %+v", lower)
+	}
+	if book := e.fundBook(t, 2); book != "70.00" {
+		t.Fatalf("lowering the aporte to 70.00 leaves the fund at 70.00, got %s", book)
+	}
+	// An equal new value is not a correction: it is refused, writes nothing and leaves the fund as
+	// it was.
+	before := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`)
+	_, err = e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("70.00"), "Sin cambio")
+	var noChange *closings.CorrectionNoChange
+	if !errors.As(err, &noChange) || !errors.Is(err, closings.ErrStateConflict) {
+		t.Fatalf("an equal new value must be the named no-change conflict: %v", err)
+	}
+	if after := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`); after != before {
+		t.Fatalf("a no-change correction wrote a row: %d after %d", after, before)
+	}
+	// A value above the original raises the movement with the same effect as the original.
+	raised, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("150.00"), "Aporte mal contado")
+	if err != nil {
+		t.Fatalf("raising the aporte must be admitted: %v", err)
+	}
+	if raised.Amount != "80.00" || raised.Direction != "increase" ||
+		raised.Effective != "80.00" || raised.CorrectsID == nil ||
+		*raised.CorrectsID != original.ID {
+		t.Fatalf("the raise correction is not the row this book states: %+v", raised)
+	}
+	if book := e.fundBook(t, 2); book != "150.00" {
+		t.Fatalf("raising the aporte to 150.00 leaves the fund at 150.00, got %s", book)
+	}
+	// Reducing to zero takes the whole net of the movement to zero.
+	zero, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("0.00"), "El aporte no existía")
+	if err != nil {
+		t.Fatalf("a correction down to zero must be admitted: %v", err)
+	}
+	if zero.Amount != "150.00" || zero.Direction != "reduce" || zero.Effective != "-150.00" {
+		t.Fatalf("the correction down to zero is not the row this book states: %+v", zero)
+	}
+	if book := e.fundBook(t, 2); book != "0.00" {
+		t.Fatalf("a correction down to zero leaves the fund at zero, got %s", book)
+	}
+}
+
+// TestFundCorrectionNetUsesPriorCorrections pins the server's net read under the lock: each new
+// value is measured against the original movement's current net (its magnitude plus the effects of
+// the corrections already answering it in the original direction), not against its original amount.
+func TestFundCorrectionNetUsesPriorCorrections(t *testing.T) {
+	e := fixture(t)
+	original, err := e.store.RecordFundMovement(e.ctx, identity(2), "aporte",
+		closings.Money("100.00"), "Aporte inicial")
+	if err != nil {
+		t.Fatalf("the initial fund aporte must be admitted: %v", err)
+	}
+	first, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("70.00"), "Baja a 70")
+	if err != nil || first.Amount != "30.00" || first.Direction != "reduce" ||
+		first.Effective != "-30.00" {
+		t.Fatalf("100 -> 70 must be reduce 30: %+v %v", first, err)
+	}
+	second, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("80.00"), "Sube a 80")
+	if err != nil || second.Amount != "10.00" || second.Direction != "increase" ||
+		second.Effective != "10.00" {
+		t.Fatalf("70 -> 80 must be increase 10: %+v %v", second, err)
+	}
+	third, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("45.00"), "Baja a 45")
+	if err != nil || third.Amount != "35.00" || third.Direction != "reduce" ||
+		third.Effective != "-35.00" {
+		t.Fatalf("80 -> 45 must be reduce 35: %+v %v", third, err)
+	}
+	if book := e.fundBook(t, 2); book != "45.00" {
+		t.Fatalf("the fund must be the original's net 45.00, got %s", book)
+	}
+	// Equality against the net after several corrections writes nothing too.
+	before := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`)
+	var noChangeAgain *closings.CorrectionNoChange
+	if _, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("45.00"), "Sin cambio tras correcciones"); !errors.As(err, &noChangeAgain) {
+		t.Fatalf("the net 45.00 must be a no-change conflict: %v", err)
+	}
+	if after := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`); after != before {
+		t.Fatalf("the no-change correction wrote a row: %d after %d", after, before)
+	}
+}
+
+// TestFundCorrectionOfCompraRaisesLowersAndReachesZero pins raising a purchase: a `compra` moves
+// money out of the fund, so lowering it returns money, raising it takes more money out, and zero
+// returns the whole purchase.
+func TestFundCorrectionOfCompraRaisesLowersAndReachesZero(t *testing.T) {
+	e := fixture(t)
+	if _, err := e.store.RecordFundMovement(e.ctx, identity(2), "aporte",
+		closings.Money("200.00"), "Fondo para compras"); err != nil {
+		t.Fatalf("the fund load must be admitted: %v", err)
+	}
+	e.purchase(t, "fund-direction-compra-01", "100.00")
+	var compraID int64
+	if err := e.pool.QueryRow(e.ctx, `SELECT id FROM branch_fund_movements
+ WHERE branch_location_id=2 AND kind='compra' ORDER BY id DESC LIMIT 1`).Scan(&compraID); err != nil {
+		t.Fatalf("the compra id could not be read: %v", err)
+	}
+	// Raising the purchase to 150 takes 50 more out of the fund (the same direction as the compra).
+	raised, err := e.store.CorrectFundMovement(e.ctx, identity(2), compraID,
+		closings.Money("150.00"), "La compra era mayor")
+	if err != nil || raised.Amount != "50.00" || raised.Direction != "increase" ||
+		raised.Effective != "-50.00" {
+		t.Fatalf("100 -> 150 must be increase 50 with a negative effect: %+v %v", raised, err)
+	}
+	if book := e.fundBook(t, 2); book != "50.00" {
+		t.Fatalf("raising the purchase must take the fund to 50.00, got %s", book)
+	}
+	// Lowering the purchase back to 100 returns the 50.
+	lowered, err := e.store.CorrectFundMovement(e.ctx, identity(2), compraID,
+		closings.Money("100.00"), "La compra era 100")
+	if err != nil || lowered.Amount != "50.00" || lowered.Direction != "reduce" ||
+		lowered.Effective != "50.00" {
+		t.Fatalf("150 -> 100 must be reduce 50 with a positive effect: %+v %v", lowered, err)
+	}
+	if book := e.fundBook(t, 2); book != "100.00" {
+		t.Fatalf("lowering the purchase returns the fund to 100.00, got %s", book)
+	}
+	// Zeroing the purchase returns the whole cash to the fund.
+	zero, err := e.store.CorrectFundMovement(e.ctx, identity(2), compraID,
+		closings.Money("0.00"), "La compra fue anulada")
+	if err != nil || zero.Amount != "100.00" || zero.Direction != "reduce" ||
+		zero.Effective != "100.00" {
+		t.Fatalf("100 -> 0 must be reduce 100 returning money: %+v %v", zero, err)
+	}
+	if book := e.fundBook(t, 2); book != "200.00" {
+		t.Fatalf("zeroing the purchase must return the fund to 200.00, got %s", book)
+	}
+}
+
+// TestFundCorrectionRefusalsAreNotOutages pins S4 at the store: target shape, malformed values, the
+// warehouse and other branches, and the frozen branch keep their named refusals and write nothing.
 func TestFundCorrectionRefusalsAreNotOutages(t *testing.T) {
 	e := fixture(t)
 	original, err := e.store.RecordFundMovement(e.ctx, identity(2), "aporte",
@@ -113,41 +266,10 @@ func TestFundCorrectionRefusalsAreNotOutages(t *testing.T) {
 		t.Fatalf("the initial fund aporte must be admitted: %v", err)
 	}
 	first, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
-		closings.Money("30.00"), "Aporte mal cargado")
+		closings.Money("70.00"), "Aporte mal cargado")
 	if err != nil {
 		t.Fatalf("a movement of its own branch must be correctable: %v", err)
 	}
-	if first.ID <= original.ID || first.Kind != "correccion" || first.CorrectsID == nil ||
-		*first.CorrectsID != original.ID || first.Amount != "30.00" || first.BranchID != 2 ||
-		first.CreatedByAccountID != 2 {
-		t.Fatalf("the correction is not the row this book states: %+v", first)
-	}
-	if book := e.fundBook(t, 2); book != "70.00" {
-		t.Fatalf("a correction of an aporte reverses its direction, got %s", book)
-	}
-
-	// LF002 is the sum against abs(original amount): 30.00 is used, 70.01 exceeds and 70.00 fits.
-	_, err = e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
-		closings.Money("70.01"), "Corrijo de más")
-	refused(t, err, closings.ErrStateConflict)
-	if errors.Is(err, closings.ErrUnavailable) {
-		t.Fatalf("an excess over the corrected amount is a conflict, never an outage: %v", err)
-	}
-	var exceeds *closings.CorrectionExceeds
-	if !errors.As(err, &exceeds) {
-		t.Fatalf("the excess must be named for the route that acts on it: %v", err)
-	}
-	if _, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
-		closings.Money("70.00"), "El resto del aporte"); err != nil {
-		t.Fatalf("the rest of the movement still fits under its amount: %v", err)
-	}
-	_, err = e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
-		closings.Money("0.01"), "Un centavo más")
-	refused(t, err, closings.ErrStateConflict)
-	if book := e.fundBook(t, 2); book != "0.00" {
-		t.Fatalf("the corrections brought the fund to zero, got %s", book)
-	}
-
 	// LF001 is a target the book may not answer: unknown, another branch's, another correction.
 	for name, corrects := range map[string]int64{
 		"unknown":    original.ID + 100_000,
@@ -183,19 +305,20 @@ func TestFundCorrectionRefusalsAreNotOutages(t *testing.T) {
 		t.Fatalf("a zero movement id must be invalid, got %v", err)
 	}
 	for _, tc := range []struct {
-		corrects            int64
-		amount, description string
+		corrects               int64
+		newAmount, description string
 	}{
-		{original.ID, "0.00", "Corrección en cero"},
-		{original.ID, "-1.00", "Corrección negativa"},
+		{original.ID, "-1.00", "Monto nuevo negativo"},
+		{original.ID, "1.234", "Monto nuevo con tres decimales"},
 		{original.ID, "1.00", ""},
 		{original.ID, "1.00", "   "},
 		{original.ID, "1.00", strings.Repeat("ñ", closings.MaxDescription+1)},
 	} {
 		_, err := e.store.CorrectFundMovement(e.ctx, identity(2), tc.corrects,
-			closings.Money(tc.amount), tc.description)
+			closings.Money(tc.newAmount), tc.description)
 		if !errors.Is(err, closings.ErrInvalid) {
-			t.Fatalf("correction %q/%q must be invalid, got %v", tc.amount, tc.description, err)
+			t.Fatalf("correction new_amount %q/%q must be invalid, got %v",
+				tc.newAmount, tc.description, err)
 		}
 	}
 	for name, actor := range map[string]auth.Identity{
@@ -217,7 +340,7 @@ func TestFundCorrectionRefusalsAreNotOutages(t *testing.T) {
 		t.Fatalf("the settlement could not be opened: %v", err)
 	}
 	_, err = e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
-		closings.Money("1.00"), "Corrección durante rendición")
+		closings.Money("90.00"), "Corrección durante rendición")
 	refused(t, err, closings.ErrBranchFrozen)
 	if after := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`); after != before {
 		t.Fatalf("a refused correction wrote a row: %d after %d", after, before)
@@ -227,7 +350,8 @@ func TestFundCorrectionRefusalsAreNotOutages(t *testing.T) {
 // TestFundCorrectionNeverLeavesTheFundNegative pins S8 at the store: a correction whose effect
 // would leave the fund below zero is refused with LF003's own typed refusal carrying the balance
 // and the requested amount, writes nothing, and a correction that lands the fund on zero is
-// admitted.
+// admitted. Both directions are bounded by the fund: lowering an `aporte` and raising a `compra`
+// take money out.
 func TestFundCorrectionNeverLeavesTheFundNegative(t *testing.T) {
 	e := fixture(t)
 	original, err := e.store.RecordFundMovement(e.ctx, identity(2), "aporte",
@@ -240,6 +364,7 @@ func TestFundCorrectionNeverLeavesTheFundNegative(t *testing.T) {
 		t.Fatalf("the purchase must charge the fund to 20.00, got %s", book)
 	}
 	before := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`)
+	// Lowering the 100.00 aporte to 50.00 is a reduce of 50.00, more than the 20.00 the fund holds.
 	_, err = e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
 		closings.Money("50.00"), "Corrección que excede el saldo")
 	refused(t, err, closings.ErrStateConflict)
@@ -259,9 +384,9 @@ func TestFundCorrectionNeverLeavesTheFundNegative(t *testing.T) {
 	if book := e.fundBook(t, 2); book != "20.00" {
 		t.Fatalf("a refused correction left the book unchanged, got %s", book)
 	}
-	// Zero is not negative: correcting the rest of the original amount is admitted.
+	// Lowering the aporte to 80.00 reduces 20.00 and lands the fund exactly on zero.
 	if _, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
-		closings.Money("20.00"), "Corrección hasta cero"); err != nil {
+		closings.Money("80.00"), "Corrección hasta cero"); err != nil {
 		t.Fatalf("a correction that lands the fund on zero must be admitted: %v", err)
 	}
 	if book := e.fundBook(t, 2); book != "0.00" {
@@ -274,14 +399,91 @@ func TestFundCorrectionNeverLeavesTheFundNegative(t *testing.T) {
 		t.Fatalf("the compra id could not be read: %v", err)
 	}
 	moneyIn, err := e.store.CorrectFundMovement(e.ctx, identity(2), compraID,
-		closings.Money("30.00"), "La compra fue menor")
+		closings.Money("50.00"), "La compra fue menor")
 	if err != nil {
 		t.Fatalf("a correction that returns money to the fund must be admitted: %v", err)
 	}
 	if moneyIn.Kind != "correccion" || moneyIn.CorrectsID == nil || *moneyIn.CorrectsID != compraID ||
+		moneyIn.Direction != "reduce" || moneyIn.Amount != "30.00" || moneyIn.Effective != "30.00" ||
 		e.fundBook(t, 2) != "30.00" {
 		t.Fatalf("the correction of a compra must return money to the fund: %+v %s",
 			moneyIn, e.fundBook(t, 2))
+	}
+}
+
+// TestFundCorrectionRaiseOfCompraIsBoundedByTheFund pins S8 for an increase: raising a `compra`
+// takes more money out of the fund (the same effect as the compra) and is refused when the fund
+// cannot cover the difference; it lands on zero exactly and writes nothing when refused.
+func TestFundCorrectionRaiseOfCompraIsBoundedByTheFund(t *testing.T) {
+	e := fixture(t)
+	if _, err := e.store.RecordFundMovement(e.ctx, identity(2), "aporte",
+		closings.Money("100.00"), "Aporte inicial"); err != nil {
+		t.Fatalf("the initial fund aporte must be admitted: %v", err)
+	}
+	e.purchase(t, "fund-raise-purchase-01", "80.00")
+	var compraID int64
+	if err := e.pool.QueryRow(e.ctx, `SELECT id FROM branch_fund_movements
+ WHERE branch_location_id=2 AND kind='compra' ORDER BY id DESC LIMIT 1`).Scan(&compraID); err != nil {
+		t.Fatalf("the compra id could not be read: %v", err)
+	}
+	before := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`)
+	_, err := e.store.CorrectFundMovement(e.ctx, identity(2), compraID,
+		closings.Money("130.00"), "La compra era mayor")
+	refused(t, err, closings.ErrStateConflict)
+	var insufficient *closings.FundInsufficient
+	if !errors.As(err, &insufficient) {
+		t.Fatalf("raising a compra beyond the fund must be the named fund refusal: %v", err)
+	}
+	if insufficient.Balance != "20.00" || insufficient.Requested != "50.00" {
+		t.Fatalf("the refusal must state the balance and the raise amount: %+v", insufficient)
+	}
+	if after := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`); after != before {
+		t.Fatalf("a refused raise wrote a row: %d after %d", after, before)
+	}
+	if book := e.fundBook(t, 2); book != "20.00" {
+		t.Fatalf("a refused raise left the book unchanged, got %s", book)
+	}
+	// Raising the purchase to 100.00 takes the remaining 20.00 and lands the fund on zero.
+	raised, err := e.store.CorrectFundMovement(e.ctx, identity(2), compraID,
+		closings.Money("100.00"), "La compra era 100")
+	if err != nil || raised.Amount != "20.00" || raised.Direction != "increase" ||
+		raised.Effective != "-20.00" {
+		t.Fatalf("80 -> 100 must be increase 20 with a negative effect: %+v %v", raised, err)
+	}
+	if book := e.fundBook(t, 2); book != "0.00" {
+		t.Fatalf("the increase must land the fund on zero, got %s", book)
+	}
+}
+
+// TestFundCorrectionReduceBelowZeroIsLF002AtTheDatabase pins the database's own rule for a direct
+// `reduce` correction: the answered movement's net never goes below zero, and the refusal carries
+// the net and the requested amount in its own message. The store's `new_amount` path never reaches
+// this refusal because a non-negative new amount is by definition within the net.
+func TestFundCorrectionReduceBelowZeroIsLF002AtTheDatabase(t *testing.T) {
+	e := fixture(t)
+	original, err := e.store.RecordFundMovement(e.ctx, identity(2), "aporte",
+		closings.Money("100.00"), "Aporte inicial")
+	if err != nil {
+		t.Fatalf("the initial fund aporte must be admitted: %v", err)
+	}
+	if _, err := e.store.CorrectFundMovement(e.ctx, identity(2), original.ID,
+		closings.Money("70.00"), "Baja a 70"); err != nil {
+		t.Fatalf("the first reduce must be admitted: %v", err)
+	}
+	before := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`)
+	_, err = e.pool.Exec(e.ctx, `INSERT INTO branch_fund_movements(branch_location_id,kind,amount,
+ description,created_by_account_id,corrects_id,direction)
+ VALUES(2,'correccion',80.00,'Reduce de más',2,$1,'reduce')`, original.ID)
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != "LF002" ||
+		pg.Message != "A correction never takes the movement below zero: 70.00 in it, 80.00 requested" {
+		t.Fatalf("a reduce below the net must be refused by LF002 with its message, got %v", err)
+	}
+	if after := e.scalar(t, `SELECT count(*) FROM branch_fund_movements`); after != before {
+		t.Fatalf("a refused reduce wrote a row: %d after %d", after, before)
+	}
+	if book := e.fundBook(t, 2); book != "70.00" {
+		t.Fatalf("a refused reduce left the book unchanged, got %s", book)
 	}
 }
 
@@ -298,7 +500,7 @@ func TestFundLedgerReadsTheBookRangeAndBalance(t *testing.T) {
 	}
 	time.Sleep(2 * time.Millisecond)
 	correction, err := e.store.CorrectFundMovement(e.ctx, identity(2), aporte.ID,
-		closings.Money("50.00"), "Carga mal contada")
+		closings.Money("250.00"), "Carga mal contada")
 	if err != nil {
 		t.Fatalf("the fund correction must be recorded: %v", err)
 	}
@@ -348,8 +550,8 @@ func TestFundLedgerReadsTheBookRangeAndBalance(t *testing.T) {
 			t.Fatalf("row %d must name the movement it answers: %+v", index, movement)
 		}
 	}
-	if book.Movements[1].ID != correction.ID {
-		t.Fatalf("the correction row must be the one that was written: %+v", book.Movements[1])
+	if book.Movements[1].ID != correction.ID || book.Movements[1].Direction != "reduce" {
+		t.Fatalf("the correction row must be the one that was written as reduce: %+v", book.Movements[1])
 	}
 	// The window is half-open and still states the balance of the whole book (S5).
 	from := correction.OccurredAt
@@ -435,7 +637,7 @@ func TestPurchaseFundExpectedIncludesFundMovementsAndFreezesClosedActas(t *testi
 		t.Fatalf("the period aporte must be admitted: %v", err)
 	}
 	if _, err := e.store.CorrectFundMovement(e.ctx, identity(2), aporte.ID,
-		closings.Money("50.00"), "Aporte mal cargado"); err != nil {
+		closings.Money("150.00"), "Aporte mal cargado"); err != nil {
 		t.Fatalf("the period correction must be admitted: %v", err)
 	}
 	charged := e.purchase(t, "fund-expected-01", "100.00")
@@ -491,7 +693,7 @@ func TestPurchaseFundExpectedIncludesFundMovementsAndFreezesClosedActas(t *testi
 		t.Fatalf("the following period aporte must be admitted: %v", err)
 	}
 	if _, err := e.store.CorrectFundMovement(e.ctx, identity(2), aporte.ID,
-		closings.Money("25.00"), "Corrección del período siguiente"); err != nil {
+		closings.Money("125.00"), "Corrección del período siguiente"); err != nil {
 		t.Fatalf("the following period correction must be admitted: %v", err)
 	}
 	again := mustRead(t, e, closed.ID)
@@ -506,6 +708,7 @@ func TestPurchaseFundExpectedIncludesFundMovementsAndFreezesClosedActas(t *testi
 		t.Fatalf("the third settlement could not be opened: %v", err)
 	}
 	next := mustRead(t, e, third.ID)
+	// 200.00 opening + 100.00 aporte - 25.00 reduction of the period's aporte = 275.00.
 	if next.PurchaseFundOpening != "200.00" || next.PurchasesCash != "0.00" ||
 		next.PurchaseFundExpected != "275.00" || next.PurchaseFundEffective != "75.00" {
 		t.Fatalf("the following period must include only its own non-closing movements: %+v", next)
@@ -520,6 +723,53 @@ func TestPurchaseFundExpectedIncludesFundMovementsAndFreezesClosedActas(t *testi
 			nextMetrics.Fund)
 	}
 	_ = first
+}
+
+// TestPurchaseFundExpectedFollowsIncreaseCorrection pins the signed expression at the store for an
+// `increase`: raising an `aporte` adds money to the window's effect and expectation, and raising a
+// `compra` subtracts the raise as the same direction of the purchase.
+func TestPurchaseFundExpectedFollowsIncreaseCorrection(t *testing.T) {
+	e := fixture(t)
+	aporte, err := e.store.RecordFundMovement(e.ctx, identity(2), "aporte",
+		closings.Money("200.00"), "Aporte del período")
+	if err != nil {
+		t.Fatalf("the period aporte must be admitted: %v", err)
+	}
+	// The period raised the aporte to 300.00: +200.00 + 100.00 into the expected envelope.
+	if _, err := e.store.CorrectFundMovement(e.ctx, identity(2), aporte.ID,
+		closings.Money("300.00"), "Aporte era 300"); err != nil {
+		t.Fatalf("raising the period aporte must be admitted: %v", err)
+	}
+	// A purchase in the same period raised from 50.00 to 80.00 subtracts the 30.00 raise too:
+	// 300.00 of the aporte - 50.00 of the compra - 30.00 of the raise = 220.00.
+	e.purchase(t, "fund-expected-increase-01", "50.00")
+	var compraID int64
+	if err := e.pool.QueryRow(e.ctx, `SELECT id FROM branch_fund_movements
+ WHERE branch_location_id=2 AND kind='compra' ORDER BY id DESC LIMIT 1`).Scan(&compraID); err != nil {
+		t.Fatalf("the compra movement id could not be read: %v", err)
+	}
+	if _, err := e.store.CorrectFundMovement(e.ctx, identity(2), compraID,
+		closings.Money("80.00"), "La compra era 80"); err != nil {
+		t.Fatalf("raising the purchase must be admitted: %v", err)
+	}
+	opened, err := e.store.Open(e.ctx, warehouse(), 2)
+	if err != nil {
+		t.Fatalf("the settlement could not be opened: %v", err)
+	}
+	read := mustRead(t, e, opened.ID)
+	if read.PurchaseFundExpected != "220.00" || read.PurchaseFundEffective != "220.00" {
+		t.Fatalf("raising the movements must follow the signed expression: %+v", read)
+	}
+	metrics, err := e.store.Metrics(e.ctx, identity(2), closings.MetricsPeriod{ClosingID: &opened.ID})
+	if err != nil {
+		t.Fatalf("the metrics could not be read: %v", err)
+	}
+	if metrics.Fund == nil || metrics.Fund.Expected != "220.00" {
+		t.Fatalf("the metrics envelope must publish the same raised expectation: %+v", metrics.Fund)
+	}
+	if metrics.FundToday.Balance != "220.00" {
+		t.Fatalf("the metrics balance must follow the signed book: %+v", metrics.FundToday)
+	}
 }
 
 // TestPurchaseFundExpectedIsOpeningPlusTheSignedEffect pins the one arithmetic of S9 as its own

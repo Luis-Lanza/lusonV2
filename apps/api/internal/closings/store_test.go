@@ -3567,8 +3567,8 @@ func TestFundCorrectionAfterTheClosureAppendsItsMovement(t *testing.T) {
 	// it should: the branch appends the correction that answers it, and the row it answers is left
 	// exactly as it was written.
 	if _, err := e.pool.Exec(e.ctx, `INSERT INTO branch_fund_movements(branch_location_id,kind,
- amount,description,created_by_account_id,corrects_id)
- VALUES(2,'correccion',50.00,'Corrección de la carga del período',2,$1)`, load); err != nil {
+ amount,description,created_by_account_id,corrects_id,direction)
+ VALUES(2,'correccion',50.00,'Corrección de la carga del período',2,$1,'reduce')`, load); err != nil {
 		t.Fatalf("the branch must be able to correct the fund it settled: %v", err)
 	}
 	if book := e.fundBook(t, 2); book != "250.00" {

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"luson/api/internal/auth"
 )
@@ -19,6 +20,10 @@ const (
 	fundMovementReposicion = "reposicion"
 	fundMovementDevolucion = "devolucion"
 	fundMovementCorrection = "correccion"
+	// The two directions a correction carries (S4, migration 101): reduce lowers the answered
+	// movement with its opposite effect, increase raises it with the same effect as the movement.
+	fundCorrectionReduce   = "reduce"
+	fundCorrectionIncrease = "increase"
 	// fundLedgerMovements is how many rows the fund book publishes in one window: the newest ones are
 	// kept, exactly like the operational drawer's book, while the balance counts the whole book.
 	fundLedgerMovements = 500
@@ -41,6 +46,13 @@ type FundMovement struct {
 	CreatedByUsername  string
 	CorrectsID         *int64
 	ClosingID          *int64
+	// Direction is the explicit direction of a `correccion` (S4, migration 101): `reduce` lowers the
+	// answered movement with the opposite effect, and `increase` raises it with the same effect as
+	// the answered movement. A movement that is not a correction states no direction.
+	Direction string
+	// AnsweredAmount is the amount the answered movement stated (a legacy negative `reposicion` keeps
+	// its sign), used to revalidate the correction's direction against the signed effect it publishes.
+	AnsweredAmount *Money
 }
 
 // FundLedger is the branch purchase fund over one window (S5): the bounds the window states, the
@@ -72,6 +84,18 @@ func (e *FundInsufficient) Error() string {
 // Unwrap keeps errors.Is(err, ErrStateConflict) true for the named refusal.
 func (e *FundInsufficient) Unwrap() error { return ErrStateConflict }
 
+// CorrectionNoChange is the refusal of a correction whose new amount is already the movement's
+// current net value (S4): there is nothing to answer, so nothing is written. It unwraps to
+// ErrStateConflict so the class is a conflict and never an outage.
+type CorrectionNoChange struct{}
+
+func (e *CorrectionNoChange) Error() string {
+	return "the movement already holds the requested new amount"
+}
+
+// Unwrap keeps errors.Is(err, ErrStateConflict) true for the named refusal.
+func (e *CorrectionNoChange) Unwrap() error { return ErrStateConflict }
+
 // RecordFundMovement records one `aporte` in the branch's own purchase fund book (S1, S3). The only
 // kind admitted here is `aporte`: a manual money-out kind is never offered (S2) and a `correccion`
 // answers a target through CorrectFundMovement. The branch is always the session's own account, never
@@ -85,21 +109,154 @@ func (s *Store) RecordFundMovement(ctx context.Context, actor auth.Identity, kin
 }
 
 // CorrectFundMovement appends the `correccion` that answers one movement of the branch's own fund
-// book (S4): the opposite effect of the movement it answers, with its tope and target shape decided by
-// the database's own admission (LF001/LF002) and the fund never going negative (LF003).
+// book (S4): the branch states the movement's new value, the server reads the movement's current net
+// under the branch lock (340251), computes the compensating amount and its direction (`reduce` when
+// the new value is lower, `increase` when it is higher) and writes the row; an equal value is a
+// CorrectionNoChange that writes nothing. The target shape (LF001), the resulting balance (LF003)
+// and the freeze (LC001) remain the database's own admission.
 func (s *Store) CorrectFundMovement(ctx context.Context, actor auth.Identity, correctsID int64,
-	amount Money, description string) (FundMovement, error) {
-	// A correction always names the movement it answers, and a movement id is never zero.
+	newAmount Money, description string) (FundMovement, error) {
+	if ctx == nil || s == nil || s.pool == nil {
+		return FundMovement{}, ErrUnavailable
+	}
 	if correctsID < 1 {
 		return FundMovement{}, ErrInvalid
 	}
-	return s.recordFundMovement(ctx, actor, fundMovementCorrection, amount, description, &correctsID)
+	canonicalNew, err := ParseAmount(string(newAmount))
+	if err != nil {
+		return FundMovement{}, err
+	}
+	newCents, ok := amountCents(canonicalNew)
+	if !ok {
+		return FundMovement{}, ErrInvalid
+	}
+	canonicalText, ok := CanonicalDescription(description)
+	if !ok {
+		return FundMovement{}, ErrInvalid
+	}
+	if !branchAccount(actor) {
+		return FundMovement{}, ErrForbidden
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := checkAccount(ctx, s.pool, actor); err != nil {
+		return FundMovement{}, err
+	}
+	branch := int16(actor.Location.ID)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return FundMovement{}, fail(ctx)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(340251,$1::integer)`, branch); err != nil {
+		return FundMovement{}, fail(ctx)
+	}
+	// The freeze is the database's refusal (LC001) and answers before the target shape.
+	if _, err := tx.Exec(ctx, `SELECT assert_branch_not_frozen($1)`, branch); err != nil {
+		return FundMovement{}, mapFailure(ctx, err)
+	}
+	var originalBranch int16
+	var originalKind, originalAmount string
+	err = tx.QueryRow(ctx, `SELECT branch_location_id,kind,amount::text
+ FROM branch_fund_movements WHERE id=$1 FOR UPDATE`, correctsID).
+		Scan(&originalBranch, &originalKind, &originalAmount)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return FundMovement{}, &CorrectionTargetInvalid{}
+	}
+	if err != nil {
+		return FundMovement{}, fail(ctx)
+	}
+	if int64(originalBranch) != int64(actor.Location.ID) || originalKind == fundMovementCorrection ||
+		!fundMovementEffectKind(originalKind) {
+		return FundMovement{}, &CorrectionTargetInvalid{}
+	}
+	baseSigned := Signed(originalAmount)
+	baseCents, ok := baseSigned.Cents()
+	if !ok || baseCents == 0 {
+		return FundMovement{}, ErrUnavailable
+	}
+	if baseCents < 0 {
+		baseCents = -baseCents
+	}
+	var deltaText string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(sum(CASE WHEN direction = 'increase' THEN amount ELSE -amount END),0)::numeric(12,2)::text
+ FROM branch_fund_movements WHERE corrects_id=$1`, correctsID).Scan(&deltaText); err != nil {
+		return FundMovement{}, fail(ctx)
+	}
+	deltaCents, ok := Signed(deltaText).Cents()
+	if !ok {
+		return FundMovement{}, ErrUnavailable
+	}
+	netCents := baseCents + deltaCents
+	if netCents < 0 {
+		return FundMovement{}, ErrUnavailable
+	}
+	if newCents == netCents {
+		return FundMovement{}, &CorrectionNoChange{}
+	}
+	direction := fundCorrectionReduce
+	diffCents := netCents - newCents
+	if newCents > netCents {
+		direction = fundCorrectionIncrease
+		diffCents = newCents - netCents
+	}
+	amount, err := amountFromCents(diffCents)
+	if err != nil {
+		return FundMovement{}, ErrInvalid
+	}
+	var movement FundMovement
+	var stored, storedDirection string
+	err = tx.QueryRow(ctx, `INSERT INTO branch_fund_movements(
+  branch_location_id,kind,amount,description,created_by_account_id,corrects_id,direction)
+ VALUES($1,$2,$3,$4,$5,$6,$7)
+ RETURNING id,branch_location_id,kind,amount::text,description,occurred_at,created_by_account_id,
+  corrects_id,direction`,
+		branch, fundMovementCorrection, string(amount), canonicalText, int64(actor.AccountID),
+		correctsID, direction).
+		Scan(&movement.ID, &movement.BranchID, &movement.Kind, &stored, &movement.Description,
+			&movement.OccurredAt, &movement.CreatedByAccountID, &movement.CorrectsID,
+			&storedDirection)
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		return FundMovement{}, s.fundWriteRefusal(ctx, int(branch), amount, true, err)
+	}
+	if movement.Amount, err = ParseAmount(stored); err != nil {
+		return FundMovement{}, ErrUnavailable
+	}
+	var effectText string
+	if err := tx.QueryRow(ctx, `SELECT effective::text FROM purchase_fund_ledger WHERE id=$1`,
+		movement.ID).Scan(&effectText); err != nil {
+		return FundMovement{}, fail(ctx)
+	}
+	movement.Direction = storedDirection
+	movement.EffectKind = originalKind
+	movement.Effective = Signed(effectText)
+	answered := Money(originalAmount)
+	movement.AnsweredAmount = &answered
+	amountCentsValue, okAmount := amountCents(movement.Amount)
+	effectCents, okEffect := movement.Effective.Cents()
+	answeredCents, okAnswered := Signed(originalAmount).Cents()
+	if !okAmount || amountCentsValue < 1 || !okEffect || effectCents == 0 ||
+		!okAnswered || answeredCents == 0 ||
+		absCents(effectCents) != absCents(amountCentsValue) ||
+		!fundCorrectionEffectMatches(direction, originalKind, answeredCents, effectCents) ||
+		movement.ID < 1 || movement.BranchID != int64(branch) ||
+		movement.Kind != fundMovementCorrection || movement.Amount != amount ||
+		movement.Description != canonicalText || movement.CreatedByAccountID != int64(actor.AccountID) ||
+		movement.OccurredAt.IsZero() || movement.CorrectsID == nil ||
+		*movement.CorrectsID != correctsID || movement.Direction != direction {
+		return FundMovement{}, ErrUnavailable
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return FundMovement{}, mapFailure(ctx, err)
+	}
+	return movement, nil
 }
 
-// recordFundMovement is the one write of the purchase fund book: a canonical positive amount, the
-// mandatory text, the branch of the session, the database's instant and -- only for a correction --
-// the movement it answers. Nothing here restates the freeze, the target shape, the tope or the bound:
-// those are the admission of migration 048/052/053/054 and this maps its own SQLSTATE.
+// recordFundMovement writes one `aporte` of the purchase fund book: a canonical positive amount, the
+// mandatory text, the branch of the session and the database's instant. The freeze and the bound are
+// the database's admission and this maps its own SQLSTATE. Corrections take CorrectFundMovement,
+// whose new-value semantics and direction are stated there.
 func (s *Store) recordFundMovement(ctx context.Context, actor auth.Identity, kind string, amount Money,
 	description string, corrects *int64) (FundMovement, error) {
 	if ctx == nil || s == nil || s.pool == nil {
@@ -235,9 +392,10 @@ func (s *Store) FundLedger(ctx context.Context, actor auth.Identity, from, to *t
 	}
 	rows, err := s.pool.Query(ctx, `SELECT l.id,l.branch_location_id,l.kind,l.effect_kind,
   l.amount::text,l.effective::text,l.description,l.occurred_at,l.created_by_account_id,a.username,
-  l.corrects_id,movement.closing_id,count(*) OVER ()
+  l.corrects_id,movement.closing_id,movement.direction,answered.amount::text,count(*) OVER ()
  FROM purchase_fund_ledger l
  JOIN branch_fund_movements movement ON movement.id=l.id
+ LEFT JOIN branch_fund_movements answered ON answered.id=movement.corrects_id
  JOIN auth_accounts a ON a.id=l.created_by_account_id
  WHERE l.branch_location_id=$1
    AND ($2::timestamptz IS NULL OR l.occurred_at >= $2)
@@ -252,11 +410,19 @@ func (s *Store) FundLedger(ctx context.Context, actor auth.Identity, from, to *t
 	for rows.Next() {
 		var movement FundMovement
 		var amount, stored string
+		var direction, answered *string
 		if rows.Scan(&movement.ID, &movement.BranchID, &movement.Kind, &movement.EffectKind,
 			&amount, &stored, &movement.Description, &movement.OccurredAt,
 			&movement.CreatedByAccountID, &movement.CreatedByUsername, &movement.CorrectsID,
-			&movement.ClosingID, &window) != nil {
+			&movement.ClosingID, &direction, &answered, &window) != nil {
 			return FundLedger{}, fail(ctx)
+		}
+		if direction != nil {
+			movement.Direction = *direction
+		}
+		if answered != nil {
+			value := Money(*answered)
+			movement.AnsweredAmount = &value
 		}
 		if !movement.stored(branch, amount, stored) {
 			return FundLedger{}, ErrUnavailable
@@ -299,6 +465,13 @@ func (m *FundMovement) stored(branch int16, amount, effect string) bool {
 		(m.CorrectsID != nil && *m.CorrectsID < 1) {
 		return false
 	}
+	if m.Kind == fundMovementCorrection {
+		if !fundCorrectionDirectionValid(m.Direction) {
+			return false
+		}
+	} else if m.Direction != "" {
+		return false
+	}
 	if canonical, ok := CanonicalDescription(m.Description); !ok || canonical != m.Description {
 		return false
 	}
@@ -330,17 +503,18 @@ func (m *FundMovement) stored(branch int16, amount, effect string) bool {
 		return false
 	}
 	if m.Kind == fundMovementCorrection {
-		into := m.EffectKind == fundMovementAporte || m.EffectKind == fundMovementReposicion
-		expectedPositive := !into
-		// Answering a legacy negative reposicion gives money back, so a positive effect is admitted
-		// for a correction whose answered kind is a reposicion.
-		if m.EffectKind == fundMovementReposicion && effectCents > 0 {
-			expectedPositive = true
+		if m.AnsweredAmount == nil {
+			return false
 		}
-		if (effectCents > 0) != expectedPositive {
+		answeredCents, ok := Signed(string(*m.AnsweredAmount)).Cents()
+		if !ok || answeredCents == 0 ||
+			!fundCorrectionEffectMatches(m.Direction, m.EffectKind, answeredCents, effectCents) {
 			return false
 		}
 	} else {
+		if m.AnsweredAmount != nil {
+			return false
+		}
 		into := m.EffectKind == fundMovementAporte || m.EffectKind == fundMovementReposicion
 		legacyNegative := m.EffectKind == fundMovementReposicion && amountCentsValue < 0
 		if legacyNegative {
@@ -352,6 +526,37 @@ func (m *FundMovement) stored(branch int16, amount, effect string) bool {
 	}
 	m.Amount, m.Effective = Money(amount), Signed(effect)
 	return true
+}
+
+// absCents is the magnitude of a signed cent amount.
+func absCents(cents int64) int64 {
+	if cents < 0 {
+		return -cents
+	}
+	return cents
+}
+
+// fundCorrectionDirectionValid admits the two directions a correction states (S4, migration 101).
+func fundCorrectionDirectionValid(direction string) bool {
+	return direction == fundCorrectionReduce || direction == fundCorrectionIncrease
+}
+
+// fundCorrectionEffectMatches reports whether one signed effect is the direction the correction states
+// relative to the answered movement's effect: an increase carries the same direction as the answered
+// movement and a reduce the opposite, with the legacy negative reposicion read by its own sign.
+func fundCorrectionEffectMatches(direction, answeredKind string, answeredCents, effectCents int64) bool {
+	if !fundCorrectionDirectionValid(direction) || answeredCents == 0 || effectCents == 0 {
+		return false
+	}
+	answeredPositive := answeredCents > 0
+	if answeredKind == fundMovementCompra || answeredKind == fundMovementDevolucion {
+		answeredPositive = !answeredPositive
+	}
+	expectedPositive := answeredPositive
+	if direction == fundCorrectionReduce {
+		expectedPositive = !answeredPositive
+	}
+	return (effectCents > 0) == expectedPositive
 }
 
 // fundMovementKind admits the five kinds the purchase fund book states.

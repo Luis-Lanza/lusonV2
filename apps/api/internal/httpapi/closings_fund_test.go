@@ -27,6 +27,8 @@ type closingFundMovementWire struct {
 	OccurredAt         string `json:"occurred_at"`
 	CreatedByAccountID int64  `json:"created_by_account_id"`
 	CorrectsID         *int64 `json:"corrects_id"`
+	Direction          string `json:"direction"`
+	Effect             string `json:"effect"`
 }
 
 // closingFundLedgerRowWire is one row of the fund's book: the kind, its signed effect, the positive
@@ -55,9 +57,10 @@ type closingFundLedgerWire struct {
 var (
 	closingFundMovementKeys = []string{"id", "branch_location_id", "kind", "amount", "description",
 		"occurred_at", "created_by_account_id"}
-	closingFundCorrectionKeys = append(append([]string{}, closingFundMovementKeys...), "corrects_id")
-	closingFundLedgerKeys     = []string{"since", "until", "balance", "truncated", "movements"}
-	closingFundLedgerRowKeys  = []string{"id", "kind", "effect", "amount", "description",
+	closingFundCorrectionKeys = append(append([]string{}, closingFundMovementKeys...),
+		"corrects_id", "direction", "effect")
+	closingFundLedgerKeys    = []string{"since", "until", "balance", "truncated", "movements"}
+	closingFundLedgerRowKeys = []string{"id", "kind", "effect", "amount", "description",
 		"occurred_at", "created_by_account_id", "created_by_username", "corrects_id"}
 )
 
@@ -185,48 +188,70 @@ func TestClosingsFundMovementsAndCorrectionsOfTheBook(t *testing.T) {
 			`{"error":"invalid_request"}`)
 	}
 
+	// The branch states the new value of the original aporte: 250.00 -> 200.00 is a reduce of 50.00.
 	correction := closingFundMovementReply(t, f.serve(t, f.request(2, "POST",
 		"/api/closings/fund-corrections", fmt.Sprintf(
-			`{"corrects_id":%d,"amount":"50.00","description":"Aporte mal cargado"}`, aporte.ID))), 201,
+			`{"corrects_id":%d,"new_amount":"200.00","description":"Aporte mal cargado"}`, aporte.ID))), 201,
 		closingFundCorrectionKeys)
 	if correction.ID <= aporte.ID || correction.Kind != "correccion" || correction.Amount != "50.00" ||
+		correction.Direction != "reduce" || correction.Effect != "-50.00" ||
 		correction.BranchLocationID != 2 || correction.CreatedByAccountID != 2 ||
 		correction.CorrectsID == nil || *correction.CorrectsID != aporte.ID {
 		t.Fatalf("the fund correction is not the row this book states: %+v", correction)
 	}
-	// LF002 is the sum of corrections against abs(original amount): 200.00 is free and 200.01 exceeds.
+	// The same new value again is not a change: 409 correction_no_change and nothing is written.
 	f.refusedFund(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"200.01","description":"Corrijo de más"}`, aporte.ID)), 409,
-		`{"error":"correction_exceeds"}`)
-	if w := f.serve(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"200.00","description":"El resto del aporte"}`, aporte.ID))); w.Code != 201 {
-		t.Fatalf("the rest of the movement still fits under its amount: %d %s", w.Code, w.Body.String())
+		`{"corrects_id":%d,"new_amount":"200.00","description":"Sin cambio"}`, aporte.ID)), 409,
+		`{"error":"correction_no_change"}`)
+	// Raising the new value above the original is admitted with the original's direction: 200.00 ->
+	// 300.00 is an increase of 100.00 that adds money to the fund.
+	raised := closingFundMovementReply(t, f.serve(t, f.request(2, "POST",
+		"/api/closings/fund-corrections", fmt.Sprintf(
+			`{"corrects_id":%d,"new_amount":"300.00","description":"Aporte mal contado"}`, aporte.ID))), 201,
+		closingFundCorrectionKeys)
+	if raised.ID <= correction.ID || raised.Kind != "correccion" || raised.Amount != "100.00" ||
+		raised.Direction != "increase" || raised.Effect != "100.00" ||
+		raised.CorrectsID == nil || *raised.CorrectsID != aporte.ID {
+		t.Fatalf("the raise correction is not the row this book states: %+v", raised)
 	}
+	f.refusedFund(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
+		`{"corrects_id":%d,"new_amount":"300.00","description":"Sin cambio tras subir"}`, aporte.ID)), 409,
+		`{"error":"correction_no_change"}`)
 	// A target the fund may not answer -- unknown, another branch's, another correction -- is its own
 	// 400, never an outage.
 	for _, target := range []int64{correction.ID, other.ID, aporte.ID + 100_000} {
 		f.refusedFund(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-			`{"corrects_id":%d,"amount":"1.00","description":"Objetivo que no se corrige"}`, target)), 400,
+			`{"corrects_id":%d,"new_amount":"1.00","description":"Objetivo que no se corrige"}`, target)), 400,
 			`{"error":"correction_target_invalid"}`)
 	}
-	// A malformed correction body writes nothing: the three keys are mandatory, no key rides beside them.
+	// A malformed correction body writes nothing: the three keys are mandatory, no old `amount` key
+	// rides beside them, and new_amount is a canonical non-negative decimal.
 	for _, body := range []string{
-		fmt.Sprintf(`{"corrects_id":%d,"amount":"1.00","description":"Aporte","kind":"aporte"}`, aporte.ID),
-		fmt.Sprintf(`{"corrects_id":%d,"amount":"0.00","description":"Aporte"}`, aporte.ID),
-		fmt.Sprintf(`{"corrects_id":%d,"amount":"1.00"}`, aporte.ID),
-		fmt.Sprintf(`{"corrects_id":"%d","amount":"1.00","description":"Aporte"}`, aporte.ID),
-		`{"corrects_id":0,"amount":"1.00","description":"Aporte"}`,
-		`{"amount":"1.00","description":"Aporte"}`,
-		fmt.Sprintf(`{"corrects_id":%d,"amount":"1.00","description":" Aporte "}`, aporte.ID),
-		fmt.Sprintf(`{"corrects_id":%d,"amount":"1.00","description":"`+
+		fmt.Sprintf(`{"corrects_id":%d,"amount":"50.00","description":"Contrato viejo"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00","description":"Aporte","amount":"1.00"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00","description":"Aporte","kind":"aporte"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"-1.00","description":"Aporte"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.5","description":"Aporte"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.234","description":"Aporte"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":1.00,"description":"Aporte"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":"%d","new_amount":"1.00","description":"Aporte"}`, aporte.ID),
+		`{"corrects_id":0,"new_amount":"1.00","description":"Aporte"}`,
+		`{"new_amount":"1.00","description":"Aporte"}`,
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00","description":" Aporte "}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00","description":""}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00","description":"   "}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00","description":"`+
 			strings.Repeat("ñ", closings.MaxDescription+1)+`"}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00","description":"Aporte"} {}`, aporte.ID),
+		fmt.Sprintf(`{"corrects_id":%d,"new_amount":"1.00","new_amount":"1.00","description":"Aporte"}`, aporte.ID),
 	} {
 		f.refusedFund(t, f.request(2, "POST", "/api/closings/fund-corrections", body), 400,
 			`{"error":"invalid_request"}`)
 	}
 	// The warehouse writes no fund correction, and the branch's whole book never touched the drawer.
 	f.refusedFund(t, f.request(1, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"1.00","description":"Aporte del almacén"}`, aporte.ID)), 403,
+		`{"corrects_id":%d,"new_amount":"1.00","description":"Aporte del almacén"}`, aporte.ID)), 403,
 		`{"error":"forbidden"}`)
 	var cashRows int64
 	if err := f.p.QueryRow(f.ctx, `SELECT count(*) FROM branch_cash_movements`).Scan(&cashRows); err != nil ||
@@ -239,7 +264,7 @@ func TestClosingsFundMovementsAndCorrectionsOfTheBook(t *testing.T) {
 		`{"kind":"aporte","amount":"5.00","description":"Aporte durante rendición"}`), 409,
 		`{"error":"branch_frozen"}`)
 	f.refusedFund(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"1.00","description":"Corrección durante rendición"}`, aporte.ID)), 409,
+		`{"corrects_id":%d,"new_amount":"1.00","description":"Corrección durante rendición"}`, aporte.ID)), 409,
 		`{"error":"branch_frozen"}`)
 }
 
@@ -259,27 +284,33 @@ func TestClosingsFundRefusalIsTheBound(t *testing.T) {
 		t.Fatalf("the purchase movement could not be written: %v", err)
 	}
 	f.refusedFund(t, f.request(3, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"50.00","description":"Corrijo el aporte"}`, initialID)), 409,
+		`{"corrects_id":%d,"new_amount":"4999950.00","description":"Corrijo el aporte"}`, initialID)), 409,
 		`{"balance":"20.00","error":"fund_insufficient","requested":"50.00"}`)
-	// The correction excess answers before the bound (LF002 before LF003).
-	f.refusedFund(t, f.request(3, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"5000000.01","description":"Corrijo de más"}`, initialID)), 409,
-		`{"error":"correction_exceeds"}`)
 	// A refused body names neither the database's code nor its text.
 	w := f.serve(t, f.request(3, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"50.00","description":"Corrijo el aporte"}`, initialID)))
+		`{"corrects_id":%d,"new_amount":"4999950.00","description":"Corrijo el aporte"}`, initialID)))
 	if strings.Contains(w.Body.String(), "LF003") || strings.Contains(w.Body.String(), "never goes negative") {
 		t.Fatalf("the answer must never leak a SQLSTATE or the database's text: %s", w.Body.String())
 	}
-	// What still fits lands the fund exactly on zero and is admitted (S8).
+	// What still fits lands the fund exactly on zero and is admitted (S8): lowering the aporte to
+	// 4,999,980.00 reduces 20.00.
 	if w := f.serve(t, f.request(3, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"20.00","description":"Corrijo el resto del aporte"}`, initialID))); w.Code != 201 {
+		`{"corrects_id":%d,"new_amount":"4999980.00","description":"Corrijo el resto del aporte"}`, initialID))); w.Code != 201 {
 		t.Fatalf("a correction that lands the fund on zero must be admitted: %d %s", w.Code, w.Body.String())
 	}
 	book := closingFundLedgerReply(t, f.serve(t, f.request(3, "GET", "/api/closings/fund-ledger", "")))
 	if book.Balance != "0.00" {
 		t.Fatalf("the fund must land on zero: %+v", book)
 	}
+	// Raising the purchase above its original takes more money out and is bounded by the fund too.
+	var compraID int64
+	if err := f.p.QueryRow(f.ctx, `SELECT id FROM branch_fund_movements
+ WHERE branch_location_id=3 AND kind='compra' ORDER BY id DESC LIMIT 1`).Scan(&compraID); err != nil {
+		t.Fatalf("the purchase id could not be read: %v", err)
+	}
+	f.refusedFund(t, f.request(3, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
+		`{"corrects_id":%d,"new_amount":"5000010.00","description":"La compra era mayor"}`, compraID)), 409,
+		`{"balance":"0.00","error":"fund_insufficient","requested":"30.00"}`)
 }
 
 // TestClosingsFundLedgerRead pins S5 over HTTP: the book of the fund lists the window oldest first
@@ -293,7 +324,7 @@ func TestClosingsFundLedgerRead(t *testing.T) {
 		closingFundMovementKeys)
 	correction := closingFundMovementReply(t, f.serve(t, f.request(2, "POST",
 		"/api/closings/fund-corrections", fmt.Sprintf(
-			`{"corrects_id":%d,"amount":"30.00","description":"Ajuste del aporte"}`, aporte.ID))), 201,
+			`{"corrects_id":%d,"new_amount":"70.00","description":"Ajuste del aporte"}`, aporte.ID))), 201,
 		closingFundCorrectionKeys)
 	f.buyUsed(t, "closings-fund-ledger-purchase-01", "NS60ZL", 2, "20.00")
 	future := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
@@ -430,7 +461,7 @@ func TestClosingsPurchaseFundExpectedIncludesFundMovements(t *testing.T) {
 		`{"kind":"aporte","amount":"200.00","description":"Aporte del período"}`)), 201,
 		closingFundMovementKeys)
 	if w := f.serve(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"50.00","description":"Aporte mal cargado"}`, aporte.ID))); w.Code != 201 {
+		`{"corrects_id":%d,"new_amount":"150.00","description":"Aporte mal cargado"}`, aporte.ID))); w.Code != 201 {
 		t.Fatalf("the period correction must be admitted: %d %s", w.Code, w.Body.String())
 	}
 	f.buyUsed(t, "closings-fund-expected-http-01", "NS60ZL", 10, "100.00")
@@ -453,7 +484,7 @@ func TestClosingsPurchaseFundExpectedIncludesFundMovements(t *testing.T) {
 		t.Fatalf("the following aporte must be admitted: %d %s", w.Code, w.Body.String())
 	}
 	if w := f.serve(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"25.00","description":"Corrección del período siguiente"}`, aporte.ID))); w.Code != 201 {
+		`{"corrects_id":%d,"new_amount":"125.00","description":"Corrección del período siguiente"}`, aporte.ID))); w.Code != 201 {
 		t.Fatalf("the following correction must be admitted: %d %s", w.Code, w.Body.String())
 	}
 	again := closingWire(t, f.serve(t, f.request(1, "GET",
@@ -493,12 +524,17 @@ func TestClosingsFundMovementsReachMetricsAndLedger(t *testing.T) {
 		`{"kind":"aporte","amount":"100.00","description":"Aporte a la vista"}`)), 201,
 		closingFundMovementKeys)
 	if w := f.serve(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
-		`{"corrects_id":%d,"amount":"30.00","description":"Ajuste del aporte"}`, aporte.ID))); w.Code != 201 {
+		`{"corrects_id":%d,"new_amount":"70.00","description":"Ajuste del aporte"}`, aporte.ID))); w.Code != 201 {
 		t.Fatalf("the fund correction must be admitted: %d %s", w.Code, w.Body.String())
+	}
+	// Raising the movement above its net (70.00 -> 120.00) writes an increase and adds money.
+	if w := f.serve(t, f.request(2, "POST", "/api/closings/fund-corrections", fmt.Sprintf(
+		`{"corrects_id":%d,"new_amount":"120.00","description":"Aporte mal contado"}`, aporte.ID))); w.Code != 201 {
+		t.Fatalf("the fund raise correction must be admitted: %d %s", w.Code, w.Body.String())
 	}
 	// The metrics read of the branch publishes the real balance of the fund book and an untouched drawer.
 	answer := metricsAnswer(t, f.serve(t, f.request(2, "GET", "/api/metrics", "")), 200)
-	if answer.FundToday.Balance != "5000070.00" || answer.FundToday.Effective != "5000070.00" ||
+	if answer.FundToday.Balance != "5000120.00" || answer.FundToday.Effective != "5000120.00" ||
 		answer.Today.Expected != "0.00" || len(answer.Today.Movements) != 0 {
 		t.Fatalf("the metrics must publish the fund balance and keep the drawer apart: %+v %+v",
 			answer.FundToday, answer.Today)
@@ -523,7 +559,7 @@ func TestClosingsFundMovementsReachMetricsAndLedger(t *testing.T) {
 	if json.Unmarshal(w.Body.Bytes(), &consolidated) != nil {
 		t.Fatalf("the ledger answer is not decodable: %s", w.Body.String())
 	}
-	foundAporte, foundCorrection := false, false
+	foundAporte, foundCorrection, foundRaise := false, false, false
 	for _, line := range consolidated.Lines {
 		if line.Kind != "fund" || line.Branch.ID != 2 || line.Amount == nil || line.Author == "" {
 			t.Fatalf("every line of this filter is a fund entry of branch 2: %+v", line)
@@ -534,8 +570,45 @@ func TestClosingsFundMovementsReachMetricsAndLedger(t *testing.T) {
 		if strings.Contains(line.Concept, "Ajuste del aporte") && *line.Amount == "-30.00" {
 			foundCorrection = true
 		}
+		if strings.Contains(line.Concept, "Aporte mal contado") && *line.Amount == "50.00" {
+			foundRaise = true
+		}
 	}
-	if !foundAporte || !foundCorrection {
+	if !foundAporte || !foundCorrection || !foundRaise {
 		t.Fatalf("the consolidated ledger must publish the new fund movements: %+v", consolidated.Lines)
+	}
+}
+
+// TestClosingsFundLedgerPublishesIncreaseCorrection pins S4/S5 over HTTP for an increase: the ledger
+// publishes the correction's own signed effect and its balance follows the raised movement.
+func TestClosingsFundLedgerPublishesIncreaseCorrection(t *testing.T) {
+	f := closingFixture(t)
+	aporte := closingFundMovementReply(t, f.serve(t, f.request(2, "POST",
+		"/api/closings/fund-movements",
+		`{"kind":"aporte","amount":"100.00","description":"Aporte a la vista"}`)), 201,
+		closingFundMovementKeys)
+	raised := closingFundMovementReply(t, f.serve(t, f.request(2, "POST",
+		"/api/closings/fund-corrections", fmt.Sprintf(
+			`{"corrects_id":%d,"new_amount":"150.00","description":"El aporte era 150"}`, aporte.ID))), 201,
+		closingFundCorrectionKeys)
+	if raised.Amount != "50.00" || raised.Direction != "increase" || raised.Effect != "50.00" {
+		t.Fatalf("the raise correction must state its amount, direction and effect: %+v", raised)
+	}
+	book := closingFundLedgerReply(t, f.serve(t, f.request(2, "GET", "/api/closings/fund-ledger", "")))
+	if book.Balance != "5000150.00" {
+		t.Fatalf("the balance must include the increase, got %+v", book.Balance)
+	}
+	found := false
+	for _, row := range book.Movements {
+		if row.ID == raised.ID {
+			found = true
+			if row.Kind != "correccion" || row.Effect != "50.00" || row.Amount != "50.00" ||
+				row.CorrectsID == nil || *row.CorrectsID != aporte.ID {
+				t.Fatalf("the ledger row of the increase is not the one written: %+v", row)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("the ledger must publish the raised correction: %+v", book.Movements)
 	}
 }

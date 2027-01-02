@@ -77,15 +77,16 @@ func decodeClosingFundMovement(r *http.Request) (closingFundMovementInput, error
 	return input, nil
 }
 
-// decodeClosingFundCorrection reads the compensating movement of one row of the fund book: the
-// movement it answers, the positive amount and the mandatory motive, and nothing else (S4).
+// decodeClosingFundCorrection reads the new value of one row of the fund book: the movement it
+// answers, the corrected new amount (canonical, two decimals and non-negative, with no upper cap) and
+// the mandatory motive, and nothing else (S4). The old `amount` key is not part of this contract.
 func decodeClosingFundCorrection(r *http.Request) (int64, closings.Money, string, error) {
 	d, err := closingDecoder(r)
 	if err != nil || !closingDelimiter(d, '{') {
 		return 0, "", "", closings.ErrInvalid
 	}
 	var corrects int64
-	var amount closings.Money
+	var newAmount closings.Money
 	var description string
 	seen := map[string]bool{}
 	for d.More() {
@@ -97,8 +98,8 @@ func decodeClosingFundCorrection(r *http.Request) (int64, closings.Money, string
 		switch key {
 		case "corrects_id":
 			corrects, err = closingID(d, 9223372036854775807)
-		case "amount":
-			amount, err = closingAmount(d)
+		case "new_amount":
+			newAmount, err = closingAmount(d)
 		case "description":
 			description, err = closingString(d)
 		default:
@@ -114,14 +115,12 @@ func decodeClosingFundCorrection(r *http.Request) (int64, closings.Money, string
 	if _, err := d.Token(); err != io.EOF {
 		return 0, "", "", closings.ErrInvalid
 	}
-	if amount == "0.00" {
-		return 0, "", "", closings.ErrInvalid
-	}
 	canonical, ok := closings.CanonicalDescription(description)
 	if !ok || canonical != description {
 		return 0, "", "", closings.ErrInvalid
 	}
-	return corrects, amount, canonical, nil
+	// A new amount of zero is valid: it lowers the answered movement all the way to zero.
+	return corrects, newAmount, canonical, nil
 }
 
 // closingFundMovements records one aporte in the branch's own purchase fund book (S1, S3). The branch
@@ -175,12 +174,13 @@ func (a *API) closingFundCorrections(store *closings.Store) http.HandlerFunc {
 		if !a.closingMutation(w, r) {
 			return
 		}
-		corrects, amount, description, err := decodeClosingFundCorrection(r)
+		corrects, newAmount, description, err := decodeClosingFundCorrection(r)
 		if err != nil {
 			closingFailure(w, err)
 			return
 		}
-		movement, err := store.CorrectFundMovement(r.Context(), actor, corrects, amount, description)
+		movement, err := store.CorrectFundMovement(r.Context(), actor, corrects, newAmount,
+			description)
 		if err != nil {
 			closingFailure(w, err)
 			return
@@ -241,6 +241,10 @@ type closingFundMovementDTO struct {
 	OccurredAt         string `json:"occurred_at"`
 	CreatedByAccountID int64  `json:"created_by_account_id"`
 	CorrectsID         *int64 `json:"corrects_id,omitempty"`
+	// Direction and Effect belong to a correction (S4): reduce/increase and the signed effect the
+	// book publishes for it. The aporte response states neither key.
+	Direction string `json:"direction,omitempty"`
+	Effect    string `json:"effect,omitempty"`
 }
 
 // closingFundLedgerMovementDTO is one row of the fund book as the screen reads it: its kind, the
@@ -286,15 +290,33 @@ func closingFundMovementRecord(movement closings.FundMovement) (closingFundMovem
 		movement.CreatedByAccountID < 1 {
 		return unavailable()
 	}
+	record := closingFundMovementDTO{ID: movement.ID, BranchLocationID: movement.BranchID,
+		Kind: movement.Kind, Amount: amount, Description: description,
+		CreatedByAccountID: movement.CreatedByAccountID, CorrectsID: movement.CorrectsID}
 	switch movement.Kind {
 	case "aporte":
-		if movement.CorrectsID != nil {
+		if movement.CorrectsID != nil || movement.Direction != "" || movement.Effective != "" ||
+			movement.EffectKind != "" || movement.AnsweredAmount != nil {
 			return unavailable()
 		}
 	case "correccion":
-		if movement.CorrectsID == nil || *movement.CorrectsID < 1 {
+		if movement.CorrectsID == nil || *movement.CorrectsID < 1 ||
+			(movement.Direction != "reduce" && movement.Direction != "increase") ||
+			movement.AnsweredAmount == nil || !closingFundLedgerEffectKind(movement.EffectKind) {
 			return unavailable()
 		}
+		effect, ok := closingSignedText(movement.Effective)
+		if !ok || effect == "0.00" {
+			return unavailable()
+		}
+		amountCents, ok := closings.Signed(amount).Cents()
+		effectCents, okEffect := closings.Signed(effect).Cents()
+		if !ok || amountCents < 1 || !okEffect || effectCents == 0 ||
+			!closingFundLedgerDirection(movement, amountCents, effectCents) {
+			return unavailable()
+		}
+		record.Direction = movement.Direction
+		record.Effect = effect
 	default:
 		return unavailable()
 	}
@@ -302,9 +324,8 @@ func closingFundMovementRecord(movement closings.FundMovement) (closingFundMovem
 	if !ok {
 		return unavailable()
 	}
-	return closingFundMovementDTO{ID: movement.ID, BranchLocationID: movement.BranchID,
-		Kind: movement.Kind, Amount: amount, Description: description, OccurredAt: occurred,
-		CreatedByAccountID: movement.CreatedByAccountID, CorrectsID: movement.CorrectsID}, nil
+	record.OccurredAt = occurred
+	return record, nil
 }
 
 // closingFundLedgerRecord admits only a complete fund book of one window: the bounds it states, the
@@ -381,7 +402,7 @@ func closingFundLedgerMovementRecord(movement closings.FundMovement) (closingFun
 	if !ok || effectCents == 0 {
 		return closingFundLedgerMovementDTO{}, false
 	}
-	if !closingFundLedgerDirection(movement.Kind, movement.EffectKind, amountCents, effectCents) {
+	if !closingFundLedgerDirection(movement, amountCents, effectCents) {
 		return closingFundLedgerMovementDTO{}, false
 	}
 	occurred, ok := closingMoment(movement.OccurredAt)
@@ -394,10 +415,11 @@ func closingFundLedgerMovementRecord(movement closings.FundMovement) (closingFun
 		CreatedByUsername:  movement.CreatedByUsername, CorrectsID: movement.CorrectsID}, true
 }
 
-// closingFundLedgerDirection admits the direction of one signed effect: the kind's direction for
-// every row that is not a correction (a legacy negative reposicion is money out), and the opposite
-// direction of the answered kind for a correction.
-func closingFundLedgerDirection(kind, effectKind string, amountCents, effectCents int64) bool {
+// closingFundLedgerDirection admits the signed effect of one row of the book: the kind's direction
+// for every row that is not a correction (a legacy negative reposicion is money out), and for a
+// correction its own direction relative to the signed direction of the answered movement: `reduce`
+// carries the opposite effect of the answered movement and `increase` carries the same effect.
+func closingFundLedgerDirection(movement closings.FundMovement, amountCents, effectCents int64) bool {
 	magnitude := func(value int64) int64 {
 		if value < 0 {
 			return -value
@@ -407,23 +429,32 @@ func closingFundLedgerDirection(kind, effectKind string, amountCents, effectCent
 	if magnitude(effectCents) != magnitude(amountCents) {
 		return false
 	}
-	if kind != "correccion" {
-		if effectKind != kind {
+	if movement.Kind != "correccion" {
+		if movement.EffectKind != movement.Kind || movement.Direction != "" ||
+			movement.AnsweredAmount != nil {
 			return false
 		}
-		into := effectKind == "aporte" || effectKind == "reposicion"
-		if effectKind == "reposicion" && amountCents < 0 {
+		into := movement.EffectKind == "aporte" || movement.EffectKind == "reposicion"
+		if movement.EffectKind == "reposicion" && amountCents < 0 {
 			into = false
 		}
 		return (effectCents > 0) == into
 	}
-	into := effectKind == "aporte" || effectKind == "reposicion"
-	expectedPositive := !into
-	if effectKind == "reposicion" && effectCents > 0 {
-		expectedPositive = true
+	if movement.Direction != "reduce" && movement.Direction != "increase" ||
+		movement.AnsweredAmount == nil {
+		return false
 	}
-	if effectKind == "reposicion" && effectCents < 0 {
-		return true
+	answeredCents, ok := closings.Signed(string(*movement.AnsweredAmount)).Cents()
+	if !ok || answeredCents == 0 {
+		return false
+	}
+	answeredPositive := answeredCents > 0
+	if movement.EffectKind == "compra" || movement.EffectKind == "devolucion" {
+		answeredPositive = !answeredPositive
+	}
+	expectedPositive := answeredPositive
+	if movement.Direction == "reduce" {
+		expectedPositive = !answeredPositive
 	}
 	return (effectCents > 0) == expectedPositive
 }
