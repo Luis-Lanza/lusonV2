@@ -478,7 +478,8 @@ func closingValue() closings.Closing {
 		OpenedByAccountID: 1, ExpectedCash: "96000.00", CashDifference: &difference,
 		TakenCash:           &taken,
 		PurchaseFundOpening: "300.00", PurchasesTotal: "120.50", PurchasesCash: "50.00",
-		PurchaseFundExpected: "250.00", PurchaseFundCounted: &purchaseCounted,
+		PurchaseFundEffective: "-50.00", PurchaseFundExpected: "250.00",
+		PurchaseFundCounted:    &purchaseCounted,
 		PurchaseFundDifference: &purchaseDifference, PurchaseFundCash: &purchaseCash,
 		CountLines: []closings.CountLine{{VariantID: 3,
 			Identity:       catalog.BatteryIdentity(3, "TOYO", "NS60L", "45", "L"),
@@ -553,7 +554,9 @@ func TestClosingRecord(t *testing.T) {
 	// The sums of the window keep their sign, so a period net of its reversals is published rather
 	// than refused (S3, S11): both texts come out negative and the expectation follows them.
 	signed := closingValue()
-	signed.PurchasesTotal, signed.PurchasesCash, signed.PurchaseFundExpected = "-120.50", "-120.50", "420.50"
+	signed.PurchasesTotal, signed.PurchasesCash, signed.PurchaseFundExpected =
+		"-120.50", "-120.50", "420.50"
+	signed.PurchaseFundEffective = "120.50"
 	shortfall := closings.Signed("-180.50")
 	signed.PurchaseFundDifference = &shortfall
 	signedRecord, err := closingRecord(signed)
@@ -620,6 +623,7 @@ func TestClosingRecord(t *testing.T) {
 		// rederived here, and a count without its difference (or a difference without its count) is a
 		// shape this domain never wrote.
 		"fund_opening_stale":   mutate(func(v *closings.Closing) { v.PurchaseFundOpening = "301.00" }),
+		"fund_effective_stale": mutate(func(v *closings.Closing) { v.PurchaseFundEffective = "0.00" }),
 		"fund_purchases_stale": mutate(func(v *closings.Closing) { v.PurchasesCash = "50" }),
 		"fund_total_empty":     mutate(func(v *closings.Closing) { v.PurchasesTotal = "" }),
 		"fund_total_plus":      mutate(func(v *closings.Closing) { v.PurchasesTotal = "+120.50" }),
@@ -4209,10 +4213,13 @@ func TestClosingsPurchaseFundDraftAndDerivedMoney(t *testing.T) {
 	first := f.closeSettlement(t, 2, `{"counted_cash":"0.00","contributed_cash":"500.00",`+
 		`"closing_cash":"500.00","observation":"fondo inicial",`+
 		`"purchase_fund_counted":"300.00","purchase_fund_cash":"300.00"}`)
+	// The fixture seeded the branch's fund with its opening aporte of 5,000,000.00 before the first
+	// settlement, and the first period now starts at that earliest activity (migration 100), so the
+	// expectation is that seed and the count of 300.00 differs by the whole book.
 	if first.PurchaseFundOpening != "0.00" || first.PurchasesTotal != "0.00" ||
-		first.PurchasesCash != "0.00" || first.PurchaseFundExpected != "0.00" ||
+		first.PurchasesCash != "0.00" || first.PurchaseFundExpected != "5000000.00" ||
 		first.PurchaseFundCounted == nil || *first.PurchaseFundCounted != "300.00" ||
-		first.PurchaseFundDifference == nil || *first.PurchaseFundDifference != "300.00" ||
+		first.PurchaseFundDifference == nil || *first.PurchaseFundDifference != "-4999700.00" ||
 		first.PurchaseFundCash == nil || *first.PurchaseFundCash != "300.00" {
 		t.Fatalf("the envelope of the first settlement is not published: %+v", first)
 	}
@@ -5147,9 +5154,20 @@ func TestClosingsCashLedgerOfASettledWindow(t *testing.T) {
 		aporte.ID).Scan(&stamped); err != nil {
 		t.Fatalf("the movement of the fixture is not readable: %v", err)
 	}
-	if !stamped.Equal(storedStart) {
-		t.Fatalf("this probe is about the first activity: the period starts at %s and the contribution "+
-			"is stamped %s", storedStart, stamped)
+	var earliest time.Time
+	if err := f.p.QueryRow(f.ctx, `SELECT least(
+  (SELECT min(occurred_at) FROM branch_fund_movements WHERE branch_location_id=2),
+  (SELECT min(occurred_at) FROM branch_cash_movements WHERE branch_location_id=2))`).
+		Scan(&earliest); err != nil {
+		t.Fatalf("the earliest activity of the branch is not readable: %v", err)
+	}
+	if !earliest.Equal(storedStart) {
+		t.Fatalf("this probe is about the first activity: the period starts at %s and the earliest "+
+			"movement is stamped %s", storedStart, earliest)
+	}
+	if stamped.Before(storedStart) {
+		t.Fatalf("the period cannot start after a movement of its own branch: %s before %s",
+			stamped, storedStart)
 	}
 	// The book of the window the acta settled is that window: the same bounds, the amount the period
 	// inherited, and the contribution the acta counted.

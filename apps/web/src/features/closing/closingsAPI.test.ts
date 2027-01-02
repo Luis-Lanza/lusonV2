@@ -482,16 +482,43 @@ const signedEnvelope = (overrides: Record<string, unknown> = {}) => document({
   purchase_fund_difference: '-0.50', purchase_fund_cash: '300.00', ...overrides });
 
 describe('the purchase fund of the document', () => {
-  it('reads a window whose net purchases are negative, with both identities (S3, S11)', () => {
+  it('reads a window whose net purchases are negative with the published expectation (S3, S9, S11)', () => {
     const fund = parseClosing(JSON.stringify(signedEnvelope())).purchase_fund!;
     expect(fund.purchases_cash_cents).toBe(-12050n);
     expect(fund.purchases_total_cents).toBe(-12050n);
-    expect(fund.expected_cents).toBe(fund.opening_cents - fund.purchases_cash_cents);
+    // A period with no fund movements: the server's expectation still matches the inherited balance
+    // minus the net cash, but it is read as the published number (S9).
+    expect(fund.expected_cents).toBe(42050n);
     expect(fund.difference_cents).toBe(fund.counted_cents! - fund.expected_cents);
     // An envelope whose period bought more than it returned keeps reading as it always did.
     expect(parseClosing(JSON.stringify(signedEnvelope({ purchases_total: '120.50',
       purchases_cash: '120.50', purchase_fund_expected: '179.50', purchase_fund_counted: '179.00',
       purchase_fund_difference: '-0.50' }))).purchase_fund!.purchases_cash_cents).toBe(12050n);
+  });
+
+  it('reads an expectation that includes the period\'s fund movements (S9)', () => {
+    // The branch starts empty, registers an aporte (and maybe a correction) and buys nothing in cash:
+    // the server publishes expected > opening while purchases_cash is 0.00. There is no effect
+    // component in the payload, so the expectation is the server's own published number.
+    const fund = parseClosing(JSON.stringify(signedEnvelope({
+      purchase_fund_opening: '0.00', purchases_total: '0.00', purchases_cash: '0.00',
+      purchase_fund_expected: '250.00', purchase_fund_counted: null,
+      purchase_fund_difference: null, purchase_fund_cash: null,
+    }))).purchase_fund!;
+    expect(fund.opening_cents).toBe(0n);
+    expect(fund.purchases_cash_cents).toBe(0n);
+    expect(fund.expected_cents).toBe(25000n);
+    expect(fund.expected_cents).not.toBe(fund.opening_cents - fund.purchases_cash_cents);
+    expect(fund.counted_cents).toBeNull();
+    expect(fund.difference_cents).toBeNull();
+    // The derivable identity still holds when the warehouse counted: difference = counted - expected.
+    const counted = parseClosing(JSON.stringify(signedEnvelope({
+      purchase_fund_opening: '300.00', purchases_total: '120.50', purchases_cash: '120.50',
+      purchase_fund_expected: '500.00', purchase_fund_counted: '490.00',
+      purchase_fund_difference: '-10.00', purchase_fund_cash: '300.00',
+    }))).purchase_fund!;
+    expect(counted.expected_cents).toBe(50000n);
+    expect(counted.difference_cents).toBe(-1000n);
   });
 
   it('reads the published signed effect and refuses a drawer that does not close on it (S4, S13)', () => {
@@ -577,13 +604,42 @@ describe('the purchase fund of the document', () => {
     off({ aporte: '200.00' });
   });
 
-  it('refuses an envelope that disagrees with its own identities', () => {
-    // The expectation is the opening minus the cash of the purchases, whatever their sign.
-    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_expected: '179.50' }))))
-      .toThrow();
-    // The inherited balance is money the branch holds: it is never negative.
+  it('refuses fund fields that are malformed or whose difference disagrees with counted and expected', () => {
+    // The inherited balance is money the branch holds: canonical and never negative.
     expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_opening: '-300.00' }))))
       .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_opening: '300.0' }))))
+      .toThrow();
+    // The purchases are signed sums and the expectation is a signed canonical amount; a counter-document
+    // makes the former negative and a period that spent more than it inherited makes the later negative.
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchases_cash: '120.500' }))))
+      .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchases_cash: '+120.50' }))))
+      .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchases_total: '120.5' }))))
+      .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_expected: '420.5' }))))
+      .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_expected: '-0.00' }))))
+      .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_difference: '-0.5' }))))
+      .toThrow();
+    // Counted and left are non-negative published amounts, or null while the warehouse has not stated them.
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_counted: '-1.00' }))))
+      .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_cash: '-1.00' }))))
+      .toThrow();
+    // The difference exists exactly when the envelope was counted and is counted - expected.
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_difference: '-0.51' }))))
+      .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_counted: null }))))
+      .toThrow();
+    expect(() => parseClosing(JSON.stringify(signedEnvelope({ purchase_fund_counted: '420.00',
+      purchase_fund_difference: null })))).toThrow();
+    // A payload that states only part of the seven keys is refused as before.
+    const missing: Record<string, unknown> = signedEnvelope();
+    delete missing.purchase_fund_expected;
+    expect(() => parseClosing(JSON.stringify(missing))).toThrow();
   });
 });
 

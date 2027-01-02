@@ -218,6 +218,8 @@ export interface ClosingCorrection {
 export interface ClosingPurchaseFund {
   readonly opening: string;
   readonly purchases_cash: string;
+  /** El esperado del servidor: el saldo heredado más el efecto firmado de los movimientos del fondo
+   * del período que no son de un cierre (aportes y correcciones incluidos) (S9). */
   readonly expected: string;
   readonly counted: string | null;
   readonly difference: string | null;

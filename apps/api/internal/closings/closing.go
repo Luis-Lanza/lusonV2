@@ -945,20 +945,31 @@ type Closing struct {
 	// apart from the drawer (S1). PurchaseFundOpening is the amount the previous closure left in it,
 	// PurchasesTotal and PurchasesCash are the sums of the purchases of the window — the only money
 	// reading of this document that comes from the purchases and not from the cash ledger — and
-	// PurchaseFundExpected is opening minus that cash, net of the counter-documents that return
-	// money (S3, S11). PurchaseFundCounted is what the warehouse counted, and PurchaseFundDifference
+	// PurchaseFundExpected is the opening plus the signed effect of the period's non-closing fund
+	// movements (S3, S9, S11). PurchaseFundCounted is what the warehouse counted, and PurchaseFundDifference
 	// is that count against the expectation: it is informational and blocks nothing, exactly like the
 	// cash difference, and is null while the envelope is uncounted. PurchaseFundCash is the amount
-	// the warehouse leaves in it, which opens the next period (S5, S6). Opening, purchases and
-	// expectation are derived on read; the counted amount and the new amount are the database's
-	// columns, drafted through CashDraft and frozen by the proposal.
-	PurchaseFundOpening    Money   `json:"purchase_fund_opening"`
-	PurchasesTotal         Money   `json:"purchases_total"`
-	PurchasesCash          Money   `json:"purchases_cash"`
-	PurchaseFundExpected   Signed  `json:"purchase_fund_expected"`
-	PurchaseFundCounted    *Money  `json:"purchase_fund_counted"`
-	PurchaseFundDifference *Signed `json:"purchase_fund_difference"`
-	PurchaseFundCash       *Money  `json:"purchase_fund_cash"`
+	// the warehouse leaves in it, which opens the next period (S5, S6). Opening and purchases are
+	// derived on read; the expectation is derived live while open and frozen by the database on a
+	// proposed/rejected/closed settlement (migration 100). The counted amount and the new amount are
+	// the database's columns, drafted through CashDraft and frozen by the proposal.
+	PurchaseFundOpening Money `json:"purchase_fund_opening"`
+	PurchasesTotal      Money `json:"purchases_total"`
+	PurchasesCash       Money `json:"purchases_cash"`
+	// PurchaseFundEffective is the signed effect term the HTTP revalidation uses together with
+	// PurchaseFundOpening to judge PurchaseFundExpected: on an open settlement it is the signed sum
+	// of the non-closing fund movements of the window, and on a frozen settlement it is the frozen
+	// expectation minus the opening so a historical acta is never re-derived. It is not published as
+	// a key of this document, so the frozen contract keeps its exact shape (S9, S10).
+	PurchaseFundEffective Signed `json:"-"`
+	PurchaseFundExpected  Signed `json:"purchase_fund_expected"`
+	// PurchaseFundExpectedFrozen is the persisted expectation frozen when a settlement was proposed
+	// (migration 100): nil on an open settlement and on a historical non-open row that keeps the
+	// previous frozen formula. It is internal and never published (S9, S11).
+	PurchaseFundExpectedFrozen *Signed `json:"-"`
+	PurchaseFundCounted        *Money  `json:"purchase_fund_counted"`
+	PurchaseFundDifference     *Signed `json:"purchase_fund_difference"`
+	PurchaseFundCash           *Money  `json:"purchase_fund_cash"`
 	// Corrections are the corrections of the closed settlement, oldest first, each one with the reason
 	// the warehouse stated, its status and -- once the branch accepted it -- the deltas it applied. The
 	// row above keeps the numbers it was signed with; the derived numbers of this document are

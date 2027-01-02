@@ -2769,6 +2769,7 @@ const closingHeaderColumns = `c.id,c.branch_location_id,l.name,c.status,
   c.cheque_total::text,
   c.counted_cash::text,c.contributed_cash::text,c.closing_cash::text,c.observation,
   c.opened_by_account_id,c.purchase_fund_counted::text,c.purchase_fund_cash::text,
+  c.purchase_fund_expected::text,
   coalesce((SELECT sum(effect.amount_delta) FROM closing_correction_effects effect
     WHERE effect.closing_id=c.id AND effect.kind='counted_cash'),0)::numeric(12,2)::text,
   coalesce((SELECT sum(effect.amount_delta) FROM closing_correction_effects effect
@@ -2814,7 +2815,7 @@ func loadClosing(ctx context.Context, q querier, id int64) (Closing, error) {
 func scanClosing(ctx context.Context, row pgx.Row) (Closing, error) {
 	var closing Closing
 	var status, rate string
-	var counted, fund, purchaseCounted, purchaseCash, commissionBase *string
+	var counted, fund, purchaseCounted, purchaseCash, frozenFundExpected, commissionBase *string
 	var countedDelta, fundDelta string
 	err := row.Scan(
 		&closing.ID, &closing.BranchID, &closing.BranchName, &status,
@@ -2823,7 +2824,8 @@ func scanClosing(ctx context.Context, row pgx.Row) (Closing, error) {
 		&commissionBase, &closing.CommissionAmount, &closing.TransferTotal,
 		&closing.ChequeTotal,
 		&counted, &closing.ContributedCash, &fund, &closing.Observation,
-		&closing.OpenedByAccountID, &purchaseCounted, &purchaseCash, &countedDelta, &fundDelta)
+		&closing.OpenedByAccountID, &purchaseCounted, &purchaseCash, &frozenFundExpected,
+		&countedDelta, &fundDelta)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Closing{}, ErrNotFound
 	}
@@ -2880,6 +2882,13 @@ func scanClosing(ctx context.Context, row pgx.Row) (Closing, error) {
 			return Closing{}, ErrUnavailable
 		}
 		closing.PurchaseFundCash = &amount
+	}
+	if frozenFundExpected != nil {
+		amount := Signed(*frozenFundExpected)
+		if _, ok := amount.Cents(); !ok {
+			return Closing{}, ErrUnavailable
+		}
+		closing.PurchaseFundExpectedFrozen = &amount
 	}
 	for _, stored := range []Money{closing.OpeningCash, closing.CashSales, closing.CashExpenses,
 		closing.SalesTotal, closing.CommissionAmount, closing.TransferTotal,
@@ -2959,11 +2968,12 @@ func deriveClosing(ctx context.Context, q querier, closing *Closing) error {
 			closing.TakenCash = &taken
 		}
 	}
-	// The purchase envelope is the second envelope of the branch (S1). Its opening, the purchases of
-	// the window and its expectation are derived here for every state, because none of them is a
-	// column: they are read from the same two tables, so a number can never be published that the
-	// facts deny. The counted amount and the new amount are the database's columns, and the
-	// difference is published only once the envelope was counted (S3, S5, S11).
+	// The purchase envelope is the second envelope of the branch (S1). Its opening and the purchases
+	// of the window are derived here for every state from the same tables; the expectation is
+	// derived live while open and read from its frozen column once proposed/rejected/closed
+	// (migration 100), with the historical non-open rows keeping the previous formula. The counted
+	// amount and the new amount are the database's columns, and the difference is published only
+	// once the envelope was counted (S3, S5, S11).
 	return derivePurchaseFund(ctx, q, closing)
 }
 
@@ -2986,11 +2996,18 @@ func deriveClosing(ctx context.Context, q querier, closing *Closing) error {
 // One statement for both facts, so the envelope of one row describes one instant of one window, and
 // the derivation stays the pure read every other derived number of this document is.
 func derivePurchaseFund(ctx context.Context, q querier, closing *Closing) error {
-	var opening, total, cash string
+	var opening, total, cash, effective string
 	// The opening is the previous closure's published fund and not a sum of this read: the fund of a
 	// closed settlement is one number with one place (settled_purchase_fund, migration 052), so the
 	// number this period inherits is the number the acta of that closure published, even for a
 	// settlement that closed before a closure settled the fund through its book (S5, S9).
+	//
+	// The effect of the window is the signed sum of its non-closing movements, read from
+	// `purchase_fund_ledger` (the one arithmetic of the fund, migration 048/052/053) and filtered by
+	// `closing_id` through the ledger table, exactly like the metrics card of today reads its window.
+	// The closure's own `reposicion` or `devolucion` is already inside the opening, so counting it
+	// again as a movement of the window would count the same money twice: leaving it out makes the
+	// expectation opening + effect, the period's aportes and corrections included (S9).
 	err := q.QueryRow(ctx, `SELECT
   coalesce((SELECT settled_purchase_fund($1, previous.closed_at) FROM branch_closings previous
     WHERE previous.branch_location_id=$1 AND previous.status='closed'
@@ -3001,14 +3018,23 @@ func derivePurchaseFund(ctx context.Context, q querier, closing *Closing) error 
       AND purchase.created_at < $3),0)::numeric(12,2)::text,
   coalesce((SELECT sum(purchase.paid_cash) FROM purchases purchase
     WHERE purchase.location_id=$1 AND purchase.created_at >= $2
-      AND purchase.created_at < $3),0)::numeric(12,2)::text`,
+      AND purchase.created_at < $3),0)::numeric(12,2)::text,
+  coalesce((SELECT sum(ledger.effective) FROM purchase_fund_ledger ledger
+    JOIN branch_fund_movements movement ON movement.id=ledger.id
+    WHERE ledger.branch_location_id=$1 AND movement.closing_id IS NULL
+      AND ledger.occurred_at >= $2 AND ledger.occurred_at < $3
+      AND NOT (ledger.occurred_at = $2 AND EXISTS (
+        SELECT 1 FROM branch_closings boundary
+        WHERE boundary.branch_location_id=$1 AND boundary.status='closed'
+          AND boundary.closed_at=$2))),0)::numeric(12,2)::text`,
 		int16(closing.BranchID), closing.PeriodStart, closing.CutAt, closing.PeriodStart).
-		Scan(&opening, &total, &cash)
+		Scan(&opening, &total, &cash, &effective)
 	if err != nil {
 		return fail(ctx)
 	}
 	closing.PurchaseFundOpening, closing.PurchasesTotal, closing.PurchasesCash =
 		Money(opening), Money(total), Money(cash)
+	closing.PurchaseFundEffective = Signed(effective)
 	// The opening is money the branch holds, so it is read as an amount and never negative. The two
 	// sums of the window are net figures that keep their sign: a counter-document is stored with
 	// negative amounts, so a window that returned more than it bought publishes a negative net and a
@@ -3016,14 +3042,54 @@ func derivePurchaseFund(ctx context.Context, q querier, closing *Closing) error 
 	if _, ok := amountCents(closing.PurchaseFundOpening); !ok {
 		return ErrUnavailable
 	}
-	for _, amount := range []Signed{Signed(closing.PurchasesTotal), Signed(closing.PurchasesCash)} {
+	for _, amount := range []Signed{Signed(closing.PurchasesTotal), Signed(closing.PurchasesCash),
+		closing.PurchaseFundEffective} {
 		if _, ok := amount.Cents(); !ok {
 			return ErrUnavailable
 		}
 	}
-	expected, err := PurchaseFundExpected(closing.PurchaseFundOpening, Signed(closing.PurchasesCash))
-	if err != nil {
-		return ErrUnavailable
+	// The proposal freezes the expectation of a new settlement (migration 100), and a rejected or
+	// closed row keeps the value it froze: its internal effective term is the frozen expectation
+	// minus the opening so the HTTP layer revalidates it without rebuilding a historical acta. A
+	// historical non-open row without the frozen column keeps the expectation it published under
+	// the previous opening-minus-purchases formula. Only an open settlement previews the live
+	// signed effect.
+	var expected Signed
+	if closing.Status == StatusOpen {
+		expected, err = PurchaseFundExpected(closing.PurchaseFundOpening, closing.PurchaseFundEffective)
+		if err != nil {
+			return ErrUnavailable
+		}
+	} else {
+		if closing.PurchaseFundExpectedFrozen != nil {
+			expected = *closing.PurchaseFundExpectedFrozen
+		} else {
+			openingCents, ok := amountCents(closing.PurchaseFundOpening)
+			if !ok {
+				return ErrUnavailable
+			}
+			spentCents, ok := Signed(closing.PurchasesCash).Cents()
+			if !ok {
+				return ErrUnavailable
+			}
+			expected = signedFromCents(openingCents - spentCents)
+			if expected == "" {
+				return ErrUnavailable
+			}
+		}
+		openingCents, ok := amountCents(closing.PurchaseFundOpening)
+		if !ok {
+			return ErrUnavailable
+		}
+		expectedCents, ok := expected.Cents()
+		if !ok {
+			return ErrUnavailable
+		}
+		effectiveTerm := signedFromCents(expectedCents - openingCents)
+		if effectiveTerm == "" {
+			return ErrUnavailable
+		}
+		closing.PurchaseFundEffective = effectiveTerm
 	}
 	closing.PurchaseFundExpected = expected
 	// The amount the warehouse leaves is the number that settlement published, read where that rule
@@ -4064,6 +4130,18 @@ func mapFailure(ctx context.Context, err error) error {
 		case "LC023":
 			// An effect is written by the acceptance of its own correction.
 			return ErrCorrectionJournal
+		case "LF001":
+			// The purchase fund admission refused a row shape or its actor; the fund write paths name
+			// the correction's target through fundWriteRefusal, and this is the general class.
+			return ErrInvalid
+		case "LF002":
+			// The corrections of one fund movement exceed the amount it moved. The correction path names
+			// the excess through fundWriteRefusal; this is the class of the same refusal.
+			return ErrStateConflict
+		case "LF003":
+			// The purchase fund never goes negative. The fund write paths name the bound with both
+			// numbers through fundWriteRefusal; this is the class of the same refusal.
+			return ErrStateConflict
 		case "LC033":
 			// The motive of an expense is not one the closed list offers, or it is archived (061, S3, S8).
 			// The write paths judge the shape of the request themselves -- a missing motive and a motive on

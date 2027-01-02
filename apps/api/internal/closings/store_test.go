@@ -3251,10 +3251,12 @@ func TestPurchaseFundKeepsTheSignOfANegativeNet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a window that spent more than it inherited must be readable: %v", err)
 	}
-	// 0.00 inherited minus 120.50 of purchases: a shortage states its negative expectation.
+	// 0.00 inherited plus the 120.50 the period loaded and the 120.50 its purchase spent: the
+	// expectation is 0.00, the book it holds, and not the shortage the old purchases-only rule
+	// stated (S9).
 	if short.PurchaseFundOpening != "0.00" || short.PurchasesCash != "120.50" ||
-		short.PurchaseFundExpected != "-120.50" {
-		t.Fatalf("an envelope that spent more than it inherited is short: %+v", short)
+		short.PurchaseFundEffective != "0.00" || short.PurchaseFundExpected != "0.00" {
+		t.Fatalf("the envelope of the period must include the load it received: %+v", short)
 	}
 	// The closure leaves 300.00 in the envelope, which is what the next period inherits.
 	e.countAll(t, second.ID)
@@ -3565,8 +3567,8 @@ func TestFundCorrectionAfterTheClosureAppendsItsMovement(t *testing.T) {
 	// it should: the branch appends the correction that answers it, and the row it answers is left
 	// exactly as it was written.
 	if _, err := e.pool.Exec(e.ctx, `INSERT INTO branch_fund_movements(branch_location_id,kind,
- amount,description,created_by_account_id,corrects_id)
- VALUES(2,'correccion',50.00,'Corrección de la carga del período',2,$1)`, load); err != nil {
+ amount,description,created_by_account_id,corrects_id,direction)
+ VALUES(2,'correccion',50.00,'Corrección de la carga del período',2,$1,'reduce')`, load); err != nil {
 		t.Fatalf("the branch must be able to correct the fund it settled: %v", err)
 	}
 	if book := e.fundBook(t, 2); book != "250.00" {
@@ -3592,9 +3594,12 @@ func TestFundCorrectionAfterTheClosureAppendsItsMovement(t *testing.T) {
 		t.Fatalf("the next period could not be opened: %v", err)
 	}
 	read := mustRead(t, e, next.ID)
+	// The new period opens with the 300.00 the settlement left and its own window carries the
+	// correction of 50.00, so the expectation is 250.00: the closed history did not move and the
+	// current period reads the corrected book (S9).
 	if read.PurchaseFundOpening != "300.00" || read.PurchasesCash != "0.00" ||
-		read.PurchaseFundExpected != "300.00" {
-		t.Fatalf("the new period must open with the fund the settlement left: %+v", read)
+		read.PurchaseFundEffective != "-50.00" || read.PurchaseFundExpected != "250.00" {
+		t.Fatalf("the new period must open with the fund the settlement left and its own correction: %+v", read)
 	}
 	// The next closure states the fund the book holds, so its acta publishes the corrected number and
 	// no movement is needed to say it: the sum already reaches it.

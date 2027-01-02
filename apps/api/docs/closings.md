@@ -20,8 +20,10 @@ database wrote.
 The branch is not only settled: it writes its own operational drawer as it happens — the small
 expenses it pays out of its till, the aportes it receives and the recaudaciones it gives up —
 corrects a wrong movement with its compensating one, and reads the book of any window with the
-drawer it expects. The settlement whose period covers a movement is charged for it. The warehouse
-has no drawer of its own: it writes no movement there and reads none through that book.
+drawer it expects. It also writes the book of its own purchase fund: the aportes it registers and
+the corrections of a fund movement, and reads that book with the balance it holds. The settlement
+whose period covers a movement is charged for it. The warehouse has no drawer or purchase fund of
+its own: it writes no movement there and reads none through those books.
 
 A closed settlement is never reopened. An error is corrected by an appended correction that
 the branch itself approves: the warehouse states what was wrong and why, and only an accepted
@@ -70,6 +72,11 @@ evidence of an assignment; the database refuses a different actor with its own S
   warehouse has none, so it is refused with `403 forbidden` and every branch writes only its own.
 * **Reading the book of the drawer** is the branch's for its own. The warehouse is refused with `403
   forbidden`: it sees the movements inside the settlement (S10), never through the branch's own book.
+* **Recording a purchase fund aporte** (`POST /api/closings/fund-movements`, `kind: "aporte"` only)
+  and **correcting a fund movement** (`POST /api/closings/fund-corrections`) is the branch's alone:
+  the warehouse has no purchase fund and is refused with `403 forbidden`, and every branch writes
+  only its own. **Reading the purchase fund book** (`GET /api/closings/fund-ledger`) is the
+  branch's for its own; the warehouse is refused with `403 forbidden`.
 * **Deciding** is the branch's alone: any enabled account of the branch the settlement
   belongs to accepts or rejects. The warehouse cannot decide (`403 forbidden`), and neither
   can another branch. The same rule decides a correction of that branch's closed settlement.
@@ -118,17 +125,22 @@ route takes an actor, a location or a role from JSON.
 | `/api/closings/cash-movements/{id}/evidence` | GET, HEAD | 200 with the photo of one pay-out, served with its validated content type |
 | `/api/closings/cash-corrections` | POST | 201 with the recorded correction of one movement |
 | `/api/closings/cash-ledger` | GET | 200 with the book of the drawer over one window |
+| `/api/closings/fund-movements` | POST | 201 with the recorded purchase fund aporte |
+| `/api/closings/fund-corrections` | POST | 201 with the recorded purchase fund correction |
+| `/api/closings/fund-ledger` | GET | 200 with the purchase fund book over one window and its whole-book balance |
 
 No other method and no other path is served by this contract: `405 method_not_allowed` with
 an explicit `Allow` header (`GET, POST` for the collection, `GET, POST` for the commission,
-`POST` for the expenses and for the two writes of the drawer, `GET` for the closed list of motives,
-for the book of the drawer and for one settlement, `POST` for each operation, `GET, HEAD` for the photo
+`POST` for the expenses, for the two writes of the drawer and for the two writes of the purchase
+fund, `GET` for the closed list of motives, for the book of the drawer, for the purchase fund book
+and for one settlement, `POST` for each operation, `GET, HEAD` for the photo
 of one pay-out, `GET, POST` for the administration's catalogue and `POST` for each of its writes). Every mutation
 requires the usual same-origin session cookie, `Origin`, `Sec-Fetch-Site` and `X-CSRF-Token`;
 every read requires the session only. A query string is not part of any route here except the
 branch history (`GET /api/closings`), the warehouse board (`GET /api/closings/board`), the branch
-tray history (`GET /api/closings/branch-history`) and the book of the drawer
-(`GET /api/closings/cash-ledger`), where it is the query itself: on every other route `?page=1`
+tray history (`GET /api/closings/branch-history`), the book of the drawer
+(`GET /api/closings/cash-ledger`) and the book of the purchase fund
+(`GET /api/closings/fund-ledger`), where it is the query itself: on every other route `?page=1`
 and a bare `?` are `400 invalid_request`. The board's page, page size and optional status are
 judged by the same token-exact rules as the branch history; the branch tray history adds its own
 page sizes (25, 50 and 100), status filter (including the pending correction marker) and literal
@@ -418,23 +430,30 @@ purchase is charged by the document itself, never by a ledger row of this vertic
 document, the `reposicion` a closure writes with the fund it leaves, the `devolucion` a closure
 writes with the surplus it takes back, and the `correccion` that answers any of them. The direction
 of a movement is its **kind** and never its amount (migration 052): every amount is positive, so
-`devolucion` is how the book says money left the fund, and the signed effect of a row is computed
-in one place -- `branch_fund_effective` -- which the view publishes and the admission of the ledger
-measures with, so the guard and the balance it guards cannot disagree.
+`devolucion` is how the book says money left the fund. A `correccion` also states its own
+**direction** (`reduce` for the opposite effect of the movement it answers, `increase` for the same
+effect as that movement; migration 101), and the signed effect of a row is computed in one place --
+`branch_fund_effective` -- which the view publishes and the admission of the ledger measures with, so
+the guard and the balance it guards cannot disagree.
 
 | Field | Identity |
 |---|---|
 | `purchase_fund_opening` | The fund the previous `closed` settlement of the same branch published — the last closure at or before this settlement's `period_start`, by `closed_at` descending; `"0.00"` when there is none. It is that closure's own `purchase_fund_cash`, read by the one rule of a closed settlement's fund (`settled_purchase_fund`, migration 052), and never the live branch state: a closed row never changes, so a period's opening is frozen by construction, and a history row of an old period never reads the envelope of a later one |
 | `purchases_total`, `purchases_cash` | The sums of `total` and `paid_cash` of the branch purchases inside `[period_start, cut_at)`. Counter-documents are stored with negative amounts, so they subtract by themselves and are never filtered out (S11) |
-| `purchase_fund_expected` | `purchase_fund_opening - purchases_cash`, signed: a period that spent more than it inherited is a shortage |
+| `purchase_fund_expected` | The signed one rule: `purchase_fund_opening` plus the signed effect of the period's non-closing fund movements. A `compra` subtracts the cash its purchase paid, an `aporte` and a `reposicion` add, a `devolucion` subtracts, and a `correccion` follows its own direction: `reduce` carries the opposite effect of the movement it answers and `increase` the same effect as that movement (a purchase-reversal correction is `reduce`). A movement occurring exactly at `period_start` belongs to the opening and not to the window when that instant is the previous closure's `closed_at` (the boundary of the legacy opening row of migration 048); the first period, whose boundary is its first activity, still includes a fund movement at that instant. It is frozen on a proposed/rejected/closed settlement: new settlements freeze the derived value at proposal and closure, and a historical non-open settlement keeps the expectation it published under the previous `opening - purchases_cash` formula |
 | `purchase_fund_counted` | What the warehouse counted in the envelope: the column, `null` while it has not counted |
 | `purchase_fund_difference` | `purchase_fund_counted - purchase_fund_expected`, with its sign; `null` while `purchase_fund_counted` is `null` |
 | `purchase_fund_cash` | The amount the warehouse leaves in the envelope, which opens the next period (S5, S6, S9). On a **closed** settlement it is the number that settlement published, read where that rule lives (`settled_purchase_fund`, migration 052): the signed sum of `purchase_fund_ledger` at its own `closed_at` when its closure wrote the movement that reconciled the book to it, and the amount it stated otherwise -- a settlement closed before a closure settled the fund through its book keeps the number it published, and a historical acta is never recalculated; on a live one it is the draft or the offer the warehouse stated, `null` until it states one |
 
-The opening, the purchases and the expectation are **derived on every read** from those tables,
-exactly like the drawer's three numbers, so a published amount can never disagree with the facts
-that produce it. `purchase_fund_counted` and `purchase_fund_cash` are the two columns migration 044
-adds, drafted through the drawer draft and frozen by the proposal. From the closure on, the second
+The opening and the purchases are **derived on every read** from those tables, exactly like the
+drawer's three numbers, so a published amount can never disagree with the facts that produce it.
+The expectation is derived live for an `open` settlement and is **frozen** on a
+`proposed`/`rejected`/`closed` one by migration 100: a new settlement freezes the value of the one
+rule at its proposal and closure, while a historical non-open row keeps the expectation it
+published under the previous `opening - purchases_cash` formula, so a closed acta is never
+recalculated and a rejected one keeps the offer the branch answered. `purchase_fund_counted` and
+`purchase_fund_cash` are the two columns migration 044 adds, drafted through the drawer draft and
+frozen by the proposal. From the closure on, the second
 one stops being the arithmetic: **the fund's balance is the signed sum of `purchase_fund_ledger`**
 (migration 048) and is computed nowhere else — the closure reconciles the book to the amount the
 warehouse stated (migration 051) and every reader publishes the book, so the column is the statement
@@ -473,6 +492,131 @@ the branch accepted and never a second number that could differ from it:
   made the book wrong -- and the balance follows the sum. The closed acta keeps publishing the fund
   it settled: it is history, and the correction is a fact of the period that follows, which is the
   fund the next closure states.
+
+### The purchase fund book: aportes and corrections
+
+The purchase fund is a book of its own (the section above), and the branch writes two kinds in it
+while it operates: an `aporte` (money the branch puts into the fund) and a `correccion` (the
+compensating movement of one existing row). It never offers a manual money-out kind (S2): money
+leaves the fund only through a purchase's `compra` or the `devolucion` a settlement's closure
+writes, and the database still refuses a branch-written `devolucion` with LF001 («Only the closing
+of a settlement takes money out of the fund»).
+
+| Kind | Direction of the fund | Written by |
+|---|---|---|
+| `aporte` | in (money the branch puts into the fund) | the branch (`POST /api/closings/fund-movements`) and the founding |
+| `compra` | out (the cash a purchase document paid) | the purchase document's own trigger |
+| `reposicion` | in (the fund a closure leaves) | the closure |
+| `devolucion` | out (the surplus a closure takes back) | the closure |
+| `correccion` | its own `direction`: `reduce` opposite to the movement it answers, `increase` the same effect as that movement | the branch (`POST /api/closings/fund-corrections`) and a purchase reversal (`reduce`) |
+
+```
+POST /api/closings/fund-movements
+{"kind":"aporte","amount":"250.00","description":"Cambio para compras"}
+```
+
+```json
+{"id":17,"branch_location_id":2,"kind":"aporte","amount":"250.00",
+ "description":"Cambio para compras","occurred_at":"2026-03-02T09:15:00Z",
+ "created_by_account_id":2}
+```
+
+* The three keys `kind`, `amount` and `description` are mandatory and there are no others. `kind`
+  accepts only `aporte`; any other value — including `compra`, `reposicion`, `devolucion` or
+  `correccion` — is `400 invalid_request` (S2, S3). `amount` is canonical two-decimal text greater
+  than zero and `description` is canonical non-blank text of at most 500 characters.
+* The branch is the **session's own** and the instant is the database's: `branch_location_id` and
+  `created_by_account_id` are never in the body, and the movement belongs to no settlement. The
+  warehouse is `403 forbidden`; a branch frozen by a live settlement is `409 branch_frozen` (LC001);
+  an unexpected failure is `503 service_unavailable`. A refusal writes nothing
+  and no fund route ever touches `branch_cash_movements`.
+
+```
+POST /api/closings/fund-corrections
+{"corrects_id":17,"new_amount":"200.00","description":"Aporte mal cargado"}
+```
+
+```json
+{"id":18,"branch_location_id":2,"kind":"correccion","amount":"50.00",
+ "description":"Aporte mal cargado","occurred_at":"2026-03-02T09:22:00Z",
+ "created_by_account_id":2,"corrects_id":17,"direction":"reduce","effect":"-50.00"}
+```
+
+* The three keys `corrects_id`, `new_amount` and `description` are mandatory and there are no others
+  (the old `amount` key is gone). `new_amount` is the corrected value of the original movement: a
+  canonical two-decimal amount greater than or equal to zero, with no upper cap (it may be above the
+  original), and `description` is canonical non-blank text of at most 500 characters.
+* Under the branch advisory lock (`340251`) the server reads the original movement's current **net**
+  value (its magnitude plus the effect of the corrections already answering it, in the original
+  movement's direction) and writes a `correccion` whose `amount = |new_amount − net|`:
+  `direction: "reduce"` (opposite effect to the original) when `new_amount < net`, and
+  `direction: "increase"` (same effect as the original) when `new_amount > net`. The response
+  publishes `amount`, `direction` and `effect`. When `new_amount == net` it is
+  `409 {"error":"correction_no_change"}` and nothing is written.
+* The database keeps the answered movement's net from going negative with a `reduce` (LF002:
+  «A correction never takes the movement below zero: <net> in it, <amount> requested»); an
+  `increase` has no cap of its own, and the fund itself never goes negative (LF003).
+* A target that does not exist, belongs to another branch, is a `correccion` itself or otherwise is
+  not a movement the book may answer is `400 correction_target_invalid` (LF001). A frozen branch is
+  `409 branch_frozen`, the warehouse is `403 forbidden`, an invalid body is `400 invalid_request`
+  and an unexpected failure is `503 service_unavailable`.
+* Every movement leaves the fund non-negative (S8). If a correction would take the fund below zero,
+  the database refuses it with LF003 and the route answers `409 fund_insufficient` with both numbers
+  in the same pattern as `drawer_insufficient`, without writing anything:
+
+```json
+{"error":"fund_insufficient","balance":"20.00","requested":"50.00"}
+```
+
+```
+GET /api/closings/fund-ledger
+GET /api/closings/fund-ledger?from=2026-03-01T00:00:00Z&to=2026-03-23T18:30:00Z
+```
+
+```json
+{"since":null,"until":null,"balance":"350.00","truncated":false,
+ "movements":[
+  {"id":17,"kind":"aporte","effect":"250.00","amount":"250.00",
+   "description":"Cambio para compras","occurred_at":"2026-03-02T09:15:00Z",
+   "created_by_account_id":2,"created_by_username":"sucursal_a","corrects_id":null},
+  {"id":18,"kind":"correccion","effect":"-50.00","amount":"50.00",
+   "description":"Aporte mal cargado","occurred_at":"2026-03-02T09:22:00Z",
+   "created_by_account_id":2,"created_by_username":"sucursal_a","corrects_id":17}]}
+```
+
+* `from` and `to` are optional and each appears at most once as an RFC3339 instant, with the same
+  query rules as the drawer's book: an unknown key, a repeated bound, an empty value, a bare `?`, an
+  instant that does not parse and a window that ends before it starts are `400 invalid_request`. The
+  branch is never a query value; the warehouse is `403 forbidden`.
+* `since` and `until` are the requested bounds (`null` when absent), and `movements` lists the rows
+  of the half-open window oldest first. Every movement publishes its `id`, `kind`, the **signed**
+  `effect` (from `branch_fund_effective`: `aporte` and `reposicion` add, `compra` and `devolucion`
+  subtract, and a `correccion` follows its own direction — opposite for `reduce`, same for
+  `increase`), its `amount`, what it says, `occurred_at`, the account that signed it
+  (`created_by_account_id` and the resolved `created_by_username`) and `corrects_id` (`null` except
+  on a correction).
+* The list keeps the newest 500 rows of the window and publishes them oldest first; `truncated`
+  states that the window holds more. `balance` is always the signed sum of the **whole** book, never
+  only the rows of the window or of the list.
+* The book lists every movement of the purchase fund in the range, including the `reposicion` and
+  `devolucion` a closure writes. The expectation of a settlement's period excludes the movements
+  that belong to a closure because they are already inside its `purchase_fund_opening`; that rule
+  belongs to the expected fund, not to the book of the fund.
+
+The **Fondo esperado** of a period (`purchase_fund_expected`) is therefore the inherited fund plus
+the signed effect of the period's non-closing fund movements (S9): a `compra` subtracts, an
+`aporte` and a `reposicion` add, a `devolucion` subtracts, and a `correccion` follows its own
+direction — opposite for `reduce`, same for `increase` — including the purchase reversal's
+correction, which is `reduce`. The lower
+boundary is inclusive except at the previous closure's exact instant, where a movement is the
+opening (the legacy backfill row of migration 048) and not a movement of the new window; the first
+period, whose boundary is the earliest activity among sales, drawer movements and fund movements,
+includes a fund movement at that initial instant. The first period is also the one whose
+`period_start` is derived by the opener with all three ledgers (migration 100). New proposed,
+rejected and closed settlements freeze this expectation, and historical non-open settlements keep
+the expectation they published, so a closed acta is never recalculated: a later aporte or
+correction lands in the following period, while the closed acta keeps publishing the fund it
+settled and the amount it left opens the next period.
 
 ## The third account: materials
 
@@ -1507,7 +1651,7 @@ about instead of a generic code.
 | Status | Code | Companion key | Meaning |
 |---|---|---|---|
 | 400 | `invalid_request` | — | Malformed body or framing, a body that did not arrive complete, an unknown or duplicate key, an empty, padded or non-canonical motive label, a non-canonical amount, percentage, id, branch, page or instant, an inadmissible query (including the warehouse board's page, page size and status, and the branch tray history's page, page size, status and search), a query string outside the history, the branch tray history, the warehouse board and the book of the drawer, a window that ends before it starts, a body above 32 KiB, or a corrected material sheet that is not the sheet's own list: a repeated key, an order the sheet never states, a quantity of the wrong scale, or a key the closed settlement's sheet does not carry (migration 078, S2, S5) |
-| 400 | `correction_target_invalid` | — | A correction of the drawer names a movement it may not answer: an unknown one, one of another branch, another correction, the transfer of a settlement, a movement of a period a closure already signed, or the `devolucion` of a sale — a return's money is undone by another return document and never by a correction (082, LC030) |
+| 400 | `correction_target_invalid` | — | A correction names a movement the book may not answer: in the drawer an unknown one, one of another branch, another correction, the transfer of a settlement, a movement of a period a closure already signed, or the `devolucion` of a sale (082, LC030); in the purchase fund an unknown movement, one of another branch or a correction itself (LF001) |
 | 400 | `category_required` | — | An expense states no motive, and the motive is mandatory (LC033) |
 | 400 | `category_unknown` | — | The motive of an expense is not one the closed list offers, or it is archived (LC033) |
 | 400 | `category_not_applicable` | — | A motive was stated on a kind that names none: only an expense is recorded with one (LC033) |
@@ -1533,14 +1677,16 @@ about instead of a generic code.
 | 409 | `reserved_stock` | `variant_id` | A variant of the branch still holds a reservation |
 | 409 | `stock_moved` | `variant_id` | A variant moved during the settlement, so the count is stale |
 | 409 | `round_not_accepted` | — | The settlement has no accepted proposal round |
-| 409 | `branch_frozen` | — | The branch is frozen by a live settlement and cannot record an expense |
+| 409 | `branch_frozen` | — | The branch is frozen by a live settlement and cannot record an expense, a drawer movement, a purchase fund movement or a correction |
 | 409 | `correction_not_closed` | `closing_id` | Only a closed settlement is corrected; the refusal names the live one |
 | 409 | `correction_pending` | — | The settlement already has a correction waiting for the branch |
 | 409 | `correction_decided` | — | The correction already has an answer, and a decided one is final |
 | 409 | `correction_payload` | — | The payload is not a correction this domain applies: a value of the wrong shape or a variant the settlement never counted |
 | 409 | `correction_fund_started` | — | The fund of a settlement is corrected before its next period starts |
 | 409 | `correction_journal` | — | A delta was journalled outside the acceptance of its own correction |
-| 409 | `correction_exceeds` | — | The corrections of one movement of the drawer would exceed the amount that movement stated (LC031) |
+| 409 | `fund_insufficient` | `balance`, `requested` | A purchase fund movement would leave the fund below zero (LF003): the balance and the requested amount travel beside the code |
+| 409 | `correction_no_change` | — | The correction's `new_amount` equals the answered fund movement's current net value, so there is nothing to write |
+| 409 | `correction_exceeds` | — | The corrections of one drawer movement would exceed the amount that movement stated (LC031); the purchase fund's LF002 is the net rule of a reduce and the `new_amount` contract never passes it below zero |
 | 409 | `duplicate_label` | — | The label of the motive already exists in the catalogue (the unique label, `23505`) |
 | 409 | `category_pinned` | — | The pinned catch-all motive is never archived (LC035) |
 | 409 | `last_category` | — | The last active motive is never archived (LC036) |
@@ -1559,7 +1705,8 @@ only the closure's own trigger writes.
 
 `branch_closings`, `closing_count_lines`, `closing_material_lines`, `closing_proposals`,
 `closing_corrections`, `closing_correction_effects`, `branch_cash_movements`,
-`branch_cash_categories` and `branch_settings` are the settlement's own tables (the closed list of
+`branch_fund_movements`, `purchase_fund_writes`, `branch_cash_categories` and `branch_settings`
+are the settlement's own tables (the closed list of
 motives is global and belongs to no branch); the closed settlement, its rounds, its corrections, the journal of
 their deltas, the sheets of its materials and the cash ledger are immutable. The database, not the application, decides the following, with
 stable SQLSTATEs:
@@ -1591,6 +1738,9 @@ stable SQLSTATEs:
 | `LC023` | A correction effect is written by the acceptance of its own correction | 409 `correction_journal` |
 | `LC030` | A correction of the drawer names a movement it may not answer: an unknown one, one of another branch, another correction, the transfer of a settlement, or a movement of a period a closure already signed | 400 `correction_target_invalid` |
 | `LC031` | The corrections of one movement of the drawer never exceed the amount that movement stated | 409 `correction_exceeds` |
+| `LF001` | The purchase fund admission: only the branch records its own movements, a `devolucion` is only the closure's, a correction names a non-correction movement of its own branch | 403 `forbidden`, 400 `correction_target_invalid`, or 400 `invalid_request` for a malformed fund write |
+| `LF002` | A `reduce` correction never takes the answered purchase fund movement's net below zero: `<net> in it, <amount> requested`; an `increase` has no tope of its own | 409 `correction_exceeds` for the ledger's generic class; the `new_amount` contract never reaches it because a non-negative new amount stays within the net |
+| `LF003` | The purchase fund never goes negative | 409 `fund_insufficient` with `balance` and `requested` |
 | `LC024` | Location 1 is the warehouse: an expense belongs to a branch | `403 forbidden` from the expense route, 503 `service_unavailable` elsewhere |
 | `LC033` | The motive of an expense is one the closed list offers and is not archived, no other kind names one, and the note is optional only where a motive is stated | 400 `category_required`, `category_unknown` or `category_not_applicable`; 503 `service_unavailable` only for a row this layer could not have written |
 | `LC035` | The pinned catch-all motive is never archived; a rename is still allowed | 409 `category_pinned` |

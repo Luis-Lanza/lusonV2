@@ -1519,9 +1519,20 @@ func TestMetricsPeriodSelectorPublishesTheColumnInstants(t *testing.T) {
 		aporte.ID).Scan(&occurred); err != nil {
 		t.Fatalf("the movement of the fixture is not readable: %v", err)
 	}
-	if !occurred.Equal(storedStart) {
-		t.Fatalf("this probe is about the first activity: the period starts at %s and the contribution "+
-			"is stamped %s", storedStart, occurred)
+	var earliest time.Time
+	if err := f.p.QueryRow(f.ctx, `SELECT least(
+  (SELECT min(occurred_at) FROM branch_fund_movements WHERE branch_location_id=2),
+  (SELECT min(occurred_at) FROM branch_cash_movements WHERE branch_location_id=2))`).
+		Scan(&earliest); err != nil {
+		t.Fatalf("the earliest activity of the branch is not readable: %v", err)
+	}
+	if !earliest.Equal(storedStart) {
+		t.Fatalf("this probe is about the first activity: the period starts at %s and the earliest "+
+			"movement is stamped %s", storedStart, earliest)
+	}
+	if occurred.Before(storedStart) {
+		t.Fatalf("the period cannot start after a movement of its own branch: %s before %s",
+			occurred, storedStart)
 	}
 	answer := metricsAnswer(t, f.serve(t, f.request(2, "GET",
 		fmt.Sprintf("/api/metrics?period=%d", closed.ID), "")), 200)

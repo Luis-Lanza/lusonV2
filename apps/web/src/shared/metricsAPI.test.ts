@@ -32,8 +32,10 @@ const cash = {
   opening: '120000.00', sales: '1842300.00', expenses: '84500.00', effective: '-84500.00',
   expected: '1877800.00', counted: '1877800.00', difference: '0.00',
 };
-// The envelope closes too: 480000 − 312000 = 168000, and the warehouse left 200000 in it as the
-// opening of the next period.
+// The envelope of this fixture has no non-closing fund movements, so its published expectation happens
+// to equal opening − purchases (480000 − 312000 = 168000). Under S9 the server publishes the expectation
+// including the signed effect of the period's aportes and corrections, and the parser reads it as that
+// published number instead of re-deriving it. The warehouse left 200000 in it as the next opening.
 const fund = {
   opening: '480000.00', purchases: '312000.00', expected: '168000.00', counted: '168000.00',
   difference: '0.00', replacement: '200000.00',
@@ -96,7 +98,9 @@ const settlementBody = (overrides: Record<string, unknown> = {}) => JSON.stringi
 const liveBody = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   period: live, source: 'live', sales,
   cash: { ...cash, counted: null, difference: null },
-  // An envelope that spent more than it inherited is short: the expectation carries its sign.
+  // An envelope that spent more than it inherited is short: the expectation carries its sign. There are
+  // no non-closing fund movements in this fixture, so the published expectation still equals opening −
+  // purchases (480000 − 512000 = −32000).
   fund: { ...fund, purchases: '512000.00', expected: '-32000.00', counted: null, difference: null,
     replacement: null },
   materials: { used_units: 78, used_delivered_units: null, scrap_milli: 214500,
@@ -291,14 +295,41 @@ describe('metrics wire contract', () => {
     expect(batteryOnly.sales.batteries_cents).toBe(428640000n);
   });
 
+  it('admits a fund expectation driven by the period\'s fund movements (S9)', () => {
+    // The branch starts empty, registers an aporte of 250.00 and buys nothing in cash: the server
+    // publishes expected > opening while purchases is 0.00. There is no published component to re-derive
+    // it from, so the expectation is the server's own signed number. The difference is still the count
+    // against that published expectation.
+    const answer = parseMetricsAnswer(settlementBody({
+      fund: { opening: '0.00', purchases: '0.00', expected: '250.00', counted: '250.00',
+        difference: '0.00', replacement: null },
+    }));
+    expect(answer.fund?.opening_cents).toBe(0n);
+    expect(answer.fund?.purchases_cents).toBe(0n);
+    expect(answer.fund?.expected_cents).toBe(25000n);
+    expect(answer.fund?.expected_cents)
+      .not.toBe(answer.fund!.opening_cents - answer.fund!.purchases_cents);
+    expect(answer.fund?.counted_cents).toBe(25000n);
+    expect(answer.fund?.difference_cents).toBe(0n);
+    // A correction that takes money out of the period moves the expectation the other way as well:
+    // opening 4800.00, purchases 0.00, expected 4750.00 and the count 50.00 short of it.
+    const lowered = parseMetricsAnswer(settlementBody({
+      fund: { opening: '480000.00', purchases: '0.00', expected: '475000.00',
+        counted: '474950.00', difference: '-50.00', replacement: '475000.00' },
+    }));
+    expect(lowered.fund?.expected_cents).toBe(47500000n);
+    expect(lowered.fund?.difference_cents).toBe(-5000n);
+  });
+
   it('admits a purchase net a counter-document left negative, with its sign', () => {
     // The net of a window can be negative: a counter-document reversed a purchase of an earlier
-    // period, so the envelope ends up larger than what it inherited (L7).
+    // period, so the envelope ends up larger than what it inherited (L7). This fixture has no
+    // non-closing fund movements, so its published expectation still equals opening − purchases.
     const answer = parseMetricsAnswer(settlementBody({
       fund: { ...fund, purchases: '-120000.00', expected: '600000.00', counted: '600000.00' },
     }));
     expect(answer.fund?.purchases_cents).toBe(-12000000n);
-    // The envelope still closes: 480000 − (−120000) = 600000.
+    // 480000 − (−120000) = 600000, the published expectation of a period with no fund movements.
     expect(answer.fund?.opening_cents).toBe(48000000n);
     expect(answer.fund?.expected_cents).toBe(60000000n);
   });
@@ -615,6 +646,24 @@ describe('metrics wire contract', () => {
     ['a purchase net of negative zero', settlementBody({
       fund: { ...fund, purchases: '-0.00', expected: '480000.00', counted: null,
         difference: null },
+    })],
+    ['a non-canonical expected amount of the purchase fund', settlementBody({
+      fund: { ...fund, expected: '168000.0' },
+    })],
+    ['a negative opening of the purchase fund', settlementBody({
+      fund: { ...fund, opening: '-480000.00' },
+    })],
+    ['a purchase fund counted without its difference', settlementBody({
+      fund: { ...fund, difference: null },
+    })],
+    ['a purchase fund with a difference but no count', settlementBody({
+      fund: { ...fund, counted: null },
+    })],
+    ['a purchase fund whose difference is not its count minus its expectation', settlementBody({
+      fund: { ...fund, difference: '0.01' },
+    })],
+    ['a negative replacement of the purchase fund', settlementBody({
+      fund: { ...fund, replacement: '-200000.00' },
     })],
     ['a material sheet whose rows do not add up to its total', settlementBody({
       materials: { ...materials, scrap_milli: 214501 },

@@ -1,0 +1,28 @@
+{
+  "title": "Fondo de compras: registrar movimientos",
+  "brief": "La pantalla Compras de una sucursal Lusón con el fondo de compras como una caja separada de la caja operativa: muestra el saldo disponible y el libro del fondo (momento, tipo, motivo, autor, monto firmado en verde o rojo y acción Corregir), y permite registrar aportes y corregir movimientos existentes sin salida manual de dinero, con las mismas reglas de Caja operativa: nada se edita ni se borra, el tope de una corrección es lo que queda por corregir, una corrección no se corrige y con una rendición viva la sucursal queda congelada. Tres direcciones estructuralmente distintas sobre el mismo shell de 240px, tipografía Inter y los tokens de design/system.md.",
+  "feature": "odd/tasks/fondo-compras-movimientos.md",
+  "artboards": [
+    {
+      "file": "01-pestana-fondo.html",
+      "title": "pestana-fondo",
+      "tradeoff": "No molesta a Compras: la pantalla queda igual y el fondo vive en su propia pestaña con saldo, libro y corrección al costado; el saldo no se ve desde las otras pestañas y hay que acordarse de abrir Fondo.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-riel-del-fondo.html",
+      "title": "riel-del-fondo",
+      "tradeoff": "El saldo y la carga siempre a la vista junto a las compras, y el aporte se registra sin abrir un diálogo; el riel de 372px le roba ancho a las tablas de compras y el libro reciente queda comprimido.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-banda-y-libro.html",
+      "title": "banda-y-libro",
+      "tradeoff": "El número del fondo es inconfundible en la banda superior y el libro tiene todo el ancho; apila dos libros (compras y fondo) en la misma página y alarga el desplazamiento.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}

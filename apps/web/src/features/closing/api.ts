@@ -784,11 +784,14 @@ const purchaseFundKeys: readonly string[] = ['purchase_fund_opening', 'purchases
 /**
  * The purchase fund as the document publishes it: the seven amounts of the second envelope, all of
  * them stated or none. The count and the amount the warehouse leaves are nullable and stay so; the
- * inherited balance is a published amount, while the purchases of the window and the expectation are
- * net sums that keep their sign — a counter-document of an earlier purchase can leave them negative
- * and an envelope can spend more than it inherited (S3, S11). The expectation and the difference are
- * revalidated against their own identities, exactly like the drawer's, so the rail can never read an
- * envelope that disagrees with its facts (S1, S3, S5).
+ * inherited balance is a non-negative published amount, while the purchases of the window and the
+ * expectation are net sums that keep their sign — a counter-document of an earlier purchase can leave
+ * the purchases negative and an envelope can spend more than it inherited (S3, S11). The expectation
+ * is the server's signed one rule: the opening plus the signed effect of the period's non-closing fund
+ * movements (S9). There is no effect component in the payload to re-derive it from, so it is read as
+ * the published canonical amount and never recomputed from the opening and the cash purchases. The
+ * difference is still revalidated against its own identity when the envelope was counted, so the rail
+ * can never read a count and a difference that disagree (S1, S3, S5, S8).
  *
  * A payload that publishes none of them is read as a settlement without an envelope instead of being
  * refused: its drawer is complete and correct without it, and the live contract always publishes the
@@ -802,7 +805,6 @@ function purchaseFund(record: Record<string, unknown>): ClosingPurchaseFund | nu
   const opening_cents = amount(record.purchase_fund_opening);
   const purchases_cash_cents = signedAmount(record.purchases_cash);
   const expected_cents = signedAmount(record.purchase_fund_expected);
-  if (expected_cents !== opening_cents - purchases_cash_cents) return invalidResponse();
   const counted_cents = optionalAmount(record.purchase_fund_counted);
   const difference_cents = record.purchase_fund_difference === null
     ? null : signedAmount(record.purchase_fund_difference);

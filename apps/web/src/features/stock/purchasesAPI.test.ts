@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  FundAPIError, createFundAPI, fundAdmittedErrors, fundErrorMessages, fundKindLabels, fundLedgerPath,
+  fundLedgerUnavailable, parseFundCorrection, parseFundError, parseFundLedger, parseFundMovement,
   PurchaseAPIError, createPurchaseAPI, parsePurchaseDocument, parsePurchaseError, parsePurchaseLastPrices,
   parsePurchaseListing, parsePurchaseMaterials, parsePurchaseModels, parsePurchasePage, parsePurchaseReceived,
   purchaseAdmittedErrors, purchaseDetailPath, purchaseErrorMessages, purchaseFailureIsDefinite,
   purchaseHistoryPath, purchaseListingPath, purchasePeriodToken, purchaseReversePath,
-  type PurchaseHistoryRow, type PurchasePeriod,
+  type FundCorrectionInput, type FundMovementInput, type PurchaseHistoryRow, type PurchasePeriod,
 } from './purchasesAPI';
 import { purchaseMaxBalanceRows, purchaseMaxLines,
   type PurchaseInput, type PurchaseReversalInput } from './purchaseModel';
@@ -538,5 +540,278 @@ describe('purchase API transport', () => {
     await expect(createPurchaseAPI(fetch).listing(1, 25, undefined, '09'))
       .rejects.toMatchObject({ code: 'invalid_request', status: null });
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+
+const fundMovementRow = (overrides: Record<string, unknown> = {}) => ({
+  id: 17, kind: 'aporte', effect: '250.00', amount: '250.00', description: 'Cambio para compras',
+  occurred_at: '2026-11-13T09:00:00Z', created_by_account_id: 2,
+  created_by_username: 'sucursal_a', corrects_id: null, ...overrides,
+});
+const fundLedgerAnswer = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  since: null, until: null, balance: '200.00', truncated: false,
+  movements: [
+    fundMovementRow(),
+    fundMovementRow({ id: 18, kind: 'correccion', effect: '-50.00', amount: '50.00',
+      description: 'Aporte mal cargado', occurred_at: '2026-11-13T09:05:00Z', corrects_id: 17 }),
+  ],
+  ...overrides,
+});
+const fundAporteAnswer = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  id: 17, branch_location_id: 2, kind: 'aporte', amount: '250.00',
+  description: 'Cambio para compras', occurred_at: '2026-11-13T09:00:00Z',
+  created_by_account_id: 2, ...overrides,
+});
+const fundCorrectionAnswer = (overrides: Record<string, unknown> = {}) => JSON.stringify({
+  id: 18, branch_location_id: 2, kind: 'correccion', amount: '50.00',
+  direction: 'reduce', effect: '-50.00',
+  description: 'Aporte mal cargado', occurred_at: '2026-11-13T09:05:00Z',
+  created_by_account_id: 2, corrects_id: 17, ...overrides,
+});
+
+describe('purchase fund movement decoding', () => {
+  it('reads the fund book with its signed effect, whole-book balance and author', () => {
+    const book = parseFundLedger(fundLedgerAnswer());
+    expect(book).toEqual({
+      since: null, until: null, balance_cents: 20_000n, truncated: false,
+      movements: [
+        { id: 17, kind: 'aporte', amount_cents: 25_000n, effect_cents: 25_000n,
+          description: 'Cambio para compras', occurred_at: '2026-11-13T09:00:00Z',
+          created_by_account_id: 2, created_by_username: 'sucursal_a', corrects_id: null },
+        { id: 18, kind: 'correccion', amount_cents: 5_000n, effect_cents: -5_000n,
+          description: 'Aporte mal cargado', occurred_at: '2026-11-13T09:05:00Z',
+          created_by_account_id: 2, created_by_username: 'sucursal_a', corrects_id: 17 },
+      ],
+    });
+    expect(Object.isFrozen(book)).toBe(true);
+  });
+
+  it('reads a window and the newest 500 of a longer book', () => {
+    const rows = Array.from({ length: 500 }, (_, index) => fundMovementRow({
+      id: index + 1, amount: '1.00', effect: '1.00', description: `Aporte ${index + 1}`,
+      occurred_at: `2026-11-13T09:${String(Math.floor(index / 60)).padStart(2, '0')}:${String(index % 60).padStart(2, '0')}Z`,
+    }));
+    const book = parseFundLedger(fundLedgerAnswer({
+      since: '2026-11-13T00:00:00Z', until: '2026-11-14T00:00:00Z',
+      balance: '900.00', truncated: true, movements: rows,
+    }));
+    expect(book.truncated).toBe(true);
+    expect(book.movements).toHaveLength(500);
+    expect(book.since).toBe('2026-11-13T00:00:00Z');
+    expect(book.balance_cents).toBe(90_000n);
+  });
+
+  it('labels every kind of the fund book in Spanish', () => {
+    expect(fundKindLabels).toEqual({
+      aporte: 'Aporte', compra: 'Compra', reposicion: 'Reposición',
+      devolucion: 'Devolución', correccion: 'Corrección',
+    });
+  });
+
+  it.each([
+    ['an extra key', fundLedgerAnswer({ extra: 1 })],
+    ['a missing key', JSON.stringify({ since: null, until: null, balance: '0.00', truncated: false })],
+    ['a repeated key', '{"since":null,"since":"2026-11-13T00:00:00Z","until":null,"balance":"0.00","truncated":false,"movements":[]}'],
+    ['a window that ends before it starts', fundLedgerAnswer({
+      since: '2026-11-14T00:00:00Z', until: '2026-11-13T00:00:00Z' })],
+    ['a non canonical balance', fundLedgerAnswer({ balance: '200' })],
+    ['a non canonical amount', fundLedgerAnswer({ movements: [fundMovementRow({ amount: '250' })] })],
+    ['an effect that is not the amount with its sign', fundLedgerAnswer({
+      movements: [fundMovementRow({ effect: '240.00' })] })],
+    ['a zero effect', fundLedgerAnswer({
+      movements: [fundMovementRow({ amount: '0.00', effect: '0.00' })] })],
+    ['a correction without a target', fundLedgerAnswer({
+      movements: [fundMovementRow({ id: 18, kind: 'correccion', effect: '-50.00', amount: '50.00',
+        corrects_id: null })] })],
+    ['a target on a movement that is not a correction', fundLedgerAnswer({
+      movements: [fundMovementRow({ corrects_id: 3 })] })],
+    ['a movement out of oldest-first order', fundLedgerAnswer({
+      movements: [
+        fundMovementRow({ id: 18, occurred_at: '2026-11-13T09:05:00Z' }),
+        fundMovementRow({ id: 17, occurred_at: '2026-11-13T09:00:00Z' }),
+      ] })],
+    ['a movement outside the stated window', fundLedgerAnswer({
+      since: '2026-11-14T00:00:00Z', movements: [fundMovementRow()] })],
+    ['a truncated book that is not the 500-row list', fundLedgerAnswer({ truncated: true })],
+    ['an invalid username', fundLedgerAnswer({
+      movements: [fundMovementRow({ created_by_username: 'a b' })] })],
+    ['a blank description', fundLedgerAnswer({
+      movements: [fundMovementRow({ description: '  ' })] })],
+  ])('rejects the fund book with %s', (_, raw) => {
+    expect(() => parseFundLedger(raw)).toThrow('Respuesta inválida del servidor.');
+  });
+
+  it('reads one recorded aporte and one recorded correction', () => {
+    expect(parseFundMovement(fundAporteAnswer())).toEqual({
+      id: 17, branch_location_id: 2, kind: 'aporte', amount_cents: 25_000n,
+      description: 'Cambio para compras', occurred_at: '2026-11-13T09:00:00Z',
+      created_by_account_id: 2, corrects_id: null,
+    });
+    expect(parseFundCorrection(fundCorrectionAnswer())).toEqual({
+      id: 18, branch_location_id: 2, kind: 'correccion', amount_cents: 5_000n,
+      direction: 'reduce', effect_cents: -5_000n,
+      description: 'Aporte mal cargado', occurred_at: '2026-11-13T09:05:00Z',
+      created_by_account_id: 2, corrects_id: 17,
+    });
+    expect(parseFundCorrection(fundCorrectionAnswer({ direction: 'increase', effect: '50.00' })))
+      .toMatchObject({ direction: 'increase', effect_cents: 5_000n });
+  });
+
+  it.each([
+    ['a correction kind on the aporte route', fundAporteAnswer({ kind: 'correccion' })],
+    ['a target on an aporte', fundAporteAnswer({ corrects_id: 3 })],
+    ['a missing target on a correction', fundCorrectionAnswer({ corrects_id: undefined })],
+    ['a missing direction on a correction', fundCorrectionAnswer({ direction: undefined })],
+    ['an unknown direction on a correction', fundCorrectionAnswer({ direction: 'other' })],
+    ['a zero effect on a correction', fundCorrectionAnswer({ effect: '0.00' })],
+    ['an effect that does not match the amount', fundCorrectionAnswer({ effect: '-40.00' })],
+    ['an extra key', fundAporteAnswer({ extra: 1 })],
+    ['a zero amount', fundAporteAnswer({ amount: '0.00' })],
+    ['a non canonical amount', fundCorrectionAnswer({ amount: '50' })],
+    ['a padded description', fundAporteAnswer({ description: ' Cambio ' })],
+    ['an unknown branch', fundAporteAnswer({ branch_location_id: 1 })],
+  ])('rejects a fund write answer with %s', (_, raw) => {
+    const rawText = raw as unknown as string;
+    expect(() => parseFundMovement(rawText)).toThrow('Respuesta inválida del servidor.');
+    expect(() => parseFundCorrection(rawText)).toThrow('Respuesta inválida del servidor.');
+  });
+});
+
+describe('purchase fund API transport', () => {
+  const aporte: FundMovementInput = { kind: 'aporte', amount: '250.00',
+    description: '  Cambio para compras  ' };
+  const correction: FundCorrectionInput = { corrects_id: 17, new_amount: '50.00',
+    description: '  Aporte mal cargado  ' };
+
+  it('posts the canonical aporte with the session CSRF header', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(fundAporteAnswer(), 201));
+    const movement = await createFundAPI(fetch).record(aporte, csrf);
+    expect(movement.id).toBe(17);
+    expect(fetch.mock.calls[0][0]).toBe('/api/closings/fund-movements');
+    expect(fetch.mock.calls[0][1]).toMatchObject({
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    });
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      kind: 'aporte', amount: '250.00', description: 'Cambio para compras',
+    });
+  });
+
+  it('posts new_amount as canonical text and proves the answer repeats its target', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(fundCorrectionAnswer(), 201));
+    const movement = await createFundAPI(fetch).correct(correction, csrf);
+    expect(movement).toMatchObject({ corrects_id: 17, direction: 'reduce', effect_cents: -5_000n });
+    expect(fetch.mock.calls[0][0]).toBe('/api/closings/fund-corrections');
+    const body = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    expect(body).toEqual({
+      corrects_id: 17, new_amount: '50.00', description: 'Aporte mal cargado',
+    });
+    expect(body).not.toHaveProperty('amount');
+    const foreign = fundCorrectionAnswer({ corrects_id: 16 });
+    await expect(createFundAPI(mockFetch().mockResolvedValue(json(foreign, 201)))
+      .correct(correction, csrf)).rejects.toMatchObject({ code: 'invalid_response', status: 201 });
+  });
+
+  it('accepts a zero new_amount and a new_amount above any original without a cap', async () => {
+    const fetch = mockFetch()
+      .mockResolvedValueOnce(json(fundCorrectionAnswer(), 201))
+      .mockResolvedValueOnce(json(fundCorrectionAnswer(), 201));
+    await createFundAPI(fetch).correct({ ...correction, new_amount: '0.00' }, csrf);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).new_amount).toBe('0.00');
+    await createFundAPI(fetch).correct({ ...correction, new_amount: '9999999999.99' }, csrf);
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).new_amount).toBe('9999999999.99');
+  });
+
+  it('reads the whole book and a bounded window with the encoded query', async () => {
+    const fetch = mockFetch()
+      .mockResolvedValueOnce(json(fundLedgerAnswer(), 200))
+      .mockResolvedValueOnce(json(fundLedgerAnswer({
+        since: '2026-11-13T00:00:00Z', until: '2026-11-14T00:00:00Z' }), 200));
+    const api = createFundAPI(fetch);
+    expect((await api.ledger()).balance_cents).toBe(20_000n);
+    expect(fetch.mock.calls[0][0]).toBe('/api/closings/fund-ledger');
+    await api.ledger('2026-11-13T00:00:00Z', '2026-11-14T00:00:00Z');
+    expect(fetch.mock.calls[1][0]).toBe(fundLedgerPath('2026-11-13T00:00:00Z', '2026-11-14T00:00:00Z'));
+    expect(fetch.mock.calls[1][0]).toBe(
+      '/api/closings/fund-ledger?from=2026-11-13T00%3A00%3A00Z&to=2026-11-14T00%3A00%3A00Z');
+    // An answer that describes another window is refused instead of shown as this one.
+    await expect(createFundAPI(mockFetch().mockResolvedValue(json(fundLedgerAnswer(), 200)))
+      .ledger('2026-11-13T00:00:00Z', null))
+      .rejects.toMatchObject({ code: 'invalid_response', status: 200 });
+  });
+
+  it.each([
+    ['a missing CSRF token', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).record({ ...aporte, amount: '250.00' }, '')],
+    ['a zero amount', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).record({ ...aporte, amount: '0.00' }, csrf)],
+    ['a negative amount', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).record({ ...aporte, amount: '-10.00' }, csrf)],
+    ['a non canonical amount', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).record({ ...aporte, amount: '250' }, csrf)],
+    ['a blank description', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).record({ ...aporte, description: '   ' }, csrf)],
+    ['an unsupported kind', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).record({ ...aporte, kind: 'devolucion' } as unknown as FundMovementInput, csrf)],
+    ['a non positive target', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).correct({ ...correction, corrects_id: 0 }, csrf)],
+    ['a negative new amount', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).correct({ ...correction, new_amount: '-10.00' }, csrf)],
+    ['a non canonical new amount', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).correct({ ...correction, new_amount: '50' }, csrf)],
+    ['a new amount beyond two decimals', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).correct({ ...correction, new_amount: '50.005' }, csrf)],
+    ['a correction of a correction kind', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).record({ ...aporte, kind: 'correccion' } as unknown as FundMovementInput, csrf)],
+  ])('fails closed on %s without any network call', async (_, run) => {
+    const fetch = mockFetch();
+    await expect(run(fetch)).rejects.toMatchObject({ code: 'invalid_request', status: null });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('reports each admitted refusal with its status and maps it to Spanish', () => {
+    for (const codes of fundAdmittedErrors.values()) {
+      for (const code of codes) expect(fundErrorMessages[code]).toMatch(/[áéíóúñ]/i);
+    }
+    expect(parseFundError('{"error":"invalid_request"}', 400)).toBe('invalid_request');
+    expect(parseFundError('{"error":"correction_target_invalid"}', 400)).toBe('correction_target_invalid');
+    expect(parseFundError('{"error":"forbidden"}', 403)).toBe('forbidden');
+    expect(parseFundError('{"error":"branch_frozen"}', 409)).toBe('branch_frozen');
+    expect(parseFundError('{"error":"correction_no_change"}', 409)).toBe('correction_no_change');
+    expect(fundAdmittedErrors.get(409)).not.toContain('correction_exceeds');
+    expect(fundErrorMessages).not.toHaveProperty('correction_exceeds');
+    expect(parseFundError('{"error":"fund_insufficient","balance":"20.00","requested":"50.00"}', 409))
+      .toBe('fund_insufficient');
+    expect(parseFundError('{"error":"service_unavailable"}', 503)).toBe('service_unavailable');
+    expect(fundLedgerUnavailable).toContain('libro del fondo de compras');
+  });
+
+  it.each([
+    ['the obsolete excess code', '{"error":"correction_exceeds"}', 409],
+    ['a known code on the wrong status', '{"error":"correction_no_change"}', 400],
+    ['an unknown code', '{"error":"conflict"}', 409],
+    ['an unlisted status', '{"error":"invalid_request"}', 500],
+    ['an extra key', '{"error":"forbidden","detail":"x"}', 403],
+    ['the fund refusal without its quantities', '{"error":"fund_insufficient"}', 409],
+    ['the fund refusal with one quantity', '{"error":"fund_insufficient","balance":"20.00"}', 409],
+    ['the fund refusal with a non canonical balance',
+      '{"error":"fund_insufficient","balance":"20","requested":"50.00"}', 409],
+    ['a non JSON body', '<html>proxy</html>', 503],
+  ])('rejects %s', (_, raw, status) => {
+    expect(() => parseFundError(raw, status)).toThrow('Respuesta inválida del servidor.');
+  });
+
+  it('carries both numbers of the fund refusal on the API error', async () => {
+    const fetch = mockFetch().mockResolvedValue(json(
+      '{"error":"fund_insufficient","balance":"20.00","requested":"50.00"}', 409));
+    const failure = await createFundAPI(fetch).correct(correction, csrf).catch(error => error);
+    expect(failure).toBeInstanceOf(FundAPIError);
+    expect(failure).toMatchObject({ code: 'fund_insufficient', status: 409,
+      balance_cents: 2_000n, requested_cents: 5_000n });
+    const stale = mockFetch().mockResolvedValue(json('{"error":"correction_no_change"}', 409));
+    await expect(createFundAPI(stale).correct(correction, csrf))
+      .rejects.toMatchObject({ code: 'correction_no_change', status: 409,
+        balance_cents: null, requested_cents: null });
   });
 });

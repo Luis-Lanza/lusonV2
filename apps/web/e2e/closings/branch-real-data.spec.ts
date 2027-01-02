@@ -330,6 +330,8 @@ test('la rendición de la sucursal muestra el dinero y el stock reales que publi
     const fundCash = centsOf(required(fund.cash, 'el sobre no tiene lo que queda'));
     expect(fundOpening).toBe(centsOf('200000.00'));
     expect(fundPurchases).toBe(centsOf(purchase.total));
+    // Este período no tiene aportes ni correcciones del fondo: el esperado del servidor es el saldo
+    // heredado menos la compra; bajo S9 el esperado incluye el efecto firmado de esos movimientos.
     expect(fundExpectedServer).toBe(fundOpening - fundPurchases);
     expect(fundExpectedServer).toBeGreaterThan(0);
     expect(fundCountedServer).toBe(fundCounted);

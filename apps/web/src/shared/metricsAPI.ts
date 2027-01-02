@@ -100,7 +100,12 @@ export interface MetricsCash {
   readonly difference_cents: bigint | null;
 }
 
-/** The purchase envelope, with the amount the warehouse leaves in it as the next opening. */
+/**
+ * The purchase envelope, with the amount the warehouse leaves in it as the next opening. The expectation
+ * is the server's signed one rule over the opening and the signed effect of the period's non-closing fund
+ * movements — aportes and corrections carry their own direction and purchases subtract — and the payload
+ * publishes no effect component to re-derive it from (S9).
+ */
 export interface MetricsFund {
   readonly opening_cents: bigint;
   readonly purchases_cents: bigint;
@@ -537,16 +542,22 @@ function cashValue(value: unknown): MetricsCash {
     ...counted });
 }
 
-/** The envelope closes the same way: what it inherited minus the cash its purchases spent. */
+/**
+ * The purchase envelope of the period. Its expectation is the server's signed one rule: the opening
+ * plus the signed effect of the period's non-closing purchase fund movements — purchases subtract, and
+ * aportes and corrections carry their own direction (S9). There is no effect component in the payload to
+ * re-derive it from, so it is read as the published canonical amount and never recomputed from the
+ * opening and the cash purchases. The count and the difference stay tied to that published expectation:
+ * the difference exists exactly when the envelope was counted and is that count minus the expectation.
+ */
 function fundValue(value: unknown): MetricsFund {
   const record = fields(value, ['opening', 'purchases', 'expected', 'counted', 'difference',
     'replacement']);
   const opening_cents = wireMoney(record.opening, false);
-  // The net of the period's purchases is a difference: a counter-document that reversed a purchase
-  // of an earlier period leaves it negative, and the envelope still closes on its own sign.
+  // The net of the period's purchases is a signed difference: a counter-document that reversed a purchase
+  // of an earlier period leaves it negative, and the expectation keeps its own published sign too.
   const purchases_cents = wireMoney(record.purchases, true);
   const expected_cents = wireMoney(record.expected, true);
-  if (expected_cents !== opening_cents - purchases_cents) return invalidResponse();
   const counted = countedValue(record, expected_cents, ['counted', 'difference']);
   return Object.freeze({
     opening_cents, purchases_cents, expected_cents,

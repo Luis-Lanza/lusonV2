@@ -79,7 +79,8 @@ const proposed = (overrides: Record<string, unknown> = {}) => ({
   taken_cash: '6080.00', sales_total: '32480.00', commission_amount: '1461.60',
   transfer_total: '1180.00', cheque_total: '2760.00',
   // The second envelope of the document: Bs 2.000,00 inherited, Bs 1.621,00 spent in cash,
-  // Bs 379,00 expected, Bs 375,00 counted, Bs 1.500,00 left for the next period (S1, S5, S6).
+  // Bs 379,00 expected (no fund movements in the period, S9), Bs 375,00 counted,
+  // Bs 1.500,00 left for the next period (S1, S5, S6).
   purchase_fund_opening: '2000.00', purchases_total: '1621.00', purchases_cash: '1621.00',
   purchase_fund_expected: '379.00', purchase_fund_counted: '375.00',
   purchase_fund_difference: '-4.00', purchase_fund_cash: '1500.00',

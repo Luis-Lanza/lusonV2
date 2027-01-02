@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "chosen": "01-pestana-fondo.html",
+  "handoffs": {
+    "01-pestana-fondo.html": {
+      "status": "implemented",
+      "queued": false,
+      "sentAt": "2027-01-01T22:23:02.585Z",
+      "startedAt": "2027-01-01T22:23:15.692Z",
+      "implementedAt": "2027-01-01T23:18:55.651Z",
+      "feature": "odd/tasks/fondo-compras-movimientos.md",
+      "note": "Implementada en apps/web (T2, commit 4ef45ac) + API T1 (4b6339d) sobre el preview local (:8090, migración 100 aplicada).",
+      "previewUrl": "http://127.0.0.1:8090/"
+    }
+  }
+}
