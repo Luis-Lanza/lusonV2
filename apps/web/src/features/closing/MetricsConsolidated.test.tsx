@@ -20,6 +20,8 @@ const sales = { total: '1000.00', batteries: '800.00', cash: '1000.00',
 // under it names the difference, never the expectation disguised as a count (S8).
 const cash = { opening: '0.00', sales: '1000.00', expenses: '0.00', expected: '1000.00',
   counted: '900.00', difference: '-100.00' };
+// No non-closing fund movements in this fixture: its published expectation still equals opening −
+// purchases (500 − 200 = 300). Under S9 the server publishes the expectation including those movements.
 const fund = { opening: '500.00', purchases: '200.00', expected: '300.00', counted: null,
   difference: null, replacement: '300.00' };
 const materials = { used_units: 3, used_delivered_units: 3, scrap_milli: 1500,

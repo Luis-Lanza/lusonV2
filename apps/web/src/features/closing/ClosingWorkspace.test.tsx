@@ -208,6 +208,9 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
   // The cash purchases of the period: a branch with an empty envelope can still spend of it, and
   // its expectation is then negative — the envelope carries its sign (S3, S11).
   purchases?: string,
+  // The signed effect of the period's non-closing fund movements (aportes and corrections): the
+  // expectation is opening + effect - purchases (S9).
+  fundEffect?: string,
   // Whether the branch has a commission the warehouse fixed: without one it cannot propose.
   commission?: string | null,
   // Whether the branch also holds a product of the second kind, which the sheet lists beside the
@@ -316,11 +319,13 @@ function server(options: { opened?: boolean, status?: string, refuse?: unknown, 
     // counted + contribution − fund: the contribution lifts the bound the fund is taken from.
     const taken = countedCash === null || fund === null
       ? null : (Number(countedCash) + Number(contributedCash) - Number(fund)).toFixed(2);
-    // The purchase fund is derived on every read: the previous closure's new amount, the purchases
-    // of the window paid in cash and the expectation those two produce (S3, S5).
+    // The purchase fund is derived on every read: the previous closure's new amount, minus the cash
+    // purchases of the window, plus the signed effect of the period's non-closing fund movements
+    // (aportes and corrections included) (S3, S5, S9).
     const purchaseOpening = bootstrap ? '0.00' : '2000.00';
     const purchases = options.purchases ?? (bootstrap ? '0.00' : '1621.00');
-    const purchaseExpected = (Number(purchaseOpening) - Number(purchases)).toFixed(2);
+    const fundEffect = options.fundEffect ?? '0.00';
+    const purchaseExpected = (Number(purchaseOpening) + Number(fundEffect) - Number(purchases)).toFixed(2);
     const purchaseCounted = state.purchaseCounted;
     const purchaseDifference = purchaseCounted === null ? null
       : (Number(purchaseCounted) - Number(purchaseExpected)).toFixed(2);
@@ -1288,11 +1293,26 @@ describe('the purchase fund, the second envelope (S1, S5, S6)', () => {
     expect(within(group).getByText('Saldo heredado').parentElement).toHaveTextContent('Bs 2.000,00');
     expect(within(group).getByText('Compras del período').parentElement)
       .toHaveTextContent('− Bs 1.621,00');
-    // 2.000,00 inherited − 1.621,00 spent in cash: the envelope's own identity (S3).
+    // 2.000,00 inherited − 1.621,00 spent in cash, with no fund movements: Bs 379,00 (S3, S9).
     expect(within(group).getAllByText('Fondo esperado').find(el => el.tagName === 'DT')!.parentElement).toHaveTextContent('Bs 379,00');
     // The envelope is settled apart from the till, and it says so where the warehouse reads it.
     expect(group).toHaveTextContent(/sobre aparte/i);
     expect(group).toHaveTextContent(/ninguna venta lo alimenta/i);
+  });
+
+  it('shows an expectation that includes the period\'s aportes and corrections (S9)', async () => {
+    // Bs 2.000,00 inherited, no cash purchases and a Bs 250,00 signed effect from fund movements:
+    // the server publishes Bs 2.250,00 expected and the screen reads it instead of re-deriving it.
+    const h = server({ purchases: '0.00', fundEffect: '250.00', purchaseCounted: '2240.00' });
+    await ready(h);
+    await sheet();
+    openScrapTab();
+    const group = envelope();
+    expect(within(group).getByText('Compras del período').parentElement)
+      .toHaveTextContent('Bs 0,00');
+    expect(within(group).getAllByText('Fondo esperado').find(el => el.tagName === 'DT')!.parentElement)
+      .toHaveTextContent('Bs 2.250,00');
+    expect(within(group).getByText('− Bs 10,00')).toBeInTheDocument();
   });
 
   it('publishes the difference of the envelope with its sign and its name, like the drawer\'s', async () => {

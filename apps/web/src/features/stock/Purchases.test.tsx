@@ -876,6 +876,52 @@ describe('the purchase fund tab in Compras', () => {
       .toHaveTextContent('saldo de arriba es el de todo el libro');
   });
 
+  it('re-reads the fund book and refreshes the saldo after a purchase is registered', async () => {
+    let purchased = false;
+    const { fundLedgerCalls } = setup({
+      create: () => { purchased = true; return json(documentBody({ note: '' }), 201); },
+      fundLedger: () => json(purchased
+        ? fundLedgerBody({ balance: '2380.00' })
+        : fundLedgerBody()),
+    });
+    const panel = await openFund();
+    const band = () => panel.querySelector('.purchases-fund-lead .purchases-fund-band-value');
+    expect(band()).toHaveTextContent('Bs 2.450,00');
+    const before = fundLedgerCalls().length;
+    const dialog = await openDraft();
+    addUsed(dialog, 'NS60ZL', '1', '25.000,00');
+    fireEvent.change(within(dialog).getByLabelText('Efectivo del fondo de compras'),
+      { target: { value: '25.000,00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Registrar compra' }));
+    const receipt = await screen.findByRole('dialog', { name: 'Comprobante de compra #7' });
+    fireEvent.click(within(receipt).getByRole('button', { name: 'Cerrar el comprobante' }));
+    await waitFor(() => expect(fundLedgerCalls().length).toBe(before + 1));
+    await waitFor(() => expect(band()).toHaveTextContent('Bs 2.380,00'));
+  });
+
+  it('re-reads the fund book and refreshes the saldo after a purchase is reversed', async () => {
+    let reversed = false;
+    const { fundLedgerCalls } = setup({
+      reverse: () => { reversed = true; return json(reversalBody(), 201); },
+      fundLedger: () => json(reversed
+        ? fundLedgerBody({ balance: '2880.00' })
+        : fundLedgerBody()),
+    });
+    await openFund();
+    const before = fundLedgerCalls().length;
+    await openDocuments();
+    fireEvent.click(await screen.findByRole('button', { name: 'Anular la compra #7' }));
+    const reversal = await screen.findByRole('dialog', { name: 'Anular compra #7' });
+    fireEvent.change(within(reversal).getByLabelText('Motivo de la anulación'),
+      { target: { value: 'pesaje mal tipeado' } });
+    fireEvent.click(within(reversal).getByRole('button', { name: 'Confirmar anulación' }));
+    await waitFor(() => expect(fundLedgerCalls().length).toBe(before + 1));
+    fireEvent.click(screen.getByRole('tab', { name: /Fondo/ }));
+    const panel = await screen.findByRole('tabpanel');
+    const band = () => panel.querySelector('.purchases-fund-lead .purchases-fund-band-value');
+    await waitFor(() => expect(band()).toHaveTextContent('Bs 2.880,00'));
+  });
+
   it('shows the read failure with a retry that asks again', async () => {
     let attempts = 0;
     const { fundLedgerCalls } = setup({

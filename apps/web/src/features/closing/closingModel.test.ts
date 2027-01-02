@@ -277,8 +277,14 @@ describe('S1, S5, S6 the purchase fund is the branch\'s second envelope', () => 
     expect(closingMoneyText(fund.opening_cents)).toBe('Bs 2.000,00');
     expect(closingMoneyText(fund.purchases_cash_cents)).toBe('Bs 1.621,00');
     expect(closingMoneyText(fund.expected_cents)).toBe('Bs 379,00');
-    // The expectation is the inherited balance minus the purchases paid in cash (S3).
+    // This fixture has no fund movements: a period with aportes or corrections publishes an
+    // expectation above the inherited balance minus its cash purchases (S9).
     expect(fund.expected_cents).toBe(fund.opening_cents - fund.purchases_cash_cents);
+    const withEffect = closing({ purchase_fund: purchaseFund({ opening_cents: 0n,
+      purchases_total_cents: 0n, purchases_cash_cents: 0n, expected_cents: 25000n,
+      counted_cents: null, difference_cents: null }) }).purchase_fund!;
+    expect(withEffect.expected_cents).toBe(25000n);
+    expect(withEffect.expected_cents).not.toBe(withEffect.opening_cents - withEffect.purchases_cash_cents);
     expect(closingMoneyText(fund.counted_cents!)).toBe('Bs 375,00');
     expect(closingSignedText(fund.difference_cents!)).toBe('− Bs 4,00');
     expect(closingDifferenceName(fund.difference_cents!)).toBe('Faltante');

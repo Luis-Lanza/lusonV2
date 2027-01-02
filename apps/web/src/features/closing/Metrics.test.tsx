@@ -35,6 +35,9 @@ const cash = {
   opening: '120000.00', sales: '1842300.00', expenses: '84500.00', expected: '1877800.00',
   counted: '1877800.00', difference: '0.00',
 };
+// This fixture's period has no non-closing fund movements, so its published expectation still equals
+// opening − purchases (480000 − 312000 = 168000). Under S9 the server publishes the expectation including
+// those movements and the screen reads it as that published number.
 const fund = {
   opening: '480000.00', purchases: '312000.00', expected: '168000.00', counted: '168000.00',
   difference: '0.00', replacement: '200000.00',
@@ -267,6 +270,20 @@ describe('branch metrics screen', () => {
     expect(screen.queryByText('Recambio que dejó el Almacén')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Caja operativa' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Fondo de compras' })).toBeNull();
+  });
+
+  it('reads a period whose fund expectation includes its fund movements (S9)', async () => {
+    // The branch started from 0.00, registered an aporte of 250.00 and bought nothing in cash: the server
+    // publishes expected > opening − purchases, and the screen must read the period instead of refusing it.
+    setup(token => token === '4'
+      ? json(settlementBody({ fund: { opening: '0.00', purchases: '0.00', expected: '250.00',
+        counted: '250.00', difference: '0.00', replacement: '250.00' } }))
+      : json(historyBody()));
+    await selectPeriod('4');
+    expect(screen.queryByRole('alert')).toBeNull();
+    const figures = panel('Lo que dejó el período');
+    expect(within(figures).getByText('Bs 250,00')).toBeInTheDocument();
+    expect(within(figures).getByText('recambio del Almacén')).toBeInTheDocument();
   });
 
   it('reads the collection of the period by method, with its amount and its share', async () => {

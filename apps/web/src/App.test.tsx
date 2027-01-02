@@ -2774,6 +2774,8 @@ describe('the consolidated metrics of every branch', () => {
         transfer: '0.00', cheque: '0.00', commission: '36.00', sales: 2, units: 3 },
       cash: { opening: '0.00', sales: '1000.00', expenses: '0.00', expected: '1000.00',
         counted: '900.00', difference: '-100.00' },
+      // No non-closing fund movements in this fixture: expected still equals opening − purchases (500 −
+      // 200 = 300). Under S9 the server publishes the expectation including those movements.
       fund: { opening: '500.00', purchases: '200.00', expected: '300.00', counted: null,
         difference: null, replacement: '300.00' },
       materials: { used_units: 3, used_delivered_units: 3, scrap_milli: 1500,

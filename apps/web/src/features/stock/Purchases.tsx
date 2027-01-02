@@ -592,6 +592,7 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
       returnFocus.current = false;
       setDraftOpen(false); setDraftMessage(''); setDraftFailure('');
       setRevision(value => value + 1); setHistoryPage(1); setHistoryRevision(value => value + 1);
+      setFundRevision(value => value + 1);
       setReceipt({ phase: 'ready', document, problem: '' });
       setIssuedStatus(`Compra registrada: documento #${document.id} · ${formatSignedMoney(document.total_cents)}.`);
     } catch (failure) {
@@ -640,6 +641,7 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
       reversalAttempt.current = null;
       setReversal(null); setReversalReason('');
       setRevision(value => value + 1); setHistoryPage(1); setHistoryRevision(value => value + 1);
+      setFundRevision(value => value + 1);
       setIssuedStatus(`Anulación registrada: contra-documento #${document.id} de la compra #${open.row.id}.`);
     } catch (failure) {
       if (!mounted.current || lifetime.current.signal.aborted) return;

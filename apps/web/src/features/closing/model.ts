@@ -447,7 +447,11 @@ export interface ClosingPurchaseFund {
   readonly purchases_total_cents: bigint;
   /** The cash of those purchases, with the same sign and for the same reason (S3, S11). */
   readonly purchases_cash_cents: bigint;
-  /** `opening − purchases paid in cash`, signed: a period that spent more than it had is short. */
+  /**
+   * The server's signed one rule: `opening` plus the signed effect of the period's non-closing fund
+   * movements, purchases included — a period that spent more than it had is short, and a period with
+   * aportes or corrections that raise the movement can expect more than it inherited (S3, S9).
+   */
   readonly expected_cents: bigint;
   readonly counted_cents: bigint | null;
   readonly difference_cents: bigint | null;
