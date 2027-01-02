@@ -868,14 +868,14 @@ export const fundKindLabels: Readonly<Record<FundKind, string>> = Object.freeze(
 const fundKinds: readonly FundKind[] = ['aporte', 'compra', 'reposicion', 'devolucion', 'correccion'];
 
 export type FundErrorCode = 'invalid_request' | 'correction_target_invalid' | 'forbidden'
-  | 'branch_frozen' | 'correction_exceeds' | 'fund_insufficient' | 'service_unavailable'
+  | 'branch_frozen' | 'correction_no_change' | 'fund_insufficient' | 'service_unavailable'
   | 'invalid_response' | 'network' | 'aborted';
 
 /** One admitted refusal per HTTP status; nothing else may reach the screen. */
 export const fundAdmittedErrors: ReadonlyMap<number, readonly FundErrorCode[]> = new Map([
   [400, ['invalid_request', 'correction_target_invalid']],
   [403, ['forbidden']],
-  [409, ['branch_frozen', 'correction_exceeds', 'fund_insufficient']],
+  [409, ['branch_frozen', 'correction_no_change', 'fund_insufficient']],
   [503, ['service_unavailable']],
 ]);
 
@@ -885,7 +885,7 @@ export const fundErrorMessages: Record<FundErrorCode, string> = {
   correction_target_invalid: 'Ese movimiento no se puede corregir: no existe en esta sucursal, es de otra sucursal o ya es una corrección. No se registró nada.',
   forbidden: 'No tenés permiso para mover el fondo de compras de esta sucursal. No se registró nada.',
   branch_frozen: 'La sucursal está congelada por una rendición en curso: el fondo de compras no se mueve hasta que la rendición se cierre. No se registró nada.',
-  correction_exceeds: 'La corrección supera lo que todavía falta corregir de ese movimiento. No se registró nada.',
+  correction_no_change: 'El monto nuevo ya es el valor actual del movimiento: el libro cambió y no hay nada que corregir. Actualizá el libro e intentá de nuevo. No se registró nada.',
   fund_insufficient: 'El fondo de compras no tiene ese dinero: el movimiento dejaría el fondo por debajo de cero. No se registró nada.',
   service_unavailable: 'El servicio no está disponible. No pudimos confirmar el movimiento del fondo: no sabemos si se registró.',
   invalid_response: 'La respuesta del servidor no es válida. No pudimos confirmar el movimiento del fondo.',
@@ -923,6 +923,8 @@ export interface FundLedger {
   readonly movements: readonly FundLedgerEntry[];
 }
 
+export type FundCorrectionDirection = 'reduce' | 'increase';
+
 /** One recorded fund movement: an aporte or the correction that answers one row. */
 export interface FundMovement {
   readonly id: number;
@@ -935,6 +937,12 @@ export interface FundMovement {
   readonly corrects_id: number | null;
 }
 
+/** One recorded correction: its amount, the direction of its effect and the signed effect. */
+export interface FundCorrection extends FundMovement {
+  readonly direction: FundCorrectionDirection;
+  readonly effect_cents: bigint;
+}
+
 /** A movement the branch records: only an aporte is offered (S2). */
 export interface FundMovementInput {
   readonly kind: 'aporte';
@@ -942,10 +950,10 @@ export interface FundMovementInput {
   readonly description: string;
 }
 
-/** A correction: the movement it answers, the amount and why. */
+/** A correction: the movement it answers, its corrected new value and why. */
 export interface FundCorrectionInput {
   readonly corrects_id: number;
-  readonly amount: string;
+  readonly new_amount: string;
   readonly description: string;
 }
 
@@ -965,6 +973,15 @@ function canonicalFundAmount(value: unknown): string {
   let cents: bigint;
   try { cents = moneyCents(value); } catch { return invalidFundPayload(); }
   if (cents <= 0n || cents > fundMaxMoneyCents) return invalidFundPayload();
+  return centsToMoney(cents);
+}
+
+/** The corrected value of a movement: canonical two-decimal text >= 0, with no cap of its own. */
+function canonicalFundNewAmount(value: unknown): string {
+  if (typeof value !== 'string') return invalidFundPayload();
+  let cents: bigint;
+  try { cents = moneyCents(value); } catch { return invalidFundPayload(); }
+  if (cents < 0n || cents > fundMaxMoneyCents) return invalidFundPayload();
   return centsToMoney(cents);
 }
 
@@ -995,9 +1012,9 @@ export function canonicalFundMovementInput(input: FundMovementInput): FundMoveme
 
 /** One correction this client may send: no correction of a correction is even expressible here. */
 export function canonicalFundCorrectionInput(input: FundCorrectionInput): FundCorrectionInput {
-  const record = fundPayloadFields(input, ['corrects_id', 'amount', 'description']);
+  const record = fundPayloadFields(input, ['corrects_id', 'new_amount', 'description']);
   return Object.freeze({ corrects_id: canonicalFundID(record.corrects_id),
-    amount: canonicalFundAmount(record.amount),
+    new_amount: canonicalFundNewAmount(record.new_amount),
     description: canonicalFundDescription(record.description) });
 }
 
@@ -1086,45 +1103,47 @@ export function parseFundLedger(raw: string): FundLedger {
     truncated: record.truncated, movements: Object.freeze(movements) });
 }
 
-/** Parses one recorded fund movement: an aporte or a correction with its target. */
-function parseFundWrite(raw: string): FundMovement {
+function fundWriteRecord(raw: string): Record<string, unknown> {
   const decoded = decode(raw);
   if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)
     || decoded instanceof LosslessNumber) return invalidResponse();
-  const hasTarget = Object.hasOwn(decoded, 'corrects_id');
-  const keys = hasTarget
-    ? ['id', 'branch_location_id', 'kind', 'amount', 'description', 'occurred_at',
-      'created_by_account_id', 'corrects_id']
-    : ['id', 'branch_location_id', 'kind', 'amount', 'description', 'occurred_at',
-      'created_by_account_id'];
-  const record = fields(decoded, keys);
+  return decoded as Record<string, unknown>;
+}
+
+function fundWriteCommon(record: Record<string, unknown>, kind: 'aporte' | 'correccion') {
   const id = integer(record.id, 1, purchaseMaxID);
   const branch_location_id = integer(record.branch_location_id, 2, 32767);
-  const rawKind = record.kind;
-  if (typeof rawKind !== 'string') return invalidResponse();
-  if (hasTarget ? rawKind !== 'correccion' : rawKind !== 'aporte') return invalidResponse();
-  const kind = rawKind as 'aporte' | 'correccion';
+  if (record.kind !== kind) return invalidResponse();
   const amount_cents = positiveMoney(record.amount);
   const description = storedFundDescription(record.description);
   const occurred_at = timestamp(record.occurred_at);
   const created_by_account_id = integer(record.created_by_account_id, 1, purchaseMaxID);
-  const corrects_id = hasTarget ? integer(record.corrects_id, 1, id - 1) : null;
-  return Object.freeze({ id, branch_location_id, kind, amount_cents, description, occurred_at,
-    created_by_account_id, corrects_id });
+  return { id, branch_location_id, kind, amount_cents, description, occurred_at,
+    created_by_account_id };
 }
 
 /** Parses one recorded aporte; a correction answer is refused here. */
 export function parseFundMovement(raw: string): FundMovement {
-  const movement = parseFundWrite(raw);
-  if (movement.kind !== 'aporte' || movement.corrects_id !== null) return invalidResponse();
-  return movement;
+  const record = fields(fundWriteRecord(raw), ['id', 'branch_location_id', 'kind', 'amount',
+    'description', 'occurred_at', 'created_by_account_id']);
+  const movement = fundWriteCommon(record, 'aporte');
+  return Object.freeze({ ...movement, corrects_id: null });
 }
 
 /** Parses one recorded correction; an aporte answer is refused here. */
-export function parseFundCorrection(raw: string): FundMovement {
-  const movement = parseFundWrite(raw);
-  if (movement.kind !== 'correccion' || movement.corrects_id === null) return invalidResponse();
-  return movement;
+export function parseFundCorrection(raw: string): FundCorrection {
+  const record = fields(fundWriteRecord(raw), ['id', 'branch_location_id', 'kind', 'amount',
+    'direction', 'effect', 'description', 'occurred_at', 'created_by_account_id', 'corrects_id']);
+  const movement = fundWriteCommon(record, 'correccion');
+  const direction = record.direction;
+  if (direction !== 'reduce' && direction !== 'increase') return invalidResponse();
+  const effect_cents = wireMoney(record.effect);
+  if (effect_cents === 0n) return invalidResponse();
+  const magnitude = effect_cents < 0n ? -effect_cents : effect_cents;
+  if (magnitude !== movement.amount_cents) return invalidResponse();
+  const corrects_id = integer(record.corrects_id, 1, movement.id - 1);
+  return Object.freeze({ ...movement, direction,
+    effect_cents, corrects_id });
 }
 
 /** The refusal detail: the code and, for the fund's bound, both quantities. */
@@ -1255,7 +1274,7 @@ export function createFundAPI(fetch: typeof globalThis.fetch = globalThis.fetch)
 
     /** Registers the correction of one fund movement; nothing edits the original row. */
     async correct(input: FundCorrectionInput, csrf: string,
-      signal?: AbortSignal): Promise<FundMovement> {
+      signal?: AbortSignal): Promise<FundCorrection> {
       let sent: FundCorrectionInput;
       let body: string;
       try {
@@ -1266,7 +1285,6 @@ export function createFundAPI(fetch: typeof globalThis.fetch = globalThis.fetch)
       const movement = await post('/api/closings/fund-corrections', body, csrf,
         parseFundCorrection, signal);
       if (movement.kind !== 'correccion' || movement.corrects_id !== sent.corrects_id
-        || movement.amount_cents !== moneyCents(sent.amount)
         || movement.description !== sent.description) {
         throw new FundAPIError('invalid_response', 201);
       }

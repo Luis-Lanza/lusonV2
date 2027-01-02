@@ -565,6 +565,7 @@ const fundAporteAnswer = (overrides: Record<string, unknown> = {}) => JSON.strin
 });
 const fundCorrectionAnswer = (overrides: Record<string, unknown> = {}) => JSON.stringify({
   id: 18, branch_location_id: 2, kind: 'correccion', amount: '50.00',
+  direction: 'reduce', effect: '-50.00',
   description: 'Aporte mal cargado', occurred_at: '2026-11-13T09:05:00Z',
   created_by_account_id: 2, corrects_id: 17, ...overrides,
 });
@@ -649,15 +650,22 @@ describe('purchase fund movement decoding', () => {
     });
     expect(parseFundCorrection(fundCorrectionAnswer())).toEqual({
       id: 18, branch_location_id: 2, kind: 'correccion', amount_cents: 5_000n,
+      direction: 'reduce', effect_cents: -5_000n,
       description: 'Aporte mal cargado', occurred_at: '2026-11-13T09:05:00Z',
       created_by_account_id: 2, corrects_id: 17,
     });
+    expect(parseFundCorrection(fundCorrectionAnswer({ direction: 'increase', effect: '50.00' })))
+      .toMatchObject({ direction: 'increase', effect_cents: 5_000n });
   });
 
   it.each([
     ['a correction kind on the aporte route', fundAporteAnswer({ kind: 'correccion' })],
     ['a target on an aporte', fundAporteAnswer({ corrects_id: 3 })],
     ['a missing target on a correction', fundCorrectionAnswer({ corrects_id: undefined })],
+    ['a missing direction on a correction', fundCorrectionAnswer({ direction: undefined })],
+    ['an unknown direction on a correction', fundCorrectionAnswer({ direction: 'other' })],
+    ['a zero effect on a correction', fundCorrectionAnswer({ effect: '0.00' })],
+    ['an effect that does not match the amount', fundCorrectionAnswer({ effect: '-40.00' })],
     ['an extra key', fundAporteAnswer({ extra: 1 })],
     ['a zero amount', fundAporteAnswer({ amount: '0.00' })],
     ['a non canonical amount', fundCorrectionAnswer({ amount: '50' })],
@@ -673,7 +681,7 @@ describe('purchase fund movement decoding', () => {
 describe('purchase fund API transport', () => {
   const aporte: FundMovementInput = { kind: 'aporte', amount: '250.00',
     description: '  Cambio para compras  ' };
-  const correction: FundCorrectionInput = { corrects_id: 17, amount: '50.00',
+  const correction: FundCorrectionInput = { corrects_id: 17, new_amount: '50.00',
     description: '  Aporte mal cargado  ' };
 
   it('posts the canonical aporte with the session CSRF header', async () => {
@@ -690,17 +698,29 @@ describe('purchase fund API transport', () => {
     });
   });
 
-  it('posts a canonical correction and proves the answer repeats its target', async () => {
+  it('posts new_amount as canonical text and proves the answer repeats its target', async () => {
     const fetch = mockFetch().mockResolvedValue(json(fundCorrectionAnswer(), 201));
     const movement = await createFundAPI(fetch).correct(correction, csrf);
-    expect(movement.corrects_id).toBe(17);
+    expect(movement).toMatchObject({ corrects_id: 17, direction: 'reduce', effect_cents: -5_000n });
     expect(fetch.mock.calls[0][0]).toBe('/api/closings/fund-corrections');
-    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
-      corrects_id: 17, amount: '50.00', description: 'Aporte mal cargado',
+    const body = JSON.parse(String(fetch.mock.calls[0][1]?.body));
+    expect(body).toEqual({
+      corrects_id: 17, new_amount: '50.00', description: 'Aporte mal cargado',
     });
+    expect(body).not.toHaveProperty('amount');
     const foreign = fundCorrectionAnswer({ corrects_id: 16 });
     await expect(createFundAPI(mockFetch().mockResolvedValue(json(foreign, 201)))
       .correct(correction, csrf)).rejects.toMatchObject({ code: 'invalid_response', status: 201 });
+  });
+
+  it('accepts a zero new_amount and a new_amount above any original without a cap', async () => {
+    const fetch = mockFetch()
+      .mockResolvedValueOnce(json(fundCorrectionAnswer(), 201))
+      .mockResolvedValueOnce(json(fundCorrectionAnswer(), 201));
+    await createFundAPI(fetch).correct({ ...correction, new_amount: '0.00' }, csrf);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).new_amount).toBe('0.00');
+    await createFundAPI(fetch).correct({ ...correction, new_amount: '9999999999.99' }, csrf);
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).new_amount).toBe('9999999999.99');
   });
 
   it('reads the whole book and a bounded window with the encoded query', async () => {
@@ -736,6 +756,12 @@ describe('purchase fund API transport', () => {
       createFundAPI(fetch).record({ ...aporte, kind: 'devolucion' } as unknown as FundMovementInput, csrf)],
     ['a non positive target', (fetch: typeof globalThis.fetch) =>
       createFundAPI(fetch).correct({ ...correction, corrects_id: 0 }, csrf)],
+    ['a negative new amount', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).correct({ ...correction, new_amount: '-10.00' }, csrf)],
+    ['a non canonical new amount', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).correct({ ...correction, new_amount: '50' }, csrf)],
+    ['a new amount beyond two decimals', (fetch: typeof globalThis.fetch) =>
+      createFundAPI(fetch).correct({ ...correction, new_amount: '50.005' }, csrf)],
     ['a correction of a correction kind', (fetch: typeof globalThis.fetch) =>
       createFundAPI(fetch).record({ ...aporte, kind: 'correccion' } as unknown as FundMovementInput, csrf)],
   ])('fails closed on %s without any network call', async (_, run) => {
@@ -752,7 +778,9 @@ describe('purchase fund API transport', () => {
     expect(parseFundError('{"error":"correction_target_invalid"}', 400)).toBe('correction_target_invalid');
     expect(parseFundError('{"error":"forbidden"}', 403)).toBe('forbidden');
     expect(parseFundError('{"error":"branch_frozen"}', 409)).toBe('branch_frozen');
-    expect(parseFundError('{"error":"correction_exceeds"}', 409)).toBe('correction_exceeds');
+    expect(parseFundError('{"error":"correction_no_change"}', 409)).toBe('correction_no_change');
+    expect(fundAdmittedErrors.get(409)).not.toContain('correction_exceeds');
+    expect(fundErrorMessages).not.toHaveProperty('correction_exceeds');
     expect(parseFundError('{"error":"fund_insufficient","balance":"20.00","requested":"50.00"}', 409))
       .toBe('fund_insufficient');
     expect(parseFundError('{"error":"service_unavailable"}', 503)).toBe('service_unavailable');
@@ -760,7 +788,8 @@ describe('purchase fund API transport', () => {
   });
 
   it.each([
-    ['a known code on the wrong status', '{"error":"correction_exceeds"}', 400],
+    ['the obsolete excess code', '{"error":"correction_exceeds"}', 409],
+    ['a known code on the wrong status', '{"error":"correction_no_change"}', 400],
     ['an unknown code', '{"error":"conflict"}', 409],
     ['an unlisted status', '{"error":"invalid_request"}', 500],
     ['an extra key', '{"error":"forbidden","detail":"x"}', 403],
@@ -780,8 +809,9 @@ describe('purchase fund API transport', () => {
     expect(failure).toBeInstanceOf(FundAPIError);
     expect(failure).toMatchObject({ code: 'fund_insufficient', status: 409,
       balance_cents: 2_000n, requested_cents: 5_000n });
-    const exceeds = mockFetch().mockResolvedValue(json('{"error":"correction_exceeds"}', 409));
-    await expect(createFundAPI(exceeds).correct(correction, csrf))
-      .rejects.toMatchObject({ code: 'correction_exceeds', status: 409 });
+    const stale = mockFetch().mockResolvedValue(json('{"error":"correction_no_change"}', 409));
+    await expect(createFundAPI(stale).correct(correction, csrf))
+      .rejects.toMatchObject({ code: 'correction_no_change', status: 409,
+        balance_cents: null, requested_cents: null });
   });
 });

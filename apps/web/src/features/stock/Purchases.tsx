@@ -117,12 +117,10 @@ const draftProblem = 'Revisá el modelo o material, la cantidad y el precio de c
 /** The fund form refuses with the same words as Caja operativa before it asks the server. */
 const fundAmountMessage = 'Escribí un monto válido, con hasta dos decimales.';
 const fundZeroMessage = 'Escribí un monto mayor a cero: el libro no registra movimientos en cero.';
-const fundNewAmountEqualMessage = 'El monto nuevo es igual a lo que queda por corregir: no hay nada que corregir.';
-const fundNewAmountGreaterMessage = 'El monto nuevo no puede superar lo que queda por corregir.';
+const fundNewAmountEqualMessage = 'El monto nuevo es igual al valor actual; no hay nada que corregir.';
 const fundCorrectionPreviewHint = 'Ingresá el monto nuevo para ver la corrección que se registrará.';
 const fundDescriptionMessage = 'Escribí el motivo del movimiento.';
 const fundMaxDescription = 500;
-const fundCorrectedRowReason = 'Ya está corregido por completo.';
 const fundFrozenRowReason = 'La sucursal está congelada: no se corrige mientras dure la rendición.';
 
 /** The magnitude of a signed amount: a legacy reposición may carry its sign in the ledger. */
@@ -779,17 +777,20 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
     }).filter((part): part is string => part !== null);
     return parts.length === 0 ? 'sin movimientos' : parts.join(' · ');
   };
-  /** The money one movement still has to answer: its original amount minus the corrections against it. */
-  function remainingOf(entry: FundLedgerEntry): bigint {
-    const corrected = fundMovements
+  /**
+   * The movement's current value: its original value plus the signed effect of every correction
+   * answering it, projected onto the original movement's direction (S7). A correction that went in
+   * the same direction as the original raised it; one in the opposite direction lowered it.
+   */
+  function currentValueOf(entry: FundLedgerEntry): bigint {
+    const direction = entry.effect_cents < 0n ? -1n : 1n;
+    const corrections = fundMovements
       .filter(movement => movement.kind === 'correccion' && movement.corrects_id === entry.id)
-      .reduce((total, movement) => total + magnitudeOf(movement.amount_cents), 0n);
-    return magnitudeOf(entry.amount_cents) - corrected;
+      .reduce((total, movement) => total + direction * movement.effect_cents, 0n);
+    return magnitudeOf(entry.effect_cents) + corrections;
   }
-  function fundBlockedReason(entry: FundLedgerEntry): string | null {
-    if (frozen) return fundFrozenRowReason;
-    if (remainingOf(entry) <= 0n) return fundCorrectedRowReason;
-    return null;
+  function fundBlockedReason(): string | null {
+    return frozen ? fundFrozenRowReason : null;
   }
   function typedFundCents(typed: string): { cents: bigint } | { problem: string } {
     let cents: bigint;
@@ -820,7 +821,7 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
     setTab('fondo');
   }
   function openFundCorrection(entry: FundLedgerEntry) {
-    if (fundBusy || frozen || entry.kind === 'correccion' || remainingOf(entry) <= 0n) return;
+    if (fundBusy || frozen || entry.kind === 'correccion') return;
     setFundDialog({ kind: 'correction', entry });
     setFundAmount(''); setFundReason(''); setFundProblem(''); setFundNotice('');
   }
@@ -859,20 +860,16 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
     event?.preventDefault();
     if (fundBusy || frozen || fundDialog?.kind !== 'correction') return;
     const target = fundDialog.entry;
-    const remaining = remainingOf(target);
+    const current = currentValueOf(target);
     setFundProblem(''); setFundNotice('');
     const typed = typedNewFundCents(fundAmount);
     if ('problem' in typed) { setFundProblem(typed.problem); return; }
-    if (typed.cents >= remaining) {
-      setFundProblem(typed.cents === remaining
-        ? fundNewAmountEqualMessage : fundNewAmountGreaterMessage);
-      return;
-    }
-    const correction = remaining - typed.cents;
+    if (typed.cents === current) { setFundProblem(fundNewAmountEqualMessage); return; }
+    const correction = typed.cents > current ? typed.cents - current : current - typed.cents;
     const motive = fundReason.trim();
     if (motive === '') { setFundProblem(fundDescriptionMessage); return; }
     const input: FundCorrectionInput = { corrects_id: target.id,
-      amount: centsToMoney(correction), description: motive };
+      new_amount: centsToMoney(typed.cents), description: motive };
     setFundBusy(true);
     try {
       await fundAPI.correct(input, csrf, lifetime.current.signal);
@@ -891,12 +888,19 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
       if (mounted.current) setFundBusy(false);
     }
   }
-  const correctionPreviewCents = (() => {
-    if (fundDialog?.kind !== 'correction') return null;
+  const correctionTargetCurrent = fundDialog?.kind === 'correction'
+    ? currentValueOf(fundDialog.entry) : null;
+  const correctionTargetOriginal = fundDialog?.kind === 'correction'
+    ? magnitudeOf(fundDialog.entry.amount_cents) : null;
+  const correctionPreview = (() => {
+    if (fundDialog?.kind !== 'correction' || correctionTargetCurrent === null) return null;
     try {
       const newCents = parseTypedMoney(fundAmount);
-      const remaining = remainingOf(fundDialog.entry);
-      return newCents < remaining ? remaining - newCents : null;
+      if (newCents === correctionTargetCurrent) return null;
+      const magnitude = newCents > correctionTargetCurrent
+        ? newCents - correctionTargetCurrent : correctionTargetCurrent - newCents;
+      return { cents: magnitude,
+        direction: newCents > correctionTargetCurrent ? 'a la suba' : 'a la baja' };
     } catch { return null; }
   })();
   const frozenNotice = <div className="purchases-fund-frozen" role="alert">
@@ -1306,7 +1310,7 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
                   <th scope="col"><span className="sr-only">Acciones</span></th>
                 </tr></thead>
                 <tbody>{fundMovements.map(entry => {
-                  const blocked = entry.kind === 'correccion' ? null : fundBlockedReason(entry);
+                  const blocked = entry.kind === 'correccion' ? null : fundBlockedReason();
                   return <tr key={entry.id} data-fund-movement-id={entry.id}>
                     <td data-label="Momento" className="purchases-fund-when">
                       <TransferDate value={entry.occurred_at} /></td>
@@ -1641,26 +1645,28 @@ export default function Purchases({ csrf, branch = 'esta sucursal', location, fe
         onSubmit={event => void submitFundCorrection(event)}>
         <dl className="purchases-fund-facts">
           <div><dt>Movimiento</dt>
-            <dd>{`${fundKindLabels[fundDialog.entry.kind]} · ${formatMoney(
-              magnitudeOf(fundDialog.entry.amount_cents))}`}</dd></div>
-          <div><dt>Queda por corregir</dt>
-            <dd>{`Quedan ${formatMoney(remainingOf(fundDialog.entry))} de ${formatMoney(
-              magnitudeOf(fundDialog.entry.amount_cents))} por corregir.`}</dd></div>
+            <dd>{fundKindLabels[fundDialog.entry.kind]}</dd></div>
+          <div><dt>Valor actual</dt>
+            <dd>{formatMoney(correctionTargetCurrent ?? 0n)}</dd></div>
+          {correctionTargetOriginal !== null && correctionTargetOriginal !== correctionTargetCurrent
+            && <div><dt>Monto original</dt>
+              <dd>{formatMoney(correctionTargetOriginal)}</dd></div>}
         </dl>
         <label htmlFor="purchases-fund-correction-amount">Monto nuevo</label>
         <input id="purchases-fund-correction-amount" inputMode="decimal" value={fundAmount}
           disabled={fundBusy} aria-describedby="purchases-fund-correction-preview"
           onChange={event => setFundAmount(event.target.value)} />
         <p id="purchases-fund-correction-preview" className="purchases-fund-preview">
-          {correctionPreviewCents !== null
-            ? `Se registrará una corrección de ${formatMoney(correctionPreviewCents)}.`
+          {correctionPreview !== null
+            ? `Se registrará una corrección de ${formatMoney(correctionPreview.cents)} ${correctionPreview.direction}.`
             : fundCorrectionPreviewHint}
         </p>
         <label htmlFor="purchases-fund-correction-reason">Motivo de la corrección</label>
         <textarea id="purchases-fund-correction-reason" value={fundReason} disabled={fundBusy}
           maxLength={fundMaxDescription} onChange={event => setFundReason(event.target.value)} />
-        <p className="purchases-fund-note">El movimiento original no se edita: se responde con otro del
-          signo contrario y el tope es lo que todavía falta corregir. Una corrección no se corrige.</p>
+        <p className="purchases-fund-note">El movimiento original no se edita: se responde con una
+          corrección hacia el monto nuevo, a la baja o a la suba. El fondo nunca puede quedar en
+          negativo y una corrección no se corrige.</p>
         {fundProblem !== '' && <p role="alert" className="purchases-fund-problem">{fundProblem}</p>}
       </form>}
     </Drawer>}
